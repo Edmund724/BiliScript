@@ -51,6 +51,7 @@ import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.performToggleFeedback
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliStatusDot
@@ -138,7 +139,7 @@ internal fun QuizWidgetCard(
                             .clickable(
                                 role = Role.Button,
                                 onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                     selections = emptyMap()
                                     submitted = emptySet()
                                     collapsed = emptySet()
@@ -161,7 +162,7 @@ internal fun QuizWidgetCard(
                 val selectedSet = selections[qIndex].orEmpty()
                 val isSubmitted = qIndex in submitted
                 val answerSet = remember(question.answer) { question.answer.toSet() }
-                val isCorrect = isSubmitted && selectedSet == answerSet
+                val isCorrect = selectedSet == answerSet
                 val isMulti = question.type == "multi"
                 val isExpanded = qIndex !in collapsed
 
@@ -269,7 +270,11 @@ internal fun QuizWidgetCard(
                                         enabled = !isSubmitted,
                                         role = if (isMulti) Role.Checkbox else Role.RadioButton,
                                         onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            if (isMulti) {
+                                                haptic.performToggleFeedback(!isSelected)
+                                            } else if (!isSelected) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                            }
                                             val next = if (isMulti) {
                                                 if (isSelected) selectedSet - optIndex else selectedSet + optIndex
                                             } else {
@@ -320,7 +325,9 @@ internal fun QuizWidgetCard(
                     ) {
                         if (!isSubmitted) {
                             val submitAction = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptic.performHapticFeedback(
+                                    if (isCorrect) HapticFeedbackType.Confirm else HapticFeedbackType.Reject
+                                )
                                 submitted = submitted + qIndex
                             }
                             if (qIndex == primaryUnsubmitted) {

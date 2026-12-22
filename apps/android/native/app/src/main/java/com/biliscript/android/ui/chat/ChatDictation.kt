@@ -144,13 +144,18 @@ internal class ChatDictation(
         }
     }
 
-    fun press(): DictationState.Recording? {
+    fun press(onStarted: () -> Unit): DictationState.Recording? {
         val ready = state as? DictationState.Ready ?: return null
         val recording = DictationState.Recording(ready.platform)
         state = recording
         job = scope.launch {
+            var firstFrame = true
             val speech = try {
                 target.microphone.record(context, ready.platform.maxSeconds, recording.released) { seconds, level ->
+                    if (firstFrame) {
+                        firstFrame = false
+                        if (!recording.released.isCompleted && !recording.cancelling) onStarted()
+                    }
                     recording.seconds = seconds
                     recording.levels = recording.levels.copyOf().apply {
                         copyInto(this, startIndex = 1)

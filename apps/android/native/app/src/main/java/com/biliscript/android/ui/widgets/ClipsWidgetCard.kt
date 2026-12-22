@@ -144,7 +144,7 @@ internal fun ClipsWidgetCard(
                             role = Role.Button,
                             onClickLabel = "跳转到 ${clip.title}",
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                 onJumpToTime(clip.from)
                             }
                         )

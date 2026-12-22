@@ -227,7 +227,7 @@ internal fun WidgetTimestampPill(
                 role = Role.Button,
                 onClickLabel = "跳转到 $label",
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     onJumpToTime(seconds)
                 }
             )

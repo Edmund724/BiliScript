@@ -130,7 +130,6 @@ internal fun ChatUserMessageView(
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
     var editing by remember(message.id) { mutableStateOf(false) }
     var editDraft by remember(message.id) { mutableStateOf(message.displayUserText()) }
     var menuOpen by remember(message.id) { mutableStateOf(false) }
@@ -203,10 +202,7 @@ internal fun ChatUserMessageView(
                     .combinedClickable(
                         role = Role.Button,
                         onLongClickLabel = "提问操作",
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            menuOpen = true
-                        },
+                        onLongClick = { menuOpen = true },
                         onClick = {}
                     )
                     .testTag("chat_msg_user_menu_${message.id}"),

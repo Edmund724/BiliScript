@@ -92,6 +92,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -1187,11 +1188,18 @@ internal fun BiliSlider(
 
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(targetFraction) }
-    var lastSnappedValue by remember { mutableFloatStateOf(clamped) }
+    val currentFraction by rememberUpdatedState(targetFraction)
 
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
     val currentEnabled by rememberUpdatedState(enabled)
+
+    fun tickIfChanged(from: Float, to: Float) {
+        val intervals = steps + 1
+        if ((from * intervals).roundToInt() != (to * intervals).roundToInt()) {
+            haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+        }
+    }
 
     fun snapValue(rawFraction: Float): Float {
         val f = rawFraction.coerceIn(0f, 1f)
@@ -1251,10 +1259,7 @@ internal fun BiliSlider(
                     val usable = (size.width - trackH).coerceAtLeast(1f)
                     val rawFrac = ((offset.x - trackH * 0.5f) / usable).coerceIn(0f, 1f)
                     val next = snapValue(rawFrac)
-                    if (abs(next - lastSnappedValue) > 0.0001f) {
-                        lastSnappedValue = next
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
+                    tickIfChanged(currentFraction, rawFrac)
                     currentOnValueChange(next)
                     currentOnFinished?.invoke()
                 }
@@ -1268,11 +1273,8 @@ internal fun BiliSlider(
                         val usable = (size.width - trackH).coerceAtLeast(1f)
                         val rawFrac = ((offset.x - trackH * 0.5f) / usable).coerceIn(0f, 1f)
                         val next = snapValue(rawFrac)
+                        tickIfChanged(currentFraction, rawFrac)
                         dragFraction = ((next - start) / span).coerceIn(0f, 1f)
-                        if (abs(next - lastSnappedValue) > 0.0001f) {
-                            lastSnappedValue = next
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
                         currentOnValueChange(next)
                     },
                     onHorizontalDrag = { change, _ ->
@@ -1281,11 +1283,8 @@ internal fun BiliSlider(
                         val usable = (size.width - trackH).coerceAtLeast(1f)
                         val rawFrac = ((change.position.x - trackH * 0.5f) / usable).coerceIn(0f, 1f)
                         val next = snapValue(rawFrac)
+                        tickIfChanged(dragFraction, rawFrac)
                         dragFraction = ((next - start) / span).coerceIn(0f, 1f)
-                        if (abs(next - lastSnappedValue) > 0.0001f) {
-                            lastSnappedValue = next
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
                         currentOnValueChange(next)
                     },
                     onDragEnd = {
@@ -1335,6 +1334,10 @@ internal fun BiliSlider(
             )
         }
     }
+}
+
+internal fun HapticFeedback.performToggleFeedback(checked: Boolean) {
+    performHapticFeedback(if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
 }
 
 @Composable
@@ -1387,13 +1390,17 @@ internal fun BiliSwitch(
     }
 
     val interactiveModifier = if (onCheckedChange != null) {
+        val haptic = LocalHapticFeedback.current
         Modifier.toggleable(
             value = checked,
             enabled = enabled,
             role = Role.Switch,
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
-            onValueChange = onCheckedChange
+            onValueChange = {
+                haptic.performToggleFeedback(it)
+                onCheckedChange(it)
+            }
         )
     } else {
         Modifier

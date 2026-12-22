@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -78,6 +79,7 @@ import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliSwitch
+import com.biliscript.android.ui.theme.performToggleFeedback
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliFormFieldColors
 import com.biliscript.android.ui.theme.codeTextStyle
@@ -330,6 +332,7 @@ internal fun SettingsToggleRow(
     testTag: String? = null
 ) {
     val colors = BiliScriptTheme.colors
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -337,6 +340,7 @@ internal fun SettingsToggleRow(
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clickable(enabled = enabled, role = Role.Switch) {
+                haptic.performToggleFeedback(!checked)
                 onCheckedChange(!checked)
             }
             .padding(vertical = BiliScriptSpacing.detail),

@@ -571,9 +571,10 @@ internal fun CodeBlockView(
                         }
                         BiliTouchIconButton(
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(ClipData.newPlainText(languageBadge, code))
+                                    ?: return@BiliTouchIconButton
+                                clipboard.setPrimaryClip(ClipData.newPlainText(languageBadge, code))
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                 copied = true
                             },
                             contentDescription = if (copied) "已复制代码" else "复制代码",

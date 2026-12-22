@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
@@ -486,7 +487,7 @@ class SettingsCenterAndBackupTest {
     @Test
     fun settingsSectionsMasterDetailRenderProgressiveDisclosureAndPersistUpdates() {
         withIsolatedEnvironment { _, _, store ->
-            composeRule.setContent {
+            val haptics = composeRule.setContentRecordingHaptics {
                 val settings by store.settings.collectAsState()
                 DeviceConfigurationOverride(
                     DeviceConfigurationOverride.ForcedSize(DpSize(720.dp, 900.dp))
@@ -519,6 +520,7 @@ class SettingsCenterAndBackupTest {
 
             composeRule.onNodeWithTag("settings_cost_guard_toggle").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.enableCostGuard }
+            assertEquals(HapticFeedbackType.ToggleOn, haptics.last())
 
             composeRule.onNodeWithTag("settings_entry_voice_search").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_voice_search").assertIsDisplayed()
@@ -534,6 +536,7 @@ class SettingsCenterAndBackupTest {
             // Turn web search off -> hides search parameters; turn back on -> reveals them
             composeRule.onNodeWithTag("settings_web_search_toggle").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { !store.settings.value.webSearchEnabled }
+            assertEquals(HapticFeedbackType.ToggleOff, haptics.last())
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("settings_allow_paid_search_toggle").assertDoesNotExist()
 

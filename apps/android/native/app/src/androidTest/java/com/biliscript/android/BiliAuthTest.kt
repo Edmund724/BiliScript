@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -20,6 +21,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -1010,7 +1013,7 @@ class BiliAuthTest {
             )
         )
 
-        composeRule.setContent {
+        val haptics = composeRule.setContentRecordingHaptics {
             var account by remember { mutableStateOf<AuthAccountState>(AuthAccountState.Anonymous) }
             var keyword by remember { mutableStateOf("") }
 
@@ -1042,6 +1045,11 @@ class BiliAuthTest {
 
         composeRule.onNodeWithTag("watch_history_login_button").performClick()
         composeRule.onNodeWithTag("watch_history_item_BV1his000001").assertIsDisplayed()
+        composeRule.onNodeWithTag("watch_history_list").performTouchInput {
+            swipeDown(startY = height * 0.3f, endY = height * 0.85f)
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf(HapticFeedbackType.GestureThresholdActivate), haptics)
         composeRule.onNodeWithTag("watch_history_item_ep98765").assertIsDisplayed()
         composeRule.onNodeWithText("5:20 / 15:00", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("1:48:34 / 2:55:50", useUnmergedTree = true).assertIsDisplayed()

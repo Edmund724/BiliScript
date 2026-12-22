@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -63,6 +64,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -311,6 +313,7 @@ internal fun BiliLiquidGlassPillTrack(
 
     val safeSelected = if (count > 0) selectedIndex.coerceIn(0, count - 1) else 0
     val currentSelected by rememberUpdatedState(safeSelected)
+    val haptic = LocalHapticFeedback.current
     val currentOnSelect by rememberUpdatedState(onSelectIndex)
     val currentEnabled by rememberUpdatedState(enabled)
     val currentIsEditorial by rememberUpdatedState(colors.isEditorial)
@@ -514,7 +517,10 @@ internal fun BiliLiquidGlassPillTrack(
                             else -> rawX
                         }
                         val nearest = findNearest(boundedX.coerceIn(minCenter, maxCenter))
-                        previewIndex = nearest
+                        if (nearest != previewIndex) {
+                            previewIndex = nearest
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
                         val vx = velocityTracker.calculateVelocity().x.coerceIn(-2400f, 2400f)
                         dragVelocityNorm = if (reducedMotion) {
                             0f
@@ -534,6 +540,9 @@ internal fun BiliLiquidGlassPillTrack(
                     }
                     val projectedX = (centerX.value + releaseVx * 0.085f).coerceIn(minCenter, maxCenter)
                     val finalIndex = if (finishedNormally) findNearest(projectedX) else currentSelected
+                    if (finishedNormally && finalIndex != previewIndex) {
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
 
                     isPressingPill = false
                     isDragging = false

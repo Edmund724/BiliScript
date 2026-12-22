@@ -55,6 +55,7 @@ import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.performToggleFeedback
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliTouchIconButton
@@ -138,6 +139,7 @@ internal fun CardsWidgetCard(
                 file.content.toByteArray(Charsets.UTF_8)
             }.getOrThrow()
             exportNotice = "已保存 ${file.filename}"
+            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
         }
     }
 
@@ -220,7 +222,7 @@ internal fun CardsWidgetCard(
                     parseInlineMathToAnnotatedString(card.back, colors.textPrimary, colors.accent)
                 }
                 val toggleFlip = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptic.performToggleFeedback(!flipped)
                     flipped = !flipped
                 }
 
@@ -335,7 +337,7 @@ internal fun CardsWidgetCard(
                     BiliTouchIconButton(
                         onClick = {
                             if (safeIndex > 0) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                 currentIndex = safeIndex - 1
                             }
                         },
@@ -375,7 +377,7 @@ internal fun CardsWidgetCard(
                     BiliTouchIconButton(
                         onClick = {
                             if (safeIndex < data.cards.lastIndex) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                 currentIndex = safeIndex + 1
                             }
                         },
@@ -409,7 +411,6 @@ internal fun CardsWidgetCard(
                         busy = exportingAction == "share",
                         onClick = {
                             if (exportingAction != null) return@BiliSecondaryButton
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             export("share") { file ->
                                 ArtifactExporter.shareTempFile(
                                     context = context,
@@ -437,7 +438,6 @@ internal fun CardsWidgetCard(
                         busy = exportingAction == "save",
                         onClick = {
                             if (exportingAction != null) return@BiliSecondaryButton
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             export("save") { file ->
                                 ArtifactExporter.launchSafCreateDocument(
                                     launcher = safLauncher,

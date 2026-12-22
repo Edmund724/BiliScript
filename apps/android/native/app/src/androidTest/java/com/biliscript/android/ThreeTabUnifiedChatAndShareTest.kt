@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
@@ -444,7 +445,7 @@ class ThreeTabUnifiedChatAndShareTest {
         withIsolatedStore { store, _ ->
             var wide by mutableStateOf(false)
 
-            composeRule.setContent {
+            val haptics = composeRule.setContentRecordingHaptics {
                 val settings by store.settings.collectAsState()
                 DeviceConfigurationOverride(
                     DeviceConfigurationOverride.ForcedSize(
@@ -477,8 +478,11 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithTag("companion_tab_screen").assertIsDisplayed()
 
             // Middle tab: Unified Chat (对话) starts in pure general mode
-            composeRule.onNodeWithTag("main_tab_chat").performClick()
+            composeRule.onNodeWithTag("main_bottom_nav_pill").performTouchInput {
+                swipeRight(startX = width / 6f, endX = centerX, durationMillis = 500)
+            }
             composeRule.waitForIdle()
+            assertEquals(listOf(HapticFeedbackType.SegmentTick), haptics)
             composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
             composeRule.onNodeWithText("输入问题").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_quick_prompts_column").assertDoesNotExist()

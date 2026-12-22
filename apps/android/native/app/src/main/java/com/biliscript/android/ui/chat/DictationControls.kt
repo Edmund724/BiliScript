@@ -23,8 +23,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
@@ -84,6 +86,9 @@ internal fun DictationControls(voice: ChatDictation) {
 @Composable
 private fun HoldToSpeak(voice: ChatDictation, recording: DictationState.Recording?) {
     val colors = BiliScriptTheme.colors
+    val haptic = LocalHapticFeedback.current
+    fun startRecording() = voice.press { haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
+
     val cancelling = recording?.cancelling == true
     Box(
         modifier = Modifier
@@ -97,7 +102,7 @@ private fun HoldToSpeak(voice: ChatDictation, recording: DictationState.Recordin
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 onClick(if (recording == null) "开始录音" else "结束录音并转写") {
-                    if (recording == null) voice.press() else voice.release(recording, false)
+                    if (recording == null) startRecording() else voice.release(recording, false)
                     true
                 }
             }
@@ -106,14 +111,20 @@ private fun HoldToSpeak(voice: ChatDictation, recording: DictationState.Recordin
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
-                    val current = voice.press() ?: return@awaitEachGesture
+                    val current = startRecording() ?: return@awaitEachGesture
                     var discard = true
                     try {
                         while (true) {
                             val pointer = awaitPointerEvent().changes.singleOrNull() ?: break
                             if (pointer.id != down.id || pointer.isConsumed) break
                             pointer.consume()
-                            current.cancelling = down.position.y - pointer.position.y >= threshold
+                            val cancel = down.position.y - pointer.position.y >= threshold
+                            if (current.cancelling != cancel) {
+                                current.cancelling = cancel
+                                haptic.performHapticFeedback(
+                                    if (cancel) HapticFeedbackType.GestureThresholdActivate else HapticFeedbackType.SegmentTick
+                                )
+                            }
                             if (!pointer.pressed) {
                                 discard = current.cancelling
                                 break

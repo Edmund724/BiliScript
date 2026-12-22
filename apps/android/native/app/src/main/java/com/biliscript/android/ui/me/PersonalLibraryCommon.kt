@@ -39,23 +39,27 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import android.view.KeyEvent
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import com.biliscript.android.ui.navigation.CtrlShortcut
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -194,6 +198,13 @@ internal fun MeLibraryGrid(
     content: LazyGridScope.() -> Unit
 ) {
     val state = rememberPullToRefreshState()
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(state, isRefreshing) {
+        if (isRefreshing) return@LaunchedEffect
+        snapshotFlow { state.distanceFraction > 1f && !state.isAnimating }.collect { ready ->
+            if (ready) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+        }
+    }
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     CtrlShortcut(KeyEvent.KEYCODE_F, "搜索片单") {

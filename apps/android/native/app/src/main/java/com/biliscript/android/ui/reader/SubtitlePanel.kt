@@ -122,6 +122,7 @@ import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.performToggleFeedback
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliSegmentOption
@@ -284,6 +285,7 @@ internal fun SubtitlePanel(
     val palette = BiliScriptTheme.palette
     val isDark = BiliScriptTheme.isDark
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val searchFocus = remember { FocusRequester() }
@@ -990,6 +992,7 @@ internal fun SubtitlePanel(
                             selectedIndices = sortedSelection,
                             cues = currentCues
                         )
+                        if (updated != highlights) haptic.performToggleFeedback(added)
                         onSaveHighlights(updated)
                         actionNotice = if (added) "已高亮选中字幕" else "已取消选中字幕高亮"
                     },
@@ -1106,7 +1109,7 @@ private fun SubtitleCueRow(
                     .sizeIn(minWidth = 56.dp, minHeight = BiliScriptTouchMin)
                     .clip(RoundedCornerShape(BiliScriptRadius.sm))
                     .clickable(role = Role.Button) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         onJumpToBilibili(cue.from)
                     }
                     .padding(BiliScriptSpacing.related)
@@ -1131,10 +1134,7 @@ private fun SubtitleCueRow(
                     .combinedClickable(
                         enabled = !isStreamingPreview,
                         onClick = onSelect,
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onLongPress()
-                        }
+                        onLongClick = onLongPress
                     )
                     .padding(
                         start = BiliScriptSpacing.detail,

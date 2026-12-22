@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -871,7 +872,7 @@ class SubtitleAndQuoteExportTest {
             clip = clip.copy(subtitleBody = cues)
         )
 
-        composeRule.setContent {
+        val haptics = composeRule.setContentRecordingHaptics {
             DeviceConfigurationOverride(
                 DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 720.dp))
             ) {
@@ -962,6 +963,7 @@ class SubtitleAndQuoteExportTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("subtitle_cue_body_1").performTouchInput { longClick() }
         composeRule.waitForIdle()
+        assertEquals(1, haptics.count { it == HapticFeedbackType.LongPress })
         composeRule.onNodeWithTag("subtitle_cue_body_3").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("subtitle_selection_count").assertTextContains("已选 3 条", substring = true)
@@ -973,6 +975,10 @@ class SubtitleAndQuoteExportTest {
         composeRule.onNodeWithTag("subtitle_cue_highlight_bar_1").assertIsDisplayed()
         composeRule.onNodeWithTag("subtitle_cue_highlight_bar_2").assertIsDisplayed()
         composeRule.onNodeWithTag("subtitle_cue_highlight_bar_3").assertIsDisplayed()
+        assertEquals(HapticFeedbackType.ToggleOn, haptics.last())
+        composeRule.onNodeWithTag("subtitle_action_highlight").performClick()
+        composeRule.onNodeWithTag("subtitle_cue_highlight_bar_1").assertDoesNotExist()
+        assertEquals(HapticFeedbackType.ToggleOff, haptics.last())
 
         // Copy subtitle text & copy timestamped BiliBili URL
         composeRule.onNodeWithTag("subtitle_action_copy").performClick()

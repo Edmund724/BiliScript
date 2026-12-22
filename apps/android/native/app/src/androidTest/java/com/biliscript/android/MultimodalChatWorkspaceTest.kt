@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
@@ -692,7 +693,7 @@ class MultimodalChatWorkspaceTest {
             ChatMessageRecord(id = "u2", role = "user", content = "", userInput = "")
         )
 
-        composeRule.setContent {
+        val haptics = composeRule.setContentRecordingHaptics {
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
                 Box(modifier = Modifier.size(width = 410.dp, height = 780.dp)) {
                     ChatPanel(
@@ -713,6 +714,7 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("chat_msg_user_menu_u1").performClick()
         composeRule.onNodeWithTag("chat_user_copy_u1").assertDoesNotExist()
         composeRule.onNodeWithTag("chat_msg_user_menu_u1").performTouchInput { longClick() }
+        composeRule.runOnIdle { assertEquals(1, haptics.count { it == HapticFeedbackType.LongPress }) }
         composeRule.onNodeWithTag("chat_user_copy_u1").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_user_select_u1").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_msg_edit_u1").assertIsDisplayed()

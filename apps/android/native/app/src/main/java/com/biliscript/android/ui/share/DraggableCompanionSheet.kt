@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -55,6 +56,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -97,6 +99,7 @@ internal fun DraggableCompanionSheet(
     content: @Composable (requestFullSheet: () -> Unit, requestDismiss: () -> Unit) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
     val currentDetent by rememberUpdatedState(detent)
@@ -141,6 +144,20 @@ internal fun DraggableCompanionSheet(
             currentOnDismiss()
         }
 
+        fun dragSheetTo(next: Float) {
+            scope.launch {
+                val enteringDismiss = offsetY.value <= dismissThresholdPx && next > dismissThresholdPx
+                offsetY.snapTo(next)
+                if (enteringDismiss) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+            }
+        }
+
+        fun selectDetent(next: CompanionSheetDetent) {
+            if (next == currentDetent) return
+            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            currentOnDetentChange(next)
+        }
+
         suspend fun settleSheet(velocityY: Float) {
             if (dismissed) return
             val current = offsetY.value
@@ -160,7 +177,7 @@ internal fun DraggableCompanionSheet(
             if (nextTarget == null) {
                 requestDismiss()
             } else {
-                currentOnDetentChange(nextTarget)
+                selectDetent(nextTarget)
                 val targetPx = if (nextTarget == CompanionSheetDetent.Full) fullOffsetPx else halfOffsetPx
                 offsetY.animateTo(targetPx, settleSpec)
             }
@@ -191,7 +208,7 @@ internal fun DraggableCompanionSheet(
                         if (offsetY.value > restingOffset) {
                             val next = (offsetY.value + available.y).coerceAtLeast(restingOffset)
                             val delta = next - offsetY.value
-                            scope.launch { offsetY.snapTo(next) }
+                            dragSheetTo(next)
                             return Offset(0f, delta)
                         }
                     }
@@ -213,7 +230,7 @@ internal fun DraggableCompanionSheet(
                         dragging = true
                         val next = (offsetY.value + available.y).coerceIn(fullOffsetPx, viewportHeightPx)
                         val delta = next - offsetY.value
-                        scope.launch { offsetY.snapTo(next) }
+                        dragSheetTo(next)
                         return Offset(0f, delta)
                     }
                     return Offset.Zero
@@ -349,10 +366,7 @@ internal fun DraggableCompanionSheet(
                                     change.consume()
                                     trackedY = (trackedY + dragAmount).coerceIn(fullOffsetPx, viewportHeightPx)
                                     tracker.addPosition(change.uptimeMillis, Offset(0f, trackedY))
-                                    val targetY = trackedY
-                                    scope.launch {
-                                        offsetY.snapTo(targetY)
-                                    }
+                                    dragSheetTo(trackedY)
                                 },
                                 onDragCancel = {
                                     dragging = false
@@ -376,7 +390,7 @@ internal fun DraggableCompanionSheet(
                             } else {
                                 CompanionSheetDetent.Full
                             }
-                            currentOnDetentChange(next)
+                            selectDetent(next)
                         }
                         .semantics {
                             contentDescription = if (detent == CompanionSheetDetent.Full) {

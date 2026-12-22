@@ -122,7 +122,7 @@ internal fun OverviewTime(seconds: Double, onJump: (Double) -> Unit, modifier: M
     Box(
         modifier.sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 onJump(seconds)
             }
             .semantics { contentDescription = "跳转到 B 站 $label" },

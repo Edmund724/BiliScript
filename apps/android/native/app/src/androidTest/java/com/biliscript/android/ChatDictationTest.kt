@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -71,6 +72,7 @@ class ChatDictationTest {
         ): RecordedSpeech {
             captures++
             onFrame(maxSeconds - 5, 0.75f)
+            onFrame(maxSeconds - 5, 0.5f)
             if (!reachedLimit) released.await()
             return RecordedSpeech(ByteArray(32_000) { it.toByte() }, atLimit = reachedLimit)
         }
@@ -86,9 +88,9 @@ class ChatDictationTest {
         }
     }
 
-    private fun open() {
+    private fun open(): List<HapticFeedbackType> {
         runBlocking { host.configureAsr() }
-        compose.setContent {
+        val haptics = compose.setContentRecordingHaptics {
             BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
                 ChatPanel(
                     input = ChatPanelInput(
@@ -109,6 +111,7 @@ class ChatDictationTest {
         assertEquals(0, captures)
         compose.onNodeWithText("同意并继续").performClick()
         waitForTag("chat_dictation_hold")
+        return haptics
     }
 
     private fun waitForTag(tag: String) {
@@ -123,6 +126,27 @@ class ChatDictationTest {
         compose.onNodeWithTag("chat_dictation_hold").performTouchInput { down(center) }
         compose.onNodeWithText("剩余 5 秒").assertExists()
         compose.onNodeWithTag("chat_dictation_hold").performTouchInput { up() }
+    }
+
+    @Test
+    fun recordingAndCancelBoundaryEachGiveOneCue() {
+        val haptics = open()
+        val before = haptics.size
+        val hold = compose.onNodeWithTag("chat_dictation_hold")
+        hold.performTouchInput { down(center) }
+        compose.onNodeWithText("剩余 5 秒").assertExists()
+        hold.performTouchInput {
+            moveBy(Offset(0f, -height * 2f))
+            moveBy(Offset(0f, -height.toFloat()))
+        }
+        compose.onNodeWithText("松手取消").assertExists()
+        hold.performTouchInput { moveTo(center) }
+        compose.onNodeWithText("松手转写，上滑取消").assertExists()
+        assertEquals(
+            listOf(HapticFeedbackType.Confirm, HapticFeedbackType.GestureThresholdActivate, HapticFeedbackType.SegmentTick),
+            haptics.drop(before)
+        )
+        hold.performTouchInput { cancel() }
     }
 
     @Test

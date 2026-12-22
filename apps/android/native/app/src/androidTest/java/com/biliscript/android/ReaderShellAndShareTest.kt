@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -544,7 +545,7 @@ class ReaderShellAndShareTest {
         var dismissed = false
         var detent by mutableStateOf(CompanionSheetDetent.Half)
 
-        composeRule.setContent {
+        val haptics = composeRule.setContentRecordingHaptics {
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
                 Box(modifier = Modifier.size(width = 400.dp, height = 800.dp)) {
                     DraggableCompanionSheet(
@@ -588,6 +589,7 @@ class ReaderShellAndShareTest {
         }
         composeRule.waitForIdle()
         assertFalse("Scrolling inside a long list must not dismiss the companion sheet", dismissed)
+        assertTrue(haptics.isEmpty())
         assertEquals(CompanionSheetDetent.Half, detent)
 
         composeRule.onNodeWithTag("companion_sheet_handle").performClick()
@@ -600,6 +602,7 @@ class ReaderShellAndShareTest {
         composeRule.onNodeWithTag("companion_sheet_handle").performClick()
         composeRule.waitUntil(3_000) { detent == CompanionSheetDetent.Half }
         composeRule.waitForIdle()
+        assertEquals(listOf(HapticFeedbackType.SegmentTick, HapticFeedbackType.SegmentTick), haptics)
 
         composeRule.onNodeWithTag("companion_sheet_scrim").performTouchInput {
             click(Offset(centerX, 40f))
