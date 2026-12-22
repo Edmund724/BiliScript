@@ -62,8 +62,10 @@ import { createBatchSummaryController } from "./batch-summary-controller.js";
 import { desktopPlayer } from "../sync.js";
 import {
   doesConversationMatchCurrentContext,
-  hasCompletedSummaryTurn
+  hasCompletedSummaryTurn,
+  hasSummaryTurn
 } from "@biliscript/core/ai/conversation";
+import type { ChatConversationSummaryItem } from "@biliscript/reader/chat/conversation-types";
 import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/current-default-prompts";
 import { getSettings } from "../../core/runtime.js";
 import { createExplainIntentController } from "../explain-intent.js";
@@ -967,6 +969,18 @@ async function openBatchSummaryConversation(
   return opened;
 }
 
+async function loadMatchingVideoConversations(): Promise<ChatConversationSummaryItem[]> {
+  await chatDomain.loadConversations().catch(() => {});
+  const liveContext = chatSessionState.liveContextData || chatSessionState.contextData;
+  const liveKey = String(chatSessionState.liveContextKey || chatSessionState.currentContextKey || "").trim();
+  return chatSessionState.savedConversations.filter(
+    (item): item is ChatConversationSummaryItem =>
+      item.kind === "chat" &&
+      item.messageCount >= 2 &&
+      doesConversationMatchCurrentContext(item, liveContext, liveKey)
+  );
+}
+
 function pausePlaybackDuringBatch(): () => void {
   const bridge = getSidePanelBridgeRuntime();
   if (bridge) {
@@ -1030,22 +1044,21 @@ const batchController = createBatchSummaryController({
   syncContext: ({ forceRefresh }) =>
     chatDomain.loadContextState({ forceRefresh, silent: true, preserveInput: true }),
   findExistingSummary: async () => {
-    await chatDomain.loadConversations().catch(() => {});
-    const liveContext = chatSessionState.liveContextData || chatSessionState.contextData;
-    const liveKey = String(chatSessionState.liveContextKey || chatSessionState.currentContextKey || "").trim();
-    const candidates = chatSessionState.savedConversations.filter(
-      (item) =>
-        item.kind === "chat" &&
-        item.messageCount >= 2 &&
-        doesConversationMatchCurrentContext(item, liveContext, liveKey)
-    );
-    for (const candidate of candidates) {
+    for (const candidate of await loadMatchingVideoConversations()) {
       const full = await readConversationById(candidate.id).catch(() => null);
       if (full && full.kind === "chat" && hasCompletedSummaryTurn(full.messages)) {
         return full.id;
       }
     }
     return null;
+  },
+  deleteExistingSummaries: async () => {
+    for (const candidate of await loadMatchingVideoConversations()) {
+      const full = await readConversationById(candidate.id).catch(() => null);
+      if (full && full.kind === "chat" && hasSummaryTurn(full.messages)) {
+        await chatDomain.deleteConversation(candidate.id).catch(() => null);
+      }
+    }
   },
   ensureOnDemandAsr: ({ isStillActive, signal }) =>
     ensureOnDemandAsrSubtitle({

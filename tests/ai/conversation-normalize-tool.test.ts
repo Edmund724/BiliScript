@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   hasCompletedSummaryTurn,
+  hasSummaryTurn,
   normalizeConversations
 } from "@biliscript/core/ai/conversation";
 
@@ -134,6 +135,19 @@ describe("normalizeConversations 联网搜索 tool 字段透传", () => {
     ).toBe(false);
     expect(
       hasCompletedSummaryTurn([
+        { role: "user", content: "问" },
+        { role: "assistant", content: "普通回答" }
+      ])
+    ).toBe(false);
+
+    expect(
+      hasSummaryTurn([
+        { role: "user", content: "总结" },
+        { role: "assistant", content: "半截总结", turnKind: "player-ai", stopped: true }
+      ])
+    ).toBe(true);
+    expect(
+      hasSummaryTurn([
         { role: "user", content: "问" },
         { role: "assistant", content: "普通回答" }
       ])

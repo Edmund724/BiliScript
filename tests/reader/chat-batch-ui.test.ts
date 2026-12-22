@@ -56,18 +56,21 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
 
     triggerBtn.click();
     expect(popoverEl.hidden).toBe(false);
-    expect(popoverEl.textContent).toContain("已有总结也重新生成（保留旧对话）");
-    expect(popoverEl.textContent).not.toContain("覆盖");
+    const policyEl = popoverEl.querySelector<HTMLSelectElement>('[data-batch-field="existingSummaryPolicy"]')!;
+    expect([...policyEl.options].map((option) => [option.value, option.textContent])).toEqual([
+      ["skip", "跳过"],
+      ["regenerate", "重新生成（保留旧对话）"],
+      ["overwrite", "覆盖（删除旧总结对话后重新生成）"]
+    ]);
+    expect(policyEl.value).toBe("skip");
     const promptEl = popoverEl.querySelector<HTMLTextAreaElement>('[data-batch-field="prompt"]')!;
     const maxCountEl = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="maxCount"]')!;
     const stopBvidEl = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="stopBvid"]')!;
-    const overwriteEl = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="overwriteExisting"]')!;
     const skipNoSubEl = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="skipNoSubtitle"]')!;
     const form = popoverEl.querySelector<HTMLFormElement>(".chat-batch-form")!;
     const errorEl = popoverEl.querySelector<HTMLElement>(".chat-batch-error")!;
 
     expect(promptEl.value).toBe(defaultPrompt);
-    expect(overwriteEl.checked).toBe(false);
     expect(skipNoSubEl.checked).toBe(false);
 
     stopBvidEl.value = "invalid-bv";
@@ -80,7 +83,7 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     promptEl.dispatchEvent(new Event("input", { bubbles: true }));
     maxCountEl.value = "5";
     stopBvidEl.value = "BV1Target0001";
-    overwriteEl.checked = true;
+    policyEl.value = "overwrite";
     skipNoSubEl.checked = true;
     form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
 
@@ -89,7 +92,7 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
       prompt: "当次临时改写提示词",
       maxCount: 5,
       stopBvid: "BV1Target0001",
-      overwriteExisting: true,
+      existingSummaryPolicy: "overwrite",
       skipNoSubtitle: true
     });
 
@@ -98,7 +101,7 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     expect(promptEl.value).toBe(defaultPrompt);
     expect(maxCountEl.value).toBe("");
     expect(stopBvidEl.value).toBe("");
-    expect(overwriteEl.checked).toBe(false);
+    expect(policyEl.value).toBe("skip");
     expect(skipNoSubEl.checked).toBe(false);
     ui.dispose();
   });
@@ -110,7 +113,7 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
       prompt: "总结",
       maxCount: 3,
       stopBvid: null,
-      overwriteExisting: false,
+      existingSummaryPolicy: "skip",
       skipNoSubtitle: false
     });
 

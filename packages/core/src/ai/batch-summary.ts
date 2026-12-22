@@ -18,6 +18,8 @@ export type BatchItemStage =
 
 export type BatchItemOutcome = "success" | "skipped" | "failed";
 
+export type BatchExistingSummaryPolicy = "skip" | "regenerate" | "overwrite";
+
 export type BatchSkipReason = "existing-summary" | "no-subtitle-skipped" | "asr-manual-only";
 
 export type BatchStopReason =
@@ -32,7 +34,7 @@ export interface BatchSummaryConfig {
   readonly prompt: string;
   readonly maxCount: number | null;
   readonly stopBvid: string | null;
-  readonly overwriteExisting: boolean;
+  readonly existingSummaryPolicy: BatchExistingSummaryPolicy;
   readonly skipNoSubtitle: boolean;
 }
 
@@ -40,7 +42,7 @@ export interface BatchSummaryConfigInput {
   prompt?: unknown;
   maxCount?: unknown;
   stopBvid?: unknown;
-  overwriteExisting?: unknown;
+  existingSummaryPolicy?: unknown;
   skipNoSubtitle?: unknown;
 }
 
@@ -129,6 +131,12 @@ export function parseBatchStopBvid(
   return { ok: false, error: "截止 BV 号格式无效，请输入如 BV1xx411c7mD 或完整视频链接" };
 }
 
+export function normalizeBatchExistingSummaryPolicy(
+  value: unknown
+): BatchExistingSummaryPolicy {
+  return value === "regenerate" || value === "overwrite" ? value : "skip";
+}
+
 export function parseBatchMaxCount(
   raw: unknown
 ): { ok: true; maxCount: number | null } | { ok: false; error: string } {
@@ -165,7 +173,7 @@ export function validateBatchSummaryConfig(
       prompt,
       maxCount: maxCountResult.maxCount,
       stopBvid: stopBvidResult.bvid,
-      overwriteExisting: Boolean(input.overwriteExisting),
+      existingSummaryPolicy: normalizeBatchExistingSummaryPolicy(input.existingSummaryPolicy),
       skipNoSubtitle: Boolean(input.skipNoSubtitle)
     }
   };

@@ -46,11 +46,15 @@ export function buildChatBatchPopoverHtml(): string {
             <input class="chat-batch-input chat-batch-input-mono" data-batch-field="stopBvid" type="text" autocomplete="off" spellcheck="false" placeholder="留空跑完列表" />
           </label>
         </div>
+        <label class="chat-batch-field">
+          <span class="chat-batch-label">已有总结时</span>
+          <select class="chat-batch-input" data-batch-field="existingSummaryPolicy">
+            <option value="skip">跳过</option>
+            <option value="regenerate">重新生成（保留旧对话）</option>
+            <option value="overwrite">覆盖（删除旧总结对话后重新生成）</option>
+          </select>
+        </label>
         <div class="chat-batch-options">
-          <label class="chat-batch-check">
-            <input type="checkbox" data-batch-field="overwriteExisting" />
-            <span>已有总结也重新生成（保留旧对话）</span>
-          </label>
           <label class="chat-batch-check">
             <input type="checkbox" data-batch-field="skipNoSubtitle" />
             <span>跳过无字幕视频</span>
@@ -198,7 +202,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
   let currentSnapshot: BatchSummarySnapshot | null = null;
   const abortController = new AbortController();
 
-  function getField<T extends HTMLInputElement | HTMLTextAreaElement>(name: string): T | null {
+  function getField<T extends HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(name: string): T | null {
     return deps.popoverEl?.querySelector<T>(`[data-batch-field="${name}"]`) ?? null;
   }
 
@@ -244,12 +248,12 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     const promptEl = getField<HTMLTextAreaElement>("prompt");
     const maxCountEl = getField<HTMLInputElement>("maxCount");
     const stopBvidEl = getField<HTMLInputElement>("stopBvid");
-    const overwriteEl = getField<HTMLInputElement>("overwriteExisting");
+    const existingSummaryPolicyEl = getField<HTMLSelectElement>("existingSummaryPolicy");
     const skipNoSubtitleEl = getField<HTMLInputElement>("skipNoSubtitle");
     if (promptEl) promptEl.value = deps.getDefaultPrompt();
     if (maxCountEl) maxCountEl.value = "";
     if (stopBvidEl) stopBvidEl.value = "";
-    if (overwriteEl) overwriteEl.checked = false;
+    if (existingSummaryPolicyEl) existingSummaryPolicyEl.value = "skip";
     if (skipNoSubtitleEl) skipNoSubtitleEl.checked = false;
     setError(null);
   }
@@ -308,7 +312,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
         prompt: getField<HTMLTextAreaElement>("prompt")?.value ?? "",
         maxCount: getField<HTMLInputElement>("maxCount")?.value ?? "",
         stopBvid: getField<HTMLInputElement>("stopBvid")?.value ?? "",
-        overwriteExisting: getField<HTMLInputElement>("overwriteExisting")?.checked ?? false,
+        existingSummaryPolicy: getField<HTMLSelectElement>("existingSummaryPolicy")?.value ?? "skip",
         skipNoSubtitle: getField<HTMLInputElement>("skipNoSubtitle")?.checked ?? false
       },
       deps.getDefaultPrompt()

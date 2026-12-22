@@ -555,6 +555,12 @@ export function formatConversationTimestamp(value: unknown): string {
   return `${year}-${month}-${day} ${hours}:${minutes}`;
 }
 
+export function hasSummaryTurn(messages: readonly ChatSessionMessage[]): boolean {
+  return messages.some(
+    (message) => message.role === "assistant" && message.turnKind === "player-ai"
+  );
+}
+
 export function hasCompletedSummaryTurn(messages: readonly ChatSessionMessage[]): boolean {
   return messages.some(
     (message) =>

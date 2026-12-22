@@ -86,6 +86,7 @@ export interface CreateBatchSummaryControllerDeps {
   readonly startSubtitleFetch: () => Promise<unknown> | void;
   readonly syncContext: (opts: { forceRefresh: boolean }) => Promise<boolean>;
   readonly findExistingSummary: (video: BatchCurrentVideoState) => Promise<string | null>;
+  readonly deleteExistingSummaries: (video: BatchCurrentVideoState) => Promise<void> | void;
   readonly ensureOnDemandAsr: (opts: {
     isStillActive: () => boolean;
     signal?: AbortSignal;
@@ -737,7 +738,10 @@ export function createBatchSummaryController(
       machine.beginVideo(current, "loading-context");
       emit(machine.getSnapshot());
 
-      if (!config.overwriteExisting) {
+      if (config.existingSummaryPolicy === "overwrite") {
+        await Promise.resolve(deps.deleteExistingSummaries(current)).catch(() => {});
+        if (!isRunActive(expectedRunId) || !machine) return false;
+      } else if (config.existingSummaryPolicy === "skip") {
         const existingId = await deps.findExistingSummary(current).catch(() => null);
         if (!isRunActive(expectedRunId) || !machine) return false;
         if (existingId) {

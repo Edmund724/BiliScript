@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConversationId } from "@biliscript/core/shared/brand";
 import type { DanmakuDigest } from "@biliscript/core/shared/video-dto";
+import type { OrdinaryConversation } from "@biliscript/reader/chat/conversation-types";
 import type { SidePanelBridgeRuntime } from "../../apps/extension/src/shared/side-panel-runtime-hooks.js";
 import { createSubtitleIdbStore, type SubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
@@ -459,6 +460,89 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
       summaries.find((item) => item.kind === "chat" && item.contextRef?.bvid === bvid);
     expect(latestFor("BV1batch00001")?.id).not.toBe("conv-ordinary-v1");
     expect(latestFor("BV1batch00002")?.id).not.toBe("conv-interrupted-v2");
+  });
+
+  it("覆盖策略会删除该视频的旧总结对话并保留普通对话，再重新生成新总结", async () => {
+    createPlayerHostDom();
+    const videoUrl = "https://www.bilibili.com/video/BV1batch00001/?biliscript_reader=1";
+    const contextRef = {
+      site: "bilibili" as const,
+      bvid: "BV1batch00001",
+      cid: "101",
+      pageIndex: 1,
+      title: "合集第一集",
+      url: videoUrl
+    };
+    const saveConversation = (
+      id: string,
+      title: string,
+      messages: OrdinaryConversation["messages"]
+    ) =>
+      conversationStorage.saveConversationEntry(
+        {
+          id: parseConversationId(id)!,
+          kind: "chat",
+          title,
+          contextKey: "video:BV1batch00001|101",
+          contextTitle: "合集第一集",
+          contextUrl: videoUrl,
+          isVideoContext: true,
+          createdAt: 1000,
+          updatedAt: 1000,
+          contextRef,
+          messages
+        },
+        { storage: storageLocal }
+      );
+    await saveConversation("conv-old-summary", "旧总结", [
+      { role: "user", content: "总结" },
+      { role: "assistant", content: "旧总结内容", turnKind: "player-ai" }
+    ]);
+    await saveConversation("conv-old-partial", "旧中断总结", [
+      { role: "user", content: "总结" },
+      { role: "assistant", content: "半截", stopped: true, turnKind: "player-ai" }
+    ]);
+    await saveConversation("conv-normal", "普通对话", [
+      { role: "user", content: "问题" },
+      { role: "assistant", content: "普通回答" }
+    ]);
+
+    setLocationUrl(videoUrl);
+    state.clip.site = "bilibili";
+    state.clip.bvid = "BV1batch00001";
+    state.clip.cid = "101";
+    state.clip.pageIndex = 1;
+    state.clip.title = "合集第一集";
+    state.clip.currentClipSignature = "BV1batch00001|1";
+    state.clip.subtitleFetchState = "ready";
+    state.clip.subtitleBody = [{ from: 0, to: 20, content: "第一集字幕内容" }];
+
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+    const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
+    const popover = document.getElementById(ids.readingChatBatchPopover) as HTMLElement;
+    const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
+
+    batchBtn.click();
+    popover.querySelector<HTMLSelectElement>('[data-batch-field="existingSummaryPolicy"]')!.value =
+      "overwrite";
+    popover.querySelector<HTMLInputElement>('[data-batch-field="stopBvid"]')!.value = "BV1batch00001";
+    popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
+      new Event("submit", { cancelable: true, bubbles: true })
+    );
+
+    await vi.waitFor(() => {
+      expect(bar.dataset.state).toBe("completed");
+    });
+
+    expect(sentTurns.map((turn) => turn.bvid)).toEqual(["BV1batch00001"]);
+    expect(bar.textContent).toContain("成功 1 · 跳过 0 · 失败 0");
+    const summaries = await conversationStorage.listConversationSummaries(storageLocal);
+    const summaryIds = summaries.map((item) => item.id);
+    expect(summaryIds).toContain("conv-normal");
+    expect(summaryIds).not.toContain("conv-old-summary");
+    expect(summaryIds).not.toContain("conv-old-partial");
+    expect(summaries).toHaveLength(2);
   });
 
   it("原生侧边栏宿主：经桥接后台静默连跑并同步自动 ASR 抑制、热切迁移快照不含批量态，关闭事件立即中止复位", async () => {

@@ -52,6 +52,7 @@ interface HostHarnessOptions {
   loopToIndex?: number;
   asrAutoFallback?: AsrAutoFallbackMode;
   existingByBvid?: Record<string, string>;
+  summaryIdsByBvid?: Record<string, string[]>;
   asrBehavior?: (
     clip: BatchHostClipSnapshot,
     opts?: { signal?: AbortSignal }
@@ -90,6 +91,7 @@ function makeHostHarness(playlist: BatchHostClipSnapshot[], options: HostHarness
   const asrCalls: string[] = [];
   const navigatedUrls: string[] = [];
   const openedConversations: string[] = [];
+  const deletedSummaries: string[] = [];
   const stopActiveTurn = vi.fn(async () => {});
 
   const emitHostUrlChange = () => handlers?.onHostUrlChange();
@@ -149,6 +151,10 @@ function makeHostHarness(playlist: BatchHostClipSnapshot[], options: HostHarness
       return options.syncContext?.(contextSyncCalls) ?? true;
     },
     findExistingSummary: async (video) => options.existingByBvid?.[video.bvid ?? ""] ?? null,
+    deleteExistingSummaries: (video) => {
+      const ids = options.summaryIdsByBvid?.[video.bvid ?? ""] ?? [];
+      deletedSummaries.push(...ids);
+    },
     ensureOnDemandAsr: async (opts) => {
       asrCalls.push(currentClip.bvid);
       if (options.asrBehavior) {
@@ -236,6 +242,7 @@ function makeHostHarness(playlist: BatchHostClipSnapshot[], options: HostHarness
     asrCalls,
     navigatedUrls,
     openedConversations,
+    deletedSummaries,
     stopActiveTurn,
     getClip: () => currentClip,
     setClip: (next: Partial<BatchHostClipSnapshot>) => {
@@ -256,7 +263,7 @@ const BASE_CONFIG: BatchSummaryConfig = {
   prompt: "当次批量总结提示词",
   maxCount: null,
   stopBvid: null,
-  overwriteExisting: false,
+  existingSummaryPolicy: "skip",
   skipNoSubtitle: false
 };
 
@@ -429,11 +436,11 @@ describe("batch-summary-controller 核心编排、异步竞态与跨视频定位
     expect(timeoutHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00001"]);
   });
 
-  it("已有总结默认跳过并携带 conversationId（不消耗次数上限），勾选重新生成时新建对话且保留旧对话", async () => {
+  it("已有总结支持跳过、保留旧对话重新生成、删除旧总结对话覆盖三种策略", async () => {
     const skipHarness = makeHostHarness([makeClip(1), makeClip(2)], {
       existingByBvid: { BV1batch00001: "old-conv-1" }
     });
-    skipHarness.controller.start({ ...BASE_CONFIG, maxCount: 1, overwriteExisting: false });
+    skipHarness.controller.start({ ...BASE_CONFIG, maxCount: 1, existingSummaryPolicy: "skip" });
     await vi.waitFor(() => expect(skipHarness.controller.getSnapshot()?.status).toBe("completed"));
     expect(skipHarness.controller.getSnapshot()).toMatchObject({
       stopReason: "max-count",
@@ -447,13 +454,25 @@ describe("batch-summary-controller 核心编排、异步竞态与跨视频定位
       conversationId: "old-conv-1"
     });
     expect(skipHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00002"]);
+    expect(skipHarness.deletedSummaries).toEqual([]);
 
-    const overwriteHarness = makeHostHarness([makeClip(1)], {
+    const regenerateHarness = makeHostHarness([makeClip(1)], {
       existingByBvid: { BV1batch00001: "old-conv-1" }
     });
-    overwriteHarness.controller.start({ ...BASE_CONFIG, overwriteExisting: true });
+    regenerateHarness.controller.start({ ...BASE_CONFIG, existingSummaryPolicy: "regenerate" });
+    await vi.waitFor(() => expect(regenerateHarness.controller.getSnapshot()?.status).toBe("completed"));
+    expect(regenerateHarness.controller.getSnapshot()?.successCount).toBe(1);
+    expect(regenerateHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00001"]);
+    expect(regenerateHarness.deletedSummaries).toEqual([]);
+
+    const overwriteHarness = makeHostHarness([makeClip(1)], {
+      existingByBvid: { BV1batch00001: "old-conv-1" },
+      summaryIdsByBvid: { BV1batch00001: ["old-conv-1", "old-conv-2"] }
+    });
+    overwriteHarness.controller.start({ ...BASE_CONFIG, existingSummaryPolicy: "overwrite" });
     await vi.waitFor(() => expect(overwriteHarness.controller.getSnapshot()?.status).toBe("completed"));
     expect(overwriteHarness.controller.getSnapshot()?.successCount).toBe(1);
+    expect(overwriteHarness.deletedSummaries).toEqual(["old-conv-1", "old-conv-2"]);
     expect(overwriteHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00001"]);
   });
 

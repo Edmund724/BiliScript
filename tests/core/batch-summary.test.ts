@@ -45,7 +45,7 @@ describe("batch-summary 配置校验与归一化", () => {
         prompt: "全局默认总结词",
         maxCount: null,
         stopBvid: null,
-        overwriteExisting: false,
+        existingSummaryPolicy: "skip",
         skipNoSubtitle: false
       }
     });
@@ -55,7 +55,7 @@ describe("batch-summary 配置校验与归一化", () => {
         prompt: "当次临时提示词",
         maxCount: "3",
         stopBvid: "BV1Stop00001",
-        overwriteExisting: true,
+        existingSummaryPolicy: "overwrite",
         skipNoSubtitle: true
       },
       "全局默认总结词"
@@ -66,9 +66,27 @@ describe("batch-summary 配置校验与归一化", () => {
         prompt: "当次临时提示词",
         maxCount: 3,
         stopBvid: "BV1Stop00001",
-        overwriteExisting: true,
+        existingSummaryPolicy: "overwrite",
         skipNoSubtitle: true
       }
+    });
+
+    const regenerate = validateBatchSummaryConfig(
+      { existingSummaryPolicy: "regenerate" },
+      "全局默认总结词"
+    );
+    expect(regenerate).toMatchObject({
+      ok: true,
+      config: { existingSummaryPolicy: "regenerate" }
+    });
+
+    const invalid = validateBatchSummaryConfig(
+      { existingSummaryPolicy: "unknown" },
+      "全局默认总结词"
+    );
+    expect(invalid).toMatchObject({
+      ok: true,
+      config: { existingSummaryPolicy: "skip" }
     });
   });
 });
@@ -117,7 +135,7 @@ describe("batch-summary 状态机：上限、截止 BV、循环检测与暂停�
       prompt: "总结",
       maxCount: 2,
       stopBvid: null,
-      overwriteExisting: false,
+      existingSummaryPolicy: "skip",
       skipNoSubtitle: false
     });
 
@@ -148,7 +166,7 @@ describe("batch-summary 状态机：上限、截止 BV、循环检测与暂停�
       prompt: "总结",
       maxCount: 2,
       stopBvid: null,
-      overwriteExisting: false,
+      existingSummaryPolicy: "skip",
       skipNoSubtitle: false
     });
     allFailedMachine.beginVideo({ bvid: "BV1f00000001", pageIndex: 1, title: "失败1", url: "https://www.bilibili.com/video/BV1f00000001/" });
@@ -165,7 +183,7 @@ describe("batch-summary 状态机：上限、截止 BV、循环检测与暂停�
       prompt: "总结",
       maxCount: 10,
       stopBvid: "BV1target002",
-      overwriteExisting: false,
+      existingSummaryPolicy: "skip",
       skipNoSubtitle: false
     });
 
