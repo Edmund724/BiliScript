@@ -3,6 +3,7 @@ import type { ResolveThinkingInput } from "@biliscript/core/ai/thinking-profiles
 import type { SETTINGS_OPTIONS } from "@biliscript/core/settings/options";
 import type { translationLanguageView } from "@biliscript/core/subtitle/selection";
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
+import type { TransferKind } from "@biliscript/core/settings/credential-transfer";
 import type { ReaderHost, ReaderProvider, ReaderProviderKind } from "./core-worker/host-contracts";
 
 export type AndroidThemeMode = "system" | "light" | "dark";
@@ -23,9 +24,9 @@ export type AndroidSettings = AndroidKnownSettings & AndroidExtraSettings & {
 
 export type AndroidSettingsPatch = Partial<AndroidKnownSettings & AndroidExtraSettings>;
 
-export interface TransferEntry {
+export interface TransferPreviewEntry {
   index: number;
-  kind: "ai" | "asr" | "search" | "translation";
+  kind: TransferKind;
   name: string;
   baseUrl: string;
   previousBaseUrl: string;
@@ -48,7 +49,7 @@ export type AndroidSettingsCommands = Omit<
   saveSettings(changes: AndroidSettingsPatch): Promise<void>;
   listPresets(kind: ReaderProviderKind): Promise<ReaderProvider[]>;
   importSettings(jsonText: string): Promise<void>;
-  previewTransfer(token: string, text: string, expiresAtMillis: number): Promise<TransferEntry[]>;
+  previewTransfer(token: string, text: string, expiresAtMillis: number): Promise<TransferPreviewEntry[]>;
   confirmTransfer(token: string, selected: number[], replacements: number[]): Promise<void>;
   cancelTransfer(token: string): Promise<void>;
   exportSettings(): Promise<string>;

@@ -12,7 +12,10 @@ import { decodeTencentCredentials, encodeTencentCredentials } from "@biliscript/
 import { isRecord } from "@biliscript/core/shared/record";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import { storedAiProtocol } from "@biliscript/core/settings/ai-protocol";
-import { isSafeTransferMetadata, isTransferText, transferSecrets } from "@biliscript/core/settings/credential-transfer";
+import {
+  isSafeTransferMetadata, isTransferText, transferSecrets, validateTransferAddress,
+  type TransferEntry, type TransferKind
+} from "@biliscript/core/settings/credential-transfer";
 import { ASR_PROVIDER_PRESETS, PRESETS, effectivePresetBaseUrl } from "@biliscript/core/settings/presets";
 import {
   AI_PROVIDER_KEYS_STORAGE, AI_PROVIDER_MODELS_LOCAL_KEY, AI_PROVIDERS_STORAGE,
@@ -23,21 +26,20 @@ import { SEARCH_PROVIDER_KEYS_STORAGE, SEARCH_PROVIDERS_STORAGE } from "../searc
 import { sealTransfer } from "./protocol.js";
 
 export type TransferRow = {
-  kind: "ai" | "asr" | "search" | "translation" | "live";
+  kind: TransferKind | "live";
   id: string;
   name: string;
   baseUrl: string;
   reason: string;
 };
 
-function supportedAddress(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return /^https:\/\/[^/@]+(?:\/|$)/.test(value) && !url.username && !url.password && !/[\s?#\\]/.test(value);
-  } catch {
-    return false;
-  }
-}
+type AddProvider = {
+  id: string;
+  presetId: string;
+  name: string;
+  baseUrl: string;
+  enabled: boolean;
+};
 
 function readKey(keys: unknown, id: string): string {
   if (!isRecord(keys) || !Object.hasOwn(keys, id)) return "";
@@ -65,18 +67,18 @@ async function candidates() {
     return isRecord(keys) ? Object.keys(keys).flatMap(id => transferSecrets(readKey(keys, id))) : [];
   });
   if (apiKey) secrets.push(apiKey);
-  const list: { row: TransferRow; entry?: { apiKey: string; [key: string]: unknown } }[] = [];
+  const list: { row: TransferRow; entry?: TransferEntry }[] = [];
 
-  function add(
-    kind: "ai" | "asr" | "search",
-    provider: { id: string; presetId: string; name: string; baseUrl: string; enabled: boolean },
+  function add<K extends Exclude<TransferEntry["kind"], "translation">>(
+    kind: K,
+    provider: AddProvider,
     apiKey: string,
-    fields: object,
+    buildEntry: (baseUrl: string) => Extract<TransferEntry, { kind: K }>,
     unsupported = ""
   ) {
-    const { id, presetId, name, enabled } = provider;
+    const { id, name } = provider;
     const baseUrl = provider.baseUrl.replace(/^https:/i, "https:");
-    const valid = supportedAddress(baseUrl);
+    const valid = validateTransferAddress(baseUrl);
     let reason = unsupported;
     if (isIndexTranslateProvider(provider) || isSiliconFlowTranslateProvider(provider)) {
       reason = "内置翻译平台请在翻译分组查看";
@@ -85,18 +87,27 @@ async function candidates() {
     } else if (!reason && !apiKey) {
       reason = "未保存独立 API Key";
     }
-    const row = { kind, id, name, baseUrl: valid ? baseUrl : "", reason };
+    const row: TransferRow = { kind, id, name, baseUrl: valid ? baseUrl : "", reason };
     if (reason) list.push({ row });
-    else list.push({ row, entry: { kind, id, presetId, name, baseUrl, enabled, ...fields, apiKey } });
+    else list.push({ row, entry: buildEntry(baseUrl) });
   }
 
   for (const ai of rows(sync[AI_PROVIDERS_STORAGE], normalizeAiProvider)) {
     const preset = PRESETS.find(item => item.id === ai.presetId);
-    add("ai", { ...ai, baseUrl: effectivePresetBaseUrl(ai, preset) }, readKey(local[AI_PROVIDER_KEYS_STORAGE], ai.id), {
+    const apiKey = readKey(local[AI_PROVIDER_KEYS_STORAGE], ai.id);
+    const localModels = Object.hasOwn(models, ai.id) ? models[ai.id] : undefined;
+    add("ai", { ...ai, baseUrl: effectivePresetBaseUrl(ai, preset) }, apiKey, baseUrl => ({
+      kind: "ai",
+      id: ai.id,
+      presetId: ai.presetId,
+      name: ai.name,
+      baseUrl,
+      enabled: ai.enabled,
       protocol: storedAiProtocol(ai.protocol, preset),
-      models: Object.hasOwn(models, ai.id) ? models[ai.id] : ai.models,
-      requiresKey: ai.requiresKey
-    });
+      models: localModels ?? ai.models,
+      requiresKey: ai.requiresKey,
+      apiKey
+    }));
   }
   for (const asr of rows(sync[ASR_PROVIDERS_STORAGE], normalizeAsrProvider)) {
     const { type, model, supportsTimestamps } = asr;
@@ -113,10 +124,31 @@ async function candidates() {
       else if (!Object.values(credentials).every(isTransferText)) reason = "腾讯云凭据含无效字符，请重新填写";
       else apiKey = encodeTencentCredentials(credentials);
     }
-    add("asr", asr, apiKey, { type, model, supportsTimestamps }, reason);
+    add("asr", asr, apiKey, baseUrl => ({
+      kind: "asr",
+      id: asr.id,
+      presetId: asr.presetId,
+      name: asr.name,
+      baseUrl,
+      enabled: asr.enabled,
+      type,
+      model,
+      supportsTimestamps,
+      apiKey
+    }), reason);
   }
   for (const search of rows(sync[SEARCH_PROVIDERS_STORAGE], normalizeSearchProvider)) {
-    add("search", search, readKey(local[SEARCH_PROVIDER_KEYS_STORAGE], search.id), { type: search.type });
+    const apiKey = readKey(local[SEARCH_PROVIDER_KEYS_STORAGE], search.id);
+    add("search", search, apiKey, baseUrl => ({
+      kind: "search",
+      id: search.id,
+      presetId: search.presetId,
+      name: search.name,
+      baseUrl,
+      enabled: search.enabled,
+      type: search.type,
+      apiKey
+    }));
   }
   list.push({
     row: {
