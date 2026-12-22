@@ -94,7 +94,7 @@ function renderIndexTranslateModelSelect(selectEl: HTMLSelectElement | null, cur
   selectEl.disabled = false;
   selectEl.innerHTML = INDEX_TRANSLATE_MODEL_OPTIONS.map((option) => {
     const val = buildModelOptionValue(INDEX_TRANSLATE_PROVIDER_ID, option.id);
-    return renderModelOptionHtml(val, option.id, option.id);
+    return renderModelOptionHtml(val, option.id, option.id, INDEX_TRANSLATE_PROVIDER_ID);
   }).join("");
   const resolvedModel = normalizeIndexTranslateModel(currentModel);
   const selectedValue = buildModelOptionValue(INDEX_TRANSLATE_PROVIDER_ID, resolvedModel);
@@ -111,7 +111,7 @@ function renderSiliconFlowTranslateModelSelect(selectEl: HTMLSelectElement | nul
   selectEl.innerHTML = SILICONFLOW_TRANSLATE_MODEL_OPTIONS.map((option) => {
     const val = buildModelOptionValue(SILICONFLOW_TRANSLATE_PROVIDER_ID, option.id);
     const label = displayModelName(option.label);
-    return renderModelOptionHtml(val, label, label);
+    return renderModelOptionHtml(val, label, label, SILICONFLOW_TRANSLATE_PROVIDER_ID);
   }).join("");
   const resolvedModel = normalizeSiliconFlowTranslateModel(currentModel);
   const selectedValue = buildModelOptionValue(SILICONFLOW_TRANSLATE_PROVIDER_ID, resolvedModel);
@@ -125,7 +125,7 @@ function renderSiliconFlowTranslateModelSelect(selectEl: HTMLSelectElement | nul
 function renderChromeTranslatorModelSelect(selectEl: HTMLSelectElement | null): void {
   if (!selectEl) return;
   const selectedValue = buildModelOptionValue(CHROME_TRANSLATOR_PROVIDER_ID, CHROME_TRANSLATOR_DEFAULT_MODEL);
-  selectEl.innerHTML = `<option value="${escapeHtml(selectedValue)}">${escapeHtml(CHROME_TRANSLATOR_PROVIDER_NAME)}</option>`;
+  selectEl.innerHTML = `<option value="${escapeHtml(selectedValue)}" data-provider-logo="${CHROME_TRANSLATOR_PROVIDER_ID}">${escapeHtml(CHROME_TRANSLATOR_PROVIDER_NAME)}</option>`;
   selectEl.value = selectedValue;
   selectEl.disabled = true;
   rebuildCustomSelectOptions(selectEl);
@@ -193,6 +193,7 @@ function syncSubtitleTranslateSourceOptions(
     if (!existing) {
       const option = selectEl.ownerDocument.createElement("option");
       option.value = CHROME_TRANSLATOR_PROVIDER_ID;
+      option.dataset.providerLogo = CHROME_TRANSLATOR_PROVIDER_ID;
       option.textContent = "Chrome 内置翻译（本地免 Key）";
       const indexOption = selectEl.querySelector<HTMLOptionElement>(
         `option[value="${INDEX_TRANSLATE_PROVIDER_ID}"]`

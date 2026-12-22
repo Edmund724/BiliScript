@@ -16,8 +16,14 @@ export function buildEnabledModelSelectGroups(aiProviders: ProviderRowItem[]): P
   return buildModelChoices(aiProviders, "settings");
 }
 
-export function renderModelOptionHtml(value: string, label: string, suffix: string): string {
-  return `<option value="${escapeHtml(value)}" data-label-suffix="${escapeHtml(suffix)}">${escapeHtml(label)}</option>`;
+export function renderModelOptionHtml(
+  value: string,
+  label: string,
+  suffix: string,
+  providerLogo?: string
+): string {
+  const logoAttr = providerLogo ? ` data-provider-logo="${escapeHtml(providerLogo)}"` : "";
+  return `<option value="${escapeHtml(value)}"${logoAttr} data-label-suffix="${escapeHtml(suffix)}">${escapeHtml(label)}</option>`;
 }
 
 function renderGroupedModelOptionsHtml(
@@ -33,7 +39,12 @@ function renderGroupedModelOptionsHtml(
           .map((model) => {
             const val = buildModelOptionValue(group.providerId, model);
             const optionLabel = formatProviderModelLabel(group.label, model);
-            return renderModelOptionHtml(val, optionLabel, displayModelName(model));
+            return renderModelOptionHtml(
+              val,
+              optionLabel,
+              displayModelName(model),
+              String(group.provider.presetId || group.providerId || "")
+            );
           })
           .join("");
         return `<optgroup label="${escapeHtml(group.label)}">${optionsHtml}</optgroup>`;

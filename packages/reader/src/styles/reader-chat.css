@@ -4659,11 +4659,33 @@
   }
 
   .chat-model-group {
+    display: flex;
+    align-items: center;
+    gap: var(--bs-gap-related);
     padding: var(--biliscript-space-sm) var(--biliscript-space-sm) var(--biliscript-space-xs);
     color: var(--biliscript-reader-faint);
     font-size: var(--biliscript-font-size-sm);
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
+  }
+
+  .chat-model-group .provider-logo-svg {
+    display: block;
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    color: var(--biliscript-reader-text);
+  }
+
+  .chat-model-group .provider-logo-fallback {
+    color: var(--biliscript-reader-faint);
+  }
+
+  .chat-model-group > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .chat-model-option {

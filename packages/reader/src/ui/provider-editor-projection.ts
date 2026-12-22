@@ -213,10 +213,13 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
     project: (_scope, draft) => ({ value: draft.presetId }),
     html: (projection, scope) => {
       const options = scope.ctx.presets
-        .map(
-          (preset) =>
-            `<option value="${escapeHtml(preset.id)}" ${preset.id === projection.value ? "selected" : ""}>${escapeHtml(preset.name)}</option>`
-        )
+        .map((preset) => {
+          const logoAttr =
+            scope.ctx.kind !== "search" && preset.id !== "custom"
+              ? ` data-provider-logo="${escapeHtml(preset.id)}"`
+              : "";
+          return `<option value="${escapeHtml(preset.id)}"${logoAttr} ${preset.id === projection.value ? "selected" : ""}>${escapeHtml(preset.name)}</option>`;
+        })
         .join("");
       return `<div class="provider-editor-field">
           <label class="provider-editor-label">平台预设</label>

@@ -731,7 +731,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
 
   if (aiPresetSelect) {
     aiPresetSelect.innerHTML = PRESETS.map(
-      (preset) => `<option value="${preset.id}">${formatAiPresetOptionLabel(preset)}</option>`
+      (preset) => `<option value="${preset.id}" data-provider-logo="${preset.id}">${formatAiPresetOptionLabel(preset)}</option>`
     ).join("");
     setCustomSelectValue(aiPresetSelect, DEFAULT_AI_PRESET_ID);
     initCustomSelect(aiPresetSelect, "custom-select-wrapper");
@@ -747,7 +747,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
 
   if (asrPresetSelect) {
     asrPresetSelect.innerHTML = ASR_PROVIDER_PRESETS.map(
-      (preset) => `<option value="${preset.id}">${formatAsrPresetOptionLabel(preset)}</option>`
+      (preset) => `<option value="${preset.id}" data-provider-logo="${preset.id}">${formatAsrPresetOptionLabel(preset)}</option>`
     ).join("");
     setCustomSelectValue(asrPresetSelect, DEFAULT_ASR_PRESET_ID);
     initCustomSelect(asrPresetSelect, "custom-select-wrapper");

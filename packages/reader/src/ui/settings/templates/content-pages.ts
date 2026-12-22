@@ -17,7 +17,7 @@ import { CHEVRON_DOWN_SVG } from "./shell-and-root.js";
 export function buildContentPagesHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
   const chromeTranslatorOptionHtml = isChromeBuiltInTranslatorSupported()
-    ? `\n              <option value="${CHROME_TRANSLATOR_PROVIDER_ID}">Chrome 内置翻译（本地免 Key）</option>`
+    ? `\n              <option value="${CHROME_TRANSLATOR_PROVIDER_ID}" data-provider-logo="${CHROME_TRANSLATOR_PROVIDER_ID}">Chrome 内置翻译（本地免 Key）</option>`
     : "";
   return `    <div id="${ids.subpageAiPrompt}" class="biliscript-settings-view" hidden>
       ${buildOverviewPreferencesHtml()}
@@ -87,15 +87,15 @@ export function buildContentPagesHtml(): string {
           <div class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.subtitleTranslateSource}">翻译来源</label>
             <select id="${ids.subtitleTranslateSource}" class="biliscript-set-select">
-              <option value="${INDEX_TRANSLATE_PROVIDER_ID}">${INDEX_TRANSLATE_LABEL}</option>${chromeTranslatorOptionHtml}
-              <option value="${SILICONFLOW_TRANSLATE_PROVIDER_ID}">${SILICONFLOW_TRANSLATE_PROVIDER_NAME}</option>
-              <option value="custom">自定义 AI 平台</option>
+              <option value="${INDEX_TRANSLATE_PROVIDER_ID}" data-provider-logo="${INDEX_TRANSLATE_PROVIDER_ID}">${INDEX_TRANSLATE_LABEL}</option>${chromeTranslatorOptionHtml}
+              <option value="${SILICONFLOW_TRANSLATE_PROVIDER_ID}" data-provider-logo="${SILICONFLOW_TRANSLATE_PROVIDER_ID}">${SILICONFLOW_TRANSLATE_PROVIDER_NAME}</option>
+              <option value="custom" data-provider-logo="custom">自定义 AI 平台</option>
             </select>
           </div>
           <div id="${ids.subtitleTranslateModelRow}" class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.subtitleTranslateModel}">翻译模型</label>
             <select id="${ids.subtitleTranslateModel}" class="biliscript-set-select">
-              <option value="${INDEX_TRANSLATE_DEFAULT_MODEL}">${INDEX_TRANSLATE_DEFAULT_MODEL}</option>
+              <option value="${INDEX_TRANSLATE_DEFAULT_MODEL}" data-provider-logo="${INDEX_TRANSLATE_PROVIDER_ID}">${INDEX_TRANSLATE_DEFAULT_MODEL}</option>
             </select>
           </div>
           <div id="${ids.subtitleTranslateSiliconFlowKeyRow}" class="biliscript-set-row biliscript-set-row-stack" hidden>

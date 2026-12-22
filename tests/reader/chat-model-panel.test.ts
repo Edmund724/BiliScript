@@ -1286,4 +1286,20 @@ describe("模型名显示：集合站的 org 前缀只在显示层剥掉", () =>
     expect(modelPanel.getSelectedValue()).toBe(`modelscope${SEP}Qwen/Qwen3-32B`);
     expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe(`modelscope${SEP}Qwen/Qwen3-32B`);
   });
+
+  it("renders provider preset logos in model group headers", async () => {
+    mockRuntimeReplies({
+      providers: {
+        providers: [{ id: "p1", name: "DeepSeek", presetId: "deepseek", models: ["m1"], enabled: true }]
+      },
+      settings: async () => ({ ok: true, settings: { defaultModel: "p1" } })
+    });
+    const { panelList, modelPanel } = makeHarness({ seedProviders: false });
+    await modelPanel.reload();
+    modelPanel.renderPanel();
+
+    const group = panelList.querySelector<HTMLElement>(".chat-model-group")!;
+    expect(group.querySelector(".provider-logo-svg path")?.getAttribute("fill")).toBe("#4D6BFE");
+    expect(group.textContent).toBe("DeepSeek");
+  });
 });

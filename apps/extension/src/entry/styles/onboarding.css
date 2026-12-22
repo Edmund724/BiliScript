@@ -1261,6 +1261,40 @@ body.onboarding-page {
   }
 }
 
+.onboarding-page .custom-select-option.has-icon {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-gap-related);
+}
+
+.onboarding-page .custom-select-option-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--biliscript-reader-text);
+}
+
+.onboarding-page .custom-select-option-icon .provider-logo-svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.onboarding-page .custom-select-option-icon .provider-logo-fallback {
+  color: var(--biliscript-reader-muted);
+}
+
+.onboarding-page .custom-select-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .model-picker-message,
 .onboarding-page .custom-select-empty {
   line-height: 1.45;

@@ -12,6 +12,7 @@ import {
   type MigratingFrameHandle
 } from "../shared/cross-doc.js";
 import { READING_CHEVRON_DOWN_ICON } from "./reading-icons.js";
+import { renderProviderLogoSvg } from "./provider-logo.js";
 import { setSplitLabel } from "./split-label.js";
 import {
   animateTriggerEnter,
@@ -961,7 +962,8 @@ function resolveFieldLabel(select: HTMLSelectElement): HTMLLabelElement | null {
 }
 
 function buildOptionNode(option: HTMLOptionElement): HTMLLIElement {
-  const li = resolveCreationDocument(option).createElement("li");
+  const doc = resolveCreationDocument(option);
+  const li = doc.createElement("li");
   li.className = "custom-select-option";
   li.dataset.value = option.value;
   if (option.dataset.triggerLabel) {
@@ -976,7 +978,19 @@ function buildOptionNode(option: HTMLOptionElement): HTMLLIElement {
   if (option.dataset.labelSuffix) {
     li.dataset.labelSuffix = option.dataset.labelSuffix;
   }
-  setSplitLabel(li, option.textContent || option.value, option.dataset.labelSuffix);
+  const providerLogo = option.dataset.providerLogo;
+  if (providerLogo) {
+    const icon = doc.createElement("span");
+    icon.className = "custom-select-option-icon";
+    icon.innerHTML = renderProviderLogoSvg(providerLogo);
+    const label = doc.createElement("span");
+    label.className = "custom-select-option-label";
+    setSplitLabel(label, option.textContent || option.value, option.dataset.labelSuffix);
+    li.classList.add("has-icon");
+    li.append(icon, label);
+  } else {
+    setSplitLabel(li, option.textContent || option.value, option.dataset.labelSuffix);
+  }
   li.setAttribute("role", "option");
   li.tabIndex = -1;
   const selected = option.selected;

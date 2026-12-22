@@ -31,6 +31,7 @@ import { trySetPointerCapture } from "@biliscript/reader/shared/dom-utils";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { renderProviderLogoSvg } from "@biliscript/reader/ui/provider-logo";
 import { setSplitLabel } from "@biliscript/reader/ui/split-label";
 import {
   SELECTED_PROVIDER_KEY,
@@ -526,7 +527,10 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     thinkingRow.hidden = !selectedValue;
     const parts: string[] = [];
     for (const group of groups) {
-      parts.push(`<div class="chat-model-group">${escapeHtml(group.label)}</div>`);
+      const logoId = group.provider.presetId || group.providerId;
+      parts.push(
+        `<div class="chat-model-group">${renderProviderLogoSvg(logoId)}<span>${escapeHtml(group.label)}</span></div>`
+      );
       for (const model of group.models) {
         const value = buildModelOptionValue(group.providerId, model);
         parts.push(buildOptionButtonHtml(displayModelName(model), value));
