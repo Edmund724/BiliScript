@@ -483,6 +483,15 @@ export function removePlaybackRateStyles(): void {
   unmountStyles(["entry/styles/playback-rate.css"]);
 }
 
+export function ensureVolumeBoostStyles(): void {
+  ensureMirrorRuntime();
+  void mountStyles(["entry/styles/volume-boost.css"]);
+}
+
+export function removeVolumeBoostStyles(): void {
+  unmountStyles(["entry/styles/volume-boost.css"]);
+}
+
 const READER_SETTINGS_STYLE_PATHS = [
   "entry/styles/reader-settings-shell.css",
   "entry/styles/reader-settings-rows.css",

@@ -74,6 +74,12 @@
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": false
+    },
+    {
+      "matches": ["https://live.bilibili.com/*"],
+      "js": ["entry/live-volume-boost.iife.js"],
+      "run_at": "document_idle",
+      "all_frames": true
     }
   ],
   "sandbox": {

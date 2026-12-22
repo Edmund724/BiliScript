@@ -17,13 +17,23 @@ describe("直播间内嵌播放器与按需内容脚本注册", () => {
     expect(isLiveRoomPage(PLAYER_FRAME_URL, false)).toBe(false);
   });
 
-  it("manifest 不再静态声明直播间脚本，动态注册配置进入同源框架，视频页仍只注入顶层", () => {
+  it("manifest 直播页仅静态声明独立音量脚本，实时伴看脚本仍按权限动态注册进入同源框架", () => {
     const manifest = JSON.parse(readFileSync("apps/extension/public/manifest.json", "utf8")) as {
-      content_scripts: { matches: string[]; all_frames: boolean }[];
+      content_scripts: { matches: string[]; js: string[]; all_frames: boolean; run_at: string }[];
     };
-    const staticLive = manifest.content_scripts.find((entry) => entry.matches.includes(LIVE_ROOM_ORIGIN_PATTERN));
+    const liveScripts = manifest.content_scripts.filter((entry) =>
+      entry.matches.includes(LIVE_ROOM_ORIGIN_PATTERN)
+    );
     const video = manifest.content_scripts.find((entry) => entry.matches.includes("https://www.bilibili.com/video/*"));
-    expect(staticLive).toBeUndefined();
+    expect(liveScripts).toEqual([
+      {
+        matches: [LIVE_ROOM_ORIGIN_PATTERN],
+        js: ["entry/live-volume-boost.iife.js"],
+        run_at: "document_idle",
+        all_frames: true
+      }
+    ]);
+    expect(liveScripts.some((entry) => entry.js.includes("entry/content-resident.iife.js"))).toBe(false);
     expect(video?.all_frames).toBe(false);
     expect(LIVE_ROOM_CONTENT_SCRIPT).toEqual({
       id: LIVE_ROOM_SCRIPT_ID,

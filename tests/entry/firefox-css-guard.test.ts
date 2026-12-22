@@ -56,7 +56,8 @@ describe("Firefox CSS 渐进适配守卫", () => {
       "reader-settings-rows.css",
       "reader-chat.css",
       "player-ai.css",
-      "playback-rate.css"
+      "playback-rate.css",
+      "volume-boost.css"
     ];
 
     const missing = sliderFiles.filter((file) => {

@@ -8,30 +8,37 @@ function setCrossOriginLocation(url: string): void {
   });
 }
 
-const mocks = vi.hoisted(() => ({
-  loadScriptButton: vi.fn(() => Promise.resolve({})),
-  loadPlayerAi: vi.fn(async () => ({
-    startPlayerAiQuickAction: vi.fn(),
-    stopPlayerAiQuickAction: vi.fn()
-  })),
-  isPlayerAiLoaded: vi.fn(() => false),
-  loadPlaybackRate: vi.fn(async () => ({
-    startPlaybackRateButtons: vi.fn(),
-    stopPlaybackRateButtons: vi.fn()
-  })),
-  isPlaybackRateLoaded: vi.fn(() => false),
-  enterReaderShellOnUrlNavigation: vi.fn(async () => {}),
-  exitReaderShell: vi.fn(async () => {}),
-  resetClipState: vi.fn(),
-  collectAgentBridgeTabSnapshot: vi.fn(() => ({
-    bvid: "BV1test",
-    cid: "1",
-    title: "t",
-    currentTime: 0,
-    duration: 10,
-    subtitlesReady: true
-  }))
-}));
+const mocks = vi.hoisted(() => {
+  const startVolumeBoost = vi.fn();
+  const stopVolumeBoost = vi.fn();
+  return {
+    loadScriptButton: vi.fn(() => Promise.resolve({})),
+    loadPlayerAi: vi.fn(async () => ({
+      startPlayerAiQuickAction: vi.fn(),
+      stopPlayerAiQuickAction: vi.fn()
+    })),
+    isPlayerAiLoaded: vi.fn(() => false),
+    loadPlaybackRate: vi.fn(async () => ({
+      startPlaybackRateButtons: vi.fn(),
+      stopPlaybackRateButtons: vi.fn()
+    })),
+    isPlaybackRateLoaded: vi.fn(() => false),
+    startVolumeBoost,
+    stopVolumeBoost,
+    loadVolumeBoost: vi.fn(async () => ({ startVolumeBoost, stopVolumeBoost })),
+    enterReaderShellOnUrlNavigation: vi.fn(async () => {}),
+    exitReaderShell: vi.fn(async () => {}),
+    resetClipState: vi.fn(),
+    collectAgentBridgeTabSnapshot: vi.fn(() => ({
+      bvid: "BV1test",
+      cid: "1",
+      title: "t",
+      currentTime: 0,
+      duration: 10,
+      subtitlesReady: true
+    }))
+  };
+});
 
 vi.mock("../../apps/extension/src/ui/lazy-script-button.js", () => ({
   loadScriptButton: mocks.loadScriptButton
@@ -43,6 +50,9 @@ vi.mock("../../apps/extension/src/ai/lazy-player-ai.js", () => ({
 vi.mock("../../apps/extension/src/bilibili/lazy-playback-rate.js", () => ({
   loadPlaybackRate: mocks.loadPlaybackRate,
   isPlaybackRateLoaded: mocks.isPlaybackRateLoaded
+}));
+vi.mock("../../apps/extension/src/bilibili/lazy-volume-boost.js", () => ({
+  loadVolumeBoost: mocks.loadVolumeBoost
 }));
 vi.mock("../../apps/extension/src/ui/lazy-ui.js", () => ({
   ensureUiReady: vi.fn(async () => {})
@@ -143,6 +153,23 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
     expect(state.clip.site).toBe("youtube");
     expect(state.clip.currentClipSignature).toBe("youtube|dQw4w9WgXcQ|yt");
     expect(mocks.loadPlaybackRate).not.toHaveBeenCalled();
+    expect(mocks.loadVolumeBoost).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["普通视频", "https://www.bilibili.com/video/BV1test999999/"],
+    ["番剧", "https://www.bilibili.com/bangumi/play/ep123456"],
+    ["课程", "https://www.bilibili.com/cheese/play/ep123456"],
+    ["活动", "https://www.bilibili.com/festival/test"]
+  ])("B 站%s页启动音量增强懒加载", async (_label, url) => {
+    setCrossOriginLocation(url);
+    stubYoutubeRuntime();
+
+    await import("../../apps/extension/src/entry/content.js");
+    await vi.waitFor(() => {
+      expect(mocks.loadVolumeBoost).toHaveBeenCalledTimes(1);
+      expect(mocks.startVolumeBoost).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("Agent Bridge 快照在 YouTube 与 B 站下均按需懒加载返回快照", async () => {

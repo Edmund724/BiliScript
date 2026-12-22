@@ -1564,7 +1564,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       expect(hostB.getActiveReaderDocument()).toBe(childWin.document);
     });
 
-    it("T1-F26-04: deriveFirefoxManifest omits web_accessible_resources, sets strict_min_version >= 153.0, and strips tts/offscreen/live", async () => {
+    it("T1-F26-04: deriveFirefoxManifest omits web_accessible_resources, sets strict_min_version >= 153.0, and strips tts/offscreen while retaining live volume script", async () => {
       const { deriveFirefoxManifest } = await import("../../scripts/firefox-manifest.js");
       const { ASR_PROVIDER_PRESETS, PRESETS } = await import("@biliscript/core/settings/presets");
       const chromiumManifest = JSON.parse(readFileSync("apps/extension/public/manifest.json", "utf8")) as {
@@ -1581,7 +1581,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       expect(Number.parseFloat(derived.browser_specific_settings.gecko.strict_min_version)).toBeGreaterThanOrEqual(153);
       expect(derived.permissions).not.toContain("tts");
       expect(derived.permissions).not.toContain("offscreen");
-      expect(derived.host_permissions).not.toContain("https://live.bilibili.com/*");
+      expect(derived.host_permissions).toContain("https://live.bilibili.com/*");
       expect(derived.web_accessible_resources).toBeUndefined();
     });
 

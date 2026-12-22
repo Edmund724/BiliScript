@@ -105,7 +105,7 @@ describe("多站点 Manifest 与多语言文案", () => {
     action: { default_title: string };
   }>("apps/extension/public/manifest.json");
 
-  it("apps/extension/public/manifest.json 显式声明桌面视频权限、按需剥离直播与本机桥接静态权限及最小 WAR 暴露面", () => {
+  it("apps/extension/public/manifest.json 显式声明桌面视频权限、按需剥离直播伴看宿主权限及最小 WAR 暴露面", () => {
     expect(manifest.host_permissions).toContain("https://www.bilibili.com/*");
     expect(manifest.host_permissions).toContain("https://www.youtube.com/*");
     expect(manifest.host_permissions).not.toContain("https://live.bilibili.com/*");
@@ -115,7 +115,7 @@ describe("多站点 Manifest 与多语言文案", () => {
     expect(manifest.host_permissions).not.toContain("https://*/*");
     expect(manifest.host_permissions).not.toContain("https://*.youtube.com/*");
 
-    expect(manifest.content_scripts).toHaveLength(2);
+    expect(manifest.content_scripts).toHaveLength(3);
     expect(manifest.content_scripts[0]?.matches).toContain("https://www.bilibili.com/bangumi/play/*");
     expect(manifest.content_scripts[0]?.matches).toContain("https://www.bilibili.com/cheese/play/*");
     expect(manifest.content_scripts[0]?.matches).toContain("https://www.bilibili.com/medialist/play/*");
@@ -123,9 +123,12 @@ describe("多站点 Manifest 与多语言文案", () => {
     expect(manifest.content_scripts[0]?.matches).toContain("https://www.youtube.com/shorts/*");
     expect(manifest.content_scripts[0]?.matches).toContain("https://www.youtube.com/live/*");
     expect(manifest.content_scripts[0]?.js).toEqual(["entry/content-resident.iife.js"]);
-    expect(
-      manifest.content_scripts.some((entry) => entry.matches.includes("https://live.bilibili.com/*"))
-    ).toBe(false);
+    expect(manifest.content_scripts[2]).toEqual({
+      matches: ["https://live.bilibili.com/*"],
+      js: ["entry/live-volume-boost.iife.js"],
+      run_at: "document_idle",
+      all_frames: true
+    });
 
     expect(manifest.sandbox).toEqual({
       pages: ["entry/widget-sandbox.html"],
@@ -158,19 +161,25 @@ describe("多站点 Manifest 与多语言文案", () => {
     expect(messages.appDesc.message).toContain("YouTube");
   });
 
-  it("Firefox 派生清单保留 YouTube 显式声明，剔除 live 权限/脚本并清空 WAR", () => {
+  it("Firefox 派生清单保留 YouTube 显式声明与直播音量增强脚本，并清空 WAR", () => {
     const derived = deriveFirefoxManifest(manifest, {
       presets: PRESETS,
       asrPresets: ASR_PROVIDER_PRESETS,
     });
     expect(derived.host_permissions).toContain("https://www.youtube.com/*");
-    expect(derived.host_permissions).not.toContain("https://live.bilibili.com/*");
+    expect(derived.host_permissions).toContain("https://live.bilibili.com/*");
     expect(derived.content_scripts[0]?.matches).toContain("https://www.bilibili.com/bangumi/play/*");
     expect(derived.content_scripts[0]?.matches).toContain("https://www.bilibili.com/cheese/play/*");
     expect(derived.content_scripts[0]?.matches).toContain("https://www.bilibili.com/medialist/play/*");
     expect(derived.content_scripts[0]?.matches).toContain("https://www.youtube.com/watch*");
     expect(derived.content_scripts[0]?.matches).toContain("https://www.youtube.com/shorts/*");
     expect(derived.content_scripts[0]?.matches).toContain("https://www.youtube.com/live/*");
+    expect(derived.content_scripts).toContainEqual({
+      matches: ["https://live.bilibili.com/*"],
+      js: ["entry/live-volume-boost.iife.js"],
+      run_at: "document_idle",
+      all_frames: true,
+    });
     expect(derived.web_accessible_resources).toBeUndefined();
     expect(manifest.optional_permissions).toContain("downloads");
     expect(derived.optional_permissions).toContain("downloads");

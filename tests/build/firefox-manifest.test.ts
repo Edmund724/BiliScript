@@ -71,16 +71,12 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(derived.host_permissions).toContain("https://asr.cloud.tencent.com/*");
     expect(derived.host_permissions).toContain("https://*.oss-cn-beijing.aliyuncs.com/*");
     expect(derived.host_permissions).toContain("https://*.oss-cn-wulanchabu.aliyuncs.com/*");
-    expect(derived.host_permissions).toHaveLength(29);
-    expect(new Set(derived.host_permissions).size).toBe(29);
+    expect(derived.host_permissions).toHaveLength(30);
+    expect(new Set(derived.host_permissions).size).toBe(30);
     expect(new Set(derived.host_permissions)).toEqual(
-      new Set(
-        [...chromiumManifest.host_permissions, ...expectedPresetOrigins].filter(
-          (pattern) => pattern !== LIVE_MATCH_PATTERN
-        )
-      )
+      new Set([...chromiumManifest.host_permissions, LIVE_MATCH_PATTERN, ...expectedPresetOrigins])
     );
-    expect(derived.host_permissions).not.toContain(LIVE_MATCH_PATTERN);
+    expect(derived.host_permissions).toContain(LIVE_MATCH_PATTERN);
     expect(derived.host_permissions).not.toContain("https://discovery-api.intern-ai.org.cn/*");
     expect(derived.host_permissions).not.toContain("ws://127.0.0.1/*");
     expect(
@@ -211,18 +207,25 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect("gecko_android" in derived.browser_specific_settings).toBe(false);
   });
 
-  it("首期移除 live.bilibili.com 内容脚本并清空 web_accessible_resources", () => {
+  it("沿用 Chromium 清单的 live.bilibili.com 音量增强内容脚本并清空 web_accessible_resources", () => {
     const derived = deriveFirefoxManifest(chromiumManifest, {
       presets: PRESETS,
       asrPresets: ASR_PROVIDER_PRESETS,
     });
 
-    expect(
-      derived.content_scripts.some((cs: { matches: string[] }) =>
-        cs.matches.includes(LIVE_MATCH_PATTERN)
-      )
-    ).toBe(false);
-    expect(derived.content_scripts).toHaveLength(2);
+    expect(derived.content_scripts).toEqual(chromiumManifest.content_scripts);
+    const liveScripts = derived.content_scripts.filter((cs: { matches: string[] }) =>
+      cs.matches.includes(LIVE_MATCH_PATTERN)
+    );
+    expect(liveScripts).toEqual([
+      {
+        matches: [LIVE_MATCH_PATTERN],
+        js: ["entry/live-volume-boost.iife.js"],
+        run_at: "document_idle",
+        all_frames: true
+      }
+    ]);
+    expect(derived.content_scripts).toHaveLength(3);
     expect(derived.web_accessible_resources).toBeUndefined();
     expect("sandbox" in derived).toBe(false);
     expect("sandbox" in derived.content_security_policy).toBe(false);

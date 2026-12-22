@@ -152,11 +152,12 @@ function copyStaticAssets() {
   copyOrtWasmAssets();
 }
 
-function youtubeMainScriptsOptions() {
+function classicContentScriptsOptions() {
   return {
     entryPoints: {
       "entry/youtube-sabr-sniffer.main": path.join(extensionRoot, "youtube/sabr-sniffer.main.ts"),
       "entry/youtube-sabr-worker.main": path.join(extensionRoot, "youtube/sabr-worker.main.ts"),
+      "entry/live-volume-boost.iife": path.join(extensionRoot, "entry/live-volume-boost.ts"),
     },
     outdir: distDir,
     bundle: true,
@@ -1097,20 +1098,20 @@ async function main() {
     offscreenOptions(),
     cssOptions(),
     onboardingOptions(),
-    youtubeMainScriptsOptions(),
+    classicContentScriptsOptions(),
     sidePanelOptions(),
   ];
-  let jsResult, offscreenResult, cssResult, onboardingResult, youtubeMainResult, sidePanelResult;
+  let jsResult, offscreenResult, cssResult, onboardingResult, classicContentScriptsResult, sidePanelResult;
   let esbuildContexts = null;
   if (watchMode) {
     esbuildContexts = await Promise.all(
       jobOptions.map((opts) => context({ ...opts, plugins: [...opts.plugins, watchRebuildLog] }))
     );
-    [jsResult, offscreenResult, cssResult, onboardingResult, youtubeMainResult, sidePanelResult] = await Promise.all(
+    [jsResult, offscreenResult, cssResult, onboardingResult, classicContentScriptsResult, sidePanelResult] = await Promise.all(
       esbuildContexts.map((ctx) => ctx.rebuild())
     );
   } else {
-    [jsResult, offscreenResult, cssResult, onboardingResult, youtubeMainResult, sidePanelResult] = await Promise.all(
+    [jsResult, offscreenResult, cssResult, onboardingResult, classicContentScriptsResult, sidePanelResult] = await Promise.all(
       jobOptions.map((opts) => build(opts))
     );
   }
@@ -1121,7 +1122,7 @@ async function main() {
   await Promise.all(outputs.map((outfile) => syntaxCheckEsm(path.resolve(root, outfile))));
   for (const outfile of [
     ...Object.keys(onboardingResult.metafile.outputs),
-    ...Object.keys(youtubeMainResult.metafile.outputs),
+    ...Object.keys(classicContentScriptsResult.metafile.outputs),
     ...(sidePanelResult ? Object.keys(sidePanelResult.metafile.outputs) : []),
   ]) {
     if (outfile.endsWith(".js")) {
@@ -1132,7 +1133,7 @@ async function main() {
   Object.assign(
     jsResult.metafile.outputs,
     onboardingResult.metafile.outputs,
-    youtubeMainResult.metafile.outputs,
+    classicContentScriptsResult.metafile.outputs,
     ...(sidePanelResult ? [sidePanelResult.metafile.outputs] : [])
   );
   assertManifestReferences();

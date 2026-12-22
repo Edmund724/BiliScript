@@ -130,8 +130,8 @@ function deriveFirefoxManifest(chromiumManifest, { presets, asrPresets } = {}) {
 
   const officialHosts = extractOfficialHttpsHostPermissions(presets, asrPresets);
   derived.host_permissions = [
-    ...new Set([...(derived.host_permissions ?? []), ...officialHosts]),
-  ].filter((pattern) => pattern !== LIVE_MATCH_PATTERN);
+    ...new Set([...(derived.host_permissions ?? []), LIVE_MATCH_PATTERN, ...officialHosts]),
+  ];
 
   const bgScript = derived.background?.service_worker ?? "entry/background.js";
   const bgType = derived.background?.type ?? "module";
@@ -139,10 +139,6 @@ function deriveFirefoxManifest(chromiumManifest, { presets, asrPresets } = {}) {
     scripts: [bgScript],
     type: bgType,
   };
-
-  derived.content_scripts = (derived.content_scripts ?? []).filter(
-    (entry) => !(entry.matches ?? []).includes(LIVE_MATCH_PATTERN)
-  );
 
   derived.web_accessible_resources = (derived.web_accessible_resources ?? [])
     .map((entry) => ({

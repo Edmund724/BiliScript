@@ -419,12 +419,14 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
     expect(chHost.querySelector('[data-settings-section="offline-asr-model"]')).not.toBeNull();
   });
 
-  it("Firefox 下 content.ts 直播间懒加载分支安全短路，Chromium 正常装载直播伴看", async () => {
+  it("Firefox 下 content.ts 直播间短路实时伴看，Chromium 正常装载，直播音量增强由独立静态脚本负责", async () => {
     const runContentOnLiveRoom = async (scheme: "moz-extension" | "chrome-extension") => {
       resetModuleState();
       stubRuntimeScheme(scheme);
       const startLiveRoomCompanion = vi.fn(async () => {});
       const loadLiveRoom = vi.fn(async () => ({ startLiveRoomCompanion }));
+      const startVolumeBoost = vi.fn();
+      const loadVolumeBoost = vi.fn(async () => ({ startVolumeBoost, stopVolumeBoost: vi.fn() }));
       vi.doMock("../../apps/extension/src/bilibili/video-id-shared.js", async () => {
         const actual = await vi.importActual<typeof import("../../apps/extension/src/bilibili/video-id-shared.js")>(
           "../../apps/extension/src/bilibili/video-id-shared.js"
@@ -437,22 +439,31 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
       vi.doMock("../../apps/extension/src/live/lazy-live-room.js", () => ({
         loadLiveRoom
       }));
+      vi.doMock("../../apps/extension/src/bilibili/lazy-volume-boost.js", () => ({
+        loadVolumeBoost
+      }));
       await import("../../apps/extension/src/entry/content.js");
       await Promise.resolve();
-      return { loadLiveRoom, startLiveRoomCompanion };
+      await Promise.resolve();
+      return { loadLiveRoom, startLiveRoomCompanion, loadVolumeBoost, startVolumeBoost };
     };
 
     try {
       const ff = await runContentOnLiveRoom("moz-extension");
+      expect(ff.loadVolumeBoost).not.toHaveBeenCalled();
+      expect(ff.startVolumeBoost).not.toHaveBeenCalled();
       expect(ff.loadLiveRoom).not.toHaveBeenCalled();
       expect(ff.startLiveRoomCompanion).not.toHaveBeenCalled();
 
       const ch = await runContentOnLiveRoom("chrome-extension");
+      expect(ch.loadVolumeBoost).not.toHaveBeenCalled();
+      expect(ch.startVolumeBoost).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(ch.startLiveRoomCompanion).toHaveBeenCalledTimes(1));
       expect(ch.loadLiveRoom).toHaveBeenCalledTimes(1);
-      expect(ch.startLiveRoomCompanion).toHaveBeenCalledTimes(1);
     } finally {
       vi.doUnmock("../../apps/extension/src/bilibili/video-id-shared.js");
       vi.doUnmock("../../apps/extension/src/live/lazy-live-room.js");
+      vi.doUnmock("../../apps/extension/src/bilibili/lazy-volume-boost.js");
       resetModuleState();
     }
   });

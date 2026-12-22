@@ -179,6 +179,7 @@ const ALL_GROUPS = {
       "youtube/host-adapter.ts",
       "ai/player-ai.ts",
       "bilibili/playback-rate.ts",
+      "bilibili/volume-boost.ts",
       "bilibili/watchlater-remove.ts",
     ],
   },

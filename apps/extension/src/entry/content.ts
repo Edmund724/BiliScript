@@ -23,6 +23,7 @@ import { loadPlayerAi, isPlayerAiLoaded } from "../ai/lazy-player-ai.js";
 import { loadScriptButton } from "../ui/lazy-script-button.js";
 import { loadLiveRoom } from "../live/lazy-live-room.js";
 import { loadPlaybackRate, isPlaybackRateLoaded } from "../bilibili/lazy-playback-rate.js";
+import { loadVolumeBoost } from "../bilibili/lazy-volume-boost.js";
 
 import { ensureUiReady } from "../ui/lazy-ui.js";
 import {
@@ -86,6 +87,17 @@ function init(): void {
   const activeSite = detectActiveSite();
   clipState.setSite(activeSite);
   const siteCaps = getSiteCapabilities(activeSite);
+  if (
+    activeSite === "bilibili" &&
+    !isLiveRoomPage() &&
+    (isSupportedVideoPage() || isFestivalPage())
+  ) {
+    loadVolumeBoost()
+      .then((domain) => domain.startVolumeBoost())
+      .catch((error) => {
+        logWarn("[BILISCRIPT] volume boost load failed", error);
+      });
+  }
   if (isLiveRoomPage()) {
     if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
       return;
