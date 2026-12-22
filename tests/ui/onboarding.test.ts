@@ -125,6 +125,16 @@ function installOnboardingRuntimeMock(initial: {
               status: initial.aiProbeResult.status ?? 401,
               body: initial.aiProbeResult.body ?? JSON.stringify({ error: { message: "Invalid API Key" } })
             };
+      } else if (/\/responses(?:$|\?)/.test(url)) {
+        reply = {
+          ok: true,
+          status: 200,
+          body: JSON.stringify({
+            id: "resp_probe",
+            status: "completed",
+            output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "pong" }] }]
+          })
+        };
       } else if (/\/messages(?:$|\?)/.test(url)) {
         reply = {
           ok: true,
@@ -759,6 +769,64 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect(document.getElementById("aiApiKeyInput")?.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById("asrApiKeyInput")?.getAttribute("aria-invalid")).toBe("true");
 
+    ctrl.dispose();
+  });
+
+  it("同一预设和地址新增 Responses 时保留缺省协议的 Chat Completions 配置和密钥", async () => {
+    const store = installOnboardingRuntimeMock({
+      aiProviders: [{
+        id: "chat",
+        presetId: "openai",
+        name: "Chat",
+        baseUrl: "https://api.openai.com/v1",
+        models: ["chat-model"]
+      }],
+      aiKeys: { chat: "chat-key" }
+    });
+    const ctrl = await mountOnboardingPage(document);
+    const protocol = document.querySelector<HTMLSelectElement>("#aiProtocolSelect")!;
+    const key = document.querySelector<HTMLInputElement>("#aiApiKeyInput")!;
+    const form = document.querySelector<HTMLFormElement>("#onboardingAiForm")!;
+    expect(protocol.value).toBe("openai");
+    protocol.value = "openai-responses";
+    protocol.dispatchEvent(new Event("change", { bubbles: true }));
+    document.querySelector<HTMLInputElement>("#aiModelInput")!.value = "responses-model";
+    form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    expect(key.getAttribute("aria-invalid")).toBe("true");
+
+    key.value = "responses-key";
+    key.dispatchEvent(new Event("input", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    await waitForFast(() => expect(store.getSettings().defaultAiModel).toBe("responses-model"));
+    expect(store.sentMessages).toContainEqual(expect.objectContaining({
+      type: "provider-http", url: "https://api.openai.com/v1/responses"
+    }));
+    expect(store.getAiProviders()).toMatchObject([
+      { id: "chat", models: ["chat-model"] },
+      { presetId: "openai", protocol: "openai-responses", models: ["responses-model"] }
+    ]);
+    expect(store.getAiKeys()).toEqual({
+      chat: "chat-key",
+      [String(store.getSettings().defaultModel)]: "responses-key"
+    });
+    ctrl.dispose();
+  });
+
+  it("引导页切换 OpenCode Go 协议时保留已保存的自定义地址", async () => {
+    installOnboardingRuntimeMock({
+      aiProviders: [{
+        id: "go",
+        presetId: "opencodego",
+        protocol: "openai",
+        baseUrl: "https://proxy.example.com/v1",
+        models: ["custom-model"]
+      }]
+    });
+    const ctrl = await mountOnboardingPage(document);
+    const protocol = document.querySelector<HTMLSelectElement>("#aiProtocolSelect")!;
+    protocol.value = "openai-responses";
+    protocol.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(document.querySelector<HTMLInputElement>("#aiBaseUrlInput")!.value).toBe("https://proxy.example.com/v1");
     ctrl.dispose();
   });
 

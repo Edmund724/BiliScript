@@ -50,6 +50,11 @@ export const AI_PRESET_CREDENTIAL_META: Readonly<Record<string, PresetCredential
     label: "获取 Opencode Go Key ↗",
     placeholder: "填写 Opencode Go API Key"
   },
+  openai: {
+    href: AI_PRESET_API_KEY_URLS.openai,
+    label: "获取 OpenAI Key ↗",
+    placeholder: "sk-..."
+  },
   openrouter: {
     href: AI_PRESET_API_KEY_URLS.openrouter,
     label: "获取 OpenRouter Key ↗",

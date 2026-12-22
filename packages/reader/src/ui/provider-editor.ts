@@ -188,10 +188,10 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
       (current) => {
         current.presetId = next.id;
         if (session.kind === "ai") {
+          const previousBaseUrl = presetBaseUrlForProtocol(previous, current.protocol);
           if (!current.protocol || current.protocol === presetProtocol(previous)) {
             current.protocol = presetProtocol(next);
           }
-          const previousBaseUrl = previous ? presetBaseUrlForProtocol(previous, current.protocol) : "";
           if (!currentBaseUrl || currentBaseUrl === previousBaseUrl) {
             current.baseUrl = presetBaseUrlForProtocol(next, current.protocol);
           }
