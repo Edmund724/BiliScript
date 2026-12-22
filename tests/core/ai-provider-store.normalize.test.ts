@@ -51,11 +51,13 @@ describe("normalizeAiProvider 协议字段归一化（multi-protocol-ai）", () 
     const providers = await loadProvidersFrom([
       { id: "p1", name: "x", protocol: "anthropic" },
       { id: "p2", name: "y", protocol: "openai" },
-      { id: "p3", name: "z", protocol: "gemini" }
+      { id: "p3", name: "z", protocol: "gemini" },
+      { id: "p4", name: "w", protocol: "openai-responses" }
     ]);
     expect(providers[0].protocol).toBe("anthropic");
     expect(providers[1].protocol).toBe("openai");
     expect(providers[2].protocol).toBe("gemini");
+    expect(providers[3].protocol).toBe("openai-responses");
   });
 
   it("缺省/未知协议值不落盘字段（读侧 resolveAdapter 兜底 openai，存量记录零变化）", async () => {

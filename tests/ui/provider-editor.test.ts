@@ -405,12 +405,37 @@ describe("provider-editor：协议下拉（multi-protocol-ai 设置 UI 章）", 
     expect(protocolSelect.value).toBe("openai");
   });
 
-  it("协议下拉选项名为 OpenAI Chat Completions / Anthropic Messages / Gemini GenerateContent（全称，统一风格）", async () => {
+  it("协议下拉区分 OpenAI Chat Completions 和 OpenAI Responses", async () => {
     const { host } = await mountPanel();
     const { dialog } = await openEditor(host, "#addAiProviderBtn");
 
     const labels = Array.from(dialog.querySelectorAll(".provider-editor-protocol option")).map((option) => option.textContent);
-    expect(labels).toEqual(["OpenAI Chat Completions", "Anthropic Messages", "Gemini GenerateContent"]);
+    expect(labels).toEqual(["OpenAI Chat Completions", "OpenAI Responses", "Anthropic Messages", "Gemini GenerateContent"]);
+  });
+
+  it("从 DeepSeek 切到 OpenAI 时切换默认协议和地址，OpenCode Go 也可选 Responses", async () => {
+    const { host } = await mountPanel();
+    const { dialog } = await openEditor(host, "#addAiProviderBtn");
+    const preset = dialog.querySelector<HTMLSelectElement>(".provider-editor-preset")!;
+    const protocol = dialog.querySelector<HTMLSelectElement>(".provider-editor-protocol")!;
+    const baseUrl = dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!;
+    preset.value = "deepseek";
+    preset.dispatchEvent(new Event("change"));
+    preset.value = "openai";
+    preset.dispatchEvent(new Event("change"));
+    expect(protocol.value).toBe("openai-responses");
+    expect(baseUrl.value).toBe("https://api.openai.com/v1");
+
+    preset.value = "opencodego";
+    preset.dispatchEvent(new Event("change"));
+    expect(protocol.value).toBe("openai");
+    protocol.value = "openai-responses";
+    protocol.dispatchEvent(new Event("change"));
+    expect(baseUrl.value).toBe("https://opencode.ai/inference/go/openai/v1");
+    setFieldValue(baseUrl, "https://proxy.example.com/v1");
+    protocol.value = "openai";
+    protocol.dispatchEvent(new Event("change"));
+    expect(baseUrl.value).toBe("https://proxy.example.com/v1");
   });
 
   it("切协议联动 baseUrl：未改过跟随该预设的协议端点（DeepSeek /v1 ↔ /anthropic），改过的值不覆盖", async () => {

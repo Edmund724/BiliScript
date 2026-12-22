@@ -620,8 +620,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   let currentSettings: Settings = { ...DEFAULT_SETTINGS };
   let aiProviders: ProviderListEntry[] = [];
   let asrProviders: AsrProviderListEntry[] = [];
-  let editingAiId = "";
-  let editingAiHasSavedKey = false;
   let editingAsrId = "";
   let editingAsrHasSavedKey = false;
   let editingAsrSavedAppId = "";
@@ -931,12 +929,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             onClick: () => {
               if (!aiBaseUrlInput || !suggestion.suggestedUrl) return;
               aiBaseUrlInput.value = suggestion.suggestedUrl;
-              aiBaseUrlEdited = true;
-              setFieldIssue(aiBaseUrlInput, aiBaseUrlError, null);
-              syncAiAdvancedSummary();
-              syncAiBaseUrlHint();
-              syncAiDeepSeekAsrShortcut();
-              syncPermissionHint("ai", aiBaseUrlInput.value);
+              aiBaseUrlInput.dispatchEvent(new Event("input", { bubbles: true }));
             }
           }
         : undefined
@@ -965,13 +958,37 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     );
   }
 
+  function matchAiProvider(
+    list: readonly ProviderRowItem[],
+    presetId: string,
+    protocol: AiProtocol,
+    baseUrl: string
+  ): ProviderRowItem | undefined {
+    const matches = list.filter((provider) =>
+      provider.presetId === presetId &&
+      resolveAdapter(provider.protocol).protocol === protocol &&
+      normalizeBaseUrl(provider.baseUrl) === baseUrl
+    );
+    return matches.find((provider) => provider.id === currentSettings.defaultModel) ?? matches[0];
+  }
+
+  function currentAiProvider(): ProviderRowItem | undefined {
+    return matchAiProvider(
+      aiProviders,
+      aiPresetSelect?.value || DEFAULT_AI_PRESET_ID,
+      resolveAdapter(aiProtocolSelect?.value).protocol,
+      normalizeBaseUrl(aiBaseUrlInput?.value)
+    );
+  }
+
   function buildAiFetchFingerprint(
     presetId: string,
     protocol: AiProtocol,
     baseUrl: string,
-    apiKey: string
+    apiKey: string,
+    providerId: string | undefined
   ): string {
-    return `${presetId}|${protocol}|${baseUrl}|${apiKey ? `k:${apiKey.length}:${apiKey.slice(0, 6)}` : editingAiId}`;
+    return `${presetId}|${protocol}|${baseUrl}|${apiKey ? `k:${apiKey.length}:${apiKey.slice(0, 6)}` : providerId ?? ""}`;
   }
 
   function populateAiModelSuggestions(presetId: string, extraModels: readonly string[] = []): void {
@@ -996,7 +1013,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const protocol = resolveAdapter(aiProtocolSelect?.value).protocol;
     const baseUrl = normalizeBaseUrl(aiBaseUrlInput?.value);
     if (!baseUrl) return;
-    if (preset.requiresKey !== false && !editingAiHasSavedKey) return;
+    const provider = currentAiProvider();
+    if (preset.requiresKey !== false && !provider?.hasSavedKey) return;
     const target = resolveAiModelListTarget({ baseUrl, protocol, preset });
     if (target.permissionBaseUrls.length === 0) return;
     const permissionChecks = await Promise.all(
@@ -1006,7 +1024,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const res = await fetchProviderModels({
       baseUrl,
       apiKey: "",
-      ...(editingAiId ? { providerId: editingAiId } : {}),
+      ...(provider?.id ? { providerId: provider.id } : {}),
       protocol,
       preset
     });
@@ -1014,14 +1032,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (aiPresetSelect && aiPresetSelect.value !== presetId) return;
     const models = res.ok ? normalizeProviderModels(res) : [];
     if (models.length > 0) {
-      fetchedAiModelsKey = buildAiFetchFingerprint(presetId, protocol, baseUrl, "");
+      fetchedAiModelsKey = buildAiFetchFingerprint(presetId, protocol, baseUrl, "", provider?.id);
       setLiveAiModels(models);
     }
-  }
-
-  function canReuseSavedAiKey(): boolean {
-    const savedBaseUrl = normalizeBaseUrl(aiProviders.find((p) => p.id === editingAiId)?.baseUrl);
-    return Boolean(editingAiId && editingAiHasSavedKey && normalizeBaseUrl(aiBaseUrlInput?.value) === savedBaseUrl);
   }
 
   function openAiModelDropdown(): void {
@@ -1030,14 +1043,15 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const protocol = resolveAdapter(aiProtocolSelect?.value).protocol;
     const baseUrl = normalizeBaseUrl(aiBaseUrlInput?.value);
     const apiKey = String(aiApiKeyInput?.value || "").trim();
-    const hasCredential = preset.requiresKey === false || Boolean(apiKey) || canReuseSavedAiKey();
+    const provider = currentAiProvider();
+    const hasCredential = preset.requiresKey === false || Boolean(apiKey) || provider?.hasSavedKey;
 
     if (!hasCredential || !isValidHttpUrl(baseUrl)) {
       aiModelCombobox.open();
       return;
     }
 
-    const fingerprint = buildAiFetchFingerprint(preset.id, protocol, baseUrl, apiKey);
+    const fingerprint = buildAiFetchFingerprint(preset.id, protocol, baseUrl, apiKey, provider?.id);
     if (fetchedAiModelsKey === fingerprint) {
       aiModelCombobox.open();
       return;
@@ -1071,7 +1085,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       const res = await fetchProviderModels({
         baseUrl,
         apiKey,
-        ...(editingAiId ? { providerId: editingAiId } : {}),
+        ...(provider?.id ? { providerId: provider.id } : {}),
         protocol,
         preset
       });
@@ -1211,6 +1225,17 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     }
   }
 
+  function syncAiKeyPlaceholder(preset: AiProviderPreset): void {
+    if (!aiApiKeyInput) return;
+    if (currentAiProvider()?.hasSavedKey) {
+      aiApiKeyInput.placeholder = "已保存（留空沿用）";
+    } else if (preset.requiresKey === false) {
+      aiApiKeyInput.placeholder = "API Key（本地服务可留空）";
+    } else {
+      aiApiKeyInput.placeholder = resolvePresetCredentialMeta("ai", preset.id)?.placeholder || "填写 API Key";
+    }
+  }
+
   function syncAiPresetMetadata(
     presetId: string,
     options: { updateBaseUrl?: boolean; updateProtocol?: boolean; updateModel?: boolean; updateAdvancedOpen?: boolean } = {}
@@ -1242,15 +1267,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (aiKeyGuideBtn) {
       aiKeyGuideBtn.hidden = !keyGuideController || resolveKeyGuideId(preset.id) === null;
     }
-    if (aiApiKeyInput) {
-      if (editingAiHasSavedKey && aiPresetSelect?.value === preset.id) {
-        aiApiKeyInput.placeholder = "已保存（留空沿用）";
-      } else if (preset.requiresKey === false) {
-        aiApiKeyInput.placeholder = "API Key（本地服务可留空）";
-      } else {
-        aiApiKeyInput.placeholder = meta?.placeholder || "填写 API Key";
-      }
-    }
+    syncAiKeyPlaceholder(preset);
     populateAiModelSuggestions(preset.id);
     if (options.updateModel && aiModelInput && !aiModelEdited) {
       aiModelInput.value = SUGGESTED_AI_MODELS[preset.id]?.[0] ?? "";
@@ -1401,8 +1418,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       aiProviders[0] ??
       null;
     if (preferredAi) {
-      editingAiId = String(preferredAi.id || "");
-      editingAiHasSavedKey = Boolean(preferredAi.hasSavedKey);
       const presetId = String(preferredAi.presetId || DEFAULT_AI_PRESET_ID);
       if (aiPresetSelect) {
         setCustomSelectValue(aiPresetSelect, PRESETS.some((p) => p.id === presetId) ? presetId : "custom");
@@ -1414,16 +1429,15 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       const models = normalizeProviderModels(preferredAi);
       const activeModel = resolveCatalogModel(preferredAi, currentSettings.defaultAiModel) || models[0] || "";
       if (aiModelInput) aiModelInput.value = activeModel;
-      aiBaseUrlEdited = false;
+      const selectedPreset = aiPresetSelect?.value || presetId;
+      const presetUrl = presetBaseUrlForProtocol(resolveAiPreset(selectedPreset), aiProtocolSelect?.value);
+      aiBaseUrlEdited = Boolean(preferredAi.baseUrl) && normalizeBaseUrl(preferredAi.baseUrl) !== presetUrl;
       aiModelEdited = Boolean(activeModel);
       fetchedAiModelsKey = "";
-      const selectedPreset = aiPresetSelect?.value || presetId;
       syncAiPresetMetadata(selectedPreset, { updateBaseUrl: false, updateProtocol: false, updateModel: false });
       populateAiModelSuggestions(selectedPreset, models);
       void maybeAutoFetchLiveAiModels(selectedPreset);
     } else {
-      editingAiId = "";
-      editingAiHasSavedKey = false;
       fetchedAiModelsKey = "";
       if (aiPresetSelect) setCustomSelectValue(aiPresetSelect, DEFAULT_AI_PRESET_ID);
       syncAiPresetMetadata(DEFAULT_AI_PRESET_ID, { updateBaseUrl: true, updateProtocol: true, updateModel: true });
@@ -1650,10 +1664,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
 
   function applyAiPresetSelection(presetId: string, preservedKey = ""): void {
     aiModelCombobox?.close(false);
-    const matched = aiProviders.find((p) => p.presetId === presetId);
-    editingAiId = matched?.id ?? "";
-    editingAiHasSavedKey = Boolean(matched?.hasSavedKey);
-    aiBaseUrlEdited = false;
     aiModelEdited = false;
     fetchedAiModelsKey = "";
     clearAiRecoveryUi();
@@ -1678,6 +1688,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (!aiBaseUrlEdited && aiBaseUrlInput) {
       aiBaseUrlInput.value = presetBaseUrlForProtocol(preset, aiProtocolSelect.value);
     }
+    ++liveModelFetchSeq;
+    syncAiKeyPlaceholder(preset);
+    populateAiModelSuggestions(preset.id, currentAiProvider()?.models);
     fetchedAiModelsKey = "";
     clearAiRecoveryUi();
     syncAiAdvancedSummary();
@@ -1688,6 +1701,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
 
   aiBaseUrlInput?.addEventListener("input", () => {
     aiBaseUrlEdited = true;
+    ++liveModelFetchSeq;
+    syncAiKeyPlaceholder(resolveAiPreset(aiPresetSelect?.value || DEFAULT_AI_PRESET_ID));
     fetchedAiModelsKey = "";
     clearAiRecoveryUi();
     setFieldIssue(aiBaseUrlInput, aiBaseUrlError, null);
@@ -1699,6 +1714,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   }, { signal });
 
   aiApiKeyInput?.addEventListener("input", () => {
+    ++liveModelFetchSeq;
     fetchedAiModelsKey = "";
     clearAiRecoveryUi();
     setFieldIssue(aiApiKeyInput, aiApiKeyError, null);
@@ -1745,7 +1761,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       }
     }
 
-    const canReuseSavedKey = canReuseSavedAiKey();
+    const canReuseSavedKey = currentAiProvider()?.hasSavedKey;
     if (aiApiKeyInput) {
       if (preset.requiresKey !== false && !apiKey && !canReuseSavedKey) {
         setFieldIssue(aiApiKeyInput, aiApiKeyError, `平台「${preset.name}」需要填写 API Key`);
@@ -1779,10 +1795,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     let savedName = draft.preset.name;
     const saveRes = await providerTransactions.upsertProvider(
       "ai",
-      { id: editingAiId, baseUrl: draft.baseUrl },
+      { baseUrl: draft.baseUrl },
       {
         matchExisting: (list) =>
-          list.find((p) => p.presetId === draft.preset.id && normalizeBaseUrl(p.baseUrl) === draft.baseUrl),
+          matchAiProvider(list, draft.preset.id, draft.protocol, draft.baseUrl),
         buildUpsert: (existing, providerId) => {
           const existingModels = existing ? normalizeProviderModels(existing) : [];
           const models = [...new Set([draft.model, ...existingModels].filter(Boolean))];
@@ -1821,12 +1837,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     });
     aiProviders = (saveRes.providers ?? []) as ProviderListEntry[];
     currentSettings = { ...currentSettings, defaultModel: providerId, defaultAiModel: draft.model };
-    editingAiId = providerId;
-    editingAiHasSavedKey = Boolean(aiProviders.find((p) => p.id === providerId)?.hasSavedKey);
-    if (aiApiKeyInput) {
-      aiApiKeyInput.value = "";
-      aiApiKeyInput.placeholder = editingAiHasSavedKey ? "已保存（留空沿用）" : "填写 API Key";
-    }
+    if (aiApiKeyInput) aiApiKeyInput.value = "";
+    syncAiKeyPlaceholder(draft.preset);
     syncAiKeyWarning();
     renderReadiness(currentSettings, aiProviders, asrProviders);
     syncAsrPresetMetadata(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID, { updateAdvancedOpen: false });
@@ -1838,6 +1850,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   function submitAiForm(skipVerify: boolean): void {
     const draft = validateAiDraft(true);
     if (!draft.ok) return;
+    const providerId = currentAiProvider()?.id;
     clearAiRecoveryUi();
     runGestureFormAction({
       kind: "ai",
@@ -1851,7 +1864,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       run: async () => {
         if (!skipVerify) {
           const testRes = await testAiProviderConnection({
-            ...(editingAiId ? { providerId: editingAiId } : {}),
+            ...(providerId ? { providerId } : {}),
             baseUrl: draft.baseUrl,
             apiKey: draft.apiKey,
             model: draft.model,
