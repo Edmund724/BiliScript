@@ -56,6 +56,8 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
 
     triggerBtn.click();
     expect(popoverEl.hidden).toBe(false);
+    expect(popoverEl.textContent).toContain("已有总结也重新生成（保留旧对话）");
+    expect(popoverEl.textContent).not.toContain("覆盖");
     const promptEl = popoverEl.querySelector<HTMLTextAreaElement>('[data-batch-field="prompt"]')!;
     const maxCountEl = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="maxCount"]')!;
     const stopBvidEl = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="stopBvid"]')!;
@@ -149,7 +151,7 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     expect(status().textContent.trim()).toBe("已完成 1/3 · 总结中");
     expect(status().title).toBe("已完成 1/3 · 成功 0 · 失败 1");
 
-    machine.recordOutcome({ outcome: "skipped", reason: "已有历史总结" });
+    machine.recordOutcome({ outcome: "skipped", reason: "已有总结已跳过" });
     machine.beginVideo(
       {
         bvid: "BV1thr000003",

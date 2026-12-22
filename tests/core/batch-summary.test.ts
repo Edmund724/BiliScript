@@ -37,7 +37,7 @@ describe("batch-summary 配置校验与归一化", () => {
     expect(parseBatchMaxCount("abc")).toMatchObject({ ok: false });
   });
 
-  it("validateBatchSummaryConfig 空提示词回退传入默认提示词，默认不覆盖已有总结且不跳过无字幕视频", () => {
+  it("validateBatchSummaryConfig 空提示词回退传入默认提示词，默认跳过已有总结且不跳过无字幕视频", () => {
     const result = validateBatchSummaryConfig({ prompt: "   " }, "全局默认总结词");
     expect(result).toEqual({
       ok: true,
@@ -122,7 +122,7 @@ describe("batch-summary 状态机：上限、截止 BV、循环检测与暂停�
     });
 
     machine.beginVideo({ bvid: "BV1v00000001", pageIndex: 1, title: "视频1", url: "https://www.bilibili.com/video/BV1v00000001/" });
-    machine.recordOutcome({ outcome: "skipped", reason: "已有历史总结" });
+    machine.recordOutcome({ outcome: "skipped", reason: "已有总结已跳过" });
     expect(machine.shouldStopAfterLastItem()).toBeNull();
 
     machine.beginVideo({ bvid: "BV1v00000002", pageIndex: 1, title: "视频2", url: "https://www.bilibili.com/video/BV1v00000002/" });

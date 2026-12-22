@@ -429,7 +429,7 @@ describe("batch-summary-controller 核心编排、异步竞态与跨视频定位
     expect(timeoutHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00001"]);
   });
 
-  it("已有历史总结默认跳过并携带 conversationId（不消耗次数上限），勾选覆盖后重新生成", async () => {
+  it("已有总结默认跳过并携带 conversationId（不消耗次数上限），勾选重新生成时新建对话且保留旧对话", async () => {
     const skipHarness = makeHostHarness([makeClip(1), makeClip(2)], {
       existingByBvid: { BV1batch00001: "old-conv-1" }
     });
@@ -443,7 +443,7 @@ describe("batch-summary-controller 核心编排、异步竞态与跨视频定位
     expect(skipHarness.controller.getSnapshot()?.items[0]).toMatchObject({
       bvid: "BV1batch00001",
       outcome: "skipped",
-      reason: "已有历史总结",
+      reason: "已有总结已跳过",
       conversationId: "old-conv-1"
     });
     expect(skipHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00002"]);

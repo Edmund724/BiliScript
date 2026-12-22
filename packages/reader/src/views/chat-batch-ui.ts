@@ -49,7 +49,7 @@ export function buildChatBatchPopoverHtml(): string {
         <div class="chat-batch-options">
           <label class="chat-batch-check">
             <input type="checkbox" data-batch-field="overwriteExisting" />
-            <span>覆盖已有总结</span>
+            <span>已有总结也重新生成（保留旧对话）</span>
           </label>
           <label class="chat-batch-check">
             <input type="checkbox" data-batch-field="skipNoSubtitle" />

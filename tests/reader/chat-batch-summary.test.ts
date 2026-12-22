@@ -356,7 +356,7 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
     });
   });
 
-  it("不开覆盖时普通已完成对话与手动中断的总结对话都会重新生成，而非按已有历史总结跳过", async () => {
+  it("默认策略下普通已完成对话与手动中断的总结对话都会重新生成，而非按已有总结跳过", async () => {
     const { nextBtn } = createPlayerHostDom();
     const video1Url = "https://www.bilibili.com/video/BV1batch00001/?biliscript_reader=1";
     const video2Url = "https://www.bilibili.com/video/BV1batch00002/?biliscript_reader=1";
@@ -641,7 +641,7 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
       {
         id: existingConvId,
         kind: "chat",
-        title: "已有历史总结（第一集）",
+        title: "已有总结（第一集）",
         contextKey: "video:BV1rev0000001|701",
         contextTitle: "已有总结第一集",
         contextUrl: videos[0]!.url,

@@ -743,7 +743,7 @@ export function createBatchSummaryController(
         if (existingId) {
           return recordAndAdvance(current, {
             outcome: "skipped",
-            reason: "已有历史总结",
+            reason: "已有总结已跳过",
             conversationId: existingId
           });
         }
