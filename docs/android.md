@@ -4,8 +4,8 @@
 
 ## 下载安装
 
-1. 用 Android 10 及以上的 `arm64-v8a` 设备打开 [GitHub Releases](https://github.com/Edmund724/BiliScript/releases)。
-2. 展开版本下方的 **Assets**，下载 `BiliScript-v<版本号>-Android.apk`。如果最新版本只有 ZIP，往下找最近一个带 APK 的版本。
+1. 用 Android 10 及以上的 `arm64-v8a` 设备打开 [CNB Releases](https://cnb.cool/Edmund724/BiliScript/-/releases)（中国大陆优先）或 [GitHub Releases](https://github.com/Edmund724/BiliScript/releases)。
+2. 展开对应版本的附件，下载 `BiliScript-v<版本号>-Android.apk`，并核对发行说明中的 SHA-256 校验值。如果最新版本没有 APK，往下找最近一个带 APK 的版本。
 3. 打开 APK，按系统提示允许当前浏览器或文件管理器安装应用。以后下载相同签名的新版 APK 即可覆盖升级。
 
 ## 把字幕发给常用 AI

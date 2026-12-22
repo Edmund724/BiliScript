@@ -100,9 +100,9 @@ foreach ($field in 'permissions','optional_permissions','host_permissions','opti
 
 ## 5. 审批门禁：起草发行说明并等待批准
 
-按 `docs/rules/release.md` 的 GitHub Release 口径起草完整中文发行说明（包含标签 `v<version>`、标题、核心摘要、主题变更条目、本次附带归档清单及「升级方式」区块；附带 Android 安装包时明确列出 `BiliScript-v<version>-Android.apk` 及同签名覆盖安装说明），呈现给维护者并**在此停止**。涉及计费变更、默认行为调整或需要用户手动迁移的高影响变更，须在摘要与正文首节置顶并给出明确行动提醒，其余主题按用户感知优先级排序。若维护者要求修改，应用修改（涉及代码/文档改动时推送至 `main`）后再次确认。
+按 `docs/rules/release.md` 的 GitHub Release 口径起草完整中文发行说明（包含标签 `v<version>`、标题、核心摘要、主题变更条目、本次附带归档清单及「升级方式」区块；附带 Android 安装包时明确列出 `BiliScript-v<version>-Android.apk`、同签名覆盖安装说明及 APK SHA-256 校验值），呈现给维护者并**在此停止**。APK SHA-256 使用小写十六进制，可用 `(Get-FileHash -Algorithm SHA256 "release/BiliScript-v<version>-Android.apk").Hash.ToLowerInvariant()` 取得。涉及计费变更、默认行为调整或需要用户手动迁移的高影响变更，须在摘要与正文首节置顶并给出明确行动提醒，其余主题按用户感知优先级排序。若维护者要求修改，应用修改（涉及代码/文档改动时推送至 `main`）后再次确认。
 
-包含 Android APK 时，将 CNB 的标题、Android 发行说明和 APK 文件名一并交维护者审批。说明包含 Android 适用的变更、安装方式和同签名覆盖安装提示。
+包含 Android APK 时，将 CNB 的标题、Android 发行说明和 APK 文件名一并交维护者审批；Android 发行说明使用与 GitHub 发行说明相同的 APK SHA-256 校验值。说明包含 Android 适用的变更、安装方式和同签名覆盖安装提示。
 
 **完成条件**：维护者显式批准发行说明。
 
@@ -127,17 +127,15 @@ gh release upload "v<version>" "release/BiliScript-v<version>-Android.apk" --clo
 
 ### 发布 CNB Android Release
 
-仅在包含 Android APK 且维护者已显式批准 CNB 发行说明后执行。发布目标为公开仓库 `https://cnb.cool/Edmund724/BiliScript`，附件为同一个 `release/BiliScript-v<version>-Android.apk`。将本次发布标签设为 `$tag`，通过 `gh api "repos/{owner}/{repo}/releases/tags/$tag"` 读取 GitHub APK 附件的 `digest`，与本地 SHA-256 比对。若维护者明确批准在 CNB 单独发布预览版，使用审批时核验的本地 APK SHA-256。
+仅在包含 Android APK 且维护者已显式批准 CNB 发行说明后执行。发布目标为公开仓库 `https://cnb.cool/Edmund724/BiliScript`，附件为同一个 `release/BiliScript-v<version>-Android.apk`。将审批时确认的 CNB 标题与 Android 发行说明（包含 APK 文件名与 SHA-256）写入仓库外临时文件 `<cnb-notes-file>`，然后执行：
 
-1. 在原生 Windows 的 PowerShell 7 中以 `[Environment]::GetFolderPath('LocalApplicationData')` 定位用户目录，读取其中的 `BiliScript/cnb-release-token.dpapi`，用 `ConvertTo-SecureString` 解密 CNB 访问令牌。创建 Release 和上传附件需要 `repo-release:rw`。
-   用 `git ls-remote --refs` 核对 CNB 的 `refs/tags/<tag>` 与本地标签对象一致。CNB 缺少该标签时，将本地同一标签通过 HTTPS 推送到 `https://cnb.cool/Edmund724/BiliScript.git`（用户名 `cnb`，令牌须含 `repo-code:rw`），使用 refspec `refs/tags/<tag>:refs/tags/<tag>` 和 `--no-follow-tags`。推送后复查。标签冲突时停止 CNB 通道。
-2. 通过 [CNB OpenAPI](https://docs.cnb.cool/zh/develops/openapi.html) 发布。API 基址为 `https://api.cnb.cool/Edmund724/BiliScript`。所有 API 请求带 `Accept: application/json`，使用 PowerShell 的 `-Authentication Bearer -Token <SecureString>`。执行 Git 认证时，通过 Git 凭据助手或临时的 `git --config-env` 传入认证头，使用后清理临时凭据。令牌和预签名地址只在请求过程中使用。
-   1. `GET /-/releases/tags/<tag>` 查找已有发行版。HTTP 404 时用 `POST /-/releases` 创建草稿，传入 `tag_name`、标签指向的提交 SHA（`target_commitish`）、已批准的标题（`name`）和正文（`body`），设置 `draft: true`。正式版设 `prerelease: false`、`make_latest: "true"`。已获批的预览版设 `prerelease: true`、`make_latest: "false"`。重跑时复用与获批内容一致的发行版。
-   2. 已有同名附件时核对其 SHA-256。缺少附件时，向 `POST /-/releases/<id>/asset-upload-url` 提交 `asset_name`、文件字节数（`size`）、`overwrite: false` 和 `ttl: 0`。立即将 APK 以请求体 `PUT` 到返回的 HTTPS `upload_url`，明确设置 `Content-Type: application/vnd.android.package-archive`。预签名上传请求使用 URL 自带的凭据。
-   3. 上传成功后，确认 `verify_url` 属于 `api.cnb.cool` 上的目标仓库和发行版，再向其发出带 CNB 令牌的 `POST`。重新获取发行版，核对附件名、大小和 APK 类型。确认附件完整后，向 `PATCH /-/releases/<id>` 发送 `draft: false` 公开草稿，再用 `GET /-/releases/<id>` 核实公开状态和预览标记。
-3. 用 Android 浏览器 User-Agent 无凭据下载 `https://cnb.cool/Edmund724/BiliScript/-/releases/download/<tag>/<APK 文件名>`。校验 HTTP 200、`Content-Type: application/vnd.android.package-archive`、`Content-Disposition` 中的 `.apk` 文件名和下载文件的 SHA-256。清理临时下载和临时说明文件。
+```powershell
+pnpm run publish:cnb -- --tag "v<version>" --title "<CNB 标题>" --notes-file "<cnb-notes-file>"
+```
 
-**完成条件**：回报 CNB 发布页 `https://cnb.cool/Edmund724/BiliScript/-/releases/tag/<tag>` 和已通过匿名校验的 APK 直链。若缺令牌、标签推送权限或发布校验失败，单独报告 CNB 待办和原因，继续其他商店提交流程。
+脚本默认通过 `gh api` 核对 GitHub Release APK 附件的 `digest` 与本地 SHA-256；若维护者明确批准在 CNB 单独发布预览版，追加 `--prerelease --skip-github-check`，使用审批时核验的本地 APK SHA-256。脚本从 `CNB_TOKEN` 环境变量或 `%LOCALAPPDATA%\BiliScript\cnb-release-token.dpapi` 读取访问令牌（创建 Release 和上传附件需 `repo-release:rw`，补齐 CNB 标签需 `repo-code:rw`），核对并补齐标签，幂等创建或复用内容一致的发行版，上传并确认附件，公开后以 Android 浏览器 User-Agent 无凭据下载校验直链。脚本不输出令牌与预签名地址，并拒绝缺少 APK 文件名或 SHA-256 的发行说明。
+
+**完成条件**：回报脚本输出的 CNB 发布页 `https://cnb.cool/Edmund724/BiliScript/-/releases/tag/<tag>` 和已通过匿名下载校验的 APK 直链；若缺令牌、标签推送权限或发布校验失败，单独报告 CNB 待办和原因，继续其他商店提交流程。
 
 ## 7. 提交至三大浏览器商店
 
@@ -162,6 +160,16 @@ Chrome 单独处理：
 3. 每次重试前确认原请求已结束，回查目标版本的附件、草稿和审核状态。Chrome 核对 `submittedItemRevisionStatus` 和后台草稿，AMO 用认证接口核对版本、源码与中文说明。已上传的包只补缺失步骤，已提审的版本不重复提交。状态不明时暂停该渠道并说明待核实项。
 4. 仅对确认未完成的上传使用同一份已核验归档串行重试，比较耗时与结果。若仍失败，结合响应头和错误正文定位失败环节，避免在同一条件下反复上传。
 
-全部命令结束后删除两份临时说明文件，逐渠道回报目标版本、后台状态和未完成项。
+全部命令结束后删除 GitHub、AMO 与 CNB 的临时说明文件，按以下固定表格逐渠道回报目标版本、后台状态和未完成项，不省略任何渠道：
 
-**完成条件**：临时文件已清理，逐渠道汇报结果。Chrome 待补填或待手动提审时明确列出未完成项，不影响其他渠道。
+| 渠道 | 状态 | 版本/链接 | 未完成项与原因 |
+| --- | --- | --- | --- |
+| GitHub Release |  |  |  |
+| CNB Android Release |  |  |  |
+| Chrome 应用商店 |  |  |  |
+| Edge 应用商店 |  |  |  |
+| Firefox AMO |  |  |  |
+
+状态使用「已完成」「待处理」「跳过」；Chrome 待补填或待手动提审时明确列出未完成项，不影响其他渠道。
+
+**完成条件**：临时文件已清理，逐渠道汇报结果。
