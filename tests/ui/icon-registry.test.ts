@@ -92,6 +92,7 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
     const exemptMaxCounts = new Map<string, number>([
       ["packages/reader/src/ui/icon-svg.ts", 1],
       ["packages/reader/src/ui/source-site-icons.ts", 1],
+      ["packages/reader/src/ui/provider-logo.ts", 2],
       ["packages/reader/src/ui/icons.ts", 6],
       ["apps/extension/src/reader/chat/suggestions-slot.ts", 1],
       [chatTemplate, 1],
