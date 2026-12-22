@@ -292,6 +292,9 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect((document.getElementById("aiBaseUrlInput") as HTMLInputElement).value).toBe(
       "https://api-inference.modelscope.cn/v1"
     );
+    expect((document.getElementById("aiModelInput") as HTMLInputElement).value).toBe(
+      "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+    );
     expect((document.getElementById("aiAdvancedDetails") as HTMLDetailsElement).open).toBe(false);
     expect(asrPreset.value).toBe(BAILIAN_ASR_PRESET_ID);
     expect((document.getElementById("asrBaseUrlInput") as HTMLInputElement).value).toBe(BAILIAN_ASR_BASE_URL);

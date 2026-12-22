@@ -40,18 +40,6 @@ const MODEL_ID_ALIASES = [
     localId: "kimi-k2.6",
     upstream: "moonshotai/kimi-k2.6",
     reason: "上游 opencode-go/kimi-k2.6 词表为空数组（deprecated）且无 canonical 可借；原生 moonshotai 同名模型是 toggle。"
-  },
-  {
-    provider: "modelscope",
-    localId: "GLM-4.6",
-    upstream: "modelscope/ZhipuAI/GLM-4.6",
-    reason: "上游 modelscope 的 id 带命名空间前缀且大小写混排（ZhipuAI/GLM-4.6，name 是裸 GLM-4.6）；本仓/用户口径是裸 id。"
-  },
-  {
-    provider: "modelscope",
-    localId: "GLM-4.5",
-    upstream: "modelscope/ZhipuAI/GLM-4.5",
-    reason: "同上：上游 id 是 ZhipuAI/GLM-4.5，本仓/用户口径是裸 GLM-4.5。"
   }
 ];
 

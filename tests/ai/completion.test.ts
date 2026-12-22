@@ -929,6 +929,38 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
     expect(notFound).toHaveBeenCalledTimes(1);
   });
 
+  it("ModelScope 模型无可用上游的 HTTP 400 → 转为可操作的更换模型提示，不重试", async () => {
+    const fetchMock = mockFetch(async () =>
+      textResponse(
+        JSON.stringify({
+          error: { message: "Model id : Qwen/Qwen3-235B-A22B-Instruct-2507 , has no provider supported" }
+        }),
+        false,
+        400
+      )
+    );
+
+    const error = await chatCompletion({
+      provider: {
+        baseUrl: "https://api-inference.modelscope.cn/v1",
+        model: "Qwen/Qwen3-235B-A22B-Instruct-2507",
+        apiKey: "ms-test",
+        presetId: "modelscope"
+      },
+      messages: [],
+      stream: true,
+      retryDelayMs: 0,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
+    }).catch((e) => e);
+
+    expect(error.status).toBe(400);
+    expect(error.retryable).toBe(false);
+    expect(error.message).toBe(
+      "模型 Qwen/Qwen3-235B-A22B-Instruct-2507 在 ModelScope（魔搭）已下线或暂无可用上游，请在「设置 → AI 模型平台」重新拉取模型列表并更换模型。"
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("流式第 2 次 attempt 成功 → 正常完成（前置失败 1 次）", async () => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(new Error("network reset"))

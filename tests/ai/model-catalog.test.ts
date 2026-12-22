@@ -166,11 +166,11 @@ describe("查表（10 号票：精确 → 折叠大小写 → 别名表）", () 
     expect(lookupCatalogMeta("deepseek", "", "glm-5.3")).toBeNull();
   });
 
-  it("大小写折叠：ZhipuAI/GLM-4.6 与 zhipuai/glm-4.6 都命中（modelscope 的混排 id）", () => {
-    const exact = lookupCatalogMeta("modelscope", "", "ZhipuAI/GLM-4.6");
-    expect(exact?.id).toBe("ZhipuAI/GLM-4.6");
-    expect(exact?.contextWindow).toBe(202752);
-    expect(lookupCatalogMeta("modelscope", "", "zhipuai/glm-4.6")).toEqual(exact);
+  it("大小写折叠：ZhipuAI/GLM-5.2 与 zhipuai/glm-5.2 都命中（modelscope 的混排 id）", () => {
+    const exact = lookupCatalogMeta("modelscope", "", "ZhipuAI/GLM-5.2");
+    expect(exact?.id).toBe("ZhipuAI/GLM-5.2");
+    expect(exact?.contextWindow).toBe(1000000);
+    expect(lookupCatalogMeta("modelscope", "", "zhipuai/glm-5.2")).toEqual(exact);
     expect(lookupCatalogMeta("zhipu", "", "glm-4.6")?.id).toBe("glm-4.6");
     expect(lookupCatalogMeta("zhipu", "", "GLM-4.6")).toEqual(lookupCatalogMeta("zhipu", "", "glm-4.6"));
     expect(lookupCatalogMeta("minimax", "", "minimax-m2")?.id).toBe("MiniMax-M2");
@@ -180,7 +180,6 @@ describe("查表（10 号票：精确 → 折叠大小写 → 别名表）", () 
     const upstream = lookupCatalogMeta("moonshot", "", "k3");
     expect(upstream?.id).toBe("k3");
     expect(lookupCatalogMeta("moonshot", "", "kimi-k3")).toEqual(upstream);
-    expect(lookupCatalogMeta("modelscope", "", "GLM-4.6")?.id).toBe("ZhipuAI/GLM-4.6");
     expect(lookupCatalogMeta("moonshot", "", "kimi-k2.6")).toBeNull();
   });
 

@@ -44,6 +44,21 @@ function makeHttpError(status: number, detail: string): HttpError {
   return error;
 }
 
+const MODEL_PROVIDER_UNSUPPORTED_RE = /\bhas\s+no\s+provider\s+supported\b/i;
+
+function makeModelProviderUnsupportedError(status: number, provider: ResolvedAiProvider): HttpError {
+  const platform =
+    provider.presetId === "modelscope" || /modelscope\.cn/i.test(provider.baseUrl)
+      ? " ModelScope（魔搭）"
+      : "当前平台";
+  return Object.assign(
+    new Error(
+      `模型 ${provider.model} 在${platform}已下线或暂无可用上游，请在「设置 → AI 模型平台」重新拉取模型列表并更换模型。`
+    ),
+    { status, retryable: false }
+  );
+}
+
 interface NetworkError extends Error {
   cause: unknown;
   retryable: boolean;
@@ -377,7 +392,8 @@ export async function chatCompletion({
   retryDelayMs = 1000,
   http
 }: ChatCompletionInput): Promise<ChatCompletionResult> {
-  const { baseUrl, model } = validateProviderBasics(provider);
+  const resolvedProvider = validateProviderBasics(provider);
+  const { baseUrl, model } = resolvedProvider;
 
   if (!http) {
     throw new Error("chatCompletion 缺少 HttpStreamPort");
@@ -530,6 +546,9 @@ export async function chatCompletion({
     }
 
     if (!response.ok) {
+      if (response.status === 400 && MODEL_PROVIDER_UNSUPPORTED_RE.test(detail)) {
+        throw makeModelProviderUnsupportedError(response.status, resolvedProvider);
+      }
       if (classifyBudgetError(detail) === "context-overflow") {
         throw makeOverflowError(`HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
       }

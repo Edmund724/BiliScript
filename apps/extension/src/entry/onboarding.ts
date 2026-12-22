@@ -99,9 +99,8 @@ const DEFAULT_ASR_PRESET_ID = BAILIAN_ASR_PRESET_ID;
 
 const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
   modelscope: [
-    "Qwen/Qwen3-235B-A22B-Instruct-2507",
-    "ZhipuAI/GLM-4.6",
-    "Qwen/Qwen3-30B-A3B-Instruct-2507"
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "Qwen/Qwen4-35B-A3B"
   ],
   deepseek: ["deepseek-flash", "deepseek-v4-pro"],
   qwen: ["qwen-plus", "qwen-max", "qwen-turbo"],
