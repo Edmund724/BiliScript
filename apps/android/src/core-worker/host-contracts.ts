@@ -35,6 +35,7 @@ export interface ReaderProvider {
   streamingLanguage?: string;
   streamingProtocol?: string;
   tencentAppId?: string;
+  streamingIssue?: string;
   voiceId?: string;
 }
 

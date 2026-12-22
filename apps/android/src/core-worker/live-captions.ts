@@ -11,7 +11,6 @@ import { liveCaptionConfig } from "./settings";
 declare function __captionPcm(): Uint8Array;
 declare function __captionSend(data: string | Uint8Array): boolean;
 
-// 每次连接独占一个 CoreRuntime，重连时按最新授权重新生成签名和句子状态。
 let driver: StreamingProtocolDriver;
 
 export async function openLiveCaption(storage: StoragePort, id: string, mode: "stream" | "probe") {
@@ -36,7 +35,6 @@ export async function openLiveCaption(storage: StoragePort, id: string, mode: "s
   };
 }
 
-// 服务端错误和关闭原因可能回显凭据，只将分类后的固定提示传给界面。
 function failure(message: string, retryable: boolean) {
   if (/鉴权|密钥|auth|forbidden|invalid.?key|token|signature/i.test(message)) {
     return { message: "实时识别鉴权失败，请检查平台凭据。", retryable: false };

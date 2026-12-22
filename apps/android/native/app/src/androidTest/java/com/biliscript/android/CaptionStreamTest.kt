@@ -5,6 +5,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.security.KeyStore
 import java.util.UUID
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -38,20 +41,39 @@ private class CaptionServer : WebSocket.Factory, WebSocket {
         this.listener = listener
         val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(101).message("OK").build()
         listener.onOpen(this, response)
+        if (request.url.encodedPath.startsWith("/asr/v2/")) listener.onMessage(this, """{"code":0}""")
         return this
     }
 
     override fun request() = request
     override fun queueSize() = 0L
     override fun send(text: String): Boolean {
-        val command = JSONObject(text).getString("type")
+        val json = JSONObject(text)
+        val command = json.optJSONObject("header")?.getString("action") ?: json.getString("type")
         commands.add(command)
-        if (command == "start") listener.onMessage(this, """{"type":"ready"}""")
+        when (command) {
+            "start" -> listener.onMessage(this, """{"type":"ready"}""")
+            "run-task" -> listener.onMessage(this, """{"header":{"event":"task-started"}}""")
+            "session.update" -> listener.onMessage(this, """{"type":"session.updated"}""")
+            "input_audio_buffer.append" -> {
+                received.add(android.util.Base64.decode(json.getString("audio"), android.util.Base64.DEFAULT).toByteString())
+                listener.onMessage(this, """{"type":"conversation.item.input_audio_transcription.completed","item_id":"1","transcript":"你好"}""")
+            }
+        }
         return true
     }
 
     override fun send(bytes: ByteString): Boolean {
         received.add(bytes)
+        if (bytes.toByteArray().all { it == 0.toByte() }) return true
+        if (request.url.encodedPath.startsWith("/asr/v2/")) {
+            listener.onMessage(this, """{"code":0,"result":{"index":1,"slice_type":2,"voice_text_str":"你好"}}""")
+            return true
+        }
+        if ("run-task" in commands) {
+            listener.onMessage(this, """{"header":{"event":"result-generated"},"payload":{"output":{"sentence":{"sentence_id":1,"text":"你好","sentence_end":true}}}}""")
+            return true
+        }
         listener.onMessage(this, """{"type":"interim","text":"你","id":1}""")
         listener.onMessage(this, """{"type":"final","text":"你好","id":1}""")
         listener.onMessage(this, """{"type":"interim","text":"过期","id":1}""")
@@ -136,6 +158,62 @@ class CaptionStreamTest {
         assertEquals(listOf("ready", "1:你:false", "1:你好:true"), events)
         assertEquals(listOf("start", "stop"), server.commands)
         assertTrue(server.closed)
+    }
+
+    @Test
+    fun silenceRestartsWithFreshSentenceIdsAndPreservesFirstFrame() = exercise {
+        confirm()
+        val finals = Channel<String>(Channel.UNLIMITED)
+        val silence = ByteArray(1600)
+        val first = ByteArray(1600) { 1 }
+        val second = ByteArray(1600) { 2 }
+        runCaptionPlayback(flow {
+            emit(silence)
+            assertEquals(0, server.connections)
+            emit(first)
+            assertEquals("你好", finals.receive())
+            emitAll(List(100) { silence }.asFlow())
+            emit(second)
+            assertEquals("你好", finals.receive())
+        }, {}, {}, { text, final -> if (final) finals.trySend(text) }) { audio, ready, caption ->
+            connectLiveCaption(context, storage, server, "stream", audio, ready, caption)
+        }
+        assertEquals(2, server.connections)
+        assertEquals(silence.toByteString(), server.received.first())
+        assertEquals(listOf(first.toByteString(), second.toByteString()), server.received.filterNot { it == silence.toByteString() })
+    }
+
+    private suspend fun ReaderHost.verifyProtocol(expectedBytes: Int) {
+        saveEndpoint()
+        confirm()
+        val results = mutableListOf<String>()
+        connectLiveCaption(context, storage, server, "stream", flow { emit(ByteArray(1600) { 1 }) },
+            {}, { text, final, id -> results.add("$id:$text:$final") })
+        assertEquals(listOf("1:你好:true"), results)
+        assertEquals(expectedBytes, server.received.single().size)
+    }
+
+    @Test
+    fun tencentSignedSession() = exercise {
+        provider.put("presetId", "tencent-asr").put("apiKey",
+            JSONObject().put("secretId", "fixture-id").put("secretKey", "fixture-key").put("appId", "123456").toString())
+        verifyProtocol(1600)
+        assertTrue(server.request().url.queryParameter("signature")?.isNotBlank() == true)
+        assertEquals(listOf("end"), server.commands)
+    }
+
+    @Test
+    fun bailianDuplexSession() = exercise {
+        provider.put("presetId", "bailian-paraformer").put("apiKey", "fixture")
+        verifyProtocol(1600)
+        assertEquals(listOf("run-task", "finish-task"), server.commands)
+    }
+
+    @Test
+    fun realtimeAudioUses24k() = exercise {
+        provider.put("streamingProtocol", "openai-realtime").put("streamingModel", "gpt-4o-transcribe")
+        verifyProtocol(2400)
+        assertEquals(listOf("session.update", "input_audio_buffer.append", "input_audio_buffer.clear"), server.commands)
     }
 
     @Test

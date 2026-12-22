@@ -98,10 +98,14 @@ internal class LiveCaptionOverlay(
     private val pause = action("暂停") {
         paused = !paused
         message = if (paused) "已暂停" else "正在连接"
+        reviewing = false
+        history.clear()
+        handler.removeCallbacks(expiry)
+        handler.removeCallbacks(hideLive)
         visibleFinals = 0
         draft = ""
         updateControls()
-        render()
+        configure()
         onPause(paused)
     }
     private val font = action("字号") {
@@ -350,6 +354,11 @@ internal class LiveCaptionOverlay(
         private var startX = 0
         private var startY = 0
         private var dragging = false
+        private var scheduled = false
+        private val move = Runnable {
+            scheduled = false
+            if (showing) manager.updateViewLayout(panel, params)
+        }
 
         override fun onTouch(view: View, event: MotionEvent): Boolean {
             when (event.actionMasked) {
@@ -369,7 +378,10 @@ internal class LiveCaptionOverlay(
                     params.y = (startY + dy).coerceIn(0, maxY)
                     if (maxX > 0) horizontal = params.x.toFloat() / maxX
                     if (maxY > 0) vertical = params.y.toFloat() / maxY
-                    manager.updateViewLayout(panel, params)
+                    if (!scheduled) {
+                        scheduled = true
+                        panel.postOnAnimation(move)
+                    }
                 }
                 MotionEvent.ACTION_UP -> if (!dragging && view.isClickable) view.performClick()
             }

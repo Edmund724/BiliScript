@@ -1,13 +1,11 @@
 package com.biliscript.android
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.projection.MediaProjection
@@ -124,7 +122,7 @@ class PlaybackCaptureTest {
                     projection.registerCallback(object : MediaProjection.Callback() {
                         override fun onStop() { revoked.set(true) }
                     }, Handler(Looper.getMainLooper()))
-                    val input = recorder(projection, uid)
+                    val input = playbackRecorder(projection, uid, rate)
                     try {
                         check(input.state == AudioRecord.STATE_INITIALIZED) { "采集器初始化失败" }
                         input.startRecording()
@@ -181,20 +179,6 @@ class PlaybackCaptureTest {
             if (node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
         }
         check(result.isDone) { "测试模拟器未找到系统授权按钮 $resource" }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun recorder(projection: MediaProjection, uid: Int): AudioRecord {
-        val config = AudioPlaybackCaptureConfiguration.Builder(projection).addMatchingUid(uid).build()
-        val mono = AudioFormat.CHANNEL_IN_MONO
-        val pcm = AudioFormat.ENCODING_PCM_16BIT
-        val minBytes = AudioRecord.getMinBufferSize(rate, mono, pcm)
-        check(minBytes > 0) { "设备不支持 $rate Hz 单声道 PCM16" }
-        return AudioRecord.Builder()
-            .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setChannelMask(mono).setEncoding(pcm).build())
-            .setBufferSizeInBytes(maxOf(minBytes * 2, rate / 2))
-            .setAudioPlaybackCaptureConfig(config)
-            .build()
     }
 
     private fun observe(input: AudioRecord, seconds: Int, stage: String): Int {

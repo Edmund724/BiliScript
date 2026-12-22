@@ -8,7 +8,6 @@ import { translationLanguageView } from "@biliscript/core/subtitle/selection";
 import { chatThinkingViewOf, thinkingViewOf } from "@biliscript/core/ai/thinking-picker";
 import { normalizeAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
 import { supportsBatchAsrType, supportsStreamingAsrType } from "@biliscript/core/asr/streaming";
-import { decodeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
 import { ASR_CUSTOM_STREAMING_PROTOCOL_OPTIONS, ASR_STREAMING_LANGUAGE_OPTIONS } from "@biliscript/core/settings/presets";
 import { resolveDictationProvider } from "@biliscript/core/asr/dictation";
 import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
@@ -37,7 +36,7 @@ import type {
 import type { GenerationConfig } from "./ai";
 import { createTransferCommands } from "./credential-transfer";
 import { listModels, testProvider } from "./provider-probes";
-import { resolveDefaultModel, resolveGenerationModel, families, family, keyFor, keys, listPresets, normalize, publicRows, type Family, type Providers } from "./providers";
+import { resolveDefaultModel, resolveGenerationModel, families, family, keyFor, keys, listPresets, normalize, publicRows, streamingCredentialIssue, type Family, type Providers } from "./providers";
 import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
 
 type StoredSettings = Partial<Omit<AndroidSettings, "defaultSubtitleExportFormat">>;
@@ -388,15 +387,8 @@ export async function liveCaptionConfig(storage: StoragePort, providerId: string
       settings.liveCaptionCloudConfirmedProviderId !== providerId)) {
     throw new Error("请在实时字幕设置中确认音频上传和计费提示。");
   }
-  if (provider.type === "tencent-asr") {
-    const { secretId, secretKey, appId } = decodeTencentCredentials(row.apiKey);
-    if (!secretId || !secretKey || !appId) {
-      throw new Error("请在腾讯云语音识别设置中补全 SecretId、SecretKey 和 AppID。");
-    }
-  }
-  if (provider.type === "dashscope-paraformer" && !row.apiKey) {
-    throw new Error("请在阿里云百炼语音识别设置中填写 API Key。");
-  }
+  const issue = streamingCredentialIssue(row);
+  if (issue) throw new Error(issue);
   return { provider, apiKey: row.apiKey };
 }
 

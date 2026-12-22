@@ -185,6 +185,15 @@ export function keyFor(provider: Provider, providers: Providers) {
   return provider.apiKey;
 }
 
+export function streamingCredentialIssue(row: Provider) {
+  if (row.type === "tencent-asr") {
+    const { secretId, secretKey, appId } = decodeTencentCredentials(row.apiKey);
+    if (!secretId || !secretKey || !appId) return "请在腾讯云语音识别设置中补全 SecretId、SecretKey 和 AppID。";
+  }
+  if (row.type === "dashscope-paraformer" && !row.apiKey) return "请在阿里云百炼语音识别设置中填写 API Key。";
+  return undefined;
+}
+
 export function publicRows(kind: Family, providers: Providers) {
   const rows = providers[kind].map(item => {
     const { apiKey, ...row } = item;
@@ -193,7 +202,10 @@ export function publicRows(kind: Family, providers: Providers) {
     const modelLabels = Object.fromEntries((row.model ? [row.model, ...models] : models)
       .filter(model => model.includes("/"))
       .map(model => [model, displayModelName(model)]));
-    if (kind === "asr") return { ...row, ...normalizeAsrProvider(row), hasSavedKey, modelLabels };
+    if (kind === "asr") {
+      const streamingIssue = streamingCredentialIssue(item);
+      return { ...row, ...normalizeAsrProvider(row), hasSavedKey, modelLabels, ...(streamingIssue ? { streamingIssue } : {}) };
+    }
     if (kind !== "ai") return { ...row, hasSavedKey, modelLabels };
     const provider = { ...row, hasSavedKey, models, modelLabels };
     return { ...provider, ...modelAvailability(provider, models) };

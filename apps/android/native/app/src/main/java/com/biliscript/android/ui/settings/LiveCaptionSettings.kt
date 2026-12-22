@@ -74,7 +74,9 @@ internal fun LiveCaptionSettings(
             testTag = "settings_live_caption_picker",
             searchKey = "liveCaption.platform"
         )
-        if (selected != null) {
+        if (selected?.streamingIssue != null) {
+            Text(selected.streamingIssue, style = MaterialTheme.typography.bodySmall)
+        } else if (selected != null) {
             Spacer(Modifier.height(BiliScriptSpacing.item))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
                 BiliPrimaryButton(

@@ -7,7 +7,10 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.view.View
+import android.view.ViewGroup
 import android.view.inspector.WindowInspector
+import android.widget.TextView
+import androidx.core.view.descendants
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -66,6 +69,39 @@ class QuickCompanionTest {
 
     private fun ball(): View? = WindowInspector.getGlobalWindowViews()
         .singleOrNull { it.contentDescription == "打开 BiliScript 伴读" }
+
+    @Test
+    fun liveCaptionsKeepHistoryDuringReviewAndClearOnPause() = withOverlay {
+        val states = mutableListOf<Boolean>()
+        lateinit var overlay: LiveCaptionOverlay
+        fun words() = WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
+            .flatMap { it.descendants }.filterIsInstance<TextView>().filter { it.visibility == View.VISIBLE }
+        instrumentation.runOnMainSync {
+            overlay = LiveCaptionOverlay(context, "测试平台", { states.add(it) }, {}, {}, {})
+            overlay.show()
+            overlay.caption("第一句", true)
+            overlay.caption("修订前", false)
+            overlay.caption("修订后", false)
+        }
+        try {
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                val live = words().single { it.text.toString() == "第一句\n修订后" }
+                assertTrue((live.parent as View).performClick())
+                overlay.caption("第二句", true)
+                overlay.caption("第三句", true)
+                assertEquals("第一句\n第二句\n第三句", live.text.toString())
+                assertTrue(words().single { it.text == "返回实时字幕" }.performClick())
+                assertEquals("第二句\n第三句", live.text.toString())
+                assertTrue(words().single { it.text == "暂停" }.performClick())
+                assertTrue(words().single { it.text == "继续" }.performClick())
+                assertEquals(listOf(true, false), states)
+                assertFalse(live.text.contains("第三句"))
+            }
+        } finally {
+            instrumentation.runOnMainSync { overlay.close() }
+        }
+    }
 
     private fun resumedShare() = ActivityLifecycleMonitorRegistry.getInstance()
         .getActivitiesInStage(Stage.RESUMED).filterIsInstance<ShareActivity>().singleOrNull()

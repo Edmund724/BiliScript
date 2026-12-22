@@ -46,6 +46,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.History
@@ -95,6 +96,7 @@ import androidx.lifecycle.withResumed
 import com.biliscript.android.ui.share.SummaryDelivery
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.biliscript.android.ui.chat.ChatDrafts
+import com.biliscript.android.LiveCaptionActivity
 import com.biliscript.android.VideoOpening
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ProviderFamily
@@ -768,6 +770,14 @@ private fun ShareFocusChatHeaderBar(
                 modifier = Modifier.testTag("share_close_button")
             ) {
                 Icon(Icons.Outlined.Close, contentDescription = null)
+            }
+            val context = LocalContext.current
+            BiliTouchIconButton(
+                onClick = { context.startActivity(LiveCaptionActivity.intent(context)) },
+                contentDescription = "实时字幕",
+                modifier = Modifier.testTag("share_live_caption_button")
+            ) {
+                Icon(Icons.Outlined.ClosedCaption, contentDescription = null)
             }
             if (sheetIsFullscreen) {
                 BiliTouchIconButton(
