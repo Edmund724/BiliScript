@@ -58,7 +58,7 @@ function extractOfficialHttpsHostPermissions(presets, asrPresets) {
   const collected = new Set();
 
   for (const preset of presets ?? []) {
-    if (!preset || preset.id === "custom") continue;
+    if (!preset || preset.id === "custom" || preset.id === "openai") continue;
     const candidates = [preset.baseUrl, ...Object.values(preset.protocolBaseUrls ?? {})];
     for (const url of candidates) {
       const pattern = toOfficialHttpsHostPattern(url);

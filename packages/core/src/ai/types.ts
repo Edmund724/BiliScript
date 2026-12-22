@@ -145,6 +145,7 @@ export interface UserChatMessage {
 export interface AssistantChatMessage {
   role: "assistant";
   content: string;
+  responseItems?: Record<string, unknown>[];
   tool_calls?: ChatToolCall[];
   thoughtSignature?: string;
   thinkingBlocks?: ThinkingBlock[];

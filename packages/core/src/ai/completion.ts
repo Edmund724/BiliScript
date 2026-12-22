@@ -315,6 +315,7 @@ export interface ChatCompletionStreamResult {
 }
 
 export interface ChatCompletionToolResult {
+  responseItems?: DrainResult["responseItems"];
   done: true;
   finishReason: string | null;
   assistantContent: string;
@@ -608,6 +609,7 @@ export async function chatCompletion({
           finishReason: streamResult.finishReason,
           assistantContent: streamResult.content,
           toolCalls: streamResult.toolCalls,
+          ...(streamResult.responseItems ? { responseItems: streamResult.responseItems } : {}),
           ...(streamResult.thoughtSignature ? { thoughtSignature: streamResult.thoughtSignature } : {}),
           ...(streamResult.thinkingBlocks?.length ? { thinkingBlocks: streamResult.thinkingBlocks } : {})
         };
@@ -640,6 +642,7 @@ export async function chatCompletion({
         finishReason: parsed.finishReason,
         assistantContent: parsed.content,
         toolCalls: parsed.toolCalls,
+        ...(parsed.responseItems ? { responseItems: parsed.responseItems } : {}),
         ...(parsed.thoughtSignature ? { thoughtSignature: parsed.thoughtSignature } : {}),
         ...(parsed.thinkingBlocks?.length ? { thinkingBlocks: parsed.thinkingBlocks } : {})
       };

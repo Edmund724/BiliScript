@@ -565,7 +565,6 @@ export function serializeDanmakuSummary(input: FetchDanmakuSummaryResultInput): 
 export async function runToolLoop(input: RunToolLoopInput): Promise<string | ChatCompletionStreamResult> {
   const {
     requestProfile,
-    messages,
     maxToolCalls,
     maxToolHops,
     executeSearch,
@@ -963,6 +962,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
 
   const otherClientTools: ChatToolDefinition[] = otherDescriptors.map((item) => item.definition);
   const adapterProtocol = resolveAdapter(provider.protocol).protocol;
+  const messages = adapterProtocol === "openai-responses" ? input.messages.slice() : input.messages;
   const nativePlan = webSearchEnabled
     ? resolveNativeWebSearchPlan({
         protocol: adapterProtocol,
@@ -1325,7 +1325,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       }
     }
 
-    messages.push(assistantMessage, ...toolMessages, ...extraMessages);
+    const replay = result.responseItems ? { ...assistantMessage, responseItems: result.responseItems } : assistantMessage;
+    messages.push(replay, ...toolMessages, ...extraMessages);
 
     const fallbackThinking =
       !roundThinking.trim() && Array.isArray(thinkingBlocks)

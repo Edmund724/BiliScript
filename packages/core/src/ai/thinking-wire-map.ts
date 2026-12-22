@@ -25,6 +25,7 @@ export interface GeminiWireInput extends ThinkingWireInput {
 
 export interface ThinkingWireInputs {
   openai: OpenAiWireInput;
+  "openai-responses": ThinkingWireInput & { probe: boolean };
   anthropic: AnthropicWireInput;
   gemini: GeminiWireInput;
 }
@@ -73,7 +74,13 @@ export interface MessagesTierExitCell {
   provenance: MessagesExitProvenance;
 }
 
+const OPENAI_NON_MESSAGES = {
+  kind: "non-messages",
+  provenance: { level: "构造性不适用", source: "OpenAI 官方预设使用 Responses 或 Chat Completions" }
+} as const;
+
 export const MESSAGES_TIER_EXIT: Record<PlatformKey, MessagesTierExitCell> = {
+  openai: OPENAI_NON_MESSAGES,
   deepseek: {
     kind: "effort",
     provenance: {
@@ -220,6 +227,7 @@ export interface MessagesOffExitCell {
 }
 
 export const MESSAGES_OFF_EXIT: Record<PlatformKey, MessagesOffExitCell> = {
+  openai: OPENAI_NON_MESSAGES,
   deepseek: {
     kind: "native",
     provenance: {
@@ -349,6 +357,7 @@ export interface MessagesOnExitCell {
 }
 
 export const MESSAGES_ON_EXIT: Record<PlatformKey, MessagesOnExitCell> = {
+  openai: OPENAI_NON_MESSAGES,
   deepseek: {
     kind: "native",
     provenance: {
@@ -585,6 +594,10 @@ function geminiWireMap(input: GeminiWireInput): ThinkingWireOutput {
 
 export const THINKING_WIRE_MAPS: { [K in AiProtocol]: ThinkingWireMap<K> } = {
   openai: openaiWireMap,
+  "openai-responses": ({ vocabulary, probe }) => ({
+    fields: !probe && vocabulary.kind === "reasoningEffort" ? { reasoning: { effort: vocabulary.level } } : {},
+    tokenParam: "max_output_tokens"
+  }),
   anthropic: anthropicWireMap,
   gemini: geminiWireMap
 };

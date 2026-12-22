@@ -246,6 +246,7 @@ export const PROVIDERS: Record<PlatformKey, ProviderRule> = {
   amd: {},
   sensenova: {},
   opencodego: {},
+  openai: {},
   gemini: {}
 };
 
@@ -296,6 +297,7 @@ export function ruleFromUpstreamFact(fact: UpstreamThinkingFact, providerId: str
         : undefined;
 
   const rule: ClassRule = { thinkingClass: off ? "hybrid" : "always" };
+  if (providerId === "openai") rule.tokenParam = "max_completion_tokens";
   if (off) {
     rule.off = off;
   }

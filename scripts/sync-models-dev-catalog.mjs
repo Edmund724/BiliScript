@@ -149,15 +149,7 @@ function hashCatalog(upstreams) {
 }
 
 function emitModel(model) {
-  const parts = [
-    `id: ${JSON.stringify(model.id)}`,
-    `name: ${JSON.stringify(model.name)}`,
-    `reasoning: ${model.reasoning ? "true" : "false"}`,
-    `input: [${model.input.map((item) => JSON.stringify(item)).join(", ")}]`,
-    `contextWindow: ${model.contextWindow}`,
-    `maxTokens: ${model.maxTokens}`
-  ];
-  return `{ ${parts.join(", ")} }`;
+  return `model(${KEEP_FIELDS.map(field => JSON.stringify(model[field])).join(", ")})`;
 }
 
 function renderModule({ source, contentHash, upstreams, totalModels }) {
@@ -204,7 +196,7 @@ export interface CatalogModelMeta {
   readonly maxTokens: number;
 }
 
-// 数据版本（UI 的 title 展示用）：contentHash = 下面 12 家子集数据的 sha256，
+// 数据版本（UI 的 title 展示用）：contentHash = 下面 ${upstreams.length} 家子集数据的 sha256，
 // 不含 api.json 里其余 provider；据此判断「上游这份目录是否还是同一份」。
 export const UPSTREAM_CATALOG_SOURCE = {
   source: ${JSON.stringify(source)},
@@ -213,6 +205,12 @@ export const UPSTREAM_CATALOG_SOURCE = {
 ${sourceRows.join("\n")}
   ]
 } as const;
+
+function model(
+  id: string, name: string, reasoning: boolean, input: string[], contextWindow: number, maxTokens: number
+): CatalogModelMeta {
+  return { id, name, reasoning, input, contextWindow, maxTokens };
+}
 
 export const UPSTREAM_CATALOG: Readonly<Record<string, Readonly<Record<string, CatalogModelMeta>>>> = {
 ${blocks.join("\n")}

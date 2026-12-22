@@ -5,7 +5,7 @@ import { SEARCH_SNIPPET_MAX_LENGTH, type NormalizedSearchResult } from "../searc
 import { SEARCH_RESULT_COUNT } from "../search/search-executor.js";
 import { isAiProtocol, type AiProtocol } from "./protocol-vocab.js";
 
-export type NativeWebSearchProvider = AiProtocol | "deepseek";
+export type NativeWebSearchProvider = Exclude<AiProtocol, "openai-responses"> | "deepseek";
 
 export const OFFICIAL_NATIVE_SEARCH_HOSTS: Readonly<Record<NativeWebSearchProvider, string>> = {
   openai: "api.openai.com",
@@ -39,10 +39,11 @@ export type NativeWebSearchPlan =
   | { mode: "third-party" };
 
 export function isOfficialNativeSearchEndpoint(
-  provider: NativeWebSearchProvider,
+  provider: NativeWebSearchProvider | AiProtocol,
   baseUrl: unknown
 ): boolean {
-  return extractHttpsHost(baseUrl) === OFFICIAL_NATIVE_SEARCH_HOSTS[provider];
+  const key = provider === "openai-responses" ? "openai" : provider;
+  return extractHttpsHost(baseUrl) === OFFICIAL_NATIVE_SEARCH_HOSTS[key];
 }
 
 export function isOfficialDeepSeekEndpoint(baseUrl: unknown): boolean {
@@ -112,6 +113,10 @@ export function resolveNativeWebSearchPlan(
 
   if (!isOfficialNativeSearchEndpoint(input.protocol, input.baseUrl)) {
     return { mode: "third-party" };
+  }
+
+  if (input.protocol === "openai-responses") {
+    return { mode: "native", config: { provider: "openai", maxUses } };
   }
 
   if (input.protocol === "anthropic") {

@@ -15,7 +15,7 @@
 ## AI 模型平台（总结、对话与可选翻译）
 
 1. 进入「设置 → AI 模型平台 → + 添加平台」，选择内置预设或「自定义」。
-2. 确认接口协议（**OpenAI 兼容 / Anthropic / Gemini 原生**，切换协议时预设 Base URL 会自动联动）。
+2. 选择接口协议（**OpenAI Chat Completions / OpenAI Responses / Anthropic Messages / Gemini GenerateContent**）。切换协议时预设地址自动联动，手填地址保留。同一平台的模型需要不同协议时，按协议分别添加平台配置。模型列表会显示平台返回的全部模型，选好后请测试连接。
 3. 粘贴 API Key，点击模型名右侧箭头拉取可用模型（内置目录会自动标注上下文窗口及「思考」「图片」能力徽标），点击「测试」验证通过后自动保存。
 
 - **思考强度调节**：点击对话发送框底部的模型胶囊，可通过滑轨切换思考档位（`默认` / `关闭` / `极低` 至 `最高`），扩展会自动转换为目标平台对应的请求参数。
@@ -34,7 +34,9 @@
 | `limited` | **仅部分能力可用**：存在明确能力或配额边界（如不支持视觉、无原生联网、无句级时间戳或免费额度受限） | 适合特定场景，需注意对应能力限制 |
 | `experimental` | **实验性支持**：强依赖本地部署环境、自定义端点或上游实现差异 | 仅建议进阶用户按需自测 |
 
-### 平台兼容性清单（15 家内置预设 + 自定义，免费平台置顶）
+### 平台兼容性清单
+
+表中 OpenAI 指 Chat Completions，Responses 指 OpenAI Responses。支持 Responses 的第三方平台也可以直接选用该协议。客户端通过 `store: false` 请求关闭服务端响应存储，使用本地对话历史。
 
 | 平台 | 状态 | 支持协议（默认加粗） | 能力边界与说明 |
 | :--- | :--- | :--- | :--- |
@@ -48,11 +50,12 @@
 | **月之暗面 Kimi** | `compatible` | **OpenAI** / Anthropic | 已适配内置目录与思考开关；联网搜索需搭配内置免 Key 第三方搜索链 |
 | **MiniMax** | `compatible` | **Anthropic** / OpenAI | 已适配内置目录与思考模式；M2 系列仅文本，M3 系列支持视觉 |
 | **Mimo** | `compatible` | **OpenAI** / Anthropic | 已适配内置目录与思考开关，未做全量质量基准 |
-| **Opencode Go** | `compatible` | **OpenAI** / Anthropic | 已适配会话头与目录，能力随上游路由模型而异 |
+| **OpenAI** | `compatible` | **Responses** / OpenAI | 官方 Responses 端点可使用原生联网搜索，具体能力取决于模型 |
+| **OpenCode Go** | `compatible` | **OpenAI** / Responses / Anthropic | 按模型选择协议，Responses 预设地址为 `https://opencode.ai/inference/go/openai/v1` |
 | **OpenRouter** | `compatible` | **OpenAI** / Anthropic | 多厂商聚合网关；思考参数、视觉与工具调用稳定性取决于上游路由模型 |
 | **阶跃星辰（Stepfun）** | `compatible` | **OpenAI** / Anthropic | 已适配 Anthropic 思考强度参数，未做全量质量基准 |
 | **llama.cpp（本地）** | `experimental` | **OpenAI** / Anthropic | 本地免 Key 部署；无内置上游目录元数据，工具调用、视觉与思考参数高度依赖本地模型与 llama.cpp 版本 |
-| **自定义端点** | `experimental` | OpenAI / Anthropic / Gemini 原生 | 直连兼容端点；无内置目录元数据（仅已知官方域名可识别原生能力），流式工具调用与视觉行为以服务端为准 |
+| **自定义端点** | `experimental` | OpenAI / Responses / Anthropic / Gemini 原生 | 直连兼容端点；无内置目录元数据（仅已知官方域名可识别原生能力），流式工具调用与视觉行为以服务端为准 |
 
 ## 对话语音输入
 

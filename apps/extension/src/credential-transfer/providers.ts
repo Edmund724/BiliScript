@@ -11,6 +11,7 @@ import {
 import { decodeTencentCredentials, encodeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
 import { isRecord } from "@biliscript/core/shared/record";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
+import { storedAiProtocol } from "@biliscript/core/settings/ai-protocol";
 import { isSafeTransferMetadata, isTransferText, transferSecrets } from "@biliscript/core/settings/credential-transfer";
 import { ASR_PROVIDER_PRESETS, PRESETS, effectivePresetBaseUrl } from "@biliscript/core/settings/presets";
 import {
@@ -92,7 +93,7 @@ async function candidates() {
   for (const ai of rows(sync[AI_PROVIDERS_STORAGE], normalizeAiProvider)) {
     const preset = PRESETS.find(item => item.id === ai.presetId);
     add("ai", { ...ai, baseUrl: effectivePresetBaseUrl(ai, preset) }, readKey(local[AI_PROVIDER_KEYS_STORAGE], ai.id), {
-      protocol: ai.protocol ?? preset?.protocol ?? "openai",
+      protocol: storedAiProtocol(ai.protocol, preset),
       models: Object.hasOwn(models, ai.id) ? models[ai.id] : ai.models,
       requiresKey: ai.requiresKey
     });

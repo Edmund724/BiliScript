@@ -73,6 +73,21 @@ describe("桌面迁移平台选择与密文", () => {
     expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
   });
 
+  it("同址 OpenAI 的旧配置和 Responses 配置迁移后保留各自协议", async () => {
+    const preset = { ...ai, presetId: "openai", baseUrl: "https://api.openai.com/v1" };
+    await chrome.storage.sync.set({ aiProviders: [
+      { ...preset, protocol: undefined },
+      { ...preset, id: "second", protocol: "openai-responses" }
+    ] });
+    await chrome.storage.local.set({ aiProviderKeys: { shared: "test-ai", second: "test-second" } });
+    const { code, fingerprint, open } = await receiver();
+    const selected = (await listTransferRows()).filter(row => row.kind === "ai");
+    const data = JSON.parse(await open(await encryptSelected(selected, code, fingerprint)));
+    expect(data.entries).toMatchObject([
+      { id: "shared", protocol: "openai" }, { id: "second", protocol: "openai-responses" }
+    ]);
+  });
+
   it("同一张码迁移同标识的 ModelScope、转写、搜索及同址独立翻译，Android 按用途读取", async () => {
     const baseUrl = "https://api.siliconflow.cn/v1";
     await chrome.storage.sync.set({

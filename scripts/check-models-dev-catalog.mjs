@@ -284,32 +284,16 @@ function parseCatalogModule(text, label) {
       upstreams.push(current);
       continue;
     }
-    const model = raw.match(/^ {4}"((?:[^"\\]|\\.)*)": \{ (.*) \},$/);
+    const model = raw.match(/^ {4}"((?:[^"\\]|\\.)*)": model\((.*)\),$/);
     if (model && current) {
-      current.models[jsonString(`"${model[1]}"`)] = parseCatalogMeta(model[2]);
+      const [id, name, reasoning, input, contextWindow, maxTokens] = JSON.parse(`[${model[2]}]`);
+      current.models[jsonString(`"${model[1]}"`)] = { id, name, reasoning, input, contextWindow, maxTokens };
     }
   }
   if (upstreams.length === 0 || upstreams.every((entry) => Object.keys(entry.models).length === 0)) {
     fail(`${label} 的 UPSTREAM_CATALOG 解析出空表 —— 01 产物形状变了。`);
   }
   return { contentHash: hash[1], upstreams };
-}
-
-function parseCatalogMeta(text) {
-  const meta = {};
-  const id = text.match(/id: ("(?:[^"\\]|\\.)*")/);
-  if (id) meta.id = jsonString(id[1]);
-  const name = text.match(/name: ("(?:[^"\\]|\\.)*")/);
-  if (name) meta.name = jsonString(name[1]);
-  const reasoning = text.match(/reasoning: (true|false)/);
-  if (reasoning) meta.reasoning = reasoning[1] === "true";
-  const input = text.match(/input: \[(.*?)\]/);
-  if (input) meta.input = [...input[1].matchAll(/"(?:[^"\\]|\\.)*"/g)].map((match) => jsonString(match[0]));
-  const context = text.match(/contextWindow: (\d+)/);
-  if (context) meta.contextWindow = Number(context[1]);
-  const maxTokens = text.match(/maxTokens: (\d+)/);
-  if (maxTokens) meta.maxTokens = Number(maxTokens[1]);
-  return meta;
 }
 
 function parseBudget(text) {

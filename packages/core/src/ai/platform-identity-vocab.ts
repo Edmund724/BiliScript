@@ -13,6 +13,7 @@ export const PLATFORM_IDENTITY_KEYS = [
   "amd",
   "sensenova",
   "opencodego",
+  "openai",
   "gemini"
 ] as const;
 

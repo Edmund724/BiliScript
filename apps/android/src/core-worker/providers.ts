@@ -6,7 +6,7 @@ import { normalizeAsrProvider } from "@biliscript/core/asr/asr-provider-normaliz
 import { decodeTencentCredentials, encodeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
-import { AI_PROTOCOLS, isAiProtocol, type AiProtocol } from "@biliscript/core/settings/ai-protocol";
+import { AI_PROTOCOLS, storedAiProtocol, type AiProtocol } from "@biliscript/core/settings/ai-protocol";
 import { AI_PRESET_API_KEY_URLS, ASR_PRESET_API_KEY_URLS } from "@biliscript/core/settings/preset-key-urls";
 import {
   ASR_PROVIDER_PRESETS, DEEPSEEK_API_KEY_URL, DEEPSEEK_ASR_PRESET_ID, PRESETS, SEARCH_PROVIDER_PRESETS,
@@ -124,9 +124,9 @@ export function normalize(kind: Family, input: ReaderProviderInput, saved: Provi
   const apiKey = input.apiKey === undefined ? previous?.apiKey ?? "" : credential(input.apiKey, type);
   const requiresKey = preset?.requiresKey ?? input.requiresKey !== false;
   if (kind === "ai") {
-    const protocol = input.protocol ?? (presetId === "openai" ? "openai" : preset?.protocol);
+    const protocol = storedAiProtocol(input.protocol, preset);
     const models = normalizeProviderModels(input);
-    return { ...common, models, protocol: isAiProtocol(protocol) ? protocol : "openai", requiresKey, apiKey };
+    return { ...common, models, protocol, requiresKey, apiKey };
   }
   if (kind === "search") {
     const provider = normalizeSearchProvider({ ...common, type });

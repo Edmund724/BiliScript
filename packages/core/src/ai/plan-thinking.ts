@@ -44,6 +44,9 @@ function planGeminiRow({ thinking }: ThinkingPlanInput): ThinkingWireOutput {
 
 const PLANNING_ROWS: Record<AiProtocol, (input: ThinkingPlanInput) => ThinkingWireOutput> = {
   openai: planOpenAiRow,
+  "openai-responses": ({ thinking, facts }) => THINKING_WIRE_MAPS["openai-responses"]({
+    vocabulary: thinking.vocabulary, probe: facts.probe
+  }),
   anthropic: planAnthropicRow,
   gemini: planGeminiRow
 };

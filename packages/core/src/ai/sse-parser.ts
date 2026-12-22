@@ -3,9 +3,10 @@ import type { ChatUsage, SseEvent } from "./types.js";
 
 export function parseOpenAiUsage(raw: unknown): ChatUsage | undefined {
   if (!isRecord(raw)) return undefined;
-  const inputTokens = toTokenCount(raw.prompt_tokens);
-  const outputTokens = toTokenCount(raw.completion_tokens);
-  const details = isRecord(raw.completion_tokens_details) ? raw.completion_tokens_details : undefined;
+  const inputTokens = toTokenCount(raw.prompt_tokens ?? raw.input_tokens);
+  const outputTokens = toTokenCount(raw.completion_tokens ?? raw.output_tokens);
+  const tokenDetails = raw.completion_tokens_details ?? raw.output_tokens_details;
+  const details = isRecord(tokenDetails) ? tokenDetails : undefined;
   const reasoningTokens = toTokenCount(details?.reasoning_tokens);
   if (inputTokens == null && outputTokens == null && reasoningTokens == null) return undefined;
   return {

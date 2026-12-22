@@ -39,7 +39,7 @@ export const COMPAT_QUIRKS = {
   },
   sessionHeader: {
     summary: "平台要求每个对话带一个稳定的会话 id 请求头（供平台路由与 prompt 缓存），不带则请求不被接受。",
-    protocols: ["openai"],
+    protocols: ["openai", "openai-responses"],
     wire: "x-opencode-session"
   },
 
@@ -75,7 +75,7 @@ export const COMPAT_QUIRKS = {
 
   contentPartsAsArray: {
     summary: "带图消息的 content 须翻成块数组（text + 每图一个块），无图消息保持字符串；空 text 块部分兼容端点会 400。",
-    protocols: ["openai", "anthropic"]
+    protocols: ["openai", "openai-responses", "anthropic"]
   },
   toolCallFragmentsByIndex: {
     summary: "流内工具调用逐 chunk 分片（id/name/arguments 跨 chunk 拼接），须按 index 聚合成完整调用。",
@@ -89,7 +89,7 @@ export const COMPAT_QUIRKS = {
   },
   bearerOptionalWithoutKey: {
     summary: "apiKey 缺失时不注入 Authorization 头（平台允许空 key 的本地/免鉴权部署）。",
-    protocols: ["openai"],
+    protocols: ["openai", "openai-responses"],
     wire: "Authorization"
   }
 } as const satisfies Record<string, CompatQuirkSpec>;

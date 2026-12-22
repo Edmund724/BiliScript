@@ -30,7 +30,7 @@ const chromiumManifest = JSON.parse(readFileSync("apps/extension/public/manifest
 function expectedOfficialHttpsOriginsFromPresets(): string[] {
   const urls: string[] = [];
   for (const preset of PRESETS) {
-    if (preset.id === "custom") continue;
+    if (preset.id === "custom" || preset.id === "openai") continue;
     urls.push(preset.baseUrl, ...Object.values(preset.protocolBaseUrls ?? {}));
   }
   for (const preset of ASR_PROVIDER_PRESETS) {
@@ -77,6 +77,7 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
       new Set([...chromiumManifest.host_permissions, LIVE_MATCH_PATTERN, ...expectedPresetOrigins])
     );
     expect(derived.host_permissions).toContain(LIVE_MATCH_PATTERN);
+    expect(derived.host_permissions).not.toContain("https://api.openai.com/*");
     expect(derived.host_permissions).not.toContain("https://discovery-api.intern-ai.org.cn/*");
     expect(derived.host_permissions).not.toContain("ws://127.0.0.1/*");
     expect(

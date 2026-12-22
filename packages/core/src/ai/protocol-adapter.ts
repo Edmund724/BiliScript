@@ -12,7 +12,7 @@ import type { NativeWebSearchConfig, NativeWebSearchResult } from "./native-web-
 
 export type { NativeWebSearchConfig, NativeWebSearchResult } from "./native-web-search.js";
 
-export { isAiProtocol, type AiProtocol } from "./protocol-vocab.js";
+export { isAiProtocol, PROTOCOL_OPTIONS, type AiProtocol } from "./protocol-vocab.js";
 import { isAiProtocol, type AiProtocol } from "./protocol-vocab.js";
 
 export type { CompatQuirk } from "./compat-vocab.js";
@@ -43,6 +43,7 @@ export interface ChatRequest {
 }
 
 export interface DrainResult {
+  responseItems?: Record<string, unknown>[];
   content: string;
   toolCalls: ChatToolCall[];
   finishReason: string | null;
@@ -91,11 +92,13 @@ export interface ProtocolAdapter {
 }
 
 import { openaiAdapter } from "./adapters/openai.js";
+import { responsesAdapter } from "./adapters/responses.js";
 import { anthropicAdapter } from "./adapters/anthropic.js";
 import { geminiAdapter } from "./adapters/gemini.js";
 
 export const PROTOCOL_ADAPTERS: Record<AiProtocol, ProtocolAdapter> = {
   openai: openaiAdapter,
+  "openai-responses": responsesAdapter,
   anthropic: anthropicAdapter,
   gemini: geminiAdapter
 };
@@ -106,10 +109,4 @@ export function resolveAdapter(protocol: unknown): ProtocolAdapter {
   }
   return PROTOCOL_ADAPTERS.openai;
 }
-
-export const PROTOCOL_OPTIONS: ReadonlyArray<{ value: AiProtocol; label: string }> = [
-  { value: "openai", label: "OpenAI Chat Completions" },
-  { value: "anthropic", label: "Anthropic Messages" },
-  { value: "gemini", label: "Gemini GenerateContent" }
-];
 

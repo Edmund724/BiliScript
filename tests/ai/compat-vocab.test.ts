@@ -17,6 +17,7 @@ import { presetRequestHeaders, sessionIdFor } from "@biliscript/core/ai/preset-h
 function adapterConsumes(): Record<AiProtocol, readonly CompatQuirk[]> {
   return {
     openai: PROTOCOL_ADAPTERS.openai.consumes,
+    "openai-responses": PROTOCOL_ADAPTERS["openai-responses"].consumes,
     anthropic: PROTOCOL_ADAPTERS.anthropic.consumes,
     gemini: PROTOCOL_ADAPTERS.gemini.consumes
   };
@@ -74,7 +75,7 @@ describe("二次校验层（声明与接纳对账）", () => {
 
     expect(
       validateCompatVocab({
-        consumes: { openai: [], anthropic: [], gemini: [] },
+        consumes: { openai: [], "openai-responses": [], anthropic: [], gemini: [] },
         platforms: { broken: ["maxTokensField"] }
       })
     ).toContain('PLATFORM_QUIRKS.broken: 怪癖键 "maxTokensField" 没有任何协议 adapter 接纳（死声明）');
