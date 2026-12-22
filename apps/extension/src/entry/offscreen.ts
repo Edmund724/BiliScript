@@ -15,6 +15,8 @@ import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME, attachProviderHttpPort } from "../co
 import { isPlayurlRestrictedError } from "../asr/audio-source.js";
 import { LIVE_CAPTION_PORT } from "../asr/live-caption-protocol.js";
 import { OCR_PORT } from "../ocr/protocol.js";
+import { SAMBERT_PORT } from "../tts/sambert-protocol.js";
+import { runSambertPort } from "../tts/sambert-offscreen.js";
 import {
   OFFLINE_ASR_MODEL_PORT_NAME,
   isOffscreenOfflineAsrModelMessage
@@ -400,6 +402,15 @@ const mcpGatewayLoader = createLazyLoader(async () => {
 });
 
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === SAMBERT_PORT) {
+    if (port.sender?.id !== chrome.runtime.id || port.sender.tab) {
+      port.disconnect();
+      return;
+    }
+    lifetime.trackPort(port);
+    void withRecognitionActivity(() => runSambertPort(port));
+    return;
+  }
   if (port.name === LIVE_CAPTION_PORT) {
     lifetime.trackAsrPort(port);
     const task = new AbortController();
