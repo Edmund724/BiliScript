@@ -1,6 +1,6 @@
 import {
-  TTS_PRESETS, buildTtsRequest, decodeTtsAudio, normalizeTtsSettings, splitTtsText, ttsError, validateTtsProvider,
-  type TtsProvider, type TtsSettings
+  TTS_PRESETS, buildTtsRequest, decodeTtsAudio, normalizeTtsSettings, resolveTtsCredential, splitTtsText,
+  ttsError, validateTtsProvider, type TtsCredentialSources, type TtsProvider, type TtsSettings
 } from "@biliscript/core/shared/tts";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
@@ -29,25 +29,25 @@ async function load(storage: StoragePort): Promise<Saved> {
   return { ...normalizeTtsSettings(data), volume: data?.volume ?? 1, keys: data?.keys ?? {} };
 }
 
-async function credential(storage: StoragePort, provider: TtsProvider, saved: Saved) {
-  const direct = saved.keys[provider.id];
-  if (direct) return direct;
-  const host = { sambert: "dashscope.aliyuncs.com", gemini: "generativelanguage.googleapis.com",
-    mimo: "api.xiaomimimo.com", azure: "", openai: "" }[provider.kind];
-  if (!host) return "";
+async function credentialSources(storage: StoragePort): Promise<TtsCredentialSources> {
   const config = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as Providers | undefined;
-  return [...(config?.ai ?? []), ...(provider.kind === "sambert" ? config?.asr ?? [] : [])].find(row => {
-    if (!row.enabled || !row.apiKey) return false;
-    try {
-      return new URL(row.baseUrl).origin === "https://" + host;
-    } catch {
-      return false;
-    }
-  })?.apiKey ?? "";
+  return {
+    ai: (config?.ai ?? []).map(row => ({
+      presetId: row.presetId, baseUrl: row.baseUrl, protocol: row.protocol,
+      enabled: row.enabled === true, key: row.apiKey
+    })),
+    asr: (config?.asr ?? []).map(row => ({
+      presetId: row.presetId, baseUrl: row.baseUrl, enabled: row.enabled === true, key: row.apiKey
+    }))
+  };
+}
+
+function credential(provider: TtsProvider, saved: Saved, sources: TtsCredentialSources) {
+  return resolveTtsCredential(provider, sources, saved.keys[provider.id]);
 }
 
 export async function speechSettings(storage: StoragePort, edit: Edit) {
-  const saved = await load(storage);
+  const [saved, sources] = await Promise.all([load(storage), credentialSources(storage)]);
   if (edit.provider) {
     const p = edit.provider;
     const old = saved.providers.find(row => row.id === p.id);
@@ -61,7 +61,7 @@ export async function speechSettings(storage: StoragePort, edit: Edit) {
     if (p.kind === "openai" && !p.baseUrl.startsWith("https://")) return { error: "请输入 HTTPS 语音合成地址。" };
     if (old && (p.kind !== old.kind || p.baseUrl !== old.baseUrl)) delete saved.keys[p.id];
     if (edit.apiKey?.trim()) saved.keys[p.id] = edit.apiKey.trim();
-    if (p.kind !== "openai" && !(await credential(storage, p, saved))) {
+    if (p.kind !== "openai" && !credential(p, saved, sources)) {
       return { error: "缺少可用凭据，请填写朗读平台的 API Key。" };
     }
     if (old) saved.providers[saved.providers.indexOf(old)] = p;
@@ -79,7 +79,7 @@ export async function speechSettings(storage: StoragePort, edit: Edit) {
   const settings = normalizeTtsSettings(saved);
   if (Object.keys(edit).length) await storage.set("local", STORAGE, { ...settings, volume: saved.volume, keys: saved.keys });
   return { ...settings, volume: saved.volume, presets: TTS_PRESETS,
-    providers: settings.providers.map(row => ({ ...row, hasKey: !!saved.keys[row.id] })) };
+    providers: settings.providers.map(row => ({ ...row, hasKey: Boolean(credential(row, saved, sources)) })) };
 }
 
 export async function prepareSpeech(storage: StoragePort, text: string) {
@@ -93,7 +93,7 @@ export async function synthesizeSpeech(storage: StoragePort, http: HttpStreamPor
   const saved = await load(storage);
   const provider = saved.providers.find(p => p.id === id);
   if (!provider || saved.activeId !== id) return "朗读平台已变更，请重新朗读。";
-  const key = await credential(storage, provider, saved);
+  const key = credential(provider, saved, await credentialSources(storage));
   if (!key && provider.kind !== "openai") return "请在语音合成设置中填写 API Key。";
   const request = buildTtsRequest(provider, key, text, crypto.randomUUID());
   if (request.format === "sambert") {
