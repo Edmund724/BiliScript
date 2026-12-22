@@ -44,11 +44,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
-import java.util.UUID
 
 
-private fun ReaderSessionState.matchesChat(task: ActiveTaskItem): Boolean =
-    task.kind == "chat" && !isNewConversation && (task.conversationId.isNullOrBlank() || task.conversationId == conversationId)
+private fun ReaderSessionState.chatFilter(): ChatTaskFilter = ChatTaskFilter(isNewConversation, conversationId)
+
+private fun ReaderSessionState.matchesChat(task: ActiveTaskItem): Boolean = chatFilter().matches(task)
 
 internal sealed interface AfterTranscription {
     data class Overview(val forceRefresh: Boolean, val costConfirmed: Boolean) : AfterTranscription
@@ -120,10 +120,10 @@ internal data class ReaderWorkspaceUiState(
         get() = activeTasks.firstOrNull { it.subtitleKind != null }
 
     val activeTranslationTask: ActiveTaskItem?
-        get() = activeTasks.firstOrNull { it.kind == "translation" }
+        get() = activeTasks.firstOrNull { it.taskKind == TaskKind.Translation }
 
     val activeOverviewTask: ActiveTaskItem?
-        get() = activeTasks.firstOrNull { it.kind == "overview" }
+        get() = activeTasks.firstOrNull { it.taskKind == TaskKind.Overview }
 
     val activeChatTask: ActiveTaskItem?
         get() = activeTasks.firstOrNull { session.matchesChat(it) }
@@ -170,21 +170,18 @@ internal class ReaderWorkspaceController(
     private var showTranslatedSubtitles = false
 
     private var liveOverview: OverviewAnalysisModel? = null
-    private var activeTasks: List<ActiveTaskItem> = emptyList()
+    private val taskLedger = ReaderTaskLedger()
     private var subtitleProgress: String = ""
     private var subtitleFraction: Double? = null
     private var asrPreview: AsrPreviewSnapshot? = null
     private var subtitleError: SubtitleTaskError? = null
-    private var latestSubtitleTask: ActiveTaskItem? = null
 
     private var translationError: String? = null
-    private var latestTranslationRequestId: String? = null
 
     private val overviewPreview = GenerationStream(scope)
     val overviewStream = overviewPreview.state
     private var overviewError: String? = null
     private var overviewCostGuardMessage: String? = null
-    private var latestOverviewRequestId: String? = null
     private var latestOverviewForceRefresh: Boolean = false
     private var pendingTranscription by drafts::pendingTranscription
 
@@ -203,10 +200,10 @@ internal class ReaderWorkspaceController(
             val id = task.conversationId.orEmpty()
             session = session.copy(conversationId = id, isNewConversation = false)
             lastConversationLoadKey = Triple(key, id, false)
-            activeTasks = activeTasks.filterNot { it.kind == "chat" } + task
+            taskLedger.adoptChat(task)
         },
         deferTurn = ::deferVideoQuestion,
-        onStartFailed = { id -> activeTasks = activeTasks.filterNot { it.requestId == id } },
+        onStartFailed = { id -> taskLedger.remove(id) },
         publish = ::publishState,
         prepareContext = { key ->
             if (store.snapshot.value?.clipKey != key) {
@@ -396,7 +393,6 @@ internal class ReaderWorkspaceController(
                     secondaryLang = opened.secondaryLang
                     liveOverview = opened.overview
                     highlights = opened.highlights
-                    activeTasks = opened.activeTasks
                     session = session.copy(
                         input = page.input,
                         clipKey = opened.clipKey,
@@ -434,7 +430,7 @@ internal class ReaderWorkspaceController(
 
     fun toggleSubtitleTranslation() {
         val current = currentMatchedSnapshot() ?: return
-        if (activeTasks.any { it.kind == "translation" } || effectiveSubtitles(current).isEmpty()) return
+        if (taskLedger.activeTasks.any { it.taskKind == TaskKind.Translation } || effectiveSubtitles(current).isEmpty()) return
         val target = state.value.languageView?.effectiveTarget ?: return
         if ((secondaryLang ?: current.secondaryLang) == target && effectiveSecondary(current).any { it.content.isNotBlank() }) {
             showTranslatedSubtitles = !showTranslatedSubtitles
@@ -483,7 +479,7 @@ internal class ReaderWorkspaceController(
         if (effectiveSubtitles(current).isNotEmpty()) return false
         val provider = turn.draft.overrideProviderId ?: settings.defaultModel
         chat.error = when {
-            activeTasks.any { it.subtitleKind == SubtitleTaskKind.OCR } -> "正在识别画面字幕，请在识别完成后再提问。"
+            taskLedger.activeTasks.any { it.subtitleKind == SubtitleTaskKind.OCR } -> "正在识别画面字幕，请在识别完成后再提问。"
             !current.asrEligible -> "未获取到视频字幕，暂时无法提问。请在「字幕」页检查原因并重试。"
             store.aiProviders.value.none { it.id == provider && it.chatAvailable } ->
                 "请先设置可用的 AI 模型，再发送问题。"
@@ -507,9 +503,10 @@ internal class ReaderWorkspaceController(
         if (!current.asrEligible || effectiveSubtitles(current).isNotEmpty()) return
         val pending = pendingTranscription
         if (pending != null && (pending.requestId != null || pending.action != action)) return
-        val running = activeTasks.firstOrNull { it.subtitleKind != null }
+        val running = taskLedger.activeTasks.firstOrNull { it.subtitleKind != null }
         if (running != null && (action == null || running.subtitleKind != kind)) return
-        val requestId = running?.requestId ?: "${kind.wire}-${UUID.randomUUID()}"
+        val taskKind = kind.toTaskKind()
+        val requestId = running?.requestId ?: taskKind.newRequestId()
         if (action != null) {
             pendingTranscription = PendingTranscription(current.clipKey, action, requestId)
             // 提问只请求一次回答，转写完成时不再附带触发自动总结。
@@ -521,9 +518,8 @@ internal class ReaderWorkspaceController(
             SubtitleTaskKind.ASR -> "正在启动语音转写…"
             SubtitleTaskKind.OCR -> "正在启动画面字幕识别…"
         }
-        val task = ActiveTaskItem(requestId = requestId, kind = kind.wire, progress = progress)
-        trackSubtitleTask(task)
-        activeTasks = activeTasks + task
+        val started = taskLedger.begin(taskKind, requestId, progress)
+        if (started.subtitleLatestChanged) applySubtitleTaskLatest(started.task)
         publishState()
         scope.launch {
             store.startSubtitleTask(
@@ -534,8 +530,10 @@ internal class ReaderWorkspaceController(
                 language = settings.asrLanguage.takeIf { it.isNotBlank() }
             ).onFailure { error ->
                 if (error is CancellationException) throw error
-                if (currentMatchedSnapshot()?.clipKey == current.clipKey && latestSubtitleTask?.requestId == requestId) {
-                    activeTasks = activeTasks.filterNot { it.requestId == requestId }
+                if (currentMatchedSnapshot()?.clipKey == current.clipKey &&
+                    taskLedger.latestSubtitleRequestId == requestId
+                ) {
+                    taskLedger.remove(requestId)
                     subtitleProgress = ""
                     subtitleFraction = null
                     asrPreview = null
@@ -551,9 +549,7 @@ internal class ReaderWorkspaceController(
         }
     }
 
-    private fun trackSubtitleTask(task: ActiveTaskItem) {
-        if (latestSubtitleTask?.requestId == task.requestId) return
-        latestSubtitleTask = task
+    private fun applySubtitleTaskLatest(task: ActiveTaskItem) {
         subtitleProgress = task.progress
         subtitleError = null
         asrPreview = null
@@ -574,7 +570,7 @@ internal class ReaderWorkspaceController(
         if (pending !== pendingTranscription || pending.requestId != null || setup == AsrSetup.CHECKING) return
         val current = currentMatchedSnapshot() ?: return
         if (current.clipKey != pending.clipKey || effectiveSubtitles(current).isNotEmpty()) return
-        if (current.asrEligible && setup == null && activeTasks.none { it.subtitleKind == SubtitleTaskKind.OCR }) {
+        if (current.asrEligible && setup == null && taskLedger.activeTasks.none { it.subtitleKind == SubtitleTaskKind.OCR }) {
             requestTranscription(pending.action)
         } else dismissDelivery(pending)
     }
@@ -734,7 +730,7 @@ internal class ReaderWorkspaceController(
         conversationLoadJob?.cancel()
         chat.reset()
         activeConversationJson = ""
-        activeTasks = activeTasks.filterNot { it.kind == "chat" }
+        taskLedger.removeKind(TaskKind.Chat)
     }
 
     fun startNewConversation(switchToChatTab: Boolean = false) {
@@ -872,24 +868,16 @@ internal class ReaderWorkspaceController(
         if (current.clip.subtitleBody.isNotEmpty()) {
             loadedSubtitles = current.clip.subtitleBody
         }
-        val preservedOtherTasks = if (switchedClip) {
-            emptyList()
-        } else {
-            activeTasks.filter { existing ->
-                existing.subtitleKind == null && current.activeTasks.none { incoming -> incoming.requestId == existing.requestId }
-            }
-        }
-        activeTasks = current.activeTasks + preservedOtherTasks
-        if (chatStream.value == null) {
-            current.activeTasks.firstOrNull(session::matchesChat)?.let(chat.preview::replace)
-        }
-        if (overviewStream.value == null) {
-            current.activeTasks.firstOrNull { it.kind == "overview" }?.let(overviewPreview::replace)
-        }
-        current.activeTasks.firstOrNull { it.subtitleKind != null }?.let(::trackSubtitleTask)
-        current.activeTasks.firstOrNull { it.kind == "translation" }?.let { transTask ->
-            if (latestTranslationRequestId == null) latestTranslationRequestId = transTask.requestId
-        }
+        val adoption = taskLedger.applyMatchedSnapshot(
+            tasks = current.activeTasks,
+            switchedClip = switchedClip,
+            chat = session.chatFilter(),
+            adoptChat = chatStream.value == null,
+            adoptOverview = overviewStream.value == null
+        )
+        adoption.chat?.let(chat.preview::replace)
+        adoption.overview?.let(overviewPreview::replace)
+        adoption.subtitleChange?.let(::applySubtitleTaskLatest)
         applySnapshotTranslation(current, switchedClip)
         if (current.overview != null) {
             liveOverview = current.overview
@@ -910,7 +898,7 @@ internal class ReaderWorkspaceController(
         }
         if (previous.readerBilingualTargetLang != current.readerBilingualTargetLang) return
         val snapshot = currentMatchedSnapshot() ?: return
-        if (!showTranslatedSubtitles || activeTasks.any { it.kind == "translation" }) return
+        if (!showTranslatedSubtitles || taskLedger.activeTasks.any { it.taskKind == TaskKind.Translation }) return
         if (secondarySubtitles.none { it.content.isNotBlank() } || effectiveSubtitles(snapshot).isEmpty()) return
         val target = state.value.languageView?.effectiveTarget ?: current.readerBilingualTargetLang
         pendingRetranslation = PendingRetranslation(
@@ -924,7 +912,7 @@ internal class ReaderWorkspaceController(
     }
 
     private fun applySnapshotTranslation(snapshot: ReaderSnapshotModel, switchedClip: Boolean) {
-        val activeTranslation = activeTasks.any { it.kind == "translation" }
+        val activeTranslation = taskLedger.activeTasks.any { it.taskKind == TaskKind.Translation }
         if (switchedClip) {
             pendingRetranslation = null
             translationStreamSubtitles = emptyList()
@@ -1000,7 +988,7 @@ internal class ReaderWorkspaceController(
             }
             publishState()
             if (manualSelection) {
-                activeTasks.firstOrNull { it.kind == "translation" }?.let { task ->
+                taskLedger.activeTasks.firstOrNull { it.taskKind == TaskKind.Translation }?.let { task ->
                     store.cancelTask(clipKey, task.requestId)
                 }
             }
@@ -1026,13 +1014,13 @@ internal class ReaderWorkspaceController(
     }
 
     private fun runningConversationId(clipKey: String): String? =
-        store.host.activeTask(clipKey)?.takeIf { it.first == "chat" }?.second?.takeIf { it.isNotBlank() }
+        store.host.activeTask(clipKey)?.takeIf { it.first == TaskKind.Chat.wire }?.second?.takeIf { it.isNotBlank() }
 
     private fun restoreActiveChat(clipKey: String) {
         val preview = store.activeChatPreview(clipKey)?.takeIf(session::matchesChat) ?: return
         if (chat.requestId == preview.requestId) return
         chat.preview.replace(preview)
-        activeTasks = activeTasks.filterNot { it.kind == "chat" } + preview
+        taskLedger.adoptChat(preview)
     }
 
     private fun ensureConversationLoaded() {
@@ -1101,52 +1089,38 @@ internal class ReaderWorkspaceController(
     private suspend fun handleClipEvent(clipKey: String, event: ReaderUiEvent) {
         when (event) {
             is ReaderUiEvent.Snapshot -> {
-                // 首次订阅的快照可能早于自动总结注册，缺少任务不代表生成已结束。
-                val incoming = event.snapshot.activeTasks
-                val overview = incoming.firstOrNull { it.kind == "overview" }
-                val localOverview = activeTasks.firstOrNull { it.kind == "overview" }
-                activeTasks = if (overview == null && localOverview != null) incoming + localOverview else incoming
-                event.snapshot.activeTasks.firstOrNull { it.subtitleKind != null }?.let(::trackSubtitleTask)
-                event.snapshot.activeTasks.firstOrNull { it.kind == "translation" }?.let { transTask ->
-                    if (latestTranslationRequestId == null) latestTranslationRequestId = transTask.requestId
-                }
+                val adoption = taskLedger.applyEventSnapshot(
+                    tasks = event.snapshot.activeTasks,
+                    chat = session.chatFilter()
+                )
+                adoption.subtitleChange?.let(::applySubtitleTaskLatest)
                 event.snapshot.overview?.let { liveOverview = it }
                 if (event.snapshot.clip.subtitleBody.isNotEmpty()) {
                     loadedSubtitles = event.snapshot.clip.subtitleBody
                 }
                 applySnapshotTranslation(event.snapshot, switchedClip = false)
-                val chatTask = event.snapshot.activeTasks.firstOrNull(session::matchesChat)
-                if (chatTask != null) {
-                    chat.preview.replace(chatTask)
-                }
-                if (overview != null) {
-                    latestOverviewRequestId = overview.requestId
-                    overviewPreview.replace(overview)
-                }
+                adoption.chat?.let(chat.preview::replace)
+                adoption.overview?.let(overviewPreview::replace)
             }
             is ReaderUiEvent.Progress -> {
-                val task = activeTasks.firstOrNull { it.requestId == event.requestId }
-                when {
-                    task?.kind == "overview" -> return overviewPreview.progress(event.message)
-                    task?.kind == "chat" -> return chat.preview.progress(event.message)
-                    event.requestId == latestSubtitleTask?.requestId -> {
+                when (taskLedger.progressTarget(event.requestId)) {
+                    TaskProgressTarget.Overview -> return overviewPreview.progress(event.message)
+                    TaskProgressTarget.Chat -> return chat.preview.progress(event.message)
+                    TaskProgressTarget.Subtitle -> {
                         subtitleProgress = event.message
                         event.fraction?.let { subtitleFraction = it }
                         event.asrPreview?.let { asrPreview = it }
                     }
+                    null -> Unit
                 }
             }
             is ReaderUiEvent.SubtitlesReady -> {
-                val currentSubtitleId = latestSubtitleTask?.requestId
-                if (currentSubtitleId != null && event.requestId != currentSubtitleId) {
-                    return
-                }
+                if (!taskLedger.acceptSubtitlesReady(event.requestId)) return
                 loadedSubtitles = event.body
                 subtitleProgress = ""
                 subtitleFraction = null
                 asrPreview = null
                 subtitleError = null
-                activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
                 subtitleLoadJob?.cancel()
                 subtitleLoadJob = scope.launch {
                     val result = store.loadSubtitles(clipKey, event.trackId)
@@ -1161,7 +1135,7 @@ internal class ReaderWorkspaceController(
                 return
             }
             is ReaderUiEvent.TranslationDelta -> {
-                val currentTransId = latestTranslationRequestId
+                val currentTransId = taskLedger.latestTranslationRequestId
                 if (currentTransId != null && event.requestId != currentTransId) {
                     return
                 }
@@ -1176,17 +1150,13 @@ internal class ReaderWorkspaceController(
                 translationStreamSubtitles = updated
             }
             is ReaderUiEvent.TranslationReady -> {
-                val currentTransId = latestTranslationRequestId
-                if (currentTransId != null && event.requestId != currentTransId) {
-                    return
-                }
+                if (!taskLedger.acceptTranslationReady(event.requestId)) return
                 secondarySubtitles = event.body
                 translationStreamSubtitles = emptyList()
                 pendingRetranslation = null
                 secondaryLang = event.language ?: secondaryLang
                 showTranslatedSubtitles = true
                 translationError = null
-                activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "translation" }
             }
             is ReaderUiEvent.OverviewDelta -> return overviewPreview.appendOverview(event)
             is ReaderUiEvent.OverviewReady -> {
@@ -1196,7 +1166,7 @@ internal class ReaderWorkspaceController(
                 overviewPreview.replace(null)
                 overviewError = null
                 overviewCostGuardMessage = null
-                activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "overview" }
+                taskLedger.complete(TaskKind.Overview, event.requestId)
             }
             is ReaderUiEvent.ChatStream -> {
                 if (session.isNewConversation || (event.conversationId.isNotBlank() &&
@@ -1209,7 +1179,7 @@ internal class ReaderWorkspaceController(
                 }
                 if (chatStream.value?.let { it.requestId != event.requestId } == true) return
                 chat.complete()
-                activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "chat" }
+                taskLedger.complete(TaskKind.Chat, event.requestId)
                 val convId = event.conversationId.ifBlank { session.conversationId }
                 if (convId.isNotBlank()) {
                     session = session.copy(conversationId = convId, isNewConversation = false)
@@ -1224,25 +1194,9 @@ internal class ReaderWorkspaceController(
             }
             is ReaderUiEvent.Cancelled, is ReaderUiEvent.Failed -> {
                 val requestId = event.requestId
-                val task = activeTasks.firstOrNull { it.requestId == requestId }
-                activeTasks = activeTasks.filterNot { it.requestId == requestId }
                 val failure = event as? ReaderUiEvent.Failed
-
-                fun matches(kind: String, latestId: String?) =
-                    task?.kind == kind || requestId == latestId || requestId.startsWith("$kind-")
-
-                fun finishSubtitleTask() {
-                    if (requestId != latestSubtitleTask?.requestId) return
-                    val kind = latestSubtitleTask?.subtitleKind ?: return
-                    subtitleProgress = ""
-                    subtitleFraction = null
-                    asrPreview = null
-                    if (failure != null) subtitleError = SubtitleTaskError(kind, failure.error)
-                    finishTranscription(requestId, failure?.error)
-                }
-
-                when {
-                    matches("overview", latestOverviewRequestId) -> {
+                when (val terminal = taskLedger.finishTerminal(requestId, chat.requestId)) {
+                    TaskTerminal.Overview -> {
                         overviewPreview.replace(null)
                         if (failure?.isCostGuardError == true) {
                             overviewCostGuardMessage = failure.error
@@ -1251,11 +1205,11 @@ internal class ReaderWorkspaceController(
                             overviewError = failure.error
                         }
                     }
-                    matches("chat", chat.requestId) -> {
+                    is TaskTerminal.Chat -> {
                         if (failure == null) {
                             if (!chat.matchesTerminal(requestId)) return
                             chat.complete()
-                            val convId = task?.conversationId ?: session.conversationId
+                            val convId = terminal.removedTask?.conversationId ?: session.conversationId
                             if (convId.isNotBlank()) {
                                 publishState()
                                 reloadConversation(clipKey, convId)
@@ -1266,21 +1220,25 @@ internal class ReaderWorkspaceController(
                             chat.fail(failure.error, failure.isCostGuardError)
                         }
                     }
-                    task?.subtitleKind != null || requestId == latestSubtitleTask?.requestId ||
-                        SubtitleTaskKind.entries.any { requestId.startsWith("${it.wire}-") } -> finishSubtitleTask()
-                    matches("translation", latestTranslationRequestId) -> {
-                        if (task?.kind == "translation" ||
-                            (latestTranslationRequestId != null && requestId == latestTranslationRequestId)
-                        ) {
-                            if (failure != null) translationError = failure.error
-                            pendingRetranslation = null
-                            translationStreamSubtitles = emptyList()
-                            secondarySubtitles = emptyList()
-                            secondaryLang = null
-                            showTranslatedSubtitles = false
+                    is TaskTerminal.Subtitle -> {
+                        val kind = terminal.latestKind
+                        if (kind != null) {
+                            subtitleProgress = ""
+                            subtitleFraction = null
+                            asrPreview = null
+                            if (failure != null) subtitleError = SubtitleTaskError(kind, failure.error)
+                            finishTranscription(requestId, failure?.error)
                         }
                     }
-                    failure != null -> playerError = failure.error
+                    is TaskTerminal.Translation -> if (terminal.applies) {
+                        if (failure != null) translationError = failure.error
+                        pendingRetranslation = null
+                        translationStreamSubtitles = emptyList()
+                        secondarySubtitles = emptyList()
+                        secondaryLang = null
+                        showTranslatedSubtitles = false
+                    }
+                    TaskTerminal.Unmatched -> if (failure != null) playerError = failure.error
                 }
             }
         }
@@ -1299,24 +1257,22 @@ internal class ReaderWorkspaceController(
         overviewError = null
         overviewCostGuardMessage = null
         latestOverviewForceRefresh = forceRefresh
-        val requestId = "overview-${UUID.randomUUID()}"
-        latestOverviewRequestId = requestId
-        val task = ActiveTaskItem(requestId = requestId, kind = "overview")
+        val requestId = TaskKind.Overview.newRequestId()
+        val task = taskLedger.begin(TaskKind.Overview, requestId).task
         overviewPreview.replace(task)
-        activeTasks = activeTasks.filterNot { it.kind == "overview" } + task
         publishState()
         scope.launch {
             store.startTask(
                 JSONObject()
                     .put("clipKey", clipKey)
-                    .put("kind", "overview")
+                    .put("kind", TaskKind.Overview.wire)
                     .put("requestId", requestId)
                     .put("forceRefresh", forceRefresh)
                     .put("costConfirmed", costConfirmed)
             ).onFailure { error ->
                 if (error is CancellationException) throw error
-                if (currentMatchedSnapshot()?.clipKey == clipKey && latestOverviewRequestId == requestId) {
-                    activeTasks = activeTasks.filterNot { it.requestId == requestId }
+                if (currentMatchedSnapshot()?.clipKey == clipKey && taskLedger.latestOverviewRequestId == requestId) {
+                    taskLedger.remove(requestId)
                     overviewPreview.replace(null)
                     val msg = error.message?.takeIf { it.isNotBlank() }
                         ?: "无法生成视频总结，请在设置中检查 AI 平台配置。"
@@ -1334,7 +1290,7 @@ internal class ReaderWorkspaceController(
     private fun startTranslation(targetLanguage: String) {
         val current = currentMatchedSnapshot() ?: return
         val clip = current.clip
-        if (activeTasks.any { it.kind == "translation" }) return
+        if (taskLedger.activeTasks.any { it.taskKind == TaskKind.Translation }) return
         val displayed = if (showTranslatedSubtitles) effectiveSecondary(current) else emptyList()
         val keepDisplayedTranslation = displayed.any { it.content.isNotBlank() }
         if (keepDisplayedTranslation) {
@@ -1347,10 +1303,8 @@ internal class ReaderWorkspaceController(
         translationError = null
         showTranslatedSubtitles = keepDisplayedTranslation
         translationStreamSubtitles = emptyList()
-        val requestId = "translation-${UUID.randomUUID()}"
-        latestTranslationRequestId = requestId
-        val task = ActiveTaskItem(requestId = requestId, kind = "translation", progress = "正在翻译...")
-        activeTasks = activeTasks.filterNot { it.kind == "translation" } + task
+        val requestId = TaskKind.Translation.newRequestId()
+        taskLedger.begin(TaskKind.Translation, requestId, "正在翻译...")
         pendingRetranslation = null
         publishState()
         scope.launch {
@@ -1361,8 +1315,10 @@ internal class ReaderWorkspaceController(
                 trackId = clip.selectedSubtitleId
             ).onFailure { error ->
                 if (error is CancellationException) throw error
-                if (currentMatchedSnapshot()?.clipKey == current.clipKey && latestTranslationRequestId == requestId) {
-                    activeTasks = activeTasks.filterNot { it.requestId == requestId }
+                if (currentMatchedSnapshot()?.clipKey == current.clipKey &&
+                    taskLedger.latestTranslationRequestId == requestId
+                ) {
+                    taskLedger.remove(requestId)
                     translationStreamSubtitles = emptyList()
                     secondarySubtitles = emptyList()
                     secondaryLang = null
@@ -1390,7 +1346,7 @@ internal class ReaderWorkspaceController(
         if (!session.skipAutoOverview && settings.autoGenerateOverview &&
             aiProviderConfigured == true &&
             overview == null &&
-            activeTasks.none { it.kind == "overview" || it.subtitleKind != null } &&
+            taskLedger.activeTasks.none { it.taskKind == TaskKind.Overview || it.subtitleKind != null } &&
             overviewError.isNullOrBlank() &&
             overviewCostGuardMessage.isNullOrBlank() &&
             subtitles.isNotEmpty() &&
@@ -1418,20 +1374,17 @@ internal class ReaderWorkspaceController(
         showTranslatedSubtitles = false
 
         liveOverview = null
-        activeTasks = emptyList()
+        taskLedger.clear()
         subtitleProgress = ""
         subtitleFraction = null
         asrPreview = null
         subtitleError = null
-        latestSubtitleTask = null
 
         translationError = null
-        latestTranslationRequestId = null
 
         overviewPreview.replace(null)
         overviewError = null
         overviewCostGuardMessage = null
-        latestOverviewRequestId = null
         latestOverviewForceRefresh = false
         if (pendingTranscription?.clipKey == session.clipKey) pendingTranscription = null
 
@@ -1450,7 +1403,7 @@ internal class ReaderWorkspaceController(
         matched?.clip?.subtitleBody?.takeIf { it.isNotEmpty() } ?: loadedSubtitles
 
     private fun effectiveSecondary(matched: ReaderSnapshotModel?): List<SubtitleCue> {
-        if (activeTasks.any { it.kind == "translation" }) {
+        if (taskLedger.activeTasks.any { it.taskKind == TaskKind.Translation }) {
             val displayed = secondarySubtitles.takeIf { it.isNotEmpty() }
             if (showTranslatedSubtitles && displayed != null) return displayed
             return translationStreamSubtitles
@@ -1496,7 +1449,7 @@ internal class ReaderWorkspaceController(
             },
             showTranslatedSubtitles = showTranslatedSubtitles,
             effectiveOverview = effectiveOverview(matched),
-            activeTasks = activeTasks,
+            activeTasks = taskLedger.activeTasks,
             subtitleProgress = subtitleProgress,
             subtitleFraction = subtitleFraction,
             asrPreview = asrPreview,
