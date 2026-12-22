@@ -75,6 +75,8 @@ import com.biliscript.android.auth.launchBiliAppScanner
 import com.biliscript.android.auth.saveQrBitmapToGallery
 import com.biliscript.android.auth.showLoginReturnNotification
 import com.biliscript.android.authLoginIntent
+import com.biliscript.android.biliClientPackages
+import com.biliscript.android.isTrustedBiliClient
 import com.biliscript.android.RESULT_BILI_RISK
 import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.model.AuthAccountState
@@ -132,6 +134,9 @@ internal fun BiliAuthLoginScreen(
     val scope = rememberCoroutineScope()
     val settings by store.settings.collectAsState()
     val accountState by store.accountState.collectAsState()
+    val biliClientAvailable = remember(context) {
+        biliClientPackages.any { isTrustedBiliClient(context, it) }
+    }
 
     var qrState by remember { mutableStateOf<QrLoginUiState>(QrLoginUiState.Loading) }
     var actionNotice by remember { mutableStateOf<String?>(null) }
@@ -262,6 +267,7 @@ internal fun BiliAuthLoginScreen(
         actionIsError = actionIsError,
         savingQr = savingQr,
         webLoginBusy = webLoginBusy,
+        biliClientAvailable = biliClientAvailable,
         onBack = onBack,
         onRefreshQr = { qrReloadToken++ },
         onOneTapConfirm = { session ->
@@ -269,7 +275,7 @@ internal fun BiliAuthLoginScreen(
             actionIsError = false
             val launched = context.findActivity()?.let { authManager.launchBiliAppConfirm(it, session) } == true
             if (!launched) {
-                actionNotice = "无法打开已验证的 B 站客户端，请用其他设备扫码或选择官方网页登录。"
+                actionNotice = "无法打开本机 B 站客户端（鸿蒙卓易通等容器无法识别主系统应用），请用另一台设备扫码或选择下方「官方网页登录」。"
                 actionIsError = true
             } else {
                 launchedSession = session
@@ -290,7 +296,7 @@ internal fun BiliAuthLoginScreen(
                     actionNotice = if (launched) {
                         "二维码已保存到相册「BiliScript」，请在 B 站扫一扫中选择该图片。"
                     } else {
-                        "二维码已保存到相册「BiliScript」，未检测到 B 站客户端，可改用其他设备扫码或下方登录方式。"
+                        "二维码已保存到相册「BiliScript」。当前环境未检测到 B 站客户端（鸿蒙卓易通等容器无法识别主系统应用），请用另一台设备扫码或选择下方「官方网页登录」。"
                     }
                     actionIsError = !launched
                 }.onFailure { error ->
@@ -399,6 +405,7 @@ internal fun BiliAuthLoginContent(
     actionIsError: Boolean,
     savingQr: Boolean,
     webLoginBusy: Boolean,
+    biliClientAvailable: Boolean = true,
     onBack: () -> Unit,
     onRefreshQr: () -> Unit,
     onOneTapConfirm: (QrGenerateResult) -> Unit,
@@ -533,6 +540,15 @@ internal fun BiliAuthLoginContent(
                                         BiliStatusDot(
                                             label = "等待客户端确认或扫码",
                                             tone = BiliStatusTone.ACCENT
+                                        )
+                                    }
+                                    if (!biliClientAvailable) {
+                                        Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
+                                        Text(
+                                            text = "当前环境无法访问本机 B 站客户端（如鸿蒙卓易通容器）。请用另一台设备的 B 站扫描上方二维码，或选择下方「官方网页登录」。",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.textSecondary,
+                                            modifier = Modifier.testTag("auth_bili_client_unavailable_hint")
                                         )
                                     }
                                 }
@@ -802,7 +818,7 @@ internal fun ManualCookieLoginDialog(
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
                 Text(
-                    text = "需包含 SESSDATA、bili_jct、DedeUserID，凭据仅保存于本机 Android Keystore。",
+                    text = "需包含 SESSDATA、bili_jct、DedeUserID，凭据仅保存于本机 Android Keystore。可从已登录 B 站的浏览器复制完整 Cookie 粘贴到下方。",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )

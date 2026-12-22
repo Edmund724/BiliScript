@@ -24,6 +24,7 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 
 internal val sharedHttpClient by lazy { OkHttpClient() }
@@ -148,6 +149,10 @@ internal class HttpNetwork(
         .followSslRedirects(false)
         .build()
     private val direct = client.newBuilder().proxy(Proxy.NO_PROXY).build()
+    private val longLivedClient = client.newBuilder()
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .build()
     private val cookies = AnonymousCookies { authCookies?.invoke().orEmpty() }
 
     internal suspend fun prepareRequest(options: JSONObject) {
@@ -219,13 +224,14 @@ internal class HttpNetwork(
     }
 
     private fun send(exchange: HttpExchange, request: Request): Response {
-        val eligible = request.url.isBiliRoute() && request.method in publicReads &&
-            request.header("Authorization") == null
-        if (!eligible) return exchange.execute(client, request)
-        val proxy = client.proxy ?: client.proxySelector.select(request.url.toUri()).firstOrNull()
+        val publicBiliRead = request.url.isBiliRoute() && request.method in publicReads
+        val activeClient = if (publicBiliRead) client else longLivedClient
+        val eligible = publicBiliRead && request.header("Authorization") == null
+        if (!eligible) return exchange.execute(activeClient, request)
+        val proxy = activeClient.proxy ?: activeClient.proxySelector.select(request.url.toUri()).firstOrNull()
         if (proxy == null || proxy.type() == Proxy.Type.DIRECT) return exchange.execute(direct, request)
 
-        val proxied = client.newBuilder().proxy(proxy).build()
+        val proxied = activeClient.newBuilder().proxy(proxy).build()
         return try {
             exchange.execute(proxied, request)
         } catch (e: IOException) {
