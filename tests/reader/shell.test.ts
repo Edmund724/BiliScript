@@ -248,6 +248,18 @@ describe("enterReaderShell：open 档（按钮/编排触发的进入事务）", 
     );
   });
 
+  it("空 readerUrl 且当前地址带评论锚点 → 阅读 URL 保留 hash", async () => {
+    setLocationUrl(
+      "https://www.bilibili.com/video/BV1test000000/?spm_id_from=333.40164.0.0&vd_source=abc#reply327663574944"
+    );
+
+    await enterReaderShell({ readerUrl: "", intent: "open" });
+
+    expect(replaceReaderModeUrl).toHaveBeenCalledWith(
+      "https://www.bilibili.com/video/BV1test000000/?biliscript_reader=1#reply327663574944"
+    );
+  });
+
   it.each([
     [
       "稍后再看页",

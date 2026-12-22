@@ -41,6 +41,7 @@ const AV_PATH_RE = /^\/(?:video|medialist\/play\/[^/]+)\/av([1-9]\d*)(?:\/|$)/i;
 const MEDIALIST_BVID_PATH_RE = /^\/medialist\/play\/[^/]+\/(BV[0-9A-Za-z]+)(?:\/|$)/;
 const TRACKING_PARAM_RE =
   /^(?:biliscript_reader|spm_id_from|vd_source|from_spmid|buvid|is_story_h5|plat_id|seid|search_source|unique_k|bbid|fbclid|gclid|share_|utm_)/i;
+const COMMENT_ANCHOR_RE = /^#reply\d*$/i;
 
 function tryUrl(url: unknown): URL | null {
   try {
@@ -282,6 +283,8 @@ export function buildReaderModeUrl(rawUrl: string): string {
   const p = tryUrl(base);
   if (!p) return base;
   p.searchParams.set("biliscript_reader", "1");
+  const sourceHash = tryUrl(rawUrl)?.hash;
+  if (sourceHash && COMMENT_ANCHOR_RE.test(sourceHash)) p.hash = sourceHash;
   return p.toString();
 }
 

@@ -33,6 +33,19 @@ describe("video-id-shared URL 净化与阅读模式 URL", () => {
     ).toBe("https://www.bilibili.com/video/BV1abc000000/?p=2&biliscript_reader=1");
   });
 
+  it("buildReaderModeUrl 保留评论锚点，进入与退出阅读模式均不丢失 hash", () => {
+    const raw =
+      "https://www.bilibili.com/video/BV1abc000000/?spm_id_from=333.40164.0.0&vd_source=abc#reply327663574944";
+
+    const readerUrl = buildReaderModeUrl(raw);
+    expect(readerUrl).toBe(
+      "https://www.bilibili.com/video/BV1abc000000/?biliscript_reader=1#reply327663574944"
+    );
+    expect(stripReaderModeUrl(readerUrl)).toBe(
+      "https://www.bilibili.com/video/BV1abc000000/#reply327663574944"
+    );
+  });
+
   it("稍后再看页保留 /list/watchlater（去除尾部斜杠）与上下文参数，剥离追踪参数与 biliscript_reader", () => {
     const raw =
       "https://www.bilibili.com/list/watchlater/?bvid=BV1wl000001&oid=170001&p=2&desc=1&spm_id_from=333.1007&vd_source=abc&share_source=copy_web&utm_source=test&biliscript_reader=1#top";
