@@ -182,9 +182,9 @@ internal object ConfigBackupExporter {
             else -> error("配置备份包中的 settings 字段格式无效。")
         }
         val providersObj = root.optJSONObject("providers")
-        val aiCount = countHttpsProviders(providersObj?.optJSONArray("ai"))
-        val asrCount = countHttpsProviders(providersObj?.optJSONArray("asr"))
-        val searchCount = countHttpsProviders(providersObj?.optJSONArray("search"))
+        val aiCount = countProviders(providersObj?.optJSONArray("ai"))
+        val asrCount = countProviders(providersObj?.optJSONArray("asr"), includeStreaming = true)
+        val searchCount = countProviders(providersObj?.optJSONArray("search"))
         BackupInspection(
             app = app,
             schemaVersion = schemaVersion,
@@ -197,14 +197,16 @@ internal object ConfigBackupExporter {
         )
     }
 
-    private fun countHttpsProviders(array: JSONArray?): Int {
+    private fun countProviders(array: JSONArray?, includeStreaming: Boolean = false): Int {
         if (array == null) return 0
         var count = 0
         for (index in 0 until array.length()) {
             val obj = array.optJSONObject(index) ?: continue
             val id = obj.optString("id").trim()
             val baseUrl = obj.optString("baseUrl").trim()
-            if (id.isNotEmpty() && baseUrl.startsWith("https://", ignoreCase = true)) {
+            val streaming = includeStreaming && obj.optString("type") == "custom-streaming" &&
+                obj.optString("streamingUrl").startsWith("wss://", ignoreCase = true)
+            if (id.isNotEmpty() && (streaming || baseUrl.startsWith("https://", ignoreCase = true))) {
                 count += 1
             }
         }

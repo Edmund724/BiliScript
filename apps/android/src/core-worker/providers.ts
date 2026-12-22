@@ -3,14 +3,15 @@ import {
   SILICONFLOW_TRANSLATE_PROVIDER_ID, SILICONFLOW_TRANSLATE_PROVIDER_NAME, resolveSiliconFlowAsrApiKey
 } from "@biliscript/core/ai/subtitle-translate-config";
 import { normalizeAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
-import { decodeTencentCredentials, encodeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
+import { isLoopbackStreamingHost, resolveStreamingDefaults, validateStreamingUrl } from "@biliscript/core/asr/streaming";
+import { decodeTencentCredentials, encodeTencentCredentials, mergeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
 import { AI_PROTOCOLS, storedAiProtocol, type AiProtocol } from "@biliscript/core/settings/ai-protocol";
 import { AI_PRESET_API_KEY_URLS, ASR_PRESET_API_KEY_URLS } from "@biliscript/core/settings/preset-key-urls";
 import {
   ASR_PROVIDER_PRESETS, DEEPSEEK_API_KEY_URL, DEEPSEEK_ASR_PRESET_ID, PRESETS, SEARCH_PROVIDER_PRESETS,
-  SILICONFLOW_API_KEY_URL,
+  SILICONFLOW_API_KEY_URL, CUSTOM_STREAMING_ASR_PRESET_ID,
   effectivePresetBaseUrl, normalizeBaseUrl, presetBaseUrlForProtocol, type AiProviderPreset
 } from "@biliscript/core/settings/presets";
 import {
@@ -48,10 +49,12 @@ const presets: Record<Family, ReaderProvider[]> = {
     })),
     siliconFlow, { ...custom, protocol: "openai" }
   ],
-  asr: ASR_PROVIDER_PRESETS.filter(item => item.baseUrl.startsWith("https:") || item.id === "custom")
+  asr: ASR_PROVIDER_PRESETS.filter(item => item.baseUrl.startsWith("https:") ||
+      item.id === "custom" || item.id === CUSTOM_STREAMING_ASR_PRESET_ID)
     .map(item => ({
       id: item.id, name: item.name, baseUrl: item.baseUrl, type: item.type, model: item.model,
       models: [...(item.modelOptions ?? [])], supportsTimestamps: item.supportsTimestamps,
+      ...(item.supportsStreaming ? resolveStreamingDefaults(item.type, item) : {}),
       requiresKey: item.requiresKey !== false
     })),
   search: [
@@ -104,14 +107,29 @@ function credential(value: unknown, type?: string) {
   return encodeTencentCredentials({ secretId: clean(secretId), secretKey: clean(secretKey), appId: clean(appId) });
 }
 
+function streamingAddress(value: unknown) {
+  const result = validateStreamingUrl(value);
+  if (!result.ok || !result.url) throw new Error("请填写不含密钥的公网 WSS 地址。");
+  const url = new URL(result.url);
+  if (url.protocol !== "wss:" || isLoopbackStreamingHost(url.hostname) || url.hostname.endsWith(".local")) {
+    throw new Error("实时字幕仅支持公网 WSS 地址。");
+  }
+  return result.url;
+}
+
 export function normalize(kind: Family, input: ReaderProviderInput, saved: Provider[]): Provider {
   const id = clean(input.id);
   const presetId = clean(input.presetId) || "custom";
   const preset = presets[kind].find(item => item.id === presetId);
-  const baseUrl = normalizeBaseUrl(input.baseUrl || preset?.baseUrl);
-  const url = new URL(baseUrl);
-  if (!id || url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
-    throw new Error("请设置平台标识和不带凭据或查询参数的 HTTPS 地址。");
+  const customStream = kind === "asr" && presetId === CUSTOM_STREAMING_ASR_PRESET_ID;
+  const baseUrl = customStream ? "" : normalizeBaseUrl(input.baseUrl || preset?.baseUrl);
+  const streamingUrl = customStream ? streamingAddress(input.streamingUrl) : preset?.streamingUrl;
+  if (!id) throw new Error("请填写平台标识。");
+  if (!customStream) {
+    const url = new URL(baseUrl);
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+      throw new Error("请设置平台标识和不带凭据或查询参数的 HTTPS 地址。");
+    }
   }
   if (id === INDEX_TRANSLATE_PROVIDER_ID ||
       (id === SILICONFLOW_TRANSLATE_PROVIDER_ID && (kind !== "ai" || baseUrl !== SILICONFLOW_TRANSLATE_BASE_URL))) {
@@ -119,9 +137,13 @@ export function normalize(kind: Family, input: ReaderProviderInput, saved: Provi
   }
   const name = clean(input.name) || preset?.name || "自定义";
   const common = { id, name, baseUrl, presetId, enabled: input.enabled !== false };
-  const previous = saved.find(item => item.id === id && item.baseUrl === baseUrl);
   const type = kind === "asr" ? preset?.type ?? clean(input.type) : clean(input.type) || preset?.type;
-  const apiKey = input.apiKey === undefined ? previous?.apiKey ?? "" : credential(input.apiKey, type);
+  const previous = saved.find(item => item.id === id && item.baseUrl === baseUrl &&
+    (kind !== "asr" || item.type === type) && (!customStream || item.streamingUrl === streamingUrl));
+  let apiKey = input.apiKey === undefined ? previous?.apiKey ?? "" : credential(input.apiKey, type);
+  if (type === "tencent-asr" && apiKey && previous?.apiKey) {
+    apiKey = mergeTencentCredentials(apiKey, previous.apiKey);
+  }
   const requiresKey = preset?.requiresKey ?? input.requiresKey !== false;
   if (kind === "ai") {
     const protocol = storedAiProtocol(input.protocol, preset);
@@ -134,9 +156,14 @@ export function normalize(kind: Family, input: ReaderProviderInput, saved: Provi
   } else {
     const provider = normalizeAsrProvider({
       ...common, type, model: clean(input.model) || preset?.model,
-      supportsTimestamps: input.supportsTimestamps
+      supportsTimestamps: input.supportsTimestamps,
+      streamingUrl, streamingModel: clean(input.streamingModel),
+      streamingLanguage: input.streamingLanguage, streamingProtocol: input.streamingProtocol
     });
-    if (provider && provider.type !== "builtin-offline") {
+    if (provider && provider.type !== "builtin-offline" && (provider.type !== "custom-streaming" || customStream)) {
+      if (customStream && provider.streamingProtocol === "openai-realtime" && !provider.streamingModel) {
+        throw new Error("请填写 OpenAI Realtime 流式模型名。");
+      }
       if (provider.type === "bcut-asr") return { ...provider, requiresKey: false, apiKey: "" };
       return { ...provider, requiresKey, apiKey: provider.type === DEEPSEEK_ASR_PRESET_ID ? "" : apiKey };
     }
@@ -166,6 +193,7 @@ export function publicRows(kind: Family, providers: Providers) {
     const modelLabels = Object.fromEntries((row.model ? [row.model, ...models] : models)
       .filter(model => model.includes("/"))
       .map(model => [model, displayModelName(model)]));
+    if (kind === "asr") return { ...row, ...normalizeAsrProvider(row), hasSavedKey, modelLabels };
     if (kind !== "ai") return { ...row, hasSavedKey, modelLabels };
     const provider = { ...row, hasSavedKey, models, modelLabels };
     return { ...provider, ...modelAvailability(provider, models) };

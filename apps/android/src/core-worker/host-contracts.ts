@@ -30,6 +30,10 @@ export interface ReaderProvider {
   modelLabels?: Record<string, string>;
   supportsTimestamps?: boolean;
   language?: string;
+  streamingUrl?: string;
+  streamingModel?: string;
+  streamingLanguage?: string;
+  streamingProtocol?: string;
   tencentAppId?: string;
   voiceId?: string;
 }

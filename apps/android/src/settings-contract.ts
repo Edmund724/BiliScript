@@ -2,6 +2,7 @@ import type { chatThinkingViewOf, ThinkingView } from "@biliscript/core/ai/think
 import type { ResolveThinkingInput } from "@biliscript/core/ai/thinking-profiles";
 import type { SETTINGS_OPTIONS } from "@biliscript/core/settings/options";
 import type { translationLanguageView } from "@biliscript/core/subtitle/selection";
+import type { ASR_CUSTOM_STREAMING_PROTOCOL_OPTIONS, ASR_STREAMING_LANGUAGE_OPTIONS } from "@biliscript/core/settings/presets";
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
 import type { TransferKind } from "@biliscript/core/settings/credential-transfer";
 import type { ReaderHost, ReaderProvider, ReaderProviderKind } from "./core-worker/host-contracts";
@@ -41,7 +42,10 @@ export type AndroidSettingsCommands = Omit<
   "getSettings" | "saveSettings"
 > & {
   getSettings(): Promise<AndroidSettings>;
-  getSettingsOptions(): Promise<typeof SETTINGS_OPTIONS>;
+  getSettingsOptions(): Promise<typeof SETTINGS_OPTIONS & {
+    streamingLanguages: typeof ASR_STREAMING_LANGUAGE_OPTIONS;
+    streamingProtocols: typeof ASR_CUSTOM_STREAMING_PROTOCOL_OPTIONS;
+  }>;
   getTranslationLanguageView(source: string | null, preferred: string): Promise<ReturnType<typeof translationLanguageView>>;
   getThinkingView(input: Omit<ResolveThinkingInput, "stream"> & {
     chatThinkingLevel?: KnownSettings["chatThinkingLevel"];

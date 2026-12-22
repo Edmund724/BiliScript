@@ -33,6 +33,9 @@ export async function testProvider(http: HttpStreamPort, kind: Family, input: Re
         probe: true, retries: 0
       });
     } else if (kind === "asr") {
+      if (row.type === "custom-streaming") {
+        return { ok: false, error: "请保存平台后在实时字幕设置中测试连接。" };
+      }
       const provider = normalizeAsrProvider(row);
       if (!provider) return { ok: false, error: "请检查语音平台配置。" };
       await createCloudAsrTranscriber({ http })({

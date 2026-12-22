@@ -24,6 +24,8 @@ internal data class SettingsOptions(
     val textAttachments: TextAttachmentLimits? = null,
     val targetLanguages: List<Choice> = emptyList(),
     val asrLanguages: List<Choice> = emptyList(),
+    val streamingLanguages: List<Choice> = emptyList(),
+    val streamingProtocols: List<Choice> = emptyList(),
     val subtitleExportFormats: List<Choice> = emptyList(),
     val aiProtocols: List<Choice> = emptyList(),
     val asrTypes: List<Choice> = emptyList(),
@@ -106,6 +108,8 @@ internal data class MobileSettings(
     val subtitleTranslateModel: String = "",
     val readerBilingualTargetLang: String = "zh",
     val activeAsrProviderId: String = "",
+    val liveCaptionPlatformId: String = "",
+    val liveCaptionCloudConfirmedProviderId: String = "",
     val asrLanguage: String = "auto",
     val asrSiliconFlowPaidConfirmed: Boolean = false,
     val includeDateInFilename: Boolean = true,
@@ -146,6 +150,8 @@ internal data class MobileSettings(
         putIfChanged("subtitleTranslateModel", subtitleTranslateModel, previous?.subtitleTranslateModel)
         putIfChanged("readerBilingualTargetLang", readerBilingualTargetLang, previous?.readerBilingualTargetLang)
         putIfChanged("activeAsrProviderId", activeAsrProviderId, previous?.activeAsrProviderId)
+        putIfChanged("liveCaptionPlatformId", liveCaptionPlatformId, previous?.liveCaptionPlatformId)
+        putIfChanged("liveCaptionCloudConfirmedProviderId", liveCaptionCloudConfirmedProviderId, previous?.liveCaptionCloudConfirmedProviderId)
         putIfChanged("asrLanguage", asrLanguage, previous?.asrLanguage)
         putIfChanged("asrSiliconFlowPaidConfirmed", asrSiliconFlowPaidConfirmed, previous?.asrSiliconFlowPaidConfirmed)
         putIfChanged("includeDateInFilename", includeDateInFilename, previous?.includeDateInFilename)
@@ -201,6 +207,8 @@ internal data class MobileSettings(
                     defaults.readerBilingualTargetLang
                 ).ifBlank { defaults.readerBilingualTargetLang },
                 activeAsrProviderId = json.optStringOrDefault("activeAsrProviderId", defaults.activeAsrProviderId),
+                liveCaptionPlatformId = json.optStringOrDefault("liveCaptionPlatformId", defaults.liveCaptionPlatformId),
+                liveCaptionCloudConfirmedProviderId = json.optStringOrDefault("liveCaptionCloudConfirmedProviderId", defaults.liveCaptionCloudConfirmedProviderId),
                 asrLanguage = json.optNullableString("asrLanguage")
                     ?: defaults.asrLanguage,
                 asrSiliconFlowPaidConfirmed = json.optBooleanOrDefault(
@@ -258,6 +266,10 @@ internal data class ProviderItem(
     val hasSavedKey: Boolean = false,
     val supportsTimestamps: Boolean? = null,
     val language: String? = null,
+    val streamingUrl: String = "",
+    val streamingProtocol: String = "",
+    val streamingLanguage: String = "",
+    val streamingModel: String = "",
     val tencentAppId: String? = null,
     val voiceId: String? = null,
     val apiKeyUrl: String? = null,
@@ -280,6 +292,10 @@ internal data class ProviderItem(
         requiresKey = requiresKey,
         supportsTimestamps = supportsTimestamps,
         language = language,
+        streamingUrl = streamingUrl,
+        streamingProtocol = streamingProtocol,
+        streamingLanguage = streamingLanguage,
+        streamingModel = streamingModel,
         tencentAppId = tencentAppId,
         voiceId = voiceId,
         apiKey = apiKey
@@ -310,6 +326,10 @@ internal data class ProviderItem(
                 hasSavedKey = json.optBooleanOrDefault("hasSavedKey", false),
                 supportsTimestamps = json.optNullableBoolean("supportsTimestamps"),
                 language = json.optNullableString("language"),
+                streamingUrl = json.optNullableString("streamingUrl").orEmpty(),
+                streamingProtocol = json.optNullableString("streamingProtocol").orEmpty(),
+                streamingLanguage = json.optNullableString("streamingLanguage").orEmpty(),
+                streamingModel = json.optNullableString("streamingModel").orEmpty(),
                 tencentAppId = json.optNullableString("tencentAppId"),
                 voiceId = json.optNullableString("voiceId"),
                 apiKeyUrl = json.optNullableString("apiKeyUrl"),
@@ -347,6 +367,10 @@ internal data class ProviderInput(
     val requiresKey: Boolean = true,
     val supportsTimestamps: Boolean? = null,
     val language: String? = null,
+    val streamingUrl: String = "",
+    val streamingProtocol: String = "",
+    val streamingLanguage: String = "",
+    val streamingModel: String = "",
     val tencentAppId: String? = null,
     val voiceId: String? = null,
     val apiKey: String? = null
@@ -370,6 +394,10 @@ internal data class ProviderInput(
         put("requiresKey", requiresKey)
         supportsTimestamps?.let { put("supportsTimestamps", it) }
         language?.let { put("language", it) }
+        if (streamingUrl.isNotEmpty()) put("streamingUrl", streamingUrl)
+        if (streamingProtocol.isNotEmpty()) put("streamingProtocol", streamingProtocol)
+        if (streamingLanguage.isNotEmpty()) put("streamingLanguage", streamingLanguage)
+        if (streamingModel.isNotEmpty()) put("streamingModel", streamingModel)
         tencentAppId?.let { put("tencentAppId", it) }
         voiceId?.let { put("voiceId", it) }
         if (apiKey != null) put("apiKey", apiKey)

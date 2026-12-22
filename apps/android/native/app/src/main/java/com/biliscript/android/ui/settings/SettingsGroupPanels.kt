@@ -224,7 +224,7 @@ internal fun VoiceSearchSettingsPanel(
 ) {
     val colors = BiliScriptTheme.colors
     val enabledAsrProviders = remember(asrProviders) {
-        asrProviders.filter { it.enabled }
+        asrProviders.filter { it.enabled && it.type != "custom-streaming" }
     }
     val asrProviderOptions = remember(enabledAsrProviders) {
         buildList {
@@ -290,6 +290,7 @@ internal fun VoiceSearchSettingsPanel(
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
             ) {
                 if (segment == VOICE_SEARCH_TAB_ASR) {
+                    LiveCaptionSettings(settings, asrProviders, asrPresets, onUpdateSettings)
                     ProviderListSection(
                         title = "语音识别平台",
                         family = ProviderFamily.ASR,
