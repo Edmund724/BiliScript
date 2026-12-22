@@ -60,7 +60,7 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     });
 
     const expectedPresetOrigins = expectedOfficialHttpsOriginsFromPresets();
-    expect(expectedPresetOrigins).toHaveLength(22);
+    expect(expectedPresetOrigins).toHaveLength(23);
     for (const origin of expectedPresetOrigins) {
       expect(derived.host_permissions).toContain(origin);
     }
@@ -76,8 +76,8 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(derived.host_permissions).toContain("https://jssz-boss.biliapi.net/*");
     expect(derived.host_permissions).toContain("https://www.modelscope.cn/*");
     expect(derived.host_permissions).toContain("https://huggingface.co/*");
-    expect(derived.host_permissions).toHaveLength(39);
-    expect(new Set(derived.host_permissions).size).toBe(39);
+    expect(derived.host_permissions).toHaveLength(41);
+    expect(new Set(derived.host_permissions).size).toBe(41);
     expect(new Set(derived.host_permissions)).toEqual(
       new Set([...chromiumManifest.host_permissions, LIVE_MATCH_PATTERN, ...expectedPresetOrigins])
     );

@@ -61,10 +61,10 @@ describe("resolveAiModelListTarget 双协议端点回落与权限源集合", () 
     });
 
     expect(target).toEqual({
-      baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+      baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
       permissionBaseUrls: [
         "https://open.bigmodel.cn/api/anthropic",
-        "https://open.bigmodel.cn/api/paas/v4"
+        "https://open.bigmodel.cn/api/coding/paas/v4"
       ]
     });
   });

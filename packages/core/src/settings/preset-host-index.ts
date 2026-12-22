@@ -16,6 +16,9 @@ for (const preset of PRESETS) {
     PRESET_HOST_INDEX.set(host, preset.id);
   }
 }
+// 已保存记录与自定义端点可能仍指向按量 API 旧域名，保留平台识别。
+PRESET_HOST_INDEX.set("dashscope.aliyuncs.com", "qwen");
+PRESET_HOST_INDEX.set("api.xiaomimimo.com", "mimo");
 PRESET_HOST_INDEX.set("api.siliconflow.cn", "siliconflow");
 
 export function presetIdForHost(host: string): string | null {

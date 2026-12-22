@@ -22,8 +22,8 @@ export const AI_PRESET_CREDENTIAL_META: Readonly<Record<string, PresetCredential
   },
   qwen: {
     href: AI_PRESET_API_KEY_URLS.qwen,
-    label: "获取通义千问 Key ↗",
-    placeholder: "sk-..."
+    label: "获取 Qwen Coding Plan Key ↗",
+    placeholder: "sk-sp-..."
   },
   zhipu: {
     href: AI_PRESET_API_KEY_URLS.zhipu,
@@ -42,8 +42,8 @@ export const AI_PRESET_CREDENTIAL_META: Readonly<Record<string, PresetCredential
   },
   mimo: {
     href: AI_PRESET_API_KEY_URLS.mimo,
-    label: "获取小米 MiMo Key ↗",
-    placeholder: "sk-..."
+    label: "获取小米 MiMo Token Plan Key ↗",
+    placeholder: "tp-..."
   },
   opencodego: {
     href: AI_PRESET_API_KEY_URLS.opencodego,

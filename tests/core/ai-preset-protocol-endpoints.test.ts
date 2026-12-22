@@ -29,6 +29,15 @@ describe("PRESETS 的 Anthropic 端点组装", () => {
     expect(registered).toEqual(ANTHROPIC_PRESET_IDS);
   });
 
+  it("有套餐端点的预设默认使用套餐端点（不填按量 API 地址）", () => {
+    const preset = (id: string) => PRESETS.find((p) => p.id === id)!;
+    expect(preset("zhipu").baseUrl).toBe("https://open.bigmodel.cn/api/coding/paas/v4");
+    expect(preset("qwen").baseUrl).toBe("https://coding.dashscope.aliyuncs.com/v1");
+    expect(preset("qwen").protocolBaseUrls?.anthropic).toBe("https://coding.dashscope.aliyuncs.com/apps/anthropic");
+    expect(preset("mimo").baseUrl).toBe("https://token-plan-cn.xiaomimimo.com/v1");
+    expect(preset("mimo").protocolBaseUrls?.anthropic).toBe("https://token-plan-cn.xiaomimimo.com/anthropic");
+  });
+
   it("各预设组装结果都只有一个 /v1/", () => {
     for (const id of ANTHROPIC_PRESET_IDS) {
       expect(anthropicEndpointOf(id).match(/\/v1\//g) ?? [], id).toHaveLength(1);

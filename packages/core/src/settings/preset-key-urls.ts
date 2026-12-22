@@ -15,11 +15,11 @@ import {
 
 export const AI_PRESET_API_KEY_URLS = {
   deepseek: DEEPSEEK_API_KEY_URL,
-  qwen: "https://bailian.console.aliyun.com/?apiKey=1#/api-key",
+  qwen: "https://bailian.console.aliyun.com/cn-beijing/subscription/coding-plan",
   zhipu: "https://www.bigmodel.cn/usercenter/proj-mgmt/apikeys",
   moonshot: "https://www.kimi.com/code/console",
   minimax: "https://platform.minimax.cn/console/keys",
-  mimo: "https://platform.xiaomimimo.com/#/console/api-keys",
+  mimo: "https://mimo.mi.com/platform/console/plan-manage",
   opencodego: "https://opencode.ai/console",
   openai: "https://platform.openai.com/api-keys",
   openrouter: OPENROUTER_API_KEY_URL,
