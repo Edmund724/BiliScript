@@ -105,6 +105,12 @@ internal data class ProviderEditorDraft(
     val tencentSecretKey: String = "",
     val tencentAppId: String = ""
 ) {
+    fun withProtocol(next: String, preset: ProviderItem?): ProviderEditorDraft {
+        val urls = preset?.protocolBaseUrls.orEmpty()
+        val followPreset = baseUrl.trim().trimEnd('/') == urls[protocol]
+        return copy(protocol = next, baseUrl = if (followPreset) urls[next] ?: baseUrl else baseUrl)
+    }
+
     fun isTencentAsr(family: ProviderFamily): Boolean =
         family == ProviderFamily.ASR && isTencentAsrProvider(type, id, presetId, baseUrl)
 
@@ -253,6 +259,13 @@ internal fun ProviderEditorScreen(
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
 
+    fun clearProbeResults() {
+        testResult = null
+        remoteModels = emptyList()
+        remoteModelsError = null
+        remoteModelsLocalError = false
+    }
+
     LaunchedEffect(route.family, route.providerId) {
         loading = true
         loadError = null
@@ -302,6 +315,7 @@ internal fun ProviderEditorScreen(
         draft = draft,
         initialDraft = initialDraft,
         onDraftChange = { next ->
+            if (next.protocol != draft.protocol) clearProbeResults()
             editor.editedDraft = next
             saveError = null
         },
@@ -309,10 +323,7 @@ internal fun ProviderEditorScreen(
             val existingIds = existingProviders.mapTo(mutableSetOf()) { it.id }
             val next = buildDraftFromPreset(family, preset, existingIds)
             editor.editedDraft = next
-            testResult = null
-            remoteModels = emptyList()
-            remoteModelsError = null
-            remoteModelsLocalError = false
+            clearProbeResults()
             saveError = null
         },
         testing = testing,
@@ -819,16 +830,17 @@ internal fun ProviderEditorScreenContent(
                             when (family) {
                                 ProviderFamily.AI -> if (advancedVisible) {
                                     Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                                    Text(
-                                        text = "接口协议",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = colors.textPrimary
-                                    )
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-                                    BiliSegmentedControl(
-                                        options = options.aiProtocols.map { BiliSegmentOption(it.value, it.label) },
+                                    SettingsPickerRow(
+                                        title = "接口协议",
+                                        options = options.aiProtocols.map { SettingsOption(it.value, it.label) },
                                         selected = draft.protocol,
-                                        onSelect = { protocol -> onDraftChange(draft.copy(protocol = protocol)) }
+                                        valueBelowTitle = options.aiProtocols.firstOrNull { it.value == draft.protocol }?.label,
+                                        enabled = !testing && !fetchingModels && !saving,
+                                        onSelect = { protocol ->
+                                            val preset = presets.firstOrNull { it.id == draft.presetId }
+                                            onDraftChange(draft.withProtocol(protocol, preset))
+                                        },
+                                        testTag = "provider_ai_protocol_picker"
                                     )
                                 }
                                 ProviderFamily.ASR -> if (!isBcutAsr) {

@@ -43,6 +43,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.DpSize
@@ -229,6 +230,40 @@ class SettingsCenterAndBackupTest {
             val input = field.assertIsFocused().assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue("保存按钮底部 ${save.bottom} 超出键盘上沿 $keyboardTop", save.bottom <= keyboardTop)
             assertTrue("接口地址输入框 $input 被操作栏 $save 遮挡", input.bottom <= save.top)
+        }
+    }
+
+    @Test
+    fun goProtocolSwitchFollowsPresetAndPreservesEditedUrlWithoutReusingSavedKey() = runBlocking {
+        withIsolatedEnvironment { _, _, store ->
+            val family = ProviderFamily.AI
+            val go = store.listPresets(family).getOrThrow().single { it.id == "opencodego" }
+            store.saveProviders(family, listOf(go.toInput(UUID.randomUUID().toString()))).getOrThrow()
+            val chatLabel = store.settings.value.options.aiProtocols.single { it.value == "openai" }.label
+            var saved by mutableStateOf(false)
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    ProviderEditorScreen(ProviderEditorRoute(family.wireValue, go.id), store) { saved = true }
+                }
+            }
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("provider_advanced").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("provider_advanced").performScrollTo().performClick()
+            val picker = composeRule.onNodeWithTag("provider_ai_protocol_picker")
+            picker.performScrollTo().performClick()
+            composeRule.onNodeWithText("OpenAI Responses").performClick()
+            val url = composeRule.onNodeWithTag("provider_field_base_url")
+            url.performScrollTo().assertTextContains("https://opencode.ai/inference/go/openai/v1")
+            url.performTextReplacement("https://gateway.example.com/v1")
+            picker.performScrollTo().performClick()
+            composeRule.onNodeWithText(chatLabel).performClick()
+            composeRule.onNodeWithTag("provider_save_button").performClick()
+            composeRule.waitUntil(5_000) { saved }
+            val row = store.listProviders(family).getOrThrow().single()
+            assertEquals("openai", row.protocol)
+            assertEquals("https://gateway.example.com/v1", row.baseUrl)
+            assertFalse(row.hasSavedKey)
         }
     }
 

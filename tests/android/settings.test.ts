@@ -317,6 +317,24 @@ it("导入或切换平台不会沿用硅基流动付费授权，下载前即停�
   expect(requests).toHaveLength(0);
 });
 
+it("OpenAI 新建预设使用 Responses，旧配置缺少协议时仍用 Chat Completions", async () => {
+  const { settings, requests } = worker(
+    '{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"pong"}]}]}',
+    '{"choices":[{"message":{"role":"assistant","content":"pong"},"finish_reason":"stop"}]}'
+  );
+  const presets = (await settings.listPresets("ai")).filter(item => item.id === "openai");
+  expect(presets).toMatchObject([{ protocol: "openai-responses", apiKeyUrl: "https://platform.openai.com/api-keys" }]);
+  const fresh = { ...presets[0], models: ["gpt-5"], apiKey: "fixture" };
+  const legacy = { id: "legacy", presetId: "openai", name: "旧平台", baseUrl: fresh.baseUrl, models: fresh.models, apiKey: "fixture" };
+  const [created, existing] = await settings.saveProviders("ai", [fresh, legacy]);
+  expect(await settings.testProvider("ai", created)).toEqual({ ok: true });
+  expect(await settings.testProvider("ai", existing)).toEqual({ ok: true });
+  expect(requests.map(item => item.url)).toEqual([
+    "https://api.openai.com/v1/responses",
+    "https://api.openai.com/v1/chat/completions"
+  ]);
+});
+
 it("AI 测试通过协议适配器发送净化后的密钥，拒绝改址复用与上游回显", async () => {
   const { settings, requests } = worker(
     '{"choices":[{"message":{"role":"assistant","content":"pong"},"finish_reason":"stop"}]}',
