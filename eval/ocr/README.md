@@ -2,6 +2,30 @@
 
 评测输入、浏览器采集脚本快照和报告保存在 Git 忽略的 `eval/out/ocr/`，仅克隆仓库不包含这些文件。离线回放使用留存记录，扩展场景运行实际构建产物。
 
+## Android 原生识别
+
+在仓库根目录执行。需要本地保留的三份模型文件、30 秒的 `ff-workers/R.mp4` 和 `validation/truth.tsv`。R 使用 H.264 High、YUV 4:2:0、1280 × 720、30 fps，共 900 帧。评测包与常规包分开构建。构建和运行评测期间，避免在同一工作区同时构建其他 Android 包。
+
+```powershell
+$assets = 'eval/out/android-ocr/assets'
+New-Item -ItemType Directory -Force -Path $assets | Out-Null
+Copy-Item -LiteralPath eval/out/ocr/input/det.onnx,eval/out/ocr/input/tiny.onnx,eval/out/ocr/input/tiny.yml,eval/out/ocr/ff-workers/R.mp4,eval/out/ocr/validation/truth.tsv -Destination $assets
+$env:BILISCRIPT_OCR_EVAL = '1'
+try {
+    pnpm --dir apps/android build:instrument
+    if ($LASTEXITCODE -ne 0) { throw 'OCR 评测包构建失败' }
+    pnpm --dir apps/android test:instrument -- --install --classes 'OcrTaskTest' --idle-timeout 320 2>&1 | Tee-Object -FilePath eval/out/android-ocr/validation.log
+} finally {
+    Remove-Item Env:BILISCRIPT_OCR_EVAL
+}
+```
+
+测试通过 OkHttp 拦截外部请求，主下载源返回损坏的文件，备用源返回真实权重。视频端按 Range 返回样片。测试从 `ReaderHost` 启动，走模型校验、MediaExtractor、MediaCodec、ONNX Runtime、QuickJS 合句和 SQLite 缓存，检查首次处理进度出现时尚未读完整片、字幕时间顺序、按轨重读和重新打开视频。日志中的 `ocrEval` 记录已读取的视频字节数和输出字幕。
+
+R 沿用 P 的 18 行人工标注。去掉汉字、英文字母和数字以外的字符后，按整行文本是否出现在识别结果中计数，要求至少匹配 17 行。该指标不衡量漏字位置、额外行数或时间偏差。另一项测试收到首批识别进度后立即取消，检查重新打开时没有残留字幕或任务。单条样片的结果仅用于回归。
+
+在 API 37 的 `test_phone_37` 模拟器上，R 样片输出 18 条，规范化后匹配 17 条。「李白」识别为「李自」。报告首批 2 秒进度时共读取 532,550 字节，全片 4,464,710 字节。该结果使用本地固定 HTTP 响应，无法据此推算公网首句等待时间或真机功耗。
+
 ## 浏览器取帧和扩展验收
 
 在仓库根目录安装依赖并构建 Chromium 扩展。取帧对照需要 `validation/R.mp4`、`T.mp4` 和 `boundaries.json`。这两条 720p 样片是同一段课堂视频的人工位移变体。每段取 240 个目标时刻，每 125 毫秒一次。Edge 交替运行隐藏播放器逐点跳转和 Mediabunny + WebCodecs，均读取缩小画面的像素，记录视频帧时间戳、图像摘要及浏览器收到的响应正文大小。时间偏差超过 34 毫秒计漏采，按标注精度保留四位小数后判断短句覆盖。取帧耗时不含 OCR。

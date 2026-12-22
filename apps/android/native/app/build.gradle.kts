@@ -67,8 +67,11 @@ fun resolveReleaseSigning(): ResolvedReleaseSigning? {
 
 val releaseSigning = resolveReleaseSigning()
 val evaluateAsr = providers.environmentVariable("BILISCRIPT_ASR_EVAL").orNull == "1"
+val evaluateOcr = providers.environmentVariable("BILISCRIPT_OCR_EVAL").orNull == "1"
+require(!evaluateAsr || !evaluateOcr) { "请分别构建 ASR 和 OCR 评测包。" }
 // 增量打包移除模型后仍可能保留大块 ZIP 空间，评测与常规仪器包单独构建。
 if (evaluateAsr) layout.buildDirectory.set(layout.projectDirectory.dir("build/asr-eval"))
+if (evaluateOcr) layout.buildDirectory.set(layout.projectDirectory.dir("build/ocr-eval"))
 
 android {
     namespace = "com.biliscript.android"
@@ -80,6 +83,13 @@ android {
         sourceSets.getByName("androidTest").apply {
             kotlin.directories.add(workspace.resolve("eval/asr/android/src").path)
             assets.directories.add(workspace.resolve("eval/out/android-asr/assets").path)
+        }
+    }
+
+    if (evaluateOcr) {
+        sourceSets.getByName("androidTest").apply {
+            kotlin.directories.add(workspace.resolve("eval/ocr/android").path)
+            assets.directories.add(workspace.resolve("eval/out/android-ocr/assets").path)
         }
     }
 
@@ -243,6 +253,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
     implementation("com.google.zxing:core:3.5.3")
     val cameraVersion = "1.7.0"
     implementation("androidx.camera:camera-camera2:$cameraVersion")
@@ -257,5 +268,4 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    if (evaluateAsr) androidTestImplementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
 }

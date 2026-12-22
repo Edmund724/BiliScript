@@ -1,6 +1,5 @@
 package com.biliscript.android
 
-import android.graphics.ImageFormat
 import android.media.Image
 import android.media.MediaFormat
 import kotlin.math.roundToInt
@@ -19,10 +18,6 @@ private class Plane(plane: Image.Plane) {
 private fun component(value: Int) = ((value + 128) shr 8).coerceIn(0, 255)
 
 internal class OcrPixels(image: Image, format: MediaFormat) {
-    init {
-        require(image.format == ImageFormat.YUV_420_888) { "设备不支持读取该视频的像素格式，请更换视频后重试。" }
-    }
-
     private val crop = image.cropRect
     val width = crop.width()
     val height = crop.height()

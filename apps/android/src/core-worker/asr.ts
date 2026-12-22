@@ -26,12 +26,12 @@ import {
   resolveAsrTrackLan
 } from "@biliscript/core/subtitle/selection";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
-import { getAudioUrls } from "./asr-audio-source";
+import { getMediaUrls } from "./media-source";
 import { androidAudioDecode } from "./audio-decode";
 import { LocalNetworkFailure } from "./http";
 import { asrConfig, dictationProvider } from "./settings";
 
-declare function __asrProgress(json: string): void;
+declare function __subtitleProgress(json: string): void;
 
 export class AsrNotice extends Error {}
 
@@ -87,15 +87,15 @@ function createPreview(
       const progress = { message: `已转写 ${completed} 个音频片段`, fraction, preview };
       const now = performance.now();
       if (!task.previewKey || now < nextSaveMs) {
-        __asrProgress(JSON.stringify(progress));
+        __subtitleProgress(JSON.stringify(progress));
         return;
       }
       nextSaveMs = now + 10_000;
       void storage.writeCacheEntry(task.previewKey, { ...progress, requestId: task.requestId }, {
         family: "asr-preview", clipKey: task.clipKey
       }).then(
-        () => __asrProgress(JSON.stringify({ ...progress, persisted: true })),
-        () => __asrProgress(JSON.stringify(progress))
+        () => __subtitleProgress(JSON.stringify({ ...progress, persisted: true })),
+        () => __subtitleProgress(JSON.stringify(progress))
       );
     }
   });
@@ -170,8 +170,8 @@ export async function runAndroidAsr(
     signal.throwIfAborted();
     const { id: providerId, model, language } = provider;
     const sourceKey = subtitleSourceKey({ kind: "asr", providerId, model, lang: language });
-    __asrProgress(JSON.stringify({ message: "正在获取 B 站音轨", fraction: 0 }));
-    const urls = await getAudioUrls(clip, http, signal);
+    __subtitleProgress(JSON.stringify({ message: "正在获取 B 站音轨", fraction: 0 }));
+    const urls = await getMediaUrls(clip, http, signal, "audio");
     signal.throwIfAborted();
     const preview = createPreview(task, storage, signal, language, clip.videoDuration ?? 0, segmentation);
     const scheduling = isSiliconFlowSenseVoice(provider)

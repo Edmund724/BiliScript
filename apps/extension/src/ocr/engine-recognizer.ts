@@ -1,9 +1,7 @@
 import type { OnnxRuntimeManager, OnnxTensorLike } from "../asr/onnx-runtime-manager.js";
 import { OCR_DETECTOR_ID, OCR_RECOGNIZER_ID } from "../asr/offline-model-registry.js";
+import { IMAGE_HEIGHT, IMAGE_WIDTH, type Box, type Reading } from "@biliscript/core/subtitle/ocr-region";
 
-export const IMAGE_WIDTH = 640;
-export const IMAGE_HEIGHT = 352;
-export const CONFIDENCE = 0.9;
 const LINE_HEIGHT = 48;
 const MAX_LINE_WIDTH = 3200;
 const MAX_INPUT_SHAPES = 16;
@@ -17,23 +15,6 @@ export interface OcrModel {
   detector: Uint8Array;
   recognizer: Uint8Array;
   alphabet: readonly string[];
-}
-
-export interface Box {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export interface Reading {
-  box: Box;
-  text: string;
-  score: number;
-}
-
-export function han(text: string): string {
-  return text.replace(/[^\u3400-\u9fff]/g, "");
 }
 
 function context(width: number, height: number) {

@@ -1,6 +1,9 @@
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 -keepattributes RuntimeVisibleAnnotations,AnnotationDefault
 
+# ONNX Runtime JNI looks up Java types and members by name.
+-keep class ai.onnxruntime.** { *; }
+
 # QuickJS JNI runtime and native-to-JVM binding callbacks
 -keep class com.dokar.quickjs.QuickJs { *; }
 -keep class com.dokar.quickjs.QuickJsException { *; }

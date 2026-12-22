@@ -1,6 +1,6 @@
 import type { FrameReader } from "./engine.js";
-import type { OcrModel, Reading } from "./engine-recognizer.js";
-import type { Region } from "./engine-region.js";
+import type { OcrModel } from "./engine-recognizer.js";
+import type { Reading, Region } from "@biliscript/core/subtitle/ocr-region";
 
 export interface OcrFrame {
   frame: VideoFrame;

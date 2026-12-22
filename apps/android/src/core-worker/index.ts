@@ -14,11 +14,13 @@ import { createBiliAuthService } from "./auth";
 import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { createHttpPort } from "./http";
 import { createSettings, generationConfig } from "./settings";
-import { createPublicReader, resolvePlayback, saveAsr, type PlaybackLookup } from "./public-reader";
+import { createPublicReader, resolvePlayback, saveAsr, saveOcr, type PlaybackLookup } from "./public-reader";
+import { MediaNotice } from "./media-source";
+import { OcrNotice, runAndroidOcr } from "./ocr";
 import { createStoragePort } from "./storage";
 
 declare function __winterUnbase64(data: string): Uint8Array;
-declare function __asrBeginSave(): boolean;
+declare function __subtitleBeginSave(): boolean;
 
 let http: ReturnType<typeof createHttpPort> | undefined;
 let storage: ReturnType<typeof createStoragePort> | undefined;
@@ -62,14 +64,19 @@ const biliscriptCore = {
   transcribeDictation(key: string, pcmBase64: string) {
     return transcribeDictation(this.storage, this.http, key, __winterUnbase64(pcmBase64));
   },
-  runAsr(task: Parameters<typeof runAndroidAsr>[0], clip: AiContext, signal?: AbortSignal) {
+  runSubtitleTask(task: Parameters<typeof runAndroidAsr>[0] & { kind: "asr" | "ocr" }, clip: AiContext, signal?: AbortSignal) {
     return withActiveClipEvictionLock(this.storage, task.clipKey, async () => {
+      if (task.kind === "ocr") {
+        const lines = await runAndroidOcr(clip, this.http);
+        if (!__subtitleBeginSave()) throw new Error("画面识别已取消。");
+        return saveOcr(this.storage, task.clipKey, clip, lines);
+      }
       const result = await runAndroidAsr(task, clip, this.http, this.storage, signal);
       signal?.throwIfAborted();
-      if (!__asrBeginSave()) throw new Error("语音转写已取消。");
+      if (!__subtitleBeginSave()) throw new Error("语音转写已取消。");
       return saveAsr(this.storage, task.clipKey, clip, result);
     }).catch((error: unknown) => {
-      if (error instanceof AsrNotice) return { error: error.message };
+      if (error instanceof AsrNotice || error instanceof MediaNotice || error instanceof OcrNotice) return { error: error.message };
       throw error;
     });
   },

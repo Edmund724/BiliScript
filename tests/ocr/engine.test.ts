@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { assemble, joinWindow } from "../../apps/extension/src/ocr/engine-lines.js";
-import { canInherit, learnLatinRows, locate, manualRegion, planRows, type Region } from "../../apps/extension/src/ocr/engine-region.js";
+import { assemble, joinWindow } from "@biliscript/core/subtitle/ocr-lines";
+import { canInherit, locate, manualRegion, type Region } from "@biliscript/core/subtitle/ocr-region";
+import { learnLatinRows, planRows } from "../../apps/extension/src/ocr/engine-region.js";
 
 const region = manualRegion({ x: 0.25, y: 0.75, width: 0.5, height: 0.0625 });
 const line = (text: string, y = 264, score = 0.98) =>

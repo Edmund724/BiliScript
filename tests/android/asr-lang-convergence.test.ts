@@ -70,7 +70,7 @@ function createAndroidWorkerEnv(transcriptText: string) {
   });
   vi.stubGlobal("__audioTake", () => (reads <= 2 ? pcm : new Uint8Array()));
   vi.stubGlobal("__audioClose", () => {});
-  vi.stubGlobal("__asrProgress", () => {});
+  vi.stubGlobal("__subtitleProgress", () => {});
 
   const replies = new Map<string, unknown>([
     ["/x/web-interface/view", { code: 0, data: { aid: 88, bvid: VIDEO, pages: [{ page: 1, cid: 303, duration: 10 }] } }],

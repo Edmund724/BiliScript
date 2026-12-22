@@ -1,5 +1,4 @@
-import { CONFIDENCE, han, type Reading } from "./engine-recognizer.js";
-import type { Region } from "./engine-region.js";
+import { CONFIDENCE, han, type Reading, type Region } from "./ocr-region.js";
 
 export const SAMPLE_SECONDS = 0.125;
 

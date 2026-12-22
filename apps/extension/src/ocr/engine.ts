@@ -1,11 +1,13 @@
 import type { OnnxRuntimeManager } from "../asr/onnx-runtime-manager.js";
 import type { OcrTarget } from "./protocol.js";
-import { assemble, joinWindow, SAMPLE_SECONDS, type OcrLine } from "./engine-lines.js";
-import { createRecognizer, IMAGE_HEIGHT, IMAGE_WIDTH, type Box, type OcrModel, type Reading } from "./engine-recognizer.js";
+import { assemble, joinWindow, SAMPLE_SECONDS, type OcrLine } from "@biliscript/core/subtitle/ocr-lines";
+import { createRecognizer, type OcrModel } from "./engine-recognizer.js";
 import { createOcrWorkers } from "./workers.js";
+import { learnLatinRows, probe, readRegion } from "./engine-region.js";
 import {
-  canInherit, learnLatinRows, locate, manualRegion, matchesRegion, probe, readRegion, type Region, type RegionChange
-} from "./engine-region.js";
+  IMAGE_HEIGHT, IMAGE_WIDTH, canInherit, locate, manualRegion, matchesRegion,
+  type Box, type Reading, type Region, type RegionChange
+} from "@biliscript/core/subtitle/ocr-region";
 
 interface ScanOptions {
   runtime: OnnxRuntimeManager;

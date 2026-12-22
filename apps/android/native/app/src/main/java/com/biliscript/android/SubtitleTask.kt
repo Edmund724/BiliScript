@@ -17,43 +17,47 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class AsrTask(
+internal class SubtitleTask(
     context: Context,
     private val storage: NativeStorage,
     private val http: NativeHttp,
-    runtimes: TaskRuntimes<AsrTask>,
+    runtimes: TaskRuntimes<SubtitleTask>,
     scope: CoroutineScope,
     request: JSONObject,
     clip: JSONObject
 ) {
+    val kind = request.getString("kind")
     val clipKey = request.getString("clipKey")
     val requestId = request.getString("requestId")
 
     private enum class Phase { RUNNING, CANCELLED, SAVING, FAILED }
 
     private val phase = AtomicReference(Phase.RUNNING)
-    private val previewKey = "asr-preview:$clipKey"
-    private var failure = "语音转写失败，请检查平台配置、音轨和网络连接后重试。"
+    private val previewKey = "$kind-preview:$clipKey"
+    private var failure = if (kind == "ocr") "画面识别失败，请检查视频是否能完整播放后重试。"
+        else "语音转写失败，请检查平台配置、音轨和网络连接后重试。"
     private val audio by lazy { NativeAudio(context.cacheDir, http) }
+    private val ocr by lazy { NativeOcr(context.noBackupFilesDir.resolve("ocr"), http) }
     private val updates = Channel<JSONObject>(Channel.CONFLATED)
 
     companion object {
-        fun runtimes(context: Context, storage: NativeStorage) = TaskRuntimes<AsrTask>(context, storage) { current ->
+        fun runtimes(context: Context, storage: NativeStorage) = TaskRuntimes<SubtitleTask>(context, storage) { current ->
             NativeHttp.bind(this) { current().http }
             NativeAudio.bind(this) { current().audio }
-            function("__asrProgress") { args ->
+            NativeOcr.bind(this) { current().ocr }
+            function("__subtitleProgress") { args ->
                 current().updates.trySend(JSONObject(args.single() as String))
                 Unit
             }
             // 只有取消或写入成稿之一可以先取得执行权。
-            function("__asrBeginSave") { current().phase.compareAndSet(Phase.RUNNING, Phase.SAVING) }
+            function("__subtitleBeginSave") { current().phase.compareAndSet(Phase.RUNNING, Phase.SAVING) }
         }
     }
 
     private val worker = scope.async(start = CoroutineStart.LAZY) {
-        request.put("previewKey", previewKey)
+        if (kind == "asr") request.put("previewKey", previewKey)
         JSONObject(runtimes.evaluate(
-            this@AsrTask, "biliscriptCore.runAsr(...JSON.parse(__winterInput())).then(JSON.stringify)",
+            this@SubtitleTask, "biliscriptCore.runSubtitleTask(...JSON.parse(__winterInput())).then(JSON.stringify)",
             JSONArray().put(request).put(clip).toString()
         ))
     }
@@ -73,7 +77,7 @@ internal class AsrTask(
 
     fun snapshot(): JSONObject = JSONObject()
         .put("requestId", requestId)
-        .put("kind", "asr")
+        .put("kind", kind)
         .put("progress", message)
 
     private fun event(type: String, payload: JSONObject = JSONObject()): ReaderEvent =
@@ -88,7 +92,7 @@ internal class AsrTask(
             .put("body", fields.getJSONArray("subtitleBody"))
             .put("trackId", fields.getString("selectedSubtitleId"))
             .put("language", fields.getString("selectedSubtitleLang"))
-        return event("asr-ready", JSONObject().put("subtitles", subtitles))
+        return event("$kind-ready", JSONObject().put("subtitles", subtitles))
     }
 
     suspend fun run(lease: KeepAliveLease?, publish: suspend (ReaderEvent) -> Unit): JSONObject? = coroutineScope {
@@ -120,7 +124,7 @@ internal class AsrTask(
                 try {
                     closePorts()
                 } finally {
-                    discardPreview()
+                    if (kind == "asr") discardPreview()
                 }
             }
         }
@@ -147,7 +151,7 @@ internal class AsrTask(
         try {
             http.close()
         } finally {
-            audio.close()
+            if (kind == "ocr") ocr.close() else audio.close()
         }
     }
 }

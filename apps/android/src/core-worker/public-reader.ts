@@ -35,12 +35,15 @@ import {
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import {
   extractAsrLangFromTrackKey,
-  isAsrVariantSourceKey
+  isAsrVariantSourceKey,
+  localTrackPrefix,
+  subtitleSourceKey
 } from "@biliscript/core/subtitle/source-key";
 import type { ReaderLoadedSubtitles, ReaderSubtitles } from "./host-contracts";
 import type { AndroidHttpPort } from "./http";
 import { createSubtitleCacheAdapter, loadNativeSubtitles, type NativeSubtitleSource } from "./native-subtitles";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { OCR_MODEL_ID } from "@biliscript/core/settings/ocr-model";
 
 interface ActiveClip extends NativeSubtitleSource {
   tracks: SubtitleTrack[] | null;
@@ -151,8 +154,42 @@ export async function saveAsr(
   return asrFields(asrReadingTrack(body, result.language));
 }
 
-async function readAsr(storage: StoragePort, { clipKey, unit }: ActiveClip) {
+const ocrTrack = {
+  id: localTrackPrefix("ocr") + OCR_MODEL_ID, lan: "zh", lanDoc: "画面字幕",
+  subtitleUrl: "", origin: "ocr", source: "ocr"
+} satisfies SubtitleTrack;
+
+function ocrCacheKey(bvid: string, cid: string) {
+  const key = subtitleSourceKey({ kind: "track", trackId: ocrTrack.id });
+  return `${SUBTITLE_CACHE_KEY_PREFIX}${bvid}_${cid}_${key}`;
+}
+
+function ocrFields(body: SubtitleBodyItem[]) {
+  return {
+    subtitleBody: body,
+    timestampsReliable: hasReliableSubtitleTimestamps(body),
+    subtitleOptions: [ocrTrack],
+    selectedSubtitleId: ocrTrack.id,
+    selectedSubtitleLang: ocrTrack.lan,
+    subtitleFetchState: "ready",
+    noSubtitleReason: null
+  } satisfies AiContext;
+}
+
+export async function saveOcr(storage: StoragePort, clipKey: string, clip: AiContext, lines: SubtitleBodyItem[]) {
+  const body = normalizeSubtitleItems(lines);
+  if (!body.length || !clip.bvid || !clip.cid) throw new Error("无法保存画面字幕，请重新识别。");
+  await createSubtitleCacheAdapter(storage, clipKey).save(ocrCacheKey(clip.bvid, clip.cid), body);
+  return ocrFields(body);
+}
+
+async function readGenerated(storage: StoragePort, { clipKey, unit }: ActiveClip, trackId?: string) {
   if (unit.isPreview) return null;
+  if (!trackId || trackId === ocrTrack.id) {
+    const body = await createSubtitleCacheAdapter(storage, clipKey).load(ocrCacheKey(unit.storageBvid, unit.cid));
+    if (body?.length) return { body, trackId: ocrTrack.id, language: ocrTrack.lan };
+    if (trackId) return null;
+  }
   const entries = await storage.listCacheEntries(SUBTITLE_CACHE_KEY_PREFIX);
   const latest = entries.filter(item => item.clipKey === clipKey)
     .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
@@ -301,8 +338,8 @@ export function createPublicReader(
         clip.selectedSubtitleLang = loaded.track.lan;
       }
     } else {
-      const cached = await readAsr(storage, source);
-      if (cached) Object.assign(clip, asrFields(cached));
+      const cached = await readGenerated(storage, source);
+      if (cached) Object.assign(clip, cached.trackId === ocrTrack.id ? ocrFields(cached.body) : asrFields(cached));
     }
     const canTranscribe = !clip.noSubtitleReason || (anonymousLookup && clip.noSubtitleReason === "bili-login-required");
     const asrEligible = !unit.isPreview && canTranscribe && listState === "empty" && clip.subtitleFetchState === "empty";
@@ -354,8 +391,8 @@ export function createPublicReader(
 
   async function loadSubtitleTrack(clipKey: string, trackId?: string): Promise<ReaderSubtitles> {
     if (active?.clipKey !== clipKey) throw new Error("当前视频已切换，请重新打开视频。");
-    if (trackId === ASR_SUBTITLE_TRACK_ID || (trackId === undefined && !active.tracks?.length)) {
-      const cached = await readAsr(storage, active);
+    if (trackId === ASR_SUBTITLE_TRACK_ID || trackId === ocrTrack.id || (trackId === undefined && !active.tracks?.length)) {
+      const cached = await readGenerated(storage, active, trackId);
       if (cached) return cached;
     }
     const loaded = await readTrack(active, trackId);
