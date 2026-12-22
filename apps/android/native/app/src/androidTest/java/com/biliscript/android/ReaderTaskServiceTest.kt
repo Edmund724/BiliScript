@@ -139,7 +139,7 @@ class ReaderTaskServiceTest {
         assertEquals(AUDIO_KEY, open(AUDIO).clipKey)
         dispatch("startTask", JSONArray("""[{"kind":"asr","clipKey":"$AUDIO_KEY","requestId":"chat-1"}]"""))
         val call = audio.paused.await()
-        assertTrue(hasAudioFile())
+        assertTrue(call.request().header("Range")?.startsWith("bytes=0-") == true)
         awaitCondition { service()?.foreground == true }
         return call
     }

@@ -5,12 +5,11 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import java.io.Closeable
-import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.ShortBuffer
 
-internal class AudioDecoder(file: File) : Closeable {
+internal class AudioDecoder(private val source: ProgressiveMediaSource) : Closeable {
     private val extractor = MediaExtractor()
     private val codec: MediaCodec
     private val info = MediaCodec.BufferInfo()
@@ -21,11 +20,12 @@ internal class AudioDecoder(file: File) : Closeable {
 
     init {
         try {
-            file.inputStream().use { extractor.setDataSource(it.fd) }
+            extractor.setDataSource(source)
             val track = (0 until extractor.trackCount).first {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
             }
             extractor.selectTrack(track)
+            source.checkFailure()
             val format = extractor.getTrackFormat(track)
             codec = MediaCodec.createDecoderByType(requireNotNull(format.getString(MediaFormat.KEY_MIME)))
             try {
@@ -61,12 +61,14 @@ internal class AudioDecoder(file: File) : Closeable {
         val index = codec.dequeueInputBuffer(0)
         if (index < 0) return false
         val size = extractor.readSampleData(checkNotNull(codec.getInputBuffer(index)), 0)
+        source.checkFailure()
         if (size < 0) {
             codec.queueInputBuffer(index, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             inputEnded = true
         } else {
             codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
             extractor.advance()
+            source.checkFailure()
         }
         return true
     }

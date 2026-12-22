@@ -144,8 +144,11 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
     fun failureMessage(service: String, fallback: String) =
         if (localConnectionFailed.get()) localNetworkNotice(service) else fallback
 
-    fun openAudio(exchange: HttpExchange, url: String): Response =
-        network.open(exchange, JSONObject().put("url", url), null, audio = true)
+    fun openModel(exchange: HttpExchange, url: String): Response =
+        network.open(exchange, JSONObject().put("url", url).put("redirect", "error"), null)
+
+    fun openMedia(exchange: HttpExchange, url: String, range: LongRange): Response =
+        network.open(exchange, JSONObject().put("url", url), null, mediaRange = range)
 
     fun bind(js: QuickJs) = Companion.bind(js) { this }
 

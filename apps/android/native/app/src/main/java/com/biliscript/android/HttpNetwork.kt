@@ -172,7 +172,7 @@ internal class HttpNetwork(
         }
     }
 
-    fun open(exchange: HttpExchange, options: JSONObject, body: ByteArray?, audio: Boolean = false): Response {
+    fun open(exchange: HttpExchange, options: JSONObject, body: ByteArray?, mediaRange: LongRange? = null): Response {
         var request = initialRequest(options, body)
         val shortLinksOnly = options.optBoolean("shortLinksOnly")
         if (shortLinksOnly) require(request.url.isShortLink())
@@ -181,7 +181,7 @@ internal class HttpNetwork(
         var hops = 0
         while (true) {
             val url = request.url
-            if (audio) require(url.isMediaCdn())
+            if (mediaRange != null) require(url.isMediaCdn())
             if (url.isBiliRoute()) {
                 requests.checkAllowed()
                 val bcutUpload = hops == 0 && url.host == "member.bilibili.com" && url.encodedPath in bcutWrites &&
@@ -195,13 +195,17 @@ internal class HttpNetwork(
                 cookies.initialize(session) { send(exchange, it) }
             }
             val outgoing = request.newBuilder().apply {
+                if (mediaRange != null) {
+                    header("Range", "bytes=${mediaRange.first}-${mediaRange.last}")
+                    header("Accept-Encoding", "identity")
+                }
                 // Respect caller-provided User-Agent/Origin (e.g. Index-Translate on *.bilibili.com).
-                if ((audio || url.isBiliRoute()) && request.header("User-Agent") == null) {
+                if ((mediaRange != null || url.isBiliRoute()) && request.header("User-Agent") == null) {
                     header("User-Agent", BILI_USER_AGENT)
                 }
-                if (audio || url.isBiliSite()) {
+                if (mediaRange != null || url.isBiliSite()) {
                     header("Referer", referrer)
-                    if ((audio || url.host != "www.bilibili.com" || request.method !in publicReads) &&
+                    if ((mediaRange != null || url.host != "www.bilibili.com" || request.method !in publicReads) &&
                         request.header("Origin") == null
                     ) {
                         header("Origin", BILI_ORIGIN)

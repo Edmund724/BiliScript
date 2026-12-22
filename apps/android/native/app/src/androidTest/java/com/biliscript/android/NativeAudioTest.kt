@@ -18,6 +18,7 @@ import java.net.Proxy
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -98,6 +99,68 @@ class NativeAudioTest {
             }
         })()
     """)
+
+    private fun Request.mediaPage(bytes: ByteArray, truncate: Boolean = false): Response {
+        val range = checkNotNull(header("Range"))
+        val (start, end) = requireNotNull(Regex("""bytes=(\d+)-(\d+)""").matchEntire(range)).destructured
+        val first = start.toInt()
+        val last = minOf(bytes.lastIndex, end.toInt())
+        val page = bytes.copyOfRange(first, if (truncate) last else last + 1)
+        return reply(206, page, "Content-Range", "bytes $first-$last/${bytes.size}")
+    }
+
+    @Test
+    fun firstPcmArrivesBeforeTheEntireTrackIsFetched() {
+        val bytes = aacFixture(seconds = 600)
+        val served = AtomicLong()
+        exercise({
+            mediaPage(bytes).also { served.addAndGet(checkNotNull(it.body).contentLength()) }
+        }) { runtime, _ ->
+            val size = runtime.evaluate("""
+                (async () => {
+                    try {
+                        await __audioOpen(JSON.stringify(["https://upos-a.bilivideo.com/audio.m4s"]));
+                        await __audioRead();
+                        return String(__audioTake().byteLength);
+                    } finally {
+                        __audioClose();
+                    }
+                })()
+            """)
+            assertEquals("32000", size)
+            assertTrue("首秒 PCM 前已请求 ${served.get()} / ${bytes.size} 字节", served.get() in 1L until bytes.size.toLong())
+        }
+    }
+
+    @Test
+    fun rejectsTruncatedMediaInsteadOfReportingSuccessfulEndOfStream() {
+        val bytes = aacFixture(seconds = 90)
+        exercise({
+            mediaPage(bytes, truncate = !checkNotNull(header("Range")).startsWith("bytes=0-"))
+        }) { runtime, capture ->
+            val attempt = runCatching { runtime.decode("https://upos-a.bilivideo.com/audio.m4s?private-query") }
+            assertTrue(attempt.isFailure)
+            assertFalse(attempt.exceptionOrNull().toString().contains("private-query"))
+            assertTrue(capture.requests.size > 1)
+        }
+    }
+
+    private fun Request.redirectFixture(): Response =
+        when (url.encodedPath) {
+            "/offset" -> aacFixture().let { reply(206, it, "Content-Range", "bytes 1-${it.size}/${it.size + 1}") }
+            "/redirect" -> reply(302, headers = arrayOf("Location", "https://b.akamaized.net/audio.m4s"))
+            else -> mediaPage(aacFixture())
+        }
+
+    @Test
+    fun rejectsWrongRangesAndPreservesTheRangeAcrossCdnRedirects() = exercise({ redirectFixture() }) { runtime, capture ->
+        val result = runtime.decode("https://upos-a.bilivideo.com/offset", "https://upos-a.bilivideo.com/redirect")
+        assertEquals("done", result)
+        assertEquals(listOf("/offset", "/redirect", "/audio.m4s"), capture.requests.map { it.url.encodedPath })
+        assertTrue(capture.requests.all { it.header("Accept-Encoding") == "identity" })
+        assertEquals(1, capture.requests.map { it.header("Range") }.distinct().size)
+        capture.checkSpectrum()
+    }
 
     @Test
     fun resamples44100HzStereoWithNoPerPacketRoundingOrAliasing() = exercise({

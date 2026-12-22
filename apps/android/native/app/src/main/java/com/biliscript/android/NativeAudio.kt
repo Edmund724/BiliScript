@@ -13,7 +13,7 @@ import java.io.IOException
 @OptIn(ExperimentalUnsignedTypes::class)
 internal class NativeAudio(private val cacheDir: File, private val http: NativeHttp) : Closeable {
     @Volatile private var closed = false
-    @Volatile private var download: HttpExchange? = null
+    @Volatile private var source: ProgressiveMediaSource? = null
     private var decoder: AudioDecoder? = null
 
     // quickjs-kt 1.0.5 会保留异步返回的 PCM。异步解码让出任务线程，同步取走单块数据。
@@ -46,40 +46,20 @@ internal class NativeAudio(private val cacheDir: File, private val http: NativeH
         checkActive()
         check(decoder == null) { "音轨已打开" }
         val urls = JSONArray(json)
-        val file = File.createTempFile("biliscript-audio-", ".m4s", cacheDir)
-        try {
-            for (index in 0 until urls.length()) {
-                val exchange = HttpExchange()
-                download = exchange
-                try {
-                    exchange.use {
-                        checkActive()
-                        fetch(it, urls.getString(index), file)
-                    }
-                    checkActive()
-                    decoder = AudioDecoder(file)
-                    return
-                } catch (_: Exception) {
-                    checkActive()
-                } finally {
-                    download = null
-                }
+        for (index in 0 until urls.length()) {
+            val candidate = ProgressiveMediaSource(http, urls.getString(index), cacheDir)
+            source = candidate
+            try {
+                checkActive()
+                decoder = AudioDecoder(candidate)
+                return
+            } catch (_: Exception) {
+                candidate.close()
+                source = null
+                checkActive()
             }
-            throw IOException("无法下载或打开视频音轨，请检查网络并重新获取视频")
-        } finally {
-            // MediaExtractor 已持有自己的文件描述符，转写期间无需保留缓存路径。
-            file.delete()
         }
-    }
-
-    private fun fetch(exchange: HttpExchange, url: String, file: File) {
-        http.openAudio(exchange, url).use { response ->
-            if (response.code != 200) throw IOException()
-            val body = checkNotNull(response.body)
-            val expected = response.header("Content-Length")?.toLong() ?: body.contentLength()
-            val written = file.outputStream().use { body.byteStream().copyTo(it) }
-            if (written == 0L || (expected >= 0 && written != expected)) throw IOException()
-        }
+        throw IOException("无法读取视频音轨，请检查网络并重新获取视频")
     }
 
     @Synchronized
@@ -95,8 +75,9 @@ internal class NativeAudio(private val cacheDir: File, private val http: NativeH
 
     override fun close() {
         closed = true
-        download?.close()
+        source?.close()
         synchronized(this) {
+            source = null
             val current = decoder
             decoder = null
             current?.close()
