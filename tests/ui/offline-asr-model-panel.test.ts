@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  OCR_MODEL_ID,
+  OCR_MODEL_SPEC,
   SENSEVOICE_SMALL_INT8_MODEL_ID,
   SENSEVOICE_SMALL_INT8_SPEC
 } from "../../apps/extension/src/asr/offline-model-registry.js";
@@ -95,6 +97,68 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     expect(sendModelOp).not.toHaveBeenCalled();
     expect(controller.element.querySelector(".offline-asr-err")?.textContent).toBe("未授权模型下载域名");
     expect(onStatus).toHaveBeenCalledWith("未授权模型下载域名", true);
+
+    controller.dispose();
+  });
+
+  it("画面字幕模型可自选下载源，按钮文案与授权域名随选择变化", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const requestOrigins = vi.fn(async () => ({ ok: true }));
+    const sentOps: OfflineAsrModelMessage[] = [];
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
+      sentOps.push(msg);
+      return {
+        ok: true,
+        status: makeSnapshot({
+          modelId: OCR_MODEL_ID,
+          totalBytes: OCR_MODEL_SPEC.totalBytes,
+          sourceId: msg.sourceId ?? "modelscope"
+        })
+      };
+    });
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      modelId: OCR_MODEL_ID,
+      requestOrigins,
+      sendModelOp,
+      connectProgressPort: () => null
+    });
+
+    const sourceSelect = controller.element.querySelector<HTMLSelectElement>("select")!;
+    const primaryBtn = controller.element.querySelector<HTMLButtonElement>("button.add-property-btn")!;
+    expect([...sourceSelect.options].map((option) => option.value)).toEqual([
+      "modelscope",
+      "hf-mirror",
+      "huggingface"
+    ]);
+    expect(primaryBtn.textContent).toBe("从魔搭下载");
+
+    sourceSelect.value = "huggingface";
+    sourceSelect.dispatchEvent(new Event("change"));
+    expect(primaryBtn.textContent).toBe("从 Hugging Face 下载");
+
+    sourceSelect.value = "hf-mirror";
+    sourceSelect.dispatchEvent(new Event("change"));
+    expect(primaryBtn.textContent).toBe("从 HF 镜像下载");
+
+    sourceSelect.value = "huggingface";
+    sourceSelect.dispatchEvent(new Event("change"));
+    primaryBtn.click();
+    await vi.waitFor(() => {
+      expect(requestOrigins).toHaveBeenCalledWith([
+        "https://huggingface.co/*",
+        "https://*.hf.co/*",
+        "https://*.huggingface.co/*"
+      ]);
+    });
+    expect(sentOps[0]).toMatchObject({
+      type: "offline-asr-model",
+      op: "download",
+      modelId: OCR_MODEL_ID,
+      sourceId: "huggingface"
+    });
 
     controller.dispose();
   });

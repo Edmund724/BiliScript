@@ -49,8 +49,15 @@ function formatMb(bytes: number): string {
 
 function formatSourceShortName(sourceId: OfflineModelSourceId): string {
   if (sourceId === "modelscope") return "魔搭";
-  if (sourceId === "hf-mirror") return " HF 镜像 ";
-  return " Hugging Face ";
+  if (sourceId === "hf-mirror") return "HF 镜像";
+  return "Hugging Face";
+}
+
+function formatDownloadAction(sourceId: OfflineModelSourceId, action: string): string {
+  const name = formatSourceShortName(sourceId);
+  const from = sourceId === "modelscope" ? "从" : "从 ";
+  const gap = sourceId === "huggingface" ? " " : "";
+  return `${from}${name}${gap}${action}`;
 }
 
 function formatSpeed(bps: number): string {
@@ -192,7 +199,7 @@ export function mountOfflineAsrModelPanel(
 
   if (isOcr) {
     actionRow.replaceChildren(statusRow, primaryBtn, secondaryBtn);
-    section.append(actionRow, progressRow, errorRow);
+    section.append(actionRow, sourceRow, progressRow, errorRow);
   } else {
     const card = mk("div", "biliscript-set-card");
     card.append(statusRow, backendRow, sourceRow, progressRow, errorRow, actionRow);
@@ -312,7 +319,6 @@ export function mountOfflineAsrModelPanel(
     if (disposed) return;
     const busy = busyOp !== null;
     const phase = snapshot.phase;
-    const sourceName = formatSourceShortName(selectedSource);
     const effectiveError = localError || (phase === "error" ? snapshot.error ?? "下载失败" : "");
     section.dataset.phase = phase;
     statusBadge.dataset.phase = phase;
@@ -356,7 +362,11 @@ export function mountOfflineAsrModelPanel(
         sourceRow.hidden = false;
         sourceSelect.disabled = busy;
         progressRow.hidden = true;
-        primaryBtn.textContent = busy ? "请求权限…" : isOcr ? `从${sourceName}下载` : "下载模型";
+        primaryBtn.textContent = busy
+          ? "请求权限…"
+          : isOcr
+            ? formatDownloadAction(selectedSource, "下载")
+            : "下载模型";
         break;
       case "downloading": {
         statusBadge.textContent = "下载中";
@@ -393,7 +403,11 @@ export function mountOfflineAsrModelPanel(
         sourceRow.hidden = false;
         sourceSelect.disabled = busy;
         progressRow.hidden = true;
-        primaryBtn.textContent = busy ? "重试中…" : isOcr ? `从${sourceName}重试` : "重试下载";
+        primaryBtn.textContent = busy
+          ? "重试中…"
+          : isOcr
+            ? formatDownloadAction(selectedSource, "重试")
+            : "重试下载";
         const alt = getAlternateOfflineModelSource(spec, selectedSource);
         if (alt) {
           secondaryBtn.hidden = false;
