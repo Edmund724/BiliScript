@@ -102,7 +102,8 @@
       "aliases": ["直播字幕", "实时字幕", "流式识别", "字幕平台"],
       "path": ["语音与联网搜索", "直播字幕"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "asr" }
+        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "asr" },
+        "android": { "section": "voice_search", "segment": "asr", "title": "实时字幕识别平台", "path": ["语音与联网搜索", "实时字幕"] }
       }
     },
     {

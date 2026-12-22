@@ -167,17 +167,18 @@ private fun ProviderListRow(
 ) {
     val colors = BiliScriptTheme.colors
     val name = item.name.ifBlank { item.id }
-    val host = remember(item.baseUrl) { providerHost(item.baseUrl) }
+    val host = remember(item.baseUrl, item.streamingUrl) { providerHost(item.baseUrl.ifBlank { item.streamingUrl }) }
     val keyStatus = when {
         !item.enabled -> null
         item.type == "deepseek-asr" -> if (item.hasSavedKey) "复用 DeepSeek 密钥" else "请先配置 DeepSeek AI 密钥"
+        item.type == "custom-streaming" -> if (item.hasSavedKey) "已保存密钥" else null
         !item.requiresKey -> "免密钥"
         item.hasSavedKey -> "已保存密钥"
         else -> "未配置密钥"
     }
     val modelInfo = when (family) {
         ProviderFamily.AI -> if (item.models.isEmpty()) "未添加模型" else "${item.models.size} 个模型"
-        ProviderFamily.ASR -> item.asrModelLabel()
+        ProviderFamily.ASR -> if (item.type == "custom-streaming") "仅实时字幕" else item.asrModelLabel()
         ProviderFamily.SEARCH -> null
     }
     val summary = listOfNotNull(keyStatus, modelInfo).joinToString(" · ")

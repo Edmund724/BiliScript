@@ -88,7 +88,7 @@ function validateSelection(rows: Candidate[], selected: number[], replacements: 
 
 type TransferCommands = Pick<AndroidSettingsCommands, "previewTransfer" | "confirmTransfer" | "cancelTransfer">;
 
-export function createTransferCommands<T extends Providers & { settings: { asrSiliconFlowPaidConfirmed?: boolean } }>(
+export function createTransferCommands<T extends Providers & { settings: { asrSiliconFlowPaidConfirmed?: boolean; liveCaptionCloudConfirmedProviderId?: string } }>(
   read: () => Promise<T>, save: (config: T) => Promise<void>
 ): TransferCommands {
   let pending: { token: string; rows: Candidate[]; expiresAtMillis: number; timer: ReturnType<typeof setTimeout> } | undefined;
@@ -124,7 +124,10 @@ export function createTransferCommands<T extends Providers & { settings: { asrSi
         const index = rows.findIndex(item => item.id === row.id);
         if (index < 0) rows.push(row);
         else rows[index] = row;
-        if (family === "asr") config.settings.asrSiliconFlowPaidConfirmed = false;
+        if (family === "asr") {
+          config.settings.asrSiliconFlowPaidConfirmed = false;
+          config.settings.liveCaptionCloudConfirmedProviderId = "";
+        }
       }
       await save(config);
     }

@@ -638,7 +638,7 @@ internal fun SettingsScreen(
         }
         BiliConfirmDialog(
             title = "导入配置备份？",
-            message = "检测到 ${summary.settingsFieldCount} 项设置、${summary.totalProviderCount} 个 HTTPS 平台配置（$secretLabel）。确认后将覆盖匹配设置并即时生效。",
+            message = "检测到 ${summary.settingsFieldCount} 项设置、${summary.totalProviderCount} 个平台配置（$secretLabel）。确认后将覆盖匹配设置并即时生效。",
             confirmLabel = "确认导入",
             busy = backupBusy,
             onConfirm = {

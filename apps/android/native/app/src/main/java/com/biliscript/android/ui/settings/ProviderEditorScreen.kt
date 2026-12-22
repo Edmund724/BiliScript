@@ -106,6 +106,10 @@ internal data class ProviderEditorDraft(
     val clearSavedKey: Boolean = false,
     val tencentSecretId: String = "",
     val tencentSecretKey: String = "",
+    val streamingUrl: String = "",
+    val streamingProtocol: String = "",
+    val streamingLanguage: String = "",
+    val streamingModel: String = "",
     val tencentAppId: String = ""
 ) {
     fun withProtocol(next: String, preset: ProviderItem?): ProviderEditorDraft {
@@ -122,12 +126,12 @@ internal data class ProviderEditorDraft(
 
     fun isBcutAsr(family: ProviderFamily): Boolean = family == ProviderFamily.ASR && type == "bcut-asr"
 
-    fun resolveCredentialError(family: ProviderFamily): String? {
+    fun resolveCredentialError(family: ProviderFamily, hasSavedKey: Boolean = false): String? {
         if (!isTencentAsr(family) || clearSavedKey) return null
         val hasId = tencentSecretId.trim().isNotEmpty()
         val hasKey = tencentSecretKey.trim().isNotEmpty()
         val hasApp = tencentAppId.trim().isNotEmpty()
-        if ((hasId || hasKey || hasApp) && (!hasId || !hasKey)) {
+        if (hasId != hasKey || (hasApp && !hasId && !hasSavedKey)) {
             return "请同时填写腾讯云 SecretId 与 SecretKey。"
         }
         return null
@@ -167,6 +171,10 @@ internal data class ProviderEditorDraft(
             enabled = enabled,
             requiresKey = requiresKey,
             supportsTimestamps = if (family == ProviderFamily.ASR) supportsTimestamps else null,
+            streamingUrl = streamingUrl.trim(),
+            streamingProtocol = streamingProtocol.trim(),
+            streamingLanguage = streamingLanguage.trim(),
+            streamingModel = streamingModel.trim(),
             apiKey = buildApiKeyPayload(family)
         )
     }
@@ -196,6 +204,10 @@ internal fun buildDraftFromPreset(
         models = preset?.models ?: emptyList(),
         enabled = true,
         requiresKey = preset?.requiresKey ?: true,
+        streamingUrl = preset?.streamingUrl.orEmpty(),
+        streamingProtocol = preset?.streamingProtocol.orEmpty(),
+        streamingLanguage = preset?.streamingLanguage.orEmpty(),
+        streamingModel = preset?.streamingModel.orEmpty(),
         supportsTimestamps = preset?.supportsTimestamps ?: true
     )
 }
@@ -211,6 +223,10 @@ internal fun buildDraftFromExisting(item: ProviderItem): ProviderEditorDraft = P
     models = item.models,
     enabled = item.enabled,
     requiresKey = item.requiresKey,
+    streamingUrl = item.streamingUrl,
+    streamingProtocol = item.streamingProtocol,
+    streamingLanguage = item.streamingLanguage,
+    streamingModel = item.streamingModel,
     supportsTimestamps = item.supportsTimestamps ?: true,
     // Saved credentials are NEVER populated or echoed into editor inputs.
     apiKeyInput = "",
@@ -228,6 +244,66 @@ private fun generateUniqueProviderId(base: String, existingIds: Set<String>): St
         suffix += 1
     }
     return "$cleanBase-$suffix"
+}
+
+@Composable
+private fun StreamingProviderFields(
+    draft: ProviderEditorDraft,
+    initialDraft: ProviderEditorDraft,
+    hasSavedKey: Boolean,
+    urlError: String?,
+    modelMissing: Boolean,
+    options: SettingsOptions,
+    onDraftChange: (ProviderEditorDraft) -> Unit
+) {
+    SettingsGroupCard(title = "实时字幕") {
+        if (draft.type == "custom-streaming") {
+            SettingsTextField(
+                label = "WSS 接口地址",
+                value = draft.streamingUrl,
+                onValueChange = { onDraftChange(draft.copy(streamingUrl = it)) },
+                placeholder = "wss://api.example.com/realtime",
+                monospace = true,
+                errorText = urlError,
+                supportingText = if (hasSavedKey && initialDraft.streamingUrl != draft.streamingUrl.trim()) {
+                    "修改地址后原密钥不会沿用，请重新填写密钥。"
+                } else {
+                    "仅用于实时字幕。请填写公网地址，不要在地址中包含密钥。"
+                },
+                fieldTestTag = "provider_field_streaming_url"
+            )
+            SettingsPickerRow(
+                title = "流式协议",
+                options = options.streamingProtocols.map { SettingsOption(it.value, it.label) },
+                selected = draft.streamingProtocol,
+                onSelect = { protocol -> onDraftChange(draft.copy(streamingProtocol = protocol)) },
+                testTag = "provider_streaming_protocol"
+            )
+        }
+        val tencent = draft.type == "tencent-asr"
+        SettingsTextField(
+            label = when {
+                tencent -> "实时识别引擎"
+                draft.streamingProtocol == "pcm-json" -> "流式模型（可选）"
+                else -> "流式模型"
+            },
+            value = draft.streamingModel,
+            onValueChange = { onDraftChange(draft.copy(streamingModel = it)) },
+            placeholder = if (tencent) "16k_zh / 16k_en" else "模型 ID",
+            errorText = if (modelMissing) "请填写流式模型名。" else null,
+            monospace = true,
+            fieldTestTag = "provider_field_streaming_model"
+        )
+        if (!tencent) {
+            SettingsPickerRow(
+                title = "流式语言",
+                options = options.streamingLanguages.map { SettingsOption(it.value, it.label) },
+                selected = draft.streamingLanguage,
+                onSelect = { language -> onDraftChange(draft.copy(streamingLanguage = language)) },
+                testTag = "provider_streaming_language"
+            )
+        }
+    }
 }
 
 private class ProviderEditorState : ViewModel() {
@@ -451,11 +527,17 @@ internal fun ProviderEditorScreenContent(
     var remoteModelFilter by rememberSaveable { mutableStateOf("") }
 
     val isDirty = !loading && loadError == null && draft != initialDraft
-    val baseUrlError = remember(draft.baseUrl) { validateHttpsBaseUrl(draft.baseUrl) }
+    val customStream = family == ProviderFamily.ASR && draft.type == "custom-streaming"
+    val baseUrlError = when {
+        !customStream -> validateHttpsBaseUrl(draft.baseUrl)
+        !draft.streamingUrl.trim().startsWith("wss://", ignoreCase = true) -> "请输入以 wss:// 开头的公网地址。"
+        else -> null
+    }
+    val modelMissing = customStream && draft.streamingProtocol == "openai-realtime" && draft.streamingModel.isBlank()
     val idError = remember(draft.id) {
         if (draft.id.trim().isEmpty()) "请输入平台标识。" else null
     }
-    val credentialError = remember(draft, family) { draft.resolveCredentialError(family) }
+    val credentialError = draft.resolveCredentialError(family, hasSavedKey && draft.baseUrl.trim().trimEnd('/') == originalBaseUrl)
     val isTencent = remember(draft, family) { draft.isTencentAsr(family) }
     val isDeepSeekAsr = remember(draft, family) { draft.isDeepSeekAsr(family) }
     val isBcutAsr = draft.isBcutAsr(family)
@@ -464,7 +546,7 @@ internal fun ProviderEditorScreenContent(
         originalBaseUrl.isNotBlank() &&
         draft.baseUrl.trim().trimEnd('/') != originalBaseUrl.trim().trimEnd('/')
 
-    val canSave = !loading &&
+    val canSave = !loading && !modelMissing &&
         loadError == null &&
         !saving &&
         idError == null &&
@@ -700,11 +782,11 @@ internal fun ProviderEditorScreenContent(
                                 )
                                 Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                 SettingsTextField(
-                                    label = "AppId（可选）",
+                                    label = "AppID（实时字幕必填）",
                                     value = draft.tencentAppId,
                                     onValueChange = { onDraftChange(draft.copy(tencentAppId = it)) },
                                     enabled = !draft.clearSavedKey,
-                                    placeholder = if (isEditing && hasSavedKey) "留空保持不变" else "可选，部分场景用于鉴权",
+                                    placeholder = if (isEditing && hasSavedKey) "留空保持不变" else "腾讯云 AppID",
                                     monospace = true,
                                     fieldTestTag = "provider_field_tencent_app_id"
                                 )
@@ -733,7 +815,7 @@ internal fun ProviderEditorScreenContent(
                                         tone = if (draft.clearSavedKey) BiliStatusTone.WARN else BiliStatusTone.SUCCESS
                                     )
                                     Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
-                                } else if (!draft.requiresKey) {
+                                } else if (!draft.requiresKey && !customStream) {
                                     BiliStatusDot(
                                         label = "免密钥可用（填写密钥可提升额度）",
                                         tone = BiliStatusTone.NEUTRAL
@@ -784,7 +866,7 @@ internal fun ProviderEditorScreenContent(
                                 placeholder = "例如 DeepSeek / 自定义服务",
                                 fieldTestTag = "provider_field_name"
                             )
-                            if (!isBcutAsr) {
+                            if (!isBcutAsr && !customStream) {
                                 Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                 SettingsTextField(
                                     label = "HTTPS 接口地址",
@@ -846,11 +928,11 @@ internal fun ProviderEditorScreenContent(
                                         testTag = "provider_ai_protocol_picker"
                                     )
                                 }
-                                ProviderFamily.ASR -> if (!isBcutAsr) {
+                                ProviderFamily.ASR -> if (!isBcutAsr && !customStream) {
                                     Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     SettingsPickerRow(
                                         title = "语音转写接口类型",
-                                        options = options.asrTypes.map { SettingsOption(it.value, it.label) },
+                                        options = options.asrTypes.filter { it.value != "custom-streaming" }.map { SettingsOption(it.value, it.label) },
                                         selected = draft.type.ifBlank { "openai-transcriptions" },
                                         onSelect = { nextType ->
                                             onDraftChange(
@@ -917,6 +999,9 @@ internal fun ProviderEditorScreenContent(
                         }
 
                         // AI Model management (remote fetch + search filter + multi-select + manual add/remove)
+                        if (family == ProviderFamily.ASR && draft.streamingProtocol.isNotBlank()) {
+                            StreamingProviderFields(draft, initialDraft, hasSavedKey, baseUrlError, modelMissing, options, onDraftChange)
+                        }
                         if (family == ProviderFamily.AI) {
                             SettingsGroupCard(
                                 title = "模型列表",
@@ -1111,8 +1196,7 @@ internal fun ProviderEditorScreenContent(
                             }
                         }
 
-                        // Connection test section
-                        SettingsGroupCard(title = "连通性检测") {
+                        if (!customStream) SettingsGroupCard(title = if (draft.streamingProtocol.isNotBlank()) "转写接口检测" else "连通性检测") {
                             BiliSecondaryButton(
                                 text = "测试连接",
                                 onClick = onTestConnection,

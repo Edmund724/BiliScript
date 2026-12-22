@@ -7,7 +7,7 @@ import { mustConversationId } from "../helpers/brand-fixtures";
 import { runAndroidAsr } from "../../apps/android/src/core-worker/asr";
 import { createHistory } from "../../apps/android/src/core-worker/history";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { createSettings, generationConfig, translationConfig } from "../../apps/android/src/core-worker/settings";
+import { asrConfig, createSettings, generationConfig, liveCaptionConfig, translationConfig } from "../../apps/android/src/core-worker/settings";
 import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../apps/android/src/core-worker/storage";
 afterEach(() => {
   vi.useRealTimers();
@@ -109,7 +109,7 @@ it("手机端优先使用 DeepSeek，保留用户选定的平台，内置预设�
   const [first, second] = presets;
   expect(first).toMatchObject({ id: "deepseek", apiKeyUrl: "https://platform.deepseek.com/api_keys" });
   const all = [...presets, ...await settings.listPresets("asr"), ...await settings.listPresets("search")];
-  expect(all.filter(item => item.id !== "custom" && item.id !== "bcut-asr" && !item.apiKeyUrl?.startsWith("https://"))).toEqual([]);
+  expect(all.filter(item => !["custom", "custom-streaming", "bcut-asr"].includes(item.id) && !item.apiKeyUrl?.startsWith("https://"))).toEqual([]);
   expect(all.find(item => item.id === "bcut-asr")).toMatchObject({ requiresKey: false, type: "bcut-asr" });
   expect(all.find(item => item.id === "bcut-asr")?.apiKeyUrl).toBeUndefined();
   expect(all.filter(item => item.id === "custom" && item.apiKeyUrl)).toEqual([]);
@@ -119,6 +119,42 @@ it("手机端优先使用 DeepSeek，保留用户选定的平台，内置预设�
   await settings.saveSettings({ defaultModel: second.id });
   await settings.saveProviders("ai", [first, { ...second, models: ["other"] }]);
   expect(await settings.getSettings()).toMatchObject({ defaultModel: second.id, defaultAiModel: "other" });
+});
+
+it("自定义流式平台不参与批量转写，备份保留平台而不继承上传授权，改址不沿用密钥", async () => {
+  const { settings, storage } = worker();
+  const endpoint = {
+    id: "live", name: "字幕", presetId: "custom-streaming", baseUrl: "", streamingProtocol: "pcm-json",
+    streamingLanguage: "en", streamingUrl: "wss://voice.test/stream", apiKey: "fixture-live"
+  };
+  const [row] = await settings.saveProviders("asr", [endpoint]);
+  expect(await settings.getSettings()).toMatchObject({ activeAsrProviderId: "", liveCaptionPlatformId: "" });
+  expect((await asrConfig(storage, endpoint.id)).provider).toBeNull();
+  await settings.saveSettings({ liveCaptionPlatformId: endpoint.id, liveCaptionCloudConfirmedProviderId: endpoint.id });
+  expect((await liveCaptionConfig(storage, endpoint.id, "stream")).apiKey).toBe(endpoint.apiKey);
+  const backup = await settings.exportSettings();
+  expect(backup).not.toContain(endpoint.apiKey);
+  expect(backup).not.toContain("liveCaptionCloudConfirmedProviderId");
+  await settings.importSettings(backup);
+  await expect(liveCaptionConfig(storage, endpoint.id, "stream")).rejects.toThrow("确认");
+  expect((await liveCaptionConfig(storage, endpoint.id, "probe")).provider).toMatchObject({
+    streamingProtocol: "pcm-json", streamingLanguage: "en", streamingUrl: endpoint.streamingUrl
+  });
+  await settings.saveSettings({ liveCaptionCloudConfirmedProviderId: endpoint.id });
+  const [changed] = await settings.saveProviders("asr", [{ ...row, streamingUrl: "wss://other.test/stream" }]);
+  expect(changed.hasSavedKey).toBe(false);
+  await expect(liveCaptionConfig(storage, endpoint.id, "stream")).rejects.toThrow("确认");
+});
+
+it("已有腾讯云转写凭据只补 AppID 即可用于实时字幕", async () => {
+  const { settings, storage } = worker();
+  const pair = { secretId: "fixture-id", secretKey: "fixture-secret" };
+  const [row] = await settings.saveProviders("asr", [{
+    id: "cloud", name: "腾讯云", presetId: "tencent-asr", baseUrl: "", apiKey: JSON.stringify(pair)
+  }]);
+  await expect(liveCaptionConfig(storage, row.id, "probe")).rejects.toThrow("AppID");
+  await settings.saveProviders("asr", [{ ...row, apiKey: JSON.stringify({ appId: "12345" }) }]);
+  expect(JSON.parse((await liveCaptionConfig(storage, row.id, "probe")).apiKey)).toEqual({ ...pair, appId: "12345" });
 });
 
 const incomingAi = { ...ai, kind: "ai", enabled: true, requiresKey: true, apiKey: "fixture-ai" };

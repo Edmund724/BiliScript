@@ -7,6 +7,9 @@ import { normalizeSettingField } from "@biliscript/core/settings/schema";
 import { translationLanguageView } from "@biliscript/core/subtitle/selection";
 import { chatThinkingViewOf, thinkingViewOf } from "@biliscript/core/ai/thinking-picker";
 import { normalizeAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
+import { supportsBatchAsrType, supportsStreamingAsrType } from "@biliscript/core/asr/streaming";
+import { decodeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
+import { ASR_CUSTOM_STREAMING_PROTOCOL_OPTIONS, ASR_STREAMING_LANGUAGE_OPTIONS } from "@biliscript/core/settings/presets";
 import { resolveDictationProvider } from "@biliscript/core/asr/dictation";
 import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
@@ -96,6 +99,7 @@ const ANDROID_BACKUP_FIELD_KEYS = [
   "readerBilingualTargetLang",
   "activeAsrProviderId",
   "asrLanguage",
+  "liveCaptionPlatformId",
   "webSearchEnabled",
   "allowPaidSearchProviders",
   "activeSearchProviderId",
@@ -113,6 +117,7 @@ const ANDROID_FIELD_OVERRIDES: Partial<AndroidBackupFieldValidators> = {
   readerTheme: normalizeAndroidTheme,
   readerPalette: normalizeAndroidPalette,
   activeAsrProviderId: validators.normalizeDefaultModel,
+  liveCaptionPlatformId: validators.normalizeLiveCaptionCloudConfirmedProviderId,
   activeSearchProviderId: validators.normalizeDefaultModel
 };
 
@@ -155,6 +160,8 @@ function resolveSettings(config: Config): AndroidSettings {
   const { bilingualDisplayOrder, bilingualSubtitles, ...defaults } = DEFAULT_SETTINGS;
   return {
     ...defaults,
+    liveCaptionPlatformId: "",
+    liveCaptionCloudConfirmedProviderId: stored.liveCaptionCloudConfirmedProviderId ?? "",
     ...settingsPatch(stored),
     onboarded: stored.onboarded === true,
     readerTheme: normalizeAndroidTheme(stored.readerTheme),
@@ -168,7 +175,8 @@ function importBackup(text: string, config: Config): { cacheBudgetUpdated: boole
   function codec(kind: Family) {
     return (item: unknown) => {
       if (!item || typeof item !== "object" || !("id" in item) || !("baseUrl" in item)) return null;
-      if (typeof item.baseUrl !== "string" || !item.baseUrl.startsWith("https://")) return null;
+      const stream = kind === "asr" && "type" in item && item.type === "custom-streaming";
+      if (!stream && (typeof item.baseUrl !== "string" || !item.baseUrl.startsWith("https://"))) return null;
       return normalize(kind, item as ReaderProviderInput, []);
     };
   }
@@ -184,6 +192,7 @@ function importBackup(text: string, config: Config): { cacheBudgetUpdated: boole
   const { settings, providers, includesSecrets, slashSkills } = result.backup;
   const imported = settings as StoredSettings;
   Object.assign(config.settings, imported);
+  config.settings.liveCaptionCloudConfirmedProviderId = "";
   if (slashSkills !== undefined) {
     config.slashSkills = mergeSlashSkillsByCommand(config.slashSkills, slashSkills, normalizeCustomSlashSkills);
   }
@@ -213,7 +222,12 @@ function importBackup(text: string, config: Config): { cacheBudgetUpdated: boole
 
 function reconcile({ settings, ai, asr, search }: Config) {
   Object.assign(settings, resolveDefaultModel(ai, settings));
-  const activeAsr = resolveActiveAsrProviderId(asr.filter(item => item.enabled), settings.activeAsrProviderId);
+  const selected = asr.find(item => item.id === settings.liveCaptionPlatformId && item.enabled && supportsStreamingAsrType(item.type));
+  if (!selected) settings.liveCaptionPlatformId = "";
+  if (!selected || settings.liveCaptionCloudConfirmedProviderId !== selected.id) {
+    settings.liveCaptionCloudConfirmedProviderId = "";
+  }
+  const activeAsr = resolveActiveAsrProviderId(asr.filter(item => item.enabled && supportsBatchAsrType(item.type)), settings.activeAsrProviderId);
   if (activeAsr !== settings.activeAsrProviderId) {
     settings.activeAsrProviderId = activeAsr;
     settings.asrSiliconFlowPaidConfirmed = false;
@@ -244,7 +258,11 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       return resolveSettings(await read(storage));
     },
     async getSettingsOptions() {
-      return SETTINGS_OPTIONS;
+      return {
+        ...SETTINGS_OPTIONS,
+        streamingLanguages: ASR_STREAMING_LANGUAGE_OPTIONS,
+        streamingProtocols: ASR_CUSTOM_STREAMING_PROTOCOL_OPTIONS
+      };
     },
     async getTranslationLanguageView(source, preferred) {
       return translationLanguageView(source, preferred);
@@ -264,6 +282,9 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       if (typeof changes.asrSiliconFlowPaidConfirmed === "boolean") {
         config.settings.asrSiliconFlowPaidConfirmed = changes.asrSiliconFlowPaidConfirmed;
       }
+      if (typeof changes.liveCaptionCloudConfirmedProviderId === "string") {
+        config.settings.liveCaptionCloudConfirmedProviderId = changes.liveCaptionCloudConfirmedProviderId;
+      }
       Object.assign(config.settings, patch);
       await save(config);
       if (patch.videoCacheMaxMb !== undefined) {
@@ -278,7 +299,17 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       const config = await read(storage);
       const rows = inputs.map(input => normalize(group, input, config[group]));
       if (new Set(rows.map(item => item.id)).size !== rows.length) throw new Error("平台标识重复，请重新添加。");
-      if (group === "asr") config.settings.asrSiliconFlowPaidConfirmed = false;
+      if (group === "asr") {
+        config.settings.asrSiliconFlowPaidConfirmed = false;
+        const id = config.settings.liveCaptionCloudConfirmedProviderId;
+        const old = config.asr.find(item => item.id === id);
+        const next = rows.find(item => item.id === id);
+        if (!old || !next || old.apiKey !== next.apiKey || old.baseUrl !== next.baseUrl ||
+            old.streamingUrl !== next.streamingUrl || old.streamingModel !== next.streamingModel ||
+            old.streamingProtocol !== next.streamingProtocol) {
+          config.settings.liveCaptionCloudConfirmedProviderId = "";
+        }
+      }
       config[group] = rows;
       await save(config);
       return publicRows(group, config);
@@ -346,18 +377,41 @@ export async function generationConfig(
   return { settings, provider: { ...provider, model }, searchProviders };
 }
 
+export async function liveCaptionConfig(storage: StoragePort, providerId: string, mode: "probe" | "stream") {
+  const { asr, settings } = await read(storage);
+  const row = asr.find(item => item.id === providerId && item.enabled);
+  const provider = normalizeAsrProvider(row);
+  if (!row || !provider?.supportsStreaming) {
+    throw new Error("请在实时字幕设置中选择已启用的流式识别平台。");
+  }
+  if (mode === "stream" && (settings.liveCaptionPlatformId !== providerId ||
+      settings.liveCaptionCloudConfirmedProviderId !== providerId)) {
+    throw new Error("请在实时字幕设置中确认音频上传和计费提示。");
+  }
+  if (provider.type === "tencent-asr") {
+    const { secretId, secretKey, appId } = decodeTencentCredentials(row.apiKey);
+    if (!secretId || !secretKey || !appId) {
+      throw new Error("请在腾讯云语音识别设置中补全 SecretId、SecretKey 和 AppID。");
+    }
+  }
+  if (provider.type === "dashscope-paraformer" && !row.apiKey) {
+    throw new Error("请在阿里云百炼语音识别设置中填写 API Key。");
+  }
+  return { provider, apiKey: row.apiKey };
+}
+
 export async function asrConfig(storage: StoragePort, providerId?: string) {
   const config = await read(storage);
   const { asr } = config;
   const settings = resolveSettings(config);
   const id = providerId?.trim() || settings.activeAsrProviderId;
-  const row = asr.find(item => item.id === id && item.enabled);
+  const row = asr.find(item => item.id === id && item.enabled && supportsBatchAsrType(item.type));
   return { provider: normalizeAsrProvider(row), apiKey: row ? keyFor(row, config) : "", settings };
 }
 
 export async function dictationProvider(storage: StoragePort) {
   const { ai, asr, settings } = await read(storage);
-  const active = asr.find(row => row.id === settings.activeAsrProviderId && row.enabled);
+  const active = asr.find(row => row.id === settings.activeAsrProviderId && row.enabled && supportsBatchAsrType(row.type));
   const provider = normalizeAsrProvider(active);
   const deepSeek = resolveAiCredentialKey("deepseek-asr", ai, keys(ai)).key;
   const selected = active && provider && /^https:\/\//i.test(provider.baseUrl)
