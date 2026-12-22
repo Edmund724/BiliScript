@@ -268,12 +268,22 @@ async function run(ctx) {
       await installModel(cdp,worker);
     }
     await waitFor("画面识别开始", async () => (await status()).stage.startsWith("识别画面字幕"), { timeoutMs: 45000 });
+    const offscreenUrl = new URL("/entry/offscreen.html", worker.handle.url).href;
+    const target = await waitFor("离屏文档", async () => (await cdp.send("Target.getTargets")).targetInfos
+      .find(t => t.url === offscreenUrl));
+    const { sessionId } = await cdp.send("Target.attachToTarget",{targetId:target.targetId,flatten:true});
+    const workerUrl = new URL("ocr-worker.js", offscreenUrl).href;
+    const workers = new Set();
+    cdp.on("Target.attachedToTarget", (child, parent) => {
+      if (parent === sessionId && child.targetInfo.url === workerUrl) workers.add(child.sessionId);
+    });
+    cdp.on("Target.detachedFromTarget", child => workers.delete(child.sessionId));
+    await cdp.send("Target.setAutoAttach", { autoAttach:true, waitForDebuggerOnStart:false, flatten:true }, sessionId);
+    check("启动一个 OCR Worker", await waitFor("OCR Worker", () => workers.size === 1));
     await screenshot(cdp, path.join(out,"start.png"));
     await click(cdp, task + " button", "取消");
     check("可取消", await waitFor("取消", async () => (await status()).stage.includes("已取消")));
-    const target = await waitFor("离屏文档", async () => (await cdp.send("Target.getTargets")).targetInfos
-      .find(t=>t.url.endsWith("/entry/offscreen.html")));
-    const { sessionId } = await cdp.send("Target.attachToTarget",{targetId:target.targetId,flatten:true});
+    check("取消后释放 OCR Worker", await waitFor("取消后释放", () => workers.size === 0));
     const requests = new Set();
     evidence.mediaBytes = 0;
     cdp.on("Network.requestWillBeSent", (params,sid) => {
@@ -292,11 +302,11 @@ async function run(ctx) {
     await click(cdp, task + " button", "重新识别");
     const started = Date.now();
     evidence.regions = [];
-    let capturedProgress = false;
+    let workersAtProgress;
     const final = await waitFor("整片识别", async () => {
       const s = await status();
-      if (!capturedProgress && s.preview >= 90) {
-        capturedProgress = true;
+      if (workersAtProgress === undefined && s.preview >= 90) {
+        workersAtProgress = workers.size;
         await captureProgress(cdp);
       }
       if (evidence.stages.at(-1)?.stage !== s.stage) {
@@ -327,6 +337,8 @@ async function run(ctx) {
     }
     await cdp.send("Network.disable",{},sessionId);
     check("扫描完成", !final.stage);
+    check("重试后 OCR Worker 持续处理画面", workersAtProgress === 1);
+    check("完成后释放 OCR Worker", await waitFor("完成后释放", () => workers.size === 0));
     check("预览可见", evidence.stages.some(stage=>stage.preview > 0));
     check("读取完整画面字幕", final.tracks.some(label=>label.includes("画面字幕")) && final.lines > 10);
     check("播放器保持暂停", final.paused);

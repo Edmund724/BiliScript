@@ -533,7 +533,7 @@ function offscreenOptions() {
   return {
     entryPoints: [
       path.join(extensionRoot, "entry/offscreen.ts"),
-      ...(targetPlatform === "firefox" ? [path.join(extensionRoot, "entry/ocr-worker.ts")] : []),
+      path.join(extensionRoot, "entry/ocr-worker.ts"),
     ],
     outbase: extensionRoot,
     outdir: distDir,

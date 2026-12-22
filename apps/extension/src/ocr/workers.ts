@@ -13,7 +13,7 @@ interface PendingFrame extends OcrFrame {
   timer: number;
 }
 
-export function createFirefoxWorkers(model: OcrModel, signal: AbortSignal, serial: FrameReader) {
+export function createOcrWorkers(model: OcrModel, signal: AbortSignal, serial: FrameReader) {
   const workers = new Set<Worker>();
   const pending = new Map<Worker, PendingFrame>();
   let wake: (() => void) | undefined;
@@ -52,7 +52,7 @@ export function createFirefoxWorkers(model: OcrModel, signal: AbortSignal, seria
   signal.addEventListener("abort", dispose, { once: true });
   try {
     start();
-    start();
+    if (__BILISCRIPT_TARGET__ === "firefox") start();
   } catch {
     stop();
   }

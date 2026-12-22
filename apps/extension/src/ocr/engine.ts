@@ -2,7 +2,7 @@ import type { OnnxRuntimeManager } from "../asr/onnx-runtime-manager.js";
 import type { OcrTarget } from "./protocol.js";
 import { assemble, joinWindow, SAMPLE_SECONDS, type OcrLine } from "./engine-lines.js";
 import { createRecognizer, IMAGE_HEIGHT, IMAGE_WIDTH, type Box, type OcrModel, type Reading } from "./engine-recognizer.js";
-import { createFirefoxWorkers } from "./firefox-workers.js";
+import { createOcrWorkers } from "./workers.js";
 import {
   canInherit, learnLatinRows, locate, manualRegion, matchesRegion, probe, readRegion, type Region, type RegionChange
 } from "./engine-region.js";
@@ -225,21 +225,19 @@ export async function scanOcr(options: ScanOptions): Promise<OcrLine[] | null> {
     local ??= createRecognizer(options.runtime, options.model, signal);
     receive(area ? await readRegion(local, frame, area, change) : await probe(local, frame));
   };
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    const pool = createFirefoxWorkers(options.model, signal, serial);
-    try {
-      return await scan({
-        ...options,
-        async read(times, visit) {
-          await options.read(times, visit);
-          await pool.flush();
-        }
-      }, pool.submit);
-    } finally {
-      pool.dispose();
-    }
+  if (typeof __BILISCRIPT_TARGET__ !== "string") return scan(options, serial);
+  const pool = createOcrWorkers(options.model, signal, serial);
+  try {
+    return await scan({
+      ...options,
+      async read(times, visit) {
+        await options.read(times, visit);
+        await pool.flush();
+      }
+    }, pool.submit);
+  } finally {
+    pool.dispose();
   }
-  return scan(options, serial);
 }
 
 async function scan(options: ScanOptions, reader: FrameReader): Promise<OcrLine[] | null> {
