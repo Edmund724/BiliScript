@@ -13,6 +13,7 @@ import { MOSS_LIVE_PORT_NAME } from "../live/moss-live-protocol.js";
 import { attachMossLivePort } from "../live/offscreen-moss-port.js";
 import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME, attachProviderHttpPort } from "../core/provider-http-offscreen.js";
 import { isPlayurlRestrictedError } from "../asr/audio-source.js";
+import { LIVE_CAPTION_PORT } from "../asr/live-caption-protocol.js";
 import { OCR_PORT } from "../ocr/protocol.js";
 import {
   OFFLINE_ASR_MODEL_PORT_NAME,
@@ -399,6 +400,26 @@ const mcpGatewayLoader = createLazyLoader(async () => {
 });
 
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === LIVE_CAPTION_PORT) {
+    lifetime.trackAsrPort(port);
+    const task = new AbortController();
+    port.onDisconnect.addListener(() => task.abort());
+    void withRecognitionActivity(async () => {
+      try {
+        const { runLiveCaption } = await import("../asr/live-caption.js");
+        if (!task.signal.aborted) {
+          await runLiveCaption(port, task.signal, () => offlineAsrRuntimeLoader.load(), () => sileroVadRunnerLoader.load());
+        }
+      } catch {
+        if (!task.signal.aborted) {
+          safePostMessage(port, { kind: "failed", message: "直播语音识别中断，请重新开启字幕。" });
+        }
+      } finally {
+        lifetime.noteAsrTerminal(port);
+      }
+    });
+    return;
+  }
   if (port.name === OCR_PORT) {
     lifetime.trackPort(port);
     const task = new AbortController();
