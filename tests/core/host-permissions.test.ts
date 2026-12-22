@@ -197,6 +197,44 @@ describe("requestProviderOrigins（保存手势链上的批量申请）", () => 
     expect(resp.error).toContain("申请域名权限失败");
   });
 
+  it("手势缺失但域名已授权 → contains 复核后放行（Firefox 重复申请兜底）", async () => {
+    const request = vi.fn(async () => {
+      throw new Error("permissions.request may only be called from a user input handler");
+    });
+    const contains = vi.fn(async () => true);
+    const resp = await requestProviderOrigins(
+      ["https://api-inference.modelscope.cn/v1"],
+      request,
+      contains
+    );
+    expect(resp).toEqual({ ok: true, origins: ["https://api-inference.modelscope.cn/*"] });
+    expect(contains).toHaveBeenCalledWith({ origins: ["https://api-inference.modelscope.cn/*"] });
+  });
+
+  it("手势缺失且域名未授权 → 保留权限申请失败错误", async () => {
+    const request = vi.fn(async () => {
+      throw new Error("permissions.request may only be called from a user input handler");
+    });
+    const contains = vi.fn(async () => false);
+    const resp = await requestProviderOrigins(["https://custom.example.com/v1"], request, contains);
+    expect(resp.ok).toBe(false);
+    expect(resp.error).toContain("申请域名权限失败");
+    expect(resp.error).toContain("user input handler");
+    expect(contains).toHaveBeenCalledWith({ origins: ["https://custom.example.com/*"] });
+  });
+
+  it("手势缺失且 contains 复核抛错 → 保留权限申请失败错误", async () => {
+    const request = vi.fn(async () => {
+      throw new Error("This function must be called during a user gesture");
+    });
+    const contains = vi.fn(async () => {
+      throw new Error("permissions API unavailable");
+    });
+    const resp = await requestProviderOrigins(["https://custom.example.com/v1"], request, contains);
+    expect(resp.ok).toBe(false);
+    expect(resp.error).toContain("申请域名权限失败");
+  });
+
   it("未注入 request 实现（非扩展环境）→ 明确失败", async () => {
     const resp = await requestProviderOrigins(["https://x/v1"], undefined);
     expect(resp.ok).toBe(false);

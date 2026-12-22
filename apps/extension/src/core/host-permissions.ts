@@ -214,6 +214,18 @@ export function collectPermissionMatchPatterns(baseUrls: unknown): string[] {
 export const permissionDeniedErrorMessage = (origins: string[]): string =>
   `未授权 ${origins.join("、")}，操作已中止：请在权限弹窗中选择允许后重试`;
 
+const USER_GESTURE_PERMISSION_ERROR_RE = /user input|user gesture|may only be called from a user input handler/i;
+
+export function isUserGesturePermissionError(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "object" && error !== null && "message" in error
+        ? String(error.message ?? "")
+        : String(error ?? "");
+  return USER_GESTURE_PERMISSION_ERROR_RE.test(message);
+}
+
 interface RequestResult {
   ok: boolean;
   origins: string[];
@@ -222,7 +234,8 @@ interface RequestResult {
 
 export async function requestProviderOrigins(
   baseUrls: unknown,
-  requestPermissions: typeof chrome.permissions.request | undefined = globalThis.chrome?.permissions?.request
+  requestPermissions: typeof chrome.permissions.request | undefined = globalThis.chrome?.permissions?.request,
+  containsPermissions: typeof chrome.permissions.contains | undefined = globalThis.chrome?.permissions?.contains
 ): Promise<RequestResult> {
   const origins = collectPermissionMatchPatterns(baseUrls);
   if (origins.length === 0) {
@@ -235,6 +248,13 @@ export async function requestProviderOrigins(
   try {
     granted = await requestPermissions({ origins });
   } catch (error) {
+    if (isUserGesturePermissionError(error) && typeof containsPermissions === "function") {
+      try {
+        if (await containsPermissions({ origins })) {
+          return { ok: true, origins };
+        }
+      } catch {}
+    }
     return { ok: false, error: formatPermissionRequestError(error), origins };
   }
   if (!granted) {

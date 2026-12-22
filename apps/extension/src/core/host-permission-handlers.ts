@@ -4,6 +4,7 @@ import {
   collectPermissionMatchPatterns,
   formatOptionalPermissionRequestError,
   formatPermissionRequestError,
+  isUserGesturePermissionError,
   normalizeOptionalApiPermission,
   optionalPermissionDeniedErrorMessage,
   PERMISSION_GRANT_KEEPALIVE_PORT_NAME,
@@ -28,7 +29,6 @@ import type {
   MessageSender
 } from "../shared/messaging-protocol.js";
 
-const USER_GESTURE_PERMISSION_ERROR_RE = /user input|user gesture|may only be called from a user input handler/i;
 export const PERMISSION_GRANT_POPUP_TIMEOUT_MS = 120_000;
 
 export interface PermissionApiLike {
@@ -139,16 +139,6 @@ function hasPermissionRemove(
   permissions: PermissionApiLike | undefined
 ): permissions is PermissionApiLike & { remove: NonNullable<PermissionApiLike["remove"]> } {
   return typeof permissions?.remove === "function";
-}
-
-function isUserGesturePermissionError(error: unknown): boolean {
-  const message =
-    error instanceof Error
-      ? error.message
-      : typeof error === "object" && error !== null && "message" in error
-        ? String(error.message ?? "")
-        : String(error ?? "");
-  return USER_GESTURE_PERMISSION_ERROR_RE.test(message);
 }
 
 export function createHostPermissionHandlers(host: HostPermissionHostAdapter): HostPermissionHandlers {
