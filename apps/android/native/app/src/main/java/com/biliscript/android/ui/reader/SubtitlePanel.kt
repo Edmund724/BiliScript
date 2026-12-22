@@ -294,7 +294,7 @@ internal fun SubtitlePanel(
     val effectiveTargetLang = languageView?.effectiveTarget
     val targetLabel = languageView?.options?.firstOrNull { it.value == effectiveTargetLang }?.label
     val translatedCount = remember(secondaryCues) { secondaryCues.count { it.content.isNotBlank() } }
-    val showingTranslation = showTranslatedSubtitles && activeTranslationTask == null && translatedCount > 0
+    val showingTranslation = showTranslatedSubtitles && translatedCount > 0
     val previewCues = remember(cues, activeSubtitleTask, asrPreview) {
         if (cues.isEmpty() && activeSubtitleTask != null) asrPreview?.flattenedCues.orEmpty() else emptyList()
     }

@@ -1567,12 +1567,17 @@ internal fun BiliConfirmDialog(
     modifier: Modifier = Modifier,
     dismissLabel: String = "取消",
     destructive: Boolean = false,
-    busy: Boolean = false
+    busy: Boolean = false,
+    onDismissRequest: (() -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
     AlertDialog(
         modifier = modifier,
-        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissRequest = {
+            if (!busy) {
+                if (onDismissRequest != null) onDismissRequest() else onDismiss()
+            }
+        },
         shape = RoundedCornerShape(colors.cardRadius),
         containerColor = colors.elevated,
         titleContentColor = colors.textPrimary,

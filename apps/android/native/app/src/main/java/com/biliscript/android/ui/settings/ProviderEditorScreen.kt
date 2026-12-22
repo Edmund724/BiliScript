@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.settings
 
+import android.os.SystemClock
 import android.view.KeyEvent
 import com.biliscript.android.ui.navigation.CtrlShortcut
 
@@ -85,6 +86,8 @@ import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.codeTextStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
+
+private const val DISCARD_DIALOG_DISMISS_GUARD_MS = 500L
 
 @Immutable
 internal data class ProviderEditorDraft(
@@ -440,7 +443,7 @@ internal fun ProviderEditorScreenContent(
     onBack: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    var showDiscardDialog by remember { mutableStateOf(false) }
+    var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
     var apiKeyVisible by remember { mutableStateOf(false) }
     var tencentSecretKeyVisible by remember { mutableStateOf(false) }
     var customModelInput by rememberSaveable { mutableStateOf("") }
@@ -1162,12 +1165,18 @@ internal fun ProviderEditorScreenContent(
     }
 
     if (showDiscardDialog) {
+        val dialogShownAt = remember { SystemClock.elapsedRealtime() }
         BiliConfirmDialog(
             title = "放弃未保存的修改？",
             message = "当前平台配置尚未保存，离开后修改内容将丢失。",
             confirmLabel = "放弃修改",
             dismissLabel = "继续编辑",
             destructive = true,
+            onDismissRequest = {
+                if (SystemClock.elapsedRealtime() - dialogShownAt >= DISCARD_DIALOG_DISMISS_GUARD_MS) {
+                    showDiscardDialog = false
+                }
+            },
             onConfirm = {
                 showDiscardDialog = false
                 onBack()

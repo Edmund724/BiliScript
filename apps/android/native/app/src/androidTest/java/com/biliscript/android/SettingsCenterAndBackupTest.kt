@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.export.ArtifactExporter
@@ -286,6 +287,70 @@ class SettingsCenterAndBackupTest {
             nameField().performScrollTo().assertTextContains("未保存的平台")
             composeRule.onNodeWithTag("provider_editor_back").performClick()
             composeRule.onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun providerDirtyEditorRepeatedBackKeepsDiscardDialogAndButtonsRemainUsable() {
+        withIsolatedEnvironment { _, _, store ->
+            var backCalled = false
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, fontSizeScale = 100) {
+                    ProviderEditorScreen(ProviderEditorRoute(ProviderFamily.AI.wireValue), store) { backCalled = true }
+                }
+            }
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("provider_field_enabled").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("provider_field_enabled").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            Espresso.pressBack()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("放弃未保存的修改？").fetchSemanticsNodes().isNotEmpty()
+            }
+            Espresso.pressBack()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
+            assertFalse(backCalled)
+
+            composeRule.onNodeWithText("继续编辑").performClick()
+            composeRule.onNodeWithText("放弃未保存的修改？").assertDoesNotExist()
+            assertFalse(backCalled)
+
+            composeRule.onNodeWithTag("provider_editor_back").performClick()
+            composeRule.onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
+            composeRule.onNodeWithText("放弃修改").performClick()
+            composeRule.waitForIdle()
+            assertTrue(backCalled)
+            composeRule.onNodeWithText("放弃未保存的修改？").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun providerDiscardDialogSurvivesStateRestorationAndRemainsDismissible() {
+        withIsolatedEnvironment { _, _, store ->
+            val restoration = StateRestorationTester(composeRule)
+            restoration.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, fontSizeScale = 100) {
+                    ProviderEditorScreen(ProviderEditorRoute(ProviderFamily.AI.wireValue), store, {})
+                }
+            }
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("provider_field_enabled").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("provider_field_enabled").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("provider_editor_back").performClick()
+            composeRule.onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
+
+            restoration.emulateSavedInstanceStateRestore()
+            composeRule.onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
+            composeRule.onNodeWithText("继续编辑").performClick()
+            composeRule.onNodeWithText("放弃未保存的修改？").assertDoesNotExist()
+            composeRule.onNodeWithTag("provider_editor_back").performClick()
+            composeRule.onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
+            composeRule.onNodeWithText("放弃修改").performClick()
+            composeRule.onNodeWithText("放弃未保存的修改？").assertDoesNotExist()
         }
     }
 
