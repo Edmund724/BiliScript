@@ -25,7 +25,6 @@
     "build:release": "python3 scripts/build_release.py || python scripts/build_release.py",
     "publish:amo": "node scripts/publish-amo.mjs",
     "publish:chrome": "node scripts/publish-chrome.mjs",
-    "publish:cnb": "node scripts/publish-cnb.mjs",
     "publish:edge": "node scripts/publish-edge.mjs",
     "catalog:sync:upstream": "node scripts/sync-models-dev-catalog.mjs",
     "catalog:sync:thinking": "node scripts/sync-models-dev-thinking.mjs",
