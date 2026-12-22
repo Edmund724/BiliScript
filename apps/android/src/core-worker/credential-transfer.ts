@@ -1,73 +1,51 @@
-import { INDEX_TRANSLATE_PROVIDER_ID, SILICONFLOW_TRANSLATE_PROVIDER_ID } from "@biliscript/core/ai/subtitle-translate-config";
-import { isBuiltinOfflineAsrProvider, isDeepSeekAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
-import { hasValidTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
-import { isSafeTransferMetadata, isTransferText, transferSecrets } from "@biliscript/core/settings/credential-transfer";
-import { isAiProtocol } from "@biliscript/core/settings/ai-protocol";
-import { isRecord } from "@biliscript/core/shared/record";
-import type { AndroidSettingsCommands, TransferEntry } from "../settings-contract";
+import { SILICONFLOW_TRANSLATE_PROVIDER_ID } from "@biliscript/core/ai/subtitle-translate-config";
+import {
+  isSafeTransferMetadata, parseTransferEntries, transferSecrets, type TransferEntry
+} from "@biliscript/core/settings/credential-transfer";
+import type { AndroidSettingsCommands, TransferPreviewEntry } from "../settings-contract";
 import { listPresets, normalize, type Family, type Provider, type Providers } from "./providers";
-
-const common = ["kind", "id", "presetId", "name", "baseUrl", "enabled", "apiKey"];
-const fields = {
-  ai: [...common, "protocol", "models", "requiresKey"],
-  asr: [...common, "type", "model", "supportsTimestamps"],
-  search: [...common, "type"],
-  translation: ["kind", "apiKey"]
-};
-const reserved = new Set([INDEX_TRANSLATE_PROVIDER_ID, SILICONFLOW_TRANSLATE_PROVIDER_ID]);
 
 function invalid(): never {
   throw new Error("凭据包无效，请在电脑上重新选择平台并生成二维码。");
 }
 
-function parseEntry(raw: unknown): { kind: TransferEntry["kind"]; row: Provider } {
-  if (!isRecord(raw)) return invalid();
-  const { kind, id, presetId, name, baseUrl, enabled, apiKey } = raw;
-  if (kind !== "translation" && kind !== "ai" && kind !== "asr" && kind !== "search") return invalid();
-  if (!isTransferText(apiKey) || Object.keys(raw).some(key => !fields[kind].includes(key))) return invalid();
-  if (kind === "translation") {
+function providerFor(entry: TransferEntry): Provider {
+  if (entry.kind === "translation") {
     const preset = listPresets("ai").find(item => item.id === SILICONFLOW_TRANSLATE_PROVIDER_ID);
     if (!preset) return invalid();
-    return { kind, row: normalize("ai", { ...preset, apiKey }, []) };
+    return normalize("ai", { ...preset, apiKey: entry.apiKey }, []);
   }
-  if (!isTransferText(id) || reserved.has(id) || !isTransferText(presetId) || reserved.has(presetId) ||
-      !isTransferText(name) || typeof enabled !== "boolean" || !isTransferText(baseUrl) ||
-      !/^https:\/\/[^/@]+(?:\/|$)/.test(baseUrl) || /[\\?#\s]/.test(baseUrl)) return invalid();
-  const input = { id, presetId, name, baseUrl, enabled, apiKey };
-  if (kind === "ai") {
-    const { protocol, models, requiresKey } = raw;
-    if (!isAiProtocol(protocol) || !Array.isArray(models) || !models.every(isTransferText) ||
-        typeof requiresKey !== "boolean") return invalid();
-    return { kind, row: normalize(kind, { ...input, protocol, models, requiresKey }, []) };
+  const input = {
+    id: entry.id, presetId: entry.presetId, name: entry.name, baseUrl: entry.baseUrl,
+    enabled: entry.enabled, apiKey: entry.apiKey
+  };
+  if (entry.kind === "ai") {
+    return normalize("ai", {
+      ...input, protocol: entry.protocol, models: entry.models, requiresKey: entry.requiresKey
+    }, []);
   }
-  const { type, model, supportsTimestamps } = raw;
-  if (!isTransferText(type)) return invalid();
-  if (kind === "search") return { kind, row: normalize(kind, { ...input, type }, []) };
-  if (isBuiltinOfflineAsrProvider(raw) || isDeepSeekAsrProvider(raw) ||
-      (model !== "" && !isTransferText(model)) || typeof supportsTimestamps !== "boolean" ||
-      (type === "tencent-asr" && !hasValidTencentCredentials(apiKey))) return invalid();
-  const row = normalize(kind, { ...input, type, model, supportsTimestamps }, []);
-  if (row.type !== type || row.apiKey !== apiKey) return invalid();
-  return { kind, row };
+  if (entry.kind === "search") return normalize("search", { ...input, type: entry.type }, []);
+  return normalize("asr", {
+    ...input, type: entry.type, model: entry.model, supportsTimestamps: entry.supportsTimestamps
+  }, []);
 }
 
 interface Candidate {
   family: Family;
   row: Provider;
   previous: Provider | undefined;
-  preview: TransferEntry;
+  preview: TransferPreviewEntry;
 }
 
 function candidates(text: string, config: Providers): Candidate[] {
   try {
-    const data: unknown = JSON.parse(text);
-    if (!isRecord(data) || Object.keys(data).length !== 1 || !Array.isArray(data.entries) ||
-        !data.entries.length) return invalid();
+    const entries = parseTransferEntries(text);
+    if (!entries) return invalid();
+    const rows = entries.map(entry => ({ kind: entry.kind, row: providerFor(entry) }));
+    const secrets = rows.flatMap(({ row }) => transferSecrets(row.apiKey));
     const seen = new Set<string>();
-    const entries = data.entries.map(parseEntry);
-    const secrets = entries.flatMap(({ row }) => transferSecrets(row.apiKey));
-    return entries.map(({ kind, row }, index): Candidate => {
-      const family = kind === "translation" ? "ai" : kind;
+    return rows.map(({ kind, row }, index): Candidate => {
+      const family: Family = kind === "translation" ? "ai" : kind;
       const { id, name, baseUrl } = row;
       if (!isSafeTransferMetadata(row, secrets)) return invalid();
       const identity = family + ":" + id;
