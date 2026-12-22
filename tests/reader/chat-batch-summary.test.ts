@@ -349,6 +349,116 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
     expect(convByBvid.get("BV1batch00002")).toMatchObject({
       danmakuDigest: { featuredItems: [expect.objectContaining({ content: "第二集重点" })] }
     });
+    const firstConv = convByBvid.get("BV1batch00001");
+    expect(firstConv && firstConv.kind === "chat" ? firstConv.messages[1] : null).toMatchObject({
+      role: "assistant",
+      turnKind: "player-ai"
+    });
+  });
+
+  it("不开覆盖时普通已完成对话与手动中断的总结对话都会重新生成，而非按已有历史总结跳过", async () => {
+    const { nextBtn } = createPlayerHostDom();
+    const video1Url = "https://www.bilibili.com/video/BV1batch00001/?biliscript_reader=1";
+    const video2Url = "https://www.bilibili.com/video/BV1batch00002/?biliscript_reader=1";
+
+    await conversationStorage.saveConversationEntry(
+      {
+        id: parseConversationId("conv-ordinary-v1")!,
+        kind: "chat",
+        title: "普通对话（第一集）",
+        contextKey: "video:BV1batch00001|101",
+        contextTitle: "合集第一集",
+        contextUrl: video1Url,
+        isVideoContext: true,
+        createdAt: 1000,
+        updatedAt: 1000,
+        contextRef: {
+          site: "bilibili",
+          bvid: "BV1batch00001",
+          cid: "101",
+          pageIndex: 1,
+          title: "合集第一集",
+          url: video1Url
+        },
+        messages: [
+          { role: "user", content: "这个视频讲了什么？" },
+          { role: "assistant", content: "这是普通问答回答" }
+        ]
+      },
+      { storage: storageLocal }
+    );
+    await conversationStorage.saveConversationEntry(
+      {
+        id: parseConversationId("conv-interrupted-v2")!,
+        kind: "chat",
+        title: "中断的总结（第二集）",
+        contextKey: "video:BV1batch00002|102",
+        contextTitle: "合集第二集",
+        contextUrl: video2Url,
+        isVideoContext: true,
+        createdAt: 1000,
+        updatedAt: 1000,
+        contextRef: {
+          site: "bilibili",
+          bvid: "BV1batch00002",
+          cid: "102",
+          pageIndex: 1,
+          title: "合集第二集",
+          url: video2Url
+        },
+        messages: [
+          { role: "user", content: "当次临时批量总结词" },
+          { role: "assistant", content: "只生成了一半", stopped: true, turnKind: "player-ai" }
+        ]
+      },
+      { storage: storageLocal }
+    );
+
+    setLocationUrl(video1Url);
+    state.clip.site = "bilibili";
+    state.clip.bvid = "BV1batch00001";
+    state.clip.cid = "101";
+    state.clip.pageIndex = 1;
+    state.clip.title = "合集第一集";
+    state.clip.currentClipSignature = "BV1batch00001|1";
+    state.clip.subtitleFetchState = "ready";
+    state.clip.subtitleBody = [{ from: 0, to: 20, content: "第一集字幕内容" }];
+
+    nextBtn.addEventListener("click", () => {
+      scheduleAsyncClipSwitch({
+        nextUrl: video2Url,
+        nextSignature: "BV1batch00002|1",
+        bvid: "BV1batch00002",
+        cid: "102",
+        pageIndex: 1,
+        title: "合集第二集",
+        subtitleContent: "第二集字幕内容"
+      });
+    });
+
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+    const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
+    const popover = document.getElementById(ids.readingChatBatchPopover) as HTMLElement;
+    const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
+
+    batchBtn.click();
+    popover.querySelector<HTMLInputElement>('[data-batch-field="stopBvid"]')!.value = "BV1batch00002";
+    popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
+      new Event("submit", { cancelable: true, bubbles: true })
+    );
+
+    await vi.waitFor(() => {
+      expect(bar.dataset.state).toBe("completed");
+    });
+
+    expect(sentTurns.map((turn) => turn.bvid)).toEqual(["BV1batch00001", "BV1batch00002"]);
+    expect(bar.textContent).toContain("成功 2 · 跳过 0 · 失败 0");
+    const summaries = await conversationStorage.listConversationSummaries(storageLocal);
+    const latestFor = (bvid: string) =>
+      summaries.find((item) => item.kind === "chat" && item.contextRef?.bvid === bvid);
+    expect(latestFor("BV1batch00001")?.id).not.toBe("conv-ordinary-v1");
+    expect(latestFor("BV1batch00002")?.id).not.toBe("conv-interrupted-v2");
   });
 
   it("原生侧边栏宿主：经桥接后台静默连跑并同步自动 ASR 抑制、热切迁移快照不含批量态，关闭事件立即中止复位", async () => {
@@ -548,7 +658,7 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
         },
         messages: [
           { role: "user", content: "总结第一集" },
-          { role: "assistant", content: "这是第一集既有历史总结内容" }
+          { role: "assistant", content: "这是第一集既有历史总结内容", turnKind: "player-ai" }
         ]
       },
       { storage: storageLocal }

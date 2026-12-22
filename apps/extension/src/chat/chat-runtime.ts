@@ -2060,6 +2060,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (isStopped) {
       assistantMsg.stopped = true;
     }
+    if (current.kind !== "user") {
+      assistantMsg.turnKind = current.kind;
+    }
 
     const finalizeCommittedAssistant = (
       committedIndex: number,

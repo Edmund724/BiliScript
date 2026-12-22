@@ -33,6 +33,7 @@ import type { ChapterItem, HotComment, ImagePart } from "./types.js";
 import { compactDanmakuDigest } from "../shared/danmaku-digest.js";
 import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
 import { isSummaryAnchorValidForMessages } from "./compaction.js";
+import { normalizeChatTurnKind } from "./chat-protocol.js";
 import {
   isThinkingBlock,
   normalizeChatMessageQuote,
@@ -260,6 +261,10 @@ export function normalizeConversations(
                 }
                 if (msg.stopped === true) {
                   assistantMsg.stopped = true;
+                }
+                const turnKind = normalizeChatTurnKind(msg.turnKind);
+                if (turnKind) {
+                  assistantMsg.turnKind = turnKind;
                 }
                 if (Array.isArray(msg.tool_calls)) {
                   const calls = msg.tool_calls
@@ -548,6 +553,16 @@ export function formatConversationTimestamp(value: unknown): string {
   const hours = String(date.getHours()).padStart(2, "0");
   const minutes = String(date.getMinutes()).padStart(2, "0");
   return `${year}-${month}-${day} ${hours}:${minutes}`;
+}
+
+export function hasCompletedSummaryTurn(messages: readonly ChatSessionMessage[]): boolean {
+  return messages.some(
+    (message) =>
+      message.role === "assistant" &&
+      message.turnKind === "player-ai" &&
+      message.stopped !== true &&
+      message.content.trim().length > 0
+  );
 }
 
 export function doesConversationMatchCurrentContext(

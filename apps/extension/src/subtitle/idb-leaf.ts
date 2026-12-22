@@ -529,6 +529,7 @@ export interface PersistedConversationMessage {
   thinkingBlocks?: ThinkingBlock[];
   thoughtSignature?: string;
   stopped?: boolean;
+  turnKind?: "user" | "player-ai" | "video-note";
 }
 
 export type ConversationMessagesRecord =

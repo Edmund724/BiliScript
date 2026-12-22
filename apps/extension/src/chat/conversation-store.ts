@@ -177,6 +177,9 @@ function normalizeHistoryMessage(item: ChatSessionMessage): ChatSessionMessage {
       if (item.stopped === true) {
         assistantMsg.stopped = true;
       }
+      if (item.turnKind === "user" || item.turnKind === "player-ai" || item.turnKind === "video-note") {
+        assistantMsg.turnKind = item.turnKind;
+      }
       if (Array.isArray(item.tool_calls) && item.tool_calls.length) {
         assistantMsg.tool_calls = item.tool_calls;
       }

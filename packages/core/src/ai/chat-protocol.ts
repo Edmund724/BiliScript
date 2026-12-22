@@ -122,6 +122,12 @@ export function quotesEqual(
 
 export type ChatTurnKind = "user" | "player-ai" | "video-note";
 
+export function normalizeChatTurnKind(value: unknown): ChatTurnKind | undefined {
+  return value === "user" || value === "player-ai" || value === "video-note"
+    ? value
+    : undefined;
+}
+
 export function isVideoNoteTurn(turnKind?: ChatTurnKind | string | null): boolean {
   return turnKind === "video-note";
 }

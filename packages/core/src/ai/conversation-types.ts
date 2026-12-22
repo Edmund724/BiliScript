@@ -20,7 +20,8 @@ import {
   normalizeChatMessageQuote,
   type ChatMessageQuote,
   type ChatMessageQuoteSourceRole,
-  type ChatTranscriptMode
+  type ChatTranscriptMode,
+  type ChatTurnKind
 } from "./chat-protocol.js";
 
 export type { ConversationSummaryAnchor };
@@ -54,6 +55,7 @@ export type ChatSessionAssistantMessage = Omit<AssistantChatMessage, "parts"> &
   ChatSessionMessageMeta & {
     processElapsedMs?: number;
     questions?: string[];
+    turnKind?: ChatTurnKind;
   };
 export type ChatSessionToolMessage = ToolChatMessage & ChatSessionMessageMeta;
 

@@ -46,6 +46,7 @@ import {
   detachConversationIdentity,
   isPinnedContextStrict,
   parseModelOptionValue,
+  readConversationById,
   syncSavedConversationsFromStorage,
   type ChatTurnKind
 } from "../../chat/tab-domain.js";
@@ -59,7 +60,10 @@ import { createChatBatchUi } from "@biliscript/reader/views/chat-batch-ui";
 import type { BatchSummarySnapshot } from "@biliscript/core/ai/batch-summary";
 import { createBatchSummaryController } from "./batch-summary-controller.js";
 import { desktopPlayer } from "../sync.js";
-import { doesConversationMatchCurrentContext } from "@biliscript/core/ai/conversation";
+import {
+  doesConversationMatchCurrentContext,
+  hasCompletedSummaryTurn
+} from "@biliscript/core/ai/conversation";
 import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/current-default-prompts";
 import { getSettings } from "../../core/runtime.js";
 import { createExplainIntentController } from "../explain-intent.js";
@@ -1029,13 +1033,19 @@ const batchController = createBatchSummaryController({
     await chatDomain.loadConversations().catch(() => {});
     const liveContext = chatSessionState.liveContextData || chatSessionState.contextData;
     const liveKey = String(chatSessionState.liveContextKey || chatSessionState.currentContextKey || "").trim();
-    const matched = chatSessionState.savedConversations.find(
+    const candidates = chatSessionState.savedConversations.filter(
       (item) =>
         item.kind === "chat" &&
         item.messageCount >= 2 &&
         doesConversationMatchCurrentContext(item, liveContext, liveKey)
     );
-    return matched ? matched.id : null;
+    for (const candidate of candidates) {
+      const full = await readConversationById(candidate.id).catch(() => null);
+      if (full && full.kind === "chat" && hasCompletedSummaryTurn(full.messages)) {
+        return full.id;
+      }
+    }
+    return null;
   },
   ensureOnDemandAsr: ({ isStillActive, signal }) =>
     ensureOnDemandAsrSubtitle({

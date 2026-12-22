@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { normalizeConversations } from "@biliscript/core/ai/conversation";
+import {
+  hasCompletedSummaryTurn,
+  normalizeConversations
+} from "@biliscript/core/ai/conversation";
 
 function conversationWith(messages: unknown[]) {
   return [
@@ -88,5 +91,52 @@ describe("normalizeConversations 联网搜索 tool 字段透传", () => {
     ]));
     expect(result[0].messages.map((m) => m.role)).toEqual(["user"]);
     expect(result[0].messages[0].content).toBe("有效");
+  });
+
+  it("assistant turnKind 持久化归一化并过滤非法值", () => {
+    const result = normalizeConversations(conversationWith([
+      { role: "user", content: "总结" },
+      { role: "assistant", content: "总结正文", turnKind: "player-ai" },
+      { role: "assistant", content: "笔记正文", turnKind: "video-note" },
+      { role: "assistant", content: "非法类型", turnKind: "unknown" }
+    ]));
+    expect(result[0].messages[1]).toEqual({
+      role: "assistant",
+      content: "总结正文",
+      turnKind: "player-ai"
+    });
+    expect(result[0].messages[2]).toEqual({
+      role: "assistant",
+      content: "笔记正文",
+      turnKind: "video-note"
+    });
+    expect(result[0].messages[3]).toEqual({ role: "assistant", content: "非法类型" });
+  });
+
+  it("hasCompletedSummaryTurn 只认非空、未中断的 player-ai 助手消息", () => {
+    expect(
+      hasCompletedSummaryTurn([
+        { role: "user", content: "总结" },
+        { role: "assistant", content: "完整总结", turnKind: "player-ai" }
+      ])
+    ).toBe(true);
+    expect(
+      hasCompletedSummaryTurn([
+        { role: "user", content: "总结" },
+        { role: "assistant", content: "半截总结", turnKind: "player-ai", stopped: true }
+      ])
+    ).toBe(false);
+    expect(
+      hasCompletedSummaryTurn([
+        { role: "user", content: "总结" },
+        { role: "assistant", content: "   ", turnKind: "player-ai" }
+      ])
+    ).toBe(false);
+    expect(
+      hasCompletedSummaryTurn([
+        { role: "user", content: "问" },
+        { role: "assistant", content: "普通回答" }
+      ])
+    ).toBe(false);
   });
 });
