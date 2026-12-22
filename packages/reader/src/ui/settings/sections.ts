@@ -15,7 +15,7 @@ export const SETTINGS_SUBPAGE_IDS = [
 
 export type SettingsSubpageId = (typeof SETTINGS_SUBPAGE_IDS)[number];
 
-export const VOICE_SEARCH_LIVE_SEGMENTS = ["asr", "tts", "search", "live"] as const;
+export const VOICE_SEARCH_LIVE_SEGMENTS = ["asr", "ocr", "tts", "search", "live"] as const;
 
 export type VoiceSearchLiveSegment = (typeof VOICE_SEARCH_LIVE_SEGMENTS)[number];
 

@@ -49,10 +49,11 @@ export function resolveVoiceSearchLiveTitle(
 }
 
 export function resolveVoiceSearchLiveSubtitle(
-  caps: Pick<SettingsCapabilities, "asrAvailable" | "ttsAvailable" | "liveAvailable"> = resolveSettingsCapabilities()
+  caps: Pick<SettingsCapabilities, "asrAvailable" | "ocrAvailable" | "ttsAvailable" | "liveAvailable"> = resolveSettingsCapabilities()
 ): string {
   const parts: string[] = [];
   if (caps.asrAvailable) parts.push("语音转写");
+  if (caps.ocrAvailable) parts.push("画面字幕");
   if (caps.ttsAvailable) parts.push("语音合成");
   parts.push("联网搜索");
   if (caps.liveAvailable) parts.push("实时伴看");
@@ -281,6 +282,7 @@ function getDefaultReturnButton(
 function getSegmentTab(elements: SettingsElements, segment: VoiceSearchLiveSegment): HTMLButtonElement {
   switch (segment) {
     case "asr": return elements.voiceSearchLiveTabAsr;
+    case "ocr": return elements.voiceSearchLiveTabOcr;
     case "tts": return elements.voiceSearchLiveTabTts;
     case "search": return elements.voiceSearchLiveTabSearch;
     case "live": return elements.voiceSearchLiveTabLive;
@@ -294,6 +296,7 @@ function getSegmentTab(elements: SettingsElements, segment: VoiceSearchLiveSegme
 function getSegmentPanel(elements: SettingsElements, segment: VoiceSearchLiveSegment): HTMLElement {
   switch (segment) {
     case "asr": return elements.voiceSearchLivePanelAsr;
+    case "ocr": return elements.voiceSearchLivePanelOcr;
     case "tts": return elements.voiceSearchLivePanelTts;
     case "search": return elements.voiceSearchLivePanelSearch;
     case "live": return elements.voiceSearchLivePanelLive;
@@ -310,6 +313,7 @@ export function isVoiceSearchLiveSegmentAllowed(
 ): boolean {
   if (segment === "live") return caps.liveAvailable;
   if (segment === "asr") return caps.asrAvailable;
+  if (segment === "ocr") return caps.ocrAvailable;
   if (segment === "tts") return caps.ttsAvailable;
   return true;
 }

@@ -141,7 +141,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     }
   });
 
-  it("「语音、搜索与伴看」默认选中语音转写，点击与键盘切换四段胶囊不叠加返回栈，语音合成分段复用常驻面板，返回键一步回总览", async () => {
+  it("「语音、搜索与伴看」默认选中语音转写，点击与键盘切换五段胶囊不叠加返回栈，语音合成分段复用常驻面板，返回键一步回总览", async () => {
     const host = await mountPanel();
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
     const rootView = host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!;
@@ -149,10 +149,12 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     const openBtn = host.querySelector<HTMLButtonElement>("#openVoiceSearchLiveBtn")!;
     const tabs = host.querySelector<HTMLElement>("#voiceSearchLiveTabs")!;
     const asrTab = host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabAsr")!;
+    const ocrTab = host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabOcr")!;
     const ttsTab = host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabTts")!;
     const searchTab = host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabSearch")!;
     const liveTab = host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabLive")!;
     const asrPanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelAsr")!;
+    const ocrPanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelOcr")!;
     const ttsPanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelTts")!;
     const searchPanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelSearch")!;
     const livePanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelLive")!;
@@ -161,27 +163,36 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     openBtn.click();
     expect(hubView.hidden).toBe(false);
     expect(title.textContent?.trim()).toBe("语音、搜索与伴看");
-    expect(tabs.getAttribute("data-segment-count")).toBe("4");
+    expect(tabs.getAttribute("data-segment-count")).toBe("5");
     expect(tabs.getAttribute("data-active-index")).toBe("0");
     expect(asrTab.getAttribute("aria-selected")).toBe("true");
     expect(asrPanel.hidden).toBe(false);
     expect(asrPanel.hasAttribute("data-tab-dir")).toBe(false);
+    expect(ocrPanel.hidden).toBe(true);
     expect(ttsPanel.hidden).toBe(true);
     expect(ttsPanel.querySelector("#ttsPlatform")).not.toBeNull();
     expect(searchPanel.hidden).toBe(true);
     expect(livePanel.hidden).toBe(true);
 
-    ttsTab.click();
+    ocrTab.click();
     expect(tabs.getAttribute("data-active-index")).toBe("1");
-    expect(ttsTab.getAttribute("aria-selected")).toBe("true");
+    expect(ocrTab.getAttribute("aria-selected")).toBe("true");
     expect(asrPanel.hidden).toBe(true);
+    expect(ocrPanel.hidden).toBe(false);
+    expect(ocrPanel.getAttribute("data-tab-dir")).toBe("forward");
+    expect(ocrPanel.querySelector("#ocrModelHost .offline-ocr-model")).not.toBeNull();
+
+    ttsTab.click();
+    expect(tabs.getAttribute("data-active-index")).toBe("2");
+    expect(ttsTab.getAttribute("aria-selected")).toBe("true");
+    expect(ocrPanel.hidden).toBe(true);
     expect(ttsPanel.hidden).toBe(false);
     expect(ttsPanel.getAttribute("data-tab-dir")).toBe("forward");
     expect(ttsPanel.querySelector("#ttsPlatform")).not.toBeNull();
     expect(ttsPanel.querySelector(".biliscript-set-h")?.textContent?.trim()).toBe("朗读设置");
 
     searchTab.click();
-    expect(tabs.getAttribute("data-active-index")).toBe("2");
+    expect(tabs.getAttribute("data-active-index")).toBe("3");
     expect(searchTab.getAttribute("aria-selected")).toBe("true");
     expect(ttsPanel.hidden).toBe(true);
     expect(ttsPanel.querySelector("#ttsPlatform")).not.toBeNull();
@@ -189,7 +200,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(searchPanel.getAttribute("data-tab-dir")).toBe("forward");
 
     tabs.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    expect(tabs.getAttribute("data-active-index")).toBe("3");
+    expect(tabs.getAttribute("data-active-index")).toBe("4");
     expect(liveTab.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(liveTab);
     expect(livePanel.hidden).toBe(false);
@@ -204,10 +215,11 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(asrPanel.getAttribute("data-tab-dir")).toBe("backward");
 
     tabs.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-    expect(tabs.getAttribute("data-active-index")).toBe("3");
+    expect(tabs.getAttribute("data-active-index")).toBe("4");
     expect(liveTab.getAttribute("aria-selected")).toBe("true");
     expect(livePanel.hidden).toBe(false);
     expect(livePanel.getAttribute("data-tab-dir")).toBe("forward");
+    expect(searchPanel.hidden).toBe(true);
 
     backBtn.click();
     expect(hubView.hidden).toBe(true);

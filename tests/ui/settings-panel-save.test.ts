@@ -266,6 +266,30 @@ describe("设置项即时保存与生效", () => {
       expect(saved).toContainEqual({ asrAutoFallback: "always" });
     });
   });
+
+  it("画面字幕优先级选择器映射 ocrEnabled 布尔值并保存", async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    installMessageBus({
+      "get-settings": () => ({ ok: true, settings: { ...DEFAULT_SETTINGS, ocrEnabled: true } }),
+      "save-settings": (msg) => {
+        saved.push((msg.settings as Record<string, unknown>) || {});
+        return { ok: true };
+      }
+    });
+    const host = await mountPanel();
+    const select = host.querySelector<HTMLSelectElement>("#ocrEnabled")!;
+    expect(select.value).toBe("true");
+    expect(Array.from(select.options).map((option) => [option.value, option.textContent])).toEqual([
+      ["true", "优先识别画面字幕"],
+      ["false", "语音转写优先"]
+    ]);
+
+    select.value = "false";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => {
+      expect(saved).toContainEqual({ ocrEnabled: false });
+    });
+  });
 });
 
 describe("设置抽屉模板：笔记导出区块已删除", () => {

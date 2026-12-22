@@ -108,7 +108,7 @@ describe("设置抽屉 DOM 词汇表：收集器读取的 id", () => {
     const { host, readIds } = await mountAndRecordCollectorReads();
     const declared = declaredIds();
 
-    const collected = declared.filter(id => id !== SETTINGS_PANEL_DOM_IDS.configBackupSecretsWarning && id !== SETTINGS_PANEL_DOM_IDS.ocrHint);
+    const collected = declared.filter(id => id !== SETTINGS_PANEL_DOM_IDS.configBackupSecretsWarning);
     expect([...readIds].sort()).toEqual(collected.sort());
     expect(hostIds(host)).toEqual(declared);
     expect([...readIds].filter((id) => id.includes("."))).toEqual([]);

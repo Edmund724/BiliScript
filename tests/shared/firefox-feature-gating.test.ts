@@ -224,7 +224,7 @@ describe("TTS 后台防御判空与界面门控", () => {
     const ffSettingsHost = await mountSettingsPanelInScheme("moz-extension");
     expect(ffSettingsHost.querySelector("#speechVoiceVolume")?.closest<HTMLElement>(".biliscript-slider-row")?.hidden).toBe(true);
     expect(ffSettingsHost.querySelector("#chatPreferencesHeading")?.textContent).toBe("对话阅读");
-    expect(ffSettingsHost.querySelector("#voiceSearchLiveSubtitle")?.textContent).toBe("语音转写 · 联网搜索");
+    expect(ffSettingsHost.querySelector("#voiceSearchLiveSubtitle")?.textContent).toBe("语音转写 · 画面字幕 · 联网搜索");
 
     installSettingsPanelBus({
       "get-settings": () => ({

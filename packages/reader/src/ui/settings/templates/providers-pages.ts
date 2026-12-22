@@ -8,7 +8,7 @@ export function buildProvidersPagesHtml(): string {
     </div>
 
     <div id="${ids.subpageVoiceSearchLive}" class="biliscript-settings-view" hidden>
-      <div id="${ids.voiceSearchLiveTabs}" class="biliscript-settings-segmented" role="tablist" aria-label="语音、搜索与伴看" data-segment-count="4" data-active-index="0">
+      <div id="${ids.voiceSearchLiveTabs}" class="biliscript-settings-segmented" role="tablist" aria-label="语音、搜索与伴看" data-segment-count="5" data-active-index="0">
         <button
           id="${ids.voiceSearchLiveTabAsr}" data-search-ignore="true"
           type="button"
@@ -19,6 +19,16 @@ export function buildProvidersPagesHtml(): string {
           tabindex="0"
           data-service-segment="asr"
         >语音转写</button>
+        <button
+          id="${ids.voiceSearchLiveTabOcr}" data-search-ignore="true"
+          type="button"
+          class="biliscript-settings-segment-btn"
+          role="tab"
+          aria-selected="false"
+          aria-controls="${ids.voiceSearchLivePanelOcr}"
+          tabindex="-1"
+          data-service-segment="ocr"
+        >画面字幕</button>
         <button
           id="${ids.voiceSearchLiveTabTts}" data-search-ignore="true"
           type="button"
@@ -69,6 +79,20 @@ export function buildProvidersPagesHtml(): string {
         </aside>
 
         ${buildAsrPreferencesHtml()}
+      </div>
+
+      <div
+        id="${ids.voiceSearchLivePanelOcr}"
+        class="biliscript-settings-segment-panel"
+        role="tabpanel"
+        aria-labelledby="${ids.voiceSearchLiveTabOcr}"
+        data-service-panel="ocr"
+        hidden
+      >
+        <section id="${ids.ocrPreferences}" class="biliscript-set-group" data-settings-section="ocr">
+          <div class="biliscript-set-h">画面字幕（OCR）</div>
+          <div id="${ids.ocrModelHost}" class="biliscript-set-card"></div>
+        </section>
       </div>
 
       <div
@@ -208,6 +232,28 @@ export function buildAsrPreferencesHtml(): string {
           </div>
         </section>
 
+        <section class="biliscript-set-group" data-settings-section="asr-preferences">
+          <div class="biliscript-set-h">转写策略</div>
+          <div class="biliscript-set-card">
+            <div class="biliscript-set-row" data-settings-item="asr-auto-fallback" data-setting-key="asr.autoFallback">
+              <label class="biliscript-set-label" for="${ids.asrAutoFallback}">无字幕语音转写</label>
+              <select id="${ids.asrAutoFallback}" class="biliscript-set-select" aria-label="无字幕语音转写策略">
+                <option value="always">全部自动</option>
+                <option value="on-demand">按需自动</option>
+                <option value="manual">从不自动</option>
+              </select>
+            </div>
+            <div class="biliscript-set-row" data-settings-item="ocr-priority" data-setting-key="ocr.enabled">
+              <label class="biliscript-set-label" for="${ids.ocrEnabled}">画面字幕优先级</label>
+              <select id="${ids.ocrEnabled}" class="biliscript-set-select" aria-label="画面字幕优先级" aria-describedby="${ids.ocrHint}">
+                <option value="true">优先识别画面字幕</option>
+                <option value="false">语音转写优先</option>
+              </select>
+            </div>
+            <p id="${ids.ocrHint}" class="biliscript-set-hint">仅限 B 站普通投稿。每台设备需下载约 6.3 MB 模型，识别时可能额外加载整片（最高 720p）。画面仅在本机处理，识别文字按现有 AI 设置使用。</p>
+          </div>
+        </section>
+
         <section class="biliscript-set-group" data-settings-section="live-caption">
           <div class="biliscript-set-h">直播字幕</div>
           <div class="biliscript-set-card">
@@ -221,20 +267,6 @@ export function buildAsrPreferencesHtml(): string {
           </div>
         </section>
 
-        <section id="${ids.ocrPreferences}" class="biliscript-set-group" data-settings-section="ocr" hidden>
-          <div class="biliscript-set-h">画面字幕（OCR）</div>
-          <div id="${ids.ocrModelHost}" class="biliscript-set-card">
-            <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="ocr.enabled">
-              <label class="biliscript-toggle-text" for="${ids.ocrEnabled}">无字幕时优先识别画面文字</label>
-              <label class="biliscript-toggle-switch">
-                <input id="${ids.ocrEnabled}" type="checkbox" class="biliscript-toggle-input" aria-describedby="${ids.ocrHint}" />
-                <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-              </label>
-            </div>
-            <p id="${ids.ocrHint}" class="biliscript-set-hint">仅限 B 站普通投稿。每台设备需下载约 6.3 MB 模型，识别时可能额外加载整片（最高 720p）。画面仅在本机处理，识别文字按现有 AI 设置使用。</p>
-          </div>
-        </section>
-
         <section id="${ids.liveRoomPreferences}" class="biliscript-set-group" data-settings-section="live-room">
           <div class="biliscript-set-h">B 站直播间</div>
           <div class="biliscript-set-card">
@@ -242,20 +274,6 @@ export function buildAsrPreferencesHtml(): string {
               <span class="biliscript-set-label">直播字幕与伴看</span>
               <span id="${ids.liveRoomPermissionStatus}" class="biliscript-entry-summary-text">未授权</span>
               <button id="${ids.liveRoomPermissionBtn}" type="button" class="add-property-btn">授权直播间</button>
-            </div>
-          </div>
-        </section>
-
-        <section class="biliscript-set-group" data-settings-section="asr-preferences">
-          <div class="biliscript-set-h">转写策略</div>
-          <div class="biliscript-set-card">
-            <div class="biliscript-set-row" data-settings-item="asr-auto-fallback" data-setting-key="asr.autoFallback">
-              <label class="biliscript-set-label" for="${ids.asrAutoFallback}">无字幕语音转写</label>
-              <select id="${ids.asrAutoFallback}" class="biliscript-set-select" aria-label="无字幕语音转写策略">
-                <option value="always">全部自动</option>
-                <option value="on-demand">按需自动</option>
-                <option value="manual">从不自动</option>
-              </select>
             </div>
           </div>
         </section>`;

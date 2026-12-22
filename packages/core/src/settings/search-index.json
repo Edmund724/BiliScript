@@ -108,9 +108,9 @@
     },
     {
       "id": "ocr.enabled",
-      "title": "无字幕时优先识别画面文字",
-      "aliases": ["OCR", "画面字幕", "画面文字", "识别画面", "本地识别"],
-      "path": ["语音与联网搜索", "画面字幕（OCR）"],
+      "title": "画面字幕优先级",
+      "aliases": ["OCR", "画面字幕", "画面文字", "识别画面", "本地识别", "转写策略", "优先级"],
+      "path": ["语音与联网搜索", "转写策略"],
       "platforms": {
         "extension": { "view": "voice-search-live", "segment": "asr", "capability": "ocr" }
       }

@@ -291,7 +291,7 @@ function applySiteSettingsGating(
   elements: SettingsElements,
   capabilities: SettingsCapabilities
 ): void {
-  const { siteCaps, sidePanelAvailable, liveAvailable, asrAvailable, agentAvailable } = capabilities;
+  const { siteCaps, sidePanelAvailable, liveAvailable, asrAvailable, ocrAvailable, agentAvailable } = capabilities;
   const toggleRow = (input: HTMLElement) => input.closest<HTMLElement>(".biliscript-toggle-row");
 
   const sidePanelRow = toggleRow(elements.readerSplitLayout);
@@ -333,7 +333,13 @@ function applySiteSettingsGating(
   }
 
   setElementGated(elements.voiceSearchLiveTabAsr, !asrAvailable);
-  setElementGated(elements.ocrPreferences, !capabilities.ocrAvailable);
+  setElementGated(elements.voiceSearchLiveTabOcr, !ocrAvailable);
+  const ocrPriorityRow = elements.ocrEnabled.closest<HTMLElement>('[data-settings-item="ocr-priority"]');
+  setElementGated(ocrPriorityRow, !ocrAvailable);
+  setElementGated(elements.ocrHint, !ocrAvailable);
+  if (!ocrAvailable) {
+    elements.voiceSearchLivePanelOcr.hidden = true;
+  }
   setElementGated(elements.liveRoomPreferences, !liveAvailable);
   if (!asrAvailable) {
     elements.voiceSearchLivePanelAsr.hidden = true;
@@ -633,6 +639,14 @@ function enterVoiceSearchLiveSegment(segment: VoiceSearchLiveSegment): void {
   const ctx = mounted;
   if (!ctx) return;
   const { capabilities, elements } = ctx;
+  if (segment === "ocr" && capabilities.ocrAvailable) {
+    if (ctx.ocrModel) {
+      void ctx.ocrModel.refresh();
+      return;
+    }
+    ctx.ocrModel = mountOcrModelPanel(elements.ocrModelHost);
+    return;
+  }
   if (segment === "asr" && capabilities.asrAvailable) {
     if (capabilities.liveAvailable) {
       ctx.liveRoomPermission ??= bindLiveRoomPermissionSettings(
@@ -640,10 +654,6 @@ function enterVoiceSearchLiveSegment(segment: VoiceSearchLiveSegment): void {
         (text, isError) => setStatus(elements, text, isError)
       );
       void ctx.liveRoomPermission.refresh();
-    }
-    if (capabilities.ocrAvailable) {
-      ctx.ocrModel?.dispose();
-      ctx.ocrModel = mountOcrModelPanel(elements.ocrModelHost);
     }
     if (ctx.offlineAsrModel) {
       void ctx.offlineAsrModel.refresh();

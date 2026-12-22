@@ -37,7 +37,7 @@ async function requestScan(target: OcrTarget) {
   if (typeof target === "string" && !state.settings.ocrEnabled) {
     const consent = await confirmDialog({
       title: "优先识别画面字幕",
-      message: "开启后，无字幕视频会按需在本机识别。首次需下载约 6.3 MB 模型，扫描可能额外读取整个分 P 的视频流（最高 720p）。画面留在本机，文字沿用自动概览等 AI 设置。开关随设置同步，每台设备单独下载。",
+      message: "将「画面字幕优先级」设为优先识别画面字幕：无字幕视频会按需在本机识别。首次需下载约 6.3 MB 模型，扫描可能额外读取整个分 P 的视频流（最高 720p）。画面留在本机，文字沿用自动概览等 AI 设置。设置会同步，每台设备单独下载。",
       confirmText: "开启识别"
     });
     if (!consent) return;

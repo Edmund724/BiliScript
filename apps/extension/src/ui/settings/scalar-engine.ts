@@ -186,6 +186,14 @@ interface ToggleFieldBinding<K extends BooleanSettingKey = BooleanSettingKey> {
   readonly onSaved?: (val: boolean, hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
 }
 
+interface BooleanSelectFieldBinding<K extends BooleanSettingKey = BooleanSettingKey> {
+  readonly kind: "boolean-select";
+  readonly key: K;
+  readonly getElement: (elements: SettingsElements) => HTMLSelectElement;
+  readonly patchState?: boolean;
+  readonly watchSync?: boolean;
+}
+
 interface SliderFieldBinding<K extends NumberSettingKey = NumberSettingKey> {
   readonly kind: "slider";
   readonly key: K;
@@ -217,6 +225,7 @@ interface DebouncedTextFieldBinding<K extends PlainStringSettingKey = PlainStrin
 type ScalarFieldBinding =
   | SelectFieldBinding
   | ToggleFieldBinding
+  | BooleanSelectFieldBinding
   | SliderFieldBinding
   | DebouncedTextFieldBinding;
 
@@ -360,9 +369,13 @@ function defineSelectBinding<K extends StringSettingKey, V extends KnownSettings
 
 function normalizeScalarBindingValue(binding: SelectFieldBinding, value: unknown): string;
 function normalizeScalarBindingValue(binding: ToggleFieldBinding, value: unknown): boolean;
+function normalizeScalarBindingValue(binding: BooleanSelectFieldBinding, value: unknown): boolean;
 function normalizeScalarBindingValue(binding: SliderFieldBinding, value: unknown): number;
 function normalizeScalarBindingValue(binding: DebouncedTextFieldBinding, value: unknown): string;
 function normalizeScalarBindingValue(binding: ScalarFieldBinding, value: unknown): unknown {
+  if (binding.kind === "boolean-select") {
+    return normalizeSettingField(binding.key, value);
+  }
   return binding.normalize ? binding.normalize(value) : normalizeSettingField(binding.key, value);
 }
 
@@ -724,7 +737,7 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     getElement: (el) => el.aiSystemPrompt
   },
   {
-    kind: "toggle",
+    kind: "boolean-select",
     key: "ocrEnabled",
     getElement: (el) => el.ocrEnabled,
     watchSync: true
@@ -1103,6 +1116,14 @@ function hydrateScalarField(
       syncToggleSwitch(el);
       break;
     }
+    case "boolean-select": {
+      const el = binding.getElement(elements);
+      const normalized = normalizeScalarBindingValue(binding, rawValue);
+      getToggleChannel(el).hydrate(normalized);
+      setCustomSelectValue(el, normalized ? "true" : "false");
+      initCustomSelect(el, "custom-select-wrapper");
+      break;
+    }
     case "slider": {
       const el = binding.getElement(elements);
       const normalized = normalizeScalarBindingValue(binding, rawValue);
@@ -1311,6 +1332,33 @@ function bindScalarFieldEvents(
             syncToggleSwitch(el);
             binding.onApply?.(baseline);
             scalarEffects[binding.key]?.(elements);
+            deps.syncSummary(binding.key);
+          }
+        });
+      });
+      break;
+    }
+    case "boolean-select": {
+      const el = binding.getElement(elements);
+      const channel = getToggleChannel(el);
+      const readBaseline = (): boolean => normalizeScalarBindingValue(binding, state.settings[binding.key]);
+      el.addEventListener("change", () => {
+        const val = el.value === "true";
+        const patch = buildSingleSettingPatch(binding.key, val);
+        void channel.commit({
+          elements,
+          readBaseline,
+          next: val,
+          patch,
+          applyOptimistic: () => {
+            if (binding.patchState !== false) {
+              state.patchSettings(patch);
+            }
+            deps.syncSummary(binding.key);
+          },
+          applyRollback: (baseline) => {
+            state.patchSettings(buildSingleSettingPatch(binding.key, baseline));
+            setCustomSelectValue(el, baseline ? "true" : "false");
             deps.syncSummary(binding.key);
           }
         });
