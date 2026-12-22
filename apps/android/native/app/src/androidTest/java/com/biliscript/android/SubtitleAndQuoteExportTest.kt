@@ -26,9 +26,11 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpSize
@@ -93,6 +95,7 @@ import java.io.File
 import java.io.OutputStream
 import java.io.IOException
 import java.net.Proxy
+import java.security.KeyStore
 import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -519,8 +522,8 @@ class SubtitleAndQuoteExportTest {
                         cues = main,
                         secondaryCues = secondary,
                         subtitleLoading = false,
-                        activeAsrTask = null,
-                        asrProgress = "",
+                        activeSubtitleTask = null,
+                        subtitleProgress = "",
                         searchQuery = query,
                         onSearchQueryChange = { query = it },
                         onSelectTrack = {},
@@ -586,6 +589,58 @@ class SubtitleAndQuoteExportTest {
         composeRule.onNodeWithTag("subtitle_export_downloads_button").assertIsDisplayed()
         composeRule.onNodeWithTag("subtitle_export_save_as_button").assertIsDisplayed()
         composeRule.onNodeWithText("取消").performClick()
+    }
+
+    @Test
+    fun missingVideoTrackRetriesOnlyOcrWithoutAnAsrProvider() {
+        val server = AsrServer()
+        val database = "ocr-workspace-${UUID.randomUUID()}.db"
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(server.client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        try {
+            val video = "BV1mAam6tEL8"
+            val clip = runBlocking {
+                store.refreshSettings().getOrThrow()
+                store.openVideo(video).getOrThrow()
+            }
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    ReaderWorkspaceScreen(
+                        route = ReaderRoute(input = video, clipKey = clip.clipKey, initialTab = READER_TAB_SUBTITLES),
+                        store = store,
+                        onExitVideo = {},
+                        onOpenSettings = {},
+                        onOpenAuthLogin = {}
+                    )
+                }
+            }
+            composeRule.waitUntil(10_000L) {
+                composeRule.onAllNodesWithTag("subtitle_ocr_start_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("subtitle_asr_start_button").assertDoesNotExist()
+            assertEquals(0, server.playRequests.get())
+            composeRule.onNodeWithTag("subtitle_ocr_start_button").performScrollTo().performClick()
+            composeRule.waitUntil(10_000L) {
+                composeRule.onAllNodesWithTag("subtitle_ocr_retry_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("subtitle_asr_retry_button").assertDoesNotExist()
+            composeRule.onNodeWithTag("subtitle_ocr_retry_button").performClick()
+            composeRule.waitUntil(10_000L) {
+                server.playRequests.get() == 2 &&
+                    composeRule.onAllNodesWithTag("subtitle_ocr_error_banner").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("DASH 视频轨", substring = true).assertIsDisplayed()
+            assertTrue(server.downloads.isEmpty())
+            assertTrue(server.uploads.isEmpty())
+        } finally {
+            store.close()
+            runBlocking { host.close() }
+            context.deleteDatabase(database)
+            KeyStore.getInstance("AndroidKeyStore").apply {
+                load(null)
+                deleteEntry(database)
+            }
+        }
     }
 
     @Test
@@ -802,7 +857,6 @@ class SubtitleAndQuoteExportTest {
                 }.getOrDefault(false)
             }
 
-            // Retry ASR through production button -> clears ONLY asrError and advances latestAsrRequestId
             composeRule.mainClock.autoAdvance = false
             composeRule.onNodeWithTag("subtitle_asr_retry_button").performClick()
             composeRule.mainClock.advanceTimeByFrame()
@@ -899,8 +953,8 @@ class SubtitleAndQuoteExportTest {
                                     cues = cues,
                                     secondaryCues = emptyList(),
                                     subtitleLoading = false,
-                                    activeAsrTask = null,
-                                    asrProgress = "",
+                                    activeSubtitleTask = null,
+                                    subtitleProgress = "",
                                     searchQuery = "",
                                     onSearchQueryChange = {},
                                     onSelectTrack = {},

@@ -185,6 +185,10 @@ internal data class VideoClip(
     }
 }
 
+internal enum class SubtitleTaskKind(val wire: String) {
+    ASR("asr"), OCR("ocr")
+}
+
 @Immutable
 internal data class ActiveTaskItem(
     val requestId: String,
@@ -200,6 +204,9 @@ internal data class ActiveTaskItem(
     val processStartedAtMs: Long? = null,
     val processElapsedMs: Long? = null
 ) {
+    val subtitleKind: SubtitleTaskKind?
+        get() = SubtitleTaskKind.entries.firstOrNull { it.wire == kind }
+
     companion object {
         fun fromJson(json: JSONObject): ActiveTaskItem = ActiveTaskItem(
             requestId = json.optStringOrDefault("requestId", ""),
@@ -606,7 +613,7 @@ internal sealed interface ReaderUiEvent {
     ) : ReaderUiEvent
 
     @Immutable
-    data class AsrReady(
+    data class SubtitlesReady(
         override val clipKey: String,
         override val requestId: String,
         val trackId: String? = null,
@@ -696,9 +703,9 @@ internal sealed interface ReaderUiEvent {
                     fraction = payload.optDoubleOrNull("fraction"),
                     previewJson = payload.optJSONObject("preview")?.let { JSONObject(it.toString()) }
                 )
-                "asr-ready" -> {
+                "asr-ready", "ocr-ready" -> {
                     val subtitles = payload.optJSONObject("subtitles")
-                    AsrReady(
+                    SubtitlesReady(
                         clipKey = clipKey,
                         requestId = requestId,
                         trackId = subtitles?.optNullableString("trackId"),

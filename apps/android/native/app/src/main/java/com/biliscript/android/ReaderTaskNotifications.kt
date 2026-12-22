@@ -28,6 +28,7 @@ internal class TaskNotice(task: JSONObject, clip: JSONObject) {
     val title = clip.optString("title").lineSequence().first()
     val label = when (kind) {
         "asr" -> "语音转写"
+        "ocr" -> "画面字幕识别"
         "overview" -> "章节概览"
         "chat" -> "视频对话"
         else -> error("此任务不支持后台运行，请在阅读器中操作。")
