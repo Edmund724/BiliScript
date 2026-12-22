@@ -71,7 +71,7 @@
 无字幕语音转写优先推荐以下免 Key 或带免费额度的内置预设：
 
 - **阿里云百炼（默认推荐 · 国内直连）**：前往 [阿里云百炼 API-KEY 页](https://bailian.console.aliyun.com/?tab=model#/api-key) 创建**华北2（北京）地域**通用 API Key，享每月 10 小时免费额度（`paraformer-v2`）。请在百炼控制台主动开启默认关闭的 **「免费额度用完即停」** 开关，避免超额扣费。
-- **浏览器内置离线（SenseVoice · 免 Key，预设第 2 位）**。首次使用时，点击下载约 230 MiB 的量化模型（`sensevoice-small-int8`）。默认从 ModelScope 下载，也可切换到 Hugging Face。模型保存在本机，支持中、粤、英、日、韩及句级时间戳。Chrome / Edge 可使用多线程，桌面端 Firefox 使用单线程。模型空闲后自动释放内存，下载的文件会保留。
+- **浏览器内置离线（SenseVoice · 免 Key，预设第 2 位）**。首次使用时，点击下载约 230 MiB 的量化模型（`sensevoice-small-int8`）。默认从 ModelScope 下载，也可切换到 HF 镜像（hf-mirror.com）或 Hugging Face 官方源。模型保存在本机，支持中、粤、英、日、韩及句级时间戳。Chrome / Edge 可使用多线程，桌面端 Firefox 使用单线程。模型空闲后自动释放内存，下载的文件会保留。
 - **Groq（推荐 · 需国外网络）**：前往 [Groq Console](https://console.groq.com/keys) 创建 `gsk_` API Key，需国外网络环境，享每日 8 小时免费额度 / 20 RPM，支持 `whisper-large-v3-turbo` 与 `whisper-large-v3`。
 - **腾讯云 ASR（国内直连）**：前往 [腾讯云 API 密钥管理](https://console.cloud.tencent.com/cam/capi) 创建子账号 `SecretId` / `SecretKey` 并开通语音识别服务（详见 [腾讯云 ASR 图文配置教程](./tencent-asr.md)），享每月 10 小时标准版免费通用引擎（`16k_zh` / `16k_zh-PY` / `16k_en`），可选填 `AppID` 额外开启每月 5 小时极速版免费额度，无需自备 COS。
 - **OpenRouter（需国外网络 · 免费模型）**：前往 [OpenRouter Keys](https://openrouter.ai/keys) 创建 `sk-or-v1-` API Key，需国外网络环境，内置 `fish-audio/transcribe-2-pro:free` 免费语音转写模型（受平台限流约束；OpenRouter 音频接口预检要求账户余额与 Key 额度至少 $0.50，免费模型本身不扣费）。

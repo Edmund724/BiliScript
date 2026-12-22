@@ -1,19 +1,27 @@
 export const OCR_MODEL_ID = "pp-ocrv6-tiny";
 
-function recognitionFile(file: string) {
+function sourceFilePaths(modelscope: string, huggingface: string) {
   return {
-    modelscope: "PP-OCRv6_tiny_rec_onnx/resolve/a0542d3d31b789512446abc4ddbdda0d48e764e8/" + file,
-    huggingface: "PP-OCRv6_tiny_rec_onnx/resolve/2612ab37152ae0a677521bae4e1e3d4fb4cf7c30/" + file
+    modelscope,
+    huggingface,
+    "hf-mirror": huggingface
   };
+}
+
+function recognitionFile(file: string) {
+  return sourceFilePaths(
+    "PP-OCRv6_tiny_rec_onnx/resolve/a0542d3d31b789512446abc4ddbdda0d48e764e8/" + file,
+    "PP-OCRv6_tiny_rec_onnx/resolve/2612ab37152ae0a677521bae4e1e3d4fb4cf7c30/" + file
+  );
 }
 
 export const OCR_MODEL_FILES = [
   {
     name: "det.onnx",
-    remotePath: {
-      modelscope: "PP-OCRv6_tiny_det_onnx/resolve/750411b8371743f219e6fd76c33372292f55f92f/inference.onnx",
-      huggingface: "PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx"
-    },
+    remotePath: sourceFilePaths(
+      "PP-OCRv6_tiny_det_onnx/resolve/750411b8371743f219e6fd76c33372292f55f92f/inference.onnx",
+      "PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx"
+    ),
     bytes: 1780590,
     sha256: "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8"
   },

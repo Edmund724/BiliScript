@@ -40,7 +40,7 @@ Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器（Compose 编�
 
 ## 画面字幕与媒体读取
 
-B 站确认当前分 P 没有可用字幕且允许完整播放时，可在「字幕」页点「识别画面字幕」。无需语音转写平台或 API Key。首次使用从 ModelScope 或 Hugging Face 下载 PP-OCRv6 tiny 的检测模型、识别模型和字典，合计约 6.3 MB。文件按[模型清单](../../packages/core/src/settings/ocr-model.ts)核对长度和 SHA-256，放在应用私有的免备份目录。
+B 站确认当前分 P 没有可用字幕且允许完整播放时，可在「字幕」页点「识别画面字幕」。无需语音转写平台或 API Key。首次使用从 ModelScope、HF 镜像（hf-mirror.com）或 Hugging Face 下载 PP-OCRv6 tiny 的检测模型、识别模型和字典，合计约 6.3 MB。文件按[模型清单](../../packages/core/src/settings/ocr-model.ts)核对长度和 SHA-256，放在应用私有的免备份目录。
 
 识别在设备上运行。视频帧不上传，失败不会启动云端语音转写。已开启的自动总结仍按原设置处理生成的字幕。手机会持续读取和解码视频，建议在 Wi-Fi 下使用。字幕位置不稳定、文字太少、非中文对白或需要旋转的视频可能漏识别。进度条旁可取消，取消或失败不会保存半成品。
 

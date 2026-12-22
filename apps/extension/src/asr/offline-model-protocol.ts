@@ -57,7 +57,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 function isSourceId(v: unknown): v is OfflineModelSourceId {
-  return v === "modelscope" || v === "huggingface";
+  return v === "modelscope" || v === "huggingface" || v === "hf-mirror";
 }
 
 function isFiniteNum(v: unknown): v is number {

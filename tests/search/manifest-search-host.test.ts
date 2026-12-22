@@ -17,6 +17,7 @@ describe("manifest：搜索与官方预设常驻域名权限（其余按需申�
       "https://jssz-boss.biliapi.net/*",
       "https://www.modelscope.cn/*",
       "https://*.modelscope.cn/*",
+      "https://hf-mirror.com/*",
       "https://huggingface.co/*",
       "https://*.hf.co/*",
       "https://*.huggingface.co/*"

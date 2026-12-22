@@ -2,8 +2,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { createOfflineModelDownloader } from "../../apps/extension/src/asr/offline-model-downloader.js";
 import {
+  OCR_MODEL_SPEC,
   SENSEVOICE_SMALL_INT8_MODEL_ID,
   SENSEVOICE_SMALL_INT8_SPEC,
+  getAlternateOfflineModelSource,
   getOfflineModelSourcePermissionOrigins,
   resolveOfflineModelFileUrl,
   type OfflineModelSpec
@@ -196,6 +198,14 @@ describe("SenseVoice 模型清单与 OPFS 隔离存储（offline-model-registry 
     expect(
       resolveOfflineModelFileUrl(SENSEVOICE_SMALL_INT8_SPEC, "huggingface", "tokens.json")
     ).toBe("https://huggingface.co/haixuantao/SenseVoiceSmall-onnx/resolve/main/tokens.json");
+    expect(
+      resolveOfflineModelFileUrl(SENSEVOICE_SMALL_INT8_SPEC, "hf-mirror", "tokens.json")
+    ).toBe("https://hf-mirror.com/haixuantao/SenseVoiceSmall-onnx/resolve/main/tokens.json");
+    expect(
+      resolveOfflineModelFileUrl(OCR_MODEL_SPEC, "hf-mirror", "det.onnx")
+    ).toBe(
+      "https://hf-mirror.com/PaddlePaddle/PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx"
+    );
     expect(getOfflineModelSourcePermissionOrigins(SENSEVOICE_SMALL_INT8_SPEC, "modelscope")).toEqual([
       "https://www.modelscope.cn/*",
       "https://*.modelscope.cn/*"
@@ -205,6 +215,13 @@ describe("SenseVoice 模型清单与 OPFS 隔离存储（offline-model-registry 
       "https://*.hf.co/*",
       "https://*.huggingface.co/*"
     ]);
+    expect(getOfflineModelSourcePermissionOrigins(SENSEVOICE_SMALL_INT8_SPEC, "hf-mirror")).toEqual([
+      "https://hf-mirror.com/*",
+      "https://*.hf.co/*"
+    ]);
+    expect(getAlternateOfflineModelSource(SENSEVOICE_SMALL_INT8_SPEC, "modelscope")).toBe("hf-mirror");
+    expect(getAlternateOfflineModelSource(SENSEVOICE_SMALL_INT8_SPEC, "hf-mirror")).toBe("huggingface");
+    expect(getAlternateOfflineModelSource(SENSEVOICE_SMALL_INT8_SPEC, "huggingface")).toBe("modelscope");
   });
 
   it("OPFS 写入 .part、提交、校验、读取与删除闭环在有无 move() 下均正常", async () => {
@@ -377,7 +394,7 @@ describe("流式模型下载器（asr/offline-model-downloader）", () => {
 
     expect(failed.phase).toBe("error");
     expect(failed.error).toContain("大小校验失败");
-    expect(failed.error).toContain("HuggingFace");
+    expect(failed.error).toContain("HF 镜像");
     expect(requestedUrls).toHaveLength(1);
     expect(mem.listAllPaths().some((p) => p.endsWith(".part"))).toBe(false);
   });
@@ -434,7 +451,7 @@ describe("流式模型下载器（asr/offline-model-downloader）", () => {
     expect(events[events.length - 1]?.phase).toBe("not-installed");
   });
 
-  it("主源网络失败且备用源已授权时自动回退至 HuggingFace 并标记 fallbackUsed", async () => {
+  it("主源网络失败且备用源已授权时依次回退至 HF 镜像和 HuggingFace 并标记 fallbackUsed", async () => {
     const mem = createMemoryOpfsRoot();
     const store = createOfflineModelStore({ getRootDirectory: async () => mem.root });
     const attemptedHosts: string[] = [];
@@ -458,11 +475,60 @@ describe("流式模型下载器（asr/offline-model-downloader）", () => {
       allowFallback: true
     });
 
-    expect(attemptedHosts).toEqual(["www.modelscope.cn", "huggingface.co"]);
+    expect(attemptedHosts).toEqual(["www.modelscope.cn", "hf-mirror.com", "huggingface.co"]);
     expect(result.phase).toBe("error");
     expect(result.sourceId).toBe("huggingface");
     expect(result.fallbackUsed).toBe(true);
     expect(result.error).toContain("HTTP 502");
+  });
+
+  it("主源网络失败时自动切换至 HF 镜像并完成下载", async () => {
+    const mem = createMemoryOpfsRoot();
+    const store = createOfflineModelStore({
+      getRootDirectory: async () => mem.root,
+      now: () => 1_700_000_002_000
+    });
+    const bytes = new Uint8Array(64).fill(3);
+    const miniSpec: OfflineModelSpec = {
+      ...SENSEVOICE_SMALL_INT8_SPEC,
+      id: "mini-fallback-mirror",
+      totalBytes: bytes.byteLength,
+      files: [{ name: "model_quant.onnx", bytes: bytes.byteLength, sha256: sha256Hex(bytes) }]
+    };
+    const requestedUrls: string[] = [];
+
+    const downloader = createOfflineModelDownloader({
+      store,
+      resolveSpec: (id) => (id === miniSpec.id ? miniSpec : null),
+      progressIntervalMs: 0,
+      maxRetriesPerSource: 0,
+      hasSourcePermission: async () => true,
+      fetchFn: async (url) => {
+        requestedUrls.push(url);
+        if (url.includes("modelscope.cn")) {
+          return new Response(null, { status: 503 });
+        }
+        if (url.includes("hf-mirror.com")) {
+          return makeStreamingResponse(bytes, 16);
+        }
+        return new Response(null, { status: 500 });
+      }
+    });
+
+    const result = await downloader.download({
+      modelId: miniSpec.id,
+      sourceId: "modelscope",
+      allowFallback: true
+    });
+
+    expect(requestedUrls).toEqual([
+      "https://www.modelscope.cn/models/iic/SenseVoiceSmall-onnx/resolve/master/model_quant.onnx",
+      "https://hf-mirror.com/haixuantao/SenseVoiceSmall-onnx/resolve/main/model_quant.onnx"
+    ]);
+    expect(result.phase).toBe("ready");
+    expect(result.sourceId).toBe("hf-mirror");
+    expect(result.fallbackUsed).toBe(true);
+    expect(await store.verifyIntegrity(miniSpec)).toBe(true);
   });
 
   it("同模型并发 startDownload 自动去重并共享进行中任务", async () => {

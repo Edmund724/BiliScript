@@ -64,7 +64,8 @@ internal class NativeOcr(private val directory: File, private val http: NativeHt
         repeat(10) {
             checkActive()
             require(target.username.isEmpty() && target.password.isEmpty() &&
-                (target.belongsTo("modelscope.cn") || target.belongsTo("huggingface.co") || target.belongsTo("hf.co")))
+                (target.belongsTo("modelscope.cn") || target.belongsTo("hf-mirror.com") ||
+                    target.belongsTo("huggingface.co") || target.belongsTo("hf.co")))
             http.openModel(download, target.toString()).use { response ->
                 if (response.isRedirect) {
                     target = checkNotNull(target.resolve(checkNotNull(response.header("Location"))))
@@ -104,6 +105,7 @@ internal class NativeOcr(private val directory: File, private val http: NativeHt
             val paths = spec.getJSONObject("remotePath")
             val urls = listOf(
                 "https://www.modelscope.cn/models/PaddlePaddle/" + paths.getString("modelscope"),
+                "https://hf-mirror.com/PaddlePaddle/" + paths.getString("hf-mirror") + "?download=true",
                 "https://huggingface.co/PaddlePaddle/" + paths.getString("huggingface") + "?download=true"
             )
             val temp = File.createTempFile("ocr-", ".part", directory)

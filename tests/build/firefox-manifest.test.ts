@@ -75,9 +75,10 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(derived.host_permissions).toContain("https://member.bilibili.com/*");
     expect(derived.host_permissions).toContain("https://jssz-boss.biliapi.net/*");
     expect(derived.host_permissions).toContain("https://www.modelscope.cn/*");
+    expect(derived.host_permissions).toContain("https://hf-mirror.com/*");
     expect(derived.host_permissions).toContain("https://huggingface.co/*");
-    expect(derived.host_permissions).toHaveLength(41);
-    expect(new Set(derived.host_permissions).size).toBe(41);
+    expect(derived.host_permissions).toHaveLength(42);
+    expect(new Set(derived.host_permissions).size).toBe(42);
     expect(new Set(derived.host_permissions)).toEqual(
       new Set([...chromiumManifest.host_permissions, LIVE_MATCH_PATTERN, ...expectedPresetOrigins])
     );
@@ -243,6 +244,7 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(chromiumCsp?.extension_pages).toBe("script-src 'self' 'wasm-unsafe-eval'; object-src 'self'");
     expect(chromiumCsp?.sandbox).toContain("sandbox allow-scripts");
     expect(chromiumManifest.host_permissions).toContain("https://www.modelscope.cn/*");
+    expect(chromiumManifest.host_permissions).toContain("https://hf-mirror.com/*");
     expect(chromiumManifest.host_permissions).toContain("https://huggingface.co/*");
 
     const derived = deriveFirefoxManifest(chromiumManifest, {

@@ -136,6 +136,12 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     const secondaryBtn = buttons[1]!;
     const statusBadge = controller.element.querySelector<HTMLElement>(".offline-asr-status")!;
     const progressBar = controller.element.querySelector<HTMLElement>(".offline-asr-bar")!;
+    const sourceSelect = controller.element.querySelector<HTMLSelectElement>("select")!;
+    expect([...sourceSelect.options].map((option) => option.value)).toEqual([
+      "modelscope",
+      "hf-mirror",
+      "huggingface"
+    ]);
 
     primaryBtn.click();
     await vi.waitFor(() => {
@@ -197,8 +203,33 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     expect(statusBadge.textContent).toBe("下载失败");
     expect(primaryBtn.textContent).toBe("重试下载");
     expect(secondaryBtn.hidden).toBe(false);
-    expect(secondaryBtn.textContent).toContain("HuggingFace");
+    expect(secondaryBtn.textContent).toContain("HF 镜像");
 
+    secondaryBtn.click();
+    await vi.waitFor(() => {
+      expect(requestOrigins).toHaveBeenLastCalledWith([
+        "https://hf-mirror.com/*",
+        "https://*.hf.co/*"
+      ]);
+    });
+    const lastDownload = sentOps[sentOps.length - 1];
+    expect(lastDownload).toMatchObject({
+      type: "offline-asr-model",
+      op: "download",
+      sourceId: "hf-mirror"
+    });
+    await vi.waitFor(() => {
+      expect(secondaryBtn.disabled).toBe(false);
+    });
+
+    fakePort.emit(
+      makeSnapshot({
+        phase: "error",
+        sourceId: "hf-mirror",
+        error: "镜像超时"
+      })
+    );
+    expect(secondaryBtn.textContent).toContain("HuggingFace");
     secondaryBtn.click();
     await vi.waitFor(() => {
       expect(requestOrigins).toHaveBeenLastCalledWith([
@@ -207,8 +238,7 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
         "https://*.huggingface.co/*"
       ]);
     });
-    const lastDownload = sentOps[sentOps.length - 1];
-    expect(lastDownload).toMatchObject({
+    expect(sentOps[sentOps.length - 1]).toMatchObject({
       type: "offline-asr-model",
       op: "download",
       sourceId: "huggingface"

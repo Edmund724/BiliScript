@@ -55,6 +55,7 @@ describe("manifest：ASR 音频 CDN 的最窄 host 权限（工单 04）", () =>
       "https://jssz-boss.biliapi.net/*",
       "https://www.modelscope.cn/*",
       "https://*.modelscope.cn/*",
+      "https://hf-mirror.com/*",
       "https://huggingface.co/*",
       "https://*.hf.co/*",
       "https://*.huggingface.co/*"

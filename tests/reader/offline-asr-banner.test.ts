@@ -475,7 +475,7 @@ describe("视频页一键下载转写横幅全交互流程", () => {
     expect(startTranscribe).toHaveBeenCalledWith({ runId: 7 });
   });
 
-  it("点击取消发送 op: cancel 回退可重试，且不自动启动转写；网络失败可切换 HuggingFace 备用源按需授权重试", async () => {
+  it("点击取消发送 op: cancel 回退可重试，且不自动启动转写；网络失败可切换 HF 镜像备用源按需授权重试", async () => {
     mountBannerHost();
     const fakePort = createFakePort();
     const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
@@ -554,21 +554,20 @@ describe("视频页一键下载转写横幅全交互流程", () => {
     expect(banner?.dataset.phase).toBe("error");
     expect(banner?.querySelector('[role="alert"]')?.textContent).toContain("网络连接超时");
     const switchBtn = banner?.querySelector<HTMLButtonElement>('[data-offline-asr-action="switch-source"]');
-    expect(switchBtn?.textContent).toContain("HuggingFace");
+    expect(switchBtn?.textContent).toContain("HF 镜像");
 
     fireClick(switchBtn ?? null);
     await flushMicrotasks();
 
     expect(requestOrigins).toHaveBeenCalledWith([
-      "https://huggingface.co/*",
-      "https://*.hf.co/*",
-      "https://*.huggingface.co/*"
+      "https://hf-mirror.com/*",
+      "https://*.hf.co/*"
     ]);
     expect(sendModelOp).toHaveBeenCalledWith({
       type: "offline-asr-model",
       op: "download",
       modelId: SENSEVOICE_SMALL_INT8_MODEL_ID,
-      sourceId: "huggingface",
+      sourceId: "hf-mirror",
       allowFallback: true
     });
   });

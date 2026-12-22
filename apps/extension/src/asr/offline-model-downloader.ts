@@ -81,6 +81,21 @@ function clampProgress(downloadedBytes: number, totalBytes: number): number {
   return ratio;
 }
 
+function listAlternateSources(
+  spec: OfflineModelSpec,
+  primarySource: OfflineModelSourceId
+): readonly OfflineModelSourceId[] {
+  const sources: OfflineModelSourceId[] = [];
+  const seen = new Set<OfflineModelSourceId>([primarySource]);
+  let next = getAlternateOfflineModelSource(spec, primarySource);
+  while (next && !seen.has(next)) {
+    sources.push(next);
+    seen.add(next);
+    next = getAlternateOfflineModelSource(spec, next);
+  }
+  return sources;
+}
+
 function buildIdleSnapshot(
   spec: OfflineModelSpec,
   storageStatus: Awaited<ReturnType<OfflineModelStore["getStatus"]>>,
@@ -410,25 +425,42 @@ export function createOfflineModelDownloader(
           if (isAbortError(primaryError, controller.signal)) {
             throw primaryError;
           }
-          const alternateSource = allowFallback
-            ? getAlternateOfflineModelSource(spec, primarySource)
-            : null;
-          if (!alternateSource) {
+          const alternateSources = allowFallback
+            ? listAlternateSources(spec, primarySource)
+            : [];
+          if (alternateSources.length === 0) {
             throw primaryError;
           }
-          const alternateAllowed = await hasSourcePermission(spec, alternateSource);
-          if (!alternateAllowed) {
+          let lastError: unknown = primaryError;
+          const deniedSources = new Set<OfflineModelSourceId>();
+          for (const alternateSource of alternateSources) {
+            const alternateAllowed = await hasSourcePermission(spec, alternateSource);
+            if (!alternateAllowed) {
+              deniedSources.add(alternateSource);
+              continue;
+            }
+            try {
+              return await downloadWithRetriesForSource(
+                spec,
+                alternateSource,
+                true,
+                job,
+                options.onProgress
+              );
+            } catch (alternateError) {
+              if (isAbortError(alternateError, controller.signal)) {
+                throw alternateError;
+              }
+              lastError = alternateError;
+            }
+          }
+          const nextSource = getAlternateOfflineModelSource(spec, job.snapshot.sourceId);
+          if (nextSource && deniedSources.has(nextSource)) {
             throw new Error(
-              `${getErrorMessage(primaryError)}；可切换至 ${getOfflineModelSource(spec, alternateSource).label} 并授权后重试`
+              `${getErrorMessage(lastError)}；可切换至 ${getOfflineModelSource(spec, nextSource).label} 并授权后重试`
             );
           }
-          return await downloadWithRetriesForSource(
-            spec,
-            alternateSource,
-            true,
-            job,
-            options.onProgress
-          );
+          throw lastError;
         }
       } catch (error) {
         await store.cleanupPartFiles(spec.id).catch(() => {});

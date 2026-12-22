@@ -37,7 +37,7 @@ BiliScript 是一个自带 API Key（bring-your-own-key）的浏览器扩展。�
 
 ### 画面字幕识别
 
-画面识别默认关闭。开关随浏览器设置同步，每台设备需单独确认下载约 6.3 MB 的 PP-OCRv6 tiny 权重和字典。默认从魔搭的 PaddlePaddle 仓库下载，申请 `modelscope.cn` 及其子域名的可选权限。下载失败时，已获授权的 Hugging Face 备用源可自动接续，否则需手动切换并授权 `huggingface.co` 和 `hf.co` 及其分发子域名。两个源使用相同的 SHA-256 校验值。文件在本机校验后存入扩展专用文件系统，可从设置中删除。
+画面识别默认关闭。开关随浏览器设置同步，每台设备需单独确认下载约 6.3 MB 的 PP-OCRv6 tiny 权重和字典。默认从魔搭的 PaddlePaddle 仓库下载，申请 `modelscope.cn` 及其子域名的可选权限。下载失败时，已获授权的 HF 镜像（`hf-mirror.com`，下载会重定向至 `hf.co` 分发子域名）或 Hugging Face 官方源（`huggingface.co` 和 `hf.co` 及其分发子域名）可自动接续，否则需手动切换并授权对应域名。三个源使用相同的 SHA-256 校验值。文件在本机校验后存入扩展专用文件系统，可从设置中删除。
 
 启用后，打开字幕页或使用需要字幕的功能时，若 B 站普通投稿没有站点字幕或可用缓存，扩展可自动检测画面字幕。「全部自动」允许在打开视频时检测。你也可在字幕轨菜单主动识别。检测和扫描会额外请求 B 站视频流，最高 720p，可能读取当前整个分 P。扩展在本机解码、识别和展示框选预览，画面不作为 OCR 请求上传，不将视频帧写入字幕缓存。
 
@@ -141,7 +141,7 @@ BiliScript 使用浏览器扩展存储，不使用任何云端服务：
 - `https://api.tavily.com/*`、`https://api.firecrawl.dev/*`、`https://api.exa.ai/*`：内置免 Key 搜索与 Exa 平台域名，随扩展声明为常驻主机权限。前两者仅在联网搜索开启且需要视频外检索时发送模型生成的查询词并取回结果，关闭联网搜索开关后不再发往该域；Exa 仅在你配置了自己的 API Key 并选用时通信；
 - `https://api.deepseek.com/*`、`https://api-inference.modelscope.cn/*`、`https://api.siliconflow.cn/*`、`https://token.sensenova.cn/*`、`https://developer.amd.com.cn/*`、`https://opencode.ai/*`、`https://api.openai.com/*`、`https://generativelanguage.googleapis.com/*`、`https://api.kimi.com/*`、`https://open.bigmodel.cn/*`、`https://coding.dashscope.aliyuncs.com/*`、`https://dashscope.aliyuncs.com/*`、`https://api.stepfun.com/*`、`https://token-plan-cn.xiaomimimo.com/*`、`https://api.xiaomimimo.com/*`、`https://api.minimaxi.com/*`、`https://openrouter.ai/*`：官方 AI 平台接口域名，随扩展声明为常驻主机权限，仅在你选择并配置对应平台、触发总结、对话、拉取模型、原生联网或对应语音转写时实际通信；
 - `https://api.groq.com/*`、`https://asr.tencentcloudapi.com/*`、`https://asr.cloud.tencent.com/*`、`https://*.oss-cn-beijing.aliyuncs.com/*`、`https://*.oss-cn-wulanchabu.aliyuncs.com/*`、`https://member.bilibili.com/*`、`https://jssz-boss.biliapi.net/*`：官方语音转写平台及音频分发域名，随扩展声明为常驻主机权限，仅在你选择对应转写平台并触发转写、测试或模型拉取时通信；必剪请求不携带登录 Cookie 或 API Key；
-- `https://www.modelscope.cn/*`、`https://*.modelscope.cn/*`、`https://huggingface.co/*`、`https://*.hf.co/*`、`https://*.huggingface.co/*`：离线语音与画面字幕模型下载源，随扩展声明为常驻主机权限，仅在你点击下载或切换下载源时通信；
+- `https://www.modelscope.cn/*`、`https://*.modelscope.cn/*`、`https://hf-mirror.com/*`、`https://huggingface.co/*`、`https://*.hf.co/*`、`https://*.huggingface.co/*`：离线语音与画面字幕模型下载源，随扩展声明为常驻主机权限，仅在你点击下载或切换下载源时通信；
 - 其余自定义中转域名与本机地址（`http://*/*`、`https://*/*`、`ws://*/*`、`wss://*/*`）：保留为可选主机权限，仅在配置自定义端点、本地服务（如 llama.cpp / 本地 Whisper）、本机 Agent 桥接或本地字幕服务时按需申请；自定义域在保存、测试或拉取模型时通过扩展弹窗 `permission-grant.html` 授权，本机与自定义地址不常驻。
 
 BiliScript 不会利用上述权限监控你的一般浏览行为。

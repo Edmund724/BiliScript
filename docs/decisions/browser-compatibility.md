@@ -18,7 +18,7 @@
 ### 离线语音与画面字幕模型
 
 - 两端共用 ONNX Runtime Web 和 Silero VAD。构建时按清单复制运行时与检测模型，单独检查核心代码和完整安装包的体积。扩展页 CSP 允许 `wasm-unsafe-eval`，运行时脚本和 WASM 均来自扩展包。
-- 两端的 SenseVoice 和 PP-OCRv6 tiny 模型由用户按需下载，校验后保存在扩展的 OPFS。魔搭与 Hugging Face 下载源域名随包声明为常驻主机权限，仅在下载时访问。扩展页未启用跨源隔离时，每个 WASM 实例使用单线程。Silero 用于需要本地语音切分的转写平台，初始化失败时回退到能量检测。
+- 两端的 SenseVoice 和 PP-OCRv6 tiny 模型由用户按需下载，校验后保存在扩展的 OPFS。魔搭、HF 镜像（hf-mirror.com）与 Hugging Face 下载源域名随包声明为常驻主机权限，仅在下载时访问。扩展页未启用跨源隔离时，每个 WASM 实例使用单线程。Silero 用于需要本地语音切分的转写平台，初始化失败时回退到能量检测。
 - 画面字幕识别由离屏页按时间顺序取帧、判断画面变化，交给专用 Worker 执行探测与区域识别。Chromium 使用一个 Worker，沿用 ONNX Runtime 的 WASM 线程策略。Firefox 使用两个 Worker，各自运行单线程 WASM。每个 Worker 同时只处理一帧，离屏页可继续取帧，每批采样结束后等全部结果返回再按采样位置合并。Worker 创建、传帧或推理失败，或单帧超过 30 秒未返回时，离屏页终止本次任务的全部 Worker，串行补算未完成的帧并继续扫描。任务结束或取消时释放 Worker 和保留的帧。
 
 ### 事件页隐藏内嵌框架承载离屏与网络规则源适配

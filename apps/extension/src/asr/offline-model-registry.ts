@@ -6,7 +6,7 @@ export { OCR_MODEL_ID };
 export const OCR_DETECTOR_ID = `${OCR_MODEL_ID}-det`;
 export const OCR_RECOGNIZER_ID = `${OCR_MODEL_ID}-rec`;
 
-export type OfflineModelSourceId = "modelscope" | "huggingface";
+export type OfflineModelSourceId = "modelscope" | "huggingface" | "hf-mirror";
 
 export interface OfflineModelFileSpec {
   readonly name: string;
@@ -55,10 +55,10 @@ const SENSEVOICE_SMALL_INT8_FILES: readonly OfflineModelFileSpec[] = [
   }
 ];
 
-function modelSources(paths: Readonly<Record<OfflineModelSourceId, string>>) {
+function modelSources(paths: Readonly<Record<"modelscope" | "huggingface", string>>) {
   return {
     defaultSource: "modelscope",
-    fallbackOrder: ["modelscope", "huggingface"],
+    fallbackOrder: ["modelscope", "hf-mirror", "huggingface"],
     sources: {
       modelscope: {
         id: "modelscope",
@@ -66,9 +66,15 @@ function modelSources(paths: Readonly<Record<OfflineModelSourceId, string>>) {
         baseUrl: "https://www.modelscope.cn/models/" + paths.modelscope,
         permissionOrigins: ["https://www.modelscope.cn/*", "https://*.modelscope.cn/*"]
       },
+      "hf-mirror": {
+        id: "hf-mirror",
+        label: "HF 镜像（hf-mirror.com）",
+        baseUrl: "https://hf-mirror.com/" + paths.huggingface,
+        permissionOrigins: ["https://hf-mirror.com/*", "https://*.hf.co/*"]
+      },
       huggingface: {
         id: "huggingface",
-        label: "HuggingFace（备用源）",
+        label: "HuggingFace（官方源）",
         baseUrl: "https://huggingface.co/" + paths.huggingface,
         permissionOrigins: ["https://huggingface.co/*", "https://*.hf.co/*", "https://*.huggingface.co/*"]
       }
@@ -96,7 +102,7 @@ export const OCR_MODEL_SPEC = {
 } as const satisfies OfflineModelSpec;
 
 export function isOfflineModelSourceId(value: unknown): value is OfflineModelSourceId {
-  return value === "modelscope" || value === "huggingface";
+  return value === "modelscope" || value === "huggingface" || value === "hf-mirror";
 }
 
 export function getOfflineModelSpec(modelId: string = SENSEVOICE_SMALL_INT8_MODEL_ID): OfflineModelSpec | null {
@@ -138,10 +144,10 @@ export function getAlternateOfflineModelSource(
   spec: OfflineModelSpec,
   currentSource: OfflineModelSourceId
 ): OfflineModelSourceId | null {
-  for (const candidate of spec.fallbackOrder) {
-    if (candidate !== currentSource) {
-      return candidate;
-    }
-  }
-  return null;
+  const index = spec.fallbackOrder.indexOf(currentSource);
+  const candidates =
+    index < 0
+      ? spec.fallbackOrder
+      : [...spec.fallbackOrder.slice(index + 1), ...spec.fallbackOrder.slice(0, index)];
+  return candidates.find((candidate) => candidate !== currentSource) ?? null;
 }

@@ -57,6 +57,7 @@
     "https://jssz-boss.biliapi.net/*",
     "https://www.modelscope.cn/*",
     "https://*.modelscope.cn/*",
+    "https://hf-mirror.com/*",
     "https://huggingface.co/*",
     "https://*.hf.co/*",
     "https://*.huggingface.co/*"

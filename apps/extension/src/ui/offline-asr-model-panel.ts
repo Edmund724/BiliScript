@@ -47,6 +47,12 @@ function formatMb(bytes: number): string {
   return `${(Math.max(0, bytes) / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function formatSourceShortName(sourceId: OfflineModelSourceId): string {
+  if (sourceId === "modelscope") return "魔搭";
+  if (sourceId === "hf-mirror") return " HF 镜像 ";
+  return " Hugging Face ";
+}
+
 function formatSpeed(bps: number): string {
   if (!Number.isFinite(bps) || bps <= 0) return "";
   return bps >= 1024 * 1024 ? `${(bps / (1024 * 1024)).toFixed(1)} MB/s` : `${Math.round(bps / 1024)} KB/s`;
@@ -301,7 +307,7 @@ export function mountOfflineAsrModelPanel(
     if (disposed) return;
     const busy = busyOp !== null;
     const phase = snapshot.phase;
-    const sourceName = selectedSource === "modelscope" ? "魔搭" : " Hugging Face ";
+    const sourceName = formatSourceShortName(selectedSource);
     const effectiveError = localError || (phase === "error" ? snapshot.error ?? "下载失败" : "");
     section.dataset.phase = phase;
     statusBadge.dataset.phase = phase;
