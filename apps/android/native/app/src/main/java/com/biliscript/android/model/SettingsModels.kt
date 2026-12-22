@@ -264,7 +264,8 @@ internal data class ProviderItem(
     val chatAvailable: Boolean = false,
     val defaultAvailable: Boolean = false,
     val translationAvailable: Boolean = false,
-    val modelLabels: Map<String, String> = emptyMap()
+    val modelLabels: Map<String, String> = emptyMap(),
+    val protocolBaseUrls: Map<String, String> = emptyMap()
 ) {
     fun toInput(apiKey: String? = null): ProviderInput = ProviderInput(
         id = id,
@@ -317,6 +318,9 @@ internal data class ProviderItem(
                 translationAvailable = json.optBoolean("translationAvailable"),
                 modelLabels = json.optJSONObject("modelLabels")?.let { labels ->
                     labels.keys().asSequence().associateWith { labels.getString(it) }
+                }.orEmpty(),
+                protocolBaseUrls = json.optJSONObject("protocolBaseUrls")?.let { urls ->
+                    urls.keys().asSequence().associateWith { urls.getString(it) }
                 }.orEmpty()
             )
         }

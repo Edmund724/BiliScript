@@ -20,6 +20,7 @@ export interface ReaderProvider {
   model?: string;
   models?: string[];
   protocol?: string;
+  protocolBaseUrls?: Record<string, string>;
   enabled?: boolean;
   requiresKey?: boolean;
   hasSavedKey?: boolean;

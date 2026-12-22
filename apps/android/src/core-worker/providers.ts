@@ -6,12 +6,12 @@ import { normalizeAsrProvider } from "@biliscript/core/asr/asr-provider-normaliz
 import { decodeTencentCredentials, encodeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
-import { isAiProtocol, type AiProtocol } from "@biliscript/core/settings/ai-protocol";
+import { AI_PROTOCOLS, isAiProtocol, type AiProtocol } from "@biliscript/core/settings/ai-protocol";
 import { AI_PRESET_API_KEY_URLS, ASR_PRESET_API_KEY_URLS } from "@biliscript/core/settings/preset-key-urls";
 import {
   ASR_PROVIDER_PRESETS, DEEPSEEK_API_KEY_URL, DEEPSEEK_ASR_PRESET_ID, PRESETS, SEARCH_PROVIDER_PRESETS,
   SILICONFLOW_API_KEY_URL,
-  effectivePresetBaseUrl, normalizeBaseUrl, type AiProviderPreset
+  effectivePresetBaseUrl, normalizeBaseUrl, presetBaseUrlForProtocol, type AiProviderPreset
 } from "@biliscript/core/settings/presets";
 import {
   buildModelChoices, displayModelName, isEnabledAiProvider, modelAvailability, normalizeProviderModels,
@@ -27,7 +27,6 @@ export type Providers = Record<Family, Provider[]>;
 export const defaultAiPresetId = "deepseek";
 export const aiPresets: readonly AiProviderPreset[] = [
   ...PRESETS.filter(item => item.id !== "custom" && item.id !== "ollama"),
-  { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", requiresKey: true },
   { id: "anthropic", name: "Anthropic", baseUrl: "https://api.anthropic.com", protocol: "anthropic", requiresKey: true }
 ];
 
@@ -43,6 +42,7 @@ const presets: Record<Family, ReaderProvider[]> = {
   ai: [
     ...aiPresets.map(item => ({
       id: item.id, name: item.name, baseUrl: effectivePresetBaseUrl({}, item),
+      protocolBaseUrls: Object.fromEntries(AI_PROTOCOLS.map(protocol => [protocol, presetBaseUrlForProtocol(item, protocol)])),
       ...(item.id === defaultAiPresetId ? { models: ["deepseek-flash"] } : {}),
       requiresKey: item.requiresKey, protocol: item.protocol ?? "openai"
     })),
@@ -69,7 +69,6 @@ export function family(kind: ReaderProviderKind): Family {
 const presetKeyUrls: Record<Family, Record<string, string>> = {
   ai: {
     ...AI_PRESET_API_KEY_URLS,
-    openai: "https://platform.openai.com/api-keys",
     anthropic: "https://platform.claude.com/keys/api-keys",
     [SILICONFLOW_TRANSLATE_PROVIDER_ID]: SILICONFLOW_API_KEY_URL
   },
@@ -125,7 +124,7 @@ export function normalize(kind: Family, input: ReaderProviderInput, saved: Provi
   const apiKey = input.apiKey === undefined ? previous?.apiKey ?? "" : credential(input.apiKey, type);
   const requiresKey = preset?.requiresKey ?? input.requiresKey !== false;
   if (kind === "ai") {
-    const protocol = input.protocol ?? preset?.protocol;
+    const protocol = input.protocol ?? (presetId === "openai" ? "openai" : preset?.protocol);
     const models = normalizeProviderModels(input);
     return { ...common, models, protocol: isAiProtocol(protocol) ? protocol : "openai", requiresKey, apiKey };
   }
