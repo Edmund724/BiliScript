@@ -30,7 +30,10 @@ body.player-full-win #biliscript-reading-view:not([data-biliscript-detached="1"]
 body[data-biliscript-reader-mode="1"]:has(
   .bili-header__bar .v-popover-wrap:hover,
   .bili-header__bar .v-popover-wrap:focus-within,
-  .bili-header__bar .center-search__bar:focus-within
+  .bili-header__bar .center-search__bar:focus-within,
+  .top-bar :is(.right-side-item.active, .right-side-item.hover, .logo.activated),
+  .top-bar .bew-popover:not([style*="display: none"]):not([style*="display:none"]),
+  .top-bar :is(#search-dropdown, #search-suggestion, #search-wrap:focus-within)
 ) #biliscript-reading-view {
   z-index: 1001;
 }
