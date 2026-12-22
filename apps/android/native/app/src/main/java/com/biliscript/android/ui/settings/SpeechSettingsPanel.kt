@@ -3,19 +3,34 @@ package com.biliscript.android.ui.settings
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -24,22 +39,47 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.ui.chat.ChatSpeech
 import com.biliscript.android.ui.chat.rememberChatSpeech
 import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.android.ui.theme.BiliDangerButton
+import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.cardRadius
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URI
 
 private fun JSONArray.rows() = List(length()) { getJSONObject(it) }
+
+private fun ttsLogoId(kind: String): String = when (kind) {
+    "sambert" -> "qwen"
+    "azure" -> ""
+    else -> kind
+}
+
+private fun ttsAddress(row: JSONObject, preset: JSONObject): String {
+    val kind = row.optString("kind")
+    val baseUrl = row.optString("baseUrl").trim()
+    if (kind == "azure") return baseUrl
+    if (kind == "sambert") return baseUrl.ifBlank { "dashscope.aliyuncs.com" }
+    val raw = baseUrl.ifBlank { preset.optString("baseUrl") }
+    return runCatching { URI(raw).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: raw
+}
 
 @Composable
 private fun SystemVoices(selected: String, onSelect: (String) -> Unit) {
@@ -65,7 +105,7 @@ private fun SystemVoices(selected: String, onSelect: (String) -> Unit) {
 }
 
 @Composable
-internal fun SpeechSettingsPanel(host: ReaderHost) {
+internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var state by remember(host) { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf("") }
@@ -96,52 +136,128 @@ internal fun SpeechSettingsPanel(host: ReaderHost) {
         }
     }
     LaunchedEffect(host) { update(JSONObject()) }
-    if (error.isNotBlank() && editing == null) {
-        TextButton(onClick = { update(JSONObject()) }) { Text(error) }
+    val data = state
+    if (data == null) {
+        if (error.isNotBlank()) {
+            SettingsGroupCard(title = "语音合成", modifier = modifier) {
+                Text(error, style = MaterialTheme.typography.bodyMedium, color = BiliScriptTheme.colors.danger)
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
+                BiliSecondaryButton(text = "重试", onClick = { update(JSONObject()) })
+            }
+        }
+        return
     }
-    val data = state ?: return
     val rows = data.getJSONArray("providers").rows()
     val presets = data.getJSONArray("presets").rows()
     fun preset(row: JSONObject) = presets.first { it.getString("kind") == row.getString("kind") }
     val active = data.getString("activeId")
     val selected = rows.firstOrNull { it.getString("id") == active }
-    SettingsGroupCard("朗读") {
-        SettingsPickerRow(
-            "朗读平台", listOf(SettingsOption("", "系统语音")) + rows.map {
-                SettingsOption(it.getString("id"), it.getString("name"), preset(it).getString("quota"))
-            }, active, { update(JSONObject().put("activeId", it)) }, enabled = !busy, testTag = "tts_active",
-            searchKey = "tts.platform"
-        )
-        if (selected == null) SystemVoices(data.getString("voice")) { update(JSONObject().put("voice", it)) }
-        SettingsPickerRow(
-            "语速", listOf(.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0).map { SettingsOption(it, "$it×") },
-            data.getDouble("rate"), { update(JSONObject().put("rate", it)) }, enabled = !busy,
-            searchKey = "tts.rate"
-        )
-        SettingsPickerRow(
-            "音量", (1..10).map { SettingsOption(it / 10.0, "${it * 10}%") }, data.getDouble("volume"),
-            { update(JSONObject().put("volume", it)) }, enabled = !busy,
-            searchKey = "tts.volume"
-        )
-        val playing = speech.activeMessageId != null
-        SettingsEntryRow(
-            if (playing) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
-            if (playing) "停止试听" else "试听",
-            selected?.let { "朗读文字会发送给所选平台。" + preset(it).getString("quota") }
-                ?: "由设备的语音引擎合成，部分音色需要联网。",
-            { speech.toggle("preview", "欢迎使用文摘。这是当前的朗读音色。") },
-            enabled = !busy, testTag = "tts_preview", searchKey = "tts.preview"
-        )
-    }
-    SettingsGroupCard("云端平台") {
-        rows.forEach { row ->
-            SettingsEntryRow(Icons.Outlined.Edit, row.getString("name"), row.getString("voice"), {
-                editing = row
-            }, enabled = !busy)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings_panel_tts"),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
+    ) {
+        if (error.isNotBlank() && editing == null) {
+            SettingsGroupCard(title = "语音合成") {
+                Text(error, style = MaterialTheme.typography.bodyMedium, color = BiliScriptTheme.colors.danger)
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
+                BiliSecondaryButton(text = "重试", onClick = { update(JSONObject()) })
+            }
         }
-        SettingsEntryRow(Icons.Outlined.Add, "添加朗读平台", "官方预设或自定义兼容接口", {
-            adding = true
-        }, enabled = !busy, testTag = "tts_add", searchKey = "tts.addProvider")
+        SettingsGroupCard(
+            title = "朗读平台",
+            contentPadding = PaddingValues(0.dp),
+            trailing = {
+                BiliSecondaryButton(
+                    text = "添加平台",
+                    onClick = { adding = true },
+                    enabled = !busy,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    modifier = Modifier
+                        .testTag("tts_add")
+                        .settingsSearchAnchor("tts.addProvider")
+                )
+            }
+        ) {
+            if (rows.isEmpty()) {
+                Text(
+                    text = "添加朗读平台后，可在概览、字幕和对话中使用云端音色朗读。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = BiliScriptTheme.colors.textSecondary,
+                    modifier = Modifier.padding(BiliScriptSpacing.group)
+                )
+            } else {
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) {
+                        SettingsRowDivider(
+                            startIndent = BiliScriptSpacing.group + ProviderLogoSize + BiliScriptSpacing.item
+                        )
+                    }
+                    SpeechProviderRow(
+                        row = row,
+                        preset = preset(row),
+                        enabled = !busy,
+                        onEdit = { editing = row },
+                        onDelete = { update(JSONObject().put("remove", row.getString("id"))) }
+                    )
+                }
+            }
+        }
+        SettingsGroupCard(title = "朗读设置") {
+            SettingsPickerRow(
+                title = "默认朗读平台",
+                options = listOf(SettingsOption("", "系统语音")) + rows.map { row ->
+                    SettingsOption(row.getString("id"), row.getString("name"), preset(row).getString("quota"))
+                },
+                selected = active,
+                onSelect = { update(JSONObject().put("activeId", it)) },
+                enabled = !busy,
+                testTag = "tts_active",
+                searchKey = "tts.platform"
+            )
+            if (selected == null) {
+                SettingsDivider()
+                SystemVoices(data.getString("voice")) { update(JSONObject().put("voice", it)) }
+            }
+            SettingsDivider()
+            SettingsPickerRow(
+                title = "语速",
+                options = listOf(.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0).map { SettingsOption(it, "$it×") },
+                selected = data.getDouble("rate"),
+                onSelect = { update(JSONObject().put("rate", it)) },
+                enabled = !busy,
+                searchKey = "tts.rate"
+            )
+            SettingsDivider()
+            SettingsPickerRow(
+                title = "音量",
+                options = (1..10).map { SettingsOption(it / 10.0, "${it * 10}%") },
+                selected = data.getDouble("volume"),
+                onSelect = { update(JSONObject().put("volume", it)) },
+                enabled = !busy,
+                searchKey = "tts.volume"
+            )
+            SettingsDivider()
+            val playing = speech.activeMessageId != null
+            SettingsEntryRow(
+                icon = if (playing) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
+                title = if (playing) "停止试听" else "试听",
+                subtitle = selected?.let { "朗读文字会发送给所选平台。" + preset(it).getString("quota") }
+                    ?: "由设备的语音引擎合成，部分音色需要联网。",
+                onClick = { speech.toggle("preview", "欢迎使用文摘。这是当前的朗读音色。") },
+                enabled = !busy,
+                testTag = "tts_preview",
+                searchKey = "tts.preview"
+            )
+        }
     }
     if (adding) SettingsOptionPickerDialog(
         "添加朗读平台",
@@ -157,6 +273,121 @@ internal fun SpeechSettingsPanel(host: ReaderHost) {
             error = ""
         }
     }
+}
+
+@Composable
+private fun SpeechProviderRow(
+    row: JSONObject,
+    preset: JSONObject,
+    enabled: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    val id = row.optString("id")
+    val kind = row.getString("kind")
+    val name = row.getString("name").ifBlank { id }
+    val address = remember(row.toString()) { ttsAddress(row, preset) }
+    val voice = row.getString("voice")
+    val hasKey = row.optBoolean("hasKey")
+    val summary = listOfNotNull(
+        voice.takeIf { it.isNotBlank() },
+        if (hasKey) "已配置密钥" else "未配置密钥"
+    ).joinToString(" · ")
+    var showActions by remember(id) { mutableStateOf(false) }
+    var confirmDelete by remember(id) { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("tts_row_$id")
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = "编辑 $name", onClick = onEdit)
+            .heightIn(min = 88.dp)
+            .padding(
+                start = BiliScriptSpacing.group,
+                end = BiliScriptSpacing.detail,
+                top = BiliScriptSpacing.item,
+                bottom = BiliScriptSpacing.item
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ProviderLogo(ttsLogoId(kind))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = BiliScriptSpacing.item),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+        ) {
+            Text(
+                text = name,
+                style = BiliScriptTheme.typography.emphasizedBody,
+                color = colors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (address.isNotBlank()) {
+                Text(
+                    text = address,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (summary.isNotEmpty()) {
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (!hasKey && kind != "openai") colors.warn else colors.textSecondary
+                )
+            }
+        }
+        Box {
+            BiliTouchIconButton(
+                onClick = { showActions = true },
+                contentDescription = "$name 的更多操作",
+                enabled = enabled,
+                tint = colors.textSecondary
+            ) {
+                Icon(Icons.Outlined.MoreVert, contentDescription = null)
+            }
+            DropdownMenu(
+                expanded = showActions,
+                onDismissRequest = { showActions = false },
+                containerColor = colors.elevated
+            ) {
+                DropdownMenuItem(
+                    text = { Text("编辑", color = colors.textPrimary) },
+                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null, tint = colors.textSecondary) },
+                    onClick = {
+                        showActions = false
+                        onEdit()
+                    },
+                    modifier = Modifier.testTag("tts_edit_$id")
+                )
+                DropdownMenuItem(
+                    text = { Text("删除", color = colors.danger) },
+                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.danger) },
+                    onClick = {
+                        showActions = false
+                        confirmDelete = true
+                    },
+                    modifier = Modifier.testTag("tts_delete_$id")
+                )
+            }
+        }
+    }
+    if (confirmDelete) BiliConfirmDialog(
+        title = "删除朗读平台「$name」？",
+        message = "将移除平台和独立保存的密钥。若正在使用，将切回系统语音。",
+        confirmLabel = "删除",
+        destructive = true,
+        onConfirm = {
+            confirmDelete = false
+            onDelete()
+        },
+        onDismiss = { confirmDelete = false }
+    )
 }
 
 @Composable
@@ -176,8 +407,18 @@ private fun SpeechEditor(
     val colors = BiliScriptTheme.colors
     AlertDialog(
         onDismissRequest = { if (!busy) close() },
+        shape = RoundedCornerShape(colors.cardRadius),
         containerColor = colors.elevated,
-        title = { Text(if (id.isBlank()) "添加朗读平台" else "编辑朗读平台") },
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        tonalElevation = 0.dp,
+        title = {
+            Text(
+                text = if (id.isBlank()) "添加朗读平台" else "编辑朗读平台",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.textPrimary
+            )
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
                 Text(preset.getString("quota"), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
@@ -207,19 +448,24 @@ private fun SpeechEditor(
                 }
                 SettingsTextField("API Key", key, { key = it }, supportingText = hint, isSecret = true, fieldTestTag = "tts_key")
                 val link = preset.getString("keyUrl")
-                if (link.isNotBlank()) TextButton(onClick = { uri.openUri(link) }) { Text("获取 API Key") }
-                if (id.isNotBlank()) TextButton(onClick = { deleting = true }, enabled = !busy) { Text("删除平台") }
-                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+                if (link.isNotBlank()) BiliSecondaryButton(text = "获取 API Key", onClick = { uri.openUri(link) })
+                if (id.isNotBlank()) BiliDangerButton(text = "删除平台", onClick = { deleting = true }, enabled = !busy)
+                if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall, color = colors.danger)
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val provider = JSONObject().put("id", id).put("kind", kind).put("name", name.trim())
-                    .put("baseUrl", baseUrl.trim()).put("model", model.trim()).put("voice", voice.trim())
-                save(JSONObject().put("provider", provider).put("apiKey", key.trim()))
-            }, enabled = !busy, modifier = Modifier.testTag("tts_save")) { Text("保存") }
+            BiliPrimaryButton(
+                text = "保存",
+                onClick = {
+                    val provider = JSONObject().put("id", id).put("kind", kind).put("name", name.trim())
+                        .put("baseUrl", baseUrl.trim()).put("model", model.trim()).put("voice", voice.trim())
+                    save(JSONObject().put("provider", provider).put("apiKey", key.trim()))
+                },
+                enabled = !busy,
+                modifier = Modifier.testTag("tts_save")
+            )
         },
-        dismissButton = { TextButton(onClick = close, enabled = !busy) { Text("取消") } }
+        dismissButton = { BiliSecondaryButton(text = "取消", onClick = close, enabled = !busy) }
     )
     if (deleting) BiliConfirmDialog(
         "删除朗读平台", "将移除平台和独立保存的密钥。若正在使用，将切回系统语音。", "删除",

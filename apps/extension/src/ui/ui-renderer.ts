@@ -484,6 +484,8 @@ function resolveSettingsTargetAction(
       return (mod) => mod.openLiveSettings(target);
     case "appearance":
       return (mod) => mod.openAppearanceSettings();
+    case "tts":
+      return (mod) => mod.openTtsSettings();
     case "note-export":
       return (mod) => mod.openNoteExportSettings();
     case "shortcuts":
@@ -543,6 +545,9 @@ subscribeUiCommand((...args) => {
           return;
         }
         void beginReaderAsrSetupFlow();
+        return;
+      }
+      if (target === "tts" && !capabilities.supportsTts) {
         return;
       }
       if (

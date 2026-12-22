@@ -673,8 +673,17 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_entry_voice_search").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_voice_search").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_voice_search_segment").assertIsDisplayed()
+            composeRule.onNodeWithText("语音转写").assertIsDisplayed()
+            composeRule.onNodeWithText("语音合成").assertIsDisplayed()
+            composeRule.onNodeWithText("联网搜索").assertIsDisplayed()
             composeRule.onNodeWithText("中文").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.asrLanguage == "zh" }
+
+            composeRule.onNodeWithText("语音合成").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("settings_panel_tts").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("settings_panel_tts").assertIsDisplayed()
 
             composeRule.onNodeWithText("联网搜索").performClick()
             composeRule.waitForIdle()
@@ -803,6 +812,7 @@ class SettingsCenterAndBackupTest {
                 .performScrollTo()
                 .assertIsDisplayed()
                 .assertTextContains("未开启")
+            composeRule.onNodeWithTag("settings_entry_tts").assertDoesNotExist()
             composeRule.onNodeWithTag("settings_entry_appearance")
                 .performScrollTo()
                 .assertIsDisplayed()

@@ -212,11 +212,6 @@ const navigator = createSettingsNavigator({
     const ctx = mounted;
     if (!ctx) return;
     const { elements } = ctx;
-    ctx.tts?.dispose();
-    delete ctx.tts;
-    if (view === "tts") {
-      ctx.tts = mountTtsPanel(elements.subpageTts, () => navigator.openSettingsTarget("appearance"));
-    }
     if (view !== "shortcuts") {
       ctx.shortcuts?.cancelRecording({ restoreFocus: false });
     }
@@ -330,6 +325,11 @@ function applySiteSettingsGating(
   setElementGated(elements.voiceSearchLiveTabLive, !liveAvailable);
   if (!liveAvailable) {
     elements.voiceSearchLivePanelLive.hidden = true;
+  }
+
+  setElementGated(elements.voiceSearchLiveTabTts, !capabilities.ttsAvailable);
+  if (!capabilities.ttsAvailable) {
+    elements.voiceSearchLivePanelTts.hidden = true;
   }
 
   setElementGated(elements.voiceSearchLiveTabAsr, !asrAvailable);
@@ -640,6 +640,9 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
 
   navigator.bindSettingsNavigation(host, elements);
   applySiteSettingsGating(elements, capabilities);
+  if (capabilities.ttsAvailable) {
+    ctx.tts = mountTtsPanel(elements.voiceSearchLivePanelTts, () => navigator.openSettingsTarget("appearance"));
+  }
   if (!isChatDisplaySliderAvailable("speechVoiceVolume")) {
     elements.chatPreferencesHeading.textContent = "对话阅读";
     const speechVolumeRow = elements.speechVoiceVolume.closest<HTMLElement>(".biliscript-slider-row");
@@ -799,7 +802,7 @@ export async function openSettingsSection(section?: string): Promise<void> {
     return;
   }
   const target = resolveSettingsUiTarget(normalized);
-  if (target === "asr" || target === "live") {
+  if (target === "asr" || target === "tts" || target === "live") {
     navigator.focusSettingsView("voice-search-live", { segment: target });
     return;
   }
@@ -835,6 +838,13 @@ export function openLiveSettings(target: LiveSettingsTarget): Promise<void> {
 
 export function openAppearanceSettings(): Promise<void> {
   return navigator.openSettingsTarget("appearance");
+}
+
+export function openTtsSettings(): Promise<void> {
+  if (!resolveSettingsCapabilities().ttsAvailable) {
+    return Promise.resolve();
+  }
+  return navigator.openSettingsTarget("tts");
 }
 
 export function openNoteExportSettings(): Promise<void> {

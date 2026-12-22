@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.ReaderHost
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
@@ -77,6 +78,7 @@ import org.json.JSONObject
 import kotlin.math.roundToInt
 
 internal const val VOICE_SEARCH_TAB_ASR = "asr"
+internal const val VOICE_SEARCH_TAB_TTS = "tts"
 internal const val VOICE_SEARCH_TAB_SEARCH = "search"
 
 @Composable
@@ -215,6 +217,7 @@ internal fun VoiceSearchSettingsPanel(
     onEditProvider: (ProviderFamily, String) -> Unit,
     onAddProviderFromPreset: (ProviderFamily, String) -> Unit,
     onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit,
+    speechHost: ReaderHost,
     activeSegment: String = VOICE_SEARCH_TAB_ASR,
     onSelectSegment: (String) -> Unit = {},
     modifier: Modifier = Modifier
@@ -266,6 +269,7 @@ internal fun VoiceSearchSettingsPanel(
         BiliSegmentedControl(
             options = listOf(
                 BiliSegmentOption(VOICE_SEARCH_TAB_ASR, "语音转写"),
+                BiliSegmentOption(VOICE_SEARCH_TAB_TTS, "语音合成"),
                 BiliSegmentOption(VOICE_SEARCH_TAB_SEARCH, "联网搜索")
             ),
             selected = activeSegment,
@@ -333,6 +337,8 @@ internal fun VoiceSearchSettingsPanel(
                                 .settingsSearchAnchor("asr.language")
                         )
                     }
+                } else if (segment == VOICE_SEARCH_TAB_TTS) {
+                    SpeechSettingsPanel(speechHost)
                 } else {
                     ProviderListSection(
                         title = "搜索平台",

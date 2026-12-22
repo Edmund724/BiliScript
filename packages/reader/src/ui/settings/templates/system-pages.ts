@@ -17,8 +17,7 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
   dom: { inputId: string; valueId: string; resetBtnId: string }
 ) => string): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
-  return `    <div id="${ids.subpageTts}" class="biliscript-settings-view" hidden></div>
-    <div id="${ids.subpageAppearance}" class="biliscript-settings-view" hidden>
+  return `    <div id="${ids.subpageAppearance}" class="biliscript-settings-view" hidden>
       <section class="biliscript-set-group" data-settings-section="appearance">
         <div class="biliscript-set-h">外观与排版</div>
         <div class="biliscript-set-card">

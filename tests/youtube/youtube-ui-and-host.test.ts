@@ -443,7 +443,7 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
     expect(
       host.querySelector('#subtitleTranslateSource option[value="bilibili-index-translate"]')
     ).not.toBeNull();
-    expect(document.getElementById("voiceSearchLiveSubtitle")!.textContent).toBe("语音转写 · 联网搜索");
+    expect(document.getElementById("voiceSearchLiveSubtitle")!.textContent).toBe("语音转写 · 语音合成 · 联网搜索");
 
     expect(isVoiceSearchLiveSegmentAllowed("live")).toBe(false);
     expect(isVoiceSearchLiveSegmentAllowed("asr")).toBe(true);

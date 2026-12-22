@@ -540,84 +540,84 @@
       "id": "tts.platform",
       "title": "朗读平台",
       "aliases": ["语音合成", "TTS", "朗读引擎", "系统语音"],
-      "path": ["语音合成", "朗读设置"],
+      "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "tts" },
-        "android": { "section": "tts", "path": ["语音合成", "朗读"] }
+        "extension": { "view": "voice-search-live", "segment": "tts" },
+        "android": { "section": "voice_search", "segment": "tts", "title": "默认朗读平台", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
       }
     },
     {
       "id": "tts.preset",
       "title": "平台预设",
       "aliases": ["TTS 预设", "朗读预设", "预设"],
-      "path": ["语音合成", "朗读设置"],
+      "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "tts" }
+        "extension": { "view": "voice-search-live", "segment": "tts" }
       }
     },
     {
       "id": "tts.name",
       "title": "名称",
       "aliases": ["平台名称", "朗读平台名称"],
-      "path": ["语音合成", "朗读设置"],
+      "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "tts" }
+        "extension": { "view": "voice-search-live", "segment": "tts" }
       }
     },
     {
       "id": "tts.voice",
       "title": "音色",
       "aliases": ["朗读音色", "声音", "系统音色", "voice"],
-      "path": ["语音合成", "朗读设置"],
+      "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "tts" },
-        "android": { "section": "tts", "title": "系统音色", "path": ["语音合成", "朗读"] }
+        "extension": { "view": "voice-search-live", "segment": "tts" },
+        "android": { "section": "voice_search", "segment": "tts", "title": "系统音色", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
       }
     },
     {
       "id": "tts.customVoice",
       "title": "自定义音色",
       "aliases": ["音色", "voice", "模型音色"],
-      "path": ["语音合成", "朗读设置"],
+      "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "tts" }
+        "extension": { "view": "voice-search-live", "segment": "tts" }
       }
     },
     {
       "id": "tts.model",
       "title": "模型",
       "aliases": ["TTS 模型", "语音模型", "模型名称"],
-      "path": ["语音合成", "朗读设置"],
+      "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "tts" }
+        "extension": { "view": "voice-search-live", "segment": "tts" }
       }
     },
     {
       "id": "tts.endpoint",
       "title": "接口地址",
       "aliases": ["资源区域", "业务空间 ID", "Base URL", "Endpoint", "地址"],
-      "path": ["语音合成", "朗读设置"],
+      "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "tts" }
+        "extension": { "view": "voice-search-live", "segment": "tts" }
       }
     },
     {
       "id": "tts.apiKey",
       "title": "API Key",
       "aliases": ["密钥", "Key", "语音平台密钥"],
-      "path": ["语音合成", "朗读设置"],
+      "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "tts" }
+        "extension": { "view": "voice-search-live", "segment": "tts" }
       }
     },
     {
       "id": "tts.rate",
       "title": "语速",
       "aliases": ["朗读语速", "语速调节", "speed"],
-      "path": ["语音合成", "朗读设置"],
+      "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "tts" },
-        "android": { "section": "tts", "path": ["语音合成", "朗读"] }
+        "extension": { "view": "voice-search-live", "segment": "tts" },
+        "android": { "section": "voice_search", "segment": "tts", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
       }
     },
     {
@@ -626,17 +626,17 @@
       "aliases": ["朗读音量", "音量大小", "volume"],
       "path": ["语音合成", "朗读"],
       "platforms": {
-        "android": { "section": "tts" }
+        "android": { "section": "voice_search", "segment": "tts", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
       }
     },
     {
       "id": "tts.preview",
       "title": "试听",
       "aliases": ["朗读试听", "预览", "停止试听"],
-      "path": ["语音合成", "朗读设置"],
+      "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "tts" },
-        "android": { "section": "tts", "path": ["语音合成", "朗读"] }
+        "extension": { "view": "voice-search-live", "segment": "tts" },
+        "android": { "section": "voice_search", "segment": "tts", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
       }
     },
     {
@@ -645,7 +645,7 @@
       "aliases": ["添加平台", "新增朗读平台", "朗读平台"],
       "path": ["语音合成", "云端平台"],
       "platforms": {
-        "android": { "section": "tts" }
+        "android": { "section": "voice_search", "segment": "tts", "path": ["语音与联网搜索", "语音合成", "朗读平台"] }
       }
     },
     {

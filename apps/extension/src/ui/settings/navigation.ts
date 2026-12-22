@@ -49,10 +49,11 @@ export function resolveVoiceSearchLiveTitle(
 }
 
 export function resolveVoiceSearchLiveSubtitle(
-  caps: Pick<SettingsCapabilities, "asrAvailable" | "liveAvailable"> = resolveSettingsCapabilities()
+  caps: Pick<SettingsCapabilities, "asrAvailable" | "ttsAvailable" | "liveAvailable"> = resolveSettingsCapabilities()
 ): string {
   const parts: string[] = [];
   if (caps.asrAvailable) parts.push("语音转写");
+  if (caps.ttsAvailable) parts.push("语音合成");
   parts.push("联网搜索");
   if (caps.liveAvailable) parts.push("实时伴看");
   return parts.join(" · ");
@@ -78,7 +79,6 @@ function resolveViewTitle(view: SettingsViewId, caps: SettingsCapabilities = res
     case "ai-prompt": return "概览、对话与快捷指令";
     case "subtitle": return "字幕翻译与导出";
     case "notes": return "视频笔记";
-    case "tts": return "语音合成";
     case "appearance": return "外观、朗读与播放器";
     case "system": return resolveSystemHubTitle(caps);
     case "shortcuts": return "快捷键";
@@ -154,7 +154,6 @@ const SETTINGS_NAV_VIEWS: readonly SettingsViewId[] = [
   "ai-prompt",
   "subtitle",
   "notes",
-  "tts",
   "appearance",
   "system",
   "shortcuts",
@@ -229,7 +228,6 @@ function getViewElement(elements: SettingsElements, view: SettingsViewId): HTMLE
     case "ai-prompt": return elements.subpageAiPrompt;
     case "subtitle": return elements.subpageSubtitle;
     case "notes": return elements.subpageNotes;
-    case "tts": return elements.subpageTts;
     case "appearance": return elements.subpageAppearance;
     case "system": return elements.subpageSystemHub;
     case "shortcuts": return elements.subpageShortcuts;
@@ -256,7 +254,6 @@ function getDefaultReturnButton(
       case "ai-prompt": return elements.openAiPromptBtn;
       case "subtitle": return elements.openSubtitleSettingsBtn;
       case "notes": return elements.openNotesSettingsBtn;
-      case "tts": return elements.openTtsBtn;
       case "appearance": return elements.openAppearanceBtn;
       case "system":
       case "shortcuts":
@@ -284,6 +281,7 @@ function getDefaultReturnButton(
 function getSegmentTab(elements: SettingsElements, segment: VoiceSearchLiveSegment): HTMLButtonElement {
   switch (segment) {
     case "asr": return elements.voiceSearchLiveTabAsr;
+    case "tts": return elements.voiceSearchLiveTabTts;
     case "search": return elements.voiceSearchLiveTabSearch;
     case "live": return elements.voiceSearchLiveTabLive;
     default: {
@@ -296,6 +294,7 @@ function getSegmentTab(elements: SettingsElements, segment: VoiceSearchLiveSegme
 function getSegmentPanel(elements: SettingsElements, segment: VoiceSearchLiveSegment): HTMLElement {
   switch (segment) {
     case "asr": return elements.voiceSearchLivePanelAsr;
+    case "tts": return elements.voiceSearchLivePanelTts;
     case "search": return elements.voiceSearchLivePanelSearch;
     case "live": return elements.voiceSearchLivePanelLive;
     default: {
@@ -311,6 +310,7 @@ export function isVoiceSearchLiveSegmentAllowed(
 ): boolean {
   if (segment === "live") return caps.liveAvailable;
   if (segment === "asr") return caps.asrAvailable;
+  if (segment === "tts") return caps.ttsAvailable;
   return true;
 }
 
@@ -338,7 +338,6 @@ function buildCanonicalParentStack(elements: SettingsElements, targetView: Setti
     case "ai-prompt":
     case "subtitle":
     case "notes":
-    case "tts":
     case "appearance":
     case "system":
     case "about":
@@ -888,7 +887,6 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       [elements.openAiPromptBtn, "ai-prompt"],
       [elements.openSubtitleSettingsBtn, "subtitle"],
       [elements.openNotesSettingsBtn, "notes"],
-      [elements.openTtsBtn, "tts"],
       [elements.openAppearanceBtn, "appearance"],
       [elements.openSystemHubBtn, "system"],
       [elements.openShortcutsBtn, "shortcuts"],
@@ -950,6 +948,9 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     if (target === "asr" && !isVoiceSearchLiveSegmentAllowed("asr")) {
       return;
     }
+    if (target === "tts" && !isVoiceSearchLiveSegmentAllowed("tts")) {
+      return;
+    }
     if ((target === "agent" || target === "agent-address") && !isSettingsViewAllowed(target)) {
       return;
     }
@@ -987,11 +988,13 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     const segment: VoiceSearchLiveSegment | undefined =
       target === "asr"
         ? "asr"
-        : target === "search"
-          ? "search"
-          : target === "live" || target === "gemini-key"
-            ? "live"
-            : undefined;
+        : target === "tts"
+          ? "tts"
+          : target === "search"
+            ? "search"
+            : target === "live" || target === "gemini-key"
+              ? "live"
+              : undefined;
 
     navigateView(current.host, current.elements, view, {
       focusOnEnter: target === "shortcuts" || target === "agent" || target === "about",
@@ -1019,13 +1022,15 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
             ? current.host.querySelector<HTMLElement>(
                 `.biliscript-set-group[data-settings-section="asr"] .biliscript-set-h`
               )
-            : target === "search"
-              ? current.host.querySelector<HTMLElement>(
-                  `.biliscript-set-group[data-settings-section="search"] .biliscript-set-h`
-                )
-              : current.host.querySelector<HTMLElement>(
-                  `.biliscript-set-group[data-settings-section="live"] .biliscript-set-h`
-                );
+            : target === "tts"
+              ? current.elements.voiceSearchLivePanelTts.querySelector<HTMLElement>(".biliscript-set-h")
+              : target === "search"
+                ? current.host.querySelector<HTMLElement>(
+                    `.biliscript-set-group[data-settings-section="search"] .biliscript-set-h`
+                  )
+                : current.host.querySelector<HTMLElement>(
+                    `.biliscript-set-group[data-settings-section="live"] .biliscript-set-h`
+                  );
 
     if (target === "appearance" || target === "note-export") {
       const scrollTarget =

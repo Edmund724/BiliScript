@@ -33,13 +33,7 @@ internal enum class SettingsSection(
     VOICE_SEARCH(
         wireKey = "voice_search",
         title = "语音与联网搜索",
-        subtitle = "语音转写 · 联网搜索",
-        category = SettingsCategory.SERVICES
-    ),
-    SPEECH(
-        wireKey = "tts",
-        title = "语音合成",
-        subtitle = "朗读平台 · 音色 · 语速",
+        subtitle = "语音转写 · 语音合成 · 联网搜索",
         category = SettingsCategory.SERVICES
     ),
     APPEARANCE(
@@ -87,8 +81,7 @@ internal enum class SettingsSection(
             when (value?.trim()?.lowercase(Locale.ROOT)) {
                 null, "", "root" -> null
                 "ai", "model" -> AI_PROVIDERS
-                "voice_search", "asr", "search" -> VOICE_SEARCH
-                "tts" -> SPEECH
+                "voice_search", "asr", "search", "tts" -> VOICE_SEARCH
                 "appearance", "theme" -> APPEARANCE
                 "overview_chat", "overview" -> OVERVIEW_CHAT
                 "subtitle", "subtitles", "subtitle_asr", "translate" -> SUBTITLE

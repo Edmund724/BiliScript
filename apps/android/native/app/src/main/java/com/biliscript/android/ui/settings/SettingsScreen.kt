@@ -29,7 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -120,7 +119,15 @@ internal fun SettingsScreen(
         mutableStateOf(SettingsSection.fromWireOrNull(route.initialGroup)?.wireKey)
     }
     val activeSection = SettingsSection.fromWireOrNull(activeSectionWire)
-    var voiceSearchSegmentWire by rememberSaveable { mutableStateOf(VOICE_SEARCH_TAB_ASR) }
+    var voiceSearchSegmentWire by rememberSaveable {
+        mutableStateOf(
+            if (route.initialGroup.trim().equals("tts", ignoreCase = true)) {
+                VOICE_SEARCH_TAB_TTS
+            } else {
+                VOICE_SEARCH_TAB_ASR
+            }
+        )
+    }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchReturnWire by rememberSaveable { mutableStateOf<String?>(null) }
@@ -155,6 +162,7 @@ internal fun SettingsScreen(
         if (section == SettingsSection.VOICE_SEARCH) {
             when (hit.entry.meta.segment) {
                 VOICE_SEARCH_TAB_ASR -> voiceSearchSegmentWire = VOICE_SEARCH_TAB_ASR
+                VOICE_SEARCH_TAB_TTS -> voiceSearchSegmentWire = VOICE_SEARCH_TAB_TTS
                 VOICE_SEARCH_TAB_SEARCH -> voiceSearchSegmentWire = VOICE_SEARCH_TAB_SEARCH
             }
         }
@@ -408,7 +416,6 @@ internal fun SettingsScreen(
                     },
                     onDeleteProvider = ::deleteProvider
                 )
-                SettingsSection.SPEECH -> SpeechSettingsPanel(store.host)
                 SettingsSection.VOICE_SEARCH -> VoiceSearchSettingsPanel(
                     settings = settings,
                     asrProviders = asrProviders,
@@ -422,6 +429,7 @@ internal fun SettingsScreen(
                         onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
                     },
                     onDeleteProvider = ::deleteProvider,
+                    speechHost = store.host,
                     activeSegment = voiceSearchSegmentWire,
                     onSelectSegment = { voiceSearchSegmentWire = it }
                 )
@@ -656,7 +664,6 @@ internal fun SettingsScreen(
 
 private fun settingsSectionIcon(section: SettingsSection): ImageVector = when (section) {
     SettingsSection.AI_PROVIDERS -> Icons.Outlined.AutoAwesome
-    SettingsSection.SPEECH -> Icons.AutoMirrored.Outlined.VolumeUp
     SettingsSection.VOICE_SEARCH -> Icons.Outlined.GraphicEq
     SettingsSection.APPEARANCE -> Icons.Outlined.Palette
     SettingsSection.OVERVIEW_CHAT -> Icons.Outlined.Forum

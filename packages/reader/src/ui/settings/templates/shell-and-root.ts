@@ -56,20 +56,12 @@ export function buildSettingsRootViewHtml(): string {
             ${rootIcon("audioLines")}
             <span class="biliscript-entry-copy">
               <span id="${ids.voiceSearchLiveLabel}" class="biliscript-set-label">语音、搜索与伴看</span>
-              <span id="${ids.voiceSearchLiveSubtitle}" class="biliscript-entry-subtitle">语音转写 · 联网搜索 · 实时伴看</span>
+              <span id="${ids.voiceSearchLiveSubtitle}" class="biliscript-entry-subtitle">语音转写 · 语音合成 · 联网搜索 · 实时伴看</span>
             </span>
             <span class="biliscript-entry-summary">
               <span id="${ids.voiceSearchLiveSummary}" class="biliscript-entry-summary-text">未开启</span>
               ${CHEVRON_RIGHT_SVG}
             </span>
-          </button>
-          <button id="${ids.openTtsBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
-            ${rootIcon("speaker")}
-            <span class="biliscript-entry-copy">
-              <span class="biliscript-set-label">语音合成</span>
-              <span class="biliscript-entry-subtitle">朗读平台 · 音色与语速</span>
-            </span>
-            <span class="biliscript-entry-summary">${CHEVRON_RIGHT_SVG}</span>
           </button>
         </div>
       </section>

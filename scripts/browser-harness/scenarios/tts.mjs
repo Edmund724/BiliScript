@@ -81,7 +81,8 @@ try {
     await cdp.send("Page.navigate", { url: video });
     const enter = async () => {
       await click(cdp, "#biliscript-reading-settings-btn");
-      await click(cdp, "#openTtsBtn");
+      await click(cdp, "#openVoiceSearchLiveBtn");
+      await click(cdp, "#voiceSearchLiveTabTts");
       await waitFor("朗读平台", () => cdp.evaluate('document.querySelector("#ttsPlatform")?.options.length > 1'));
     };
     try {

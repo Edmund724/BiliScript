@@ -145,6 +145,14 @@ describe("设置搜索框交互", () => {
     expect(host.querySelector<HTMLButtonElement>("#aiSystemPromptToggle")!.getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelector<HTMLElement>("#aiSystemPromptBody")!.getAttribute("data-expanded")).toBe("true");
     expect(host.querySelector<HTMLElement>('[data-setting-key="ai.customSystemPrompt"]')!.classList.contains("is-search-highlight")).toBe(true);
+
+    searchButton(host).click();
+    typeQuery(host, "朗读平台");
+    host.querySelector<HTMLButtonElement>('#biliscriptSettingsSearchResults [data-search-result-id="tts.platform"]')!.click();
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")!.hidden).toBe(false);
+    expect(host.querySelector<HTMLElement>("#voiceSearchLivePanelTts")!.hidden).toBe(false);
+    const ttsAnchor = host.querySelector<HTMLElement>('[data-setting-key="tts.platform"]')!;
+    expect(ttsAnchor.classList.contains("is-search-highlight")).toBe(true);
   });
 
   it("支持方向键选择、回车打开与 Escape/取消退出并恢复原视图和滚动位置", async () => {
@@ -231,7 +239,7 @@ describe("扩展设置搜索覆盖", () => {
   it("所有可交互设置控件都带清单锚点或被显式忽略，清单项均有锚点", async () => {
     const host = await mountPanel();
     host.querySelector<HTMLButtonElement>("#openVoiceSearchLiveBtn")!.click();
-    host.querySelector<HTMLButtonElement>("#openTtsBtn")!.click();
+    host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabTts")!.click();
 
     const searchView = host.querySelector<HTMLElement>("#biliscriptSettingsSearchView")!;
     const interactiveSelector = [

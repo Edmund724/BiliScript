@@ -8,7 +8,7 @@ export function buildProvidersPagesHtml(): string {
     </div>
 
     <div id="${ids.subpageVoiceSearchLive}" class="biliscript-settings-view" hidden>
-      <div id="${ids.voiceSearchLiveTabs}" class="biliscript-settings-segmented" role="tablist" aria-label="语音、搜索与伴看" data-segment-count="3" data-active-index="0">
+      <div id="${ids.voiceSearchLiveTabs}" class="biliscript-settings-segmented" role="tablist" aria-label="语音、搜索与伴看" data-segment-count="4" data-active-index="0">
         <button
           id="${ids.voiceSearchLiveTabAsr}" data-search-ignore="true"
           type="button"
@@ -19,6 +19,16 @@ export function buildProvidersPagesHtml(): string {
           tabindex="0"
           data-service-segment="asr"
         >语音转写</button>
+        <button
+          id="${ids.voiceSearchLiveTabTts}" data-search-ignore="true"
+          type="button"
+          class="biliscript-settings-segment-btn"
+          role="tab"
+          aria-selected="false"
+          aria-controls="${ids.voiceSearchLivePanelTts}"
+          tabindex="-1"
+          data-service-segment="tts"
+        >语音合成</button>
         <button
           id="${ids.voiceSearchLiveTabSearch}" data-search-ignore="true"
           type="button"
@@ -60,6 +70,15 @@ export function buildProvidersPagesHtml(): string {
 
         ${buildAsrPreferencesHtml()}
       </div>
+
+      <div
+        id="${ids.voiceSearchLivePanelTts}"
+        class="biliscript-settings-segment-panel"
+        role="tabpanel"
+        aria-labelledby="${ids.voiceSearchLiveTabTts}"
+        data-service-panel="tts"
+        hidden
+      ></div>
 
       <div
         id="${ids.voiceSearchLivePanelSearch}"
