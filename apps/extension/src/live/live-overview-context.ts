@@ -3,14 +3,12 @@ import {
   MOSS_LIVE_OVERVIEW_PHASES,
   type MossLiveOverviewChapter,
   type MossLiveOverviewContext,
-  type MossLiveOverviewPhase,
-  type MossLiveOverviewQuote
+  type MossLiveOverviewPhase
 } from "./moss-live-protocol.js";
 
 export interface LiveOverviewAnalysisSource {
   summary?: unknown;
   chapters?: unknown;
-  quotes?: unknown;
   failedRanges?: unknown;
   summaryFailed?: unknown;
 }
@@ -62,19 +60,6 @@ export function projectOverviewChapters(value: unknown): MossLiveOverviewChapter
   return chapters;
 }
 
-export function projectOverviewQuotes(value: unknown): MossLiveOverviewQuote[] {
-  if (!Array.isArray(value)) return [];
-  const quotes: MossLiveOverviewQuote[] = [];
-  for (const raw of value) {
-    if (!isObjectRecord(raw)) continue;
-    const from = finiteSeconds(raw.from);
-    const content = safeText(raw.content);
-    if (from === null || !content) continue;
-    quotes.push({ from, time: formatClock(from, { hours: "auto" }), content });
-  }
-  return quotes;
-}
-
 function projectFailedRanges(value: unknown): Array<{ from: number; to: number }> {
   if (!Array.isArray(value)) return [];
   const ranges: Array<{ from: number; to: number }> = [];
@@ -110,10 +95,10 @@ function notReadyStatusText(
 function partialStatusText(failedRanges: Array<{ from: number; to: number }>, summaryFailed: boolean): string {
   const notes: string[] = [];
   if (failedRanges.length > 0) {
-    notes.push(`覆盖不完整：${failedRanges.length} 段字幕生成失败，缺少对应区间的章节与金句`);
+    notes.push(`覆盖不完整：${failedRanges.length} 段字幕生成失败，缺少对应区间的章节`);
   }
   if (summaryFailed) {
-    notes.push("全片简介生成失败，概览覆盖不完整；只有章节与金句可用");
+    notes.push("全片简介生成失败，概览覆盖不完整；只有章节可用");
   }
   if (notes.length === 0) {
     notes.push("覆盖不完整");
@@ -132,10 +117,9 @@ export function projectLiveOverview(
     phase === "ready" || phase === "partial" ? source.analysis : null;
   const summary = analysis ? safeText(analysis.summary) : "";
   const chapters = analysis ? projectOverviewChapters(analysis.chapters) : [];
-  const quotes = analysis ? projectOverviewQuotes(analysis.quotes) : [];
   const failedRanges = analysis ? projectFailedRanges(analysis.failedRanges) : [];
   const summaryFailed = analysis?.summaryFailed === true;
-  const hasProduct = Boolean(summary) || chapters.length > 0 || quotes.length > 0;
+  const hasProduct = Boolean(summary) || chapters.length > 0;
 
   let coverage: MossLiveOverviewContext["coverage"] = "none";
   if (phase === "ready" && hasProduct) {
@@ -178,7 +162,6 @@ export function projectLiveOverview(
     coverage,
     summary: coverage === "none" ? "" : summary,
     chapters: coverage === "none" ? [] : chapters,
-    quotes: coverage === "none" ? [] : quotes,
     ...(failedRanges.length > 0 ? { failedRanges } : {}),
     ...(summaryFailed ? { summaryFailed } : {}),
     statusText

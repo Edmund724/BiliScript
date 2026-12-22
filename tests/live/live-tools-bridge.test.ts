@@ -35,8 +35,7 @@ const URL = "https://www.bilibili.com/video/BV1test000000/?p=2";
 
 const READY_ANALYSIS = {
   summary: "全片简介",
-  chapters: [{ from: 0, to: 40, title: "开场", summary: "介绍原理" }],
-  quotes: [{ from: 10, content: "连接建立后才有工具调用" }]
+  chapters: [{ from: 0, to: 40, title: "开场", summary: "介绍原理" }]
 };
 
 function makeClip(overrides: Partial<ClipState> = {}): Partial<ClipState> {
@@ -378,8 +377,7 @@ describe("control_bilibili_player", () => {
           { from: 0, to: 300, title: "第一点", summary: "开场" },
           { from: 300, to: 600, title: "第二点", summary: "核心实现" },
           { from: 600, to: 900, title: "第三点", summary: "总结" }
-        ],
-        quotes: []
+        ]
       })
     });
 
@@ -627,16 +625,17 @@ describe("control_bilibili_player", () => {
     expect(video.currentTime).toBe(12);
   });
   it("carries the reader overview snapshot with coverage and stable status text", () => {
+    const legacyAnalysis = {
+      summary: "全片简介",
+      chapters: [{ from: 0, to: 40, title: "开场", summary: "介绍原理" }],
+      quotes: [{ from: 10, content: "连接建立后才有工具调用" }]
+    };
     const bridge = createLiveToolsBridge({
       getClip: () => makeClip(),
       getUrl: () => URL,
       getOverview: () => ({
         phase: "ready",
-        analysis: {
-          summary: "全片简介",
-          chapters: [{ from: 0, to: 40, title: "开场", summary: "介绍原理" }],
-          quotes: [{ from: 10, content: "连接建立后才有工具调用" }]
-        },
+        analysis: legacyAnalysis,
         errorText: ""
       })
     });
@@ -646,9 +645,10 @@ describe("control_bilibili_player", () => {
       phase: "ready",
       coverage: "complete",
       summary: "全片简介",
-      chapters: [{ time: "0:00", title: "开场", summary: "介绍原理" }],
-      quotes: [{ time: "0:10", content: "连接建立后才有工具调用" }]
+      chapters: [{ time: "0:00", title: "开场", summary: "介绍原理" }]
     });
+    expect(context?.overview).not.toHaveProperty("quotes");
+    expect(JSON.stringify(context?.overview)).not.toContain("连接建立后才有工具调用");
   });
 
   it("marks partial overviews incomplete and keeps the failed ranges in context", () => {
@@ -703,9 +703,9 @@ describe("control_bilibili_player", () => {
         video: videoIdentity,
         coverage: "complete",
         summary: "全片简介",
-        chapters: [{ from: 0, to: 40, time: "0:00", title: "开场", summary: "介绍原理" }],
-        quotes: [{ from: 10, time: "0:10", content: "连接建立后才有工具调用" }]
+        chapters: [{ from: 0, to: 40, time: "0:00", title: "开场", summary: "介绍原理" }]
       });
+      expect(res).not.toHaveProperty("quotes");
     });
 
     it("summarizes multi-part video in watchlater playlist without explicit p param", async () => {
@@ -765,10 +765,10 @@ describe("control_bilibili_player", () => {
         coverage: "partial",
         summary: "全片简介",
         chapters: [{ from: 0, to: 40, time: "0:00", title: "开场", summary: "介绍原理" }],
-        quotes: [{ from: 10, time: "0:10", content: "连接建立后才有工具调用" }],
         failedRanges: [{ from: 100, to: 200 }],
         summaryFailed: true
       });
+      expect(res).not.toHaveProperty("quotes");
     });
 
     it("triggers and awaits ensureOverview when overview is not yet generated", async () => {

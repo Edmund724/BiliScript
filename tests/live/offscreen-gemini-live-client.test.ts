@@ -628,7 +628,6 @@ describe("OffscreenGeminiLiveClient context update and discrete user prompts", (
         coverage: "complete" as const,
         summary: "全片介绍实时语音链路。",
         chapters: [{ from: 0, to: 120, time: "0:00", title: "开场", summary: "为什么需要实时" }],
-        quotes: [],
         statusText: ""
       }
     };

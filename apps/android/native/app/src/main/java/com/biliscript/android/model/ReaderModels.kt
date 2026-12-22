@@ -301,27 +301,9 @@ internal data class OverviewChapter(
 }
 
 @Immutable
-internal data class OverviewQuote(
-    val content: String,
-    val timeSec: Double? = null,
-    val verbatim: Boolean = false
-) {
-    companion object {
-        fun fromJson(json: JSONObject): OverviewQuote = OverviewQuote(
-            verbatim = json.optBoolean("verbatim"),
-            content = json.optStringOrDefault("content", json.optStringOrDefault("quote", "")),
-            timeSec = json.optDoubleOrNull("from")
-                ?: json.optDoubleOrNull("timeSec")
-                ?: json.optDoubleOrNull("timestampSeconds")
-        )
-    }
-}
-
-@Immutable
 internal data class OverviewAnalysisModel(
     val summary: String,
     val chapters: List<OverviewChapter> = emptyList(),
-    val quotes: List<OverviewQuote> = emptyList(),
     val communitySupplement: List<String> = emptyList(),
     val rawJson: JSONObject = JSONObject(),
     val questions: List<String> = emptyList(),
@@ -330,23 +312,6 @@ internal data class OverviewAnalysisModel(
     companion object {
         fun fromJson(json: JSONObject): OverviewAnalysisModel {
             val chapters = OverviewChapter.listFromJsonArray(json.optJSONArray("chapters"))
-            val quotesArray = json.optJSONArray("quotes") ?: json.optJSONArray("keyQuotes")
-            val quotes = buildList {
-                if (quotesArray != null) {
-                    for (index in 0 until quotesArray.length()) {
-                        when (val raw = quotesArray.opt(index)) {
-                            is JSONObject -> {
-                                val parsed = OverviewQuote.fromJson(raw)
-                                if (parsed.content.isNotBlank()) add(parsed)
-                            }
-                            is String -> {
-                                val text = raw.trim()
-                                if (text.isNotEmpty()) add(OverviewQuote(content = text))
-                            }
-                        }
-                    }
-                }
-            }
             val supplementArray = json.optJSONArray("communitySupplement")
             val supplement = buildList {
                 if (supplementArray != null) {
@@ -360,7 +325,6 @@ internal data class OverviewAnalysisModel(
                 hasConclusion = json.optBoolean("hasConclusion"),
                 summary = json.optStringOrDefault("summary", ""),
                 chapters = chapters,
-                quotes = quotes,
                 communitySupplement = supplement,
                 questions = json.suggestedQuestions(),
                 rawJson = JSONObject(json.toString())

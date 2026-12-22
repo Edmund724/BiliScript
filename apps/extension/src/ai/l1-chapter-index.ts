@@ -9,7 +9,6 @@ import {
   estimateCompactPromptTokens,
   findL1ChapterForTime,
   isL1ChapterNode,
-  isL1QuoteRef,
   isL1VideoIndexCacheRecord,
   isL1VideoIndexRecordShape,
   isOverviewShape,
@@ -25,7 +24,6 @@ import {
   type L1ChapterInput,
   type L1IndexCacheStore,
   type L1IndexKeyInput,
-  type L1QuoteInput,
   type RawL1VideoIndexRecord,
   type SerializeL1PromptOptions
 } from "@biliscript/core/ai/l1-chapter-index";
@@ -59,7 +57,6 @@ export {
   estimateCompactPromptTokens,
   findL1ChapterForTime,
   isL1ChapterNode,
-  isL1QuoteRef,
   isL1VideoIndexCacheRecord,
   isOverviewShape,
   parseL1VideoIndexCacheRecord,
@@ -75,7 +72,6 @@ export type {
   L1ChapterInput,
   L1IndexCacheStore,
   L1IndexKeyInput,
-  L1QuoteInput,
   SerializeL1PromptOptions
 };
 
@@ -180,19 +176,20 @@ export interface CachedClipOverviewArtifacts {
 export async function readCachedClipOverviewArtifacts(
   input: ClipOverviewIdentityInput | null | undefined
 ): Promise<CachedClipOverviewArtifacts> {
-  const identity = buildClipOverviewIdentity(input);
+  const identity = buildClipOverviewIdentity(input, { summary: true, chapters: true });
   if (!identity.hasCacheIdentity) {
     return { analysisFinal: null, l1Index: null };
   }
+  const finalKey = identity.effectiveFinalKey;
   const memL1 = defaultL1Store.getMemory(identity.l1Key);
   try {
     if (memL1) {
-      const analysisFinal = await loadAnalysisFinal(identity.finalKey);
+      const analysisFinal = await loadAnalysisFinal(finalKey);
       return { analysisFinal, l1Index: memL1 };
     }
     const [rawAnalysis, rawL1] = await loadAiArtifactsBatch([
       {
-        key: identity.finalKey,
+        key: finalKey,
         family: ANALYSIS_FINAL_PREFIX,
         payloadField: "analysis",
         bvid: identity.bvid,

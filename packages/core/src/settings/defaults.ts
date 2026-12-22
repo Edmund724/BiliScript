@@ -139,7 +139,6 @@ export interface KnownSettings {
   autoGenerateOverview: boolean;
   overviewAiSummary: boolean;
   overviewAiChapters: boolean;
-  overviewAiQuotes: boolean;
   summaryIncludeComments: boolean;
   summaryIncludeDanmaku: boolean;
   shortcuts: Partial<ShortcutBindings>;
@@ -241,7 +240,6 @@ export const DEFAULT_SETTINGS: Settings = {
   autoGenerateOverview: true,
   overviewAiSummary: true,
   overviewAiChapters: true,
-  overviewAiQuotes: true,
   summaryIncludeComments: false,
   summaryIncludeDanmaku: false,
   shortcuts: {}

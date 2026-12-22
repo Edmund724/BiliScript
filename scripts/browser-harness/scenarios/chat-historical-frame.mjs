@@ -215,7 +215,7 @@ async function installModelChannel(cdp) {
       ? "跨视频重生成完成"
       : body.messages?.[0]?.content?.includes("3 个")
         ? '["视频讲了什么？","有哪些关键结论？","如何应用这些结论？"]'
-        : '{"summary":"受控回放概览","chapters":[],"keyQuotes":[]}';
+        : '{"summary":"受控回放概览","chapters":[]}';
     const finalContent = behavior.mode === "failure" ? "未获取画面，仅依据字幕作答" : "已结合字幕与历史画面作答";
     const toolArgs = behavior.spanSeconds > 0
       ? { times: behavior.times, spanSeconds: behavior.spanSeconds }

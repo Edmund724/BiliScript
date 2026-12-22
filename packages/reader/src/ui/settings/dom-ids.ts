@@ -112,7 +112,6 @@ export const SETTINGS_PANEL_DOM_IDS = {
   autoGenerateOverview: "autoGenerateOverview",
   overviewAiSummary: "overviewAiSummary",
   overviewAiChapters: "overviewAiChapters",
-  overviewAiQuotes: "overviewAiQuotes",
   summaryIncludeComments: "summaryIncludeComments",
   summaryIncludeDanmaku: "summaryIncludeDanmaku",
   enablePlayerAiQuickAction: "enablePlayerAiQuickAction",

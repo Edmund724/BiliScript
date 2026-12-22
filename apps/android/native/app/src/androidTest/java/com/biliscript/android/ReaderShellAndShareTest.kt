@@ -59,7 +59,6 @@ import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.OverviewChapter
-import com.biliscript.android.model.OverviewQuote
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
@@ -178,10 +177,7 @@ class ReaderShellAndShareTest {
             overview = OverviewAnalysisModel(
                 summary = "系统拆解分层架构与自动化测试。",
                 chapters = listOf(
-                    OverviewChapter(title = "架构原则", timeSec = 12.0, summary = "保持清晰边界")
-                ),
-                quotes = listOf(
-                    OverviewQuote(content = "清晰的边界降低维护成本。", timeSec = 65.0)
+                    OverviewChapter(title = "架构原则", timeSec = 12.0, summary = "保持清晰边界\n\n> [1:05] 清晰的边界降低维护成本。")
                 )
             ),
         )

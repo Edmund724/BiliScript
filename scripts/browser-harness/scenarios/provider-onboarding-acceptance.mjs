@@ -149,7 +149,7 @@ function completionKind(body) {
 function completionFixture(body, url) {
   const prompt = JSON.stringify(body?.messages || []);
   const content = prompt.includes("内容助理")
-    ? '{"summary":"受控概览摘要","chapters":[],"keyQuotes":[]}'
+    ? '{"summary":"受控概览摘要","chapters":[]}'
     : prompt.includes("被观众选中的内容")
       ? "受控解释回答。"
       : "受控对话回答。";

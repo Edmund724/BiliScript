@@ -6,7 +6,6 @@ export const READING_PLAY_ICON = renderUiIcon("play", { fill: "currentColor" });
 export const READING_SPEAKER_ICON = renderUiIcon("speaker");
 export const READING_STOP_ICON = renderUiIcon("stop");
 export const READING_RESET_ICON = renderUiIcon("reset");
-export const READING_SHARE_ICON = renderUiIcon("share");
 export const READING_CLOSE_ICON = renderUiIcon("close");
 export const READING_CHEVRON_DOWN_ICON = renderUiIcon("chevronDown");
 export const READING_NOTE_DOWNLOAD_ICON = renderUiIcon("fileDown");

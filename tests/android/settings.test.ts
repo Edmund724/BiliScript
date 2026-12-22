@@ -9,6 +9,10 @@ import { createHistory } from "../../apps/android/src/core-worker/history";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
 import { createSettings, generationConfig, translationConfig } from "../../apps/android/src/core-worker/settings";
 import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../apps/android/src/core-worker/storage";
+import {
+  mergeSettingsWithDefaults,
+  normalizeSettingsPatch
+} from "../../apps/extension/src/core/settings-store";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -350,6 +354,24 @@ it("AI 测试通过协议适配器发送净化后的密钥，拒绝改址复用�
   expect(requests).toHaveLength(2);
 });
 
+it("Android 默认开启 AI 梗概与章节并移除金句开关", async () => {
+  const { settings } = worker();
+  const current = await settings.getSettings();
+  expect(current).toMatchObject({ overviewAiSummary: true, overviewAiChapters: true });
+  expect(current).not.toHaveProperty("overviewAiQuotes");
+});
+
+it("旧金句开关迁移为开启梗概并丢弃 overviewAiQuotes", () => {
+  const legacy = { overviewAiSummary: false, overviewAiChapters: false, overviewAiQuotes: true };
+  const merged = mergeSettingsWithDefaults(legacy);
+  expect(merged).toMatchObject({ overviewAiSummary: true, overviewAiChapters: false });
+  expect(merged).not.toHaveProperty("overviewAiQuotes");
+
+  const patch = normalizeSettingsPatch(legacy);
+  expect(patch).toEqual({ overviewAiSummary: true, overviewAiChapters: false });
+  expect(patch).not.toHaveProperty("overviewAiQuotes");
+});
+
 it("Android 导入旧设置仍按需转写，固定生成梗概与章节且不套用旧提示词", async () => {
   const { settings } = worker();
   await settings.importSettings(JSON.stringify({
@@ -359,10 +381,12 @@ it("Android 导入旧设置仍按需转写，固定生成梗概与章节且不�
       aiSystemPrompt: "旧指令", subtitleTranslateGlossary: "旧术语", subtitleSegmentationStrategy: "off"
     }
   }));
-  expect(await settings.getSettings()).toMatchObject({
-    asrAutoFallback: "on-demand", overviewAiSummary: true, overviewAiChapters: true, overviewAiQuotes: true,
+  const current = await settings.getSettings();
+  expect(current).toMatchObject({
+    asrAutoFallback: "on-demand", overviewAiSummary: true, overviewAiChapters: true,
     aiSystemPrompt: "", subtitleTranslateGlossary: "", subtitleSegmentationStrategy: "auto"
   });
+  expect(current).not.toHaveProperty("overviewAiQuotes");
 });
 
 it("Android 默认关闭桌面稍后再看移除按钮，导入含该字段的桌面 .json 备份正常兼容", async () => {

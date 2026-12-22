@@ -17,8 +17,7 @@ const SAMPLE_BODY: SubtitleBodyItem[] = [
 
 const SAMPLE_ANALYSIS: OverviewAnalysis = {
   summary: "短视频核心总结。",
-  chapters: [{ from: 0, to: 28, title: "要点", summary: "主旨说明" }],
-  quotes: [{ from: 12, content: "金句摘录" }]
+  chapters: [{ from: 0, to: 28, title: "要点", summary: "主旨说明" }]
 };
 
 const PAID_PROVIDER = {

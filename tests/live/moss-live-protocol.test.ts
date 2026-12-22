@@ -597,6 +597,14 @@ describe("subtitle-aware session and tool calls", () => {
   });
 
   it("renders the full-video overview and forbids search/subtitle substitution", () => {
+    const legacyOverview = {
+      phase: "ready" as const,
+      coverage: "complete" as const,
+      summary: "全片介绍实时语音链路。",
+      chapters: [{ from: 0, to: 120, time: "0:00", title: "开场", summary: "为什么需要实时" }],
+      quotes: [{ from: 125, time: "2:05", content: "延迟就是体验。" }],
+      statusText: ""
+    };
     const payload = buildMinimalSessionUpdatePayload({
       kind: "video",
       url: "https://www.bilibili.com/video/BV1test000000/",
@@ -607,14 +615,7 @@ describe("subtitle-aware session and tool calls", () => {
       pageCount: 1,
       pageTitle: "",
       chapters: [],
-      overview: {
-        phase: "ready",
-        coverage: "complete",
-        summary: "全片介绍实时语音链路。",
-        chapters: [{ from: 0, to: 120, time: "0:00", title: "开场", summary: "为什么需要实时" }],
-        quotes: [{ from: 125, time: "2:05", content: "延迟就是体验。" }],
-        statusText: ""
-      }
+      overview: legacyOverview
     });
     const instructions = payload.session.instructions;
     expect(instructions).toContain("不得用前台字幕工具或 web_search 代替后台委派");
@@ -622,7 +623,8 @@ describe("subtitle-aware session and tool calls", () => {
     expect(instructions).toContain("全片概览状态：ready（覆盖：complete）");
     expect(instructions).toContain("全片简介：全片介绍实时语音链路。");
     expect(instructions).toContain("0:00 开场：为什么需要实时");
-    expect(instructions).toContain("2:05 延迟就是体验。");
+    expect(instructions).not.toContain("延迟就是体验。");
+    expect(instructions).not.toContain("关键原话");
   });
 
   it("marks partial coverage as incomplete and lists uncovered ranges", () => {
@@ -641,7 +643,6 @@ describe("subtitle-aware session and tool calls", () => {
         coverage: "partial",
         summary: "",
         chapters: [{ from: 0, to: 120, time: "0:00", title: "开场", summary: "" }],
-        quotes: [],
         failedRanges: [{ from: 120, to: 300 }],
         statusText: "覆盖不完整：1 段字幕生成失败；不得当作完整全片总结。"
       }
@@ -668,7 +669,6 @@ describe("subtitle-aware session and tool calls", () => {
         coverage: "none",
         summary: "",
         chapters: [],
-        quotes: [],
         statusText: "全片概览正在生成，尚未完成；完成后会自动更新，未完成前不得编造全片内容。"
       }
     });

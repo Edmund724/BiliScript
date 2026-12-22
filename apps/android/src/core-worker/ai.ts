@@ -162,7 +162,6 @@ export async function generate(
           ...clip,
           suggestQuestions: true,
           summarizeAllChapters: true,
-          readingOverview: true,
           hotComments: comments?.comments ?? [],
           danmakuDigest: danmaku?.digest ?? null
         },

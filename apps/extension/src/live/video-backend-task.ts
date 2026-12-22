@@ -292,7 +292,7 @@ async function runFullOverviewTask(
   if (!spokenCore) throw new Error("概览没有生成可播报的核心内容，请重试。");
   return {
     rawText: analysis.summary,
-    detailText: analysis.chapters.length || analysis.quotes.length ? formatLiveOverviewMarkdown(analysis) : "",
+    detailText: analysis.chapters.length ? formatLiveOverviewMarkdown(analysis) : "",
     spokenCore,
     source: "overview"
   };

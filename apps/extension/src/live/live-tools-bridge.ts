@@ -7,7 +7,6 @@ import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 import type {
   MossLiveOverviewChapter,
   MossLiveOverviewContext,
-  MossLiveOverviewQuote,
   MossLiveToolCall,
   MossLiveVideoContext,
   MossLiveVideoIdentity
@@ -50,7 +49,6 @@ export interface LiveOverviewToolResult {
   coverage: "complete" | "partial";
   summary: string;
   chapters: MossLiveOverviewChapter[];
-  quotes: MossLiveOverviewQuote[];
   failedRanges?: Array<{ from: number; to: number }>;
   summaryFailed?: boolean;
 }
@@ -192,7 +190,6 @@ function projectOverviewResponse(
     coverage,
     summary: overview.summary,
     chapters: overview.chapters,
-    quotes: overview.quotes,
     ...(overview.failedRanges ? { failedRanges: overview.failedRanges } : {}),
     ...(overview.summaryFailed ? { summaryFailed: overview.summaryFailed } : {})
   };

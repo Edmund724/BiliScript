@@ -59,11 +59,6 @@ export interface NoteTemplateChapterLike {
   summary?: unknown;
 }
 
-export interface NoteTemplateQuoteLike {
-  content?: unknown;
-  from?: unknown;
-}
-
 export interface NoteTemplateVariables {
   title: string;
   bvid: string;
@@ -75,7 +70,6 @@ export interface NoteTemplateVariables {
   summary: string;
   ai_note: string;
   chapters: string;
-  quotes: string;
   notes: string;
   subtitles: string;
 }
@@ -98,7 +92,6 @@ export interface BuildNoteTemplateVariablesInput {
   overview?: {
     summary?: unknown;
     chapters?: unknown;
-    quotes?: unknown;
   } | null;
   highlights?: readonly NoteHighlightItem[];
   aiNote?: unknown;
@@ -221,28 +214,6 @@ function formatChaptersMarkdown(
   return nativeItems
     .map((item) => `- \`${formatClock(item.from, { hours })}\` ${item.title}`)
     .join("\n");
-}
-
-function formatQuotesMarkdown(
-  quotes: readonly unknown[] | undefined,
-  withHours: boolean
-): string {
-  const list = Array.isArray(quotes)
-    ? quotes.filter(
-        (item): item is Record<string, unknown> => isNonNullObject(item) && Boolean(String(item.content || "").trim())
-      )
-    : [];
-  if (list.length === 0) {
-    return "";
-  }
-  const hours = withHours ? "always" : "never";
-  return list
-    .map((item) => {
-      const from = Number(item.from) || 0;
-      const content = String(item.content || "").trim();
-      return `> \`${formatClock(from, { hours })}\` ${content}`;
-    })
-    .join("\n\n");
 }
 
 function formatHighlightsMarkdown(
@@ -393,10 +364,6 @@ export function buildNoteTemplateVariables(
     meta.chapters,
     withHours
   );
-  const quotes = formatQuotesMarkdown(
-    Array.isArray(input.overview?.quotes) ? input.overview.quotes : undefined,
-    withHours
-  );
   const notes = formatHighlightsMarkdown(input.highlights, withHours);
 
   const subtitleLines =
@@ -425,7 +392,6 @@ export function buildNoteTemplateVariables(
     summary,
     ai_note,
     chapters,
-    quotes,
     notes,
     subtitles
   };

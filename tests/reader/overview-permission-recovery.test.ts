@@ -21,8 +21,7 @@ const BODY: SubtitleBodyItem[] = [
 
 const SAMPLE_ANALYSIS: OverviewAnalysis = {
   summary: "全片简介。",
-  chapters: [{ from: 0, to: 120, title: "开场", summary: "权限闭环" }],
-  quotes: [{ from: 125, content: "就地授权一步到位。" }]
+  chapters: [{ from: 0, to: 120, title: "开场", summary: "权限闭环" }]
 };
 
 const PROVIDER_A = {
@@ -122,7 +121,7 @@ async function createHarness(options: {
     getClip: () => clip,
     getOverviewConfig: () => ({
       autoGenerate,
-      sections: { summary: true, chapters: true, quotes: true }
+      sections: { summary: true, chapters: true }
     }),
     isReadingViewOpen: () => readingViewOpen,
     isOverviewTabActive: () => overviewTabActive,

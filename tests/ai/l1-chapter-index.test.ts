@@ -34,7 +34,7 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
     vi.unstubAllGlobals();
   });
 
-  describe("buildL1VideoIndex（时间轴 / AI 章节构建与 L0 行号锚定）", () => {
+  describe("buildL1VideoIndex（时间轴 / AI 章节构建）", () => {
     const subtitleLines = [
       { from: 0, to: 5, content: "欢迎收看本期长视频架构拆解" },
       { from: 12, to: 18, content: "第一步我们先看 BM25 词法索引为什么零依赖" },
@@ -84,7 +84,7 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
       });
     });
 
-    it("从 AI OverviewAnalysis 构建索引并自动将精选金句锚定至 L0 行号与所属章节", () => {
+    it("从 AI OverviewAnalysis 构建索引：schema 版本为 2、不产出金句锚点字段并保留章节实体", () => {
       const index = buildL1VideoIndex({
         bvid: "BV1xx411c7mD",
         cid: "10001",
@@ -95,22 +95,25 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
           summary: "本片讲解如何在浏览器扩展中实现零体积的长视频检索与接力总结。",
           chapters: [
             { from: 0, to: 120, title: "L0 词法检索", summary: "利用原生分词实现本地 BM25 检索" },
-            { from: 120, to: 200, title: "状态卡接力", summary: "通过滚动状态卡维持跨段一致性" }
-          ],
-          quotes: [
-            { from: 46, content: "浏览器原生 Intl.Segmenter 已经足够切分中英文" },
-            { from: 179, content: "没有状态卡的话跨切点专有名词很容易漂移" }
+            { from: 120, to: 200, title: "状态卡接力", summary: "通过滚动状态卡维持跨段一致性" },
+            {
+              from: 200,
+              to: 240,
+              title: "引用块",
+              summary: "章节正文可含引用块\n> [0:46] 浏览器原生 Intl.Segmenter 已经足够切分中英文"
+            }
           ]
         }
       });
 
+      expect(index.schemaVersion).toBe(2);
       expect(index.globalSummary).toContain("零体积");
-      expect(index.quotes).toHaveLength(2);
-      expect(index.quotes[0]).toMatchObject({ lineNumber: 2, chapterIndex: 0 });
-      expect(index.quotes[1]).toMatchObject({ lineNumber: 4, chapterIndex: 1 });
-      expect(index.chapters[0].quoteLineNumbers).toEqual([2]);
-      expect(index.chapters[1].quoteLineNumbers).toEqual([4]);
+      expect(index.chapters).toHaveLength(3);
       expect(index.chapters[0].keyEntities.length).toBeGreaterThan(0);
+      expect(index.chapters[2].coreThesis).toContain("> [0:46]");
+      expect(index).not.toHaveProperty("quotes");
+      expect(index.chapters[0]).not.toHaveProperty("quoteLineNumbers");
+      expect(index.chapters[1]).not.toHaveProperty("quoteLineNumbers");
     });
   });
 
@@ -325,21 +328,14 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
       expect(unwrapL1IndexEnvelope({ index: { ...validRecord, schemaVersion: 999 } })).toBeNull();
     });
 
-    it("读边界容错过滤非法 chapters/quotes 元素并为缺省数值字段补默认值", () => {
+    it("读边界容错过滤非法 chapters 元素并忽略旧 quotes 字段、为缺省数值字段补默认值", () => {
       const validChapter = {
         chapterIndex: 0,
         title: "合法章节",
         from: 0,
         to: 120,
         coreThesis: "要点",
-        keyEntities: ["BM25"],
-        quoteLineNumbers: [1]
-      };
-      const validQuote = {
-        from: 12,
-        content: "合法金句",
-        lineNumber: 1,
-        chapterIndex: 0
+        keyEntities: ["BM25"]
       };
       const rawRecord = {
         schemaVersion: L1_INDEX_SCHEMA_VERSION,
@@ -349,7 +345,7 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
         subtitleSignature: "sig_tol",
         globalSummary: "容错摘要",
         chapters: [null, { title: "缺少数值字段" }, validChapter],
-        quotes: ["bad", { from: "x", content: "bad" }, validQuote]
+        quotes: [{ from: 12, content: "旧版金句" }]
       };
 
       const parsed = unwrapL1IndexEnvelope({ index: rawRecord, timestamp: 1 });
@@ -363,10 +359,10 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
         lineCount: 0,
         globalSummary: "容错摘要",
         chapters: [validChapter],
-        quotes: [validQuote],
         createdAt: 0,
         updatedAt: 0
       });
+      expect(parsed).not.toHaveProperty("quotes");
     });
 
     it("saveAnalysisFinal/loadAnalysisFinal 与 readCachedClipOverviewArtifacts 复用内存 LRU 且不触碰 sync", async () => {
@@ -379,10 +375,10 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
         subtitleBody: [{ from: 0, to: 5, content: "Hello world" }]
       };
       const identity = buildClipOverviewIdentity(clipInput);
+      const fullIdentity = buildClipOverviewIdentity(clipInput, { summary: true, chapters: true });
       const analysis = {
         summary: "整片摘要",
-        chapters: [{ from: 0, to: 5, title: "开篇", summary: "介绍" }],
-        quotes: []
+        chapters: [{ from: 0, to: 5, title: "开篇", summary: "介绍" }]
       };
       const l1Record = buildL1VideoIndex({
         bvid: "BV1art1",
@@ -393,10 +389,10 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
         globalSummary: "L1 摘要"
       });
 
-      const saveRes = await saveAnalysisFinal(identity.finalKey, analysis);
+      const saveRes = await saveAnalysisFinal(fullIdentity.effectiveFinalKey, analysis);
       expect(saveRes.ok).toBe(true);
       expect(host.syncMap.size).toBe(0);
-      expect(await loadAnalysisFinal(identity.finalKey)).toEqual(analysis);
+      expect(await loadAnalysisFinal(fullIdentity.effectiveFinalKey)).toEqual(analysis);
 
       await host.local.set({ [identity.l1Key]: { index: l1Record, timestamp: Date.now() } });
       host.local.get.mockClear();
@@ -428,7 +424,7 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
   describe("resolveOverviewClipIdentity：纯身份与缓存键单源对拍", () => {
     it("clipState 与 AiContext 形状产出字节一致的 coordinatorKey / finalSignature / effectiveFinalKey", () => {
       const body = [{ from: 0, to: 15, content: "正文内容" }];
-      const sections: OverviewAiSections = { summary: true, chapters: false, quotes: true };
+      const sections: OverviewAiSections = { summary: true, chapters: false };
       const clipShape = {
         site: "bilibili" as const,
         bvid: "BV1parity001",
@@ -458,13 +454,13 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
       const fromContext = resolveOverviewClipIdentity(aiContextShape, sections);
       expect(fromClip).toEqual(fromContext);
       expect(fromClip.communitySuffix).toBe("_cm1_dm1");
-      expect(fromClip.sectionSuffix).toBe("_s1c0q1");
+      expect(fromClip.sectionSuffix).toBe("_v2_s1c0");
       expect(fromClip.coordinatorKey).toBe(
-        `${fromClip.bvid}|${fromClip.cid}|${fromClip.subtitleSignature}_cm1_dm1_s1c0q1`
+        `${fromClip.bvid}|${fromClip.cid}|${fromClip.subtitleSignature}_cm1_dm1_v2_s1c0`
       );
 
       const idbIdentity = buildClipOverviewIdentity(aiContextShape, sections);
-      expect(idbIdentity.effectiveFinalKey).toBe(`${idbIdentity.finalKey}_s1c0q1`);
+      expect(idbIdentity.effectiveFinalKey).toBe(`${idbIdentity.finalKey}_v2_s1c0`);
       expect(idbIdentity.signature).toBe(fromClip.subtitleSignature);
     });
 

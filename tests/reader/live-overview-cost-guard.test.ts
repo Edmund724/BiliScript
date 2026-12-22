@@ -20,8 +20,7 @@ const mocks = vi.hoisted(() => ({
           keyEntities: [],
           recentChapters: []
         },
-        chapters: [{ from: 0, title: "开篇", summary: "主线概览" }],
-        quotes: []
+        chapters: [{ from: 0, title: "开篇", summary: "主线概览" }]
       })
     });
     return { done: true as const };

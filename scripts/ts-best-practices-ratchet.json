@@ -318,8 +318,7 @@
     "otherAs": 1
   },
   "packages/core/src/ai/analysis-validate.ts": {
-    "literalAs": 1,
-    "otherAs": 4
+    "otherAs": 3
   },
   "packages/core/src/ai/budgeter.ts": {
     "otherAs": 5
@@ -351,7 +350,7 @@
     "nonNull": 7
   },
   "packages/core/src/ai/l1-chapter-index.ts": {
-    "otherAs": 2
+    "otherAs": 1
   },
   "packages/core/src/ai/ladder.ts": {
     "otherAs": 1

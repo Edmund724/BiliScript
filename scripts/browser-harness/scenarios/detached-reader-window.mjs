@@ -262,11 +262,10 @@ function installWorkerFixtures(handle) {
             const body = JSON.parse(params.request?.postData || "{}");
             const prompt = JSON.stringify(body.messages || []);
             const content =
-              prompt.includes("chapters") || prompt.includes("关键原话") || prompt.includes("整理这期视频")
+              prompt.includes("chapters") || prompt.includes("hasConclusion") || prompt.includes("整理这期视频")
                 ? JSON.stringify({
                     summary: "离线概览摘要",
-                    chapters: [{ from: 0, to: 12, title: "第一章：独立窗口概览", summary: "验证章节时间戳与概览" }],
-                    keyQuotes: [{ from: 2, content: "独立窗口中的金句卡片验证。" }]
+                    chapters: [{ from: 0, to: 12, title: "第一章：独立窗口概览", summary: "验证章节时间戳与概览" }]
                   })
                 : "离线解释与对话回复：验证独立窗口交互。";
             const stream = [

@@ -49,9 +49,7 @@ function isOverviewAnalysisShape(value: unknown): boolean {
     typeof value === "object" &&
     value !== null &&
     "chapters" in value &&
-    Array.isArray(value.chapters) &&
-    "quotes" in value &&
-    Array.isArray(value.quotes)
+    Array.isArray(value.chapters)
   );
 }
 

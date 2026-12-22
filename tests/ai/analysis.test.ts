@@ -79,7 +79,8 @@ function buildCompletionFake(
     const user = input.messages.at(-1)?.content || "";
     const isRelay = system.includes("滑动状态卡接力分段扫描");
     const isGiven = system.includes("为给定的章节目录补写每章大意") || system.includes("已提供现成章节目录");
-    const isQuotesOnly = system.includes("为给定的章节目录挑选金句") || system.includes("已提供密集章节目录");
+    const isOutlineSummaryOnly =
+      system.includes("为给定的章节目录写总体简介") || system.includes("用户已提供密集章节目录");
     const isSummaryOnly = system.includes("根据各段内容概述") || system.includes("仅根据全片 L1 章节目录节点与最终主线状态卡");
     const rangeMatch = user.match(/第 (\d+) \/ (\d+) 段/);
     const index = rangeMatch ? Number(rangeMatch[1]) : 1;
@@ -92,10 +93,6 @@ function buildCompletionFake(
       return { done: true, finishReason: "stop" } as const;
     }
     const base = rangeMatch ? (index - 1) * 250 : 0;
-    const baseLine = rangeMatch ? (index - 1) * 50 : 0;
-    const quoteEntry = isRelay
-      ? { startLine: baseLine + 6, endLine: baseLine + 6, timestampSeconds: base + 30 }
-      : { quote: `金句${index}`, timestampSeconds: base + 30 };
     const relayState = isRelay
       ? {
           nextStateCard: {
@@ -107,10 +104,9 @@ function buildCompletionFake(
       : {};
     const payload = isSummaryOnly
       ? { summary: "综合 L1 章节与最终状态卡得到的全片简介。" }
-      : isQuotesOnly
+      : isOutlineSummaryOnly
       ? {
           summary: `第 ${index} 段概述。`,
-          keyQuotes: [isRelay ? { startLine: baseLine + 2, endLine: baseLine + 2, timestampSeconds: base + 10 } : { quote: `金句${index}`, timestampSeconds: base + 10 }],
           ...relayState
         }
       : isGiven
@@ -121,7 +117,6 @@ function buildCompletionFake(
             timestampSeconds: item.seconds,
             summary: `摘要${item.seconds}`
           })),
-          keyQuotes: [isRelay ? { startLine: baseLine + 2, endLine: baseLine + 2, timestampSeconds: base + 10 } : { quote: `金句${index}`, timestampSeconds: base + 10 }],
           ...relayState
         }
       : {
@@ -130,7 +125,6 @@ function buildCompletionFake(
             { title: `章${index}a`, timestampSeconds: base + 5, summary: "甲", ...(isRelay ? { keyEntities: [`实体${index}`] } : {}) },
             { title: `章${index}b`, timestampSeconds: base + 40, summary: "乙" }
           ],
-          keyQuotes: [quoteEntry],
           ...relayState
         };
     emitTokens(input, JSON.stringify(payload));
@@ -140,7 +134,7 @@ function buildCompletionFake(
 }
 
 describe("validateAnalysis 越界丢弃与秒反推", () => {
-  it("越上界/越下界（分段 minSeconds）的章节与金句直接丢弃，显示时间戳从秒反推不采信模型字符串", () => {
+  it("越上界/越下界（分段 minSeconds）的章节直接丢弃，显示时间戳从秒反推不采信模型字符串", () => {
     const parsed = {
       chapters: [
         { title: "早于下界", timestampSeconds: 5, summary: "前情回顾里开出来的章" },
@@ -149,18 +143,15 @@ describe("validateAnalysis 越界丢弃与秒反推", () => {
         { title: "", timestampSeconds: 150, summary: "无标题丢弃" }
       ],
       keyQuotes: [
-        { quote: "早于下界金句", timestampSeconds: 8 },
-        { quote: "合法金句", timestampSeconds: 150, timestamp: "瞎写" },
-        { quote: "越上界金句", timestampSeconds: 3000 }
+        { quote: "旧版金句字段", timestampSeconds: 150 }
       ]
     };
     const result = mod.validateAnalysis(parsed, 200, 10);
 
     expect(result.chapters.map((c) => c.title)).toEqual(["合法章"]);
     expect(result.chapters[0]).toEqual({ from: 100, to: 200, title: "合法章", summary: "内容" });
-    expect(result.quotes).toEqual([{ from: 150, content: "合法金句" }]);
     expect(Object.keys(result.chapters[0]).sort()).toEqual(["from", "summary", "title", "to"]);
-    expect(Object.keys(result.quotes[0]).sort()).toEqual(["content", "from"]);
+    expect(result).not.toHaveProperty("quotes");
   });
 
   it("章界 to = 下一章 from，末章 to = maxTimestampSeconds；输出按 from 升序", () => {
@@ -169,8 +160,7 @@ describe("validateAnalysis 越界丢弃与秒反推", () => {
         chapters: [
           { title: "B", timestampSeconds: 120, summary: "" },
           { title: "A", timestampSeconds: 10, summary: "" }
-        ],
-        keyQuotes: []
+        ]
       },
       300
     );
@@ -180,18 +170,22 @@ describe("validateAnalysis 越界丢弃与秒反推", () => {
     ]);
   });
 
-  it("秒数取整、字符串秒数与上限裁剪；空/畸形输入返回空产物", () => {
+  it("秒数取整、字符串秒数与上限裁剪；章节正文上限 4000 字；空/畸形输入返回空产物", () => {
     const chapters = Array.from({ length: 120 }, (_, i) => ({ title: `章${i}`, timestampSeconds: i + 1 }));
-    const quotes = Array.from({ length: 60 }, (_, i) => ({ quote: `句${i}`, timestampSeconds: i + 1 }));
-    const result = mod.validateAnalysis({ chapters, keyQuotes: quotes }, 1000);
+    const result = mod.validateAnalysis({ chapters, keyQuotes: [{ quote: "旧金句", timestampSeconds: 1 }] }, 1000);
     expect(result.chapters).toHaveLength(100);
-    expect(result.quotes).toHaveLength(50);
+    expect(result).not.toHaveProperty("quotes");
 
     const chapters2 = [{ title: "小数秒", timestampSeconds: 10.9 }];
     expect(mod.validateAnalysis({ chapters: chapters2 }, 100).chapters[0].from).toBe(10);
     expect(mod.validateAnalysis({ chapters: [{ title: "字符串秒", timestampSeconds: "42" }] }, 100).chapters[0].from).toBe(42);
-    expect(mod.validateAnalysis(null, 100)).toEqual({ summary: "", chapters: [], quotes: [] });
-    expect(mod.validateAnalysis({ chapters: "not-array", keyQuotes: 42 }, 100)).toEqual({ summary: "", chapters: [], quotes: [] });
+    const longSummary = mod.validateAnalysis(
+      { chapters: [{ title: "长正文", timestampSeconds: 0, summary: "字".repeat(4500) }] },
+      100
+    ).chapters[0].summary;
+    expect(longSummary).toHaveLength(4000);
+    expect(mod.validateAnalysis(null, 100)).toEqual({ summary: "", chapters: [] });
+    expect(mod.validateAnalysis({ chapters: "not-array", keyQuotes: 42 }, 100)).toEqual({ summary: "", chapters: [] });
     expect(mod.validateAnalysis({ chapters: [{ title: "NaN", timestampSeconds: "abc" }] }, 100).chapters).toEqual([]);
   });
 });
@@ -200,12 +194,12 @@ describe("repairTruncatedJson 截断修复与 parseLooseJson 宽容解析", () =
   it("截断在字符串中间 / 括号中间 / 逗号后，都能补齐保住已生成内容", () => {
     const expectParsed = (text: string) => {
       const parsed = JSON.parse(jsonRepairMod.repairTruncatedJson(text));
-      expect(parsed.keyQuotes).toHaveLength(2);
-      expect(parsed.keyQuotes[1].quote).toBe("第二句");
+      expect(parsed.chapters).toHaveLength(2);
+      expect(parsed.chapters[1].title).toBe("第二句");
     };
-    expectParsed('{"keyQuotes":[{"quote":"第一句","timestampSeconds":1},{"quote":"第二句');
-    expectParsed('{"keyQuotes":[{"quote":"第一句","timestampSeconds":1},{"quote":"第二句","timestampSeconds":2');
-    expectParsed('{"keyQuotes":[{"quote":"第一句","timestampSeconds":1},{"quote":"第二句","timestampSeconds":2},');
+    expectParsed('{"chapters":[{"title":"第一句","timestampSeconds":1},{"title":"第二句');
+    expectParsed('{"chapters":[{"title":"第一句","timestampSeconds":1},{"title":"第二句","timestampSeconds":2');
+    expectParsed('{"chapters":[{"title":"第一句","timestampSeconds":1},{"title":"第二句","timestampSeconds":2},');
   });
 
   it("悬尾转义符被剥掉再补引号", () => {
@@ -214,9 +208,9 @@ describe("repairTruncatedJson 截断修复与 parseLooseJson 宽容解析", () =
   });
 
   it("parseLooseJson 容忍围栏 / 前后赘语 / 尾逗号；截断时升级到 repairTruncatedJson", () => {
-    const good = '{"chapters":[],"keyQuotes":[]}';
-    expect(jsonRepairMod.parseLooseJson("```json\n" + good + "\n```")).toEqual({ chapters: [], keyQuotes: [] });
-    expect(jsonRepairMod.parseLooseJson("好的，这是结果：" + good + "希望有帮助")).toEqual({ chapters: [], keyQuotes: [] });
+    const good = '{"chapters":[],"summary":""}';
+    expect(jsonRepairMod.parseLooseJson("```json\n" + good + "\n```")).toEqual({ chapters: [], summary: "" });
+    expect(jsonRepairMod.parseLooseJson("好的，这是结果：" + good + "希望有帮助")).toEqual({ chapters: [], summary: "" });
     expect(jsonRepairMod.parseLooseJson('{"chapters":[{"title":"a","timestampSeconds":1,}],}')).toEqual({
       chapters: [{ title: "a", timestampSeconds: 1 }]
     });
@@ -232,7 +226,7 @@ describe("repairTruncatedJson 截断修复与 parseLooseJson 宽容解析", () =
 });
 
 describe("双路径分派", () => {
-  it("≤200k 单次路径：1 次调用、显式 retries:2、无 rangeNote，产物含章节/金句", async () => {
+  it("≤200k 单次路径：1 次调用、显式 retries:2、无 rangeNote，产物含章节与纯文本简介", async () => {
     const { chatCompletion, calls } = buildCompletionFake();
     const body = makeSubtitleBody(50000);
     const result = await mod.runOverviewAnalysis(
@@ -246,7 +240,8 @@ describe("双路径分派", () => {
     expect(typeof calls[0].onEvent).toBe("function");
     expect(calls[0].thinkingLevel).toBe("off");
     expect(calls[0].http).toBe(await loadOffscreenRelay());
-    expect(calls[0].messages[0].content).toContain("产出一份结构化概览：简介 + 章节 + 金句");
+    expect(calls[0].messages[0].content).toContain("产出一份结构化概览：简介 + 章节");
+    expect(calls[0].messages[0].content).not.toContain("keyQuotes");
     expect(calls[0].messages[0].content).toContain('"summary": "本次字幕的简介');
     const user = calls[0].messages.at(-1)!.content;
     expect(user).toContain("视频标题：测试视频");
@@ -257,11 +252,12 @@ describe("双路径分派", () => {
     expect(calls[0].maxTokens).toBeGreaterThanOrEqual(2048);
 
     expect(result.chapters.map((c) => c.title)).toEqual(["章1a", "章1b"]);
-    expect(result.quotes).toEqual([{ from: 30, content: "金句1" }]);
+    expect(result.summary).toBe("第 1 段概述。");
+    expect(result).not.toHaveProperty("quotes");
     expect(result.failedRanges).toBeUndefined();
   });
 
-  it(">200k 状态卡接力分段路径：按窗串行接力（附前序状态卡与前情只读行），金句由 L0 回填，轻量收尾并固化 L1 缓存", async () => {
+  it(">200k 状态卡接力分段路径：按窗串行接力（附前序状态卡与前情只读行），轻量收尾并固化 L1 缓存", async () => {
     const { chatCompletion, calls } = buildCompletionFake();
     const body = makeSubtitleBody(210000);
     const result = await mod.runOverviewAnalysis(
@@ -289,7 +285,7 @@ describe("双路径分派", () => {
     const secondUser = calls.find((c) => c.messages.at(-1)!.content.includes("第 2 / 5 段"))!.messages.at(-1)!.content;
     expect(secondUser).toContain("前序状态卡");
     expect(secondUser).toContain("第 1 段推进主线论点");
-    expect(secondUser).toContain("前情只读字幕（仅供理解承接，禁止开章或挑金句）");
+    expect(secondUser).toContain("前情只读字幕（仅供理解承接，禁止开章或引用）：");
     expect(secondUser).toContain("本段字幕（格式 #行号 [时间戳] 原文）：");
 
     expect(result.summary).toBe("综合 L1 章节与最终状态卡得到的全片简介。");
@@ -297,8 +293,7 @@ describe("双路径分派", () => {
       "章1a", "章1b", "章2a", "章2b", "章3a", "章3b", "章4a", "章4b", "章5a", "章5b"
     ]);
     expect(result.chapters[0].from).toBe(5);
-    expect(result.quotes.map((q) => q.from)).toEqual([30, 280, 530, 780, 1030]);
-    expect(result.quotes.every((q) => q.content === "x".repeat(1000))).toBe(true);
+    expect(result).not.toHaveProperty("quotes");
     expect(result.failedRanges).toBeUndefined();
     const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
     const l1Artifacts = (await defaultSubtitleIdbStore.listAllAiArtifacts()).filter(
@@ -319,9 +314,14 @@ describe("双路径分派", () => {
       .filter((a) => a.family === "biliscript_lvs_analysis_" && a.key.startsWith("biliscript_lvs_analysis_BV1test_123_"))
       .map((a) => a.key);
     expect(segKeys).toHaveLength(5);
-    expect(segKeys.map((k) => Number(k.split("_").at(-2))).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5]);
+    const segmentIndexOf = (key: string) => {
+      const match = key.match(/^biliscript_lvs_analysis_BV1test_123_id_sub-1_(\d+)_/);
+      return match ? Number(match[1]) : NaN;
+    };
+    expect(segKeys.map(segmentIndexOf).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5]);
+    expect(segKeys.every((key) => key.endsWith("_v2"))).toBe(true);
 
-    const seg2Key = segKeys.find((k) => k.split("_").at(-2) === "2");
+    const seg2Key = segKeys.find((key) => segmentIndexOf(key) === 2);
     await defaultSubtitleIdbStore.deleteAiArtifact(seg2Key as string);
     chatCompletion.mockClear();
     await mod.runOverviewAnalysis({ provider: makeProvider(), context, forceRefresh: true }, { chatCompletion });
@@ -336,61 +336,58 @@ describe("扩展阅读概览", () => {
     { from: 5, to: 10, content: "第二句" },
     { from: 10, to: 15, content: "的后半句" }
   ];
-  const chapter = { title: "演进", timestampSeconds: 0, summary: "**起点**\n\n- 2021 立项：试验" };
+  const chapter = { title: "演进", timestampSeconds: 0, summary: "**起点**\n\n- 2021 立项：试验\n> [0:05] 第二句" };
   const payload = {
     hasConclusion: true,
     summary: "结论。",
     chapters: [chapter],
-    keyQuotes: [
-      { quote: "第一句", timestampSeconds: 0 },
-      { quote: "第一句。", timestampSeconds: 0, inline: true },
-      { quote: "第二句的后半句", timestampSeconds: 5, inline: true },
-      { quote: "的后半句", timestampSeconds: 10, inline: true }
-    ]
+    keyQuotes: [{ quote: "旧版金句字段", timestampSeconds: 5 }]
   };
 
-  it("一次请求保留所有金句，仅标记模型选出且连续字幕可核实的一条", async () => {
-    const context = makeContext({ subtitleBody, readingOverview: "extension" });
+  it("一次请求保留多样式章节正文与结论，旧 keyQuotes 字段被忽略；关闭简介时裁剪掉结论并保留章节", async () => {
+    const context = makeContext({ subtitleBody });
     const { chatCompletion } = buildCompletionFake({ parts: { 1: payload } });
     const result = await mod.runOverviewAnalysis({ provider: makeProvider(), context }, { chatCompletion });
     expect(chatCompletion).toHaveBeenCalledTimes(1);
     expect(result.hasConclusion).toBe(true);
     expect(result.chapters[0].summary).toBe(chapter.summary);
-    expect(result.quotes).toEqual([
-      { from: 0, content: "第一句" },
-      { from: 0, content: "第一句。" },
-      { from: 5, content: "第二句的后半句", verbatim: true },
-      { from: 10, content: "的后半句" }
-    ]);
-    const subset = await mod.loadCachedOverviewAnalysis(context, { summary: false, quotes: false });
-    expect(subset).not.toHaveProperty("hasConclusion");
-    expect(subset?.quotes).toEqual([]);
+    expect(result).not.toHaveProperty("quotes");
+
+    const chaptersOnly = await mod.runOverviewAnalysis(
+      { provider: makeProvider(), context, sections: { summary: false, chapters: true }, forceRefresh: true },
+      { chatCompletion }
+    );
+    expect(chatCompletion).toHaveBeenCalledTimes(2);
+    expect(chaptersOnly).toMatchObject({ summary: "" });
+    expect(chaptersOnly).not.toHaveProperty("hasConclusion");
+    expect(chaptersOnly.chapters).toEqual(result.chapters);
+    expect(chaptersOnly).not.toHaveProperty("quotes");
   });
 
-  it("仅开章节时仍逐章预览，忽略模型额外返回的简介、结论和金句", async () => {
-    const context = makeContext({ subtitleBody, readingOverview: "extension" });
+  it("仅开章节时仍逐章预览，忽略模型额外返回的简介与结论", async () => {
+    const context = makeContext({ subtitleBody });
     const { chatCompletion } = buildCompletionFake({ parts: { 1: payload } });
     const onSummaryDelta = vi.fn();
     const result = await mod.runOverviewAnalysis(
-      { provider: makeProvider(), context, sections: { summary: false, quotes: false } },
+      { provider: makeProvider(), context, sections: { summary: false, chapters: true } },
       { chatCompletion, onSummaryDelta }
     );
     expect(onSummaryDelta.mock.calls).toEqual([["", false, { chapter: result.chapters[0] }]]);
-    expect(result).toMatchObject({ summary: "", quotes: [] });
+    expect(result).toMatchObject({ summary: "" });
+    expect(result.chapters[0].summary).toBe(chapter.summary);
     expect(result).not.toHaveProperty("hasConclusion");
+    expect(result).not.toHaveProperty("quotes");
   });
 
-  it("分段从字幕行回填原文，收尾独立解析结论，重试复用已验证的分段", async () => {
+  it("分段收尾独立解析结论，重试复用已验证的分段", async () => {
     const context = makeContext({
-      readingOverview: "extension",
       videoDuration: 1825,
       subtitleBody: [subtitleBody[0], { from: 1820, to: 1825, content: "末尾原话" }]
     });
     const { chatCompletion } = buildCompletionFake({ parts: {
-      1: { hasConclusion: true, summary: "全片结论", chapters: [chapter], keyQuotes: [{ startLine: 0, endLine: 0 }] },
+      1: { hasConclusion: true, summary: "全片结论", chapters: [chapter] },
       2: {
-        chapters: [{ title: "结果", timestampSeconds: 1820, summary: "结果正文" }],
-        keyQuotes: [{ startLine: 1, endLine: 1, inline: true }]
+        chapters: [{ title: "结果", timestampSeconds: 1820, summary: "结果正文" }]
       }
     } });
     const args = { provider: makeProvider(), context };
@@ -398,23 +395,25 @@ describe("扩展阅读概览", () => {
     expect(chatCompletion).toHaveBeenCalledTimes(3);
     expect(first.hasConclusion).toBe(true);
     expect(first.chapters[0].summary).toBe(chapter.summary);
-    expect(first.quotes).toEqual([{ from: 0, content: "第一句" }, { from: 1820, content: "末尾原话", verbatim: true }]);
+    expect(first.chapters.map((c) => c.title)).toEqual(["演进", "结果"]);
+    expect(first).not.toHaveProperty("quotes");
     const retry = await mod.runOverviewAnalysis({ ...args, forceRefresh: true }, { chatCompletion });
     expect(chatCompletion).toHaveBeenCalledTimes(4);
-    expect(retry.quotes).toEqual(first.quotes);
+    expect(retry.chapters).toEqual(first.chapters);
   });
 
   it("刷新结果缺少章节正文时返回缺失标记，保留原概览及问答索引", async () => {
     const { readCachedClipOverviewArtifacts } = await import("../../apps/extension/src/ai/l1-chapter-index.js");
-    const context = makeContext({ subtitleBody, readingOverview: "extension" });
+    const context = makeContext({ subtitleBody });
     const args = { provider: makeProvider(), context };
     const first = await mod.runOverviewAnalysis(args, buildCompletionFake({ parts: { 1: payload } }));
     const next = buildCompletionFake({ parts: { 1: { summary: "刷新稿", chapters: [{ ...chapter, summary: "" }] } } });
     const partial = await mod.runOverviewAnalysis({ ...args, forceRefresh: true, preserveComplete: true }, next);
     expect(partial.chapters[0].missingSummary).toBe(true);
-    const cached = await readCachedClipOverviewArtifacts(context);
-    expect(cached.analysisFinal).toEqual(first);
-    expect(cached.l1Index?.globalSummary).toBe(first.summary);
+    const cached = await mod.loadCachedOverviewAnalysis(context);
+    expect(cached).toEqual(first);
+    const artifacts = await readCachedClipOverviewArtifacts(context);
+    expect(artifacts.l1Index?.globalSummary).toBe(first.summary);
   });
 });
 
@@ -464,8 +463,8 @@ describe("空正文重试", () => {
   it("首次调用空正文 → 加倍 max_tokens 重试一次并正常解析", async () => {
     const calls: ChatCompletionInput[] = [];
     const good = JSON.stringify({
-      chapters: [{ title: "章1", timestampSeconds: 5, summary: "甲" }],
-      keyQuotes: [{ quote: "金句1", timestampSeconds: 30 }]
+      summary: "概述。",
+      chapters: [{ title: "章1", timestampSeconds: 5, summary: "甲" }]
     });
     const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
       calls.push(input);
@@ -484,13 +483,13 @@ describe("空正文重试", () => {
     expect(chatCompletion).toHaveBeenCalledTimes(2);
     expect(calls[1].maxTokens).toBe(calls[0].maxTokens! * 2);
     expect(calls[1].messages).toEqual(calls[0].messages);
+    expect(result.summary).toBe("概述。");
     expect(result.chapters.map((c) => c.title)).toEqual(["章1"]);
-    expect(result.quotes).toEqual([{ from: 30, content: "金句1" }]);
   });
 
   it("返回值里的正文不算数（流式只认 token 事件聚合）", async () => {
     const chatCompletion = vi.fn(async () =>
-      JSON.stringify({ chapters: [{ title: "返回值里的章", timestampSeconds: 5 }], keyQuotes: [] })
+      JSON.stringify({ summary: "返回值", chapters: [{ title: "返回值里的章", timestampSeconds: 5 }] })
     );
     await expect(
       mod.runOverviewAnalysis(
@@ -515,8 +514,8 @@ describe("空正文重试", () => {
 
 describe("截断重跑", () => {
   const GOOD = JSON.stringify({
-    chapters: [{ title: "章1", timestampSeconds: 5, summary: "甲" }],
-    keyQuotes: [{ quote: "金句1", timestampSeconds: 30 }]
+    summary: "概述。",
+    chapters: [{ title: "章1", timestampSeconds: 5, summary: "甲" }]
   });
 
   it("首发截断 → 加倍预算重跑一次，取重跑结果（首发半截正文作废，不拼接）", async () => {
@@ -524,7 +523,7 @@ describe("截断重跑", () => {
     const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
       calls.push(input);
       if (calls.length === 1) {
-        emitTokens(input, '{"chapters":[{"title":"半截","timestampSeconds":5}],"keyQuotes":');
+        emitTokens(input, '{"chapters":[{"title":"半截","timestampSeconds":5}],"summary":');
         return { done: true, finishReason: "length" } as const;
       }
       emitTokens(input, GOOD);
@@ -578,7 +577,7 @@ describe("截断重跑", () => {
 describe("流式聚合与 onStreamReset", () => {
   it("正文来自多次 token 事件的拼接（分片切开 JSON 也能解析）", async () => {
     const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
-      emitTokens(input, JSON.stringify({ chapters: [{ title: "章1", timestampSeconds: 5 }], keyQuotes: [] }), 1);
+      emitTokens(input, JSON.stringify({ summary: "概述", chapters: [{ title: "章1", timestampSeconds: 5 }] }), 1);
       return { done: true, finishReason: "stop" } as const;
     });
     const result = await mod.runOverviewAnalysis(
@@ -589,11 +588,10 @@ describe("流式聚合与 onStreamReset", () => {
   });
 
   it("读流中断重试：onStreamReset 清零已聚合正文，两代流不得拼接成重复文本", async () => {
-    const stale = JSON.stringify({ summary: "旧摘要", chapters: [{ title: "旧代章", timestampSeconds: 5 }], keyQuotes: [] });
+    const stale = JSON.stringify({ summary: "旧摘要", chapters: [{ title: "旧代章", timestampSeconds: 5 }] });
     const fresh = JSON.stringify({
       chapters: [{ title: "新代章", timestampSeconds: 5, summary: "章节摘要" }],
-      summary: '新"概览\\',
-      keyQuotes: [{ quote: "金句1", timestampSeconds: 30 }]
+      summary: '新"概览\\'
     });
     const calls: ChatCompletionInput[] = [];
     const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
@@ -609,11 +607,15 @@ describe("流式聚合与 onStreamReset", () => {
       { chatCompletion, onSummaryDelta }
     );
 
-    expect(onSummaryDelta).toHaveBeenCalledWith("新", true);
+    expect(onSummaryDelta).toHaveBeenCalledWith(
+      "",
+      true,
+      expect.objectContaining({ chapter: expect.objectContaining({ title: "新代章" }) })
+    );
     expect(onSummaryDelta.mock.calls.map(([text]) => text).join("")).toBe('旧摘要新"概览\\');
     expect(typeof calls[0].onStreamReset).toBe("function");
     expect(result.chapters.map((c) => c.title)).toEqual(["新代章"]);
-    expect(result.quotes).toEqual([{ from: 30, content: "金句1" }]);
+    expect(result).not.toHaveProperty("quotes");
   });
 });
 
@@ -640,7 +642,7 @@ describe("部分失败降级", () => {
     expect(segRecords).toHaveLength(4);
   });
 
-  it("全片简介归并失败：保留章节与金句；重试复用分段缓存，只重发简介请求", async () => {
+  it("全片简介归并失败：保留章节；重试复用分段缓存，只重发简介请求", async () => {
     const base = buildCompletionFake();
     let failSummary = true;
     const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
@@ -660,7 +662,7 @@ describe("部分失败降级", () => {
     expect(first.summary).toBe("");
     expect(first.summaryFailed).toBe(true);
     expect(first.chapters.length).toBeGreaterThan(0);
-    expect(first.quotes.length).toBeGreaterThan(0);
+    expect(first).not.toHaveProperty("quotes");
     expect(chatCompletion).toHaveBeenCalledTimes(6);
 
     failSummary = false;
@@ -701,7 +703,7 @@ describe("部分失败降级", () => {
 
   it("模型产出全被校验丢弃（空产物）：抛空产物错误", async () => {
     const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
-      emitTokens(input, JSON.stringify({ chapters: [], keyQuotes: [] }));
+      emitTokens(input, JSON.stringify({ summary: "", chapters: [] }));
       return { done: true, finishReason: "stop" } as const;
     });
     await expect(
@@ -709,7 +711,7 @@ describe("部分失败降级", () => {
         { provider: makeProvider(), context: makeContext({ subtitleBody: makeSubtitleBody(50000) }) },
         { chatCompletion }
       )
-    ).rejects.toThrow("模型没有产出有效的简介、章节或金句");
+    ).rejects.toThrow("模型没有产出有效的简介或章节");
   });
 
   it("无字幕：直接抛错，不发起调用", async () => {
@@ -757,7 +759,7 @@ describe("分章来源：时间轴 > 官方章节 > AI 自由分章", () => {
       { from: 100, to: 260, title: "评论区正题", summary: "摘要100" },
       { from: 260, to: 300, title: "评论区收尾", summary: "摘要260" }
     ]);
-    expect(result.quotes.map((q) => q.content)).toEqual(["金句1"]);
+    expect(result).not.toHaveProperty("quotes");
   });
 
   it("评论时间轴达到 10 章：即使模型硬写逐章说明也丢弃，总体简介保留", async () => {
@@ -772,8 +774,7 @@ describe("分章来源：时间轴 > 官方章节 > AI 自由分章", () => {
           chapters: [
             { title: "模型自拟标题甲", timestampSeconds: 0, summary: "不该出现的说明甲" },
             { title: "模型自拟标题乙", timestampSeconds: 100, summary: "不该出现的说明乙" }
-          ],
-          keyQuotes: [{ quote: "金句1", timestampSeconds: 10 }]
+          ]
         }
       }
     });
@@ -792,7 +793,7 @@ describe("分章来源：时间轴 > 官方章节 > AI 自由分章", () => {
     expect(result.chapters).toHaveLength(10);
     expect(result.chapters.every((chapter) => chapter.summary === "" && chapter.missingSummary === undefined)).toBe(true);
     expect(result.chapters.map((item) => item.summary).join("")).not.toContain("说明");
-    expect(result.quotes.map((q) => q.content)).toEqual(["金句1"]);
+    expect(result).not.toHaveProperty("quotes");
   });
 
   it("只有官方章节（无时间轴）：标题与边界照抄稿件，且逐章补上简介（不再恒空串）", async () => {
@@ -825,7 +826,7 @@ describe("分章来源：时间轴 > 官方章节 > AI 自由分章", () => {
 
     const system = calls[0].messages[0].content;
     const user = calls[0].messages.at(-1)!.content;
-    expect(system).toContain("产出一份结构化概览：简介 + 章节 + 金句");
+    expect(system).toContain("产出一份结构化概览：简介 + 章节");
     expect(system).not.toContain("为给定的章节目录补写每章大意");
     expect(user).toContain("后段门槛");
     expect(user).not.toContain("现成章节目录");
@@ -839,8 +840,7 @@ describe("分章来源：时间轴 > 官方章节 > AI 自由分章", () => {
     const { chatCompletion } = buildCompletionFake({
       parts: {
         1: {
-          chapters: [{ title: "模型自己写的标题", timestampSeconds: 3, summary: "漂移摘要" }],
-          keyQuotes: [{ quote: "金句1", timestampSeconds: 10 }]
+          chapters: [{ title: "模型自己写的标题", timestampSeconds: 3, summary: "漂移摘要" }]
         }
       }
     });
@@ -859,7 +859,7 @@ describe("分章来源：时间轴 > 官方章节 > AI 自由分章", () => {
 
   it("给定章节 + 模型一个有效章节都没给：仍按给定清单产出（简介空并打缺章标），不抛空产物错误", async () => {
     const { chatCompletion } = buildCompletionFake({
-      parts: { 1: { chapters: [], keyQuotes: [{ quote: "金句1", timestampSeconds: 10 }] } }
+      parts: { 1: { summary: "全片简介", chapters: [] } }
     });
     const result = await mod.runOverviewAnalysis(
       {
@@ -935,7 +935,7 @@ describe("分章来源：时间轴 > 官方章节 > AI 自由分章", () => {
       { from: 0, to: 250, title: "上半", summary: "摘要0" },
       { from: 250, to: 550, title: "下半", summary: "摘要250" }
     ]);
-    expect(result.quotes.map((q) => q.from)).toEqual([10, 260, 510, 760, 1010]);
+    expect(result).not.toHaveProperty("quotes");
   });
 });
 
@@ -950,7 +950,7 @@ describe("缓存键与签名", () => {
       .filter((a) => a.family === "biliscript_lvs_analysis_final_")
       .map((a) => a.key);
     expect(finalKeys).toHaveLength(1);
-    expect(finalKeys[0]).toMatch(/^biliscript_lvs_analysis_final_BV1test_123_id_sub-1_sig[0-9a-z]+_cm1_dm1$/);
+    expect(finalKeys[0]).toMatch(/^biliscript_lvs_analysis_final_BV1test_123_id_sub-1_sig[0-9a-z]+_cm1_dm1_v2$/);
     const otherTrack = mod.buildAnalysisFinalCacheKey(makeContext({ selectedSubtitleId: "sub-2" }), "sigX");
     expect(otherTrack).not.toBe(finalKeys[0]);
     expect(otherTrack).toContain("id_sub-2");
@@ -964,7 +964,7 @@ describe("缓存键与签名", () => {
   it("manuscript 全员无概括的缓存产物 = 坏缓存：视为 miss 重跑（不拿坏产物当命中）", async () => {
     const context = makeContext({ subtitleBody: makeSubtitleBody(50000), chapters: MANUSCRIPT_CHAPTERS });
     const emptyFake = buildCompletionFake({
-      parts: { 1: { chapters: [], keyQuotes: [{ quote: "金句1", timestampSeconds: 10 }] } }
+      parts: { 1: { summary: "全片简介", chapters: [] } }
     });
     await mod.runOverviewAnalysis({ provider: makeProvider(), context }, { chatCompletion: emptyFake.chatCompletion });
 
@@ -987,8 +987,7 @@ describe("缓存键与签名", () => {
     const { chatCompletion } = buildCompletionFake({
       parts: {
         1: {
-          chapters: [{ title: "官方开场", timestampSeconds: 3, summary: "漂移摘要" }],
-          keyQuotes: [{ quote: "金句1", timestampSeconds: 10 }]
+          chapters: [{ title: "官方开场", timestampSeconds: 3, summary: "漂移摘要" }]
         }
       }
     });
@@ -1143,8 +1142,7 @@ describe("promise 复用去重", () => {
         input,
         JSON.stringify({
           summary: "概述。",
-          chapters: [{ title: "章1", timestampSeconds: 5, summary: "甲" }],
-          keyQuotes: [{ quote: "金句1", timestampSeconds: 30 }]
+          chapters: [{ title: "章1", timestampSeconds: 5, summary: "甲" }]
         })
       );
       return { done: true, finishReason: "stop" } as const;
@@ -1178,8 +1176,7 @@ describe("promise 复用去重", () => {
         input,
         JSON.stringify({
           summary: "概述。",
-          chapters: [{ title: "章1", timestampSeconds: 5 }],
-          keyQuotes: []
+          chapters: [{ title: "章1", timestampSeconds: 5 }]
         })
       );
       return { done: true, finishReason: "stop" } as const;
@@ -1250,7 +1247,7 @@ describe("成本护栏与进度", () => {
       vi.advanceTimersByTime(1500);
       input.onEvent?.({ type: "reasoning", data: "再想一想" });
       vi.advanceTimersByTime(1500);
-      emitTokens(input, JSON.stringify({ chapters: [{ title: "章1", timestampSeconds: 5 }], keyQuotes: [] }));
+      emitTokens(input, JSON.stringify({ summary: "概述", chapters: [{ title: "章1", timestampSeconds: 5 }] }));
       return { done: true, finishReason: "stop" } as const;
     });
     await mod.runOverviewAnalysis(
@@ -1275,7 +1272,7 @@ describe("成本护栏与进度", () => {
       vi.advanceTimersByTime(100);
       input.onEvent?.({ type: "token", data: "c" });
       vi.advanceTimersByTime(100);
-      emitTokens(input, JSON.stringify({ chapters: [{ title: "章1", timestampSeconds: 5 }], keyQuotes: [] }));
+      emitTokens(input, JSON.stringify({ summary: "概述", chapters: [{ title: "章1", timestampSeconds: 5 }] }));
       return { done: true, finishReason: "stop" } as const;
     });
     await mod.runOverviewAnalysis(
@@ -1290,66 +1287,39 @@ describe("成本护栏与进度", () => {
 });
 
 describe("mergeAnalyses 秒级去重与拼接", () => {
-  it("相邻段边界同秒章节去重（保留先到段）、金句按文本去重", () => {
+  it("相邻段边界同秒章节去重（保留先到段）并只合并章节", () => {
     const merged = mod.mergeAnalyses([
       {
+        summary: "甲段简介",
         chapters: [
           { from: 10, to: 100, title: "章A", summary: "a" },
           { from: 100, to: 200, title: "章B", summary: "b" }
         ],
-        quotes: [{ from: 30, content: "金句X" }]
+        quotes: [{ from: 30, content: "旧金句X" }]
       },
       {
+        summary: "乙段简介",
         chapters: [
           { from: 100, to: 250, title: "章B重复", summary: "b2" },
           { from: 200, to: 300, title: "章C", summary: "c" }
-        ],
-        quotes: [
-          { from: 220, content: "金句X" },
-          { from: 240, content: "金句Y" }
         ]
       }
     ]);
     expect(merged.chapters.map((c) => c.title)).toEqual(["章A", "章B", "章C"]);
-    expect(merged.quotes.map((q) => q.content)).toEqual(["金句X", "金句Y"]);
+    expect(merged.summary).toBe("");
+    expect(merged).not.toHaveProperty("quotes");
     expect(merged.chapters.map((c) => c.from)).toEqual([10, 100, 200]);
   });
 
   it("空入参 / null part 容错", () => {
-    expect(mod.mergeAnalyses([])).toEqual({ summary: "", chapters: [], quotes: [] });
-    expect(mod.mergeAnalyses([null, undefined, {}])).toEqual({ summary: "", chapters: [], quotes: [] });
+    expect(mod.mergeAnalyses([])).toEqual({ summary: "", chapters: [] });
+    expect(mod.mergeAnalyses([null, undefined, {}])).toEqual({ summary: "", chapters: [] });
   });
 });
 
-describe("groupQuotesIntoChapters 归章", () => {
-  const chapters = [
-    { from: 0, to: 100, title: "章一", summary: "" },
-    { from: 100, to: 200, title: "章二", summary: "" }
-  ];
-
-  it("金句落到最后一个 from ≤ 自己时间戳的章节；第一章之前的归 orphan", () => {
-    const { grouped, orphans } = mod.groupQuotesIntoChapters(chapters, [
-      { from: 50, content: "甲" },
-      { from: 100, content: "乙" },
-      { from: 150, content: "丙" },
-      { from: 0, content: "丁" }
-    ]);
-    expect(grouped[0].quotes.map((q) => q.content)).toEqual(["甲", "丁"]);
-    expect(grouped[1].quotes.map((q) => q.content)).toEqual(["乙", "丙"]);
-    expect(orphans).toEqual([]);
-  });
-
-  it("无章节 / 金句早于首章：orphan 带回", () => {
-    const empty = mod.groupQuotesIntoChapters([], [{ from: 10, content: "甲" }]);
-    expect(empty.grouped).toEqual([]);
-    expect(empty.orphans.map((q) => q.content)).toEqual(["甲"]);
-
-    const withOrphan = mod.groupQuotesIntoChapters([{ from: 100, to: 200, title: "章二", summary: "" }], [
-      { from: 10, content: "早" },
-      { from: 150, content: "中" }
-    ]);
-    expect(withOrphan.orphans.map((q) => q.content)).toEqual(["早"]);
-    expect(withOrphan.grouped[0].quotes.map((q) => q.content)).toEqual(["中"]);
+describe("旧金句接口已移除", () => {
+  it("概览模块不再导出金句分组函数", () => {
+    expect("groupQuotesIntoChapters" in mod).toBe(false);
   });
 });
 
@@ -1567,7 +1537,7 @@ describe("buildAnalysisPrompt 变量装配", () => {
       segmentIndex: 2,
       totalSegments: 3
     });
-    expect(segmented.prompt).toContain("注意：这是长视频切分后的第 2 / 3 段，覆盖 1:00 到 1:50。只为这一段产出章节与金句，不要涉及其它时间段。");
+    expect(segmented.prompt).toContain("注意：这是长视频切分后的第 2 / 3 段，覆盖 1:00 到 1:50。只为这一段产出章节，不要涉及其它时间段。");
 
     const withContext = mod.buildAnalysisPrompt({
       items: body,
@@ -1577,12 +1547,12 @@ describe("buildAnalysisPrompt 变量装配", () => {
       totalSegments: 3,
       contextItems: [{ from: 40, to: 50, content: "上一段结尾" }]
     });
-    expect(withContext.prompt).toContain("前情回顾（上一段的结尾，只用来理解本段承接什么，不要为它开章节或挑金句）：\n[0:40] 上一段结尾");
+    expect(withContext.prompt).toContain("前情回顾（上一段的结尾，只用来理解本段承接什么，不要为它开章）：\n[0:40] 上一段结尾");
   });
 });
 
-describe("sections 按模块选择与完整缓存裁剪复用", () => {
-  it("仅开启全片简介时：提示词带省略约束、输出过滤金句与 AI 章节、保留本地章节", async () => {
+describe("sections 按模块选择与缓存隔离", () => {
+  it("仅开启全片简介时：提示词带省略约束、输出过滤 AI 章节、保留本地章节", async () => {
     const body = makeSubtitleBody(20, 5);
     const { chatCompletion, calls } = buildCompletionFake();
     const context = makeContext({
@@ -1594,7 +1564,7 @@ describe("sections 按模块选择与完整缓存裁剪复用", () => {
       {
         provider: makeProvider(),
         context,
-        sections: { summary: true, chapters: false, quotes: false }
+        sections: { summary: true, chapters: false }
       },
       { chatCompletion }
     );
@@ -1602,12 +1572,12 @@ describe("sections 按模块选择与完整缓存裁剪复用", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].messages[0]?.content).toContain("本次生成范围约束");
     expect(result.summary).toBe("第 1 段概述。");
-    expect(result.quotes).toEqual([]);
+    expect(result).not.toHaveProperty("quotes");
     expect(result.chapters.map((c) => c.title)).toEqual(["本地开场", "本地核心"]);
     expect(result.chapters.every((c) => c.summary === "")).toBe(true);
   });
 
-  it("已有完整版缓存时：切换为仅需金句，loadCachedOverviewAnalysis 直接裁剪复用不调 AI", async () => {
+  it("已有完整版缓存时：同 section 配置命中复用；全关返回 null；部分配置使用独立版本后缀不串读", async () => {
     const body = makeSubtitleBody(20, 5);
     const { chatCompletion } = buildCompletionFake();
     const context = makeContext({ subtitleBody: body });
@@ -1618,15 +1588,20 @@ describe("sections 按模块选择与完整缓存裁剪复用", () => {
     );
     expect(chatCompletion).toHaveBeenCalledTimes(1);
 
-    const sliced = await mod.loadCachedOverviewAnalysis(context, {
-      summary: false,
-      chapters: false,
-      quotes: true
-    });
-    expect(sliced).not.toBeNull();
-    expect(sliced?.summary).toBe("");
-    expect(sliced?.chapters).toEqual([]);
-    expect(sliced?.quotes.length).toBeGreaterThan(0);
+    const cachedFull = await mod.loadCachedOverviewAnalysis(context, { summary: true, chapters: true });
+    expect(cachedFull?.summary).toBe("第 1 段概述。");
+    expect(cachedFull?.chapters).toHaveLength(2);
+    expect(await mod.loadCachedOverviewAnalysis(context, { summary: false, chapters: false })).toBeNull();
+    expect(await mod.loadCachedOverviewAnalysis(context, { summary: true, chapters: false })).toBeNull();
+
+    chatCompletion.mockClear();
+    const partial = await mod.runOverviewAnalysis(
+      { provider: makeProvider(), context, sections: { summary: true, chapters: false } },
+      { chatCompletion }
+    );
+    expect(chatCompletion).toHaveBeenCalledTimes(1);
+    expect(partial.summary).toBe("第 1 段概述。");
+    expect(await mod.loadCachedOverviewAnalysis(context, { summary: true, chapters: false })).toEqual(partial);
   });
 });
 
@@ -1654,8 +1629,7 @@ describe("概览空正文末次降档救回", () => {
         type: "token",
         data: JSON.stringify({
           summary: "降档救回概述。",
-          chapters: [{ time: 0, title: "开场", summary: "说明" }],
-          quotes: [{ time: 5, text: "金句" }]
+          chapters: [{ timestampSeconds: 0, title: "开场", summary: "说明" }]
         })
       });
       return { done: true as const, finishReason: "stop" };

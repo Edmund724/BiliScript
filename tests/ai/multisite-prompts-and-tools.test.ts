@@ -16,9 +16,9 @@ import {
 import {
   ANALYSIS_SYSTEM_PROMPT,
   GIVEN_CHAPTERS_SYSTEM_PROMPT,
-  OUTLINE_QUOTES_SYSTEM_PROMPT,
+  OUTLINE_SUMMARY_SYSTEM_PROMPT,
   STATE_RELAY_GIVEN_CHAPTERS_SYSTEM_PROMPT,
-  STATE_RELAY_OUTLINE_QUOTES_SYSTEM_PROMPT,
+  STATE_RELAY_OUTLINE_SUMMARY_SYSTEM_PROMPT,
   STATE_RELAY_SYSTEM_PROMPT,
   buildAnalysisPrompt,
   buildStateRelayStepPrompt,
@@ -100,14 +100,13 @@ function createRelayMockCompletion() {
   const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
     calls.push(input);
     const sys = input.messages[0].content;
-    if (sys.includes("提炼全片总体脉络简介")) {
+    if (sys.includes("仅依据全片章节目录与主线状态卡写全片总结")) {
       emitTokens(input, JSON.stringify({ summary: "全片总结。" }));
     } else {
       emitTokens(
         input,
         JSON.stringify({
           chapters: [{ title: "窗口章", timestampSeconds: 0, summary: "要点", keyEntities: ["Entity"] }],
-          keyQuotes: [{ startLine: 0, endLine: 0 }],
           nextStateCard: { rollingSummary: "主线", openThreads: [], confirmedEntities: ["Entity"] }
         })
       );
@@ -534,7 +533,7 @@ describe("概览提示词、状态卡、作者标签与分章/热评策略", () 
     expect(getOverviewSystemPrompt({ site: "bilibili" })).toBe(ANALYSIS_SYSTEM_PROMPT);
     expect(getOverviewSystemPrompt({ site: "bilibili", hasGivenChapters: true })).toBe(GIVEN_CHAPTERS_SYSTEM_PROMPT);
     expect(getOverviewSystemPrompt({ site: "bilibili", hasGivenChapters: true, titlesOnly: true })).toBe(
-      OUTLINE_QUOTES_SYSTEM_PROMPT
+      OUTLINE_SUMMARY_SYSTEM_PROMPT
     );
 
     expect(getStateRelaySystemPrompt({ site: "bilibili" })).toBe(STATE_RELAY_SYSTEM_PROMPT);
@@ -542,29 +541,35 @@ describe("概览提示词、状态卡、作者标签与分章/热评策略", () 
       STATE_RELAY_GIVEN_CHAPTERS_SYSTEM_PROMPT
     );
     expect(getStateRelaySystemPrompt({ site: "bilibili", hasGivenChapters: true, titlesOnly: true })).toBe(
-      STATE_RELAY_OUTLINE_QUOTES_SYSTEM_PROMPT
+      STATE_RELAY_OUTLINE_SUMMARY_SYSTEM_PROMPT
     );
 
     const ytFree = getOverviewSystemPrompt({ site: "youtube" });
     const ytGiven = getOverviewSystemPrompt({ site: "youtube", hasGivenChapters: true });
-    const ytQuotes = getOverviewSystemPrompt({ site: "youtube", hasGivenChapters: true, titlesOnly: true });
+    const ytOutline = getOverviewSystemPrompt({ site: "youtube", hasGivenChapters: true, titlesOnly: true });
     const ytRelay = getStateRelaySystemPrompt({ site: "youtube" });
     const ytRelayGiven = getStateRelaySystemPrompt({ site: "youtube", hasGivenChapters: true });
-    const ytRelayQuotes = getStateRelaySystemPrompt({ site: "youtube", hasGivenChapters: true, titlesOnly: true });
+    const ytRelayOutline = getStateRelaySystemPrompt({ site: "youtube", hasGivenChapters: true, titlesOnly: true });
 
     expect(ytFree).toContain("YouTube 视频");
     expect(ytFree).toContain("YouTube 的自动字幕");
     expect(ytFree).not.toContain("B 站");
+    expect(ytFree).toContain("> [2:30] 原话内容");
+    expect(ytFree).not.toContain("keyQuotes");
     expect(ytGiven).toContain("YouTube 视频");
     expect(ytGiven).not.toContain("B 站");
-    expect(ytQuotes).toContain("YouTube 视频");
-    expect(ytQuotes).not.toContain("B 站");
+    expect(ytOutline).toContain("YouTube 视频");
+    expect(ytOutline).not.toContain("B 站");
+    expect(ytOutline).not.toContain('"chapters"');
     expect(ytRelay).toContain("YouTube 视频");
     expect(ytRelay).not.toContain("B 站");
+    expect(ytRelay).toContain("> [2:30] 原话内容");
+    expect(ytRelay).not.toContain("keyQuotes");
     expect(ytRelayGiven).toContain("YouTube 视频");
     expect(ytRelayGiven).not.toContain("B 站");
-    expect(ytRelayQuotes).toContain("YouTube 视频");
-    expect(ytRelayQuotes).not.toContain("B 站");
+    expect(ytRelayOutline).toContain("YouTube 视频");
+    expect(ytRelayOutline).not.toContain("B 站");
+    expect(ytRelayOutline).not.toContain('"chapters"');
   });
 
   it("buildAnalysisPrompt 与 buildStateRelayStepPrompt 按站点渲染 UP 主 vs 频道作者", () => {
@@ -626,8 +631,7 @@ describe("概览提示词、状态卡、作者标签与分章/热评策略", () 
           chapters: [
             { title: "模型自拟章", timestampSeconds: 10, summary: "模型章说明" },
             { title: "官方章节二", timestampSeconds: 120, summary: "官方二说明" }
-          ],
-          keyQuotes: [{ quote: "Hello", timestampSeconds: 0 }]
+          ]
         })
       );
       return { done: true, finishReason: "stop" } as const;
@@ -758,7 +762,7 @@ describe("概览提示词、状态卡、作者标签与分章/热评策略", () 
       { chatCompletion }
     );
 
-    const stepCalls = calls.filter((call) => !call.messages[0].content.includes("提炼全片总体脉络简介"));
+    const stepCalls = calls.filter((call) => !call.messages[0].content.includes("仅依据全片章节目录与主线状态卡写全片总结"));
     expect(stepCalls.length).toBeGreaterThan(0);
     expect(stepCalls[0].messages[0].content).toContain("YouTube 视频");
     expect(stepCalls[0].messages[0].content).not.toContain("B 站");
@@ -769,8 +773,7 @@ describe("概览提示词、状态卡、作者标签与分章/热评策略", () 
   it("createOverviewCoordinator 在 YouTube 传递 site 与热评", async () => {
     const runOverviewAnalysisMock = vi.fn(async (_input: { context: Record<string, unknown> }) => ({
       summary: "OK",
-      chapters: [{ from: 0, to: 60, title: "热评一", summary: "说明" }],
-      quotes: []
+      chapters: [{ from: 0, to: 60, title: "热评一", summary: "说明" }]
     }));
     const clip = {
       site: "youtube" as const,

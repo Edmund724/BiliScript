@@ -295,10 +295,6 @@ class DomainAndThemeTest {
                                     JSONObject().put("from", 12).put("to", 60).put("title", "开场").put("summary", "背景")
                                 )
                             )
-                            .put(
-                                "quotes",
-                                JSONArray().put(JSONObject().put("from", 20).put("content", "金句一条"))
-                            )
                     )
                     .put(
                         "highlights",
@@ -345,7 +341,6 @@ class DomainAndThemeTest {
         assertEquals("核心摘要", parsedSnapshot.overview?.summary)
         assertEquals("开场", parsedSnapshot.overview?.chapters?.single()?.title)
         assertEquals(12.0, parsedSnapshot.overview?.chapters?.single()?.timeSec ?: -1.0, 0.001)
-        assertEquals("金句一条", parsedSnapshot.overview?.quotes?.single()?.content)
         assertEquals("hl-1", parsedSnapshot.highlights.single().id)
         assertEquals("回答中", parsedSnapshot.activeTasks.single().partialText)
 

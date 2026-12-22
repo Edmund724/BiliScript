@@ -1,14 +1,13 @@
 import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
-import { findNearestTimedLineIndex, truncateWithEllipsis } from "../shared/text-primitives.js";
+import { truncateWithEllipsis } from "../shared/text-primitives.js";
 import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
 import { estimateCompactPromptTokens, normalizeL0SubtitleLines, tokenizeLexicalText } from "./l0-bm25.js";
 export { estimateCompactPromptTokens };
-import type { AnalysisChapter, AnalysisQuote, OverviewAnalysis } from "./analysis-validate.js";
+import type { AnalysisChapter, OverviewAnalysis } from "./analysis-validate.js";
 import type { OutlineChapter } from "../shared/chapter-outline.js";
 import type {
   L0SubtitleLine,
   L1ChapterNode,
-  L1QuoteRef,
   L1VideoIndexCacheRecord
 } from "./long-video-hybrid-types.js";
 
@@ -18,7 +17,6 @@ import {
   L1_INDEX_SCHEMA_VERSION,
   findL1ChapterForTime,
   isL1ChapterNode,
-  isL1QuoteRef,
   isL1VideoIndexCacheRecord,
   isL1VideoIndexRecordShape,
   parseL1VideoIndexCacheRecord,
@@ -31,7 +29,6 @@ export {
   L1_INDEX_SCHEMA_VERSION,
   findL1ChapterForTime,
   isL1ChapterNode,
-  isL1QuoteRef,
   isL1VideoIndexCacheRecord,
   isL1VideoIndexRecordShape,
   parseL1VideoIndexCacheRecord,
@@ -50,15 +47,7 @@ export interface L1ChapterInput {
   summary?: unknown;
   coreThesis?: unknown;
   keyEntities?: ReadonlyArray<unknown>;
-  quoteLineNumbers?: ReadonlyArray<unknown>;
   missingSummary?: unknown;
-}
-
-export interface L1QuoteInput {
-  from?: unknown;
-  content?: unknown;
-  quote?: unknown;
-  lineNumber?: unknown;
 }
 
 export interface BuildL1VideoIndexInput {
@@ -72,7 +61,6 @@ export interface BuildL1VideoIndexInput {
   globalSummary?: string;
   lines?: ReadonlyArray<{ from?: unknown; to?: unknown; content?: unknown; lineNumber?: unknown }>;
   chapters?: ReadonlyArray<L1ChapterInput | OutlineChapter | AnalysisChapter>;
-  quotes?: ReadonlyArray<L1QuoteInput | AnalysisQuote>;
   overviewAnalysis?: OverviewAnalysis | null;
   now?: number;
 }
@@ -142,46 +130,12 @@ function findLineNumberRangeForChapter(
   return startLineNumber !== undefined && endLineNumber !== undefined ? { startLineNumber, endLineNumber } : {};
 }
 
-function findNearestL0LineNumber(lines: readonly L0SubtitleLine[], targetFrom: number, quoteContent: string): number {
-  if (lines.length === 0) {
-    return -1;
-  }
-  const quoteTokens = new Set(tokenizeLexicalText(quoteContent));
-  const bestIdx = findNearestTimedLineIndex(lines, targetFrom, {
-    scoreLine: (line, distance) => {
-      let overlap = 0;
-      if (quoteTokens.size > 0 && distance <= 30) {
-        for (const token of tokenizeLexicalText(line.content)) {
-          if (quoteTokens.has(token)) {
-            overlap += 1;
-          }
-        }
-      }
-      return overlap * 10 - distance;
-    }
-  });
-  return bestIdx >= 0 ? (lines[bestIdx]?.lineNumber ?? -1) : -1;
-}
-
-function findOwnerChapterIndex(chapters: readonly L1ChapterNode[], seconds: number): number | undefined {
-  let owner: number | undefined;
-  for (const ch of chapters) {
-    if (ch.from <= seconds) {
-      owner = ch.chapterIndex;
-    } else {
-      break;
-    }
-  }
-  return owner;
-}
-
 export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCacheRecord {
   const now = Number.isFinite(Number(input.now)) ? Math.floor(Number(input.now)) : Date.now();
   const lines = normalizeL0SubtitleLines(input.lines);
   const overview = input.overviewAnalysis ?? null;
 
   const rawChapters = input.chapters ?? overview?.chapters ?? [];
-  const rawQuotes = input.quotes ?? overview?.quotes ?? [];
   const globalSummary = String(input.globalSummary ?? overview?.summary ?? "").trim();
 
   const parsedChapters: Array<{
@@ -190,7 +144,6 @@ export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCa
     title: string;
     coreThesis: string;
     keyEntities: string[];
-    quoteLineNumbers: number[];
     missingSummary?: boolean;
   }> = [];
   const seenFrom = new Set<number>();
@@ -218,12 +171,6 @@ export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCa
       : [];
     const keyEntities =
       explicitEntities.length > 0 ? [...new Set(explicitEntities)] : extractFallbackEntities(title, coreThesis);
-    const rawQuoteLineNumbers = "quoteLineNumbers" in raw ? raw.quoteLineNumbers : undefined;
-    const explicitQuoteLines = Array.isArray(rawQuoteLineNumbers)
-      ? rawQuoteLineNumbers
-          .map((n) => Number(n))
-          .filter((n) => Number.isInteger(n) && n >= 0)
-      : [];
     const missingSummary = "missingSummary" in raw && raw.missingSummary === true ? true : undefined;
 
     parsedChapters.push({
@@ -232,7 +179,6 @@ export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCa
       title,
       coreThesis,
       keyEntities,
-      quoteLineNumbers: [...new Set(explicitQuoteLines)],
       ...(missingSummary !== undefined ? { missingSummary } : {})
     });
   }
@@ -257,50 +203,10 @@ export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCa
       to,
       coreThesis: item.coreThesis,
       keyEntities: item.keyEntities,
-      quoteLineNumbers: item.quoteLineNumbers,
       ...lineRange,
       ...(item.missingSummary ? { missingSummary: true } : {})
     };
   });
-
-  const quotes: L1QuoteRef[] = [];
-  const chapterQuoteSets = chapters.map((ch) => new Set<number>(ch.quoteLineNumbers));
-
-  for (const rawQuote of rawQuotes) {
-    if (!rawQuote || typeof rawQuote !== "object") {
-      continue;
-    }
-    const fromNum = Number(rawQuote.from);
-    const rawContent = "content" in rawQuote ? rawQuote.content : undefined;
-    const rawQuoteText = "quote" in rawQuote ? rawQuote.quote : undefined;
-    const content = String(rawContent ?? rawQuoteText ?? "").trim();
-    if (!Number.isFinite(fromNum) || fromNum < 0 || !content) {
-      continue;
-    }
-    const from = Math.floor(fromNum);
-    const explicitLine = "lineNumber" in rawQuote ? Number(rawQuote.lineNumber) : NaN;
-    const lineNumber =
-      Number.isInteger(explicitLine) && explicitLine >= 0
-        ? explicitLine
-        : findNearestL0LineNumber(lines, from, content);
-    const chapterIndex = findOwnerChapterIndex(chapters, from);
-    if (chapterIndex !== undefined && lineNumber >= 0) {
-      chapterQuoteSets[chapterIndex]?.add(lineNumber);
-    }
-    quotes.push({
-      from,
-      content,
-      lineNumber,
-      ...(chapterIndex !== undefined ? { chapterIndex } : {})
-    });
-  }
-
-  quotes.sort((a, b) => a.from - b.from || a.lineNumber - b.lineNumber);
-
-  const finalizedChapters: L1ChapterNode[] = chapters.map((ch, idx) => ({
-    ...ch,
-    quoteLineNumbers: [...(chapterQuoteSets[idx] ?? [])].sort((a, b) => a - b)
-  }));
 
   return {
     schemaVersion: L1_INDEX_SCHEMA_VERSION,
@@ -311,8 +217,7 @@ export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCa
     videoDuration: endSeconds,
     lineCount: lines.length,
     globalSummary,
-    chapters: finalizedChapters,
-    quotes,
+    chapters,
     createdAt: now,
     updatedAt: now
   };
@@ -379,9 +284,6 @@ export function serializeL1DirectoryPrompt(
       }
       if (ch.keyEntities.length > 0) {
         segments.push(`词:${ch.keyEntities.slice(0, 3).join("/")}`);
-      }
-      if (ch.quoteLineNumbers.length > 0) {
-        segments.push(`句:#${ch.quoteLineNumbers.slice(0, 2).join(",#")}`);
       }
       return segments.join(" | ");
     }),

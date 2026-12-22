@@ -43,7 +43,6 @@ const ICONS = {
   play: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
   arrowRight: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`,
   info: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>`,
-  share: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>`,
   send: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>`,
   chevronDown: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`,
   popout: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`,
@@ -191,7 +190,7 @@ function renderInteractiveWorkbench(img) {
       time: "6:00",
       pct: "82%",
       title: "从阅读到追问：把被动观看变成主动探索",
-      summary: "先用章节建立全局骨架，再用金句与笔记沉淀重点，最后围绕疑点连续追问。",
+      summary: "先用章节建立全局骨架，再用原话与笔记沉淀重点，最后围绕疑点连续追问。",
       en: "Build the chapter skeleton first, capture key notes, then ask focused follow-ups.",
       zh: "先通过章节建立全局骨架，再定向精读目标区间逐字稿并持续追问。"
     }
@@ -271,7 +270,7 @@ function renderInteractiveWorkbench(img) {
       label: "概览",
       src: img("demo-overview.png"),
       alt: "BiliScript 概览标签页真机截图",
-      caption: "AI 章节分段、重点金句与时间戳跳播"
+      caption: "AI 章节分段、原话引用与时间戳跳播"
     },
     {
       label: "AI 对话",
@@ -374,7 +373,7 @@ function renderInteractiveWorkbench(img) {
               <button type="button" id="wb-tab-chat" class="wb-tab" role="tab" aria-selected="true" tabindex="0" data-wb-tab="chat">AI 对话</button>
             </div>
             <div class="wb-tabs-tools">
-              <button type="button" class="wb-mini-icon-btn wb-tab-tool wb-tab-tool--overview" data-lightbox-src="${escapeAttr(img("demo-overview.png"))}" data-lightbox-alt="BiliScript 概览标签页真机截图" data-lightbox-caption="AI 章节分段、重点金句与时间戳跳播" aria-label="查看概览真机图" title="查看概览真机图">
+              <button type="button" class="wb-mini-icon-btn wb-tab-tool wb-tab-tool--overview" data-lightbox-src="${escapeAttr(img("demo-overview.png"))}" data-lightbox-alt="BiliScript 概览标签页真机截图" data-lightbox-caption="AI 章节分段、原话引用与时间戳跳播" aria-label="查看概览真机图" title="查看概览真机图">
                 ${ICONS.fileDown}
               </button>
               <button type="button" class="wb-mini-icon-btn wb-tab-tool wb-tab-tool--chat" id="wb-chat-more-btn" data-lightbox-src="${escapeAttr(img("demo-generative-ui.png"))}" data-lightbox-alt="BiliScript AI 对话交互图解真机截图" data-lightbox-caption="对话内直接渲染交互式图解并联动原片时间戳" aria-label="查看对话真机图" title="查看对话真机图">
@@ -408,18 +407,14 @@ function renderInteractiveWorkbench(img) {
                 <p class="wb-ov-summary">长上下文的价值不只在容量，更在于模型能否筛出关键信息。真正有效的长文本能力，需要同时提升信息压缩、结构组织与多步推理质量。</p>
 
                 <div class="wb-group-label">章节</div>
-                <div class="wb-chapter-list">${chaptersHtml}</div>
-
-                <div class="wb-group-label">金句</div>
-                <div class="wb-quote-card">
-                  <p class="wb-quote-text">好的工具应当帮我们找到重点，而不是制造更多噪声。</p>
-                  <div class="wb-quote-foot">
-                    <button type="button" class="wb-quote-seek" data-wb-seek data-time="1:36" data-pct="22%" data-en="Good tools should surface what matters instead of adding more noise." data-zh="好的工具应当帮我们找到重点，而不是制造更多噪声。" data-chapter="好的工具应当帮我们找到重点">
-                      <span class="wb-quote-play">${ICONS.play}</span>
-                      <span class="wb-time-pill">1:36</span>
-                    </button>
-                    <div class="wb-quote-actions">
-                      <button type="button" class="wb-quote-icon-btn" data-lightbox-src="${escapeAttr(img("demo-overview.png"))}" data-lightbox-alt="BiliScript 概览标签页真机截图" data-lightbox-caption="AI 章节分段、重点金句与时间戳跳播" aria-label="查看概览真机图">${ICONS.share}</button>
+                <div class="wb-chapter-list">${chaptersHtml}
+                  <div class="wb-quote-card">
+                    <p class="wb-quote-text">好的工具应当帮我们找到重点，而不是制造更多噪声。</p>
+                    <div class="wb-quote-foot">
+                      <button type="button" class="wb-quote-seek" data-wb-seek data-time="1:36" data-pct="22%" data-en="Good tools should surface what matters instead of adding more noise." data-zh="好的工具应当帮我们找到重点，而不是制造更多噪声。" data-chapter="好的工具应当帮我们找到重点">
+                        <span class="wb-quote-play">${ICONS.play}</span>
+                        <span class="wb-time-pill">1:36</span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -636,12 +631,12 @@ export function renderLandingBody({ siteUrl, basePath }) {
 
         <article class="workflow-row workflow-row--reverse">
           <div class="workflow-copy">
-            <h3 class="workflow-title">章节概览、重点金句与时间戳视频笔记</h3>
-            <p class="workflow-text">优先读取简介时间轴零 Token 构建骨架，按需或自动生成 AI 章节摘要与精选金句，可选纳入评论区与 B 站弹幕；YouTube 公开视频接入 Gemini 官方接口可直接原生看片。内置全标签页常驻的笔记草稿抽屉，一键导出内嵌关键帧的 Markdown 笔记。</p>
+            <h3 class="workflow-title">章节概览、原话引用与时间戳视频笔记</h3>
+            <p class="workflow-text">优先读取简介时间轴零 Token 构建骨架，按需或自动生成 AI 章节摘要，并在章节正文中保留可跳转的原话引用，可选纳入评论区与 B 站弹幕；YouTube 公开视频接入 Gemini 官方接口可直接原生看片。内置全标签页常驻的笔记草稿抽屉，一键导出内嵌关键帧的 Markdown 笔记。</p>
             <a class="text-link" href="${escapeAttr(siteUrl("docs/guide.html"))}#ai-模型平台总结对话与可选翻译">了解模型平台选择 ${ICONS.arrowRight}</a>
           </div>
           <div class="workflow-media">
-            <button type="button" class="shot-figure" data-lightbox-src="${escapeAttr(img("demo-overview.png"))}" data-lightbox-alt="BiliScript 章节概览与重点金句" data-lightbox-caption="AI 章节分段、重点金句与时间戳跳播" aria-label="查看大图：章节概览">
+            <button type="button" class="shot-figure" data-lightbox-src="${escapeAttr(img("demo-overview.png"))}" data-lightbox-alt="BiliScript 章节概览与原话引用" data-lightbox-caption="AI 章节分段、原话引用与时间戳跳播" aria-label="查看大图：章节概览">
               <img src="${escapeAttr(img("demo-overview.png"))}" alt="BiliScript 概览标签页" width="538" height="1098" loading="lazy" />
             </button>
           </div>

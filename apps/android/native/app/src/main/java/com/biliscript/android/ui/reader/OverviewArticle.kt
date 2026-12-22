@@ -51,6 +51,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
@@ -64,6 +66,7 @@ import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliType
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.android.ui.widgets.parseClockSeconds
 import java.time.LocalDate
 
 @Composable
@@ -138,8 +141,13 @@ internal fun OverviewTime(seconds: Double, onJump: (Double) -> Unit, modifier: M
 }
 
 @Composable
-internal fun OverviewExcerpt(content: String, seconds: Double, onJump: (Double) -> Unit) {
+private fun OverviewQuoteCard(content: AnnotatedString, seconds: Double, onJump: (Double) -> Unit) {
     val colors = BiliScriptTheme.colors
+    val quoted = buildAnnotatedString {
+        append("“")
+        append(content)
+        append("”")
+    }
     Row(
         Modifier.fillMaxWidth().testTag("reader_overview_quote").drawBehind {
             drawRoundRect(colors.border, size = Size(2.dp.toPx(), size.height), cornerRadius = CornerRadius(2.dp.toPx()))
@@ -147,8 +155,20 @@ internal fun OverviewExcerpt(content: String, seconds: Double, onJump: (Double) 
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("“$content”", Modifier.weight(1f), color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
+        Text(quoted, Modifier.weight(1f), color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
         OverviewTime(seconds, onJump)
+    }
+}
+
+@Composable
+private fun OverviewBlockQuote(content: AnnotatedString) {
+    val colors = BiliScriptTheme.colors
+    Row(
+        Modifier.fillMaxWidth().drawBehind {
+            drawRoundRect(colors.border, size = Size(2.dp.toPx(), size.height), cornerRadius = CornerRadius(2.dp.toPx()))
+        }.padding(start = BiliScriptSpacing.item)
+    ) {
+        Text(content, color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -156,6 +176,9 @@ private val paragraphBreak = Regex("""\n(?:[ \t]*\n)+|\n(?=[-•] )""")
 private val bullet = Regex("""^[-•] +""")
 private val eventPattern = Regex("""^(\d{4}(?:-\d{2}(?:-\d{2})?)?)\s+([^：:\n]+)[：:]\s*(.+)$""")
 private val emphasis = Regex("""\*\*([^*\n]+)\*\*""")
+private val chapterBullet = Regex("""^(\s*)[-•]\s+(.+)$""")
+private val chapterQuoteLine = Regex("""^>\s?(.*)$""")
+private val chapterQuoteTimestamp = Regex("""^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*([\s\S]*)$""")
 
 private data class TimelineEntry(val date: String, val title: String, val text: String, val day: LocalDate)
 
@@ -167,44 +190,104 @@ private fun parseEvent(text: String): TimelineEntry? {
 }
 
 private sealed interface ArticleBlock {
-    data class Paragraph(val text: AnnotatedString, val listItem: Boolean) : ArticleBlock
+    data class Paragraph(
+        val text: AnnotatedString,
+        val listLevel: Int? = null
+    ) : ArticleBlock
     data class Timeline(val entries: List<TimelineEntry>) : ArticleBlock
     data class Media(val block: RichMediaSegment.Block) : ArticleBlock
+    data class QuoteCard(val content: AnnotatedString, val seconds: Double) : ArticleBlock
+    data class BlockQuote(val content: AnnotatedString) : ArticleBlock
 }
 
-private fun articleBlocks(text: String, streaming: Boolean, style: TextStyle, color: Color, accent: Color) = buildList<ArticleBlock> {
-    var remainingMarks = 2
-    fun paragraph(line: String, listItem: Boolean) {
-        val source = parseInlineMathToAnnotatedString(line, color, accent, style.fontSize)
-        val annotated = buildAnnotatedString {
-            var cursor = 0
-            for (match in emphasis.findAll(source.text)) {
-                val start = match.range.first
-                val end = match.range.last + 1
-                if (source.spanStyles.any { it.item.fontFamily == BiliType.code && it.start < end && it.end > start }) continue
-                append(source.subSequence(cursor, start))
-                val mark = length
-                append(source.subSequence(start + 2, end - 2))
-                if (remainingMarks > 0 && length - mark <= 32) {
-                    addStyle(SpanStyle(fontWeight = BiliType.strong), mark, length)
-                    addStringAnnotation("highlight", "", mark, length)
-                    remainingMarks--
+private data class InlineOptions(
+    val color: Color,
+    val accent: Color,
+    val style: TextStyle,
+    val allowItalic: Boolean = false,
+    val maxHighlights: Int? = null,
+    val maxHighlightChars: Int? = null
+)
+
+private fun buildInline(text: String, options: InlineOptions): AnnotatedString {
+    val source = parseInlineMathToAnnotatedString(text, options.color, options.accent, options.style.fontSize)
+    val codeSpans = source.spanStyles.filter { it.item.fontFamily == BiliType.code }
+    val content = source.text
+    val pattern = if (options.allowItalic) {
+        Regex("""\*\*([^*\n]+)\*\*|\*([^*\n]+)\*""")
+    } else {
+        Regex("""\*\*([^*\n]+)\*\*""")
+    }
+    return buildAnnotatedString {
+        var cursor = 0
+        var highlights = 0
+        for (match in pattern.findAll(content)) {
+            val start = match.range.first
+            val end = match.range.last + 1
+            if (codeSpans.any { it.start < end && it.end > start }) continue
+            if (start < cursor) continue
+            val bold = match.groups[1] != null
+            append(source.subSequence(cursor, start))
+            if (bold) {
+                val inner = match.groupValues[1]
+                val canHighlight = options.maxHighlights?.let { highlights < it } ?: true
+                val withinChars = options.maxHighlightChars?.let { inner.length <= it } ?: true
+                if (options.maxHighlights != null && (!canHighlight || !withinChars)) {
+                    append(source.subSequence(start + 2, end - 2))
+                } else {
+                    val mark = length
+                    withStyle(SpanStyle(fontWeight = BiliType.strong)) {
+                        append(source.subSequence(start + 2, end - 2))
+                    }
+                    if (canHighlight) {
+                        addStringAnnotation("highlight", "", mark, length)
+                        highlights++
+                    }
                 }
-                cursor = end
+            } else {
+                withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                    append(source.subSequence(start + 1, end - 1))
+                }
             }
-            append(source.subSequence(cursor, source.length))
+            cursor = end
         }
-        add(ArticleBlock.Paragraph(annotated, listItem))
+        if (cursor < content.length) {
+            append(source.subSequence(cursor, content.length))
+        }
+    }
+}
+
+private fun summaryBlocks(
+    text: String,
+    streaming: Boolean,
+    style: TextStyle,
+    color: Color,
+    accent: Color
+): List<ArticleBlock> {
+    val blocks = mutableListOf<ArticleBlock>()
+    fun paragraph(line: String, listItem: Boolean) {
+        val annotated = buildInline(
+            line,
+            InlineOptions(
+                color = color,
+                accent = accent,
+                style = style,
+                allowItalic = false,
+                maxHighlights = 2,
+                maxHighlightChars = 32
+            )
+        )
+        blocks.add(ArticleBlock.Paragraph(annotated, if (listItem) 0 else null))
     }
     for (segment in splitRichMediaSegments(text, isStreaming = streaming)) {
         if (segment is RichMediaSegment.Block) {
-            add(ArticleBlock.Media(segment))
+            blocks.add(ArticleBlock.Media(segment))
             continue
         }
         val events = mutableListOf<TimelineEntry>()
         fun finishEvents() {
             if (events.size >= 3 && events.zipWithNext().all { (a, b) -> a.day < b.day }) {
-                add(ArticleBlock.Timeline(events.toList()))
+                blocks.add(ArticleBlock.Timeline(events.toList()))
             } else {
                 events.forEach { paragraph("${it.date} ${it.title}：${it.text}", true) }
             }
@@ -224,6 +307,131 @@ private fun articleBlocks(text: String, streaming: Boolean, style: TextStyle, co
         }
         finishEvents()
     }
+    return blocks
+}
+
+private fun chapterBlocks(
+    text: String,
+    streaming: Boolean,
+    style: TextStyle,
+    color: Color,
+    accent: Color,
+    maxTimestampSeconds: Double
+): List<ArticleBlock> {
+    val blocks = mutableListOf<ArticleBlock>()
+    fun inline(value: String) = buildInline(
+        value,
+        InlineOptions(color = color, accent = accent, style = style, allowItalic = true)
+    )
+    fun paragraph(value: String, level: Int? = null) {
+        blocks.add(ArticleBlock.Paragraph(inline(value), level))
+    }
+    fun addListItems(items: List<Pair<Int, String>>) {
+        var index = 0
+        while (index < items.size) {
+            val (level, rawText) = items[index]
+            val firstEvent = if (level == 0) parseEvent(rawText.replace("**", "")) else null
+            if (firstEvent != null) {
+                val run = mutableListOf(firstEvent)
+                var next = index + 1
+                while (next < items.size && items[next].first == 0) {
+                    val event = parseEvent(items[next].second.replace("**", "")) ?: break
+                    run.add(event)
+                    next += 1
+                }
+                if (run.size >= 3 && run.zipWithNext().all { (a, b) -> a.day < b.day }) {
+                    blocks.add(ArticleBlock.Timeline(run.toList()))
+                    index = next
+                    continue
+                }
+            }
+            paragraph(rawText, level)
+            index += 1
+        }
+    }
+    for (segment in splitRichMediaSegments(text, isStreaming = streaming)) {
+        if (segment is RichMediaSegment.Block) {
+            blocks.add(ArticleBlock.Media(segment))
+            continue
+        }
+        val lines = (segment as RichMediaSegment.Text).content.replace("\r\n", "\n").split("\n")
+        var index = 0
+        while (index < lines.size) {
+            val rawLine = lines[index]
+            val line = rawLine.trim()
+            if (line.isEmpty()) {
+                index += 1
+                continue
+            }
+            if (chapterQuoteLine.matches(line)) {
+                val quoteLines = mutableListOf<String>()
+                while (index < lines.size) {
+                    val match = chapterQuoteLine.matchEntire(lines[index].trim()) ?: break
+                    quoteLines.add(match.groupValues[1])
+                    index += 1
+                }
+                val joined = quoteLines.joinToString("\n").trim()
+                if (joined.isNotEmpty()) {
+                    val timestamp = chapterQuoteTimestamp.matchEntire(joined)
+                    val seconds = timestamp?.let { parseClockSeconds(it.groupValues[1]) }
+                    val content = timestamp?.groupValues?.get(2)?.trim().orEmpty()
+                    val inRange = maxTimestampSeconds <= 0.0 || (seconds != null && seconds <= maxTimestampSeconds)
+                    if (seconds != null && content.isNotEmpty() && inRange) {
+                        blocks.add(ArticleBlock.QuoteCard(inline(content), seconds))
+                    } else {
+                        blocks.add(ArticleBlock.BlockQuote(inline(joined)))
+                    }
+                }
+                continue
+            }
+            val listMatch = chapterBullet.matchEntire(rawLine)
+            if (listMatch != null) {
+                val items = mutableListOf<Pair<Int, String>>()
+                while (index < lines.size) {
+                    val candidate = chapterBullet.matchEntire(lines[index]) ?: break
+                    val indent = candidate.groupValues[1].replace("\t", "  ").length
+                    items.add((indent / 2) to candidate.groupValues[2].trim())
+                    index += 1
+                }
+                addListItems(items)
+                continue
+            }
+            val paragraphLines = mutableListOf<String>()
+            while (index < lines.size) {
+                val candidateRaw = lines[index]
+                val candidate = candidateRaw.trim()
+                if (
+                    candidate.isEmpty() ||
+                    chapterQuoteLine.matches(candidate) ||
+                    chapterBullet.matches(candidateRaw)
+                ) {
+                    break
+                }
+                paragraphLines.add(candidate)
+                index += 1
+            }
+            if (paragraphLines.isNotEmpty()) {
+                paragraph(paragraphLines.joinToString("\n"))
+            }
+        }
+    }
+    return blocks
+}
+
+private fun articleBlocks(
+    text: String,
+    streaming: Boolean,
+    style: TextStyle,
+    color: Color,
+    accent: Color,
+    chapterMarkdown: Boolean,
+    maxTimestampSeconds: Double
+): List<ArticleBlock> {
+    return if (chapterMarkdown) {
+        chapterBlocks(text, streaming, style, color, accent, maxTimestampSeconds)
+    } else {
+        summaryBlocks(text, streaming, style, color, accent)
+    }
 }
 
 @Composable
@@ -233,15 +441,24 @@ internal fun OverviewText(
     modifier: Modifier = Modifier,
     streaming: Boolean = false,
     style: TextStyle = MaterialTheme.typography.bodyLarge,
-    color: Color = BiliScriptTheme.colors.textPrimary
+    color: Color = BiliScriptTheme.colors.textPrimary,
+    chapterMarkdown: Boolean = false,
+    maxTimestampSeconds: Double = 0.0,
+    onJumpToSeconds: ((Double) -> Unit)? = null
 ) {
     val accent = BiliScriptTheme.colors.accent
-    val blocks = remember(text, streaming, style, color, accent) { articleBlocks(text, streaming, style, color, accent) }
+    val blocks = remember(text, streaming, style, color, accent, chapterMarkdown, maxTimestampSeconds) {
+        articleBlocks(text, streaming, style, color, accent, chapterMarkdown, maxTimestampSeconds)
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
         blocks.forEachIndexed { index, block ->
             when (block) {
-                is ArticleBlock.Paragraph -> Row {
-                    if (block.listItem) Text("•  ", style = style, color = color)
+                is ArticleBlock.Paragraph -> Row(
+                    Modifier.padding(start = ((block.listLevel ?: 0) * 14).dp)
+                ) {
+                    if (block.listLevel != null) {
+                        Text(if (block.listLevel == 0) "•  " else "◦  ", style = style, color = color)
+                    }
                     MarkedText(block.text, style, color, Modifier.testTag("reader_overview_${tag}_text_$index"))
                 }
                 is ArticleBlock.Media -> RichMediaBlockCard(
@@ -249,6 +466,12 @@ internal fun OverviewText(
                     modifier = Modifier.fillMaxWidth().testTag("reader_overview_${tag}_block_$index")
                 )
                 is ArticleBlock.Timeline -> Timeline(block.entries, style)
+                is ArticleBlock.QuoteCard -> OverviewQuoteCard(
+                    content = block.content,
+                    seconds = block.seconds,
+                    onJump = onJumpToSeconds ?: {}
+                )
+                is ArticleBlock.BlockQuote -> OverviewBlockQuote(block.content)
             }
         }
     }

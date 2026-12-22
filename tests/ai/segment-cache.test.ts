@@ -94,7 +94,7 @@ describe("loadStoredSegmentSummaries：直接枚举分段小结", () => {
   it("loadStoredL1Index：常规与无索引路径均优先走 getKeys() + 定点 get，不触发 get(null)", async () => {
     const l1Key = `biliscript_lvs_l1_index_BV1l1_9_${buildSubtitleSourceKey("sub-1", "", "")}_sig1`;
     const record = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       bvid: "BV1l1",
       cid: "9",
       sourceKey: buildSubtitleSourceKey("sub-1", "", ""),
@@ -102,8 +102,7 @@ describe("loadStoredSegmentSummaries：直接枚举分段小结", () => {
       updatedAt: 12345,
       lineCount: 1,
       globalSummary: "摘要",
-      chapters: [],
-      quotes: []
+      chapters: []
     };
     await storage.local.set({ [l1Key]: { index: record, timestamp: 12345 } });
     storage.local.get.mockClear();

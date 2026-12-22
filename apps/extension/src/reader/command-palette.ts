@@ -171,7 +171,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       id: "overview-generate",
       group: "AI 与摘要",
       title: "生成章节摘要",
-      subtitle: "切换到概览并生成视频章节与金句摘要",
+      subtitle: "切换到概览并生成视频简介与章节摘要",
       keywords: "overview summary chapter 概览 章节 摘要 总结",
       ...shortcutKbdProp(shortcuts, "generateOverview"),
       run: async () => {

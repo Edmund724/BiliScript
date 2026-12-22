@@ -146,28 +146,36 @@ describe("LiveTextToolRecordStore", () => {
     expect(summary.endsWith("…")).toBe(true);
   });
 
-  it("formatLiveOverviewMarkdown 与 formatLiveOverviewRecordResult 共用全片概览 Markdown 拼装", () => {
+  it("formatLiveOverviewMarkdown 与 formatLiveOverviewRecordResult 共用全片概览 Markdown 拼装且不带金句段", () => {
     const markdown = formatLiveOverviewMarkdown({
       summary: "全片总结",
-      chapters: [{ from: 65, title: "开场", summary: "说明背景" }],
-      quotes: [{ from: 125, content: "核心原话" }]
+      chapters: [{ from: 65, title: "开场", summary: "说明背景" }]
     });
     expect(markdown).toBe(
-      "# 全片概览\n\n全片总结\n\n## 分章节详细笔记\n\n### [1:05] 开场\n说明背景\n\n## 关键原话\n\n- [2:05] 核心原话"
+      "# 全片概览\n\n全片总结\n\n## 分章节详细笔记\n\n### [1:05] 开场\n说明背景"
     );
+    expect(markdown).not.toContain("关键原话");
 
     expect(formatLiveOverviewRecordResult({ ok: false, summary: "bad" })).toBeNull();
-    expect(
-      formatLiveOverviewRecordResult({
-        ok: true,
-        summary: "核心摘要",
-        chapters: [{ time: "01:05", title: "主题", summary: "内容" }],
-        quotes: [{ time: "02:05", content: "金句" }]
-      })
-    ).toEqual({
+    const recordResult = formatLiveOverviewRecordResult({
+      ok: true,
       summary: "核心摘要",
-      markdown: "# 全片概览\n\n核心摘要\n\n## 分章节详细笔记\n\n### [01:05] 主题\n内容\n\n## 关键原话\n\n- [02:05] 金句"
+      chapters: [{ time: "01:05", title: "主题", summary: "内容" }]
     });
+    expect(recordResult).toEqual({
+      summary: "核心摘要",
+      markdown: "# 全片概览\n\n核心摘要\n\n## 分章节详细笔记\n\n### [01:05] 主题\n内容"
+    });
+    expect(recordResult?.markdown).not.toContain("关键原话");
+
+    const legacyRecordResult = formatLiveOverviewRecordResult({
+      ok: true,
+      summary: "核心摘要",
+      chapters: [{ time: "01:05", title: "主题", summary: "内容" }],
+      quotes: [{ time: "02:05", content: "旧字段金句" }]
+    });
+    expect(legacyRecordResult).toEqual(recordResult);
+    expect(legacyRecordResult?.markdown).not.toContain("旧字段金句");
   });
 
   it("createLiveTextToolCoordinator 管理尝试代次、重试、失败兜底、忽略与持久化去重", async () => {

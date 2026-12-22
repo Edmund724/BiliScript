@@ -2,7 +2,7 @@ import type { SubtitleBodyItem } from "../shared/video-dto.js";
 import {
   ANALYSIS_SYSTEM_PROMPT,
   GIVEN_CHAPTERS_SYSTEM_PROMPT,
-  OUTLINE_QUOTES_SYSTEM_PROMPT
+  OUTLINE_SUMMARY_SYSTEM_PROMPT
 } from "./analysis-prompts.js";
 import { MAX_ANALYSIS_CHAPTERS, type AnalysisChapter, type OverviewAnalysis } from "./analysis-validate.js";
 import { isTitlesOnlyOutline } from "../shared/overview-sections.js";
@@ -54,7 +54,7 @@ export function resolveChapterPlan({
   const systemPrompt = !hasGivenChapters
     ? ANALYSIS_SYSTEM_PROMPT
     : titlesOnly
-      ? OUTLINE_QUOTES_SYSTEM_PROMPT
+      ? OUTLINE_SUMMARY_SYSTEM_PROMPT
       : GIVEN_CHAPTERS_SYSTEM_PROMPT;
 
   const promptVars: ChapterPlanPromptVars = {

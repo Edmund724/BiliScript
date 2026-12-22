@@ -146,8 +146,7 @@ describe("overview native video runtime error interruption and retry-with-subtit
 
     const subtitleResult: OverviewAnalysis = {
       summary: "基于字幕生成的概览结果。",
-      chapters: [{ from: 0, to: 16, title: "开场", summary: "字幕总结" }],
-      quotes: [{ from: 4, content: "第一句字幕内容" }],
+      chapters: [{ from: 0, to: 16, title: "开场", summary: "字幕总结\n\n> [0:04] 第一句字幕内容" }],
       source: "subtitle"
     };
     const runOverviewAnalysis = vi
@@ -367,7 +366,6 @@ describe("overview native video runtime error interruption and retry-with-subtit
     const subtitleResult: OverviewAnalysis = {
       summary: "抓取字幕后生成的概览。",
       chapters: [{ from: 0, to: 16, title: "要点", summary: "概述" }],
-      quotes: [],
       source: "subtitle"
     };
     const runOverviewAnalysis = vi

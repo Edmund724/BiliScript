@@ -158,7 +158,7 @@ it("按当前视频梗概和段号追问，跨流片段的推荐只出现在终�
   const { worker, events, requests } = nativeBindings(response);
   const history = createHistory(worker.storage);
   const displayedOverview = {
-    summary: "测试续航", quotes: [],
+    summary: "测试续航",
     chapters: [
       { from: 0, to: 10, title: "测试方法", summary: "方法说明" },
       { from: 10, to: 20, title: "测试结果", summary: "续航十小时" }
@@ -258,20 +258,16 @@ it("概览推荐字段格式错误时仍保留完整的梗概", async () => {
   expect(events.at(-1)).not.toHaveProperty("analysis.questions");
 });
 
-it("概览缓存保留结论、章节和一处字幕原话，重复请求不再提交模型", async () => {
+it("概览缓存保留结论、章节与章节引用块，重复请求不再提交模型", async () => {
   const source = { ...clip, subtitleBody: [
     { from: 1, to: 10, content: "字幕内容" },
     { from: 10, to: 14, content: "天空的颜色" },
     { from: 14, to: 20, content: "取决于光的路径。" }
   ] };
+  const chapterSummary = "内容\n\n> [0:10] 天空的颜色取决于光的路径。";
   const content = JSON.stringify({
     hasConclusion: true,
-    summary: "摘要", chapters: [{ timestampSeconds: 1, title: "章节", summary: "内容" }],
-    keyQuotes: [
-      { timestampSeconds: 1, quote: "改写的观点" },
-      { timestampSeconds: 10, quote: "天空的颜色取决于光的路径。" },
-      { timestampSeconds: 14, quote: "取决于光的路径。" }
-    ],
+    summary: "摘要", chapters: [{ timestampSeconds: 1, title: "章节", summary: chapterSummary }],
     questions: ["结论是什么？", null, "结论是什么？", "依据是什么？", "如何应用？", "如何复现？"]
   });
   const { worker, requests, events } = nativeBindings(answer(content));
@@ -280,49 +276,68 @@ it("概览缓存保留结论、章节和一处字幕原话，重复请求不再�
   expect(requests).toHaveLength(1);
   expect(events).toContainEqual(expect.objectContaining({
     type: "overview-delta", text: "摘要", hasConclusion: true,
-    chapter: expect.objectContaining({ from: 1, summary: "内容" })
+    chapter: expect.objectContaining({ from: 1, summary: chapterSummary })
   }));
-  expect(events.at(-1)).toMatchObject({
+  const ready = events.at(-1)!;
+  expect(ready).toMatchObject({
     type: "overview-ready",
     analysis: {
-      hasConclusion: true, summary: "摘要", chapters: [{ from: 1 }],
-      quotes: [{ from: 10, content: "天空的颜色取决于光的路径。", verbatim: true }],
+      hasConclusion: true, summary: "摘要", chapters: [{ from: 1, summary: chapterSummary }],
       questions: ["结论是什么？", "依据是什么？", "如何应用？"]
     }
   });
+  expect(ready).not.toHaveProperty("analysis.quotes");
 });
 
-it("分片中的嵌套内容不冒充结论，完整章节可先读，错时引用不展示", async () => {
+it("分片中的嵌套内容不冒充结论，章节摘要可先流式读取且不再产出旧金句字段", async () => {
   const content = chunk({ content: '{"hasConclusion":fa' }, null) +
     chunk({ content: 'lse,"summary":"一次观测","chapters":[{"timestampSeconds":1,"title":"记录","summary":"**光线**的变化' }, null) +
     chunk({ content: '\\n\\n记录中带有 } 和 \\"引号\\"。","extra":{"hasConclusion":true}}],' }, null) +
-    chunk({ content: '"keyQuotes":[{"timestampSeconds":8,"quote":"字幕内容"}]}' }, "stop") + "data: [DONE]\n\n";
+    chunk({ content: '}' }, "stop") + "data: [DONE]\n\n";
   const { worker, events } = nativeBindings(content);
   await worker.generate({ ...task, kind: "overview" }, clip, config);
   const summary = '**光线**的变化\n\n记录中带有 } 和 "引号"。';
   expect(events.filter(event => event.type === "overview-delta")).toMatchObject([
     { text: "一次观测" }, { text: "", chapter: { summary } }
   ]);
-  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { chapters: [{ summary }], quotes: [] } });
-  expect(events.at(-1)).not.toHaveProperty("analysis.hasConclusion");
+  const ready = events.at(-1)!;
+  expect(ready).toMatchObject({ type: "overview-ready", analysis: { chapters: [{ summary }] } });
+  expect(ready).not.toHaveProperty("analysis.hasConclusion");
+  expect(ready).not.toHaveProperty("analysis.quotes");
 });
 
-it("安卓旧版无引用缓存继续可读，主动刷新才请求新版", async () => {
-  const { worker, requests, events } = nativeBindings(answer('{"summary":"旧概述"}'), answer('{"hasConclusion":true,"summary":"新结论"}'));
+it("概览分区缓存按梗概与章节隔离，主动刷新才请求新版", async () => {
+  const { worker, requests, events } = nativeBindings(
+    answer('{"summary":"仅摘要"}'),
+    answer('{"hasConclusion":true,"summary":"完整摘要","chapters":[{"timestampSeconds":1,"title":"章节","summary":"内容"}]}'),
+    answer('{"hasConclusion":true,"summary":"刷新摘要","chapters":[{"timestampSeconds":1,"title":"章节","summary":"新内容"}]}')
+  );
   const request = { ...task, kind: "overview" as const };
-  await worker.generate(request, clip, { ...config, settings: { overviewAiQuotes: false } });
-  await worker.generate(request, clip, config);
+  await worker.generate(request, clip, { ...config, settings: { overviewAiChapters: false } });
   expect(requests).toHaveLength(1);
-  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "旧概述" } });
-  await worker.generate({ ...request, forceRefresh: true }, clip, config);
+  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "仅摘要" } });
+  await worker.generate(request, clip, { ...config, settings: { overviewAiChapters: false } });
+  expect(requests).toHaveLength(1);
+  await worker.generate(request, clip, config);
   expect(requests).toHaveLength(2);
-  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { hasConclusion: true, summary: "新结论" } });
+  expect(events.at(-1)).toMatchObject({
+    type: "overview-ready",
+    analysis: { hasConclusion: true, summary: "完整摘要", chapters: [{ from: 1, summary: "内容" }] }
+  });
+  await worker.generate(request, clip, config);
+  expect(requests).toHaveLength(2);
+  await worker.generate({ ...request, forceRefresh: true }, clip, config);
+  expect(requests).toHaveLength(3);
+  expect(events.at(-1)).toMatchObject({
+    type: "overview-ready",
+    analysis: { hasConclusion: true, summary: "刷新摘要", chapters: [{ from: 1, summary: "新内容" }] }
+  });
 });
 
 it("概览输出截断后新流的首个摘要增量替换旧预览", async () => {
   const first = chunk({ content: '{"summary":"旧摘要' }, "length") + "data: [DONE]\n\n";
   const retry = chunk({ content: '{"summary":"新' }, null) +
-    chunk({ content: '摘要","chapters":[],"keyQuotes":[]}' }, "stop") + "data: [DONE]\n\n";
+    chunk({ content: '摘要","chapters":[]}' }, "stop") + "data: [DONE]\n\n";
   const { worker, events } = nativeBindings(first, retry);
   await worker.generate({ ...task, kind: "overview" }, clip, config);
   expect(events.filter(event => event.type === "overview-delta")).toEqual([
@@ -381,7 +396,6 @@ it("按时间提问后，重开会话追问仍保留首轮的目录前缀", asyn
 function relayWindow(timestampSeconds: number) {
   return answer(JSON.stringify({
     chapters: [{ title: "章节", timestampSeconds, summary: "分段论点", keyEntities: ["术语"] }],
-    keyQuotes: [],
     nextStateCard: { rollingSummary: "窗口主线", openThreads: [], confirmedEntities: [] }
   }));
 }

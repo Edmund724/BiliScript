@@ -366,10 +366,7 @@ async function startMockBilibiliProxy() {
       const payload = JSON.stringify({
         summary: "Firefox 真机流式概览摘要",
         chapters: [
-          { title: "开篇", summary: "Firefox 冒烟章节摘要", timestampSeconds: 0 }
-        ],
-        keyQuotes: [
-          { quote: "Firefox 独立窗口冒烟字幕第一句", timestampSeconds: 0 }
+          { title: "开篇", timestamp: "0:00", timestampSeconds: 0, summary: "Firefox 冒烟章节摘要" }
         ]
       });
       const mid = Math.floor(payload.length / 2);

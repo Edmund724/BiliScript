@@ -146,14 +146,13 @@ describe("静态视频语境提取：多 P 标题组合与简介清洗截断", (
       chapterOutline: chapterSource.chapters
     });
     const sourceKey = buildSubtitleSourceKey("cc-en", "", "en");
-    const finalKey = `biliscript_lvs_analysis_final_BV1ctx000001_98765_${sourceKey}_${signature}_cm1_dm1`;
+    const finalKey = `biliscript_lvs_analysis_final_BV1ctx000001_98765_${sourceKey}_${signature}_cm1_dm1_v2`;
 
     await chrome.storage.local.set({
       [finalKey]: {
         analysis: {
           summary: "本节系统讲解 GPU 线程束调度器如何掩盖显存访问延迟。",
-          chapters: [{ title: "Warp 调度原理", summary: "双发射与记分牌机制", from: 0, to: 120 }],
-          quotes: []
+          chapters: [{ title: "Warp 调度原理", summary: "双发射与记分牌机制", from: 0, to: 120 }]
         },
         timestamp: Date.now()
       }

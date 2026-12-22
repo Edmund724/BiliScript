@@ -85,7 +85,7 @@ class HomeHistoryTest {
               "androidDraft:$key": "复盘",
               "androidConversation:$key:1": { title: "追问" }
             });
-            await s.writeCacheEntry("androidOverview:$key", { summary: "摘要", chapters: [], quotes: [] },
+            await s.writeCacheEntry("androidOverview:$key", { summary: "摘要", chapters: [] },
               { family: "androidOverview:", clipKey: "$key" });
             $metadata
         """)

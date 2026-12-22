@@ -6,12 +6,11 @@ const READY_ANALYSIS = {
   chapters: [
     { from: 0, to: 120, title: "开场", summary: "为什么要写测试" },
     { from: 120, to: 300, title: "误区", summary: "mock 一切" }
-  ],
-  quotes: [{ from: 125, content: "测试不是目的，而是反馈。" }]
+  ]
 };
 
 describe("projectLiveOverview", () => {
-  it("暴露 ready 概览的简介、章节与金句，并保留真实时刻文本", () => {
+  it("暴露 ready 概览的简介与章节，并保留真实时刻文本", () => {
     const overview = projectLiveOverview(
       { phase: "ready", analysis: READY_ANALYSIS, errorText: "" },
       { fetchState: "ready" }
@@ -25,9 +24,23 @@ describe("projectLiveOverview", () => {
         { from: 0, to: 120, time: "0:00", title: "开场", summary: "为什么要写测试" },
         { from: 120, to: 300, time: "2:00", title: "误区", summary: "mock 一切" }
       ],
-      quotes: [{ from: 125, time: "2:05", content: "测试不是目的，而是反馈。" }],
       statusText: ""
     });
+    expect(overview).not.toHaveProperty("quotes");
+  });
+
+  it("旧分析中的 quotes 字段被忽略，不进入投影结果", () => {
+    const legacyAnalysis = {
+      ...READY_ANALYSIS,
+      quotes: [{ from: 125, content: "测试不是目的，而是反馈。" }]
+    };
+    const overview = projectLiveOverview(
+      { phase: "ready", analysis: legacyAnalysis, errorText: "" },
+      { fetchState: "ready" }
+    );
+
+    expect(overview).not.toHaveProperty("quotes");
+    expect(JSON.stringify(overview)).not.toContain("测试不是目的，而是反馈。");
   });
 
   it("分段失败标记为覆盖不完整，并给出明确的 incomplete 文案", () => {
@@ -63,7 +76,8 @@ describe("projectLiveOverview", () => {
   it("生成中不携带任何产物，只给出等待提示", () => {
     const overview = projectLiveOverview({ phase: "generating", analysis: null }, { fetchState: "ready" });
 
-    expect(overview).toMatchObject({ phase: "generating", coverage: "none", summary: "", chapters: [], quotes: [] });
+    expect(overview).toMatchObject({ phase: "generating", coverage: "none", summary: "", chapters: [] });
+    expect(overview).not.toHaveProperty("quotes");
     expect(overview?.statusText).toContain("正在生成");
   });
 
@@ -102,17 +116,20 @@ describe("projectLiveOverview", () => {
     expect(overview?.coverage).toBe("none");
     expect(overview?.summary).toBe("");
     expect(overview?.chapters).toEqual([]);
+    expect(overview).not.toHaveProperty("quotes");
   });
 
   it("未知相位按未就绪处理，畸形产物不抛错也不冒充内容", () => {
+    const malformedAnalysis = { summary: 12, chapters: "nope", quotes: [{ from: "x" }] };
     const overview = projectLiveOverview(
-      { phase: "surprising", analysis: { summary: 12, chapters: "nope", quotes: [{ from: "x" }] } },
+      { phase: "surprising", analysis: malformedAnalysis },
       { fetchState: "ready" }
     );
 
     expect(overview?.phase).toBe("idle");
     expect(overview?.coverage).toBe("none");
     expect(overview?.summary).toBe("");
+    expect(overview).not.toHaveProperty("quotes");
   });
 
   it("没有概览来源时返回 null，由协议层决定如何表述", () => {

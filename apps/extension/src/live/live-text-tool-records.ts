@@ -87,16 +87,9 @@ export interface LiveOverviewChapterInput {
   summary?: string;
 }
 
-export interface LiveOverviewQuoteInput {
-  content?: string;
-  time?: string;
-  from?: number;
-}
-
 export interface LiveOverviewMarkdownInput {
   summary?: string;
   chapters?: readonly LiveOverviewChapterInput[];
-  quotes?: readonly LiveOverviewQuoteInput[];
 }
 
 export function formatLiveOverviewMarkdown(input: LiveOverviewMarkdownInput): string {
@@ -115,19 +108,6 @@ export function formatLiveOverviewMarkdown(input: LiveOverviewMarkdownInput): st
   });
   if (chapters.length > 0) {
     sections.push("## 分章节详细笔记", ...chapters);
-  }
-  const quotes = (input.quotes || []).flatMap((quote) => {
-    const content = String(quote.content || "").trim();
-    const time =
-      quote.time !== undefined
-        ? String(quote.time).trim()
-        : typeof quote.from === "number"
-          ? formatClock(quote.from, { hours: "auto" })
-          : "";
-    return content ? [`- ${time ? `[${time}] ` : ""}${content}`] : [];
-  });
-  if (quotes.length > 0) {
-    sections.push("## 关键原话", ...quotes);
   }
   return sections.filter(Boolean).join("\n\n");
 }
@@ -156,16 +136,7 @@ export function formatLiveOverviewRecordResult(
         }];
       })
     : [];
-  const quotes = Array.isArray(result.quotes)
-    ? result.quotes.flatMap((raw) => {
-        if (!isObjectRecord(raw)) return [];
-        return [{
-          content: typeof raw.content === "string" ? raw.content : "",
-          time: typeof raw.time === "string" ? raw.time : ""
-        }];
-      })
-    : [];
-  const markdown = formatLiveOverviewMarkdown({ summary, chapters, quotes });
+  const markdown = formatLiveOverviewMarkdown({ summary, chapters });
   if (!markdown || markdown === "# 全片概览") return null;
   return { summary: summarizeLiveTextToolMarkdown(summary || markdown), markdown };
 }

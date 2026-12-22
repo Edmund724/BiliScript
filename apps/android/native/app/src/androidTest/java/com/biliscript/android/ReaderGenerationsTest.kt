@@ -106,7 +106,7 @@ class ReaderGenerationsTest {
     @Test
     fun completedOverviewSurvivesNavigationAndChatFinishesWithoutAView() {
         val responses = ArrayDeque(listOf(
-            """{"summary":"摘要","chapters":[{"timestampSeconds":1,"title":"章节","summary":"内容"}],"keyQuotes":[{"timestampSeconds":10,"quote":"金句"}]}""",
+            """{"summary":"摘要","chapters":[{"timestampSeconds":1,"title":"章节","summary":"内容\n\n> [0:10] 原话"}]}""",
             "回答"
         ))
         val client = client { chain ->

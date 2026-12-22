@@ -316,20 +316,6 @@ function buildTierAOverviewLines(
         );
       }
     }
-    const quotes = Array.isArray(overview.quotes)
-      ? overview.quotes
-          .map((quote) => ({
-            from: finiteNonNegativeSeconds(quote?.from),
-            content: safeSingleLine(quote?.content)
-          }))
-          .filter((quote): quote is { from: number; content: string } => quote.from !== null && Boolean(quote.content))
-      : [];
-    if (quotes.length > 0) {
-      lines.push("金句（引用时保留以下时刻文本）：");
-      for (const quote of quotes) {
-        lines.push(`- ${formatClock(quote.from, { hours: "auto" })} ${quote.content}`);
-      }
-    }
   }
   const failedText = formatFailedRanges(overview.failedRanges);
   if (failedText) {

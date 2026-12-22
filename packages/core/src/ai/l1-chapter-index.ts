@@ -16,7 +16,6 @@ import {
   L1_INDEX_SCHEMA_VERSION,
   findL1ChapterForTime,
   isL1ChapterNode,
-  isL1QuoteRef,
   isL1VideoIndexCacheRecord,
   isL1VideoIndexRecordShape,
   parseL1VideoIndexCacheRecord,
@@ -31,7 +30,6 @@ import {
   serializeL1DirectoryPrompt,
   type BuildL1VideoIndexInput,
   type L1ChapterInput,
-  type L1QuoteInput,
   type SerializeL1PromptOptions
 } from "./l1-directory.js";
 import {
@@ -51,7 +49,6 @@ export {
   estimateCompactPromptTokens,
   findL1ChapterForTime,
   isL1ChapterNode,
-  isL1QuoteRef,
   isL1VideoIndexCacheRecord,
   isL1VideoIndexRecordShape,
   parseL1VideoIndexCacheRecord,
@@ -61,7 +58,6 @@ export {
 export type {
   BuildL1VideoIndexInput,
   L1ChapterInput,
-  L1QuoteInput,
   RawL1VideoIndexRecord,
   SerializeL1PromptOptions
 };
@@ -72,8 +68,7 @@ export function isOverviewShape(value: unknown): value is OverviewAnalysis {
   return Boolean(
     value &&
       typeof value === "object" &&
-      Array.isArray((value as { chapters?: unknown }).chapters) &&
-      Array.isArray((value as { quotes?: unknown }).quotes)
+      Array.isArray((value as { chapters?: unknown }).chapters)
   );
 }
 

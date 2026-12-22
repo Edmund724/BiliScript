@@ -28,8 +28,7 @@ const BODY: SubtitleBodyItem[] = [
 
 const SAMPLE_ANALYSIS: OverviewAnalysis = {
   summary: "全片简介。",
-  chapters: [{ from: 0, to: 120, title: "开场", summary: "为什么测试难写" }],
-  quotes: [{ from: 125, content: "测试不是目的，而是反馈。" }]
+  chapters: [{ from: 0, to: 120, title: "开场", summary: "为什么测试难写" }]
 };
 
 const PROVIDER = {

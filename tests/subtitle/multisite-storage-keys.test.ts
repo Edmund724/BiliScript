@@ -668,8 +668,7 @@ describe("AI 产物、segment 缓存、L1 索引与跨站 LRU 淘汰（零串扰
 
     const analysis = {
       summary: "YouTube 概览摘要",
-      chapters: [{ from: 0, to: 60, title: "Intro", summary: "Opening" }],
-      quotes: [{ from: 60, content: "Main architecture" }]
+      chapters: [{ from: 0, to: 60, title: "Intro", summary: "Opening" }]
     };
     const l1Record = buildL1VideoIndex({
       bvid: identityFromRaw.bvid,
@@ -679,7 +678,8 @@ describe("AI 产物、segment 缓存、L1 索引与跨站 LRU 淘汰（零串扰
       subtitleSignature: identityFromRaw.signature,
       globalSummary: "L1 概览"
     });
-    expect((await saveAnalysisFinal(identityFromRaw.finalKey, analysis)).ok).toBe(true);
+    const fullIdentity = buildClipOverviewIdentity(ytContext, { summary: true, chapters: true });
+    expect((await saveAnalysisFinal(fullIdentity.effectiveFinalKey, analysis)).ok).toBe(true);
     expect((await saveL1Index(identityFromRaw.l1Key, l1Record)).ok).toBe(true);
 
     clearL1IndexMemoryCache();
@@ -695,7 +695,7 @@ describe("AI 产物、segment 缓存、L1 索引与跨站 LRU 淘汰（零串扰
         subtitleId: "a.en"
       })
     ).toEqual(l1Record);
-    expect(await loadAnalysisFinal(identityFromRaw.finalKey)).toEqual(analysis);
+    expect(await loadAnalysisFinal(fullIdentity.effectiveFinalKey)).toEqual(analysis);
     expect(await loadL1Index(identityFromRaw.l1Key)).toEqual(l1Record);
   });
 

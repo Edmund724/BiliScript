@@ -1783,7 +1783,6 @@ describe("OffscreenMossLiveClient page tools and context refresh", () => {
         coverage: "complete" as const,
         summary: "全片介绍实时语音链路。",
         chapters: [{ from: 0, to: 120, time: "0:00", title: "开场", summary: "为什么需要实时" }],
-        quotes: [],
         statusText: ""
       }
     };
@@ -1840,8 +1839,7 @@ describe("OffscreenMossLiveClient summarize_video on-demand tool", () => {
       ok: true,
       coverage: "complete",
       summary: "全片总结内容",
-      chapters: [{ from: 0, to: 60, time: "0:00", title: "开篇", summary: "介绍" }],
-      quotes: []
+      chapters: [{ from: 0, to: 60, time: "0:00", title: "开篇", summary: "介绍" }]
     };
     expect(client.sendToolResult("call-sum-1", overviewResult)).toBe(true);
     expect(client.isSpeaking()).toBe(false);

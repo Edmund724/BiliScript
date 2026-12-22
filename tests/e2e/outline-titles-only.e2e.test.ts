@@ -64,15 +64,13 @@ function fakeTransport(routes: [match: string, handler: unknown][]) {
   return Object.assign(transport, { calls });
 }
 
-const QUOTE_TEXT = "工具是人的延伸，agent 是意图的延伸。";
-
-function makeQuotesOnlyModel() {
+function makeOutlineSummaryModel() {
   const calls: { system: string; user: string }[] = [];
   const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
     calls.push({ system: String(input.messages[0]?.content || ""), user: String(input.messages.at(-1)?.content || "") });
     const text = JSON.stringify({
-      summary: "视频围绕 agent 工程实践展开，讨论工具、语言轴与确定性边界，并给出可复用的协作原则。",
-      keyQuotes: [{ quote: QUOTE_TEXT, timestamp: "3:00", timestampSeconds: 180 }]
+      hasConclusion: false,
+      summary: "视频围绕 agent 工程实践展开，讨论工具、语言轴与确定性边界，并给出可复用的协作原则。"
     });
     for (let i = 0; i < text.length; i += 7) {
       input.onEvent?.({ type: "token", data: text.slice(i, i + 7) });
@@ -91,7 +89,7 @@ function clock(seconds: number): string {
   return h ? `${h}:${mm}:${ss}` : `${m}:${ss}`;
 }
 
-describe("端到端：置顶评论目录全量识别 → 章节只留标题 + 金句照常", () => {
+describe("端到端：置顶评论目录全量识别 → 章节只留标题 + 总体简介照常", () => {
   it("截断/楼中楼/只留标题三处回归走查（真接口响应回放，产出可复现工件）", async () => {
     const transport = fakeTransport([
       ["x/v2/reply/main", MAIN_FIXTURE],
@@ -125,7 +123,7 @@ describe("端到端：置顶评论目录全量识别 → 章节只留标题 + �
     );
     expect(source.chapters.at(-1)).toEqual({ seconds: 3977, title: "道别：约定 Part 2，周一碰时间" });
 
-    const { chatCompletion, calls } = makeQuotesOnlyModel();
+    const { chatCompletion, calls } = makeOutlineSummaryModel();
     const result = await analysis.runOverviewAnalysis(
       {
         provider: { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" },
@@ -145,7 +143,8 @@ describe("端到端：置顶评论目录全量识别 → 章节只留标题 + �
       { chatCompletion }
     );
 
-    expect(calls[0].system).toContain("为给定的章节目录挑选金句");
+    expect(calls[0].system).toContain("为给定的章节目录写总体简介");
+    expect(calls[0].system).not.toContain("keyQuotes");
     expect(result.summary).toContain("agent 工程实践");
     expect(result.chapters).toHaveLength(27);
     expect(result.chapters.every((item) => item.summary === "")).toBe(true);
@@ -156,7 +155,6 @@ describe("端到端：置顶评论目录全量识别 → 章节只留标题 + �
       title: "道别：约定 Part 2，周一碰时间",
       summary: ""
     });
-    expect(result.quotes.map((q) => q.content)).toEqual([QUOTE_TEXT]);
 
     const displayComments: AiHotComment[] = comments.map(({ uname, like, message, subMessages }) => ({
       uname,
@@ -196,10 +194,9 @@ describe("端到端：置顶评论目录全量识别 → 章节只留标题 + �
         `- kind: ${source.kind}；章节 ${source.chapters.length} 条`,
         ...source.chapters.map((item) => `- ${clock(item.seconds)} ${item.title}`),
         "",
-        "## ④ 概览产物（密集 outline 只留章节标题，总体简介与金句照常）",
+        "## ④ 概览产物（密集 outline 只留章节标题，总体简介照常）",
         `- 总体简介：${result.summary}`,
         ...result.chapters.map((item) => `- [${item.from}..${item.to}] ${item.title} | summary=${JSON.stringify(item.summary)}`),
-        ...result.quotes.map((item) => `- 金句 @${item.from}s：${item.content}`),
         "",
         "## ⑤ 聊天展示（buildMessages）",
         "- 评论数据已从聊天展示解耦，buildMessages 不再向提示词注入热门评论",
@@ -208,7 +205,7 @@ describe("端到端：置顶评论目录全量识别 → 章节只留标题 + �
         "- 旧 500 字符截断点落在 09:33 行内，正是用户报的「语言轴：一个词 ag」；真数据下由 slice(0, 500) 复现",
         "- 目录解析拿全文，09:33 整行与楼中楼续篇（25:00 起）都不丢",
         "- 楼中楼续篇与热评正文均不进聊天提示词，热评仅供目录解析",
-        "- 27 章的密集 outline 只留章节标题（summary 恒空），总体简介与金句照常生成",
+        "- 27 章的密集 outline 只留章节标题（summary 恒空），总体简介照常生成",
         ""
       ].join("\n")
     );

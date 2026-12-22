@@ -73,11 +73,8 @@ function createCapturingCompletion(captured: { messages: ChatMessage[] }[]) {
             title: "构建优化",
             timestamp: "0:00",
             timestampSeconds: 0,
-            summary: "介绍分包策略，UP 主弹幕勘误参数名为 --minify。"
+            summary: "介绍分包策略，UP 主弹幕勘误参数名为 --minify。\n> [0:15] 第一步配置分包策略减少重复模块"
           }
-        ],
-        keyQuotes: [
-          { quote: "第一步配置分包策略减少重复模块", timestamp: "0:15", timestampSeconds: 15 }
         ],
         communitySupplement: ["弹幕补充：Node 22 需额外开启实验标志。"]
       });

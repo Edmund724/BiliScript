@@ -12,7 +12,6 @@ import {
   READING_NOTE_OBSIDIAN_ICON,
   READING_PLAY_ICON,
   READING_RESET_ICON,
-  READING_SHARE_ICON,
   READING_SPEAKER_ICON,
   READING_STOP_ICON
 } from "@biliscript/reader/ui/reading-icons";
@@ -64,7 +63,6 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
     expect(READING_SPEAKER_ICON).toBe(renderUiIcon("speaker"));
     expect(READING_STOP_ICON).toBe(renderUiIcon("stop"));
     expect(READING_RESET_ICON).toBe(renderUiIcon("reset"));
-    expect(READING_SHARE_ICON).toBe(renderUiIcon("share"));
     expect(READING_CLOSE_ICON).toBe(renderUiIcon("close"));
     expect(READING_CHEVRON_DOWN_ICON).toBe(renderUiIcon("chevronDown"));
     expect(READING_NOTE_DOWNLOAD_ICON).toBe(renderUiIcon("fileDown"));

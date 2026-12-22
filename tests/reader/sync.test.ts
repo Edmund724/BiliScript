@@ -132,8 +132,7 @@ describe("播放同步与高亮", () => {
         chapters: [
           { from: 0, to: 20, title: "概览第一章", summary: "" },
           { from: 20, to: 60, title: "概览第二章", summary: "" }
-        ],
-        quotes: []
+        ]
       },
       aiChapters: true,
       generatedFor: ""

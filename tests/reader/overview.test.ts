@@ -109,10 +109,7 @@ const SAMPLE_ANALYSIS: OverviewAnalysis = {
   summary: "这支视频介绍测试的常见误区，并说明如何用有效反馈改进代码。",
   chapters: [
     { from: 0, to: 120, title: "开场", summary: "为什么测试难写" },
-    { from: 120, to: 300, title: "误区一", summary: " mocking 一切" }
-  ],
-  quotes: [
-    { from: 125, content: "测试不是目的，而是反馈。" }
+    { from: 120, to: 300, title: "误区一", summary: " mocking 一切\n\n> [2:05] 测试不是目的，而是反馈。" }
   ]
 };
 
@@ -364,8 +361,7 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
 
     resolveOld({
       summary: "",
-      chapters: [{ from: 0, to: 120, title: "旧视频章节", summary: "" }],
-      quotes: []
+      chapters: [{ from: 0, to: 120, title: "旧视频章节", summary: "" }]
     });
     await oldRun;
     expect(overviewText()).toContain("正在生成概览");
@@ -373,8 +369,7 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
 
     resolveNew({
       summary: "",
-      chapters: [{ from: 0, to: 120, title: "新视频章节", summary: "" }],
-      quotes: []
+      chapters: [{ from: 0, to: 120, title: "新视频章节", summary: "" }]
     });
     await newRun;
     expect(overviewText()).toContain("新视频章节");
@@ -540,17 +535,12 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
   });
 });
 
-describe("章节与金句分区渲染（自带章节 / AI 分章 / 无章节）", () => {
+describe("章节正文引用块渲染（自带章节 / AI 分章 / 无章节）", () => {
   const GROUPED_ANALYSIS: OverviewAnalysis = {
     summary: "全片简介。",
     chapters: [
-      { from: 100, to: 200, title: "章一", summary: "前半段" },
-      { from: 200, to: 300, title: "章二", summary: "后半段" }
-    ],
-    quotes: [
-      { from: 30, content: "开篇点题的金句" },
-      { from: 120, content: "章一里的原话金句" },
-      { from: 250, content: "章二里的原话金句" }
+      { from: 100, to: 200, title: "章一", summary: "前半段\n\n> [2:00] 章一里的原话" },
+      { from: 200, to: 300, title: "章二", summary: "后半段\n\n> [4:10] 章二里的原话" }
     ]
   };
 
@@ -560,31 +550,30 @@ describe("章节与金句分区渲染（自带章节 / AI 分章 / 无章节）"
 
   function assertSectionsSplit(): void {
     const sections = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-section"));
-    expect(sections.length).toBe(3);
-    const [summarySection, chapterSection, quoteSection] = sections;
+    expect(sections.length).toBe(2);
+    const [summarySection, chapterSection] = sections;
     expect(summarySection.querySelector(".biliscript-reading-ov-h")).toBeNull();
     expect(summarySection.textContent).toContain("全片简介");
     expect(chapterSection.querySelector(".biliscript-reading-ov-h")?.textContent).toContain("章节");
-    expect(quoteSection.querySelector(".biliscript-reading-ov-h")?.textContent).toContain("金句");
-    expect(chapterSection.querySelectorAll(".biliscript-reading-ov-quote").length).toBe(0);
-    expect(quoteSection.querySelectorAll(".biliscript-reading-ov-chapter").length).toBe(0);
+    expect(chapterSection.querySelectorAll(".biliscript-reading-ov-quote").length).toBe(2);
+    expect(overviewBody().querySelector("[data-overview-section='quotes']")).toBeNull();
+    expect(overviewText()).not.toContain("金句");
   }
 
-  it("自带章节视频：章节与金句分区呈现，时间戳与原话保真", async () => {
+  it("自带章节视频：章节正文内的引用块按章呈现，时间戳与原话保真", async () => {
     seedClip({ chapters: [{ from: 100, title: "章一" }, { from: 200, title: "章二" }] });
     runOverviewMock.mockResolvedValue(GROUPED_ANALYSIS);
 
     await reader.triggerReaderOverviewGeneration();
 
     assertSectionsSplit();
-    expect(quoteCard(30)?.textContent).toContain("开篇点题的金句");
-    expect(quoteCard(120)?.textContent).toContain("章一里的原话金句");
-    expect(quoteCard(250)?.textContent).toContain("章二里的原话金句");
+    expect(quoteCard(120)?.textContent).toContain("章一里的原话");
+    expect(quoteCard(250)?.textContent).toContain("章二里的原话");
     const text = overviewText();
-    expect(text.indexOf("章一里的原话金句")).toBeLessThan(text.indexOf("章二里的原话金句"));
+    expect(text.indexOf("章一里的原话")).toBeLessThan(text.indexOf("章二里的原话"));
   });
 
-  it("AI 分章视频：章节与金句同样分区且不渲染装饰胶囊", async () => {
+  it("AI 分章视频：章节正文引用块正常渲染且不渲染装饰胶囊", async () => {
     seedClip();
     runOverviewMock.mockResolvedValue(GROUPED_ANALYSIS);
 
@@ -595,66 +584,63 @@ describe("章节与金句分区渲染（自带章节 / AI 分章 / 无章节）"
     expect(overviewText()).not.toContain("AI 精选");
   });
 
-  it("orphan 金句（早于第一章）：按 from 平铺进金句 section，不丢弃", async () => {
+  it("越界或非法时间戳的引用块降级为普通引用，不生成卡片", async () => {
     seedClip({ chapters: [{ from: 100, title: "章一" }] });
     runOverviewMock.mockResolvedValue({
       summary: "全片简介。",
-      chapters: [{ from: 100, to: 300, title: "章一", summary: "" }],
-      quotes: [
-        { from: 30, content: "开篇点题的金句" },
-        { from: 150, content: "章一里的原话金句" }
-      ]
+      chapters: [{
+        from: 100,
+        to: 300,
+        title: "章一",
+        summary: "正文。\n\n> [6:00] 越界原话\n\n> [9:99] 非法时间\n\n> [1:30] 合法原话"
+      }]
     });
 
     await reader.triggerReaderOverviewGeneration();
 
-    assertSectionsSplit();
-    const quotes = Array.from(overviewBody().querySelectorAll<HTMLElement>(".biliscript-reading-ov-quote"));
-    expect(quotes.map((node) => node.dataset.seconds)).toEqual(["30", "150"]);
+    expect(quoteCard(90)?.textContent).toContain("合法原话");
+    expect(quoteCard(360)).toBeNull();
+    const fallbacks = Array.from(overviewBody().querySelectorAll<HTMLElement>("blockquote.biliscript-reading-ov-blockquote"));
+    expect(fallbacks.map((node) => node.textContent)).toEqual(["[6:00] 越界原话", "[9:99] 非法时间"]);
   });
 
-  it("无章节视频：维持平铺——章节空态 + 独立金句 section（无装饰胶囊）", async () => {
+  it("无章节视频：只展示章节空态，不生成独立金句分区", async () => {
     seedClip();
     runOverviewMock.mockResolvedValue({
-      chapters: [],
-      quotes: [
-        { from: 125, content: "平铺金句甲" },
-        { from: 200, content: "平铺金句乙" }
-      ]
+      summary: "全片简介。",
+      chapters: []
     });
 
     await reader.triggerReaderOverviewGeneration();
 
     expect(overviewText()).toContain("没有可用的章节");
     const headings = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-h")).map((node) => node.textContent?.trim() || "");
-    expect(headings).toContain("金句");
+    expect(headings).not.toContain("金句");
     expect(overviewText()).not.toContain("AI 精选");
-    const quotes = Array.from(overviewBody().querySelectorAll<HTMLElement>(".biliscript-reading-ov-quote"));
-    expect(quotes.map((node) => node.dataset.seconds)).toEqual(["125", "200"]);
+    expect(overviewBody().querySelectorAll(".biliscript-reading-ov-quote").length).toBe(0);
   });
 
-  it("有章节但金句为空：章节照常呈现，金句空态不丢", async () => {
+  it("有章节但正文不含引用块：章节照常呈现，不生成金句分区或卡片", async () => {
     seedClip({ chapters: [{ from: 100, title: "章一" }] });
     runOverviewMock.mockResolvedValue({
-      chapters: [{ from: 100, to: 300, title: "章一", summary: "" }],
-      quotes: []
+      chapters: [{ from: 100, to: 300, title: "章一", summary: "仅正文。" }]
     });
 
     await reader.triggerReaderOverviewGeneration();
 
     expect(overviewText()).toContain("章一");
     expect(overviewBody().querySelectorAll(".biliscript-reading-ov-quote").length).toBe(0);
-    expect(overviewText()).toContain("没有可用的金句");
+    expect(overviewText()).not.toContain("金句");
+    expect(overviewBody().querySelector("[data-overview-section='quotes']")).toBeNull();
   });
 
-  it("目录来源章节只留标题（summary 空串）：不渲染简介区块，金句照常", async () => {
+  it("目录来源章节只留标题（summary 空串）：不渲染简介区块，也不生成引用卡片", async () => {
     seedClip({ chapters: [{ from: 100, title: "章一" }] });
     runOverviewMock.mockResolvedValue({
       chapters: [
         { from: 100, to: 300, title: "评论区开场", summary: "" },
         { from: 300, to: 600, title: "评论区正题", summary: "" }
-      ],
-      quotes: [{ from: 150, content: "金句照常渲染" }]
+      ]
     });
 
     await reader.triggerReaderOverviewGeneration();
@@ -662,7 +648,7 @@ describe("章节与金句分区渲染（自带章节 / AI 分章 / 无章节）"
     expect(overviewText()).toContain("评论区开场");
     expect(overviewText()).toContain("评论区正题");
     expect(overviewBody().querySelectorAll(".biliscript-reading-ov-chapter-desc").length).toBe(0);
-    expect(overviewBody().querySelectorAll(".biliscript-reading-ov-quote").length).toBe(1);
+    expect(overviewBody().querySelectorAll(".biliscript-reading-ov-quote").length).toBe(0);
   });
 });
 
@@ -673,7 +659,7 @@ describe("章节完整标题渲染", () => {
     );
   }
 
-  it("时间轴标题含分隔符也完整保留，不拆成次级说明", async () => {
+  it("章节标题完整保留，不渲染独立金句分区", async () => {
     seedClip();
     state.clip.description = "00:00 环境准备：安装与配置\n03:00 常见问题——答疑";
     runOverviewMock.mockResolvedValue({
@@ -681,22 +667,21 @@ describe("章节完整标题渲染", () => {
       chapters: [
         { from: 0, to: 180, title: "环境准备：安装与配置", summary: "" },
         { from: 180, to: 300, title: "常见问题——答疑", summary: "" }
-      ],
-      quotes: []
+      ]
     });
 
     await reader.triggerReaderOverviewGeneration();
 
     expect(chapterTitleTexts()).toEqual(["环境准备：安装与配置", "常见问题——答疑"]);
     expect(overviewBody().querySelectorAll(".biliscript-reading-ov-chapter-subtitle").length).toBe(0);
+    expect(overviewBody().querySelector("[data-overview-section='quotes']")).toBeNull();
   });
 
   it("完整标题经安全转义，不产生注入元素", async () => {
     seedClip();
     runOverviewMock.mockResolvedValue({
       summary: "全片简介。",
-      chapters: [{ from: 0, to: 300, title: "主线<img>：细节&", summary: "" }],
-      quotes: []
+      chapters: [{ from: 0, to: 300, title: "主线<img>：细节&", summary: "" }]
     });
 
     await reader.triggerReaderOverviewGeneration();
@@ -706,7 +691,7 @@ describe("章节完整标题渲染", () => {
   });
 });
 
-describe("概览点击 seek（章节/金句跳播）与金句复制", () => {
+describe("概览点击 seek（章节/引用跳播）与引用卡片入口", () => {
   beforeEach(async () => {
     seedClip();
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
@@ -729,7 +714,7 @@ describe("概览点击 seek（章节/金句跳播）与金句复制", () => {
     expect(video.play).toHaveBeenCalledTimes(1);
   });
 
-  it("点击金句：右下角时间戳整卡可点，跳到金句时间", () => {
+  it("点击引用卡片：跳到引用时间", () => {
     const video = document.querySelector("video") as HTMLVideoElement;
     video.play = vi.fn(() => Promise.resolve()) as unknown as HTMLVideoElement["play"];
 
@@ -739,45 +724,15 @@ describe("概览点击 seek（章节/金句跳播）与金句复制", () => {
     expect(video.currentTime).toBe(125);
   });
 
-  it("点击 Copy：剪贴板写入金句文本（含时间戳），反馈「金句已复制到剪贴板」；不触发跳播", async () => {
-    const video = document.querySelector("video") as HTMLVideoElement;
-    video.play = vi.fn(() => Promise.resolve()) as unknown as HTMLVideoElement["play"];
-    const clipboardWriteText = vi.fn<(text: string) => Promise<void>>(async () => {});
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText: clipboardWriteText },
-      configurable: true
-    });
-
-    const copyBtn = overviewBody().querySelector<HTMLElement>("[data-overview-action='copy-quote']")!;
-    copyBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-
-    await vi.waitFor(() => expect(clipboardWriteText).toHaveBeenCalledTimes(1));
-    const copied = String(clipboardWriteText.mock.calls[0][0]);
-    expect(copied).toContain("测试不是目的，而是反馈。");
-    expect(copied).toMatch(/\d{1,2}:\d{2}/);
-    expect(copyBtn.classList.contains("is-copied")).toBe(true);
-    expect(copyBtn.closest(".biliscript-reading-ov-quote")!.classList.contains("is-copy-sweeping")).toBe(true);
-    expect(video.currentTime).toBe(0);
-    expect(video.play).not.toHaveBeenCalled();
+  it("引用卡片只保留时间跳转入口，不渲染分享或复制按钮且文本可选中", () => {
+    const quote = overviewBody().querySelector<HTMLElement>(".biliscript-reading-ov-quote")!;
+    expect(quote.querySelector("[data-overview-action='copy-quote'], [data-overview-action='share-quote'], .biliscript-reading-ov-quote-actions")).toBeNull();
+    expect(quote.querySelector(".biliscript-reading-ov-quote-seek")).not.toBeNull();
+    expect(quote.querySelector(".biliscript-reading-ov-quote-text")?.textContent).toContain("测试不是目的，而是反馈。");
+    expect(getComputedStyle(quote.querySelector(".biliscript-reading-ov-quote-text")!)?.userSelect ?? "").not.toBe("none");
   });
 
-  it("点击 Copy 失败（剪贴板拒绝写入）：按钮闪现「复制失败」", async () => {
-    const clipboardWriteText = vi.fn(async () => {
-      throw new Error("denied");
-    });
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText: clipboardWriteText },
-      configurable: true
-    });
-
-    const copyBtn = overviewBody().querySelector<HTMLElement>("[data-overview-action='copy-quote']")!;
-    copyBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-
-    await vi.waitFor(() => expect(copyBtn.classList.contains("is-copy-failed")).toBe(true));
-    expect(copyBtn.getAttribute("aria-label")).toBe("复制失败");
-  });
-
-  it("金句卡选中文本（复制场景）时不跳转", () => {
+  it("引用卡选中文本（复制场景）时不跳转", () => {
     const video = document.querySelector("video") as HTMLVideoElement;
     const selectionSpy = vi.spyOn(window, "getSelection").mockReturnValue({
       toString: () => "已选中的文字"
@@ -791,12 +746,7 @@ describe("概览点击 seek（章节/金句跳播）与金句复制", () => {
   });
 });
 
-describe("概览划词防误跳与金句键盘可达性", () => {
-  afterEach(async () => {
-    const quoteShareModal = await import("@biliscript/reader/views/quote-share-modal");
-    quoteShareModal.closeQuoteShareModal({ restoreFocus: false });
-  });
-
+describe("概览划词防误跳", () => {
   it("pointerdown 时存在文本选区、click 时已清空选区仍不跳播，下一次正常点击恢复跳播", async () => {
     seedClip();
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
@@ -829,40 +779,6 @@ describe("概览划词防误跳与金句键盘可达性", () => {
     await vi.waitFor(() => expect(video.currentTime).toBe(120));
     expect(video.play).toHaveBeenCalledTimes(1);
     selectionSpy.mockRestore();
-  });
-
-  it("金句内嵌分享与复制按钮具有 tabindex=0，通过 Space / Enter 键盘触发时不跳播", async () => {
-    seedClip();
-    runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
-    await reader.triggerReaderOverviewGeneration();
-
-    const overviewUi = await import("../../apps/extension/src/reader/overview/ui.js");
-    const quoteShareModal = await import("@biliscript/reader/views/quote-share-modal");
-    overviewUi.bindReadingOverviewEvents();
-
-    const video = document.querySelector("video") as HTMLVideoElement;
-    video.play = vi.fn(() => Promise.resolve()) as unknown as HTMLVideoElement["play"];
-
-    const clipboardWriteText = vi.fn<(text: string) => Promise<void>>(async () => {});
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText: clipboardWriteText },
-      configurable: true
-    });
-
-    const copyBtn = overviewBody().querySelector<HTMLElement>("[data-overview-action='copy-quote']")!;
-    const shareBtn = overviewBody().querySelector<HTMLElement>("[data-overview-action='share-quote']")!;
-    expect(copyBtn.getAttribute("tabindex")).toBe("0");
-    expect(shareBtn.getAttribute("tabindex")).toBe("0");
-
-    copyBtn.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
-    await vi.waitFor(() => expect(clipboardWriteText).toHaveBeenCalledTimes(1));
-    expect(video.currentTime).toBe(0);
-    expect(video.play).not.toHaveBeenCalled();
-
-    shareBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    await vi.waitFor(() => expect(quoteShareModal.isQuoteShareModalOpen()).toBe(true));
-    expect(video.currentTime).toBe(0);
-    expect(video.play).not.toHaveBeenCalled();
   });
 });
 
@@ -1147,8 +1063,7 @@ describe("重试/取消/失败期间的上一轮产物保留", () => {
 
     afterError.resolve({
       summary: "新一轮简介。",
-      chapters: [{ from: 0, to: 120, title: "新一轮章节", summary: "" }],
-      quotes: [{ from: 10, content: "新一轮金句" }]
+      chapters: [{ from: 0, to: 120, title: "新一轮章节", summary: "" }]
     });
     await vi.waitFor(() => expect(chapterTitles()).toContain("新一轮章节"));
     expect(chapterTitles()).not.toContain("开场");
@@ -1223,8 +1138,7 @@ describe("重试/取消/失败期间的上一轮产物保留", () => {
 
     retry.resolve({
       summary: "第二轮简介。",
-      chapters: [{ from: 0, to: 120, title: "第二轮章节", summary: "" }],
-      quotes: [{ from: 20, content: "第二轮金句" }]
+      chapters: [{ from: 0, to: 120, title: "第二轮章节", summary: "" }]
     });
     await vi.waitFor(() => expect(chapterTitles()).toContain("第二轮章节"));
     expect(chapterTitles()).not.toContain("开场");
@@ -1288,8 +1202,7 @@ describe("重试/取消/失败期间的上一轮产物保留", () => {
     seedClip();
     runOverviewMock.mockResolvedValueOnce(SAMPLE_ANALYSIS).mockResolvedValueOnce({
       summary: "不完整的新稿",
-      chapters: [{ from: 0, to: 300, title: "新章", summary: "", missingSummary: true }],
-      quotes: []
+      chapters: [{ from: 0, to: 300, title: "新章", summary: "", missingSummary: true }]
     });
     await reader.triggerReaderOverviewGeneration();
     await reader.triggerReaderOverviewGeneration({ forceRefresh: true });
@@ -1362,21 +1275,19 @@ describe("手动生成开关与 AI 模块选择", () => {
     expect(overviewBody().querySelector("button[data-overview-action='generate']")?.textContent).toContain("生成 AI 概览");
   });
 
-  it("关闭金句与章节 AI 后，结果页隐藏未启用的空白区块", async () => {
+  it("关闭章节 AI 后，结果页隐藏未启用的空白区块", async () => {
     seedClip();
     state.settings.overviewAiSummary = true;
     state.settings.overviewAiChapters = false;
-    state.settings.overviewAiQuotes = false;
     runOverviewMock.mockResolvedValue({
       summary: "只要这一段简介。",
-      chapters: [],
-      quotes: []
+      chapters: []
     });
 
     await reader.triggerReaderOverviewGeneration({ manual: true });
     expect(overviewText()).toContain("只要这一段简介。");
     expect(overviewText()).not.toContain("没有可用的章节");
-    expect(overviewText()).not.toContain("没有可用的金句");
+    expect(overviewText()).not.toContain("金句");
   });
 });
 
@@ -1467,7 +1378,6 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
     seedClip();
     state.settings.overviewAiSummary = false;
     state.settings.overviewAiChapters = false;
-    state.settings.overviewAiQuotes = false;
     state.clip.subtitleBody = [];
     state.clip.chapters = [
       { title: "纯本地一", from: 0, to: 50, source: "description" },
@@ -1505,7 +1415,6 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
     seedClip();
     state.settings.overviewAiSummary = false;
     state.settings.overviewAiChapters = false;
-    state.settings.overviewAiQuotes = false;
     state.clip.subtitleBody = [];
     state.clip.subtitleFetchState = "empty";
     state.clip.chapters = [];

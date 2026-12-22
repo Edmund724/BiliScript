@@ -28,9 +28,8 @@ const SAMPLE_ANALYSIS: OverviewAnalysis = {
   summary: "全片简介。",
   chapters: [
     { from: 0, to: 120, title: "开场", summary: "为什么测试难写" },
-    { from: 120, to: 300, title: "误区一", summary: " mocking 一切" }
-  ],
-  quotes: [{ from: 125, content: "测试不是目的，而是反馈。" }]
+    { from: 120, to: 300, title: "误区一", summary: " mocking 一切\n\n> [2:05] 测试不是目的，而是反馈。" }
+  ]
 };
 
 const PROVIDER = {
@@ -287,8 +286,7 @@ describe("去重与纪元校验", () => {
 
     oldRun.resolve({
       summary: "",
-      chapters: [{ from: 0, to: 120, title: "旧视频章节", summary: "" }],
-      quotes: []
+      chapters: [{ from: 0, to: 120, title: "旧视频章节", summary: "" }]
     });
     await first;
     expect(h.coordinator.getPhase()).toBe("generating");
@@ -296,8 +294,7 @@ describe("去重与纪元校验", () => {
 
     newRun.resolve({
       summary: "",
-      chapters: [{ from: 0, to: 120, title: "新视频章节", summary: "" }],
-      quotes: []
+      chapters: [{ from: 0, to: 120, title: "新视频章节", summary: "" }]
     });
     await second;
     expect(h.coordinator.getPhase()).toBe("ready");
@@ -616,12 +613,12 @@ describe("变更订阅（伴看上下文同步）", () => {
     await waitForRunStarted(h);
     const notificationsAfterSwitch = listener.mock.calls.length;
 
-    oldRun.resolve({ summary: "旧视频总结", chapters: [], quotes: [] });
+    oldRun.resolve({ summary: "旧视频总结", chapters: [] });
     await first;
     expect(listener).toHaveBeenCalledTimes(notificationsAfterSwitch);
     expect(h.coordinator.getSnapshot().analysis).toBeNull();
 
-    newRun.resolve({ summary: "新视频总结", chapters: [], quotes: [] });
+    newRun.resolve({ summary: "新视频总结", chapters: [] });
     await second;
     expect(listener).toHaveBeenCalledTimes(notificationsAfterSwitch + 1);
     expect(h.coordinator.getSnapshot().analysis?.summary).toBe("新视频总结");
@@ -662,7 +659,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: false,
-        sections: { summary: true, chapters: true, quotes: true }
+        sections: { summary: true, chapters: true }
       }),
       isReadingViewOpen: () => false,
       resolveProvider,
@@ -695,7 +692,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: false,
-        sections: { summary: true, chapters: false, quotes: true }
+        sections: { summary: true, chapters: false }
       }),
       isReadingViewOpen: () => false,
       resolveProvider,
@@ -719,8 +716,7 @@ describe("自动生成开关与本地缓存复用", () => {
     expect(runOverviewAnalysis).toHaveBeenCalledTimes(1);
     expect(runOverviewAnalysis.mock.calls[0]?.[0]?.sections).toEqual({
       summary: true,
-      chapters: false,
-      quotes: true
+      chapters: false
     });
     expect(coordinator.getPhase()).toBe("ready");
   });
@@ -735,7 +731,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: false,
-        sections: { summary: true, chapters: true, quotes: true }
+        sections: { summary: true, chapters: true }
       }),
       isReadingViewOpen: () => false,
       resolveProvider,
@@ -781,7 +777,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: true,
-        sections: { summary: false, chapters: false, quotes: false }
+        sections: { summary: false, chapters: false }
       }),
       isReadingViewOpen: () => false,
       resolveProvider,
@@ -849,7 +845,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: true,
-        sections: { summary: true, chapters: true, quotes: true },
+        sections: { summary: true, chapters: true },
         includeComments: false,
         includeDanmaku
       }),
@@ -940,7 +936,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: true,
-        sections: { summary: true, chapters: true, quotes: true },
+        sections: { summary: true, chapters: true },
         includeComments: true,
         includeDanmaku: true
       }),
@@ -1011,7 +1007,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: true,
-        sections: { summary: true, chapters: true, quotes: true },
+        sections: { summary: true, chapters: true },
         includeComments: false,
         includeDanmaku: false
       }),

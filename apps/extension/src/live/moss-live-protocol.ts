@@ -197,18 +197,11 @@ export interface MossLiveOverviewChapter {
   summary: string;
 }
 
-export interface MossLiveOverviewQuote {
-  from: number;
-  time: string;
-  content: string;
-}
-
 export interface MossLiveOverviewContext {
   phase: MossLiveOverviewPhase;
   coverage: "complete" | "partial" | "none";
   summary: string;
   chapters: MossLiveOverviewChapter[];
-  quotes: MossLiveOverviewQuote[];
   failedRanges?: Array<{ from: number; to: number }>;
   summaryFailed?: boolean;
   statusText: string;
@@ -784,15 +777,6 @@ function isMossLiveOverviewChapter(value: unknown): value is MossLiveOverviewCha
   );
 }
 
-function isMossLiveOverviewQuote(value: unknown): value is MossLiveOverviewQuote {
-  return (
-    isPlainRecord(value) &&
-    typeof value.from === "number" &&
-    typeof value.time === "string" &&
-    typeof value.content === "string"
-  );
-}
-
 function isMossLiveOverviewContext(value: unknown): value is MossLiveOverviewContext {
   if (!isPlainRecord(value)) return false;
   if (typeof value.phase !== "string" || !MOSS_LIVE_OVERVIEW_PHASE_SET.has(value.phase)) {
@@ -805,9 +789,6 @@ function isMossLiveOverviewContext(value: unknown): value is MossLiveOverviewCon
     return false;
   }
   if (!Array.isArray(value.chapters) || !value.chapters.every(isMossLiveOverviewChapter)) {
-    return false;
-  }
-  if (!Array.isArray(value.quotes) || !value.quotes.every(isMossLiveOverviewQuote)) {
     return false;
   }
   if (

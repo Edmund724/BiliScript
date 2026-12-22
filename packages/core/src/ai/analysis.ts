@@ -1,21 +1,19 @@
 export type {
   AnalysisChapter,
-  AnalysisQuote,
   OverviewAnalysis,
 } from "./analysis-validate.js";
 export {
   validateAnalysis,
   mergeAnalyses,
-  groupQuotesIntoChapters,
 } from "./analysis-validate.js";
 export {
   ANALYSIS_SYSTEM_PROMPT,
   ANALYSIS_SUMMARY_SYSTEM_PROMPT,
   GIVEN_CHAPTERS_SYSTEM_PROMPT,
-  OUTLINE_QUOTES_SYSTEM_PROMPT,
+  OUTLINE_SUMMARY_SYSTEM_PROMPT,
   STATE_RELAY_SYSTEM_PROMPT,
   STATE_RELAY_GIVEN_CHAPTERS_SYSTEM_PROMPT,
-  STATE_RELAY_OUTLINE_QUOTES_SYSTEM_PROMPT,
+  STATE_RELAY_OUTLINE_SUMMARY_SYSTEM_PROMPT,
   STATE_RELAY_FINAL_SUMMARY_SYSTEM_PROMPT,
   getOverviewSystemPrompt,
   getStateRelaySystemPrompt,
@@ -41,7 +39,6 @@ export {
   buildRelayWindows,
   renderL0LinesWithNumbers,
   serializeStateRelayCard,
-  backfillQuoteFromL0,
   parseStateRelayOutput,
   mergeRelayOutcomes,
   parseRelayFinalSummary,

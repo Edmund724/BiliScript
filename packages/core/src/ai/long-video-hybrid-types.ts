@@ -38,13 +38,6 @@ export interface L0ContextWindow {
   lines: readonly L0SubtitleLine[];
 }
 
-export interface L1QuoteRef {
-  from: number;
-  content: string;
-  lineNumber: number;
-  chapterIndex?: number;
-}
-
 export interface L1ChapterNode {
   chapterIndex: number;
   title: string;
@@ -52,7 +45,6 @@ export interface L1ChapterNode {
   to: number;
   coreThesis: string;
   keyEntities: readonly string[];
-  quoteLineNumbers: readonly number[];
   startLineNumber?: number;
   endLineNumber?: number;
   missingSummary?: boolean;
@@ -68,7 +60,6 @@ export interface L1VideoIndexCacheRecord {
   lineCount: number;
   globalSummary: string;
   chapters: readonly L1ChapterNode[];
-  quotes: readonly L1QuoteRef[];
   createdAt: number;
   updatedAt: number;
 }
@@ -93,7 +84,6 @@ export interface StateRelayCard {
   confirmedEntities: readonly string[];
   openThreads: readonly string[];
   recentChapterTitles: readonly string[];
-  collectedQuoteCount: number;
 }
 
 export interface StateRelayStepInput {
@@ -112,7 +102,6 @@ export interface StateRelayStepOutput {
   nextStateCard: StateRelayCard;
   windowSummary: string;
   chapters: readonly L1ChapterNode[];
-  quotes: readonly L1QuoteRef[];
 }
 
 export interface RetrievalTimeRange {

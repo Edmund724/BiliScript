@@ -105,7 +105,7 @@ describe("成本护栏数字两链同源", () => {
     const ladder = await runLadderGuard(MATERIAL_CHARS, PROVIDER);
     const askOverviewGuard = vi.fn(async () => false);
     const chatCompletion = vi.fn(async (input: { onEvent?: (chunk: { type: string; data?: string }) => void }) => {
-      input.onEvent?.({ type: "token", data: '{"summary":"概览","chapters":[],"quotes":[]}' });
+      input.onEvent?.({ type: "token", data: '{"summary":"概览","chapters":[]}' });
       return { done: true as const };
     });
     const overview = await runOverviewAnalysis(

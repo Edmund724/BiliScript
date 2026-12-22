@@ -212,7 +212,7 @@ html, body {
       </div>
       <div class="tags">
         <span class="tag tag-primary">免 Key 双语字幕</span>
-        <span class="tag">章节与金句</span>
+        <span class="tag">章节与原话</span>
         <span class="tag">多模态对话</span>
         <span class="tag">时间戳笔记</span>
       </div>
@@ -393,11 +393,11 @@ html, body {
         <span class="hero-accent">不必离开当前视频页</span>
       </div>
       <div class="desc-copy">
-        内置免 Key 双语字幕翻译与联网搜索，集齐 AI 章节概览、金句分享卡、多模态时间戳追问与本地笔记沉淀。
+        内置免 Key 双语字幕翻译与联网搜索，集齐 AI 章节概览与原话引用、多模态时间戳追问与本地笔记沉淀。
       </div>
       <div class="pill-row">
         <span class="pill pill-blue">免 Key 双语字幕</span>
-        <span class="pill">AI 章节与金句</span>
+        <span class="pill">AI 章节与原话</span>
         <span class="pill">多模态对话与图解</span>
         <span class="pill">侧边分栏 &amp; 独立窗口</span>
       </div>

@@ -52,8 +52,7 @@ const ANALYSIS = {
   chapters: [
     { from: 0, to: 300, title: "背景", summary: "为什么需要后台分析" },
     { from: 300, to: 600, title: "实现", summary: "字幕检索与模型总结" }
-  ],
-  quotes: [{ from: 300, content: "语音模型负责讲，文本模型负责读。" }]
+  ]
 };
 
 describe("runVideoBackendTask", () => {
@@ -76,13 +75,30 @@ describe("runVideoBackendTask", () => {
     const details = vi.mocked(options.onSilentProgress).mock.calls[0][0];
     expect(details).toContain("### [0:00] 背景");
     expect(details).toContain("### [5:00] 实现");
-    expect(details).toContain("语音模型负责讲，文本模型负责读");
+    expect(details).toContain("为什么需要后台分析");
+    expect(details).not.toContain("关键原话");
     expect(options.onSpokenResult).toHaveBeenCalledTimes(1);
     const spoken = vi.mocked(options.onSpokenResult).mock.calls[0][0];
     expect(spoken).toContain("[后台文本模型已完成分析]");
     expect(spoken).toContain("为什么需要后台分析");
     expect(spoken).toContain("【播报要求】");
     expect(Array.from(spoken).length).toBeLessThan(1800);
+  });
+
+  it("无章节的概览不注入静默 Markdown 细节，仅播报核心内容", async () => {
+    const options = makeOptions();
+    const result = await runVideoBackendTask(options, makeDeps({
+      runOverviewAnalysis: async () => ({
+        summary: "只有全片简介。",
+        chapters: []
+      }),
+      chatCompletion: vi.fn()
+    }));
+
+    expect(result).toMatchObject({ taskId: "task-1", source: "overview", rawText: "只有全片简介。" });
+    expect(result?.detailText).toBe("");
+    expect(options.onSilentProgress).not.toHaveBeenCalled();
+    expect(options.onSpokenResult).toHaveBeenCalledTimes(1);
   });
 
   it("按秒切片字幕，聚合文本模型流并把原 signal 传到请求层", async () => {

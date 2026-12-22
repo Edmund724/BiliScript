@@ -1206,7 +1206,6 @@ describe("LiveChatController video context and page tools", () => {
       coverage: "none" as const,
       summary: "",
       chapters: [],
-      quotes: [],
       statusText: "全片概览正在生成，尚未完成。"
     };
     const readyOverview = {
@@ -1214,7 +1213,6 @@ describe("LiveChatController video context and page tools", () => {
       coverage: "complete" as const,
       summary: "全片介绍实时语音链路。",
       chapters: [{ from: 0, to: 120, time: "0:00", title: "开场", summary: "为什么需要实时" }],
-      quotes: [],
       statusText: ""
     };
     let context: MossLiveVideoContext | null = { ...initialContext, overview: generatingOverview };
@@ -1410,7 +1408,6 @@ describe("LiveChatController video context and page tools", () => {
         coverage: "complete",
         summary: "概览已就绪",
         chapters: [],
-        quotes: [],
         statusText: ""
       }
     };
@@ -1798,8 +1795,7 @@ describe("LiveChatController video context and page tools", () => {
         },
         coverage: "complete",
         summary: "全片摘要",
-        chapters: [{ from: 0, to: 10, time: "0:00", title: "开场", summary: "介绍背景" }],
-        quotes: [{ from: 60, time: "1:00", content: "关键原话" }]
+        chapters: [{ from: 0, to: 10, time: "0:00", title: "开场", summary: "介绍背景" }]
       };
     });
     const persistTextToolRecord = vi.fn();
@@ -1830,7 +1826,8 @@ describe("LiveChatController video context and page tools", () => {
       summary: "全片摘要"
     });
     expect(controller.getTextToolRecords()[0].markdown).toContain("### [0:00] 开场");
-    expect(controller.getTextToolRecords()[0].markdown).toContain("## 关键原话");
+    expect(controller.getTextToolRecords()[0].markdown).not.toContain("## 关键原话");
+    expect(controller.getTextToolRecords()[0].markdown).not.toContain("关键原话");
 
     fakePort.simulateMessage({ type: "tool_call", call });
     fakePort.simulateMessage({ type: "tool_error", callId: "moss-summary", error: "迟到超时" });

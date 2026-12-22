@@ -333,13 +333,6 @@ export function buildOverviewPreferencesHtml(): string {
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">AI 精选金句</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.overviewAiQuotes}" type="checkbox" class="biliscript-toggle-input" aria-label="AI 精选金句" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
         </div>
       </section>
 

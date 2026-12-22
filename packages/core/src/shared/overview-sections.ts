@@ -18,7 +18,6 @@ export interface OverviewAnalysisChapter {
 export interface OverviewAiSections {
   summary: boolean;
   chapters: boolean;
-  quotes: boolean;
 }
 
 export interface OverviewGenerationConfig {
@@ -30,8 +29,7 @@ export interface OverviewGenerationConfig {
 
 export const DEFAULT_OVERVIEW_AI_SECTIONS: Readonly<OverviewAiSections> = Object.freeze({
   summary: true,
-  chapters: true,
-  quotes: true
+  chapters: true
 });
 
 export const DEFAULT_OVERVIEW_GENERATION_CONFIG: Readonly<OverviewGenerationConfig> = Object.freeze({
@@ -46,8 +44,7 @@ export function normalizeOverviewAiSections(
 ): OverviewAiSections {
   return {
     summary: input?.summary !== false,
-    chapters: input?.chapters !== false,
-    quotes: input?.quotes !== false
+    chapters: input?.chapters !== false
   };
 }
 
@@ -58,8 +55,7 @@ export function resolveOverviewConfigFromSettings(
     autoGenerate: settings?.autoGenerateOverview !== false,
     sections: {
       summary: settings?.overviewAiSummary !== false,
-      chapters: settings?.overviewAiChapters !== false,
-      quotes: settings?.overviewAiQuotes !== false
+      chapters: settings?.overviewAiChapters !== false
     },
     includeComments: settings?.summaryIncludeComments === true,
     includeDanmaku: settings?.summaryIncludeDanmaku === true
@@ -67,18 +63,20 @@ export function resolveOverviewConfigFromSettings(
 }
 
 export function hasAnyOverviewAiSection(sections: OverviewAiSections): boolean {
-  return sections.summary || sections.chapters || sections.quotes;
+  return sections.summary || sections.chapters;
 }
 
 export function isFullOverviewAiSections(sections: OverviewAiSections): boolean {
-  return sections.summary && sections.chapters && sections.quotes;
+  return sections.summary && sections.chapters;
 }
+
+const OVERVIEW_CACHE_VERSION_SUFFIX = "v2";
 
 export function overviewSectionsCacheSuffix(sections: OverviewAiSections): string {
   if (isFullOverviewAiSections(sections)) {
-    return "";
+    return `_${OVERVIEW_CACHE_VERSION_SUFFIX}`;
   }
-  return `_s${sections.summary ? 1 : 0}c${sections.chapters ? 1 : 0}q${sections.quotes ? 1 : 0}`;
+  return `_${OVERVIEW_CACHE_VERSION_SUFFIX}_s${sections.summary ? 1 : 0}c${sections.chapters ? 1 : 0}`;
 }
 
 export function overviewCommunityCacheSuffix(

@@ -55,7 +55,7 @@ const subtitleCopy = [
   "如果关键线索被淹没，再长的窗口也无法替我们思考。",
   "所以，压缩率和理解力必须一起提升。",
   "好的工具应当帮我们找到重点，而不是制造更多噪声。",
-  "这也是我们把章节、金句和对话放在一起的原因。",
+  "这也是我们把简介、章节和对话放在一起的原因。",
   "你可以先读概览，再沿着时间戳回到原视频。",
   "遇到疑问时，继续追问，不必离开当前页面。",
   "阅读因此变成了一条连续的路径。",
@@ -83,11 +83,6 @@ zh.forEach((item, index) => {
   }
 });
 
-const quotes = [
-  { from: 96, content: "好的工具应当帮我们找到重点，而不是制造更多噪声。" },
-  { from: 268, content: "最终我们记住的不是上下文窗口的长度，而是真正理解并内化的结构。" }
-];
-
 const overview = {
   summary:
     "长上下文的价值不只在容量，更在于模型能否筛出关键信息。真正有效的长文本能力，需要同时提升信息压缩、结构组织与多步推理质量。",
@@ -96,7 +91,7 @@ const overview = {
       from: 0,
       to: 120,
       title: "长上下文：更大的空间，不等于更好的理解",
-      summary: "从上下文窗口的增长谈起，区分单纯的信息容量与真正有效的跨段推理能力。"
+      summary: "从上下文窗口的增长谈起，区分单纯的信息容量与真正有效的跨段推理能力。\n\n> [1:36] 好的工具应当帮我们找到重点，而不是制造更多噪声。"
     },
     {
       from: 120,
@@ -108,16 +103,15 @@ const overview = {
       from: 245,
       to: 360,
       title: "证据锚定：让每次总结都能回到原始语境",
-      summary: "利用时间戳定位与区间逐字稿回查，避免长视频摘要脱离原片细节产生幻觉。"
+      summary: "利用时间戳定位与区间逐字稿回查，避免长视频摘要脱离原片细节产生幻觉。\n\n> [4:28] 最终我们记住的不是上下文窗口的长度，而是真正理解并内化的结构。"
     },
     {
       from: 360,
       to: 461,
       title: "从阅读到追问：把被动观看变成主动探索",
-      summary: "先用章节建立全局骨架，再用金句与笔记沉淀重点，最后围绕疑点连续追问。"
+      summary: "先用章节建立全局骨架，再用笔记沉淀重点，最后围绕疑点连续追问。"
     }
-  ],
-  quotes
+  ]
 };
 
 let browser;
@@ -352,14 +346,14 @@ function renderOverviewScript() {
       analysis: ${JSON.stringify(overview)},
       aiChapters: true,
       generatedFor: ${JSON.stringify(`${SAMPLE.bvid}|${SAMPLE.cid}`)},
-      sections: { summary: true, chapters: true, quotes: true }
+      sections: { summary: true, chapters: true }
     });
     if (typeof mod.stopReadingViewSync === 'function' && typeof mod.syncReadingViewPlayback === 'function') {
       mod.stopReadingViewSync();
       mod.syncReadingViewPlayback(false, 180);
       mod.stopReadingViewSync();
     }
-    return Boolean(document.querySelector('#biliscript-reading-overview-body .biliscript-reading-ov-quote-share'));
+    return Boolean(document.querySelector('#biliscript-reading-overview-body .biliscript-reading-ov-quote'));
   })()`;
 }
 

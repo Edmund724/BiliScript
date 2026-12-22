@@ -194,7 +194,6 @@ function buildFallbackChapters(
         to: Math.max(from + 1, to),
         coreThesis: "",
         keyEntities: keywords,
-        quoteLineNumbers: [],
         ...(first && last
           ? { startLineNumber: first.lineNumber, endLineNumber: last.lineNumber }
           : {})
@@ -219,7 +218,6 @@ function buildFallbackChapters(
       to: Math.max(from + 1, Math.min(boundary, Math.max(endSeconds, Math.ceil(last.to)))),
       coreThesis: "",
       keyEntities: keywords,
-      quoteLineNumbers: [],
       startLineNumber: first.lineNumber,
       endLineNumber: last.lineNumber
     });
@@ -281,7 +279,6 @@ export function buildLocalFallbackDirectory(
     lineCount: lines.length,
     globalSummary: title ? `视频标题：${title}` : "",
     chapters: builtChapters,
-    quotes: [],
     createdAt: 0,
     updatedAt: 0
   };

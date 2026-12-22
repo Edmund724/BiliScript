@@ -480,7 +480,7 @@ describe("Issue #186 Pillar 4: 长视频章节语义索引持久化门控放宽"
     void buildAnalysisFinalCacheKey;
   });
 
-  it("关闭「AI 精选金句」仅保留章节生成时，仍正常持久化 L1 章节索引且金句列表为空数组", async () => {
+  it("仅开启章节生成时正常持久化 L1 章节索引，且产物不再包含旧金句字段", async () => {
     const context = {
       site: "bilibili" as const,
       bvid: "BV1l1relax01",
@@ -495,7 +495,7 @@ describe("Issue #186 Pillar 4: 长视频章节语义索引持久化门控放宽"
         { from: 60, to: 120, content: "第二章讲解召回优化" }
       ]
     };
-    const identity = buildClipOverviewIdentity(context, { summary: true, chapters: true, quotes: false });
+    const identity = buildClipOverviewIdentity(context, { summary: true, chapters: true });
     await removeL1Index(identity.l1Key);
 
     const analysis = await runOverviewAnalysis(
@@ -503,17 +503,16 @@ describe("Issue #186 Pillar 4: 长视频章节语义索引持久化门控放宽"
         provider: SAMPLE_PROVIDER,
         context,
         forceRefresh: true,
-        sections: { summary: true, chapters: true, quotes: false }
+        sections: { summary: true, chapters: true }
       },
       {
         chatCompletion: vi.fn(async ({ onEvent }) => {
           const json = JSON.stringify({
             summary: "全片围绕索引设计与召回优化展开。",
             chapters: [
-              { title: "索引设计", timestamp: "0:00", timestampSeconds: 0, summary: "讲解数据结构" },
+              { title: "索引设计", timestamp: "0:00", timestampSeconds: 0, summary: "讲解数据结构\n> [0:05] 第一章讲解索引设计" },
               { title: "召回优化", timestamp: "1:00", timestampSeconds: 60, summary: "讲解 BM25 融合" }
-            ],
-            keyQuotes: []
+            ]
           });
           onEvent?.({ type: "token", data: json });
           return json;
@@ -522,17 +521,19 @@ describe("Issue #186 Pillar 4: 长视频章节语义索引持久化门控放宽"
     );
 
     expect(analysis.chapters).toHaveLength(2);
-    expect(analysis.quotes).toEqual([]);
+    expect(analysis.chapters[0].summary).toContain("> [0:05]");
+    expect(analysis).not.toHaveProperty("quotes");
 
     clearL1IndexMemoryCache();
     const persisted = await loadL1Index(identity.l1Key);
     expect(persisted).not.toBeNull();
+    expect(persisted?.schemaVersion).toBe(2);
     expect(persisted?.chapters).toHaveLength(2);
-    expect(persisted?.quotes).toEqual([]);
+    expect(persisted).not.toHaveProperty("quotes");
     expect(persisted?.globalSummary).toBe("全片围绕索引设计与召回优化展开。");
   });
 
-  it("同时关闭「AI 生成全片简介」与「AI 精选金句」仅开章节生成时，全局摘要回退视频标题并支持缓存命中回填 L1 索引", async () => {
+  it("关闭「AI 生成全片简介」仅开章节生成时，全局摘要回退视频标题并支持缓存命中回填 L1 索引", async () => {
     const context = {
       site: "bilibili" as const,
       bvid: "BV1l1relax02",
@@ -547,7 +548,7 @@ describe("Issue #186 Pillar 4: 长视频章节语义索引持久化门控放宽"
         { from: 60, to: 120, content: "核心结论" }
       ]
     };
-    const sections = { summary: false, chapters: true, quotes: false };
+    const sections = { summary: false, chapters: true };
     const identity = buildClipOverviewIdentity(context, sections);
     await removeL1Index(identity.l1Key);
 
@@ -565,8 +566,7 @@ describe("Issue #186 Pillar 4: 长视频章节语义索引持久化门控放宽"
             chapters: [
               { title: "开篇背景", timestamp: "0:00", timestampSeconds: 0, summary: "介绍背景" },
               { title: "核心结论", timestamp: "1:00", timestampSeconds: 60, summary: "给出结论" }
-            ],
-            keyQuotes: []
+            ]
           });
           onEvent?.({ type: "token", data: json });
           return json;
@@ -577,7 +577,7 @@ describe("Issue #186 Pillar 4: 长视频章节语义索引持久化门控放宽"
     const persisted = await loadL1Index(identity.l1Key);
     expect(persisted).not.toBeNull();
     expect(persisted?.globalSummary).toBe("纯章节模式标题兜底");
-    expect(persisted?.quotes).toEqual([]);
+    expect(persisted).not.toHaveProperty("quotes");
     expect(persisted?.chapters).toHaveLength(2);
 
     await removeL1Index(identity.l1Key);
@@ -590,7 +590,7 @@ describe("Issue #186 Pillar 4: 长视频章节语义索引持久化门控放宽"
     expect(backfilled).not.toBeNull();
     expect(backfilled?.globalSummary).toBe("纯章节模式标题兜底");
     expect(backfilled?.chapters).toHaveLength(2);
-    expect(backfilled?.quotes).toEqual([]);
+    expect(backfilled).not.toHaveProperty("quotes");
   });
 
   it("关闭「AI 生成章节与小结」时不持久化 L1 章节索引", async () => {
@@ -605,7 +605,7 @@ describe("Issue #186 Pillar 4: 长视频章节语义索引持久化门控放宽"
       subtitleLang: "zh-CN",
       subtitleBody: [{ from: 0, to: 60, content: "内容" }]
     };
-    const sections = { summary: true, chapters: false, quotes: false };
+    const sections = { summary: true, chapters: false };
     const identity = buildClipOverviewIdentity(context, sections);
     await removeL1Index(identity.l1Key);
 
@@ -620,8 +620,7 @@ describe("Issue #186 Pillar 4: 长视频章节语义索引持久化门控放宽"
         chatCompletion: vi.fn(async ({ onEvent }) => {
           const json = JSON.stringify({
             summary: "仅生成简介。",
-            chapters: [],
-            keyQuotes: []
+            chapters: []
           });
           onEvent?.({ type: "token", data: json });
           return json;

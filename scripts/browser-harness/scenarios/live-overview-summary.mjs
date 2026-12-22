@@ -223,8 +223,7 @@ try {
             chapters: [
               { from: 0, to: 10, title: '开场', summary: '介绍背景' },
               { from: 10, to: 30, title: '核心分析', summary: '剖析脉络' }
-            ],
-            quotes: [{ from: 30, content: '核心观点总结' }]
+            ]
           },
           errorText: ''
         };
@@ -256,7 +255,6 @@ try {
       analysis: {
         summary: '部分内容生成概览',
         chapters: [{ from: 0, to: 10, title: '片段', summary: '局部' }],
-        quotes: [],
         failedRanges: [{ from: 20, to: 40 }]
       },
       errorText: ''

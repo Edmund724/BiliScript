@@ -389,7 +389,7 @@ async function startMockYoutubeProxy() {
           parsedReq = JSON.parse(bodyText);
         } catch {}
         const hasTools = Array.isArray(parsedReq?.tools) && parsedReq.tools.length > 0;
-        const isOverview = !hasTools && bodyText.includes("keyQuotes");
+        const isOverview = !hasTools && bodyText.includes('"hasConclusion"');
         deepseekTrace.push({
           isOverview,
           stream: Boolean(parsedReq?.stream),
@@ -406,8 +406,7 @@ async function startMockYoutubeProxy() {
         const payload = isOverview
           ? JSON.stringify({
               summary: "Firefox YouTube 流式概览摘要",
-              chapters: [{ title: "Intro", summary: "YouTube 冒烟章节摘要", timestampSeconds: 0 }],
-              keyQuotes: [{ quote: "Firefox YouTube 冒烟中文主轨第一句", timestampSeconds: 0 }]
+              chapters: [{ title: "Intro", timestamp: "0:00", timestampSeconds: 0, summary: "YouTube 冒烟章节摘要" }]
             })
           : "Firefox YouTube 对话流式回复成功。";
         if (parsedReq && parsedReq.stream === false) {

@@ -647,7 +647,6 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
           autoGenerateOverview: true,
           overviewAiSummary: true,
           overviewAiChapters: true,
-          overviewAiQuotes: true,
           enablePlayerAiQuickAction: true,
           playerAiActionMode: "note"
         }

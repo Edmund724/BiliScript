@@ -199,8 +199,6 @@ export type ResolvedAiProvider = Omit<AiProvider, "baseUrl" | "model"> & {
   model: string;
 };
 
-export type OverviewReading = boolean | "extension";
-
 export interface AiContext {
   site?: SiteId;
   title?: string;
@@ -248,7 +246,6 @@ export interface AiContext {
   staticDirectoryMarkdown?: string;
   displayedOverview?: string;
   suggestQuestions?: boolean;
-  readingOverview?: OverviewReading;
   summarizeAllChapters?: boolean;
   hybridRetrievalMarkdown?: string;
   frameContextNote?: string;

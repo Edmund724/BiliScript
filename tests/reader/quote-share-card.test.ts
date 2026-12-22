@@ -12,7 +12,7 @@ import {
   buildContinuousCornerSvgPath,
   layoutQuoteCardText
 } from "@biliscript/reader/views/quote-share-export";
-import { renderReadingOverview, onReadingOverviewClick } from "../../apps/extension/src/reader/overview/ui.js";
+import { renderReadingOverview } from "../../apps/extension/src/reader/overview/ui.js";
 import { closeReadingView, handleReaderPresenterNotification } from "../../apps/extension/src/reader/lifecycle.js";
 import { openReaderSettingsMode, closeReaderSettingsMode } from "../../apps/extension/src/reader/settings-mode.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
@@ -670,7 +670,7 @@ describe("quote-share-actions-and-export 导出光栅化与控制栏交互", () 
   });
 });
 
-describe("概览 Tab 金句卡片分享按钮集成", () => {
+describe("quote-share-modal 在阅读视图内的宿主行为", () => {
   beforeEach(() => {
     document.body.innerHTML = `
       <div id="${ids.readingView}">
@@ -686,23 +686,8 @@ describe("概览 Tab 金句卡片分享按钮集成", () => {
     vi.restoreAllMocks();
   });
 
-  it("金句卡片底行渲染分享图标按钮，点击打开分享弹窗且关闭阅读视图时自动收起", () => {
-    renderReadingOverview(
-      makeSnapshot({
-        summary: "",
-        chapters: [],
-        quotes: [{ from: 60, content: "不经一番寒彻骨，怎得梅花扑鼻香。" }]
-      })
-    );
-
-    const shareBtn = document.querySelector<HTMLElement>("[data-overview-action='share-quote']")!;
-    expect(shareBtn).not.toBeNull();
-    expect(shareBtn.dataset.quote).toBe("不经一番寒彻骨，怎得梅花扑鼻香。");
-    expect(shareBtn.getAttribute("aria-label")).toBe("分享金句卡片");
-
-    const clickEvent = new MouseEvent("click", { bubbles: true, cancelable: true });
-    shareBtn.dispatchEvent(clickEvent);
-    onReadingOverviewClick(clickEvent);
+  it("直接打开分享弹窗渲染卡片，关闭阅读视图时自动收起", () => {
+    openQuoteShareModal({ content: "不经一番寒彻骨，怎得梅花扑鼻香。" });
 
     expect(isQuoteShareModalOpen()).toBe(true);
     expect(document.querySelector(".biliscript-quote-card-text")?.textContent).toBe(
@@ -714,6 +699,29 @@ describe("概览 Tab 金句卡片分享按钮集成", () => {
 
     closeReadingView();
     expect(isQuoteShareModalOpen()).toBe(false);
+  });
+
+  it("概览章节引用卡片只保留时间戳跳转，不再提供分享或复制按钮", () => {
+    renderReadingOverview(
+      makeSnapshot({
+        summary: "",
+        chapters: [
+          {
+            from: 0,
+            to: 60,
+            title: "章一",
+            summary: "正文。\n\n> [1:00] 不经一番寒彻骨，怎得梅花扑鼻香。"
+          }
+        ]
+      })
+    );
+
+    expect(document.querySelector("[data-overview-action='share-quote']")).toBeNull();
+    expect(document.querySelector("[data-overview-action='copy-quote']")).toBeNull();
+    expect(document.querySelector(".biliscript-reading-ov-quote-share")).toBeNull();
+    expect(
+      document.querySelector(".biliscript-reading-ov-quote[data-seconds='60'] .biliscript-reading-ov-quote-seek")
+    ).not.toBeNull();
   });
 
   it("分享按钮样式规格与复制按钮对齐，弹窗宿主配置 pointer-events: auto 且阻断冒泡", () => {
@@ -740,22 +748,14 @@ describe("概览 Tab 金句卡片分享按钮集成", () => {
       </div>
     `;
 
-    renderReadingOverview(
-      makeSnapshot({
-        summary: "",
-        chapters: [],
-        quotes: [{ from: 30, content: "焦点范围与同级隔离验证金句" }]
-      })
-    );
-
     const scriptPanel = document.getElementById(ids.readingScriptPanel)!;
-    const shareBtn = document.querySelector<HTMLElement>("[data-overview-action='share-quote']")!;
-    shareBtn.focus();
-    expect(document.activeElement).toBe(shareBtn);
+    const triggerBtn = document.createElement("button");
+    triggerBtn.type = "button";
+    scriptPanel.appendChild(triggerBtn);
+    triggerBtn.focus();
+    expect(document.activeElement).toBe(triggerBtn);
 
-    const clickEvent = new MouseEvent("click", { bubbles: true, cancelable: true });
-    shareBtn.dispatchEvent(clickEvent);
-    onReadingOverviewClick(clickEvent);
+    openQuoteShareModal({ content: "焦点范围与同级隔离验证金句", triggerEl: triggerBtn });
 
     expect(isQuoteShareModalOpen()).toBe(true);
     expect(scriptPanel.inert).toBe(true);
@@ -783,7 +783,7 @@ describe("概览 Tab 金句卡片分享按钮集成", () => {
     closeQuoteShareModal();
     expect(isQuoteShareModalOpen()).toBe(false);
     expect(scriptPanel.inert).toBe(false);
-    expect(document.activeElement).toBe(shareBtn);
+    expect(document.activeElement).toBe(triggerBtn);
   });
 
   it("reset 通知与进入设置页都会收起已打开的分享弹窗并解除 inert", () => {

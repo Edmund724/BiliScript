@@ -290,8 +290,12 @@ describe("overview coordinator and UI native video integration", () => {
 
     const nativeResult: OverviewAnalysis = {
       summary: "无字幕视频的原生音画概览。",
-      chapters: [{ from: 0, to: 200, title: "全片要点", summary: "直接看片归纳" }],
-      quotes: [{ from: 30, content: "原生音画理解很直观。" }],
+      chapters: [{
+        from: 0,
+        to: 200,
+        title: "全片要点",
+        summary: "直接看片归纳。\n\n> [0:30] 原生音画理解很直观。"
+      }],
       source: "native-media"
     };
 
@@ -399,8 +403,7 @@ describe("overview coordinator and UI native video integration", () => {
     );
     const runOverviewAnalysis = vi.fn(async () => ({
       summary: "不应该触发",
-      chapters: [],
-      quotes: []
+      chapters: []
     }));
 
     const coordinator = createOverviewCoordinator({

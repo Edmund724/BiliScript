@@ -215,10 +215,9 @@ describe("Issue #121 评论区总结开关、作者识别与确定性注入", ()
           const text = JSON.stringify({
             summary: "视频简介",
             chapters: [
-              { title: "开场介绍", timestamp: "0:00", timestampSeconds: 0, summary: "开场" },
+              { title: "开场介绍", timestamp: "0:00", timestampSeconds: 0, summary: "开场\n> [0:00] 开场内容" },
               { title: "核心实战", timestamp: "1:00", timestampSeconds: 60, summary: "实战" }
-            ],
-            keyQuotes: [{ quote: "开场内容", timestamp: "0:00", timestampSeconds: 0 }]
+            ]
           });
           onEvent?.({ type: "token", data: text });
           return text;
@@ -304,7 +303,7 @@ describe("Issue #121 评论区总结开关、作者识别与确定性注入", ()
           const text = JSON.stringify({
             summary: "介绍服务部署流程。",
             chapters: [
-              { title: "安装", timestamp: "0:00", timestampSeconds: 0, summary: "安装步骤" },
+              { title: "安装", timestamp: "0:00", timestampSeconds: 0, summary: "安装步骤\n> [0:00] 第一步安装" },
               {
                 title: "启动",
                 timestamp: "1:00",
@@ -312,7 +311,6 @@ describe("Issue #121 评论区总结开关、作者识别与确定性注入", ()
                 summary: "启动服务（UP 主勘误：端口为 8080）"
               }
             ],
-            keyQuotes: [{ quote: "第一步安装", timestamp: "0:00", timestampSeconds: 0 }],
             communitySupplement: ["Windows 下实测需要管理员权限。"]
           });
           onEvent?.({ type: "token", data: text });

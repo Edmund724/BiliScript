@@ -5,9 +5,7 @@ import {
   isHtmlButton,
   isTextNode,
   requireActiveById,
-  resolveNodeDocument,
-  resolveNodeWindow,
-  writeActiveClipboardText,
+  resolveNodeDocument
 } from "@biliscript/reader/shared/cross-doc";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 
@@ -18,18 +16,15 @@ import {
 } from "@biliscript/core/settings/asr-failure-notice";
 import { shouldAutoTranscribeOnDemand } from "@biliscript/core/settings/validators";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
-import { formatClock } from "@biliscript/core/shared/clock-text";
 import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import {
   buildCancelledStrip,
   buildGeneratingPlaceholderHtml,
   buildGeneratingStrip,
   buildPartialStrip,
-  onReadingOverviewKeyDown,
   type ZeroTokenChapterSkeleton,
   buildChapterSkeletonSectionHtml,
   buildResultSectionsHtml,
-  getClipBody,
   resolveZeroTokenChapterSkeleton
 } from "@biliscript/reader/views/overview-ui";
 import {
@@ -37,7 +32,6 @@ import {
   normalizeOverviewAiSections
 } from "@biliscript/core/shared/overview-sections";
 import { dispatchNoteExport } from "../../notes/export-actions.js";
-import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import { getNoteExportActionVisual, syncNoteExportIconButton } from "@biliscript/reader/ui/note-export-visual";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { speechButton } from "@biliscript/reader/ui/speech-button";
@@ -49,7 +43,6 @@ import { ids } from "@biliscript/reader/shared/dom-ids";
 import { isReaderTranscribing } from "../subtitle/transcribe-banner.js";
 import { jumpReadingTarget, syncReadingOverviewActiveChapter } from "../sync.js";
 import { withReader } from "../../ui/reader-gate.js";
-import { openQuoteShareModal } from "@biliscript/reader/views/quote-share-modal";
 import { requestReaderManualAsr } from "../../asr/asr-trigger.js";
 import {
   NATIVE_VIDEO_ACTIVE_NOTICE,
@@ -82,8 +75,6 @@ export function markOverviewPointerDownSelection(
 ): void {
   hadSelectionOnOverviewPointerDown = hasSelection;
 }
-
-export { onReadingOverviewKeyDown };
 
 export function buildOverviewExportButtonHtml(): string {
   const visual = getNoteExportActionVisual(state.settings?.noteExportTarget);
@@ -161,9 +152,6 @@ export function bindReadingOverviewEvents(): void {
   bindScrollTopRecede(readingOverviewBody);
   readingOverviewBody.addEventListener("pointerdown", () => {
     markOverviewPointerDownSelection();
-  });
-  readingOverviewBody.addEventListener("keydown", (event) => {
-    onReadingOverviewKeyDown(event);
   });
   readingOverviewBody.addEventListener("click", (event) => {
     if (registeredActions) {
@@ -608,15 +596,6 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
       currentActions?.toggleNativeVideo?.();
       return;
     }
-    if (action === "copy-quote") {
-      void copyQuoteToClipboard(target);
-      return;
-    }
-    if (action === "share-quote") {
-      const quote = target.dataset.quote || "";
-      openQuoteShareModal({ content: quote, triggerEl: target });
-      return;
-    }
     return;
   }
 
@@ -698,27 +677,5 @@ async function exportOverviewNote(button: HTMLElement): Promise<void> {
     }
     button.classList.remove("is-loading");
     button.removeAttribute("aria-busy");
-  }
-}
-
-async function copyQuoteToClipboard(quoteEl: HTMLElement): Promise<void> {
-  const seconds = Number(quoteEl.dataset.seconds) || 0;
-  const content = quoteEl.dataset.quote || "";
-  const hours = shouldShowHoursInNote(state.clip, getClipBody()) ? "always" : "never";
-  const text = `${formatClock(seconds, { hours })} 「${content}」`;
-  if (!content) {
-    flashCopyFailure(quoteEl, { originalLabel: "复制该金句" });
-    return;
-  }
-
-  try {
-    await writeActiveClipboardText(text, resolveNodeWindow(quoteEl));
-    flashCopySuccess(quoteEl, {
-      originalSvg: renderUiIcon("copy"),
-      originalLabel: "复制该金句",
-      sweepTarget: quoteEl.closest<HTMLElement>(".biliscript-reading-ov-quote")
-    });
-  } catch {
-    flashCopyFailure(quoteEl, { originalLabel: "复制该金句" });
   }
 }

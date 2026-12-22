@@ -508,7 +508,6 @@ export function createOverviewCoordinator(
         : "";
     return {
       site,
-      readingOverview: "extension",
       ...(resolvedUrl ? { url: resolvedUrl } : {}),
       bvid,
       cid,
@@ -1020,7 +1019,6 @@ export function createOverviewCoordinator(
       generation.preview = {
         summary: (previous?.summary ?? "") + text,
         chapters: detail?.chapter ? mergePreviewChapter(chapters, detail.chapter) : chapters,
-        quotes: [],
         ...(previous?.hasConclusion || detail?.hasConclusion ? { hasConclusion: true } : {})
       };
       if (previewFrame || !deps.isReadingViewOpen()) return;

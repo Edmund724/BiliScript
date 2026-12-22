@@ -3,7 +3,7 @@ import { makeSubtitleBody } from "../setup.js";
 import {
   ANALYSIS_SYSTEM_PROMPT,
   GIVEN_CHAPTERS_SYSTEM_PROMPT,
-  OUTLINE_QUOTES_SYSTEM_PROMPT
+  OUTLINE_SUMMARY_SYSTEM_PROMPT
 } from "@biliscript/core/ai/analysis-prompts";
 import {
   resolveChapterPlan,
@@ -260,7 +260,7 @@ describe("missingSummary 缺章打标", () => {
     });
 
     expect(plan.titlesOnly).toBe(true);
-    expect(plan.systemPrompt).toBe(OUTLINE_QUOTES_SYSTEM_PROMPT);
+    expect(plan.systemPrompt).toBe(OUTLINE_SUMMARY_SYSTEM_PROMPT);
     const grafted = plan.graft([]);
     expect(grafted).toHaveLength(10);
     expect(grafted.every((chapter) => chapter.summary === "" && chapter.missingSummary === undefined)).toBe(true);
@@ -270,8 +270,7 @@ describe("missingSummary 缺章打标", () => {
     const withSummary = { from: 0, to: 100, title: "甲", summary: "已有概括" };
     const flagged = flagMissingChapterSummaries({
       summary: "全片简介。",
-      chapters: [withSummary, { from: 100, to: 200, title: "乙", summary: "" }],
-      quotes: []
+      chapters: [withSummary, { from: 100, to: 200, title: "乙", summary: "" }]
     });
 
     expect(flagged.chapters[0]).toBe(withSummary);

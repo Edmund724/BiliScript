@@ -380,10 +380,14 @@ describe("native video overview orchestration and cache reuse", () => {
     const payloadJson = JSON.stringify({
       summary: "通过原生音画总结了整支公开 YouTube 视频。",
       chapters: [
-        { title: "开场演示", timestamp: "0:00", timestampSeconds: 0, summary: "展示最终界面效果" },
+        {
+          title: "开场演示",
+          timestamp: "0:00",
+          timestampSeconds: 0,
+          summary: "展示最终界面效果\n> [1:45] 画面与语音同时理解更完整。"
+        },
         { title: "核心原理", timestamp: "1:30", timestampSeconds: 90, summary: "剖析关键实现路径" }
-      ],
-      keyQuotes: [{ quote: "画面与语音同时理解更完整。", timestamp: "1:45", timestampSeconds: 105 }]
+      ]
     });
     const fakeCompletion = vi.fn(async (input: ChatCompletionInput) => {
       calls.push(input);
@@ -433,7 +437,8 @@ describe("native video overview orchestration and cache reuse", () => {
     expect(result.source).toBe("native-media");
     expect(result.summary).toBe("通过原生音画总结了整支公开 YouTube 视频。");
     expect(result.chapters).toHaveLength(2);
-    expect(result.quotes).toHaveLength(1);
+    expect(result.chapters[0].summary).toContain("> [1:45]");
+    expect(result).not.toHaveProperty("quotes");
 
     const cachedWithoutToggle = await analysisMod.loadCachedOverviewAnalysis({
       site: "youtube",
@@ -447,13 +452,12 @@ describe("native video overview orchestration and cache reuse", () => {
     expect(cachedWithoutToggle?.summary).toBe("通过原生音画总结了整支公开 YouTube 视频。");
   });
 
-  it("扩展原生音画可展示结论，无字幕时将模型指定的引用保留为普通金句", async () => {
+  it("扩展原生音画可展示结论，无字幕时章节正文保留安全 Markdown 引用块且不再产出金句字段", async () => {
     const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
       input.onEvent?.({ type: "token", data: JSON.stringify({
         hasConclusion: true,
         summary: "音画结论",
-        chapters: [{ title: "演示", timestampSeconds: 0, summary: "逐步展示**原理**。" }],
-        keyQuotes: [{ quote: "未经字幕核验", timestampSeconds: 12, inline: true, verbatim: true }]
+        chapters: [{ title: "演示", timestampSeconds: 0, summary: "逐步展示**原理**。\n> [0:12] 未经字幕核验" }]
       }) });
       return { done: true as const, finishReason: "stop" };
     });
@@ -465,26 +469,25 @@ describe("native video overview orchestration and cache reuse", () => {
         cid: "yt",
         url: CANONICAL_URL,
         videoDuration: 180,
-        readingOverview: "extension",
         nativeVideo: { enabled: true, videoUrl: CANONICAL_URL, durationSeconds: 180 }
       }
     }, { chatCompletion });
     expect(chatCompletion).toHaveBeenCalledTimes(1);
     expect(result.hasConclusion).toBe(true);
-    expect(result.quotes).toEqual([{ content: "未经字幕核验", from: 12 }]);
+    expect(result.chapters[0].summary).toContain("**原理**");
+    expect(result.chapters[0].summary).toContain("> [0:12] 未经字幕核验");
+    expect(result).not.toHaveProperty("quotes");
   });
 
   it("overwrites the shared analysisFinalFamily cache slot on a subtitled video and does not inject transcript lines", async () => {
     const calls: ChatCompletionInput[] = [];
     const subtitleJson = JSON.stringify({
       summary: "字幕版概览。",
-      chapters: [{ title: "字幕章", timestamp: "0:00", timestampSeconds: 0, summary: "字幕总结" }],
-      keyQuotes: [{ quote: "字幕金句", timestamp: "0:10", timestampSeconds: 10 }]
+      chapters: [{ title: "字幕章", timestamp: "0:00", timestampSeconds: 0, summary: "字幕总结" }]
     });
     const nativeJson = JSON.stringify({
       summary: "原生音画覆盖后的概览。",
-      chapters: [{ title: "音画章", timestamp: "0:00", timestampSeconds: 0, summary: "音画总结" }],
-      keyQuotes: [{ quote: "音画金句", timestamp: "0:20", timestampSeconds: 20 }]
+      chapters: [{ title: "音画章", timestamp: "0:00", timestampSeconds: 0, summary: "音画总结" }]
     });
 
     const subtitleCompletion = vi.fn(async (input: ChatCompletionInput) => {

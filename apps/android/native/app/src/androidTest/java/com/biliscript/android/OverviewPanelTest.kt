@@ -13,11 +13,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -233,11 +235,10 @@ class OverviewPanelTest {
               "hasConclusion":true,
               "summary":"拍到清晰的星空，关键在于控制曝光时间。快门开得太久，星点会被拉成长线，多拍几张再叠加可以保留更多细节。",
               "chapters":[
-                {"from":0,"title":"让星星保持点状","summary":"脚架只能固定相机。随着地球自转，**星星在画面中的位置**仍然会变。镜头焦距越长，留给单次曝光的时间越短。"},
+                {"from":0,"title":"让星星保持点状","summary":"脚架只能固定相机。随着地球自转，**星星在画面中的位置**仍然会变。镜头焦距越长，留给单次曝光的时间越短。\n\n> [0:53] 相机停下来了，地球还在转。"},
                 {"from":75,"title":"三次拍摄，逐步改善画质","summary":"- 2024-01 第一次试拍：长时间曝光让星点拖出了尾巴。\n- 2024-03 缩短快门：星点清晰了，暗处却多了噪点。\n- 2024-05 多张叠加：先对齐星点，再用多张照片降低噪点。"},
-                {"from":186,"title":"现场检查","summary":"- 放大画面，检查**星点边缘**。\n- 观察直方图，避免暗部细节丢失。"}
-              ],
-              "quotes":[{"from":48,"content":"未经核对的转述"},{"from":53,"content":"相机停下来了，地球还在转。","verbatim":true}]
+                {"from":186,"title":"现场检查","summary":"- 放大画面，检查**星点边缘**。\n- 观察直方图，避免暗部细节丢失。\n\n> [6:00] 越界原话降级\n\n> [0:61] 非法时间降级\n\n> 缺少时间戳降级"}
+              ]
             }
         """))
         var ready by mutableStateOf<OverviewAnalysisModel?>(null)
@@ -255,6 +256,7 @@ class OverviewPanelTest {
                         OverviewPanel(
                             overview = ready, activeOverviewTask = task,
                             sourceChapters = result.chapters.map { it.copy(summary = "") },
+                            videoDurationSec = 300.0,
                             onGenerateOverview = {}, onCancelTask = {}, onJumpToBilibili = { jumped = it },
                             errorMessage = error
                         )
@@ -271,8 +273,14 @@ class OverviewPanelTest {
         captureOverview("article-stream")
         composeRule.runOnIdle { ready = result; task = null }
         composeRule.onNodeWithText("第一次试拍").assertIsDisplayed()
-        composeRule.onNodeWithText("未经核对的转述", substring = true).assertDoesNotExist()
         assertEquals(previewTop, firstHeading.fetchSemanticsNode().boundsInRoot.top, 1f)
+        composeRule.onAllNodesWithTag("reader_overview_quote").assertCountEquals(1)
+        composeRule.onNodeWithText("相机停下来了，地球还在转。", substring = true).assertExists()
+        composeRule.onNodeWithText("越界原话降级", substring = true).assertExists()
+        composeRule.onNodeWithText("非法时间降级", substring = true).assertExists()
+        composeRule.onNodeWithText("缺少时间戳降级", substring = true).assertExists()
+        composeRule.onNodeWithText("6:00").assertDoesNotExist()
+        composeRule.onNodeWithText("0:61").assertDoesNotExist()
         captureOverview("article")
         composeRule.runOnIdle { dark = true }
         captureOverview("article-dark")
@@ -296,6 +304,52 @@ class OverviewPanelTest {
         }
         composeRule.onNodeWithTag("reader_overview_timeline").assertDoesNotExist()
         composeRule.onNodeWithText("2024-01 试拍：画面拖影。").assertIsDisplayed()
+    }
+
+    @Test
+    fun chapterMarkdownRendersNestedListsEmphasisCodeAndDegradesOutOfRangeQuotes() {
+        var jumped: Double? = null
+        val overview = OverviewAnalysisModel(
+            summary = "章节排版验证",
+            chapters = listOf(
+                OverviewChapter(
+                    title = "排版章节",
+                    timeSec = 0.0,
+                    summary = "- 一级 *斜体* 与 `inline_code`\n  - 二级 **加粗**\n    - 三级条目\n\n> [0:10] 合法原话\n\n> [2:00] 越界原话降级\n\n> [0:75] 非法时间降级"
+                )
+            )
+        )
+        composeRule.setContent {
+            BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.EDITORIAL) {
+                Box(modifier = Modifier.size(width = 400.dp, height = 820.dp)) {
+                    OverviewPanel(
+                        overview = overview,
+                        activeOverviewTask = null,
+                        errorMessage = null,
+                        onGenerateOverview = {},
+                        onCancelTask = {},
+                        onJumpToBilibili = { jumped = it },
+                        videoDurationSec = 60.0,
+                        modifier = Modifier.verticalScroll(rememberScrollState())
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("一级 斜体 与 inline_code", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("二级 加粗", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("三级条目", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("*", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("`", substring = true).assertDoesNotExist()
+        composeRule.onAllNodesWithText("•", substring = true).assertCountEquals(1)
+        composeRule.onAllNodesWithText("◦", substring = true).assertCountEquals(2)
+        composeRule.onAllNodesWithTag("reader_overview_quote").assertCountEquals(1)
+        composeRule.onNodeWithText("合法原话", substring = true).assertExists()
+        composeRule.onNodeWithText("越界原话降级", substring = true).assertExists()
+        composeRule.onNodeWithText("非法时间降级", substring = true).assertExists()
+        composeRule.onNodeWithText("2:00").assertDoesNotExist()
+        composeRule.onNodeWithText("0:75").assertDoesNotExist()
+        composeRule.onNodeWithText("0:10").performClick()
+        assertEquals(10.0, jumped)
     }
 
     @Test

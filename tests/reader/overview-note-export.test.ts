@@ -32,8 +32,7 @@ const READY_SNAPSHOT = {
   phase: "ready" as const,
   analysis: {
     summary: "这是一段全片简介。",
-    chapters: [{ title: "第一章", from: 12, to: 60, summary: "开场要点" }],
-    quotes: [{ content: "核心观点金句", from: 45 }],
+    chapters: [{ title: "第一章", from: 12, to: 60, summary: "开场要点\n\n> [0:45] 核心观点金句" }],
     failedRanges: [],
     summaryFailed: false
   },

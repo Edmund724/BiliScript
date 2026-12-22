@@ -13,7 +13,6 @@ const TOGGLE_IDS = [
   "autoGenerateOverview",
   "overviewAiSummary",
   "overviewAiChapters",
-  "overviewAiQuotes",
   "summaryIncludeComments",
   "summaryIncludeDanmaku",
   "playerAiAutoExportNote",
@@ -406,10 +405,10 @@ describe("设置面板集成：接线与水合", () => {
     const autoRow = autoInput.closest<HTMLElement>(".biliscript-toggle-row")!;
     const summaryInput = host.querySelector<HTMLInputElement>("#overviewAiSummary")!;
     const chaptersInput = host.querySelector<HTMLInputElement>("#overviewAiChapters")!;
-    const quotesInput = host.querySelector<HTMLInputElement>("#overviewAiQuotes")!;
+    expect(host.querySelector("#overviewAiQuotes")).toBeNull();
     expect(autoInput.disabled).toBe(false);
 
-    for (const input of [summaryInput, chaptersInput, quotesInput]) {
+    for (const input of [summaryInput, chaptersInput]) {
       input.checked = false;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }

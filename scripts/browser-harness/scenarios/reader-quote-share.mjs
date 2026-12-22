@@ -43,7 +43,7 @@ const SCENARIOS = [
   { id: "Q9", slug: "09-editorial-dark", title: "editorial 深色档：同契约" },
   { id: "Q10", slug: "10-narrow-viewport", title: "窄视口：不横向溢出、全部操作可到达，恢复后几何还原" },
   { id: "Q11", slug: "11-reduced-motion", title: "prefers-reduced-motion：host/close transition none、close active transform none" },
-  { id: "Q12", slug: "12-overview-playback", title: "概览的章节定位、划词和原话分享" }
+  { id: "Q12", slug: "12-overview-playback", title: "概览的章节定位、划词与章内原话" }
 ];
 
 let BUNDLES;
@@ -64,6 +64,15 @@ function pickFixtureQuote() {
   return seg ? { from: seg.from, content: seg.content } : null;
 }
 const QUOTE = pickFixtureQuote();
+
+function formatQuoteClock(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
 
 const checks = [];
 function check(name, ok, detail) {
@@ -260,6 +269,12 @@ async function findContentScriptContext() {
 }
 
 function renderOverviewExpression(quote, completed = null) {
+  const quoteSeconds = Math.max(0, Math.floor(Number(quote?.from) || 0));
+  const quoteText = String(quote?.content || "").trim();
+  const quoteBlock = `> [${formatQuoteClock(quoteSeconds)}] ${quoteText}`;
+  const outOfRangeBlock = `> [${formatQuoteClock((Number(META.sampleDuration) || 0) + 60)}] 越界原话应降级为普通引用块。`;
+  const firstSummary = `**评分机制**会影响回答策略。\n\n如果猜错和放弃得分相同，猜测就有机会得分。\n\n${quoteBlock}`;
+  const secondSummary = `仅靠已有数据无法推演所有事实，回答策略还受产品价值影响。\n\n${outOfRangeBlock}`;
   return `(() => {
     const body = document.getElementById('biliscript-reading-overview-body');
     if (!body) return { ok: false, reason: 'overview-body-missing' };
@@ -270,12 +285,11 @@ function renderOverviewExpression(quote, completed = null) {
           hasConclusion: true,
           summary: '视频从模型幻觉的成因谈起，说明评分机制、语言本质与数据局限，并给出选择 AI 工具的判断标准。',
           chapters: [
-            { from: 0, to: 60, title: '机器幻觉的成因：评分机制与语言本质', summary: '**评分机制**会影响回答策略。\\n\\n如果猜错和放弃得分相同，猜测就有机会得分。' },
-            { from: 60, to: 120, title: '幻觉无法彻底避免：商业价值与数据局限', summary: '仅靠已有数据无法推演所有事实，回答策略还受产品价值影响。' },
+            { from: 0, to: 60, title: '机器幻觉的成因：评分机制与语言本质', summary: ${JSON.stringify(firstSummary)} },
+            { from: 60, to: 120, title: '幻觉无法彻底避免：商业价值与数据局限', summary: ${JSON.stringify(secondSummary)} },
             { from: 120, to: 180, title: '如何选择 AI：接得上与对得齐', summary: '能力匹配实际需求，比单纯追求更强模型更重要。' },
             { from: 180, to: 240, title: '总结：理解边界再使用工具', summary: '把模型放在适合的位置，同时保留人的判断。' }
-          ],
-          quotes: [${JSON.stringify({ ...quote, verbatim: true })}, { from: 128, content: "先明确需要解决的问题。" }]
+          ]
         },
         aiChapters: true,
         progressText: '',
@@ -288,13 +302,22 @@ function renderOverviewExpression(quote, completed = null) {
         const { analysis } = snapshot;
         snapshot.phase = 'generating';
         snapshot.directory = analysis.chapters.map(item => ({ ...item, summary: '' }));
-        snapshot.preview = { ...analysis, chapters: analysis.chapters.slice(0, completed), quotes: [] };
+        snapshot.preview = { ...analysis, chapters: analysis.chapters.slice(0, completed) };
         snapshot.analysis = null;
       }
       mod.renderReadingOverview(snapshot);
-      return !!body.querySelector('.biliscript-reading-ov-quote-share');
+      return !!body.querySelector('.biliscript-reading-ov-quote-seek');
     };
     return { ok: apply(${readerModule}) };
+  })()`;
+}
+
+function openQuoteShareModalExpression(quote) {
+  return `(() => {
+    const mod = ${readerModule};
+    if (!mod || typeof mod.openQuoteShareModal !== 'function') return { ok: false, reason: 'modal-api-missing' };
+    mod.openQuoteShareModal({ content: ${JSON.stringify(String(quote?.content || "").trim())} });
+    return { ok: true };
   })()`;
 }
 
@@ -529,23 +552,12 @@ function startFixtureKeepAlive() {
 async function openModalViaQuote(label) {
   const attempts = [];
   for (let attempt = 1; attempt <= 5; attempt += 1) {
-    const rendered = await evaluateInContentScript(renderOverviewExpression(QUOTE));
-    attempts.push({ attempt, rendered });
-    if (!rendered?.ok) {
+    const opened = await evaluateInContentScript(openQuoteShareModalExpression(QUOTE));
+    attempts.push({ attempt, opened });
+    if (!opened?.ok) {
       await sleep(400);
       continue;
     }
-    try {
-      await waitFor(`${label}：分享钮上屏`, async () =>
-        pageCdp.evaluate(`!!document.querySelector('#biliscript-reading-overview-body .biliscript-reading-ov-quote-share')`),
-        { timeoutMs: 2500, intervalMs: 100 });
-    } catch {
-      continue;
-    }
-    await pageCdp.evaluate(`(() => { const el = document.querySelector('#biliscript-reading-overview-body .biliscript-reading-ov-quote-share'); if (el) el.scrollIntoView({ block: 'center' }); })()`);
-    const hit = await clickElement(pageCdp, "分享金句卡片", `document.querySelector('#biliscript-reading-overview-body .biliscript-reading-ov-quote-share')`);
-    attempts[attempts.length - 1].click = hit;
-    if (!hit.ok) continue;
     try {
       await waitFor(`${label}：弹窗布局稳定`, () => pageCdp.evaluate(`(() => {
         const dialog = document.querySelector('.biliscript-quote-share-dialog');
@@ -779,27 +791,34 @@ async function main() {
         const first = body.querySelector('.biliscript-reading-ov-chapter');
         const active = body.querySelector('.biliscript-reading-ov-chapter.is-active');
         const summary = body.querySelector('.biliscript-reading-ov-conclusion');
-        const end = body.querySelector('[data-overview-section="quotes"]');
         const header = node => node.querySelector('.biliscript-reading-ov-chapter-seek');
+        const quote = first.querySelector('.biliscript-reading-ov-quote');
         await Promise.allSettled(header(active).getAnimations().map(animation => animation.finished));
         return {
           ordered: Boolean(summary.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-            Boolean(active.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING),
+            Boolean(first.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING),
           summary: summary.textContent,
           firstTitle: first.querySelector('.biliscript-reading-ov-chapter-title').textContent,
-          inline: first.querySelector('.biliscript-reading-ov-quote-copy').dataset.quote,
-          remaining: end.querySelectorAll('.biliscript-reading-ov-quote').length,
+          inline: quote?.querySelector('.biliscript-reading-ov-quote-text')?.textContent ?? null,
+          inlineSeconds: quote ? Number(quote.dataset.seconds) : null,
+          degradedCount: body.querySelectorAll('blockquote.biliscript-reading-ov-blockquote').length,
+          shareCount: body.querySelectorAll('.biliscript-reading-ov-quote-share').length,
+          copyCount: body.querySelectorAll('.biliscript-reading-ov-quote-copy').length,
           activeCount: body.querySelectorAll('.biliscript-reading-ov-chapter.is-active').length,
           activeHeader: getComputedStyle(header(active)).backgroundColor,
           inactiveHeader: getComputedStyle(header(first)).backgroundColor,
           scrollAfter: body.scrollTop
         };
       })()`);
+      const quoteSeconds = Math.max(0, Math.floor(Number(QUOTE?.from) || 0));
       check("Q12.section-order", probe.ordered, probe);
       check("Q12.summary-present", probe.summary.includes("模型幻觉"), { summary: probe.summary });
       checkEquals("Q12.full-chapter-title", probe.firstTitle, "机器幻觉的成因：评分机制与语言本质");
-      checkEquals("Q12.inline-copy-source", probe.inline, QUOTE.content);
-      checkEquals("Q12.remaining-quote-count", probe.remaining, 1);
+      checkEquals("Q12.inline-quote-text", probe.inline, String(QUOTE?.content || "").trim());
+      checkEquals("Q12.inline-quote-seconds", probe.inlineSeconds, quoteSeconds);
+      checkEquals("Q12.out-of-range-quote-degraded", probe.degradedCount, 1);
+      checkEquals("Q12.no-quote-share-buttons", probe.shareCount, 0);
+      checkEquals("Q12.no-quote-copy-buttons", probe.copyCount, 0);
       checkEquals("Q12.single-active-chapter", probe.activeCount, 1);
       check("Q12.active-heading-distinct", probe.activeHeader !== probe.inactiveHeader, probe);
       checkEquals("Q12.no-auto-scroll", probe.scrollAfter, before);
@@ -811,13 +830,15 @@ async function main() {
       checkEquals("Q12.selected-keyword", selection, "评分机制");
       check("Q12.selection-screenshot", await shot("12-overview-selection", "章节正文划词工具栏"));
       await pressKey(pageCdp, "Escape", "Escape", 27);
-      await mustClick(pageCdp, "Q12.inline-share", "分享章内原话",
-        `document.querySelector('.biliscript-reading-ov-chapter .biliscript-reading-ov-quote-share')`);
-      await waitFor("金句分享卡片显示", () => pageCdp.evaluate(JS.modalOpen));
-      checkEquals("Q12.shared-text", (await pageCdp.evaluate(JS.probe)).card.text, QUOTE.content);
-      await closeModalIfOpen("Q12");
+      await mustClick(pageCdp, "Q12.clear-selection-for-quote", "点击正文收起选区", keyword);
+      checkEquals("Q12.selection-cleared-for-quote", await pageCdp.evaluate("getSelection().toString()"), "");
+      const quoteSeek = `document.querySelector('.biliscript-reading-ov-chapter .biliscript-reading-ov-quote .biliscript-reading-ov-quote-seek')`;
+      await pageCdp.evaluate(`${quoteSeek}.scrollIntoView({ block: "center", behavior: "instant" })`);
+      await movePointer(pageCdp, 2, 2);
+      await mustClick(pageCdp, "Q12.quote-seek", "章内原话时间戳", quoteSeek);
+      await waitFor("章内原话时间戳跳转", () => pageCdp.evaluate(`Math.abs(document.querySelector("video").currentTime - ${quoteSeconds}) < 0.1`));
       const after = await pageCdp.evaluate('document.querySelector("video").currentTime');
-      check("Q12.read-and-share-without-seek", Math.abs(after - 120) < 0.1, { after });
+      check("Q12.quote-seek-without-share", Math.abs(after - quoteSeconds) < 0.1, { after, expected: quoteSeconds });
       record("Q12", { title: SCENARIOS[11].title, rendered, probe, selection });
     }
     if (overviewOnly) return;
@@ -907,7 +928,7 @@ async function main() {
         Math.abs(track.top - lead.top) <= 0.5, { lead, track, cardRect, sheetRect });
       checkEquals("Q1.scrim-16", q1.probe?.scrim?.backgroundColor, "rgba(0, 0, 0, 0.16)");
       await shot("01-baseline-flyme-light", "flyme 浅色基线：弹窗与面板同 token（28px/superellipse(1.25)/面板阴影/mask）");
-      record("Q1", { title: SCENARIOS[0].title, ...q1, note: "基线全契约；金句文本与 fixture 独立比对一致" });
+      record("Q1", { title: SCENARIOS[0].title, ...q1, note: "基线全契约；原话文本与 fixture 独立比对一致" });
     }
 
     {

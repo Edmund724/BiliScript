@@ -14,14 +14,12 @@ export interface OverviewControls {
   autoGenerateOverview: HTMLInputElement;
   overviewAiSummary: HTMLInputElement;
   overviewAiChapters: HTMLInputElement;
-  overviewAiQuotes: HTMLInputElement;
 }
 
 export function syncOverviewAutoGenerateAvailability(elements: OverviewControls): void {
   const hasAnySection =
     elements.overviewAiSummary.checked ||
-    elements.overviewAiChapters.checked ||
-    elements.overviewAiQuotes.checked;
+    elements.overviewAiChapters.checked;
   const disabled = !hasAnySection;
   const autoRow = elements.autoGenerateOverview.closest<HTMLElement>(".biliscript-toggle-row");
   elements.autoGenerateOverview.disabled = disabled;

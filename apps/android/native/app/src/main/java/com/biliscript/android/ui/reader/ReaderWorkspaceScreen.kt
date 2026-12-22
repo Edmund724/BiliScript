@@ -466,6 +466,7 @@ internal fun ReaderWorkspaceScreen(
                             },
                             onCancelTask = activeController::cancelTask,
                             onJumpToBilibili = jumpToBilibili,
+                            videoDurationSec = matchedSnapshot?.clip?.durationSec ?: 0.0,
                             activeSubtitleTask = uiState.activeSubtitleTask,
                             chainingAsrForOverview = uiState.chainingAsrForOverview,
                             subtitleProgress = uiState.subtitleProgress,

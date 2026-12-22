@@ -120,10 +120,7 @@ describe("短视频单次直通与 L1 缓存顺带固化", () => {
           summary: "视频讲解零依赖本地词法索引的实现思路。",
           chapters: [
             { title: "动机介绍", timestampSeconds: 0, summary: "介绍背景" },
-            { title: "核心总结", timestampSeconds: 120, summary: "强调零体积收益" }
-          ],
-          keyQuotes: [
-            { quote: "浏览器原生 Intl.Segmenter 零依赖实现中英文分词", timestampSeconds: 30 }
+            { title: "核心总结", timestampSeconds: 120, summary: "强调零体积收益\n> [0:30] 浏览器原生 Intl.Segmenter 零依赖实现中英文分词" }
           ]
         })
       );
@@ -137,7 +134,8 @@ describe("短视频单次直通与 L1 缓存顺带固化", () => {
 
     expect(chatCompletion).toHaveBeenCalledTimes(1);
     expect(result.chapters).toHaveLength(2);
-    expect(result.quotes).toEqual([{ from: 30, content: "浏览器原生 Intl.Segmenter 零依赖实现中英文分词" }]);
+    expect(result.chapters[1].summary).toContain("> [0:30]");
+    expect(result).not.toHaveProperty("quotes");
 
     const l1Key = l1Mod.buildL1IndexCacheKey({
       bvid: "BV1longRelay",
@@ -152,14 +150,17 @@ describe("短视频单次直通与 L1 缓存顺带固化", () => {
     });
     const l1Index = await l1Mod.loadL1Index(l1Key);
     expect(l1Index).not.toBeNull();
+    expect(l1Index?.schemaVersion).toBe(2);
     expect(l1Index?.globalSummary).toContain("零依赖");
-    expect(l1Index?.quotes[0]).toMatchObject({ lineNumber: 1, chapterIndex: 0 });
+    expect(l1Index?.chapters).toHaveLength(2);
+    expect(l1Index).not.toHaveProperty("quotes");
+    expect(l1Index?.chapters[0]).not.toHaveProperty("quoteLineNumbers");
     expect(storage.syncMap.size).toBe(0);
   });
 });
 
-describe("滑动状态卡接力、金句行号零失真回填与轻量收尾汇总", () => {
-  it("串行接力传递约 100 Token 状态卡，金句按行号从 L0 精确回填原文，收尾仅消费 L1 与状态卡并固化 L1 缓存", async () => {
+describe("滑动状态卡接力与轻量收尾汇总", () => {
+  it("串行接力传递约 100 Token 状态卡，收尾仅消费 L1 与状态卡并固化 L1 缓存与 relayVersion 2 段缓存", async () => {
     const body = buildTimedSubtitleBody(2400, 20);
     body[10] = { from: 200, to: 215, content: "工具是人手的延伸，而状态卡是长程记忆的脊梁。" };
     body[60] = { from: 1200, to: 1215, content: "没有行号锚定的金句回填，迟早会在二次改写里走样。" };
@@ -177,7 +178,8 @@ describe("滑动状态卡接力、金句行号零失真回填与轻量收尾汇�
         expect(user).toContain("全片 L1 章节目录：");
         expect(user).toContain("最终状态卡摘要：");
         expect(user).toContain("KV-Cache");
-        emitTokens(input, JSON.stringify({ summary: "全片围绕状态卡接力与 L0/L1 混合检索展开，实现高保真长视频概览。" }));
+        expect(system).toContain("仅依据全片章节目录与主线状态卡写全片总结");
+        emitTokens(input, JSON.stringify({ hasConclusion: true, summary: "全片围绕状态卡接力与 L0/L1 混合检索展开，实现高保真长视频概览。" }));
         return { done: true, finishReason: "stop" } as const;
       }
 
@@ -189,12 +191,9 @@ describe("滑动状态卡接力、金句行号零失真回填与轻量收尾汇�
             chapters: [
               { title: "长视频瓶颈", timestampSeconds: 0, summary: "剖析切点断裂问题", keyEntities: ["状态卡", "KV-Cache"] }
             ],
-            keyQuotes: [
-              { startLine: 10, endLine: 10, hint: "工具是延伸状态卡是脊梁（模型改写版）" }
-            ],
             nextStateCard: {
               rollingSummary: "已确立用滑动状态卡解决跨段语义断裂。",
-              openThreads: ["如何保证金句不被改写"],
+              openThreads: ["如何保证章节正文跨段一致"],
               confirmedEntities: ["KV-Cache", "State Card"]
             }
           })
@@ -202,34 +201,28 @@ describe("滑动状态卡接力、金句行号零失真回填与轻量收尾汇�
       } else if (user.includes("第 2 / 3 段")) {
         expect(user).toContain("前序状态卡");
         expect(user).toContain("已确立用滑动状态卡解决跨段语义断裂");
-        expect(user).toContain("如何保证金句不被改写");
+        expect(user).toContain("如何保证章节正文跨段一致");
         expect(user).toContain("KV-Cache/State Card");
         emitTokens(
           input,
           JSON.stringify({
             chapters: [
-              { title: "L0 行号锚定", timestampSeconds: 1200, summary: "提出行号回填机制", keyEntities: ["L0", "BM25"] }
-            ],
-            keyQuotes: [
-              { startLine: 58, endLine: 58, hint: "没有行号锚定的金句回填，迟早会在改写里走样" }
+              { title: "L0 行号锚定", timestampSeconds: 1200, summary: "提出行号锚定机制", keyEntities: ["L0", "BM25"] }
             ],
             nextStateCard: {
-              rollingSummary: "通过 L0 行号回填消除了二次改写失真。",
+              rollingSummary: "通过 L0 行号锚定了跨段章节边界。",
               openThreads: ["如何控制最终汇总耗时"],
               confirmedEntities: ["KV-Cache", "BM25"]
             }
           })
         );
       } else {
-        expect(user).toContain("通过 L0 行号回填消除了二次改写失真");
+        expect(user).toContain("通过 L0 行号锚定了跨段章节边界");
         emitTokens(
           input,
           JSON.stringify({
             chapters: [
               { title: "L1 索引固化", timestampSeconds: 1800, summary: "直接由 L1 节点提炼全局脉络", keyEntities: ["L1索引"] }
-            ],
-            keyQuotes: [
-              { startLine: 100, endLine: 101 }
             ],
             nextStateCard: {
               rollingSummary: "全片完成从窗口扫描到 L1 目录固化的闭环。",
@@ -249,28 +242,35 @@ describe("滑动状态卡接力、金句行号零失真回填与轻量收尾汇�
 
     expect(chatCompletion).toHaveBeenCalledTimes(4);
     expect(result.summary).toBe("全片围绕状态卡接力与 L0/L1 混合检索展开，实现高保真长视频概览。");
+    expect(result.hasConclusion).toBe(true);
     expect(result.chapters).toEqual([
       { from: 0, to: 1200, title: "长视频瓶颈", summary: "剖析切点断裂问题" },
-      { from: 1200, to: 1800, title: "L0 行号锚定", summary: "提出行号回填机制" },
+      { from: 1200, to: 1800, title: "L0 行号锚定", summary: "提出行号锚定机制" },
       { from: 1800, to: 2400, title: "L1 索引固化", summary: "直接由 L1 节点提炼全局脉络" }
     ]);
-    expect(result.quotes).toEqual([
-      { from: 200, content: "工具是人手的延伸，而状态卡是长程记忆的脊梁。" },
-      { from: 1200, content: "没有行号锚定的金句回填，迟早会在二次改写里走样。" },
-      { from: 2000, content: "第一句拼合测试，第二句接续形成完整金句。" }
-    ]);
+    expect(result).not.toHaveProperty("quotes");
 
     const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
-    const l1Keys = (await defaultSubtitleIdbStore.listAllAiArtifacts())
+    const artifacts = await defaultSubtitleIdbStore.listAllAiArtifacts();
+    const l1Keys = artifacts
       .filter((a) => a.family === "biliscript_lvs_l1_index_")
       .map((a) => a.key);
     expect(l1Keys).toHaveLength(1);
     const l1 = await l1Mod.loadL1Index(l1Keys[0]);
+    expect(l1?.schemaVersion).toBe(2);
     expect(l1?.chapters[0].keyEntities).toEqual(["状态卡", "KV-Cache"]);
-    expect(l1?.chapters[0].quoteLineNumbers).toEqual([10]);
-    expect(l1?.chapters[1].quoteLineNumbers).toEqual([60]);
-    expect(l1?.chapters[2].quoteLineNumbers).toEqual([100]);
-    expect(l1?.quotes.map((q) => q.lineNumber)).toEqual([10, 60, 100]);
+    expect(l1?.chapters).toHaveLength(3);
+    expect(l1).not.toHaveProperty("quotes");
+    expect(l1?.chapters.every((chapter) => !("quoteLineNumbers" in chapter))).toBe(true);
+    const segArtifacts = artifacts.filter((a) => a.family === "biliscript_lvs_analysis_");
+    expect(segArtifacts).toHaveLength(3);
+    expect(segArtifacts.every((a) => (a.payload as Record<string, unknown>).relayVersion === 2)).toBe(true);
+    expect(
+      segArtifacts.every((a) => {
+        const payload = a.payload as Record<string, unknown>;
+        return !("quotes" in payload) && !("l1Quotes" in payload);
+      })
+    ).toBe(true);
     expect(storage.syncMap.size).toBe(0);
   });
 
@@ -283,8 +283,7 @@ describe("滑动状态卡接力、金句行号零失真回填与轻量收尾汇�
       activeTopic: { title: "超长跨段话题".repeat(5), from: 7100, thesisDraft: "草稿".repeat(40) },
       confirmedEntities: Array.from({ length: 20 }, (_, i) => `超长实体词_${i}_${"X".repeat(20)}`),
       openThreads: Array.from({ length: 10 }, (_, i) => `悬念_${i}_${"Y".repeat(30)}`),
-      recentChapterTitles: ["一", "二", "三", "四", "五"],
-      collectedQuoteCount: 12
+      recentChapterTitles: ["一", "二", "三", "四", "五"]
     };
     const serialized = relayMod.serializeStateRelayCard(bloatedCard);
     expect(serialized.length).toBeLessThanOrEqual(220);
@@ -293,7 +292,7 @@ describe("滑动状态卡接力、金句行号零失真回填与轻量收尾汇�
 });
 
 describe("ModelScope / 小参数模型容错解析与降级兜底", () => {
-  it("容忍 <think> 标签泄露、markdown 围栏、字段别名（sections/quotes/stateCard/L行号）与时间戳回退", () => {
+  it("容忍 <think> 标签泄露、markdown 围栏、字段别名（sections/stateCard/时间戳）且忽略旧 quotes 字段", () => {
     const allLines = l0Mod.normalizeL0SubtitleLines([
       { from: 0, to: 5, content: "开场介绍背景" },
       { from: 25, to: 35, content: "ModelScope 免费小模型常把思考过程写进正文" },
@@ -343,10 +342,8 @@ describe("ModelScope / 小参数模型容错解析与降级兜底", () => {
       coreThesis: "小模型输出不稳定",
       keyEntities: ["ModelScope", "JSON"]
     });
-    expect(parsed.quotes).toEqual([
-      { from: 25, content: "ModelScope 免费小模型常把思考过程写进正文", lineNumber: 1, chapterIndex: 0 },
-      { from: 50, content: "需要容错解析保证链路不断", lineNumber: 2, chapterIndex: 0 }
-    ]);
+    expect(parsed).not.toHaveProperty("quotes");
+    expect(parsed.nextStateCard).not.toHaveProperty("collectedQuoteCount");
     expect(parsed.nextStateCard.rollingSummary).toBe("已识别小模型容错诉求");
     expect(parsed.nextStateCard.confirmedEntities).toContain("ModelScope");
   });
@@ -374,8 +371,7 @@ describe("ModelScope / 小参数模型容错解析与降级兜底", () => {
       rollingSummary: "第一部分核心论点",
       confirmedEntities: ["架构演进"],
       openThreads: ["微调策略"],
-      recentChapterTitles: ["开篇"],
-      collectedQuoteCount: 1
+      recentChapterTitles: ["开篇"]
     };
 
     const nonJsonOutput = `以下是本段整理：
@@ -394,10 +390,7 @@ describe("ModelScope / 小参数模型容错解析与降级兜底", () => {
       from: 900,
       coreThesis: "介绍工程落地顺序"
     });
-    expect(parsed.quotes[0]).toMatchObject({
-      lineNumber: 1,
-      content: "先跑通端到端再做局部微调"
-    });
+    expect(parsed).not.toHaveProperty("quotes");
     expect(parsed.nextStateCard.confirmedEntities).toContain("架构演进");
     expect(parsed.nextStateCard.openThreads).toEqual(["微调策略"]);
   });
@@ -419,7 +412,6 @@ describe("ModelScope / 小参数模型容错解析与降级兜底", () => {
           input,
           JSON.stringify({
             chapters: [{ title: "第一窗", timestampSeconds: 0, summary: "首窗内容" }],
-            keyQuotes: [{ startLine: 2, endLine: 2 }],
             nextStateCard: { rollingSummary: "首窗主线", confirmedEntities: ["核心词"] }
           })
         );
@@ -430,7 +422,6 @@ describe("ModelScope / 小参数模型容错解析与降级兜底", () => {
           input,
           JSON.stringify({
             chapters: [{ title: "第三窗", timestampSeconds: 1500, summary: "末窗内容" }],
-            keyQuotes: [{ startLine: 80, endLine: 80 }],
             nextStateCard: { rollingSummary: "末窗收束主线", confirmedEntities: ["核心词"] }
           })
         );
@@ -447,6 +438,6 @@ describe("ModelScope / 小参数模型容错解析与降级兜底", () => {
     expect(result.summaryFailed).toBe(false);
     expect(result.chapters.map((c) => c.title)).toEqual(["第一窗", "第三窗"]);
     expect(result.failedRanges).toEqual([{ from: 900, to: 1499 }]);
-    expect(result.quotes).toHaveLength(2);
+    expect(result).not.toHaveProperty("quotes");
   });
 });

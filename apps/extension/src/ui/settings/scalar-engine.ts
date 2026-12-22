@@ -580,17 +580,6 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   },
   {
     kind: "toggle",
-    key: "overviewAiQuotes",
-    getElement: (el) => el.overviewAiQuotes,
-    watchSync: true,
-    onApply: () => {
-      if (state.reader.readingViewOpen) {
-        withReader("overview settings change", (reader) => reader.renderReadingOverview());
-      }
-    }
-  },
-  {
-    kind: "toggle",
     key: "summaryIncludeComments",
     getElement: (el) => el.summaryIncludeComments,
     watchSync: true
@@ -937,7 +926,6 @@ type ScalarEffect = (elements: SettingsElements) => void;
 const scalarEffects: Partial<Record<KnownSettingKey, ScalarEffect>> = {
   overviewAiSummary: syncOverviewAutoGenerateAvailability,
   overviewAiChapters: syncOverviewAutoGenerateAvailability,
-  overviewAiQuotes: syncOverviewAutoGenerateAvailability,
   autoGenerateOverview: syncOverviewAutoGenerateAvailability,
   enablePlayerAiQuickAction: syncPlayerQuickPromptVisibility,
   playerAiActionMode: syncPlayerQuickPromptVisibility,

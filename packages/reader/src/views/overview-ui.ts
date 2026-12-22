@@ -1,5 +1,4 @@
-import { isElementNode } from "../shared/cross-doc.js";
-import type { AnalysisChapter, AnalysisQuote, OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
+import type { AnalysisChapter, OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
 import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { hasAnyOverviewAiSection, normalizeOverviewAiSections, type OverviewAiSections } from "@biliscript/core/shared/overview-sections";
@@ -10,10 +9,18 @@ import { state } from "../state/page-state.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import { speechButton } from "../ui/speech-button.js";
 import { chapterBodyHtml } from "./overview-article.js";
-import { READING_RESET_ICON, READING_SHARE_ICON } from "../ui/reading-icons.js";
+import { READING_RESET_ICON } from "../ui/reading-icons.js";
 
 export function getClipBody(): { from: number; to: number; content: string }[] {
   return Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
+}
+
+function overviewMaxSeconds(): number {
+  const body = getClipBody();
+  const last = body[body.length - 1];
+  const duration = Number(state.clip.videoDuration) || 0;
+  const lastTo = last ? Number(last.to ?? last.from) || 0 : 0;
+  return Math.max(duration, lastTo, 0);
 }
 
 export interface ZeroTokenChapterSkeleton {
@@ -65,7 +72,8 @@ export function resolveZeroTokenChapterSkeleton(precision: "seconds" | "millisec
 
 export function buildChapterSkeletonSectionHtml(skeleton: ZeroTokenChapterSkeleton): string {
   const withHours = shouldShowHoursInNote(state.clip, getClipBody());
-  const chapterBlocks = skeleton.chapters.map((item) => chapterHtml(item, withHours, false)).join("");
+  const maxSeconds = overviewMaxSeconds();
+  const chapterBlocks = skeleton.chapters.map((item) => chapterHtml(item, withHours, false, maxSeconds)).join("");
   return `
     <section class="biliscript-reading-ov-section biliscript-reading-ov-skeleton" data-overview-section="chapters" data-chapter-skeleton="1" data-chapter-source="${skeleton.source}">
       <div class="biliscript-reading-ov-h">${escapeHtml(skeleton.heading)}</div>
@@ -89,15 +97,7 @@ export function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): strin
   const chapters = (Array.isArray(analysis.chapters) ? analysis.chapters : []).filter(
     (item) => item && String(item.title || "").trim()
   );
-  const quotes = (Array.isArray(analysis.quotes) ? analysis.quotes : []).filter(
-    (item) => item && String(item?.content || "").trim()
-  );
   const summarySection = summaryHtml(analysis, sections.summary, false);
-  const inlineQuote = quotes.find((quote) => quote.verbatim === true);
-  const owner = inlineQuote && chapters.find((chapter) =>
-    chapter.summary?.trim() && chapter.from <= inlineQuote.from && inlineQuote.from < chapter.to
-  );
-  const remaining = owner ? quotes.filter((quote) => quote !== inlineQuote) : quotes;
   const nativeChapters = normalizeChapters(state.clip.chapters);
   const nativeChapterSource =
     !snapshot.aiChapters && nativeChapters.length > 0
@@ -105,16 +105,6 @@ export function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): strin
       : null;
   const chapterMeta = nativeChapterSource
     ? `<span class="biliscript-reading-ov-meta" data-overview-chapter-source="${nativeChapterSource}">${nativeChapterSource === "description" ? "简介时间轴" : "视频分段"}</span>`
-    : "";
-  const showQuotes = remaining.length > 0 || (sections.quotes && !owner);
-  const quotesEmptyNote = quotes.length === 0 ? '<div class="biliscript-reading-ov-empty">没有可用的金句。</div>' : "";
-  const quotesSection = showQuotes
-    ? `
-    <section class="biliscript-reading-ov-section" data-overview-section="quotes">
-      <div class="biliscript-reading-ov-h">金句</div>
-      ${quotesEmptyNote}${remaining.map((item) => quoteHtml(item, withHours)).join("")}
-    </section>
-  `
     : "";
 
   const communityItems = (Array.isArray(analysis.communitySupplement) ? analysis.communitySupplement : [])
@@ -142,6 +132,7 @@ export function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): strin
     : "";
 
   const showChapters = sections.chapters || chapters.length > 0;
+  const maxSeconds = overviewMaxSeconds();
   let chaptersSection = "";
   if (showChapters) {
     if (chapters.length === 0) {
@@ -153,7 +144,7 @@ export function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): strin
     `;
     } else {
       const chapterBlocks = chapters.map((item) =>
-        chapterHtml(item, withHours, false, item === owner ? inlineQuote : undefined)
+        chapterHtml(item, withHours, false, maxSeconds)
       ).join("");
       const missingCount = sections.chapters ? chapters.filter((item) => item.missingSummary).length : 0;
       const missingStrip = missingCount
@@ -175,7 +166,6 @@ export function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): strin
   return `
     ${summarySection}
     ${chaptersSection}
-    ${quotesSection}
     ${communitySection}
     ${footerHtml}
   `;
@@ -206,12 +196,12 @@ function timeHtml(from: number, withHours: boolean): string {
   return `<span class="biliscript-reading-time">${renderUiIcon("play", { size: 15, strokeWidth: 2.2 })}${escapeHtml(clock)}</span>`;
 }
 
-function chapterHtml(item: AnalysisChapter, withHours: boolean, loading: boolean, quote?: AnalysisQuote): string {
+function chapterHtml(item: AnalysisChapter, withHours: boolean, loading: boolean, maxSeconds: number): string {
   const from = Number(item.from) || 0;
   const to = Number(item.to) || 0;
   const desc = String(item.summary || "").trim();
   const descHtml = desc
-    ? `<div class="biliscript-reading-ov-chapter-desc">${chapterBodyHtml(desc)}</div>`
+    ? `<div class="biliscript-reading-ov-chapter-desc">${chapterBodyHtml(desc, { withHours, maxSeconds })}</div>`
     : item.missingSummary
       ? '<div class="biliscript-reading-ov-chapter-desc is-missing">本章概括缺失</div>'
       : loading ? placeholderLines() : "";
@@ -223,43 +213,8 @@ function chapterHtml(item: AnalysisChapter, withHours: boolean, loading: boolean
       </button>
       ${speechButton("chapter")}
       ${descHtml}
-      ${quote ? quoteHtml(quote, withHours) : ""}
     </article>
   `;
-}
-
-function quoteHtml(item: AnalysisQuote, withHours: boolean): string {
-  const from = Number(item.from) || 0;
-  const content = escapeHtml(item.content.trim());
-  return `
-    <div class="biliscript-reading-ov-quote" data-seconds="${from}">
-      <span class="biliscript-reading-ov-quote-text">${content}</span>
-      <div class="biliscript-reading-ov-quote-foot">
-        <button type="button" class="biliscript-reading-ov-quote-seek">${timeHtml(from, withHours)}</button>
-        <span class="biliscript-reading-ov-quote-actions">
-          <span class="biliscript-reading-ov-quote-share" role="button" tabindex="0" data-overview-action="share-quote" data-quote="${content}" aria-label="分享金句卡片" title="分享金句卡片">${READING_SHARE_ICON}</span>
-          <span class="biliscript-reading-ov-quote-copy" role="button" tabindex="0" data-overview-action="copy-quote" data-quote="${content}" data-seconds="${from}" aria-label="复制该金句" title="复制该金句">${renderUiIcon("copy")}</span>
-        </span>
-      </div>
-    </div>
-  `;
-}
-
-export function onReadingOverviewKeyDown(event: KeyboardEvent): void {
-  if (event.key !== "Enter" && event.key !== " ") {
-    return;
-  }
-  const actionTarget = isElementNode(event.target)
-    ? event.target.closest<HTMLElement>(
-        "[data-overview-action='share-quote'], [data-overview-action='copy-quote']"
-      )
-    : null;
-  if (!actionTarget) {
-    return;
-  }
-  event.preventDefault();
-  event.stopPropagation();
-  actionTarget.click();
 }
 
 export function buildGeneratingStrip(snapshot: { stripText: string }): string {
@@ -277,7 +232,7 @@ export function buildGeneratingPlaceholderHtml(
   directory: AnalysisChapter[],
   sections: OverviewAiSections,
   titlesOnly: boolean,
-  preview: OverviewAnalysis = { summary: "", chapters: [], quotes: [] }
+  preview: OverviewAnalysis = { summary: "", chapters: [] }
 ): string {
   const summary = summaryHtml(preview, sections.summary, true);
   const showBodies = sections.chapters && !titlesOnly;
@@ -285,9 +240,10 @@ export function buildGeneratingPlaceholderHtml(
   if (chapters.length > 0) {
     const withHours = shouldShowHoursInNote(state.clip, getClipBody());
     const updates = new Map(preview.chapters.map((chapter) => [chapter.from, chapter.summary]));
+    const maxSeconds = overviewMaxSeconds();
     const blocks = chapters.map((chapter) => {
       const text = updates.get(chapter.from);
-      return chapterHtml(text ? { ...chapter, summary: text } : chapter, withHours, showBodies);
+      return chapterHtml(text ? { ...chapter, summary: text } : chapter, withHours, showBodies, maxSeconds);
     });
     return summary + `<section class="biliscript-reading-ov-section" data-overview-section="chapters">
       <div class="biliscript-reading-ov-h">章节</div>
@@ -312,7 +268,7 @@ export function buildPartialStrip(snapshot: { analysis: OverviewAnalysis }): str
   const summaryFailed = snapshot.analysis.summaryFailed === true;
   const messages: string[] = [];
   if (failedCount) {
-    messages.push(`有 ${failedCount} 个分段生成失败，对应区间的章节与金句未生成。`);
+    messages.push(`有 ${failedCount} 个分段生成失败，对应区间的章节未生成。`);
   }
   if (summaryFailed) {
     messages.push("全片简介未生成。");

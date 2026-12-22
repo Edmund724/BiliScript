@@ -4,7 +4,9 @@ import {
   buildNoteTimestampDeepLink,
   buildObsidianUri,
   DEFAULT_NOTE_TEMPLATE,
+  DEFAULT_YOUTUBE_NOTE_TEMPLATE,
   LEGACY_DEFAULT_NOTE_TEMPLATE,
+  isDefaultNoteTemplate,
   linkifyNoteTimestamps,
   renderNoteTemplate
 } from "@biliscript/core/notes/template";
@@ -19,19 +21,86 @@ import {
   resetHighlightMemoryStoreForTests
 } from "../../apps/extension/src/notes/highlights-store.js";
 
+function withLegacyQuotesSection(template: string): string {
+  return template.replace(
+    "{{#if notes}}",
+    `{{#if quotes}}\n## 金句\n\n{{quotes}}\n{{/if}}\n\n{{#if notes}}`
+  );
+}
+
 describe("notes/template 渲染器", () => {
-  it("多段正文与日期列表归入对应章节，章内原话仅按金句模板导出一次", () => {
-    const quote = { from: 21, content: "地球还在转。", verbatim: true };
+  it("章节正文直接保留 Markdown（含引用原话、加粗/斜体/行内代码）并按模板导出", () => {
     const vars = buildNoteTemplateVariables({
       meta: { title: "星空摄影", bvid: "BV1desc0001" },
       overview: {
-        chapters: [{ from: 12, to: 90, title: "曝光", summary: "缩短**快门**时间。\n\n- 2024 初试：欠曝\n- 2025 再试：改善" }],
-        quotes: [quote]
+        chapters: [{
+          from: 12,
+          to: 90,
+          title: "曝光",
+          summary: [
+            "缩短**快门**时间，*光圈*与`ISO`配合。",
+            "",
+            "> [1:05] 地球还在转。",
+            "",
+            "- 2024 初试：欠曝",
+            "- 2025 再试：改善"
+          ].join("\n")
+        }]
       }
     });
     const note = renderNoteTemplate("{{chapters}}\n\n{{quotes}}", vars);
-    expect(note).toContain("**曝光**\n\n  缩短**快门**时间。\n\n  - 2024 初试：欠曝\n  - 2025 再试：改善");
+    expect(note).toContain("- `0:12` **曝光**");
+    expect(note).toContain("  缩短**快门**时间，*光圈*与`ISO`配合。");
+    expect(note).toContain("  > [1:05] 地球还在转。");
+    expect(note).toContain("  - 2024 初试：欠曝\n  - 2025 再试：改善");
     expect(note.match(/地球还在转。/g)).toHaveLength(1);
+    expect(note).not.toContain("## 金句");
+  });
+
+  it("旧自定义模板中的 {{quotes}} 与 {{#if quotes}} 渲染为空", () => {
+    const vars = buildNoteTemplateVariables({
+      meta: { title: "旧模板兼容", bvid: "BV1quotes001" },
+      overview: {
+        chapters: [{ from: 0, to: 30, title: "开场", summary: "说明背景" }]
+      }
+    });
+
+    expect(renderNoteTemplate("{{quotes}}", vars)).toBe("");
+    const custom = renderNoteTemplate(
+      "# {{title}}\n\n{{#if quotes}}\n## 金句\n\n{{quotes}}\n{{/if}}\n\n{{chapters}}",
+      vars
+    );
+    expect(custom).not.toContain("金句");
+    expect(custom).toContain("- `0:00` **开场**：说明背景");
+  });
+
+  it("默认模板不含金句段，旧默认模板（含金句段）被识别并渲染为新默认模板", () => {
+    expect(DEFAULT_NOTE_TEMPLATE).not.toContain("## 金句");
+    expect(DEFAULT_NOTE_TEMPLATE).not.toContain("{{quotes}}");
+    expect(DEFAULT_YOUTUBE_NOTE_TEMPLATE).not.toContain("## 金句");
+    expect(DEFAULT_YOUTUBE_NOTE_TEMPLATE).not.toContain("{{quotes}}");
+    expect(NOTE_TEMPLATE_VARIABLES_HELP).not.toContain("{{quotes}}");
+
+    const vars = buildNoteTemplateVariables({
+      meta: { title: "迁移检查", bvid: "BV1migrate01" },
+      aiNote: "视频笔记",
+      overview: {
+        summary: "摘要",
+        chapters: [{ from: 0, to: 30, title: "开场", summary: "说明" }]
+      }
+    });
+    const expected = renderNoteTemplate(DEFAULT_NOTE_TEMPLATE, vars);
+    for (const legacy of [
+      withLegacyQuotesSection(DEFAULT_NOTE_TEMPLATE),
+      withLegacyQuotesSection(LEGACY_DEFAULT_NOTE_TEMPLATE),
+      withLegacyQuotesSection(DEFAULT_YOUTUBE_NOTE_TEMPLATE)
+    ]) {
+      expect(isDefaultNoteTemplate(legacy)).toBe(true);
+      expect(normalizeNoteExportTemplate(legacy)).toBe(DEFAULT_NOTE_TEMPLATE);
+      const rendered = renderNoteTemplate(legacy, vars);
+      expect(rendered).toBe(expected);
+      expect(rendered).not.toContain("## 金句");
+    }
   });
 
   it("支持 {{ai_note}} 完整拼装、site/video_id 元信息与无概览时避免简介重复污染", () => {
@@ -79,8 +148,7 @@ describe("notes/template 渲染器", () => {
       },
       overview: {
         summary: "概览提炼摘要",
-        chapters: [{ from: 0, to: 95, title: "Architecture", summary: "Overview" }],
-        quotes: [{ from: 95, content: "Latency matters most." }]
+        chapters: [{ from: 0, to: 95, title: "Architecture", summary: "Overview" }]
       },
       aiNote: "详细视频笔记正文 [01:35]。"
     });
@@ -95,7 +163,8 @@ describe("notes/template 渲染器", () => {
     expect(renderedBoth).toContain("## 摘要\n\n概览提炼摘要");
     expect(renderedBoth).toContain("## 视频笔记\n\n详细视频笔记正文 [01:35]。");
     expect(renderedBoth).toContain("## 章节");
-    expect(renderedBoth).toContain("## 金句");
+    expect(renderedBoth).not.toContain("## 金句");
+    expect(renderedBoth).not.toContain("Latency matters most.");
 
     const withoutAiFallback = buildNoteTemplateVariables({
       meta: {

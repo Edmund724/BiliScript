@@ -1,8 +1,8 @@
 import { isRecord } from "../shared/record.js";
-import type { L1ChapterNode, L1QuoteRef, L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
+import type { L1ChapterNode, L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 
 export const L1_INDEX_CACHE_PREFIX = "biliscript_lvs_l1_index_";
-export const L1_INDEX_SCHEMA_VERSION = 1;
+export const L1_INDEX_SCHEMA_VERSION = 2;
 export const DEFAULT_L1_MEMORY_MAX_ENTRIES = 16;
 
 export interface RawL1VideoIndexRecord {
@@ -13,7 +13,6 @@ export interface RawL1VideoIndexRecord {
   subtitleSignature: string;
   globalSummary: string;
   chapters: readonly unknown[];
-  quotes: readonly unknown[];
   videoDuration?: unknown;
   lineCount?: unknown;
   createdAt?: unknown;
@@ -28,10 +27,6 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
-function isNumberArray(value: unknown): value is number[] {
-  return Array.isArray(value) && value.every(isFiniteNumber);
-}
-
 export function isL1ChapterNode(value: unknown): value is L1ChapterNode {
   if (!isRecord(value)) {
     return false;
@@ -43,22 +38,9 @@ export function isL1ChapterNode(value: unknown): value is L1ChapterNode {
     isFiniteNumber(value.to) &&
     typeof value.coreThesis === "string" &&
     isStringArray(value.keyEntities) &&
-    isNumberArray(value.quoteLineNumbers) &&
     (value.startLineNumber === undefined || isFiniteNumber(value.startLineNumber)) &&
     (value.endLineNumber === undefined || isFiniteNumber(value.endLineNumber)) &&
     (value.missingSummary === undefined || typeof value.missingSummary === "boolean")
-  );
-}
-
-export function isL1QuoteRef(value: unknown): value is L1QuoteRef {
-  if (!isRecord(value)) {
-    return false;
-  }
-  return (
-    isFiniteNumber(value.from) &&
-    typeof value.content === "string" &&
-    isFiniteNumber(value.lineNumber) &&
-    (value.chapterIndex === undefined || isFiniteNumber(value.chapterIndex))
   );
 }
 
@@ -73,8 +55,7 @@ export function isL1VideoIndexRecordShape(value: unknown): value is RawL1VideoIn
     typeof value.sourceKey === "string" &&
     typeof value.subtitleSignature === "string" &&
     typeof value.globalSummary === "string" &&
-    Array.isArray(value.chapters) &&
-    Array.isArray(value.quotes)
+    Array.isArray(value.chapters)
   );
 }
 
@@ -87,8 +68,7 @@ export function isL1VideoIndexCacheRecord(value: unknown): value is L1VideoIndex
     isFiniteNumber(value.lineCount) &&
     isFiniteNumber(value.createdAt) &&
     isFiniteNumber(value.updatedAt) &&
-    value.chapters.every(isL1ChapterNode) &&
-    value.quotes.every(isL1QuoteRef)
+    value.chapters.every(isL1ChapterNode)
   );
 }
 
@@ -100,7 +80,6 @@ export function parseL1VideoIndexCacheRecord(value: unknown): L1VideoIndexCacheR
     return null;
   }
   const chapters = value.chapters.filter(isL1ChapterNode);
-  const quotes = value.quotes.filter(isL1QuoteRef);
   const inferredDuration = chapters.reduce((max, chapter) => Math.max(max, chapter.to, chapter.from), 0);
   const videoDuration = isFiniteNumber(value.videoDuration) ? value.videoDuration : inferredDuration;
   const lineCount = isFiniteNumber(value.lineCount) ? value.lineCount : 0;
@@ -116,7 +95,6 @@ export function parseL1VideoIndexCacheRecord(value: unknown): L1VideoIndexCacheR
     lineCount,
     globalSummary: value.globalSummary,
     chapters,
-    quotes,
     createdAt,
     updatedAt
   };

@@ -43,7 +43,7 @@ function makeChapterSeries(count: number, stepSec: number, titleSuffix = "") {
 }
 
 describe("live-context-budget 三档容量预算装配器", () => {
-  it("短片命中档位 A（<= 1500 字符），保留完整章节、逐章概览与金句", () => {
+  it("短片命中档位 A（<= 1500 字符），保留完整章节、逐章概览与压缩摘要", () => {
     const context = makeBaseVideo({
       chapters: [
         { from: 0, to: 90, title: "导言" },
@@ -57,7 +57,6 @@ describe("live-context-budget 三档容量预算装配器", () => {
           { from: 0, to: 90, time: "0:00", title: "导言", summary: "说明全双工低延迟目标" },
           { from: 90, to: 240, time: "1:30", title: "核心链路", summary: "拆解端到端媒体帧时序" }
         ],
-        quotes: [{ from: 125, time: "2:05", content: "首包发声延迟决定交互质感。" }],
         statusText: ""
       },
       compressedSummaryMarkdown: "## 成稿笔记\n\n短片成稿补充：前端采集 16kHz PCM 后经端口转推。"
@@ -72,11 +71,29 @@ describe("live-context-budget 三档容量预算装配器", () => {
     expect(result.includedChapters).toBe(2);
     expect(result.text).toContain("0:00 导言：说明全双工低延迟目标");
     expect(result.text).toContain("1:30 核心链路：拆解端到端媒体帧时序");
-    expect(result.text).toContain("2:05 首包发声延迟决定交互质感。");
     expect(result.text).toContain("前端采集 16kHz PCM 后经端口转推。");
+    expect(result.text).not.toContain("金句");
+    expect(result.text).not.toContain("关键原话");
   });
 
-  it("长课程命中档位 B（> 1500 且章节 <= 40），剥离逐章正文/金句/分段小结并保留全部章节骨架", () => {
+  it("旧概览中的 quotes 字段不再进入上下文预算", () => {
+    const legacyOverview = {
+      phase: "ready" as const,
+      coverage: "complete" as const,
+      summary: "全片紧凑介绍。",
+      chapters: [],
+      quotes: [{ from: 125, time: "2:05", content: "旧金句不应输出。" }],
+      statusText: ""
+    };
+    const result = assembleLiveContextBudget(makeBaseVideo({ overview: legacyOverview }));
+
+    expect(result.text).toContain("全片简介：全片紧凑介绍。");
+    expect(result.text).not.toContain("旧金句不应输出");
+    expect(result.text).not.toContain("金句");
+    expect(result.text).not.toContain("关键原话");
+  });
+
+  it("长课程命中档位 B（> 1500 且章节 <= 40），剥离逐章正文与分段小结并保留全部章节骨架", () => {
     const chapters = makeChapterSeries(18, 120);
     const longNote = "成稿笔记核心导读：本课程系统讲授分布式一致性、状态机复制、快照压缩与客户端重连机制。".repeat(12);
     const segmentSummaries = Array.from(
@@ -91,9 +108,6 @@ describe("live-context-budget 三档容量预算装配器", () => {
         coverage: "complete",
         summary: "长课程全片简介：深入讲解分布式共识工程落地。".repeat(14),
         chapters,
-        quotes: [
-          { from: 150, time: "2:30", content: "这条金句在档位 B 应当被剥离以节省常驻 Token。" }
-        ],
         statusText: ""
       },
       compressedSummaryMarkdown: `## 分段小结\n\n${segmentSummaries}\n\n## 成稿笔记\n\n${longNote}`
@@ -112,7 +126,6 @@ describe("live-context-budget 三档容量预算装配器", () => {
     expect(result.text).not.toContain("分段小结冗余文本");
     expect(result.text).not.toContain("## 分段小结");
     expect(result.text).not.toContain("金句");
-    expect(result.text).not.toContain("这条金句在档位 B 应当被剥离");
   });
 
   it("超长多章节视频命中档位 C（150 章跨 4 小时），合并顶层区间并严守 3000 字符硬上限", () => {
@@ -125,7 +138,6 @@ describe("live-context-budget 三档容量预算装配器", () => {
         coverage: "complete",
         summary: "超长录播导读：从引导流程到存储引擎的完整架构梳理。".repeat(20),
         chapters,
-        quotes: [{ from: 7200, time: "2:00:00", content: "不应进入 C 档的金句。" }],
         statusText: ""
       }
     });
@@ -139,7 +151,7 @@ describe("live-context-budget 三档容量预算装配器", () => {
     expect(result.text).toContain("已合并为");
     expect(result.text).toContain("- 0:00 第1节 模块拆解");
     expect(result.text).toContain("- 3:58:24 第150节 模块拆解");
-    expect(result.text).not.toContain("不应进入 C 档的金句");
+    expect(result.text).not.toContain("金句");
   });
 
   it("章节数 <= 40 但超长标题含 emoji 溢出档位 B 时自动降级至 C 档且不劈开 UTF-16 代理对", () => {
@@ -151,7 +163,6 @@ describe("live-context-budget 三档容量预算装配器", () => {
         coverage: "complete",
         summary: "导读正文🚀".repeat(80),
         chapters,
-        quotes: [],
         statusText: ""
       }
     });
@@ -224,7 +235,6 @@ describe("live-context-budget 三档容量预算装配器", () => {
           { from: 5, to: 150, time: "00:05", title: "五秒章节", summary: "" },
           { from: 150, to: 3725, time: "02:30", title: "两分半章节", summary: "" }
         ],
-        quotes: [{ from: 5, time: "00:05", content: "五秒金句" }],
         statusText: ""
       }
     });
@@ -234,7 +244,6 @@ describe("live-context-budget 三档容量预算装配器", () => {
     expect(result.text).toContain("0:05 五秒章节");
     expect(result.text).toContain("2:30 两分半章节");
     expect(result.text).toContain("1:02:05 小时级章节");
-    expect(result.text).toContain("- 0:05 五秒金句");
     expect(result.text).not.toMatch(/(?:^|[^:\d])0\d:\d{2}/);
     expect(result.text).not.toMatch(/\b\d+s\s/);
     expect(result.text.indexOf("0:05 五秒章节")).toBeLessThan(result.text.indexOf("2:30 两分半章节"));
@@ -258,7 +267,6 @@ describe("live-context-budget 三档容量预算装配器", () => {
           coverage: "none",
           summary: "",
           chapters: [],
-          quotes: [],
           statusText: "当前视频没有可用字幕，暂时无法生成全片概览。"
         }
       })
@@ -275,7 +283,6 @@ describe("live-context-budget 三档容量预算装配器", () => {
           coverage: "partial",
           summary: "部分完成简介。".repeat(30),
           chapters: makeChapterSeries(80, 90),
-          quotes: [],
           failedRanges: [{ from: 120, to: 300 }],
           statusText: "覆盖不完整：1 段字幕生成失败；不得当作完整全片总结。"
         }

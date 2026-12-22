@@ -177,9 +177,10 @@ describe("多站点导出模板、{{videoId}}/{{site}} 与 bilingualDisplayOrder
     vi.restoreAllMocks();
   });
 
-  it("NOTE_TEMPLATE_VARIABLES_HELP 包含 {{videoId}} 与 {{site}}，YouTube 默认模板与自定义模板行为正确且零内部键泄漏", () => {
+  it("NOTE_TEMPLATE_VARIABLES_HELP 包含 {{videoId}} 与 {{site}} 且不再含 {{quotes}}，YouTube 默认模板与自定义模板行为正确且零内部键泄漏", () => {
     expect(NOTE_TEMPLATE_VARIABLES_HELP).toContain("{{videoId}}");
     expect(NOTE_TEMPLATE_VARIABLES_HELP).toContain("{{site}}");
+    expect(NOTE_TEMPLATE_VARIABLES_HELP).not.toContain("{{quotes}}");
 
     const ytVars = buildNoteTemplateVariables({
       meta: {
@@ -194,8 +195,7 @@ describe("多站点导出模板、{{videoId}}/{{site}} 与 bilingualDisplayOrder
       body: [{ from: 10, to: 15, content: "Hello world" }],
       overview: {
         summary: "概览摘要",
-        chapters: [{ from: 0, to: 60, title: "Intro", summary: "Kickoff" }],
-        quotes: [{ from: 10, content: "Hello world" }]
+        chapters: [{ from: 0, to: 60, title: "Intro", summary: "Kickoff" }]
       }
     });
 
@@ -210,6 +210,8 @@ describe("多站点导出模板、{{videoId}}/{{site}} 与 bilingualDisplayOrder
     expect(defaultRendered).not.toContain('bvid: "');
     expect(defaultRendered).not.toContain("- UP主：");
     expect(defaultRendered).not.toContain("yt~");
+    expect(defaultRendered).not.toContain("## 金句");
+    expect(defaultRendered).not.toContain("Hello world");
 
     const normalizedDefaultRendered = renderNoteTemplate(DEFAULT_NOTE_TEMPLATE, ytVars);
     expect(normalizedDefaultRendered).toBe(defaultRendered);

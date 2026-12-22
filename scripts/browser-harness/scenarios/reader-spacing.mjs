@@ -64,12 +64,8 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
         hasConclusion: true,
         summary: "把笔记和视频时间戳放在一起，复习时就能直接回到原片，核对说话人的完整表述。",
         chapters: [
-          { from: 0, to: 65, title: "怎样判断一条笔记是否值得保留", summary: "先用**自己的话**写下观点。\\n\\n如果省略一句话就会改变原意，再摘录这句原话。" },
-          { from: 65, to: 120, title: "一份读书笔记的三次修订", summary: "- 2024-03 初稿：记录书名和页码。\\n- 2024-05 二稿：补上视频中的例子。\\n- 2024-09 定稿：核对原话与时间。" }
-        ],
-        quotes: [
-          { from: 34, content: "读笔记的人也应该能找到原文。", verbatim: true },
-          { from: 80, content: "每条笔记都可以回到原视频。" }
+          { from: 0, to: 65, title: "怎样判断一条笔记是否值得保留", summary: "先用**自己的话**写下观点。\\n\\n如果省略一句话就会改变原意，再摘录这句原话。\\n\\n> [0:34] 读笔记的人也应该能找到原文。" },
+          { from: 65, to: 120, title: "一份读书笔记的三次修订", summary: "- 2024-03 初稿：记录书名和页码。\\n- 2024-05 二稿：补上视频中的例子。\\n- 2024-09 定稿：核对原话与时间。\\n\\n> [1:20] 每条笔记都可以回到原视频。" }
         ]
       }
     });
@@ -100,11 +96,13 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
           detail: description.top - box(".biliscript-reading-ov-chapter-seek").bottom,
           fullWidth: Math.abs(description.width - first.width) < 1,
           paragraph: next.top - lead.bottom,
-          quoteFits: inlineQuote.height > 0 && inlineQuote.top >= description.bottom && inlineQuote.bottom <= first.bottom,
+          quoteFits: inlineQuote.height > 0 && inlineQuote.top >= description.top &&
+            inlineQuote.bottom <= description.bottom + 0.5 && inlineQuote.bottom <= first.bottom,
           marks,
           timelineFits: timeline.height > 0 && timeline.left >= second.left && timeline.right <= second.right,
           item: second.top - first.bottom,
-          section: box(".biliscript-reading-ov-section[data-overview-section='quotes']").top - second.bottom,
+          section: box(".biliscript-reading-ov-section[data-overview-section='chapters']").top -
+            box(".biliscript-reading-ov-section[data-overview-section='summary']").bottom,
           collapsedGap: box(".biliscript-agent-mcp-tools-collapse").top - box(".biliscript-agent-mcp-top").bottom,
           overflow: Math.max(view.scrollWidth - view.clientWidth, scroll.scrollWidth - scroll.clientWidth,
             mcp.scrollWidth - mcp.clientWidth)

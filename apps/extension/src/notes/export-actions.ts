@@ -122,8 +122,7 @@ async function renderCurrentVideoNoteWithSettings(
     overview: analysis
       ? {
           summary: analysis.summary,
-          chapters: analysis.chapters,
-          quotes: analysis.quotes
+          chapters: analysis.chapters
         }
       : null,
     highlights,

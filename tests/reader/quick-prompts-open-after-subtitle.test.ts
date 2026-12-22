@@ -21,7 +21,7 @@ vi.mock("../../apps/extension/src/core/provider-http-offscreen.js", () => ({
   offscreenProviderHttp: mocks.offscreenProviderHttp
 }));
 vi.mock("../../apps/extension/src/ai/analysis.js", () => ({
-  runOverviewAnalysis: vi.fn(async () => ({ chapters: [], quotes: [], failedRanges: [] }))
+  runOverviewAnalysis: vi.fn(async () => ({ chapters: [], failedRanges: [] }))
 }));
 
 const PAGE_BVID = "BV1test000000";

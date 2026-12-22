@@ -81,6 +81,7 @@ internal fun OverviewPanel(
     onJumpToBilibili: (Double) -> Unit,
     modifier: Modifier = Modifier,
     speechHost: ReaderHost? = null,
+    videoDurationSec: Double = 0.0,
     sourceChapters: List<OverviewChapter> = emptyList(),
     waitingForChat: Boolean = false,
     activeSubtitleTask: ActiveTaskItem? = null,
@@ -231,8 +232,6 @@ internal fun OverviewPanel(
                 }
             }
         }
-        val quote = overview?.quotes?.firstOrNull { it.verbatim && it.timeSec != null }
-        val quoteIndex = quote?.timeSec?.let { time -> chapters.indexOfLast { it.timeSec <= time } }
         if (chapters.isNotEmpty()) {
             Column(
                 modifier = Modifier.fillMaxWidth().testTag("reader_overview_chapters_section"),
@@ -264,12 +263,16 @@ internal fun OverviewPanel(
                             }
                         }
                         if (chapter.summary.isNotBlank()) {
-                            OverviewText(chapter.summary, "chapter_$index", style = chapterStyle)
+                            OverviewText(
+                                chapter.summary,
+                                "chapter_$index",
+                                style = chapterStyle,
+                                chapterMarkdown = true,
+                                maxTimestampSeconds = videoDurationSec,
+                                onJumpToSeconds = onJumpToBilibili
+                            )
                         } else if (loading) {
                             Column(Modifier.fillMaxWidth()) { OverviewPlaceholder(chapterStyle, CHAPTER_LINES) }
-                        }
-                        if (quoteIndex == index && quote?.timeSec != null) {
-                            OverviewExcerpt(quote.content, quote.timeSec, onJumpToBilibili)
                         }
                     }
                 }

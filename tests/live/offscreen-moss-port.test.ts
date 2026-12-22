@@ -505,8 +505,7 @@ describe("attachMossLivePort subtitle tool bridge", () => {
       ok: true,
       coverage: "complete",
       summary: "总结完成",
-      chapters: [],
-      quotes: []
+      chapters: []
     };
     port.simulateMessage({ action: "tool_result", callId: "sum-call-1", result: overviewResponse });
 

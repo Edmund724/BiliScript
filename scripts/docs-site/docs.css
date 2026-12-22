@@ -1710,31 +1710,6 @@ body {
   color: var(--bs-accent);
 }
 
-.wb-quote-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.wb-quote-icon-btn {
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: var(--bs-radius-pill);
-  background: transparent;
-  color: var(--bs-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 150ms var(--bs-ease-out), color 150ms var(--bs-ease-out);
-}
-
-.wb-quote-icon-btn:hover {
-  background: var(--bs-fill-hover);
-  color: var(--bs-accent);
-}
-
 .wb-user-turn {
   display: grid;
   justify-items: end;

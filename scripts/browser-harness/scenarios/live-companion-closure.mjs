@@ -153,8 +153,8 @@ function installWorkerFixtures(handle) {
         const prompt = JSON.stringify(body.messages || []);
         const content = prompt.includes("3 个")
           ? '["视频讲了什么？","有哪些关键结论？","如何应用这些结论？"]'
-          : prompt.includes('"chapters"') || prompt.includes("关键原话") || prompt.includes("整理这期视频")
-            ? '{"summary":"受控概览摘要","chapters":[],"keyQuotes":[]}'
+          : prompt.includes('"chapters"') || prompt.includes("hasConclusion") || prompt.includes("整理这期视频")
+            ? '{"summary":"受控概览摘要","chapters":[]}'
             : prompt.includes("伴看文本会话保留")
               ? "普通文本会话回答仍在"
               : "# 伴看分析结果\n\n### [0:02] 核心论点\n伴看与文本会话相互独立，刷新后仍可回看本条记录。";

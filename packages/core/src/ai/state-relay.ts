@@ -1,23 +1,20 @@
 import { isRecord } from "../shared/record.js";
 import { formatClock, parseClock } from "../shared/clock-text.js";
 import { truncateWithEllipsis } from "../shared/text-primitives.js";
-import { joinSubtitleText } from "../subtitle/text-classification.js";
 import { MATERIAL_BUDGET_CHARS, SEGMENT_INPUT_CHARS } from "./budgeter.js";
 import { parseLooseJson, stripModelReasoningAndFences } from "./json-repair.js";
 import {
-  computeLocalTextSimilarity,
   estimateCompactPromptTokens,
   findLineIndexByLineNumber,
   normalizeL0SubtitleLines,
   parseL0SecondsValue
 } from "./l0-bm25.js";
-import { MAX_ANALYSIS_CHAPTERS, isSourceQuote, type AnalysisChapter, type AnalysisQuote } from "./analysis-validate.js";
+import { MAX_ANALYSIS_CHAPTERS, MAX_CHAPTER_SUMMARY_CHARS, type AnalysisChapter } from "./analysis-validate.js";
 import type { ChapterPlan } from "./chapter-plan.js";
 import {
   LONG_VIDEO_DURATION_THRESHOLD_SECONDS,
   type L0SubtitleLine,
   type L1ChapterNode,
-  type L1QuoteRef,
   type RelayActiveTopic,
   type StateRelayCard
 } from "./long-video-hybrid-types.js";
@@ -31,9 +28,6 @@ export const RELAY_WINDOW_MAX_CHARS = SEGMENT_INPUT_CHARS;
 
 const RELAY_OVERLAP_MAX_LINES = 4;
 const RELAY_OVERLAP_MAX_CHARS = 400;
-const QUOTE_OFFSET_RADIUS = 5;
-const QUOTE_MAX_SPAN_LINES = 8;
-const MAX_RELAY_QUOTES = 50;
 
 const STATE_CARD_SUMMARY_MAX_CHARS = 80;
 const STATE_CARD_MAX_THREADS = 3;
@@ -76,16 +70,13 @@ export interface DecideOverviewRelayOptions extends BuildRelayWindowsOptions {
 export interface RawRelayStepData {
   nextStateCard: StateRelayCard;
   chapters: L1ChapterNode[];
-  quotes: Array<L1QuoteRef & { inline?: true }>;
   windowSummary: string;
   usedFallbackParser?: boolean;
 }
 
 export interface MergedRelayResult {
   chapters: AnalysisChapter[];
-  quotes: AnalysisQuote[];
   l1Chapters: L1ChapterNode[];
-  l1Quotes: L1QuoteRef[];
   finalStateCard: StateRelayCard | null;
 }
 
@@ -293,7 +284,6 @@ function formatStateCardLines(
     entityMax: number;
     includeTopic: boolean;
     includeRecent: boolean;
-    includeCount: boolean;
   }
 ): string {
   const lines: string[] = [
@@ -320,9 +310,6 @@ function formatStateCardLines(
       `近章：${card.recentChapterTitles.slice(-2).map((t) => clampText(t, 16)).join("→")}`
     );
   }
-  if (opts.includeCount) {
-    lines.push(`金句数：${Math.max(0, card.collectedQuoteCount)}`);
-  }
   return lines.join("\n");
 }
 
@@ -330,11 +317,11 @@ export function serializeStateRelayCard(card: StateRelayCard | null | undefined)
   if (!card) {
     return "";
   }
-  const compactTier = { summaryMax: 40, maxThreads: 1, threadMax: 12, maxEntities: 3, entityMax: 10, includeTopic: false, includeRecent: false, includeCount: false };
+  const compactTier = { summaryMax: 40, maxThreads: 1, threadMax: 12, maxEntities: 3, entityMax: 10, includeTopic: false, includeRecent: false };
   const tiers = [
-    { summaryMax: 72, maxThreads: 3, threadMax: 22, maxEntities: 6, entityMax: 16, includeTopic: true, includeRecent: true, includeCount: true },
-    { summaryMax: 64, maxThreads: 2, threadMax: 18, maxEntities: 5, entityMax: 14, includeTopic: true, includeRecent: false, includeCount: false },
-    { summaryMax: 52, maxThreads: 2, threadMax: 14, maxEntities: 4, entityMax: 12, includeTopic: false, includeRecent: false, includeCount: false },
+    { summaryMax: 72, maxThreads: 3, threadMax: 22, maxEntities: 6, entityMax: 16, includeTopic: true, includeRecent: true },
+    { summaryMax: 64, maxThreads: 2, threadMax: 18, maxEntities: 5, entityMax: 14, includeTopic: true, includeRecent: false },
+    { summaryMax: 52, maxThreads: 2, threadMax: 14, maxEntities: 4, entityMax: 12, includeTopic: false, includeRecent: false },
     compactTier
   ];
   for (const tier of tiers) {
@@ -363,59 +350,6 @@ function parseLineNumberToken(value: unknown): number | null {
     }
   }
   return null;
-}
-
-function parseLineRangeFromRaw(raw: Record<string, unknown>): { startLine: number; endLine: number } | null {
-  const rangeArr = Array.isArray(raw.lineRange) ? raw.lineRange : Array.isArray(raw.lines) ? raw.lines : null;
-  if (rangeArr && rangeArr.length >= 1) {
-    const s = parseLineNumberToken(rangeArr[0]);
-    const e = rangeArr.length >= 2 ? parseLineNumberToken(rangeArr[1]) : s;
-    if (s !== null) {
-      const end = e !== null && e >= s ? e : s;
-      return { startLine: s, endLine: Math.min(end, s + QUOTE_MAX_SPAN_LINES - 1) };
-    }
-  }
-
-  const rangeStr =
-    typeof raw.lineRange === "string"
-      ? raw.lineRange
-      : typeof raw.lines === "string"
-        ? raw.lines
-        : null;
-  if (rangeStr) {
-    const m = rangeStr.trim().match(/(?:#?L?)(\d+)\s*[-~～到]\s*(?:#?L?)(\d+)/i);
-    if (m) {
-      const s = Number(m[1]);
-      const e = Number(m[2]);
-      if (Number.isInteger(s) && Number.isInteger(e) && s >= 0) {
-        const startLine = Math.min(s, e);
-        const endLine = Math.min(Math.max(s, e), startLine + QUOTE_MAX_SPAN_LINES - 1);
-        return { startLine, endLine };
-      }
-    }
-    const single = parseLineNumberToken(rangeStr);
-    if (single !== null) {
-      return { startLine: single, endLine: single };
-    }
-  }
-
-  const startCandidate =
-    parseLineNumberToken(raw.startLine) ??
-    parseLineNumberToken(raw.startLineNumber) ??
-    parseLineNumberToken(raw.fromLine) ??
-    parseLineNumberToken(raw.lineNumber) ??
-    parseLineNumberToken(raw.line);
-  if (startCandidate === null) {
-    return null;
-  }
-  const endCandidate =
-    parseLineNumberToken(raw.endLine) ??
-    parseLineNumberToken(raw.endLineNumber) ??
-    parseLineNumberToken(raw.toLine) ??
-    startCandidate;
-  const startLine = Math.min(startCandidate, endCandidate);
-  const endLine = Math.min(Math.max(startCandidate, endCandidate), startLine + QUOTE_MAX_SPAN_LINES - 1);
-  return { startLine, endLine };
 }
 
 function parseSecondsField(raw: Record<string, unknown>, keys: readonly string[]): number | null {
@@ -453,158 +387,6 @@ function parseStringArray(value: unknown, maxItems: number, maxItemLen: number):
     }
   }
   return out;
-}
-
-function joinL0RangeContent(slice: readonly L0SubtitleLine[]): string {
-  let acc = "";
-  for (const line of slice) {
-    acc = joinSubtitleText(acc, line.content);
-  }
-  return acc.trim();
-}
-
-export function backfillQuoteFromL0(
-  allLines: readonly L0SubtitleLine[],
-  rawQuote: unknown,
-  bounds?: { minLineNumber?: number; maxLineNumber?: number; minSeconds?: number; maxSeconds?: number }
-): L1QuoteRef | null {
-  if (!Array.isArray(allLines) || allLines.length === 0 || !isRecord(rawQuote)) {
-    return null;
-  }
-  const hintText = clampText(rawQuote.hint ?? rawQuote.quote ?? rawQuote.content ?? rawQuote.text ?? "", 300);
-  const timestampSec = parseSecondsField(rawQuote, ["timestampSeconds", "from", "startSeconds", "timestamp"]);
-  const range = parseLineRangeFromRaw(rawQuote);
-
-  const minIdx =
-    bounds?.minLineNumber !== undefined
-      ? Math.max(0, findLineIndexByLineNumber(allLines, bounds.minLineNumber))
-      : 0;
-  const maxIdx =
-    bounds?.maxLineNumber !== undefined
-      ? Math.min(allLines.length - 1, Math.max(minIdx, findLineIndexByLineNumber(allLines, bounds.maxLineNumber)))
-      : allLines.length - 1;
-
-  if (range) {
-    const sIdx = findLineIndexByLineNumber(allLines, range.startLine);
-    const eIdx = findLineIndexByLineNumber(allLines, range.endLine);
-    if (sIdx >= 0 && eIdx >= sIdx) {
-      if (bounds?.minLineNumber !== undefined && allLines[sIdx].lineNumber < bounds.minLineNumber) {
-        return null;
-      }
-      if (bounds?.maxLineNumber !== undefined && allLines[sIdx].lineNumber > bounds.maxLineNumber) {
-        return null;
-      }
-      const clampedEndIdx = Math.min(eIdx, maxIdx);
-      let chosenStart = sIdx;
-      let chosenEnd = clampedEndIdx;
-
-      if (hintText) {
-        const spanLen = chosenEnd - chosenStart + 1;
-        const baseScore = computeLocalTextSimilarity(
-          hintText,
-          joinL0RangeContent(allLines.slice(chosenStart, chosenEnd + 1))
-        );
-        if (baseScore < 0.45) {
-          let bestScore = baseScore;
-          const searchLo = Math.max(minIdx, sIdx - QUOTE_OFFSET_RADIUS);
-          const searchHi = Math.min(maxIdx, sIdx + QUOTE_OFFSET_RADIUS);
-          for (let candStart = searchLo; candStart <= searchHi; candStart += 1) {
-            for (const candSpan of spanLen > 1 ? [spanLen, 1] : [1, 2]) {
-              const candEnd = Math.min(maxIdx, candStart + candSpan - 1);
-              const score = computeLocalTextSimilarity(
-                hintText,
-                joinL0RangeContent(allLines.slice(candStart, candEnd + 1))
-              );
-              if (score > bestScore + 0.15 && score >= 0.35) {
-                bestScore = score;
-                chosenStart = candStart;
-                chosenEnd = candEnd;
-              }
-            }
-          }
-        }
-      }
-
-      const matchedSlice = allLines.slice(chosenStart, chosenEnd + 1);
-      const verbatim = joinL0RangeContent(matchedSlice);
-      if (!verbatim) {
-        return null;
-      }
-      return {
-        from: Math.floor(matchedSlice[0].from),
-        content: verbatim,
-        lineNumber: matchedSlice[0].lineNumber
-      };
-    }
-  }
-
-  if (timestampSec === null && !hintText) {
-    return null;
-  }
-  if (timestampSec !== null && bounds?.minSeconds !== undefined && timestampSec < bounds.minSeconds) {
-    return null;
-  }
-  if (timestampSec !== null && bounds?.maxSeconds !== undefined && timestampSec > bounds.maxSeconds) {
-    return null;
-  }
-
-  let bestStart = -1;
-  let bestEnd = -1;
-  let bestRank = Number.NEGATIVE_INFINITY;
-
-  for (let i = minIdx; i <= maxIdx; i += 1) {
-    const line = allLines[i];
-    const timeDist = timestampSec !== null ? Math.abs(line.from - timestampSec) : 0;
-    if (timestampSec !== null && timeDist > 45) {
-      continue;
-    }
-    if (!hintText) {
-      const rank = -timeDist;
-      if (rank > bestRank) {
-        bestRank = rank;
-        bestStart = i;
-        bestEnd = i;
-      }
-      continue;
-    }
-    for (const span of [1, 2, 3]) {
-      const end = Math.min(maxIdx, i + span - 1);
-      const text = joinL0RangeContent(allLines.slice(i, end + 1));
-      const sim = computeLocalTextSimilarity(hintText, text);
-      const rank = sim * 100 - timeDist * 0.2 - (span - 1) * 2;
-      if (rank > bestRank) {
-        bestRank = rank;
-        bestStart = i;
-        bestEnd = end;
-      }
-      if (end === i) break;
-    }
-  }
-
-  if (bestStart < 0 && hintText) {
-    for (let i = minIdx; i <= maxIdx; i += 1) {
-      const sim = computeLocalTextSimilarity(hintText, allLines[i].content);
-      if (sim >= 0.35 && sim > bestRank) {
-        bestRank = sim;
-        bestStart = i;
-        bestEnd = i;
-      }
-    }
-  }
-
-  if (bestStart < 0) {
-    return null;
-  }
-  const slice = allLines.slice(bestStart, bestEnd + 1);
-  const verbatim = joinL0RangeContent(slice);
-  if (!verbatim) {
-    return null;
-  }
-  return {
-    from: Math.floor(slice[0].from),
-    content: verbatim,
-    lineNumber: slice[0].lineNumber
-  };
 }
 
 interface ParsedRawStateCard {
@@ -711,7 +493,6 @@ function buildNextStateCard(
   previousCard: StateRelayCard | null,
   window: StateRelayWindow,
   windowChapters: readonly L1ChapterNode[],
-  windowQuotes: readonly L1QuoteRef[],
   fallbackSummary: string
 ): StateRelayCard {
   const prevEntities = previousCard?.confirmedEntities ?? [];
@@ -749,8 +530,7 @@ function buildNextStateCard(
     ...(activeTopic ? { activeTopic } : {}),
     confirmedEntities,
     openThreads,
-    recentChapterTitles,
-    collectedQuoteCount: (previousCard?.collectedQuoteCount ?? 0) + windowQuotes.length
+    recentChapterTitles
   };
 }
 
@@ -766,8 +546,7 @@ export function advanceFallbackStateCard(
     ...(previousCard?.activeTopic ? { activeTopic: previousCard.activeTopic } : {}),
     confirmedEntities: previousCard?.confirmedEntities ?? [],
     openThreads: previousCard?.openThreads ?? [],
-    recentChapterTitles: previousCard?.recentChapterTitles ?? [],
-    collectedQuoteCount: previousCard?.collectedQuoteCount ?? 0
+    recentChapterTitles: previousCard?.recentChapterTitles ?? []
   };
 }
 
@@ -777,10 +556,8 @@ function fallbackParseRelayText(
 ): {
   summary: string;
   chapters: Array<{ title: string; timestampSeconds: number; summary: string }>;
-  quotes: Array<{ lineNumber?: number; timestampSeconds?: number; quote: string }>;
 } {
   const chapters: Array<{ title: string; timestampSeconds: number; summary: string }> = [];
-  const quotes: Array<{ lineNumber?: number; timestampSeconds?: number; quote: string }> = [];
   const textLines = cleanedText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
   for (const line of textLines) {
@@ -798,28 +575,16 @@ function fallbackParseRelayText(
         continue;
       }
     }
-
-    const quoteMatch = line.match(/(?:#?L)(\d+)\s*[：:「"']?([^」"']+)/i);
-    if (quoteMatch) {
-      const ln = Number(quoteMatch[1]);
-      const quoteText = (quoteMatch[2] ?? "").trim();
-      if (Number.isInteger(ln) && ln >= window.startLineNumber && ln <= window.endLineNumber && quoteText) {
-        quotes.push({ lineNumber: ln, quote: quoteText });
-      }
-    }
   }
 
   const proseFallback = textLines.find((l) => !l.startsWith("{") && !l.startsWith("}") && l.length >= 8) ?? "";
   return {
     summary: clampText(proseFallback, STATE_CARD_SUMMARY_MAX_CHARS),
-    chapters,
-    quotes
+    chapters
   };
 }
 
 export interface ParseStateRelayOutputContext {
-  readingOverview?: boolean;
-  allowInline?: boolean;
   allLines: readonly L0SubtitleLine[];
   window: StateRelayWindow;
   previousStateCard: StateRelayCard | null;
@@ -829,7 +594,6 @@ export interface ParseStateRelayOutputContext {
 
 interface ParsedRelayEnvelope {
   rawChapters: unknown[];
-  rawQuotes: unknown[];
   rawSummary: unknown;
   parsedCard: ParsedRawStateCard | null;
   usedFallbackParser: boolean;
@@ -850,16 +614,8 @@ function parseRelayEnvelope(
             : Array.isArray(parsed.nodes)
               ? parsed.nodes
               : [];
-        const rawQuotes = Array.isArray(parsed.keyQuotes)
-          ? parsed.keyQuotes
-          : Array.isArray(parsed.quotes)
-            ? parsed.quotes
-            : Array.isArray(parsed.highlights)
-              ? parsed.highlights
-              : [];
         return {
           rawChapters,
-          rawQuotes,
           rawSummary: parsed.summary ?? parsed.windowSummary,
           parsedCard: parseRawStateCard(parsed, ctx.window),
           usedFallbackParser: false
@@ -872,7 +628,6 @@ function parseRelayEnvelope(
   const heuristic = fallbackParseRelayText(cleaned, ctx.window);
   return {
     rawChapters: heuristic.chapters,
-    rawQuotes: heuristic.quotes,
     rawSummary: heuristic.summary,
     parsedCard: null,
     usedFallbackParser: true
@@ -924,9 +679,11 @@ export function parseStateRelayOutput(
       }
 
       const explicitTo = parseSecondsField(item, ["to", "endSeconds", "endTimestampSeconds", "endTime"]);
-      const coreThesis = truncateWithEllipsis(item.summary ?? item.coreThesis ?? item.thesis ?? item.description ?? "", 600, {
-        singleLine: !ctx.readingOverview
-      });
+      const coreThesis = truncateWithEllipsis(
+        item.summary ?? item.coreThesis ?? item.thesis ?? item.description ?? "",
+        MAX_CHAPTER_SUMMARY_CHARS,
+        { singleLine: false }
+      );
       const keyEntities = parseStringArray(
         item.keyEntities ?? item.entities ?? item.keywords ?? item.terms,
         6,
@@ -962,53 +719,9 @@ export function parseStateRelayOutput(
         to,
         coreThesis: curr.coreThesis,
         keyEntities: curr.keyEntities,
-        quoteLineNumbers: [],
         ...(curr.startLineNumber !== undefined ? { startLineNumber: curr.startLineNumber } : {}),
         ...(curr.endLineNumber !== undefined ? { endLineNumber: curr.endLineNumber } : {})
       });
-    }
-  }
-
-  const quotes: RawRelayStepData["quotes"] = [];
-  const seenQuoteKeys = new Set<string>();
-  for (const rawQuote of envelope.rawQuotes.slice(0, MAX_RELAY_QUOTES)) {
-    const backfilled = backfillQuoteFromL0(ctx.allLines, rawQuote, {
-      minLineNumber: ctx.window.startLineNumber,
-      maxLineNumber: ctx.window.endLineNumber,
-      minSeconds: ctx.window.fromSeconds,
-      maxSeconds: ctx.window.toSeconds
-    });
-    if (!backfilled) {
-      continue;
-    }
-    const dedupKey = `${backfilled.lineNumber}:${backfilled.content}`;
-    if (seenQuoteKeys.has(dedupKey)) {
-      continue;
-    }
-    seenQuoteKeys.add(dedupKey);
-    const inline = ctx.allowInline && isRecord(rawQuote) && rawQuote.inline === true &&
-      parseLineRangeFromRaw(rawQuote)?.startLine === backfilled.lineNumber;
-    quotes.push(inline ? { ...backfilled, inline: true } : backfilled);
-  }
-  quotes.sort((a, b) => a.from - b.from || a.lineNumber - b.lineNumber);
-
-  for (const quote of quotes) {
-    let ownerIdx = -1;
-    for (let i = 0; i < parsedChapters.length; i += 1) {
-      const chapter = parsedChapters[i];
-      if (chapter && chapter.from <= quote.from) {
-        ownerIdx = i;
-      } else {
-        break;
-      }
-    }
-    const ownerChapter = ownerIdx >= 0 ? parsedChapters[ownerIdx] : undefined;
-    if (ownerChapter) {
-      quote.chapterIndex = ownerIdx;
-      parsedChapters[ownerIdx] = {
-        ...ownerChapter,
-        quoteLineNumbers: [...ownerChapter.quoteLineNumbers, quote.lineNumber]
-      };
     }
   }
 
@@ -1023,14 +736,12 @@ export function parseStateRelayOutput(
     ctx.previousStateCard,
     ctx.window,
     parsedChapters,
-    quotes,
     fallbackWindowSummary
   );
 
   return {
     nextStateCard,
     chapters: parsedChapters,
-    quotes,
     windowSummary: fallbackWindowSummary,
     ...(usedFallbackParser ? { usedFallbackParser: true } : {})
   };
@@ -1044,8 +755,6 @@ export function mergeRelayOutcomes(
 ): MergedRelayResult {
   const rawChapters: L1ChapterNode[] = [];
   const seenChapterFrom = new Set<number>();
-  const rawQuotes: RawRelayStepData["quotes"] = [];
-  const seenQuoteKey = new Set<string>();
   let finalStateCard: StateRelayCard | null = null;
 
   for (const step of steps) {
@@ -1057,14 +766,6 @@ export function mergeRelayOutcomes(
       }
       seenChapterFrom.add(ch.from);
       rawChapters.push(ch);
-    }
-    for (const q of step.quotes) {
-      const key = `${q.lineNumber}:${q.content}`;
-      if (seenQuoteKey.has(key)) {
-        continue;
-      }
-      seenQuoteKey.add(key);
-      rawQuotes.push(q);
     }
   }
 
@@ -1089,11 +790,6 @@ export function mergeRelayOutcomes(
     }
   }
 
-  const sortedQuotes = rawQuotes
-    .slice()
-    .sort((a, b) => a.from - b.from || a.lineNumber - b.lineNumber)
-    .slice(0, MAX_RELAY_QUOTES);
-
   const l1Chapters: L1ChapterNode[] = graftedChapters.map((ch, idx) => {
     const nextGrafted = graftedChapters[idx + 1];
     const nextFrom = nextGrafted !== undefined ? nextGrafted.from : null;
@@ -1116,51 +812,14 @@ export function mergeRelayOutcomes(
       to,
       coreThesis: ch.summary,
       keyEntities: matchedEntities,
-      quoteLineNumbers: [],
       ...(startLineNumber !== undefined && endLineNumber !== undefined ? { startLineNumber, endLineNumber } : {}),
       ...(ch.missingSummary ? { missingSummary: true } : {})
     };
   });
 
-  const chapterQuoteSets = l1Chapters.map(() => new Set<number>());
-  const l1Quotes: L1QuoteRef[] = sortedQuotes.map((q) => {
-    let ownerIdx: number | undefined;
-    for (let i = 0; i < l1Chapters.length; i += 1) {
-      const chapter = l1Chapters[i];
-      if (chapter && chapter.from <= q.from) {
-        ownerIdx = i;
-      } else {
-        break;
-      }
-    }
-    if (ownerIdx !== undefined && q.lineNumber >= 0) {
-      chapterQuoteSets[ownerIdx]?.add(q.lineNumber);
-    }
-    return {
-      from: q.from,
-      content: q.content,
-      lineNumber: q.lineNumber,
-      ...(ownerIdx !== undefined ? { chapterIndex: ownerIdx } : {})
-    };
-  });
-
-  const finalizedL1Chapters = l1Chapters.map((ch, idx) => ({
-    ...ch,
-    quoteLineNumbers: [...(chapterQuoteSets[idx] ?? [])].sort((a, b) => a - b)
-  }));
-
-  const inlineIndex = sortedQuotes.findIndex(quote => quote.inline === true && isSourceQuote(quote, allLines));
-  const uiQuotes: AnalysisQuote[] = l1Quotes.map((q, index) => ({
-    from: q.from,
-    content: q.content,
-    ...(index === inlineIndex ? { verbatim: true } : {})
-  }));
-
   return {
     chapters: graftedChapters,
-    quotes: uiQuotes,
-    l1Chapters: finalizedL1Chapters,
-    l1Quotes,
+    l1Chapters,
     finalStateCard
   };
 }

@@ -924,14 +924,13 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       });
       const { state } = await import("@biliscript/reader/state/page-state");
       const { buildClipOverviewIdentity, saveAnalysisFinal } = await import("../../apps/extension/src/ai/l1-chapter-index.js");
-      const identity = buildClipOverviewIdentity(state.clip);
-      await saveAnalysisFinal(identity.finalKey, {
+      const identity = buildClipOverviewIdentity(state.clip, { summary: true, chapters: true });
+      await saveAnalysisFinal(identity.effectiveFinalKey, {
         summary: "测试全片概览简介",
         chapters: [
           { from: 0, to: 30, title: "开篇简介", summary: "开篇" },
           { from: 90, to: 180, title: "核心原理", summary: "核心" }
-        ],
-        quotes: []
+        ]
       });
       await h.openReaderInPage();
       const childWin = await h.detachReader();

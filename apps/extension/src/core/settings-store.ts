@@ -211,7 +211,6 @@ const SETTINGS_SCHEMA_SPECS = {
   autoGenerateOverview: [booleanField(true), true],
   overviewAiSummary: [booleanField(true), true],
   overviewAiChapters: [booleanField(true), true],
-  overviewAiQuotes: [booleanField(true), true],
   summaryIncludeComments: [boolFalse, true],
   summaryIncludeDanmaku: [boolFalse, true],
   shortcuts: [normalizeShortcuts]
@@ -349,7 +348,8 @@ function applySubtitleTranslateModelNormalization(target: Record<string, unknown
 export const SYNC_SETTINGS_READ_DEFAULTS: Readonly<Record<string, unknown>> = Object.freeze({
   ...DEFAULT_SETTINGS,
   noteIncludeDateInFilename: null,
-  readerBilingualTargetLang: null
+  readerBilingualTargetLang: null,
+  overviewAiQuotes: null
 });
 
 function applyLegacySettingFallbacks(
@@ -366,6 +366,14 @@ function applyLegacySettingFallbacks(
   ) {
     target.readerBilingualTargetLang = source.liveInterpretTargetLang;
   }
+  if (
+    source.overviewAiSummary === false &&
+    source.overviewAiChapters === false &&
+    source.overviewAiQuotes === true
+  ) {
+    target.overviewAiSummary = true;
+  }
+  delete target.overviewAiQuotes;
 }
 
 export function normalizeSettings(merged: Record<string, unknown>): Settings {
@@ -404,6 +412,15 @@ export function normalizeSettingsPatch(settings: unknown): Partial<KnownSettings
     }
     const schema = SETTINGS_SCHEMA[key];
     normalized[key] = schema.kind === "passthrough" ? value : schema.normalize(value);
+  }
+  const hasEntry = (key: string, value: unknown): boolean =>
+    entries.some(([entryKey, entryValue]) => entryKey === key && entryValue === value);
+  if (
+    hasEntry("overviewAiQuotes", true) &&
+    hasEntry("overviewAiSummary", false) &&
+    hasEntry("overviewAiChapters", false)
+  ) {
+    normalized.overviewAiSummary = true;
   }
   applySubtitleTranslateModelNormalization(normalized);
   return normalized as Partial<KnownSettings>;

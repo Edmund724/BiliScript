@@ -70,7 +70,7 @@ const zhLines = [
   "如果关键线索被淹没，再长的窗口也无法替我们思考。",
   "所以，压缩率和理解力必须一起提升。",
   "好的工具应当帮我们找到重点，而不是制造更多噪声。",
-  "这也是我们把章节、金句和对话放在一起的原因。",
+  "这也是我们把简介、章节和对话放在一起的原因。",
   "你可以先读概览，再沿着时间戳回到原视频。",
   "遇到疑问时，继续追问，不必离开当前页面。",
   "阅读因此变成了一条连续的路径。",
@@ -85,7 +85,7 @@ const enLines = [
   "When key clues get buried in noise, window size alone cannot think for us.",
   "Compression efficiency and comprehension have to scale together.",
   "A good tool should surface what matters instead of adding noise.",
-  "That is why chapters, key quotes, and Q&A live side by side here.",
+  "That is why summaries, chapters, and Q&A live side by side here.",
   "Skim the overview first, then jump straight back via timestamps.",
   "Ask follow-up questions in place without leaving the video page.",
   "Watching and reading merge into one continuous workflow.",
@@ -110,7 +110,7 @@ const overview = {
       from: 0,
       to: 120,
       title: "长上下文：更大的空间，不等于更好的理解",
-      summary: "区分上下文容量与跨段推理质量，定位长视频信息过载的根源。"
+      summary: "区分上下文容量与跨段推理质量，定位长视频信息过载的根源。\n\n> [1:36] 好的工具应当帮我们找到重点，而不是制造更多噪声。"
     },
     {
       from: 120,
@@ -122,18 +122,14 @@ const overview = {
       from: 245,
       to: 360,
       title: "证据锚定：让每次总结都能回到原始语境",
-      summary: "通过时间戳跳播与区间逐字稿核查，让每个结论都可回溯验证。"
+      summary: "通过时间戳跳播与区间逐字稿核查，让每个结论都可回溯验证。\n\n> [4:28] 最终我们记住的不是窗口长度，而是真正理解并内化的结构。"
     },
     {
       from: 360,
       to: 461,
       title: "从阅读到追问：把被动观看变成主动探索",
-      summary: "用章节建立骨架，用金句沉淀重点，再带着问题连续深挖细节。"
+      summary: "用章节建立骨架，用笔记沉淀重点，再带着问题连续深挖细节。"
     }
-  ],
-  quotes: [
-    { from: 96, content: "好的工具应当帮我们找到重点，而不是制造更多噪声。" },
-    { from: 268, content: "最终我们记住的不是窗口长度，而是真正理解并内化的结构。" }
   ]
 };
 
@@ -397,7 +393,7 @@ html.dark .up-panel-card {
             </div>
             <div class="slide-metrics">
               <div class="slide-metric-card"><div class="slide-metric-val">128K → 1M</div><div class="slide-metric-lbl">上下文容量演进</div></div>
-              <div class="slide-metric-card"><div class="slide-metric-val">章节 + 金句</div><div class="slide-metric-lbl">零迷失结构索引</div></div>
+              <div class="slide-metric-card"><div class="slide-metric-val">章节 + 引用</div><div class="slide-metric-lbl">零迷失结构索引</div></div>
               <div class="slide-metric-card"><div class="slide-metric-val">时间戳溯源</div><div class="slide-metric-lbl">逐句跳播与深挖</div></div>
             </div>
           </div>
@@ -1278,14 +1274,14 @@ function renderOverviewScript() {
       analysis: ${JSON.stringify(overview)},
       aiChapters: true,
       generatedFor: ${JSON.stringify(`${BILI_SAMPLE.bvid}|${BILI_SAMPLE.cid}`)},
-      sections: { summary: true, chapters: true, quotes: true }
+      sections: { summary: true, chapters: true }
     });
     if (typeof mod.stopReadingViewSync === 'function' && typeof mod.syncReadingViewPlayback === 'function') {
       mod.stopReadingViewSync();
       mod.syncReadingViewPlayback(false, 140);
       mod.stopReadingViewSync();
     }
-    return Boolean(document.querySelector('#biliscript-reading-overview-body .biliscript-reading-ov-quote-share'));
+    return Boolean(document.querySelector('#biliscript-reading-overview-body .biliscript-reading-ov-quote'));
   })()`;
 }
 
