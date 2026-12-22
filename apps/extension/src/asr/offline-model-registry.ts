@@ -1,4 +1,4 @@
-import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/presets";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/offline-asr-model";
 
 export const SENSEVOICE_SMALL_INT8_MODEL_ID = BUILTIN_OFFLINE_ASR_MODEL_ID;
 export const OCR_MODEL_ID = "pp-ocrv6-tiny";

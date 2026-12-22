@@ -1,4 +1,4 @@
-import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/presets";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/offline-asr-model";
 import type {
   OfflineAsrModelMessage,
   OfflineAsrModelResponse

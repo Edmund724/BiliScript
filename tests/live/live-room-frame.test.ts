@@ -38,14 +38,14 @@ describe("直播间内嵌播放器与按需内容脚本注册", () => {
     expect(LIVE_ROOM_CONTENT_SCRIPT).toEqual({
       id: LIVE_ROOM_SCRIPT_ID,
       matches: [LIVE_ROOM_ORIGIN_PATTERN],
-      js: ["entry/content-resident.iife.js"],
+      js: ["entry/content-resident.iife.js", "entry/live-caption.iife.js"],
       runAt: "document_idle",
       allFrames: true,
       persistAcrossSessions: true
     });
   });
 
-  it("仅在支持实时伴看且已授权时注册直播间脚本；未授权或撤销时注销；Firefox 短路", async () => {
+  it("直播间脚本仅在授权后注册，权限撤销时注销", async () => {
     let granted = false;
     const registered = new Map<string, chrome.scripting.RegisteredContentScript>();
     const addedListeners: Array<(perms: chrome.permissions.Permissions) => void> = [];
@@ -65,16 +65,7 @@ describe("直播间内嵌播放器与按需内容脚本注册", () => {
       return ids.filter((id) => registered.has(id)).map((id) => ({ id }));
     });
 
-    const firefoxRegistrar = createLiveRoomScriptRegistrar({
-      supportsLive: () => false,
-      permissions: { contains: vi.fn(async () => true) },
-      scripting: { registerContentScripts, unregisterContentScripts, getRegisteredContentScripts }
-    });
-    expect(await firefoxRegistrar.sync()).toEqual({ supported: false, granted: false, registered: false });
-    expect(registerContentScripts).not.toHaveBeenCalled();
-
     const registrar = createLiveRoomScriptRegistrar({
-      supportsLive: () => true,
       permissions: {
         contains: vi.fn(async () => granted),
         onAdded: { addListener: (fn) => addedListeners.push(fn) },

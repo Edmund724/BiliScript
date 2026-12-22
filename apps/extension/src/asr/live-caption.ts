@@ -5,6 +5,7 @@ import {
   DEFAULT_VAD_NEG_THRESHOLD, DEFAULT_VAD_SPEECH_THRESHOLD,
   VAD_FRAME_SAMPLES, VAD_SAMPLE_RATE, findLowestProbabilityValleyFrame
 } from "@biliscript/core/asr/vad-segmenter";
+import { MAX_PENDING_CAPTION_PACKETS } from "./live-caption-protocol.js";
 import type { OfflineAsrEngine } from "./offline-asr-engine.js";
 import type { OffscreenOfflineAsrRuntime } from "./offscreen-offline-asr-runtime.js";
 import type { SileroVadRunner } from "./silero-vad.js";
@@ -17,7 +18,6 @@ const DRAFT_INTERVAL = 15 * VAD_FRAME_SAMPLES;
 const FINAL_SILENCE = 15 * VAD_FRAME_SAMPLES;
 const MAX_DRAFT_LAG_MS = 96;
 const MAX_PACKET = 8192;
-const MAX_PENDING_PACKETS = 16;
 
 interface AudioPacket {
   readonly pcm: Int16Array;
@@ -127,7 +127,7 @@ async function listen(
   let failed = false;
   function receive(message: unknown) {
     try {
-      if (queue.length >= MAX_PENDING_PACKETS) throw new Error("直播音频积压");
+      if (queue.length >= MAX_PENDING_CAPTION_PACKETS) throw new Error("直播音频积压");
       queue.push(decodePacket(message));
     } catch {
       failed = true;

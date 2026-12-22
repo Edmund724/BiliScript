@@ -68,7 +68,7 @@
 无字幕语音转写优先推荐以下免 Key 或带免费额度的内置预设：
 
 - **阿里云百炼（默认推荐 · 国内直连）**：前往 [阿里云百炼 API-KEY 页](https://bailian.console.aliyun.com/?tab=model#/api-key) 创建**华北2（北京）地域**通用 API Key，享每月 10 小时免费额度（`paraformer-v2`）。请在百炼控制台主动开启默认关闭的 **「免费额度用完即停」** 开关，避免超额扣费。
-- **浏览器内置离线（SenseVoice · 免 Key，预设第 2 位）**。首次使用时，点击下载约 230 MB 的量化模型（`sensevoice-small-int8`）。默认从 ModelScope 下载，也可切换到 Hugging Face。模型保存在本机，支持中、粤、英、日、韩及句级时间戳。Chrome / Edge 可使用多线程，桌面端 Firefox 使用单线程。模型空闲后自动释放内存，下载的文件会保留。
+- **浏览器内置离线（SenseVoice · 免 Key，预设第 2 位）**。首次使用时，点击下载约 230 MiB 的量化模型（`sensevoice-small-int8`）。默认从 ModelScope 下载，也可切换到 Hugging Face。模型保存在本机，支持中、粤、英、日、韩及句级时间戳。Chrome / Edge 可使用多线程，桌面端 Firefox 使用单线程。模型空闲后自动释放内存，下载的文件会保留。
 - **Groq（推荐 · 需国外网络）**：前往 [Groq Console](https://console.groq.com/keys) 创建 `gsk_` API Key，需国外网络环境，享每日 8 小时免费额度 / 20 RPM，支持 `whisper-large-v3-turbo` 与 `whisper-large-v3`。
 - **腾讯云 ASR（国内直连）**：前往 [腾讯云 API 密钥管理](https://console.cloud.tencent.com/cam/capi) 创建子账号 `SecretId` / `SecretKey` 并开通语音识别服务（详见 [腾讯云 ASR 图文配置教程](./tencent-asr.md)），享每月 10 小时标准版免费通用引擎（`16k_zh` / `16k_zh-PY` / `16k_en`），可选填 `AppID` 额外开启每月 5 小时极速版免费额度，无需自备 COS。
 - **OpenRouter（需国外网络 · 免费模型）**：前往 [OpenRouter Keys](https://openrouter.ai/keys) 创建 `sk-or-v1-` API Key，需国外网络环境，内置 `fish-audio/transcribe-2-pro:free` 免费语音转写模型（受平台限流约束；OpenRouter 音频接口预检要求账户余额与 Key 额度至少 $0.50，免费模型本身不扣费）。
@@ -85,7 +85,7 @@
 | :--- | :--- | :--- | :--- |
 | **阿里云百炼** `paraformer-v2` | `verified` | 每月 10h 免费 | **默认推荐**，国内直连，带句级时间戳（3 并发）；需北京地域 Key 并建议开启「用完即停」 |
 | **必剪** | `experimental` | 免 Key | 云端识别，提供句级时间戳，连续使用可能触发风控 |
-| **浏览器内置离线** `sensevoice-small-int8` | `verified` | 永久离线免费（免 Key） | 首次按需下载约 230 MB，在本机使用 WASM 推理，支持中/粤/英/日/韩与句级时间戳 |
+| **浏览器内置离线** `sensevoice-small-int8` | `verified` | 永久离线免费（免 Key） | 首次按需下载约 230 MiB，在本机使用 WASM 推理，支持中/粤/英/日/韩与句级时间戳 |
 | **Groq** `whisper-large-v3-turbo` / `whisper-large-v3` | `verified` | 每日 8h 免费 | **推荐（需国外网络）**，带句级时间戳，20 RPM |
 | **腾讯云 ASR** `16k_zh` / `16k_zh-PY` / `16k_en` | `verified` | 每月 10h 免费（可选填 AppID + 极速版 5h） | 国内直连，带句级时间戳，`SecretId` + `SecretKey` 鉴权，无需自备 COS |
 | **OpenRouter** `fish-audio/transcribe-2-pro:free` | `compatible` | 免费模型（需 ≥ $0.50 余额预检，不扣费） | 需国外网络，受平台限流约束；账户余额与 Key 额度均需 ≥ $0.50 |
@@ -111,6 +111,16 @@
 **排序与回退机制**：「设置 → 联网搜索」支持拖拽调整第三方平台优先级，单轮搜索上限默认 5 次（可调 1–20）：
 - **智能回退（默认）**：按列表顺序逐家回退，总预算 30 秒；单引擎连续失败 3 次自动进入 5–60 分钟指数退避冷却，5 分钟内相同查询命中本地缓存直接复用。
 - **单选平台**：仅请求指定第三方搜索引擎，失败不回退。
+
+## B 站直播实时字幕
+
+在桌面 Chrome、Edge 或 Firefox 中打开正在播放的 B 站直播间，点击播放器控制栏的「字幕」即可开启本地普通话识别。Chrome 和 Edge 首次使用时，在视频页的「设置 → 实时伴看 → B 站直播间」授权后刷新直播间。只开字幕无需配置伴看平台、API Key 或授予麦克风权限。
+
+直播与普通视频共用 SenseVoice 模型。尚未安装时，点击「下载模型」并允许访问下载源，完成后再次点击「字幕」。模型约 230 MiB（242 MB），可在语音转写设置中管理。
+
+- 播放器静音或音量为零时，音轨仍在播放即可识别。悬停「字幕」可调整字号和背景。
+- 拖动字幕调整位置，点击正文回看最近 30 秒，再点「返回实时字幕」跟上当前进度。识别期间仅当前句会修订。
+- 暂停播放或切到后台标签会暂停识别，回到同一房间继续播放时恢复。再次点击「字幕」、换房或下播会结束识别并清空回看。
 
 ## 实时音画伴看（多模态互动）
 

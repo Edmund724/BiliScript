@@ -1,3 +1,4 @@
+import { SENSEVOICE_SMALL_INT8_SPEC } from "../asr/offline-model-registry.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { captionStyles } from "./live-caption-view-styles.js";
 
@@ -73,7 +74,8 @@ export function createCaptionView(toggle: () => void, download: () => void, stop
   const notice = element("div", "notice");
   const status = document.createElement("span");
   status.setAttribute("role", "status");
-  const install = button("download", "下载模型（约 242 MB）", download);
+  const modelMiB = Math.round(SENSEVOICE_SMALL_INT8_SPEC.totalBytes / (1024 * 1024));
+  const install = button("download", "下载模型（约 " + modelMiB + " MiB）", download);
   const dismiss = button("dismiss", "关闭", stop);
   notice.append(status, install, dismiss);
   panel.append(history, line, notice);

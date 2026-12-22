@@ -1,3 +1,4 @@
+import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "./offline-asr-model.js";
 import type { AiProtocol } from "./ai-protocol.js";
 
 export type AsrCredentialMode = "api-key" | "tencent-secret-pair" | "ai-reference";
@@ -44,7 +45,7 @@ export const BCUT_ASR_MODEL_ID = "7";
 export const BCUT_EXTRA_PERMISSION_ORIGINS = [`https://${BCUT_ASR_UPLOAD_HOST}/*`] as const;
 export const BAILIAN_ASR_PRESET_ID = "bailian-paraformer" as const;
 export const BUILTIN_OFFLINE_ASR_PRESET_ID = "builtin-offline-sensevoice" as const;
-export const BUILTIN_OFFLINE_ASR_MODEL_ID = "sensevoice-small-int8" as const;
+export { BUILTIN_OFFLINE_ASR_MODEL_ID };
 export const BAILIAN_ASR_BASE_URL = "https://dashscope.aliyuncs.com" as const;
 export const BAILIAN_API_KEY_URL = "https://bailian.console.aliyun.com/cn-beijing/settings/api-key" as const;
 export const BAILIAN_FREE_QUOTA_URL =

@@ -1,5 +1,4 @@
 import { logWarn } from "@biliscript/core/shared/logging";
-import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 
 export const LIVE_ROOM_ORIGIN_PATTERN = "https://live.bilibili.com/*" as const;
 export const LIVE_ROOM_SCRIPT_ID = "biliscript-live-room" as const;
@@ -7,14 +6,15 @@ export const LIVE_ROOM_SCRIPT_ID = "biliscript-live-room" as const;
 export const LIVE_ROOM_CONTENT_SCRIPT: chrome.scripting.RegisteredContentScript = {
   id: LIVE_ROOM_SCRIPT_ID,
   matches: [LIVE_ROOM_ORIGIN_PATTERN],
-  js: ["entry/content-resident.iife.js"],
+  js: typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? ["entry/live-caption.iife.js"]
+    : ["entry/content-resident.iife.js", "entry/live-caption.iife.js"],
   runAt: "document_idle",
   allFrames: true,
   persistAcrossSessions: true
 };
 
 export interface LiveRoomScriptRegistrationDeps {
-  supportsLive?: () => boolean;
   permissions?: {
     contains?: (query: { origins: string[] }) => Promise<boolean>;
     onAdded?: {
@@ -58,19 +58,15 @@ function isMissingScriptError(error: unknown): boolean {
 }
 
 export function createLiveRoomScriptRegistrar(deps: LiveRoomScriptRegistrationDeps = {}) {
-  const isSupported = deps.supportsLive ?? supportsLiveCompanion;
   const warn = deps.logWarn ?? logWarn;
   let pendingSync: Promise<LiveRoomScriptSyncResult> | null = null;
   let resyncRequested = false;
 
   async function syncOnce(): Promise<LiveRoomScriptSyncResult> {
-    if (!isSupported()) {
-      return { supported: false, granted: false, registered: false };
-    }
     const permissions = deps.permissions ?? defaultPermissionsApi();
     const scripting = deps.scripting ?? defaultScriptingApi();
     if (typeof permissions?.contains !== "function" || typeof scripting?.registerContentScripts !== "function") {
-      return { supported: true, granted: false, registered: false };
+      return { supported: false, granted: false, registered: false };
     }
 
     let granted = false;

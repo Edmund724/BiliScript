@@ -20,6 +20,7 @@ import {
   type VideoSendGainState,
   type VideoSendGainTransition
 } from "./pcm-capture-core.js";
+import { capturePlayerStream } from "./player-audio-stream.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 
@@ -330,27 +331,6 @@ function resolveWorkletModuleUrl(explicitUrl?: string): string {
     return chrome.runtime.getURL(PCM_CAPTURE_WORKLET_REL_PATH);
   }
   throw new Error("当前扩展环境无法解析 AudioWorklet 模块路径");
-}
-
-function isMediaStreamLike(value: unknown): value is MediaStream {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "getAudioTracks" in value &&
-    typeof value.getAudioTracks === "function"
-  );
-}
-
-function defaultCaptureVideoStream(video: HTMLVideoElement): MediaStream | null {
-  try {
-    if (!("captureStream" in video) || typeof video.captureStream !== "function") {
-      return null;
-    }
-    const stream: unknown = Reflect.apply(video.captureStream, video, []);
-    return isMediaStreamLike(stream) ? stream : null;
-  } catch {
-    return null;
-  }
 }
 
 interface VideoAudioPipelineDeps {
@@ -692,7 +672,7 @@ export async function createPageAudioCapture(
   videoPipeline = createVideoAudioPipeline({
     audioCtx,
     getVideo: options.getVideoElement ?? getRuntimeVideoElement,
-    captureStreamFn: options.captureVideoStream ?? defaultCaptureVideoStream,
+    captureStreamFn: options.captureVideoStream ?? capturePlayerStream,
     isSharing: () => shareVideoAudio,
     onStatusChange: (status) => {
       syncWorkletConfig();

@@ -66,7 +66,7 @@ export function bindLiveRoomPermissionSettings(
         if (disposed) return;
         if (result.ok) {
           granted = true;
-          setStatus("已授权 B 站直播间伴看权限");
+          setStatus("已授权直播字幕与伴看，请刷新已打开的直播间");
         } else {
           setStatus(result.error || "未授权 B 站直播间权限", true);
         }

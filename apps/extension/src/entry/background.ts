@@ -52,6 +52,7 @@ import {
 } from "../agent-bridge/protocol.js";
 import { createYoutubeTempTabCollector } from "../core/youtube-temp-tab.js";
 import {
+  LIVE_ROOM_ORIGIN_PATTERN,
   attachLiveRoomPermissionListeners,
   syncLiveRoomContentScriptRegistration
 } from "../live/live-room-script-registration.js";
@@ -115,6 +116,8 @@ import { attachChatSpeechPort } from "../chat/chat-speech-bg.js";
 import {
   handleAsrDecodePrepare, handleAsrDecodeCleanup, handleOffscreenRequestClose, requestOfflineAsrModel
 } from "../asr/offscreen-bridge.bg.js";
+import { LIVE_CAPTION_PORT } from "../asr/live-caption-protocol.js";
+import { safePostMessage } from "../shared/messaging.js";
 import { ASR_TASK_PREPARE, ASR_TASK_CLEANUP } from "../asr/protocol.js";
 import { handleDictationSource, handleDictationRuntime } from "../asr/dictation-source.bg.js";
 import { createMessageRouter } from "../core/message-router.js";
@@ -825,9 +828,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
       await reapAllBiliMediaSessionRules();
       await clearMossLiveWsAuthRule();
       await ensureIndexTranslateSessionRule();
-      if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-        await syncLiveRoomContentScriptRegistration();
-      }
+      await syncLiveRoomContentScriptRegistration();
     },
     initializeSettingsStorage,
     autoActivateSearchPresets,
@@ -925,9 +926,15 @@ function isSameExtensionSender(sender: MessageSender | undefined): boolean {
   return sender?.id === runtimeId;
 }
 
+const captionPorts = new Set<chrome.runtime.Port>();
 chrome.runtime.onConnect.addListener((port) => {
   if (!isSameExtensionSender(port.sender)) {
     port.disconnect?.();
+    return;
+  }
+  if (port.name === LIVE_CAPTION_PORT) {
+    captionPorts.add(port);
+    port.onDisconnect.addListener(() => captionPorts.delete(port));
     return;
   }
   if (attachChatSpeechPort(port)) {
@@ -977,23 +984,18 @@ watchStorageKeys(
   },
   { sync: ["readerSplitLayout", "shortcuts"] }
 );
-if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-  attachLiveRoomPermissionListeners(() => {
-    void agentBridge.sync();
+attachLiveRoomPermissionListeners(() => {
+  void agentBridge.sync();
+  if (!captionPorts.size) return;
+  void chrome.permissions.contains({ origins: [LIVE_ROOM_ORIGIN_PATTERN] }).then((granted) => {
+    if (granted) return;
+    for (const port of captionPorts) safePostMessage(port, { kind: "revoked" });
   });
-} else {
-  const onPermissionsChanged = () => {
-    void agentBridge.sync();
-  };
-  chrome.permissions?.onAdded?.addListener?.(onPermissionsChanged);
-  chrome.permissions?.onRemoved?.addListener?.(onPermissionsChanged);
-}
+});
 chrome.runtime.onStartup.addListener(() => {
   void ytTempTab.reapZombieTabs();
   void agentBridge.sync();
-  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-    void syncLiveRoomContentScriptRegistration();
-  }
+  void syncLiveRoomContentScriptRegistration();
   void sidePanelController.initialize();
   syncVideoCacheQuotaFromSettings();
   void ensureIndexTranslateSessionRule().catch((error) => {
@@ -1008,9 +1010,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 void ytTempTab.reapZombieTabs();
 void agentBridge.sync();
-if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-  void syncLiveRoomContentScriptRegistration();
-}
+void syncLiveRoomContentScriptRegistration();
 void sidePanelController.initialize();
 syncVideoCacheQuotaFromSettings();
 void migrateLegacyLocalStorageToIdb().catch((error) => {

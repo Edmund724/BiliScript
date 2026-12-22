@@ -84,6 +84,7 @@ export function startLiveCaptions(): () => void {
       onMissing() {
         if (!task.aborted) notify("本地实时字幕需要语音模型。", true);
       },
+      onRevoked: dispose,
       onError: fail
     }).catch(() => fail("无法开启本地实时字幕，请重新播放直播后重试。"));
   }
@@ -167,10 +168,11 @@ export function startLiveCaptions(): () => void {
   }, { signal });
   sync();
 
-  return () => {
+  function dispose() {
     stop();
     lifetime.abort();
     binding?.abort();
     view.dispose();
-  };
+  }
+  return dispose;
 }

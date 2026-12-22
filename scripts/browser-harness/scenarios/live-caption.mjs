@@ -104,7 +104,6 @@ try {
   await cp(path.resolve(source), distDir, { recursive: true });
   const file = path.join(distDir, "manifest.json");
   const manifest = JSON.parse(await readFile(file, "utf8"));
-  // 无头浏览器无法完成可选主机授权，预授权仅限临时副本。
   manifest.host_permissions = [...new Set([...manifest.host_permissions, origin])];
   await writeFile(file, JSON.stringify(manifest));
   await withBrowser({ distDir }, ctx => verify(ctx, distDir));

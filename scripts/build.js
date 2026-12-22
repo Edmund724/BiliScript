@@ -157,6 +157,7 @@ function classicContentScriptsOptions() {
     entryPoints: {
       "entry/youtube-sabr-sniffer.main": path.join(extensionRoot, "youtube/sabr-sniffer.main.ts"),
       "entry/youtube-sabr-worker.main": path.join(extensionRoot, "youtube/sabr-worker.main.ts"),
+      "entry/live-caption.iife": path.join(extensionRoot, "entry/live-caption.ts"),
       "entry/live-volume-boost.iife": path.join(extensionRoot, "entry/live-volume-boost.ts"),
     },
     outdir: distDir,
@@ -1038,7 +1039,7 @@ function printOffscreenSplitReport(result) {
   return { entryRaw, entryMin, chunkRaw, chunkMin, chunkCount };
 }
 
-const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 6600000 : 7000000;
+const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 6660000 : 7000000;
 
 function printDistSummary() {
   const files = [];

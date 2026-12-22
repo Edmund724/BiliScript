@@ -139,7 +139,7 @@ export function buildProvidersPagesHtml(): string {
           <div class="biliscript-set-h">B 站直播间</div>
           <div class="biliscript-set-card">
             <div class="biliscript-set-row">
-              <span class="biliscript-set-label">直播间权限</span>
+              <span class="biliscript-set-label">直播字幕与伴看</span>
               <span id="${ids.liveRoomPermissionStatus}" class="biliscript-entry-summary-text">未授权</span>
               <button id="${ids.liveRoomPermissionBtn}" type="button" class="add-property-btn">授权直播间</button>
             </div>
