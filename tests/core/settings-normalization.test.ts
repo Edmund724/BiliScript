@@ -20,6 +20,10 @@ async function loadStoreModule() {
   return import("../../apps/extension/src/core/settings-store.js");
 }
 
+async function loadSchemaModule() {
+  return import("@biliscript/core/settings/schema");
+}
+
 beforeEach(() => {
   resetModuleState();
   syncGetMock = vi.fn(async (defaults) => ({ ...defaults }));
@@ -48,7 +52,7 @@ beforeEach(() => {
 
 describe("normalizeSettings 纯函数", () => {
   it("返回新对象且不改入参，非受管字段原样保留", async () => {
-    const { normalizeSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     const input = { ...DEFAULT_SETTINGS, unknownKey: "passthrough", downloadFormat: "ass" };
     const out = normalizeSettings(input);
     expect(out).not.toBe(input);
@@ -74,7 +78,7 @@ describe("normalizeSettings 纯函数", () => {
   });
 
   it("aiSystemPrompt：七代历史默认都映射为当前默认，自定义文本原样保留", async () => {
-    const { normalizeSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     for (const legacy of [
       LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
       LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V2,
@@ -90,14 +94,14 @@ describe("normalizeSettings 纯函数", () => {
   });
 
   it("新装缺键：aiSystemPrompt 保持留空，playerAiQuickPrompt 回落默认", async () => {
-    const { normalizeSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     const out = normalizeSettings({ ...DEFAULT_SETTINGS });
     expect(out.aiSystemPrompt).toBe("");
     expect(out.playerAiQuickPrompt).toBe(DEFAULT_PLAYER_AI_QUICK_PROMPT);
   });
 
   it("清空保存：aiSystemPrompt 空串保持留空，playerAiQuickPrompt 空串回落当前默认", async () => {
-    const { normalizeSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     const out = normalizeSettings({ ...DEFAULT_SETTINGS, aiSystemPrompt: "  ", playerAiQuickPrompt: "" });
     expect(out.aiSystemPrompt).toBe("");
     expect(out.playerAiQuickPrompt).toBe(DEFAULT_PLAYER_AI_QUICK_PROMPT);
@@ -105,7 +109,7 @@ describe("normalizeSettings 纯函数", () => {
 
   it("normalizeSettingField / buildDefaultPreferencePatch / normalizeSettingsPatch 单源一致", async () => {
     const { normalizeSettingField, buildDefaultPreferencePatch, normalizeSettingsPatch, normalizeSettings } =
-      await loadStoreModule();
+      await loadSchemaModule();
     expect(normalizeSettingField("aiSystemPrompt", "   ")).toBe("");
     expect(normalizeSettingField("aiSystemPrompt", LEGACY_DEFAULT_AI_SYSTEM_PROMPT)).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(normalizeSettingField("aiSystemPrompt", " 自定义提示词 ")).toBe("自定义提示词");
@@ -196,7 +200,7 @@ describe("normalizeChatInputGlow", () => {
 
 describe("normalizeSettings：外观色板归一", () => {
   it("readerPalette=editorial 放行，非法/缺失值归一为 flyme", async () => {
-    const { normalizeSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     expect(normalizeSettings({ readerPalette: "editorial" }).readerPalette).toBe("editorial");
     for (const dirty of ["neon", "", null, undefined]) {
       const out = normalizeSettings({ readerPalette: dirty });
@@ -219,7 +223,7 @@ describe("normalizeSettings：外观色板归一", () => {
 
 describe("normalizeSettings：两个一次性状态位", () => {
   it("searchPresetsAutoActivated：缺省/脏值回落 false，显式 true 保留", async () => {
-    const { normalizeSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     expect(DEFAULT_SETTINGS.searchPresetsAutoActivated).toBe(false);
     expect(normalizeSettings({}).searchPresetsAutoActivated).toBe(false);
     expect(normalizeSettings({ searchPresetsAutoActivated: true }).searchPresetsAutoActivated).toBe(true);
@@ -244,7 +248,8 @@ describe("normalizeSettings：两个一次性状态位", () => {
 
 describe("normalizeSettings 是唯一归一化路径", () => {
   it("读路径：getMergedSettings 输出等于对原始合并结果应用 normalizeSettings", async () => {
-    const { getMergedSettings, normalizeSettings } = await loadStoreModule();
+    const { getMergedSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     const stored = {
       aiSystemPrompt: LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
       aiThinkingLevel: "bogus",
@@ -260,7 +265,8 @@ describe("normalizeSettings 是唯一归一化路径", () => {
   });
 
   it("写路径同口径：全量写回带退役 readerTheme=flyme 时归一为 bilibili", async () => {
-    const { saveSettings, normalizeSettings } = await loadStoreModule();
+    const { saveSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     const payload = { ...DEFAULT_SETTINGS, readerTheme: "flyme" };
 
     await saveSettings(payload);
@@ -271,7 +277,8 @@ describe("normalizeSettings 是唯一归一化路径", () => {
   });
 
   it("写路径：全量 payload 落盘值等于 normalizeSettings 的输出", async () => {
-    const { saveSettings, normalizeSettings } = await loadStoreModule();
+    const { saveSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     const payload = {
       ...DEFAULT_SETTINGS,
       aiSystemPrompt: LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
@@ -335,7 +342,7 @@ describe("aiThinkingLevel：7 档 + default 值域与存储兼容（05 号票 + 
   const ALL = ["default", ...SEVEN] as const;
 
   it("读路径：default 与 7 档全部原样读回", async () => {
-    const { normalizeSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     for (const level of ALL) {
       expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiThinkingLevel: level }).aiThinkingLevel, level).toBe(level);
     }
@@ -351,7 +358,7 @@ describe("aiThinkingLevel：7 档 + default 值域与存储兼容（05 号票 + 
   });
 
   it("出厂默认 = default（合并后的设置视图读回 default）；显式垃圾/空值同口径回落 default", async () => {
-    const { normalizeSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     expect(DEFAULT_SETTINGS.aiThinkingLevel).toBe("default");
     expect(normalizeSettings({ ...DEFAULT_SETTINGS }).aiThinkingLevel).toBe("default");
     expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiThinkingLevel: undefined }).aiThinkingLevel).toBe("default");
@@ -359,7 +366,8 @@ describe("aiThinkingLevel：7 档 + default 值域与存储兼容（05 号票 + 
   });
 
   it("旧值 off/low/high 不迁移：读回与落盘都原样保留", async () => {
-    const { normalizeSettings, saveSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
+    const { saveSettings } = await loadStoreModule();
     for (const legacy of ["off", "low", "high"] as const) {
       expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiThinkingLevel: legacy }).aiThinkingLevel, legacy).toBe(legacy);
       syncSetMock.mockClear();
@@ -369,7 +377,8 @@ describe("aiThinkingLevel：7 档 + default 值域与存储兼容（05 号票 + 
   });
 
   it("非法值（含上游 none）回落 default：显式 off 才会走关思考写点", async () => {
-    const { normalizeSettings, saveSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
+    const { saveSettings } = await loadStoreModule();
     for (const bogus of ["bogus", "none", "", "HIGH", null, undefined, 3]) {
       expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiThinkingLevel: bogus }).aiThinkingLevel, String(bogus)).toBe("default");
     }
@@ -483,7 +492,7 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
 
 describe("normalizeSettings：文摘面板排版设置归一", () => {
   it("readerFontSizeScale 限制在 70～130，缺失/非法回落 100", async () => {
-    const { normalizeSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     expect(normalizeSettings({ readerFontSizeScale: 100 }).readerFontSizeScale).toBe(100);
     expect(normalizeSettings({ readerFontSizeScale: 60 }).readerFontSizeScale).toBe(70);
     expect(normalizeSettings({ readerFontSizeScale: 150 }).readerFontSizeScale).toBe(130);
@@ -492,7 +501,7 @@ describe("normalizeSettings：文摘面板排版设置归一", () => {
   });
 
   it("chatLineHeight 限制在 120～200，缺失/非法回落 160", async () => {
-    const { normalizeSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     expect(normalizeSettings({ chatLineHeight: 160 }).chatLineHeight).toBe(160);
     expect(normalizeSettings({ chatLineHeight: 100 }).chatLineHeight).toBe(120);
     expect(normalizeSettings({ chatLineHeight: 250 }).chatLineHeight).toBe(200);
@@ -501,7 +510,7 @@ describe("normalizeSettings：文摘面板排版设置归一", () => {
   });
 
   it("chatParagraphSpacing 限制在 4～20，缺失/非法回落 12", async () => {
-    const { normalizeSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
     expect(normalizeSettings({ chatParagraphSpacing: 12 }).chatParagraphSpacing).toBe(12);
     expect(normalizeSettings({ chatParagraphSpacing: 2 }).chatParagraphSpacing).toBe(4);
     expect(normalizeSettings({ chatParagraphSpacing: 30 }).chatParagraphSpacing).toBe(20);
@@ -558,7 +567,9 @@ describe("getMergedSettings：宽度自定义标记存量补齐", () => {
 
 describe("normalizeDetachedWindowMode 与 detachedWindowMode 持久化", () => {
   it("normalizeSettings / getMergedSettings / saveSettings 正确规范化并落盘 detachedWindowMode", async () => {
-    const { normalizeSettings, getMergedSettings, saveSettings } = await loadStoreModule();
+    const { normalizeSettings } = await loadSchemaModule();
+    const { getMergedSettings } = await loadStoreModule();
+    const { saveSettings } = await loadStoreModule();
     expect(DEFAULT_SETTINGS.detachedWindowMode).toBe("pip");
     expect(normalizeSettings({ ...DEFAULT_SETTINGS, detachedWindowMode: "popup" }).detachedWindowMode).toBe("popup");
     expect(normalizeSettings({ ...DEFAULT_SETTINGS, detachedWindowMode: "invalid" }).detachedWindowMode).toBe("pip");
@@ -660,7 +671,7 @@ describe("视频笔记与统一导出 7 个设置字段归一化与重置（#22�
   });
 
   it("normalizeSettings、normalizeSettingsPatch 与 buildDefaultPreferencePatch 覆盖全部 7 个字段", async () => {
-    const { normalizeSettings, normalizeSettingsPatch, buildDefaultPreferencePatch } = await loadStoreModule();
+    const { normalizeSettings, normalizeSettingsPatch, buildDefaultPreferencePatch } = await loadSchemaModule();
     const normalized = normalizeSettings({
       ...DEFAULT_SETTINGS,
       playerAiActionMode: "note",
@@ -710,7 +721,8 @@ describe("视频笔记与统一导出 7 个设置字段归一化与重置（#22�
   });
 
   it("noteIncludeDateInFilename 首次读取未落盘时继承 includeDateInFilename，已落盘后彼此独立", async () => {
-    const { getMergedSettings, mergeSettingsWithDefaults } = await loadStoreModule();
+    const { getMergedSettings } = await loadStoreModule();
+    const { mergeSettingsWithDefaults } = await loadSchemaModule();
     expect(
       mergeSettingsWithDefaults({ includeDateInFilename: false }).noteIncludeDateInFilename
     ).toBe(false);
@@ -745,7 +757,7 @@ describe("视频笔记与统一导出 7 个设置字段归一化与重置（#22�
 
 describe("timestampSeekAutoPlay：默认值、归一化与配置备份恢复", () => {
   it("默认开启，非法值回落 true，恢复默认补丁包含 true", async () => {
-    const { normalizeSettings, normalizeSettingsPatch, buildDefaultPreferencePatch } = await loadStoreModule();
+    const { normalizeSettings, normalizeSettingsPatch, buildDefaultPreferencePatch } = await loadSchemaModule();
     expect(DEFAULT_SETTINGS.timestampSeekAutoPlay).toBe(true);
     expect(normalizeSettings({}).timestampSeekAutoPlay).toBe(true);
     expect(normalizeSettings({ timestampSeekAutoPlay: false }).timestampSeekAutoPlay).toBe(false);
@@ -861,7 +873,7 @@ describe("timestampSeekAutoPlay：默认值、归一化与配置备份恢复", (
 
 describe("readerBilingualTargetLang 与显式单/双语 downloadFormat 归一化", () => {
   it("downloadFormat 接受全部 7 种显式单/双语与仅副轨枚举值，非法值回退 srt", async () => {
-    const { normalizeSettings, normalizeSettingsPatch } = await loadStoreModule();
+    const { normalizeSettings, normalizeSettingsPatch } = await loadSchemaModule();
     expect(DEFAULT_SETTINGS.downloadFormat).toBe("srt");
     expect(normalizeSettings({ downloadFormat: "srt" }).downloadFormat).toBe("srt");
     expect(normalizeSettings({ downloadFormat: "srt-bilingual" }).downloadFormat).toBe("srt-bilingual");
@@ -880,9 +892,9 @@ describe("readerBilingualTargetLang 与显式单/双语 downloadFormat 归一化
     const {
       normalizeSettings,
       normalizeSettingsPatch,
-      buildDefaultPreferencePatch,
-      getMergedSettings
-    } = await loadStoreModule();
+      buildDefaultPreferencePatch
+    } = await loadSchemaModule();
+    const { getMergedSettings } = await loadStoreModule();
     expect(DEFAULT_SETTINGS.readerBilingualTargetLang).toBe("zh");
     expect(normalizeSettings({}).readerBilingualTargetLang).toBe("zh");
     expect(normalizeSettings({ liveInterpretTargetLang: "ja" }).readerBilingualTargetLang).toBe("ja");
@@ -931,8 +943,8 @@ describe("readerBilingualTargetLang 与显式单/双语 downloadFormat 归一化
       shouldAutoTranscribeOnVideoOpen,
       shouldAutoTranscribeOnDemand
     } = await import("@biliscript/core/settings/validators");
-    const { normalizeSettings, normalizeSettingsPatch, getMergedSettings, saveSettings } =
-      await loadStoreModule();
+    const { normalizeSettings, normalizeSettingsPatch } = await loadSchemaModule();
+    const { getMergedSettings, saveSettings } = await loadStoreModule();
 
     expect(DEFAULT_SETTINGS.asrAutoFallback).toBe("on-demand");
     expect(normalizeAsrAutoFallback(true)).toBe("always");
@@ -977,7 +989,7 @@ describe("readerBilingualTargetLang 与显式单/双语 downloadFormat 归一化
       normalizeSettingField,
       normalizeSettings,
       normalizeSettingsPatch
-    } = await loadStoreModule();
+    } = await loadSchemaModule();
     const {
       exportConfigBackup,
       importConfigBackup,
@@ -1040,7 +1052,7 @@ describe("showVideoPageReaderButton 归一化与 Firefox readerSplitLayout 云�
       normalizeSettings,
       normalizeSettingsPatch,
       buildDefaultPreferencePatch
-    } = await loadStoreModule();
+    } = await loadSchemaModule();
     expect(DEFAULT_SETTINGS.showVideoPageReaderButton).toBe(true);
     expect(normalizeSettings({}).showVideoPageReaderButton).toBe(true);
     expect(normalizeSettings({ showVideoPageReaderButton: false }).showVideoPageReaderButton).toBe(false);
@@ -1072,5 +1084,19 @@ describe("showVideoPageReaderButton 归一化与 Firefox readerSplitLayout 云�
     syncSetMock.mockClear();
     await saveSettings({ readerSplitLayout: false });
     expect(syncSetMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("overviewAiQuotes 旧键迁移", () => {
+  it("梗概与章节均关闭且旧金句开启时开启梗概并丢弃旧键", async () => {
+    const { mergeSettingsWithDefaults, normalizeSettingsPatch } = await loadSchemaModule();
+    const legacy = { overviewAiSummary: false, overviewAiChapters: false, overviewAiQuotes: true };
+    const merged = mergeSettingsWithDefaults(legacy);
+    expect(merged).toMatchObject({ overviewAiSummary: true, overviewAiChapters: false });
+    expect(merged).not.toHaveProperty("overviewAiQuotes");
+
+    const patch = normalizeSettingsPatch(legacy);
+    expect(patch).toEqual({ overviewAiSummary: true, overviewAiChapters: false });
+    expect(patch).not.toHaveProperty("overviewAiQuotes");
   });
 });

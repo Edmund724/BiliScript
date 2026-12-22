@@ -87,9 +87,6 @@
   "apps/extension/src/core/provider-store.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/core/settings-store.ts": {
-    "otherAs": 11
-  },
   "packages/reader/src/state/page-state.ts": {
     "literalAs": 5,
     "otherAs": 8
@@ -376,6 +373,9 @@
   },
   "packages/core/src/settings/current-default-prompts.ts": {
     "otherAs": 2
+  },
+  "packages/core/src/settings/schema.ts": {
+    "otherAs": 10
   },
   "packages/core/src/settings/storage-message-family.ts": {
     "otherAs": 1

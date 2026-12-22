@@ -1,5 +1,6 @@
 import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
-import { readMergedSettings, mergeSettingsWithDefaults } from "./settings-store.js";
+import { mergeSettingsWithDefaults } from "@biliscript/core/settings/schema";
+import { readMergedSettings } from "./settings-store.js";
 import type { ProviderBase, ProviderKeys } from "./provider-store.js";
 import {
   aiProviderStore,

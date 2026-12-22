@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { normalizeSettings, normalizeSettingsPatch } from "../../apps/extension/src/core/settings-store.js";
+import {
+  normalizeSettings,
+  normalizeSettingsPatch
+} from "@biliscript/core/settings/schema";
 import {
   MAX_AI_SYSTEM_PROMPT_BYTES,
   MAX_SUBTITLE_TRANSLATE_GLOSSARY_BYTES,

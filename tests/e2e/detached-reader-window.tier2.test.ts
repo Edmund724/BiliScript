@@ -1236,7 +1236,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
   describe("Feature #22: detachedWindowMode Preference (sync) (Boundary & Negative)", () => {
     it("T2-F22-01: invalid detachedWindowMode values normalize to pip", async () => {
       await bootHarness();
-      const { normalizeSettings } = await import("../../apps/extension/src/core/settings-store.js");
+      const { normalizeSettings } = await import("@biliscript/core/settings/schema");
       expect(normalizeSettings({ detachedWindowMode: "fullscreen" }).detachedWindowMode).toBe("pip");
       expect(normalizeSettings({ detachedWindowMode: 123 }).detachedWindowMode).toBe("pip");
       expect(normalizeSettings({ detachedWindowMode: null }).detachedWindowMode).toBe("pip");
@@ -1245,7 +1245,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
 
     it("T2-F22-02: empty string or mismatched casing normalizes deterministically", async () => {
       await bootHarness();
-      const { normalizeSettings } = await import("../../apps/extension/src/core/settings-store.js");
+      const { normalizeSettings } = await import("@biliscript/core/settings/schema");
       expect(normalizeSettings({ detachedWindowMode: "" }).detachedWindowMode).toBe("pip");
       expect(["pip", "popup"]).toContain(normalizeSettings({ detachedWindowMode: " POPUP " }).detachedWindowMode);
     });

@@ -3,7 +3,7 @@ import {
   INDEX_TRANSLATE_PROVIDER_ID, SILICONFLOW_TRANSLATE_PROVIDER_ID, resolveSubtitleTranslateProviderConfig
 } from "@biliscript/core/ai/subtitle-translate-config";
 import { SETTINGS_OPTIONS } from "@biliscript/core/settings/options";
-import { normalizeChatThinkingLevel } from "@biliscript/core/settings/thinking-levels";
+import { normalizeSettingField } from "@biliscript/core/settings/schema";
 import { translationLanguageView } from "@biliscript/core/subtitle/selection";
 import { chatThinkingViewOf, thinkingViewOf } from "@biliscript/core/ai/thinking-picker";
 import { normalizeAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
@@ -21,7 +21,6 @@ import {
   serializeConfigBackup
 } from "@biliscript/core/settings/config-backup";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
-import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
 import * as validators from "@biliscript/core/settings/validators";
 import { resolveCatalogModel } from "@biliscript/core/shared/selected-provider";
 import type { ReaderProviderInput, ReaderTask } from "./host-contracts";
@@ -77,34 +76,62 @@ async function read(storage: StoragePort): Promise<Config> {
 
 type SettingValidators = { [K in keyof StoredSettings]: (raw: unknown) => Exclude<StoredSettings[K], undefined> };
 
-const backupFields = {
-  downloadFormat: validators.normalizeDownloadFormat,
-  includeDateInFilename: validators.booleanField(DEFAULT_SETTINGS.includeDateInFilename),
-  includeTimestampInBody: validators.booleanField(DEFAULT_SETTINGS.includeTimestampInBody),
+const ANDROID_BACKUP_FIELD_KEYS = [
+  "downloadFormat",
+  "includeDateInFilename",
+  "includeTimestampInBody",
+  "readerTheme",
+  "readerPalette",
+  "readerFontSizeScale",
+  "defaultModel",
+  "defaultAiModel",
+  "aiThinkingLevel",
+  "chatThinkingLevel",
+  "autoGenerateOverview",
+  "summaryIncludeComments",
+  "summaryIncludeDanmaku",
+  "enableCostGuard",
+  "subtitleTranslateProviderId",
+  "subtitleTranslateModel",
+  "readerBilingualTargetLang",
+  "activeAsrProviderId",
+  "asrLanguage",
+  "webSearchEnabled",
+  "allowPaidSearchProviders",
+  "activeSearchProviderId",
+  "videoCacheMaxMb",
+  "chatHistoryMaxCount"
+] as const satisfies readonly (keyof AndroidSettings & keyof KnownSettings)[];
+
+type AndroidBackupFieldKey = (typeof ANDROID_BACKUP_FIELD_KEYS)[number];
+
+type AndroidBackupFieldValidators = {
+  readonly [K in AndroidBackupFieldKey]: (raw: unknown) => Exclude<StoredSettings[K], undefined>;
+};
+
+const ANDROID_FIELD_OVERRIDES: Partial<AndroidBackupFieldValidators> = {
   readerTheme: normalizeAndroidTheme,
   readerPalette: normalizeAndroidPalette,
-  readerFontSizeScale: validators.normalizeReaderFontSizeScale,
-  defaultModel: validators.normalizeDefaultModel,
-  defaultAiModel: validators.normalizeDefaultAiModel,
-  aiThinkingLevel: validators.normalizeAiThinkingLevel,
-  chatThinkingLevel: normalizeChatThinkingLevel,
-  autoGenerateOverview: validators.booleanField(true),
-  summaryIncludeComments: validators.booleanField(),
-  summaryIncludeDanmaku: validators.booleanField(),
-  enableCostGuard: validators.booleanField(),
-  subtitleTranslateProviderId: validators.normalizeSubtitleTranslateProviderId,
-  subtitleTranslateModel: validators.normalizeSubtitleTranslateModel,
-  readerBilingualTargetLang: validators.normalizeReaderBilingualTargetLang,
   activeAsrProviderId: validators.normalizeDefaultModel,
-  asrLanguage: normalizeAsrLanguage,
-  webSearchEnabled: validators.normalizeWebSearchEnabled,
-  allowPaidSearchProviders: validators.normalizeAllowPaidSearchProviders,
-  activeSearchProviderId: validators.normalizeDefaultModel,
-  videoCacheMaxMb: validators.normalizeVideoCacheMaxMb,
-  chatHistoryMaxCount: validators.normalizeChatHistoryMaxCount
-} satisfies Pick<SettingValidators, keyof AndroidSettings & keyof KnownSettings>;
+  activeSearchProviderId: validators.normalizeDefaultModel
+};
 
-const backupKeys = Object.keys(backupFields) as (keyof typeof backupFields)[];
+function androidFieldNormalizer<K extends AndroidBackupFieldKey>(
+  key: K
+): (raw: unknown) => Exclude<StoredSettings[K], undefined> {
+  const override = ANDROID_FIELD_OVERRIDES[key];
+  if (override) {
+    return override;
+  }
+  return (raw: unknown) =>
+    normalizeSettingField(key, raw) as unknown as Exclude<StoredSettings[K], undefined>;
+}
+
+const backupFields = Object.fromEntries(
+  ANDROID_BACKUP_FIELD_KEYS.map((key) => [key, androidFieldNormalizer(key)])
+) as AndroidBackupFieldValidators;
+
+const backupKeys = Object.keys(backupFields) as AndroidBackupFieldKey[];
 
 const fields = {
   ...backupFields,

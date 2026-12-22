@@ -18,10 +18,10 @@ import {
 } from "./unsupported-page-feedback.js";
 import {
   SYNC_SETTINGS_READ_DEFAULTS,
-  mergeSettingsWithDefaults,
   saveSettings,
   stripUnsupportedRuntimeSettingsPatch
 } from "../core/settings-store.js";
+import { mergeSettingsWithDefaults } from "@biliscript/core/settings/schema";
 import { createSaveSettingsHandler } from "@biliscript/core/settings/save-settings-handler";
 import {
   getSettingsSnapshot,

@@ -8,7 +8,7 @@ import {
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import type { ThinkingLevelInput } from "@biliscript/core/ai/thinking-levels";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
-import { normalizeSettingField } from "../../core/settings-store.js";
+import { normalizeSettingField } from "@biliscript/core/settings/schema";
 import { ensureSearchChainHostPermissions } from "../../search/search-host-permissions.js";
 import type { GetSettingsResponse } from "../../shared/messaging-protocol.js";
 import {

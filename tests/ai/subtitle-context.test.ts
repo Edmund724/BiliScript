@@ -3,7 +3,7 @@ import type { chatCompletion } from "../../apps/extension/src/ai/completion.js";
 import { resetModuleState } from "../setup.js";
 import { clipState, state } from "@biliscript/reader/state/page-state";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { normalizeSettings } from "../../apps/extension/src/core/settings-store.js";
+import { normalizeSettings } from "@biliscript/core/settings/schema";
 import { buildSubtitleSignature, buildTranslationSignature, saveSubtitleToCache } from "../../apps/extension/src/subtitle/cache.js";
 import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { resolveChapterSource } from "@biliscript/core/shared/chapter-outline";

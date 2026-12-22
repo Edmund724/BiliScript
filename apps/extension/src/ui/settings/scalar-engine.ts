@@ -10,11 +10,11 @@ import {
 } from "@biliscript/core/settings/defaults";
 import { resetDetachedWindowBounds } from "../../core/detached-bounds-store.js";
 import { requestProviderOriginsViaBackground } from "../../core/host-permissions.js";
+import { stripUnsupportedRuntimeSettingsPatch } from "../../core/settings-store.js";
 import {
   buildDefaultPreferencePatch,
-  normalizeSettingField,
-  stripUnsupportedRuntimeSettingsPatch
-} from "../../core/settings-store.js";
+  normalizeSettingField
+} from "@biliscript/core/settings/schema";
 import { getReaderShellState, isReaderViewOpen, state } from "@biliscript/reader/state/page-state";
 import { normalizeReaderTheme } from "@biliscript/core/settings/validators";
 import {
