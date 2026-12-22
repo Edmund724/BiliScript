@@ -1,5 +1,5 @@
 import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/offline-asr-model";
-import { MIN_REVIEW_GAP } from "@biliscript/core/subtitle/speech-review";
+import { MIN_REVIEW_GAP, reviewPictureSubtitles } from "@biliscript/core/subtitle/speech-review";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { resolveBiliAudio } from "../asr/audio-source.js";
 import { isOfflineModelStatusSnapshot } from "../asr/offline-model-protocol.js";
@@ -29,9 +29,9 @@ export async function compareSpeech(
   const cached = await readLocalSpeech(bvid, cid, duration);
   signal.throwIfAborted();
   if (cached) {
-    const result = await scan({ kind: "speech", mode, duration, lines, cached });
+    const reviewed = reviewPictureSubtitles(lines, cached, duration, mode, "sentence");
     signal.throwIfAborted();
-    if (result.kind !== "miss") return result;
+    if (reviewed.some(line => line.speechReview)) return { kind: "done", lines: reviewed };
   }
   if (!await modelReady(BUILTIN_OFFLINE_ASR_MODEL_ID, signal)) return { kind: "missing" };
   const source = await resolveBiliAudio({ bvid, cid, contentKind: "ugc", expectedDurationSec: duration });

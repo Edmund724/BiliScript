@@ -36,7 +36,8 @@ export type SpeechStart = {
   mode: ReviewMode;
   duration: number;
   lines: SubtitleBodyItem[];
-} & ({ urls: string[] } | { cached: SubtitleBodyItem[] });
+  urls: string[];
+};
 
 function isLine(line: unknown): line is SubtitleBodyItem {
   return isRecord(line) && typeof line.content === "string" && Boolean(line.content.trim()) &&
@@ -55,7 +56,6 @@ export function isSpeechStart(value: unknown): value is SpeechStart {
   if (!isRecord(value) || value.kind !== "speech" || (value.mode !== "gaps" && value.mode !== "proofread") ||
     typeof value.duration !== "number" || !Number.isFinite(value.duration) || value.duration <= 0 ||
     !isReviewLines(value.lines, value.duration)) return false;
-  if ("cached" in value) return !("urls" in value) && isReviewLines(value.cached, value.duration);
   return Array.isArray(value.urls) && value.urls.length > 0 && value.urls.every(isOcrUrl);
 }
 

@@ -3,11 +3,10 @@ import { buildChunkPlan } from "@biliscript/core/asr/chunker";
 import { ASR_MAX_CUMULATIVE_DOWNLOAD_BYTES } from "@biliscript/core/asr/protocol";
 import { streamAsrAudioChunks } from "@biliscript/core/asr/vad-pipeline";
 import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/offline-asr-model";
-import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
-import { reviewPictureSubtitles, reviewWindows } from "@biliscript/core/subtitle/speech-review";
 import type { OffscreenOfflineAsrRuntime } from "../asr/offscreen-offline-asr-runtime.js";
 import type { OfflineAsrEngine } from "../asr/offline-asr-engine.js";
 import type { OcrEvent, SpeechStart } from "./protocol.js";
+import { runSpeechSession } from "./speech-session.js";
 
 async function* decode(sink: EncodedPacketSink, config: AudioDecoderConfig, from: number, to: number, signal: AbortSignal) {
   const rate = 16000;
@@ -71,51 +70,33 @@ async function recognize(
   if (!Number.isFinite(end) || end < job.duration - 1.5) throw new Error("音轨不完整");
   const duration = Math.min(end, job.duration);
   const sink = new EncodedPacketSink(track);
-  const windows = reviewWindows(job.lines, duration, job.mode);
-  const total = windows.reduce((n, w) => n + w.to - w.from, 0);
-  const tokens: SubtitleBodyItem[] = [];
-  let completed = 0;
-  for (const window of windows) {
-    signal.throwIfAborted();
-    await streamAsrAudioChunks(decode(sink, config, window.from, window.to, signal), {
-      mode: "fixed", plan: buildChunkPlan("builtin-offline"), skipWavEncode: true, allowSilentWindow: true,
-      async decodeSegment(pcm) {
-        if (!(pcm instanceof Float32Array)) throw new Error("音频解码失败");
-        return pcm;
-      },
-      async onChunk({ startSec, durationSec, overlapLeadSec, pcm16k }) {
-        signal.throwIfAborted();
-        if (!pcm16k) throw new Error("音频分片缺失");
-        if (!startSec) send({ kind: "progress", seconds: completed, duration: total });
-        const result = await engine.transcribeChunk(pcm16k, { signal });
-        signal.throwIfAborted();
-        const offset = window.from + startSec;
-        const seam = offset + overlapLeadSec / 2;
-        while (tokens.length && (tokens.at(-1)?.from ?? 0) >= seam) tokens.pop();
-        for (const token of result.tokens ?? []) {
-          const from = offset + token.startSec;
-          if (from < seam || from >= window.to) continue;
-          tokens.push({
-            from, to: Math.min(window.to, offset + token.endSec),
-            content: (token.hasLeadingBoundary ? " " : "") + token.text
+  return runSpeechSession({
+    lines: job.lines, duration, mode: job.mode, signal,
+    progress: (seconds, duration) => send({ kind: "progress", seconds, duration }),
+    async transcribeWindow(window, onChunk) {
+      await streamAsrAudioChunks(decode(sink, config, window.from, window.to, signal), {
+        mode: "fixed", plan: buildChunkPlan("builtin-offline"), skipWavEncode: true, allowSilentWindow: true,
+        async decodeSegment(pcm) {
+          if (!(pcm instanceof Float32Array)) throw new Error("音频解码失败");
+          return pcm;
+        },
+        async onChunk({ startSec, durationSec, overlapLeadSec, pcm16k }) {
+          signal.throwIfAborted();
+          if (!pcm16k) throw new Error("音频分片缺失");
+          await onChunk({
+            startSec, durationSec, overlapLeadSec,
+            transcribe: async () => (await engine.transcribeChunk(pcm16k, { signal })).tokens ?? []
           });
         }
-        send({ kind: "progress", seconds: Math.min(total, completed + startSec + durationSec), duration: total });
-      }
-    });
-    completed += window.to - window.from;
-  }
-  signal.throwIfAborted();
-  return reviewPictureSubtitles(job.lines, tokens, duration, job.mode, "token");
+      });
+    }
+  });
 }
 
 export async function reviewSpeech(
   job: SpeechStart, signal: AbortSignal, loadAsr: () => Promise<OffscreenOfflineAsrRuntime>,
   send: (event: OcrEvent) => void
 ): Promise<OcrEvent> {
-  const complete = (lines: SubtitleBodyItem[]): OcrEvent =>
-    lines.some(line => line.speechReview) ? { kind: "done", lines } : { kind: "miss" };
-  if ("cached" in job) return complete(reviewPictureSubtitles(job.lines, job.cached, job.duration, job.mode, "sentence"));
   const runtime = await loadAsr();
   const engine = runtime.engineRegistry.getByModelId(BUILTIN_OFFLINE_ASR_MODEL_ID);
   if (!engine || !await engine.isModelInstalled()) return { kind: "missing" };
@@ -135,10 +116,10 @@ export async function reviewSpeech(
     signal.addEventListener("abort", close, { once: true });
     let started = false;
     try {
-      return complete(await recognize(job, input, engine, signal, event => {
+      return await recognize(job, input, engine, signal, event => {
         started = true;
         send(event);
-      }));
+      });
     } catch {
       signal.throwIfAborted();
       if (started || received > ASR_MAX_CUMULATIVE_DOWNLOAD_BYTES) break;
