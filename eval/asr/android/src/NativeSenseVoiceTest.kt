@@ -15,8 +15,10 @@ import com.dokar.quickjs.binding.function
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
@@ -168,12 +170,69 @@ class NativeSenseVoiceTest {
                     evaluate(Recognizer(env, session, SenseVoiceFeatures(read("am.mvn")), reuse), groups)
                 }
             }
-            report(JSONObject().put("mode", "closed").put("memory", memory()))
         } finally {
             check(file.delete())
         }
     }
 
+    private fun scanVideo(engine: OcrEngine): JSONObject {
+        val video = assets.open("R.mp4").use { it.readBytes() }
+        val client = OkHttpClient.Builder().addInterceptor {
+            val request = it.request()
+            val range = checkNotNull(request.header("Range")).removePrefix("bytes=").split("-")
+            val start = range.first().toInt()
+            val end = minOf(video.lastIndex, range.last().toInt())
+            request.reply(206, video.copyOfRange(start, end + 1), "Content-Range", "bytes $start-$end/${video.size}")
+        }.build()
+        NativeHttp(client).use { http ->
+            ProgressiveMediaSource(http, "https://upos-a.bilivideo.com/test.mp4").use { media ->
+                OcrScanner(engine, media) {}.use { scanner ->
+                    var frames = 0
+                    var readings = 0
+                    do {
+                        val batch = JSONObject(scanner.next())
+                        val ticks = batch.getJSONArray("ticks")
+                        frames += ticks.length()
+                        for (i in 0 until ticks.length()) readings += ticks.getJSONArray(i).length()
+                    } while (!batch.getBoolean("done"))
+                    check(frames == 240 && readings > 0)
+                    return memory().put("frames", frames).put("readings", readings)
+                }
+            }
+        }
+    }
+
+    private suspend fun runWithOcr(resident: Boolean): JSONObject {
+        val dir = Files.createTempDirectory(context.cacheDir.toPath(), "ocr-memory").toFile()
+        try {
+            for (name in listOf("det.onnx", "tiny.onnx", "tiny.yml")) {
+                assets.open(name).use { input -> dir.resolve(name).outputStream().use { input.copyTo(it) } }
+            }
+            val samples = JSONObject().put("resident", resident).put("before", memory())
+            OcrEngine(dir) {}.use { engine ->
+                samples.put("scanned", scanVideo(engine))
+                samples.put("decoderClosed", memory())
+                if (resident) runEvaluation()
+            }
+            samples.put("ocrClosed", memory())
+            if (!resident) runEvaluation()
+            return samples
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
-    fun transcribesAishell() = runBlocking { runEvaluation() }
+    fun transcribesAishell() = runBlocking {
+        val samples = when (InstrumentationRegistry.getArguments().getString("ocr")) {
+            null -> {
+                runEvaluation()
+                null
+            }
+            "release" -> runWithOcr(resident = false)
+            "resident" -> runWithOcr(resident = true)
+            else -> error("ocr 参数须为 release 或 resident。")
+        }
+        report(JSONObject().put("mode", "closed").put("memory", memory()).put("ocr", samples))
+    }
 }
