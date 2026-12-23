@@ -27,7 +27,7 @@ export function buildProvidersPagesHtml(): string {
             <label class="biliscript-set-label" for="${ids.ocrEnabled}">画面字幕优先级</label>
             <select id="${ids.ocrEnabled}" class="biliscript-set-select" aria-label="画面字幕优先级" aria-describedby="${ids.ocrHint}">
               <option value="true">优先识别画面字幕</option>
-              <option value="false">语音转写优先</option>
+              <option value="false">优先语音转写</option>
             </select>
           </div>
           <p id="${ids.ocrHint}" class="biliscript-set-hint">仅限 B 站普通投稿。每台设备需下载约 6.3 MB 模型，识别时可能额外加载整片（最高 720p）。画面仅在本机处理，识别文字按现有 AI 设置使用。</p>

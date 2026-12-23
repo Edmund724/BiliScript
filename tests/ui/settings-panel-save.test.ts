@@ -281,7 +281,7 @@ describe("设置项即时保存与生效", () => {
     expect(select.value).toBe("true");
     expect(Array.from(select.options).map((option) => [option.value, option.textContent])).toEqual([
       ["true", "优先识别画面字幕"],
-      ["false", "语音转写优先"]
+      ["false", "优先语音转写"]
     ]);
 
     select.value = "false";
