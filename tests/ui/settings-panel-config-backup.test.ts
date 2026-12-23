@@ -1044,7 +1044,6 @@ describe("配置备份与迁移：跨存储域（sync + local）失败快照原�
       const elements = collectElements(host);
 
       expect(elements.readerTheme.value).toBe("dark");
-      expect(elements.aiDefaultModel.value).toBe("ai-ds\u0001deepseek-chat");
       const homeSummariesBefore = Array.from(
         host.querySelectorAll<HTMLElement>(".biliscript-set-row-summary, .biliscript-set-entry-value")
       ).map((el) => el.textContent);
@@ -1077,7 +1076,6 @@ describe("配置备份与迁移：跨存储域（sync + local）失败快照原�
       expect(state.settings.readerTheme).toBe("dark");
       expect(state.settings.defaultAiModel).toBe("deepseek-chat");
       expect(elements.readerTheme.value).toBe("dark");
-      expect(elements.aiDefaultModel.value).toBe("ai-ds\u0001deepseek-chat");
       const homeSummariesAfter = Array.from(
         host.querySelectorAll<HTMLElement>(".biliscript-set-row-summary, .biliscript-set-entry-value")
       ).map((el) => el.textContent);

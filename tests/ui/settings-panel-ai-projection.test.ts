@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import chatCases from "../fixtures/cross-platform/chat.json";
 import { installSettingsPanelBus, type BusMessage } from "../helpers/settings-panel-bus.js";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
@@ -26,12 +25,12 @@ async function mountPanel(): Promise<HTMLElement> {
   return document.getElementById("biliscript-reading-settings-host")!;
 }
 
-function defaultModelSelect(host: HTMLElement): HTMLSelectElement {
-  return host.querySelector<HTMLSelectElement>("#aiDefaultModel")!;
-}
-
 function subtitleModelSelect(host: HTMLElement): HTMLSelectElement {
   return host.querySelector<HTMLSelectElement>("#subtitleTranslateModel")!;
+}
+
+function overviewSummaryModeSelect(host: HTMLElement): HTMLSelectElement {
+  return host.querySelector<HTMLSelectElement>("#overviewSummaryMode")!;
 }
 
 function captureOnChangedListeners(): Array<(changes: Record<string, unknown>, areaName: string) => void> {
@@ -64,12 +63,52 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("设置面板独立模型选择器（无默认按钮/提示）", () => {
-  it("AI 行不渲染「设为默认」与行内模型副行，两个下拉框各自独立水合且不含默认提示", async () => {
+describe("设置面板概览与模型选择器", () => {
+  it("概览设置卡片渲染总结默认快速/深入与说明，且不再渲染概览模型与全局思考强度", async () => {
+    settingsReply = { overviewSummaryMode: "deep" };
+    installBus();
+    const host = await mountPanel();
+
+    const select = overviewSummaryModeSelect(host);
+    expect(Array.from(select.options, (option) => [option.value, option.textContent])).toEqual([
+      ["fast", "快速"],
+      ["deep", "深入"]
+    ]);
+    await waitForFast(() => expect(select.value).toBe("deep"));
+    expect(select.closest("[data-setting-key]")?.getAttribute("data-setting-key")).toBe("overview.summaryMode");
+    expect(select.closest(".biliscript-set-card")?.querySelector("p.biliscript-set-hint")?.textContent).toBe(
+      "深入的档位跟随对话"
+    );
+    expect(host.querySelector("#aiDefaultModel")).toBeNull();
+    expect(host.querySelector("#aiThinkingLevel")).toBeNull();
+    expect(host.querySelector("#aiThinkingHint")).toBeNull();
+    expect(host.querySelector('[data-setting-key="ai.defaultModel"]')).toBeNull();
+    expect(host.querySelector('[data-setting-key="ai.thinkingLevel"]')).toBeNull();
+  });
+
+  it("切换总结默认写入 overviewSummaryMode，不改其他模型或字幕翻译设置", async () => {
+    settingsReply = { overviewSummaryMode: "fast", subtitleTranslateProviderId: "p1", subtitleTranslateModel: "deepseek-chat" };
+    const sent: BusMessage[] = [];
+    saveSettingsHook = (msg) => {
+      sent.push(msg);
+      settingsReply = { ...settingsReply, ...(msg.settings as Record<string, unknown>) };
+      return { ok: true };
+    };
+    installBus();
+    const host = await mountPanel();
+    const select = overviewSummaryModeSelect(host);
+    await waitForFast(() => expect(select.value).toBe("fast"));
+
+    select.value = "deep";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await waitForFast(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.settings).toEqual({ overviewSummaryMode: "deep" });
+  });
+
+  it("字幕翻译模型下拉框独立水合，不含默认提示", async () => {
     aiProvidersReply = { ok: true, providers: TWO_PROVIDERS };
     settingsReply = {
-      defaultModel: "p1",
-      defaultAiModel: "deepseek-reasoner",
       subtitleTranslateProviderId: "p2",
       subtitleTranslateModel: "Qwen3-8B"
     };
@@ -77,11 +116,9 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
     const host = await mountPanel();
 
     await waitForFast(() => {
-      expect(defaultModelSelect(host).value).toBe(`p1${String.fromCharCode(1)}deepseek-reasoner`);
+      expect(subtitleModelSelect(host).value).toBe(`p2${String.fromCharCode(1)}Qwen3-8B`);
     });
 
-    expect(subtitleModelSelect(host).value).toBe(`p2${String.fromCharCode(1)}Qwen3-8B`);
-    expect(Array.from(defaultModelSelect(host).options).some((opt) => opt.value === "")).toBe(false);
     expect(Array.from(subtitleModelSelect(host).options).some((opt) => opt.value === "")).toBe(false);
     expect(host.querySelector(".ai-provider-default-btn")).toBeNull();
     expect(host.querySelector(".ai-provider-row .provider-row-model")).toBeNull();
@@ -91,54 +128,9 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
     expect(host.querySelector("#subtitleTranslateFollowHint")).toBeNull();
   });
 
-  it("未知模型显示全局偏好，不勾选生效档位，仍可改回默认", async () => {
-    const { defaultProvider, preference } = chatCases;
-    aiProvidersReply = { ok: true, providers: [{ ...defaultProvider, enabled: true, presetId: "custom" }] };
-    settingsReply = { defaultModel: defaultProvider.id, defaultAiModel: defaultProvider.model, aiThinkingLevel: preference.level };
-    installBus();
-    const host = await mountPanel();
-    const select = host.querySelector<HTMLSelectElement>("#aiThinkingLevel")!;
-    const shell = select.closest(".custom-select-wrapper")!;
-    await waitForFast(() => expect(shell.querySelector(".custom-select-value")?.textContent).toBe(preference.label));
-    expect(shell.querySelector('[aria-selected="true"]')).toBeNull();
-    expect(Array.from(select.options, option => option.value)).toEqual(["default"]);
-    select.value = "default";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    await waitForFast(() => expect(shell.querySelector(".custom-select-value")?.textContent).toBe("默认"));
-  });
-
-  it("全局思考强度随默认模型更新，保存时不改聊天覆盖值", async () => {
-    aiProvidersReply = { ok: true, providers: [
-      { id: "p1", presetId: "deepseek", enabled: true, models: ["deepseek-v4-pro"] },
-      { id: "p2", presetId: "qwen", enabled: true, models: ["qwen3.8-max"] }
-    ] };
-    settingsReply = { defaultModel: "p1", defaultAiModel: "deepseek-v4-pro", aiThinkingLevel: "high", chatThinkingLevel: "off" };
-    const sent: unknown[] = [];
-    saveSettingsHook = msg => {
-      sent.push(msg.settings);
-      return { ok: true };
-    };
-    installBus();
-    const host = await mountPanel();
-    const select = host.querySelector<HTMLSelectElement>("#aiThinkingLevel")!;
-    await waitForFast(() => expect(select.value).toBe("high"));
-    expect(Array.from(select.options, row => row.textContent)).toEqual(["默认", "关闭", "轻度", "高", "最高"]);
-    const model = defaultModelSelect(host);
-    model.value = `p2${String.fromCharCode(1)}qwen3.8-max`;
-    model.dispatchEvent(new Event("change", { bubbles: true }));
-    await waitForFast(() => expect(select.value).toBe("medium"));
-    expect(host.querySelector("#aiThinkingHint")?.textContent).toBe("当前模型不支持「高」，已使用「中」");
-    select.value = "xhigh";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    await waitForFast(() => expect(sent).toContainEqual({ aiThinkingLevel: "xhigh" }));
-    expect(host.querySelector<HTMLElement>("#aiThinkingHint")?.hidden).toBe(true);
-  });
-
-  it("两个下拉框各自独立持久化，互不改写对方设置", async () => {
+  it("字幕翻译模型下拉框持久化 subtitleTranslate*，不改写其他设置", async () => {
     aiProvidersReply = { ok: true, providers: TWO_PROVIDERS };
     settingsReply = {
-      defaultModel: "p1",
-      defaultAiModel: "deepseek-chat",
       subtitleTranslateProviderId: "p1",
       subtitleTranslateModel: "deepseek-chat"
     };
@@ -152,42 +144,27 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
     const host = await mountPanel();
 
     await waitForFast(() => {
-      expect(defaultModelSelect(host).value).toBe(`p1${String.fromCharCode(1)}deepseek-chat`);
+      expect(subtitleModelSelect(host).value).toBe(`p1${String.fromCharCode(1)}deepseek-chat`);
     });
 
-    const overviewSelect = defaultModelSelect(host);
-    overviewSelect.value = `p2${String.fromCharCode(1)}Qwen3-8B`;
-    overviewSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    const select = subtitleModelSelect(host);
+    select.value = `p1${String.fromCharCode(1)}deepseek-reasoner`;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
 
     await waitForFast(() => {
       expect(sent).toHaveLength(1);
     });
-    expect(sent[0]?.settings).toEqual({ defaultModel: "p2", defaultAiModel: "Qwen3-8B" });
-    expect(subtitleModelSelect(host).value).toBe(`p1${String.fromCharCode(1)}deepseek-chat`);
-
-    const subSelect = subtitleModelSelect(host);
-    subSelect.value = `p1${String.fromCharCode(1)}deepseek-reasoner`;
-    subSelect.dispatchEvent(new Event("change", { bubbles: true }));
-
-    await waitForFast(() => {
-      expect(sent).toHaveLength(2);
-    });
-    expect(sent[1]?.settings).toEqual({
+    expect(sent[0]?.settings).toEqual({
       subtitleTranslateProviderId: "p1",
       subtitleTranslateModel: "deepseek-reasoner"
     });
-    expect(overviewSelect.value).toBe(`p2${String.fromCharCode(1)}Qwen3-8B`);
   });
 
-  it("无自定义平台时通用模型下拉禁用并显示「暂无可用模型」，字幕翻译仍默认启用 Index-Translate", async () => {
+  it("无自定义平台时字幕翻译仍默认启用 Index-Translate", async () => {
     aiProvidersReply = { ok: true, providers: [] };
     installBus();
     const host = await mountPanel();
 
-    await waitForFast(() => {
-      expect(defaultModelSelect(host).disabled).toBe(true);
-    });
-    expect(defaultModelSelect(host).options[0]?.textContent).toBe("暂无可用模型");
     expect(host.querySelector<HTMLSelectElement>("#subtitleTranslateSource")!.value).toBe("bilibili-index-translate");
     expect(subtitleModelSelect(host).disabled).toBe(false);
     expect(Array.from(subtitleModelSelect(host).options).map((o) => o.textContent)).toEqual([
@@ -198,12 +175,10 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
     expect(subtitleModelSelect(host).value).toBe(`bilibili-index-translate${String.fromCharCode(1)}Index-Translate-35B-A3B`);
   });
 
-  it("对话选中变化（local）不影响设置页两个下拉框", async () => {
+  it("对话选中变化（local）不影响字幕翻译下拉框", async () => {
     const listeners = captureOnChangedListeners();
     aiProvidersReply = { ok: true, providers: TWO_PROVIDERS };
     settingsReply = {
-      defaultModel: "p1",
-      defaultAiModel: "deepseek-chat",
       subtitleTranslateProviderId: "p2",
       subtitleTranslateModel: "Qwen3-8B"
     };
@@ -212,21 +187,18 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
     const host = await mountPanel();
 
     await waitForFast(() => {
-      expect(defaultModelSelect(host).value).toBe(`p1${String.fromCharCode(1)}deepseek-chat`);
+      expect(subtitleModelSelect(host).value).toBe(`p2${String.fromCharCode(1)}Qwen3-8B`);
     });
 
     fireChanged(listeners, SELECTED_KEY);
     await flushMicrotasks();
-    expect(defaultModelSelect(host).value).toBe(`p1${String.fromCharCode(1)}deepseek-chat`);
     expect(subtitleModelSelect(host).value).toBe(`p2${String.fromCharCode(1)}Qwen3-8B`);
   });
 
-  it("storage.onChanged：他端改动 defaultAiModel / subtitleTranslateModel / aiProviders 驱动下拉刷新", async () => {
+  it("storage.onChanged：subtitleTranslateModel 与 aiProviders 变化驱动字幕翻译下拉刷新", async () => {
     const listeners = captureOnChangedListeners();
     aiProvidersReply = { ok: true, providers: TWO_PROVIDERS };
     settingsReply = {
-      defaultModel: "p1",
-      defaultAiModel: "deepseek-chat",
       subtitleTranslateProviderId: "p1",
       subtitleTranslateModel: "deepseek-chat"
     };
@@ -234,31 +206,34 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
     const host = await mountPanel();
 
     await waitForFast(() => {
-      expect(defaultModelSelect(host).value).toBe(`p1${String.fromCharCode(1)}deepseek-chat`);
+      expect(subtitleModelSelect(host).value).toBe(`p1${String.fromCharCode(1)}deepseek-chat`);
     });
 
     settingsReply = {
       ...settingsReply,
-      defaultAiModel: "deepseek-reasoner",
       subtitleTranslateProviderId: "p2",
       subtitleTranslateModel: "Qwen3-8B"
     };
-    fireChanged(listeners, "defaultAiModel");
+    fireChanged(listeners, "subtitleTranslateModel");
 
     await waitForFast(() => {
-      expect(defaultModelSelect(host).value).toBe(`p1${String.fromCharCode(1)}deepseek-reasoner`);
       expect(subtitleModelSelect(host).value).toBe(`p2${String.fromCharCode(1)}Qwen3-8B`);
     });
 
-    aiProvidersReply = { ok: true, providers: [TWO_PROVIDERS[1]] };
+    aiProvidersReply = { ok: true, providers: [TWO_PROVIDERS[0]] };
+    settingsReply = {
+      ...settingsReply,
+      subtitleTranslateProviderId: "p1",
+      subtitleTranslateModel: "deepseek-reasoner"
+    };
     fireChanged(listeners, "aiProviders");
 
     await waitForFast(() => {
-      expect(defaultModelSelect(host).value).toBe(`p2${String.fromCharCode(1)}Qwen3-8B`);
+      expect(subtitleModelSelect(host).value).toBe(`p1${String.fromCharCode(1)}deepseek-reasoner`);
     });
   });
 
-  it("模型下拉触发器与选项显示「平台名/模型名」，聚合平台剥离 org 前缀且落盘与摘要无重复前缀", async () => {
+  it("字幕翻译模型下拉触发器与选项显示「平台名/模型名」，聚合平台剥离 org 前缀且落盘无重复前缀", async () => {
     aiProvidersReply = {
       ok: true,
       providers: [
@@ -268,8 +243,6 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
       ]
     };
     settingsReply = {
-      defaultModel: "p-ms",
-      defaultAiModel: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
       subtitleTranslateProviderId: "p-ms",
       subtitleTranslateModel: "deepseek-ai/DeepSeek-V4.1-Flash-1017"
     };
@@ -283,7 +256,7 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
     const host = await mountPanel();
 
     await waitForFast(() => {
-      expect(defaultModelSelect(host).value).toBe(`p-ms${String.fromCharCode(1)}deepseek-ai/DeepSeek-V4.1-Flash-1017`);
+      expect(subtitleModelSelect(host).value).toBe(`p-ms${String.fromCharCode(1)}deepseek-ai/DeepSeek-V4.1-Flash-1017`);
     });
 
     const expectedLabels = [
@@ -291,12 +264,6 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
       "Gemini/gemini-4-hydrogen",
       "DeepSeek/deepseek-flash"
     ];
-
-    const defaultWrapper = defaultModelSelect(host).closest(".custom-select-wrapper")!;
-    expect(defaultWrapper.querySelector(".custom-select-value")?.textContent).toBe("ModelScope/DeepSeek-V4.1-Flash-1017");
-    expect(
-      Array.from(defaultWrapper.querySelectorAll(".custom-select-option")).map((el) => el.textContent)
-    ).toEqual(expectedLabels);
 
     const subWrapper = subtitleModelSelect(host).closest(".custom-select-wrapper")!;
     expect(subWrapper.querySelector(".custom-select-value")?.textContent).toBe("ModelScope/DeepSeek-V4.1-Flash-1017");
@@ -307,18 +274,23 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
     expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("已配置");
     expect(host.querySelector("#openSubtitleSettingsBtn .biliscript-entry-summary-text")).toBeNull();
 
-    defaultWrapper.querySelectorAll<HTMLElement>(".custom-select-option")[1]?.click();
+    subWrapper.querySelectorAll<HTMLElement>(".custom-select-option")[1]?.click();
     await waitForFast(() => {
       expect(sent).toHaveLength(1);
     });
-    expect(sent[0]?.settings).toEqual({ defaultModel: "p-gm", defaultAiModel: "gemini-4-hydrogen" });
-    expect(defaultWrapper.querySelector(".custom-select-value")?.textContent).toBe("Gemini/gemini-4-hydrogen");
-    expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("已配置");
+    expect(sent[0]?.settings).toEqual({
+      subtitleTranslateProviderId: "p-gm",
+      subtitleTranslateModel: "gemini-4-hydrogen"
+    });
+    expect(subWrapper.querySelector(".custom-select-value")?.textContent).toBe("Gemini/gemini-4-hydrogen");
 
-    defaultWrapper.querySelectorAll<HTMLElement>(".custom-select-option")[0]?.click();
+    subWrapper.querySelectorAll<HTMLElement>(".custom-select-option")[0]?.click();
     await waitForFast(() => {
       expect(sent).toHaveLength(2);
     });
-    expect(sent[1]?.settings).toEqual({ defaultModel: "p-ms", defaultAiModel: "deepseek-ai/DeepSeek-V4.1-Flash-1017" });
+    expect(sent[1]?.settings).toEqual({
+      subtitleTranslateProviderId: "p-ms",
+      subtitleTranslateModel: "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    });
   });
 });

@@ -60,8 +60,6 @@ type ChatSessionGuardedState = {
   currentConversationMeta: CurrentConversationMeta | null;
 };
 
-export type ChatThinkingLevel = ThinkingLevelValue;
-
 export interface ChatSessionPreferences {
   aiSystemPrompt: string;
   defaultModel?: string;
@@ -77,7 +75,7 @@ type ChatSessionOpenState = {
   liveTabUrl: string;
   aiPrefs: ChatSessionPreferences;
   asrTranscribingActive: boolean;
-  aiThinkingLevel: ChatThinkingLevel;
+  chatThinkingLevel: ThinkingLevelValue | null;
   webSearchEnabled: boolean;
   selectedModelValue: string;
 };
@@ -106,7 +104,7 @@ function createInitialChatSessionState(): ChatSessionStateWritable {
       aiSystemPrompt: ""
     },
     asrTranscribingActive: false,
-    aiThinkingLevel: "default",
+    chatThinkingLevel: null,
     webSearchEnabled: true,
     selectedModelValue: ""
   };
@@ -227,19 +225,19 @@ export function clearMainContext(): void {
 export interface ChatSessionPrefsSnapshot {
   providers: ChatSessionProvider[];
   aiPrefs: ChatSessionPreferences;
-  aiThinkingLevel: ChatThinkingLevel;
+  chatThinkingLevel: ThinkingLevelValue | null;
   webSearchEnabled: boolean;
 }
 
 export function applyProviderPrefs(snapshot: ChatSessionPrefsSnapshot): void {
   chatSessionStateMutable.providers = snapshot.providers;
   chatSessionStateMutable.aiPrefs = snapshot.aiPrefs;
-  chatSessionStateMutable.aiThinkingLevel = snapshot.aiThinkingLevel;
+  chatSessionStateMutable.chatThinkingLevel = snapshot.chatThinkingLevel;
   chatSessionStateMutable.webSearchEnabled = snapshot.webSearchEnabled;
 }
 
-export function setAiThinkingLevel(level: ChatThinkingLevel): void {
-  chatSessionStateMutable.aiThinkingLevel = level;
+export function setChatThinkingLevel(level: ThinkingLevelValue | null): void {
+  chatSessionStateMutable.chatThinkingLevel = level;
 }
 
 export function setWebSearchEnabled(enabled: boolean): void {

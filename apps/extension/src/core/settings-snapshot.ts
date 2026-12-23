@@ -20,6 +20,7 @@ import type { SearchProvider } from "@biliscript/core/search/search-provider-nor
 import { normalizeSearchProviderOrder } from "@biliscript/core/search/search-order";
 import { SEARCH_HEALTH_KEY, readStoredSearchHealth, type SearchHealthMap } from "../search/search-health.js";
 import { withTimeout } from "@biliscript/core/shared/error-helpers";
+import { SELECTED_PROVIDER_KEY } from "@biliscript/core/shared/selected-provider";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 
 const PROVIDER_FAMILIES = ["ai", "asr", "search", "live"] as const;
@@ -71,6 +72,7 @@ const SETTINGS_DOMAIN_KEYS: ReadonlySet<string> = new Set(Object.keys(DEFAULT_SE
 export type SnapshotDomain =
   | ProviderFamily
   | "settings"
+  | "selectedProvider"
   | "searchOrder"
   | "searchHealth"
   | "tencentFlashQuota";
@@ -94,6 +96,7 @@ export const SNAPSHOT_STORAGE_KEYS: readonly SnapshotStorageKey[] = Object.freez
       )
     ]
   ),
+  { key: SELECTED_PROVIDER_KEY, area: "local", domain: "selectedProvider" },
   { key: SEARCH_PROVIDER_ORDER_STORAGE, area: "sync", domain: "searchOrder" },
   { key: SEARCH_HEALTH_KEY, area: "local", domain: "searchHealth" },
   { key: TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE, area: "local", domain: "tencentFlashQuota" }
@@ -154,6 +157,9 @@ const familyCacheSlots: { [F in ProviderFamily]: CacheSlot<ProviderStoreSnapshot
 const searchOrderCache = createCacheSlot(async () =>
   withTimeout(chrome.storage.sync.get([SEARCH_PROVIDER_ORDER_STORAGE]), 5000, new Error("storage timeout"))
 );
+const selectedProviderCache = createCacheSlot(async () =>
+  withTimeout(chrome.storage.local.get([SELECTED_PROVIDER_KEY]), 5000, new Error("storage timeout"))
+);
 const searchHealthCache = createCacheSlot(() =>
   withTimeout(readStoredSearchHealth(), 5000, new Error("storage timeout"))
 );
@@ -169,6 +175,15 @@ export function getProviderStore<F extends ProviderFamily>(
   family: F
 ): Promise<ProviderStoreSnapshot<ProviderFamilyMap[F]>> {
   return familyCacheSlots[family].get();
+}
+
+export async function getSelectedProviderSnapshot(): Promise<unknown> {
+  try {
+    const stored = await selectedProviderCache.get();
+    return stored?.[SELECTED_PROVIDER_KEY];
+  } catch {
+    return undefined;
+  }
 }
 
 export async function getSearchProviderOrder(): Promise<string[]> {
@@ -197,6 +212,8 @@ export function invalidate(storageKeys: readonly string[]): void {
     const domain = SNAPSHOT_DOMAIN_BY_KEY.get(key);
     if (domain === "settings") {
       settingsCache.invalidate();
+    } else if (domain === "selectedProvider") {
+      selectedProviderCache.invalidate();
     } else if (domain === "searchOrder") {
       searchOrderCache.invalidate();
     } else if (domain === "searchHealth") {

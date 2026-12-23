@@ -23,7 +23,6 @@ import {
   MAX_AI_SYSTEM_PROMPT_BYTES,
   booleanField,
   normalizeAgentBridgeUrl,
-  normalizeAiThinkingLevel,
   normalizeAllowPaidSearchProviders,
   normalizeAsrAutoFallback,
   normalizeAutoOpenReader,
@@ -68,6 +67,7 @@ import {
   normalizeNotePromptPreset,
   normalizeObsidianFolder,
   normalizeObsidianVaultName,
+  normalizeOverviewSummaryMode,
   normalizePlayerAiActionMode,
   normalizePlayerAiAutoExportNote,
   normalizePlayerAiQuickPrompt,
@@ -143,7 +143,6 @@ const SETTINGS_SCHEMA_SPECS = {
   aiSystemPrompt: [normalizeStoredAiSystemPrompt],
   defaultModel: [normalizeDefaultModel],
   defaultAiModel: [normalizeDefaultAiModel],
-  aiThinkingLevel: [normalizeAiThinkingLevel],
   chatThinkingLevel: [normalizeChatThinkingLevel],
   enableCostGuard: [boolFalse, true],
   activeAsrProviderId: [trimId],
@@ -215,6 +214,7 @@ const SETTINGS_SCHEMA_SPECS = {
   noteIncludeKeyframes: [normalizeNoteIncludeKeyframes, true],
   noteIncludeDateInFilename: [normalizeNoteIncludeDateInFilename, true],
   autoGenerateOverview: [booleanField(true), true],
+  overviewSummaryMode: [normalizeOverviewSummaryMode, true],
   overviewAiSummary: [booleanField(true), true],
   overviewAiChapters: [booleanField(true), true],
   summaryIncludeComments: [boolFalse, true],
@@ -365,6 +365,7 @@ function applyLegacySettingFallbacks(
     target.overviewAiSummary = true;
   }
   delete target.overviewAiQuotes;
+  delete target.aiThinkingLevel;
 }
 
 export function normalizeSettings(merged: Record<string, unknown>): Settings {

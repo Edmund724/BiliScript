@@ -186,6 +186,7 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   isReadingViewOpen: () => state.reader.readingViewOpen,
   isOverviewTabActive: () => getReaderActiveScriptTab() === "overview",
   resolveProvider: () => resolveActiveProvider(),
+  getChatThinkingLevel: () => state.settings?.chatThinkingLevel,
   loadAnalysis: () => import("../ai/analysis.js"),
   confirm: (options) =>
     state.settings?.enableCostGuard === true
@@ -270,7 +271,7 @@ registerReaderOverviewSource({
 });
 
 export const triggerReaderOverviewGeneration = (
-  options?: { forceRefresh?: boolean; manual?: boolean }
+  options?: { forceRefresh?: boolean; manual?: boolean; deep?: boolean }
 ): Promise<void> => overviewCoordinator.trigger(options);
 export const cancelReaderOverview = (): void => overviewCoordinator.cancel();
 export const resetReaderOverviewState = (): void => overviewCoordinator.reset();

@@ -395,12 +395,13 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
       expect(await loadAnalysisFinal(fullIdentity.effectiveFinalKey)).toEqual(analysis);
 
       await host.local.set({ [identity.l1Key]: { index: l1Record, timestamp: Date.now() } });
+      const variantKey = `biliscript_lvs_overview_variant_${fullIdentity.effectiveFinalKey}`;
       host.local.get.mockClear();
-
       const firstArtifacts = await readCachedClipOverviewArtifacts(clipInput);
       expect(firstArtifacts).toEqual({ analysisFinal: analysis, l1Index: l1Record });
-      expect(host.local.get).toHaveBeenCalledTimes(1);
-      expect(host.local.get).toHaveBeenCalledWith([identity.l1Key]);
+      expect(host.local.get).toHaveBeenCalledTimes(2);
+      expect(host.local.get).toHaveBeenNthCalledWith(1, variantKey);
+      expect(host.local.get).toHaveBeenNthCalledWith(2, [identity.l1Key]);
       expect(host.hasEntry(identity.l1Key)).toBe(false);
 
       host.local.get.mockClear();
@@ -409,7 +410,8 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
 
       const secondArtifacts = await readCachedClipOverviewArtifacts(clipInput);
       expect(secondArtifacts).toEqual({ analysisFinal: analysis, l1Index: l1Record });
-      expect(host.local.get).not.toHaveBeenCalled();
+      expect(host.local.get).toHaveBeenCalledTimes(1);
+      expect(host.local.get).toHaveBeenNthCalledWith(1, variantKey);
 
       host.local.get.mockClear();
       expect(await readCachedClipOverviewArtifacts({ bvid: "", cid: "77", subtitleBody: [] })).toEqual({

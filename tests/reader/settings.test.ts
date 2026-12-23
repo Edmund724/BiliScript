@@ -182,7 +182,7 @@ describe("设置变更与 data-attribute", () => {
   it("updateReaderPreferences：仅持久化最小增量主题补丁，不回写无关陈旧配置", () => {
     state.patchSettings({
       defaultModel: "stale-provider",
-      aiThinkingLevel: "low",
+      overviewSummaryMode: "deep",
       webSearchEnabled: false,
       aiSystemPrompt: "stale-prompt",
       subtitleTranslateGlossary: "stale->term",

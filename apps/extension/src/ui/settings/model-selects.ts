@@ -17,8 +17,6 @@ import {
   hasHostPermissionViaBackground,
   requestProviderOriginsViaBackground
 } from "../../core/host-permissions.js";
-import { thinkingViewOf } from "@biliscript/core/ai/thinking-picker";
-import { normalizeThinkingLevel, type ThinkingLevelValue } from "@biliscript/core/settings/thinking-levels";
 import { state } from "@biliscript/reader/state/page-state";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import {
@@ -47,7 +45,6 @@ import {
 import { buildEnabledModelSelectGroups, renderModelOptionHtml, renderProviderModelSelect } from "@biliscript/reader/ui/settings/model-selects";
 
 const MODEL_SELECTION_KEYS = {
-  aiDefaultModel: ["defaultModel", "defaultAiModel"],
   subtitleTranslateModel: ["subtitleTranslateProviderId", "subtitleTranslateModel"]
 } as const;
 
@@ -281,76 +278,6 @@ function renderSubtitleTranslateSelects(
   renderProviderModelSelect(elements.subtitleTranslateModel, aiProviders, preferredProviderId, preferredModel);
 }
 
-interface GlobalThinkingControl {
-  providers: ProviderRowItem[];
-  level: ThinkingLevelValue;
-  channel: OptimisticSettingChannel<ThinkingLevelValue>;
-}
-
-const globalControls = new WeakMap<HTMLSelectElement, GlobalThinkingControl>();
-
-function renderGlobalThinking(elements: SettingsElements): void {
-  const select = elements.aiThinkingLevel;
-  const control = select && globalControls.get(select);
-  if (!select || !control) return;
-  const { providerId, model } = parseModelOptionValue(elements.aiDefaultModel?.value);
-  const provider = control.providers.find(item => item.id === providerId);
-  const view = thinkingViewOf({
-    presetId: provider?.presetId ?? "",
-    baseUrl: provider?.baseUrl ?? "",
-    model,
-    level: control.level,
-    stream: true
-  });
-  select.innerHTML = view.entries.map(entry =>
-    `<option value="${escapeHtml(entry.level)}">${escapeHtml(entry.label)}</option>`
-  ).join("");
-  const value = view.entries.find(entry => entry.effective)?.level ?? "";
-  const defaultOption = select.options[0];
-  if (!value && provider && model && defaultOption) {
-    defaultOption.dataset.triggerLabel = view.label;
-  }
-  select.disabled = !provider || !model;
-  select.value = value;
-  rebuildCustomSelectOptions(select);
-  setCustomSelectValue(select, value);
-  initCustomSelect(select, "custom-select-wrapper");
-  setCustomSelectState(select, { disabled: select.disabled });
-  if (elements.aiThinkingHint) {
-    elements.aiThinkingHint.hidden = !view.hint;
-    elements.aiThinkingHint.textContent = view.hint ?? "";
-  }
-}
-
-function bindGlobalThinking(elements: SettingsElements, deps: ModelSelectBindDeps): void {
-  const select = elements.aiThinkingLevel;
-  if (!select) return;
-  const control: GlobalThinkingControl = {
-    providers: [],
-    level: normalizeThinkingLevel(state.settings?.aiThinkingLevel),
-    channel: createOptimisticSettingChannel<ThinkingLevelValue>()
-  };
-  globalControls.set(select, control);
-  const apply = (level: ThinkingLevelValue) => {
-    control.level = level;
-    state.patchSettings({ aiThinkingLevel: level });
-    renderGlobalThinking(elements);
-  };
-  select.addEventListener("change", () => {
-    const next = normalizeThinkingLevel(select.value);
-    if (control.level === next) return;
-    void control.channel.commit({
-      elements,
-      readBaseline: () => control.level,
-      next,
-      patch: { aiThinkingLevel: next },
-      savePatch: deps.savePatch,
-      applyOptimistic: () => apply(next),
-      applyRollback: apply
-    });
-  });
-}
-
 export interface RenderAiModelSelectsParams {
   elements: SettingsElements;
   providers: ProviderRowItem[];
@@ -364,18 +291,7 @@ export function renderAiModelSelects({
   settings,
   syncSummaries
 }: RenderAiModelSelectsParams): void {
-  syncModelSelectCommitted("aiDefaultModel", elements, settings);
   syncModelSelectCommitted("subtitleTranslateModel", elements, settings);
-  renderProviderModelSelect(elements.aiDefaultModel, providers, settings.defaultModel, settings.defaultAiModel);
-  const control = elements.aiThinkingLevel && globalControls.get(elements.aiThinkingLevel);
-  if (control) {
-    control.providers = providers;
-    if (!control.channel.hasInFlight()) {
-      control.level = normalizeThinkingLevel(settings.aiThinkingLevel);
-      control.channel.hydrate(control.level);
-    }
-    renderGlobalThinking(elements);
-  }
   renderSubtitleTranslateSelects(elements, providers, settings);
   syncSummaries?.(elements);
 }
@@ -406,7 +322,6 @@ function bindProviderModelSelect(
       applyOptimistic: () => {
         applyUi?.();
         state.patchSettings(patch);
-        if (target === "aiDefaultModel") renderGlobalThinking(elements);
         deps.syncSummaries(elements);
       },
       applyRollback: (baseline, isCurrent) => {
@@ -414,12 +329,7 @@ function bindProviderModelSelect(
         state.patchSettings(previous);
         const restore = (providers: ProviderRowItem[]) => {
           if (!isCurrent()) return;
-          if (target === "aiDefaultModel") {
-            renderProviderModelSelect(selectEl, providers, baseline.providerId, baseline.model);
-            renderGlobalThinking(elements);
-          } else {
-            renderSubtitleTranslateSelects(elements, providers, previous);
-          }
+          renderSubtitleTranslateSelects(elements, providers, previous);
           deps.syncSummaries(elements);
         };
         if (cachedProviders) restore(cachedProviders);
@@ -580,8 +490,6 @@ export function bindModelSelectEvents(
   elements: SettingsElements,
   deps: ModelSelectBindDeps
 ): void {
-  bindGlobalThinking(elements, deps);
-  bindProviderModelSelect("aiDefaultModel", elements, deps);
   bindProviderModelSelect("subtitleTranslateModel", elements, deps);
   bindSiliconFlowTranslateKeySave(elements, deps);
 }

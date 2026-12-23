@@ -723,38 +723,31 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
     expect(host.querySelector("#openSystemHubBtn .biliscript-entry-summary-text")).toBeNull();
   });
 
-  it("单次 sync 存储事件跨标量、Agent Bridge 与 AI 模型三路分发并刷新总览摘要", async () => {
+  it("单次 sync 存储事件跨标量、Agent Bridge 与概览总结默认分发并刷新界面", async () => {
     const listeners: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void> = [];
     vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
       listeners.push(fn);
     });
 
     let currentSettings: Record<string, unknown> = {
-      defaultModel: "p1",
-      defaultAiModel: "deepseek-chat",
+      overviewSummaryMode: "fast",
       agentBridgeUrl: "ws://127.0.0.1:18492",
       enableAgentBridge: false
     };
     let bridgeConnected = false;
     const sent = installMessageBus({
       "get-settings": () => ({ ok: true, settings: currentSettings }),
-      "ai-providers-list": () => ({
-        ok: true,
-        providers: [
-          { id: "p1", name: "DeepSeek", enabled: true, hasSavedKey: true, models: ["deepseek-chat", "deepseek-reasoner"] }
-        ]
-      }),
       "agent-bridge-status": () => ({ ok: true, connected: bridgeConnected })
     });
     const host = await mountPanel();
 
     await waitForFast(() => {
-      expect(host.querySelector<HTMLSelectElement>("#aiDefaultModel")?.value).toBe(`p1${String.fromCharCode(1)}deepseek-chat`);
+      expect(host.querySelector<HTMLSelectElement>("#overviewSummaryMode")?.value).toBe("fast");
     });
     host.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
     const statusCallsBefore = sent.filter((m) => m.type === "agent-bridge-status").length;
 
-    currentSettings = { ...currentSettings, defaultAiModel: "deepseek-reasoner" };
+    currentSettings = { ...currentSettings, overviewSummaryMode: "deep" };
     bridgeConnected = true;
     for (const listener of listeners) {
       listener(
@@ -762,7 +755,7 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
           agentBridgeUrl: { oldValue: "ws://127.0.0.1:18492", newValue: "ws://127.0.0.1:19999" },
           enableAgentBridge: { oldValue: false, newValue: true },
           allowPaidSearchProviders: { oldValue: false, newValue: true },
-          defaultAiModel: { oldValue: "deepseek-chat", newValue: "deepseek-reasoner" }
+          overviewSummaryMode: { oldValue: "fast", newValue: "deep" }
         },
         "sync"
       );
@@ -774,9 +767,7 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
     await waitForFast(() => {
       expect(sent.filter((m) => m.type === "agent-bridge-status").length).toBeGreaterThan(statusCallsBefore);
       expect(host.querySelector<HTMLElement>("#agentSettingsSummary")?.textContent).toBe("已连接");
-      expect(host.querySelector<HTMLSelectElement>("#aiDefaultModel")?.value).toBe(
-        `p1${String.fromCharCode(1)}deepseek-reasoner`
-      );
+      expect(host.querySelector<HTMLSelectElement>("#overviewSummaryMode")?.value).toBe("deep");
     });
   });
 
@@ -1009,7 +1000,7 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     expect(state.settings.aiSystemPrompt).toBe("原始提示词");
   });
 
-  it("model-selects（默认模型与字幕翻译模型）快速 A -> B 切换时，前序请求 A 延迟失败不覆盖后序成功值 B", async () => {
+  it("model-selects 字幕翻译模型快速 A -> B 切换时，前序请求 A 延迟失败不覆盖后序成功值 B", async () => {
     const providers = [
       { id: "p1", name: "Provider One", enabled: true, hasSavedKey: true, models: ["m1", "m2"] },
       { id: "p2", name: "Provider Two", enabled: true, hasSavedKey: true, models: ["m3"] }
@@ -1023,8 +1014,6 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
       "get-settings": () => ({
         ok: true,
         settings: {
-          defaultModel: "p1",
-          defaultAiModel: "m1",
           subtitleTranslateProviderId: "p1",
           subtitleTranslateModel: "m1"
         }
@@ -1049,30 +1038,11 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     );
 
     const host = await mountPanel();
-    const defaultSelect = host.querySelector<HTMLSelectElement>("#aiDefaultModel")!;
     const translateSelect = host.querySelector<HTMLSelectElement>("#subtitleTranslateModel")!;
 
     const optA = buildModelOptionValue("p1", "m2");
     const optB = buildModelOptionValue("p2", "m3");
 
-    defaultSelect.value = optA;
-    defaultSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    defaultSelect.value = optB;
-    defaultSelect.dispatchEvent(new Event("change", { bubbles: true }));
-
-    expect(pendingSaves).toHaveLength(2);
-    pendingSaves[1].resolve({ ok: true });
-    await flushMicrotasks();
-    pendingSaves[0].resolve({ ok: false, error: "过期的 A 请求失败" });
-    await flushMicrotasks();
-
-    expect(state.settings.defaultModel).toBe("p2");
-    expect(state.settings.defaultAiModel).toBe("m3");
-    expect(defaultSelect.value).toBe(optB);
-    expect(lastStatus(host).textContent).toBe("已保存");
-    expect(lastStatus(host).dataset.error).toBe("false");
-
-    pendingSaves.length = 0;
     translateSelect.value = optA;
     translateSelect.dispatchEvent(new Event("change", { bubbles: true }));
     translateSelect.value = optB;
@@ -1081,7 +1051,7 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     expect(pendingSaves).toHaveLength(2);
     pendingSaves[1].resolve({ ok: true });
     await flushMicrotasks();
-    pendingSaves[0].resolve({ ok: false, error: "过期的翻译模型请求失败" });
+    pendingSaves[0].resolve({ ok: false, error: "过期的 A 请求失败" });
     await flushMicrotasks();
 
     expect(state.settings.subtitleTranslateProviderId).toBe("p2");

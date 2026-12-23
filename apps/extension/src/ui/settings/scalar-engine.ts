@@ -569,6 +569,11 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
       }
     }
   },
+  defineSelectBinding({
+    key: "overviewSummaryMode",
+    getElement: (el) => el.overviewSummaryMode,
+    watchSync: true
+  }),
   {
     kind: "toggle",
     key: "overviewAiSummary",

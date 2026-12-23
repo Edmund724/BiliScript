@@ -59,23 +59,26 @@ function realInput(presetId: string, baseUrl: string, model: string, level: unkn
 describe("聊天独立偏好", () => {
   const model = realInput("deepseek", DEEPSEEK_URL, "deepseek-v4-pro", "high");
 
-  it("跟随全局时可以显式保存同一档，切换至平台默认时不再继承全局", () => {
+  it("未选择聊天档位与选择默认档等价，不再提供跟随全局项", () => {
     const inherited = chatThinkingViewOf({ ...model, chatThinkingLevel: null });
-    expect(inherited.inheritsGlobal).toBe(true);
-    expect(effectiveOf(inherited.entries)).toEqual(["high"]);
-    expect(writesOf(inherited.entries)).toEqual(["default", "off", "low", "high", "max"]);
     const explicit = chatThinkingViewOf({ ...model, chatThinkingLevel: "default" });
-    expect(explicit.inheritsGlobal).toBe(false);
-    expect(effectiveOf(explicit.entries)).toEqual(["default"]);
-    expect(writesOf(explicit.entries)).toContain("inherit");
+    expect(inherited).toEqual(explicit);
+    expect(labelsOf(inherited.entries)).not.toContain("跟随全局");
+    expect(inherited.entries[0]).toEqual({
+      level: "default",
+      label: "默认",
+      effective: true,
+      writesPreference: false
+    });
+    expect(writesOf(inherited.entries)).toEqual(["off", "low", "high", "max"]);
   });
 
-  it("六档模型区分极低和轻度，聊天选择覆盖全局", () => {
+  it("六档模型区分极低和轻度，聊天选择覆盖默认", () => {
     const view = chatThinkingViewOf({
       ...realInput("openrouter", OPENROUTER_URL, "meta/muse-ember", "high"),
       chatThinkingLevel: "minimal"
     });
-    expect(labelsOf(view.entries)).toEqual(["跟随全局", "默认", "极低", "轻度", "中", "高", "极高", "最高"]);
+    expect(labelsOf(view.entries)).toEqual(["默认", "极低", "轻度", "中", "高", "极高", "最高"]);
     expect(view.label).toBe("极低");
   });
 });

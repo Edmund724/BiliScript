@@ -38,6 +38,8 @@ export const DOWNLOAD_FORMAT_VALUES = [
 ] as const;
 export type DownloadFormat = (typeof DOWNLOAD_FORMAT_VALUES)[number];
 export type PlayerAiActionMode = "summary" | "note" | "overview";
+export const OVERVIEW_SUMMARY_MODES = ["fast", "deep"] as const;
+export type OverviewSummaryMode = (typeof OVERVIEW_SUMMARY_MODES)[number];
 export type NotePromptPreset = "general" | "tutorial" | "course" | "opinion" | "custom";
 export type NoteExportTarget = "download" | "obsidian";
 export const CHAT_HISTORY_MAX_COUNT_OPTIONS = [0, 20, 50, 100, 200] as const;
@@ -67,7 +69,6 @@ export interface KnownSettings {
   aiSystemPrompt: string;
   defaultModel: string;
   defaultAiModel: string;
-  aiThinkingLevel: ThinkingLevelValue;
   chatThinkingLevel: ThinkingLevelValue | null;
   enableCostGuard: boolean;
   activeAsrProviderId: string;
@@ -139,6 +140,7 @@ export interface KnownSettings {
   noteIncludeKeyframes: boolean;
   noteIncludeDateInFilename: boolean;
   autoGenerateOverview: boolean;
+  overviewSummaryMode: OverviewSummaryMode;
   overviewAiSummary: boolean;
   overviewAiChapters: boolean;
   summaryIncludeComments: boolean;
@@ -170,7 +172,6 @@ export const DEFAULT_SETTINGS: Settings = {
   aiSystemPrompt: "",
   defaultModel: "",
   defaultAiModel: "",
-  aiThinkingLevel: "default",
   chatThinkingLevel: null,
   enableCostGuard: false,
   activeAsrProviderId: "",
@@ -242,6 +243,7 @@ export const DEFAULT_SETTINGS: Settings = {
   noteIncludeKeyframes: false,
   noteIncludeDateInFilename: true,
   autoGenerateOverview: true,
+  overviewSummaryMode: "fast",
   overviewAiSummary: true,
   overviewAiChapters: true,
   summaryIncludeComments: false,

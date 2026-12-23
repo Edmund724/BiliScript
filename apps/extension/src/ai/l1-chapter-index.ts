@@ -102,14 +102,72 @@ export function buildAnalysisFinalCacheKey(
   );
 }
 
-export const loadAnalysisFinal = (key: string): Promise<OverviewAnalysis | null> =>
-  analysisFinalFamily.load(key);
+const OVERVIEW_CACHE_VARIANT_PREFIX = "biliscript_lvs_overview_variant_";
+const OVERVIEW_DEEP_CACHE_SUFFIX = "_deep";
 
-export const saveAnalysisFinal = (
+export type OverviewCacheVariant = "fast" | "deep";
+
+function overviewVariantStorageKey(baseFinalKey: string): string {
+  return `${OVERVIEW_CACHE_VARIANT_PREFIX}${baseFinalKey}`;
+}
+
+function isStorageRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+export async function readOverviewCacheVariant(baseFinalKey: string): Promise<OverviewCacheVariant> {
+  if (!baseFinalKey) return "fast";
+  const storage = globalThis.chrome?.storage?.local;
+  if (!storage) return "fast";
+  try {
+    const key = overviewVariantStorageKey(baseFinalKey);
+    const stored: unknown = await storage.get(key);
+    return isStorageRecord(stored) && stored[key] === "deep" ? "deep" : "fast";
+  } catch {
+    return "fast";
+  }
+}
+
+async function writeOverviewCacheVariant(
+  baseFinalKey: string,
+  variant: OverviewCacheVariant
+): Promise<void> {
+  if (!baseFinalKey) return;
+  const storage = globalThis.chrome?.storage?.local;
+  if (!storage) return;
+  try {
+    await storage.set({ [overviewVariantStorageKey(baseFinalKey)]: variant });
+  } catch {
+  }
+}
+
+function splitFinalKeyVariant(key: string): { baseKey: string; variant: OverviewCacheVariant } {
+  return key.endsWith(OVERVIEW_DEEP_CACHE_SUFFIX)
+    ? { baseKey: key.slice(0, -OVERVIEW_DEEP_CACHE_SUFFIX.length), variant: "deep" }
+    : { baseKey: key, variant: "fast" };
+}
+
+export const loadAnalysisFinal = async (key: string): Promise<OverviewAnalysis | null> => {
+  const analysis = await analysisFinalFamily.load(key);
+  if (analysis) {
+    const { baseKey, variant } = splitFinalKeyVariant(key);
+    await writeOverviewCacheVariant(baseKey, variant);
+  }
+  return analysis;
+};
+
+export const saveAnalysisFinal = async (
   key: string,
   analysis: OverviewAnalysis,
   meta?: AiArtifactTargetMeta
-): Promise<CacheSaveResult> => analysisFinalFamily.save(key, analysis, meta);
+): Promise<CacheSaveResult> => {
+  const result = await analysisFinalFamily.save(key, analysis, meta);
+  if (result.ok) {
+    const { baseKey, variant } = splitFinalKeyVariant(key);
+    await writeOverviewCacheVariant(baseKey, variant);
+  }
+  return result;
+};
 
 export function buildL1IndexCacheKey(input: L1IndexKeyInput): string {
   const resolved = resolvePureVideoStorageIdentity(input.bvid, input.cid, input.site);
@@ -180,7 +238,9 @@ export async function readCachedClipOverviewArtifacts(
   if (!identity.hasCacheIdentity) {
     return { analysisFinal: null, l1Index: null };
   }
-  const finalKey = identity.effectiveFinalKey;
+  const baseFinalKey = identity.effectiveFinalKey;
+  const variant = await readOverviewCacheVariant(baseFinalKey);
+  const finalKey = variant === "deep" ? `${baseFinalKey}${OVERVIEW_DEEP_CACHE_SUFFIX}` : baseFinalKey;
   const memL1 = defaultL1Store.getMemory(identity.l1Key);
   try {
     if (memL1) {

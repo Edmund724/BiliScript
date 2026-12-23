@@ -1404,7 +1404,7 @@ function activateSessionTriggers(): void {
   }));
 
   scope.track(watchStorageKeys(modelPanel.applyPreferenceChanges, {
-    sync: ["aiSystemPrompt", "aiThinkingLevel", "chatThinkingLevel", "webSearchEnabled"]
+    sync: ["aiSystemPrompt", "chatThinkingLevel", "webSearchEnabled"]
   }));
   scope.track(watchStorageKeys(() => {
     void refreshProvidersAfterExternalChange();

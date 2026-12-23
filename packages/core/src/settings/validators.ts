@@ -9,6 +9,7 @@ import {
   CHAT_HISTORY_MAX_COUNT_OPTIONS,
   DEFAULT_SETTINGS,
   DOWNLOAD_FORMAT_VALUES,
+  OVERVIEW_SUMMARY_MODES,
   VIDEO_CACHE_MAX_MB_OPTIONS,
   type AsrAutoFallbackMode,
   type ChatHistoryMaxCount,
@@ -16,6 +17,7 @@ import {
   type DownloadFormat,
   type NoteExportTarget,
   type NotePromptPreset,
+  type OverviewSummaryMode,
   type PlayerAiActionMode,
   type Settings,
   type SubtitleSegmentationStrategy,
@@ -273,7 +275,9 @@ export function normalizeDefaultAiModel(value: unknown): string {
   return toString(value).trim();
 }
 
-export { normalizeThinkingLevel as normalizeAiThinkingLevel } from "./thinking-levels.js";
+export function normalizeOverviewSummaryMode(value: unknown): OverviewSummaryMode {
+  return oneOfString(OVERVIEW_SUMMARY_MODES, value, DEFAULT_SETTINGS.overviewSummaryMode);
+}
 
 export { normalizeLiveVoiceSpeed } from "./live-voice-speed.js";
 export const normalizeLiveVoiceVolume = clampedIntField({

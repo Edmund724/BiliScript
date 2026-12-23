@@ -69,9 +69,9 @@ describe("saveSettings ASR 默认项部分保存", () => {
 
   it("ASR 项与 AI 项混合部分保存，互不影响", async () => {
     const { saveSettings } = await loadModule();
-    await saveSettings({ aiThinkingLevel: "high", asrAutoFallback: "manual" });
+    await saveSettings({ overviewSummaryMode: "deep", asrAutoFallback: "manual" });
     const payload = extractSetPayload();
-    expect(payload).toEqual({ aiThinkingLevel: "high", asrAutoFallback: "manual" });
+    expect(payload).toEqual({ overviewSummaryMode: "deep", asrAutoFallback: "manual" });
     expect(payload).not.toHaveProperty("defaultModel");
   });
 

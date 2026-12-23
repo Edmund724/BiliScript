@@ -25,6 +25,7 @@ import {
   isOverviewShape,
   loadAnalysisFinal,
   loadL1Index,
+  readOverviewCacheVariant,
   saveAnalysisFinal,
   saveL1Index
 } from "./l1-chapter-index.js";
@@ -56,6 +57,25 @@ const extensionOverviewArtifactCache: OverviewArtifactCachePort = {
   saveSegment: (key, value, meta) => analysisSegmentFamily.save(key, value, meta)
 };
 
+const OVERVIEW_DEEP_CACHE_SUFFIX = "_deep";
+
+function createOverviewCachePort(
+  deep: boolean,
+  base: OverviewArtifactCachePort
+): OverviewArtifactCachePort {
+  if (!deep) return base;
+  return {
+    loadFinal: (key) => base.loadFinal(`${key}${OVERVIEW_DEEP_CACHE_SUFFIX}`),
+    saveFinal: (key, analysis, meta) =>
+      base.saveFinal(`${key}${OVERVIEW_DEEP_CACHE_SUFFIX}`, analysis, meta),
+    loadL1: (key) => base.loadL1(key),
+    saveL1: (key, record) => base.saveL1(key, record),
+    loadSegment: (key) => base.loadSegment(`${key}${OVERVIEW_DEEP_CACHE_SUFFIX}`),
+    saveSegment: (key, value, meta) =>
+      base.saveSegment(`${key}${OVERVIEW_DEEP_CACHE_SUFFIX}`, value, meta)
+  };
+}
+
 export function buildAnalysisSegmentCacheKey(
   input: BuildAnalysisSegmentCacheKeyInput
 ): string {
@@ -66,24 +86,36 @@ export function buildAnalysisSegmentCacheKey(
   );
 }
 
+export type ExtensionRunOverviewAnalysisArgs = RunOverviewAnalysisArgs & { deep?: boolean };
+
 export function loadCachedOverviewAnalysis(
   context: AiContext,
   rawSections?: Partial<OverviewAiSections>,
   deps?: { cache?: OverviewArtifactCachePort }
 ): Promise<OverviewAnalysis | null> {
-  return coreLoadCachedOverviewAnalysis(context, rawSections, {
-    cache: deps?.cache ?? extensionOverviewArtifactCache
-  });
+  const baseCache = deps?.cache ?? extensionOverviewArtifactCache;
+  const cache: OverviewArtifactCachePort = {
+    ...baseCache,
+    loadFinal: async (key) => {
+      const variant = await readOverviewCacheVariant(key);
+      return baseCache.loadFinal(
+        variant === "deep" ? `${key}${OVERVIEW_DEEP_CACHE_SUFFIX}` : key
+      );
+    }
+  };
+  return coreLoadCachedOverviewAnalysis(context, rawSections, { cache });
 }
 
 export function runOverviewAnalysis(
-  args: RunOverviewAnalysisArgs,
+  args: ExtensionRunOverviewAnalysisArgs,
   deps?: RunOverviewAnalysisDeps
 ): Promise<OverviewAnalysis> {
-  return coreRunOverviewAnalysis(args, {
+  const { deep = false, ...coreArgs } = args;
+  const baseCache = deps?.cache ?? extensionOverviewArtifactCache;
+  return coreRunOverviewAnalysis(coreArgs, {
     ...deps,
     chatCompletion: deps?.chatCompletion ?? chatCompletion,
     http: deps?.http ?? offscreenProviderHttp,
-    cache: deps?.cache ?? extensionOverviewArtifactCache
+    cache: createOverviewCachePort(deep, baseCache)
   });
 }

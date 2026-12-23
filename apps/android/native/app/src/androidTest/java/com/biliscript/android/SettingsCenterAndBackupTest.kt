@@ -712,6 +712,9 @@ class SettingsCenterAndBackupTest {
 
             composeRule.onNodeWithTag("settings_entry_overview_chat").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_overview_chat").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_overview_summary_mode_picker").performScrollTo().performClick()
+            composeRule.onNodeWithText("深入").performClick()
+            composeRule.waitUntil(5_000) { store.settings.value.overviewSummaryMode == "deep" }
             composeRule.onNodeWithTag("settings_overview_comments_toggle").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.summaryIncludeComments }
 
@@ -760,6 +763,7 @@ class SettingsCenterAndBackupTest {
                 assertEquals(ReaderThemeMode.DARK, persisted.readerTheme)
                 assertEquals(ReaderPalette.EDITORIAL, persisted.readerPalette)
                 assertTrue(persisted.summaryIncludeComments)
+                assertEquals("deep", persisted.overviewSummaryMode)
                 assertEquals("vtt", persisted.defaultSubtitleExportFormat)
                 assertEquals(50, persisted.chatHistoryMaxCount)
             }

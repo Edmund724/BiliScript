@@ -252,7 +252,8 @@ describe("normalizeSettings 是唯一归一化路径", () => {
     const { normalizeSettings } = await loadSchemaModule();
     const stored = {
       aiSystemPrompt: LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
-      aiThinkingLevel: "bogus",
+      overviewSummaryMode: "bogus",
+      aiThinkingLevel: "high",
       readerTheme: "not-a-theme",
       unknownKey: "passthrough"
     };
@@ -262,6 +263,8 @@ describe("normalizeSettings 是唯一归一化路径", () => {
     const rawMerge = { ...DEFAULT_SETTINGS, ...stored };
     expect(merged).toEqual(normalizeSettings(rawMerge));
     expect(merged.aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
+    expect(merged.overviewSummaryMode).toBe("fast");
+    expect(merged).not.toHaveProperty("aiThinkingLevel");
   });
 
   it("写路径同口径：全量写回带退役 readerTheme=flyme 时归一为 bilibili", async () => {
@@ -282,7 +285,7 @@ describe("normalizeSettings 是唯一归一化路径", () => {
     const payload = {
       ...DEFAULT_SETTINGS,
       aiSystemPrompt: LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
-      aiThinkingLevel: "bogus"
+      overviewSummaryMode: "bogus"
     };
 
     await saveSettings(payload);
@@ -290,6 +293,7 @@ describe("normalizeSettings 是唯一归一化路径", () => {
     expect(syncSetMock).toHaveBeenCalledTimes(1);
     expect(syncSetMock.mock.calls[0][0]).toEqual(normalizeSettings(payload));
     expect(syncSetMock.mock.calls[0][0].aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
+    expect(syncSetMock.mock.calls[0][0].overviewSummaryMode).toBe("fast");
   });
 
   it("写路径：清空 aiSystemPrompt 落盘空串，playerAiQuickPrompt 回落当前默认", async () => {
@@ -337,68 +341,69 @@ describe("normalizeSettings 是唯一归一化路径", () => {
   });
 });
 
-describe("aiThinkingLevel：7 档 + default 值域与存储兼容（05 号票 + default 档）", () => {
-  const SEVEN = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-  const ALL = ["default", ...SEVEN] as const;
+describe("overviewSummaryMode：快速/深入值域与旧全局思考强度清理", () => {
+  const MODES = ["fast", "deep"] as const;
 
-  it("读路径：default 与 7 档全部原样读回", async () => {
+  it("读路径：fast 与 deep 全部原样读回", async () => {
     const { normalizeSettings } = await loadSchemaModule();
-    for (const level of ALL) {
-      expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiThinkingLevel: level }).aiThinkingLevel, level).toBe(level);
+    for (const mode of MODES) {
+      expect(normalizeSettings({ ...DEFAULT_SETTINGS, overviewSummaryMode: mode }).overviewSummaryMode, mode).toBe(mode);
     }
   });
 
-  it("写路径：default 与 7 档全部原样落盘", async () => {
+  it("写路径：fast 与 deep 全部原样落盘", async () => {
     const { saveSettings } = await loadStoreModule();
-    for (const level of ALL) {
+    for (const mode of MODES) {
       syncSetMock.mockClear();
-      await saveSettings({ aiThinkingLevel: level });
-      expect(syncSetMock.mock.calls[0][0], level).toEqual({ aiThinkingLevel: level });
+      await saveSettings({ overviewSummaryMode: mode });
+      expect(syncSetMock.mock.calls[0][0], mode).toEqual({ overviewSummaryMode: mode });
     }
   });
 
-  it("出厂默认 = default（合并后的设置视图读回 default）；显式垃圾/空值同口径回落 default", async () => {
+  it("出厂默认 = fast；显式垃圾/空值同口径回落 fast", async () => {
     const { normalizeSettings } = await loadSchemaModule();
-    expect(DEFAULT_SETTINGS.aiThinkingLevel).toBe("default");
-    expect(normalizeSettings({ ...DEFAULT_SETTINGS }).aiThinkingLevel).toBe("default");
-    expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiThinkingLevel: undefined }).aiThinkingLevel).toBe("default");
-    expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiThinkingLevel: "" }).aiThinkingLevel).toBe("default");
+    expect(DEFAULT_SETTINGS.overviewSummaryMode).toBe("fast");
+    expect(normalizeSettings({ ...DEFAULT_SETTINGS }).overviewSummaryMode).toBe("fast");
+    expect(normalizeSettings({ ...DEFAULT_SETTINGS, overviewSummaryMode: undefined }).overviewSummaryMode).toBe("fast");
+    expect(normalizeSettings({ ...DEFAULT_SETTINGS, overviewSummaryMode: "" }).overviewSummaryMode).toBe("fast");
   });
 
-  it("旧值 off/low/high 不迁移：读回与落盘都原样保留", async () => {
-    const { normalizeSettings } = await loadSchemaModule();
-    const { saveSettings } = await loadStoreModule();
-    for (const legacy of ["off", "low", "high"] as const) {
-      expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiThinkingLevel: legacy }).aiThinkingLevel, legacy).toBe(legacy);
-      syncSetMock.mockClear();
-      await saveSettings({ aiThinkingLevel: legacy });
-      expect(syncSetMock.mock.calls[0][0], legacy).toEqual({ aiThinkingLevel: legacy });
-    }
-  });
-
-  it("非法值（含上游 none）回落 default：显式 off 才会走关思考写点", async () => {
+  it("非法值回落 fast", async () => {
     const { normalizeSettings } = await loadSchemaModule();
     const { saveSettings } = await loadStoreModule();
-    for (const bogus of ["bogus", "none", "", "HIGH", null, undefined, 3]) {
-      expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiThinkingLevel: bogus }).aiThinkingLevel, String(bogus)).toBe("default");
+    for (const bogus of ["bogus", "FAST", "", null, undefined, 3]) {
+      expect(normalizeSettings({ ...DEFAULT_SETTINGS, overviewSummaryMode: bogus }).overviewSummaryMode, String(bogus)).toBe("fast");
     }
-    for (const bogus of ["bogus", "none", "", "HIGH", null, 3]) {
+    for (const bogus of ["bogus", "FAST", "", null, 3]) {
       syncSetMock.mockClear();
-      await saveSettings({ aiThinkingLevel: bogus });
-      expect(syncSetMock.mock.calls[0][0], String(bogus)).toEqual({ aiThinkingLevel: "default" });
+      await saveSettings({ overviewSummaryMode: bogus });
+      expect(syncSetMock.mock.calls[0][0], String(bogus)).toEqual({ overviewSummaryMode: "fast" });
     }
+  });
+
+  it("已移除的 aiThinkingLevel 在读路径与写路径都被清理", async () => {
+    const { normalizeSettings } = await loadSchemaModule();
+    const { saveSettings } = await loadStoreModule();
+    expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiThinkingLevel: "high" })).not.toHaveProperty("aiThinkingLevel");
+    syncSetMock.mockClear();
+    await saveSettings({ aiThinkingLevel: "high" });
+    expect(syncSetMock).not.toHaveBeenCalled();
+    await saveSettings({ aiThinkingLevel: "high", overviewSummaryMode: "deep" });
+    expect(syncSetMock).toHaveBeenCalledTimes(1);
+    expect(syncSetMock.mock.calls[0][0]).toEqual({ overviewSummaryMode: "deep" });
   });
 });
 
 describe("initializeSettingsStorage 安装/更新迁移", () => {
-  it("onInstalled 落盘归一化后的设置：LEGACY 提示词改写为当前默认，非法 aiThinkingLevel 回落 default", async () => {
+  it("onInstalled 落盘归一化后的设置：LEGACY 提示词改写为当前默认，非法 overviewSummaryMode 回落 fast 并清理旧 aiThinkingLevel", async () => {
     await import("../../apps/extension/src/entry/background.js");
     const onInstalledListener = vi.mocked(chrome.runtime.onInstalled.addListener).mock
       .calls[0][0] as unknown as () => unknown;
     syncGetMock.mockImplementation(async (defaults) => ({
       ...defaults,
       aiSystemPrompt: LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
-      aiThinkingLevel: "bogus"
+      overviewSummaryMode: "bogus",
+      aiThinkingLevel: "high"
     }));
 
     await onInstalledListener();
@@ -406,7 +411,8 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
     const persisted = syncSetMock.mock.calls[0][0];
     expect(persisted.aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(persisted.aiSystemPrompt).not.toBe(LEGACY_DEFAULT_AI_SYSTEM_PROMPT);
-    expect(persisted.aiThinkingLevel).toBe("default");
+    expect(persisted.overviewSummaryMode).toBe("fast");
+    expect(persisted).not.toHaveProperty("aiThinkingLevel");
     for (const key of Object.keys(DEFAULT_SETTINGS)) {
       expect(persisted).toHaveProperty(key);
     }
@@ -419,14 +425,14 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
     syncGetMock.mockImplementation(async (defaults) => ({
       ...defaults,
       downloadFormat: "srt",
-      aiThinkingLevel: "high"
+      overviewSummaryMode: "deep"
     }));
 
     await onInstalledListener();
 
     const persisted = syncSetMock.mock.calls[0][0];
     expect(persisted.downloadFormat).toBe("srt");
-    expect(persisted.aiThinkingLevel).toBe("high");
+    expect(persisted.overviewSummaryMode).toBe("deep");
   });
 
   it("onInstalled 新装迁移：aiSystemPrompt 保持留空（请求期按站点解析默认），playerAiQuickPrompt 回落当前默认", async () => {

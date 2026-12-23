@@ -462,6 +462,7 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler 协议适配）
 });
 
 import { createAiResolvedProviderHandler } from "../../apps/extension/src/core/provider-handlers.js";
+import { buildModelOptionValue } from "@biliscript/core/shared/selected-provider";
 
 function makeResolvedDeps(overrides = {}) {
   return {
@@ -571,7 +572,64 @@ describe("createAiResolvedProviderHandler（resolve-ai-provider 单趟解析）"
     });
   });
 
-  it("requiresKey !== false 且密钥缺失 → 解析期拒绝（content 侧统一收紧）", async () => {
+  it("缺省档：优先采用对话已选模型；选中平台有效时忽略默认模型", async () => {
+    const deps = makeResolvedDeps({
+      getMergedSettings: vi.fn(async () => ({ defaultModel: "p1", defaultAiModel: "m1" })),
+      loadProviders: vi.fn(async () => [
+        { id: "p1", name: "P1", models: ["m1", "m2"], enabled: true, hasSavedKey: true },
+        { id: "p2", name: "P2", models: ["m3", "m4"], enabled: true, hasSavedKey: true }
+      ]),
+      loadSelectedModel: vi.fn(async () => buildModelOptionValue("p2", "m4"))
+    });
+    const handler = createAiResolvedProviderHandler(deps);
+    const { sendResponse, response } = makeChannel<{ provider: { id: string }; model: string; isFallback?: boolean }>();
+
+    handler({}, {}, sendResponse);
+    const payload = await response;
+    expect(payload.provider.id).toBe("p2");
+    expect(payload.model).toBe("m4");
+    expect("isFallback" in payload).toBe(false);
+  });
+
+  it("缺省档：纯 providerId 的已选值只固定平台，模型取该平台首项", async () => {
+    const deps = makeResolvedDeps({
+      getMergedSettings: vi.fn(async () => ({ defaultModel: "p1", defaultAiModel: "m1" })),
+      loadProviders: vi.fn(async () => [
+        { id: "p1", name: "P1", models: ["m1", "m2"], enabled: true, hasSavedKey: true },
+        { id: "p2", name: "P2", models: ["m3", "m4"], enabled: true, hasSavedKey: true }
+      ]),
+      loadSelectedModel: vi.fn(async () => "p2")
+    });
+    const handler = createAiResolvedProviderHandler(deps);
+    const { sendResponse, response } = makeChannel<{ provider: { id: string }; model: string }>();
+
+    handler({}, {}, sendResponse);
+    const payload = await response;
+    expect(payload.provider.id).toBe("p2");
+    expect(payload.model).toBe("m3");
+  });
+
+  it("缺省档：已选平台不在启用组或已选值缺失时回退 defaultModel/defaultAiModel", async () => {
+    const providers = [
+      { id: "p1", name: "P1", models: ["m1", "m2"], enabled: true, hasSavedKey: true },
+      { id: "p2", name: "P2", models: ["m3", "m4"], enabled: true, hasSavedKey: true }
+    ];
+    for (const selected of [buildModelOptionValue("ghost", "x"), "ghost", undefined, ""]) {
+      const deps = makeResolvedDeps({
+        getMergedSettings: vi.fn(async () => ({ defaultModel: "p1", defaultAiModel: "m2" })),
+        loadProviders: vi.fn(async () => providers),
+        loadSelectedModel: vi.fn(async () => selected)
+      });
+      const handler = createAiResolvedProviderHandler(deps);
+      const { sendResponse, response } = makeChannel<{ provider: { id: string }; model: string }>();
+      handler({}, {}, sendResponse);
+      const payload = await response;
+      expect(payload.provider.id, String(selected)).toBe("p1");
+      expect(payload.model, String(selected)).toBe("m2");
+    }
+  });
+
+  it("需要密钥且密钥缺失 → 解析期拒绝（content 侧统一收紧）", async () => {
     const deps = makeResolvedDeps({ loadKeys: vi.fn(async () => ({ p2: "key-p2" })) });
     const handler = createAiResolvedProviderHandler(deps);
     const { sendResponse, response } = makeChannel();

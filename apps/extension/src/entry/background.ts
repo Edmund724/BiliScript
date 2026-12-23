@@ -27,6 +27,7 @@ import {
   getSettingsSnapshot,
   getProviderStore as getProviderStoreSnapshot,
   getSearchProviderOrder,
+  getSelectedProviderSnapshot,
   getSearchHealth,
   getTencentFlashExhaustedMonthSnapshot,
   invalidatingWrite,
@@ -512,7 +513,8 @@ const aiProviderHandlers = createProviderMessageHandlers<ProviderListEntry>({
 const aiResolvedProviderHandler = createAiResolvedProviderHandler({
   getMergedSettings: getSettingsSnapshot,
   loadProviders: async () => (await getProviderStoreSnapshot("ai")).providers,
-  loadKeys: async () => (await getProviderStoreSnapshot("ai")).keys
+  loadKeys: async () => (await getProviderStoreSnapshot("ai")).keys,
+  loadSelectedModel: getSelectedProviderSnapshot
 });
 
 async function loadSiliconFlowTranslateKey(): Promise<string> {

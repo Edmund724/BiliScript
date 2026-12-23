@@ -279,13 +279,15 @@ it("桌面备份按标识合并，保留相同地址的密钥并校正删除后�
   await settings.importSettings(JSON.stringify({
     app: "biliscript", schemaVersion: 1, includesSecrets: false,
     providers: { ai: [{ ...ai, apiKey: "" }] },
-    settings: { defaultModel: "one", defaultAiModel: "b", chatThinkingLevel: "low", aiThinkingLevel: "high",
+    settings: { defaultModel: "one", defaultAiModel: "b", chatThinkingLevel: "low", overviewSummaryMode: "deep",
+      aiThinkingLevel: "high",
       subtitleTranslateProviderId: "one", subtitleTranslateModel: "a", apiKey: "discard" }
   }));
   await expect(settings.importSettings('{"app":"wrong"}')).rejects.toThrow();
   const importedSettings = await settings.getSettings();
   expect(importedSettings).not.toHaveProperty("apiKey");
   expect(importedSettings).not.toHaveProperty("aiThinkingLevel");
+  expect(importedSettings.overviewSummaryMode).toBe("deep");
   expect(await app.generationConfig(task)).toMatchObject({
     provider: { model: "b", apiKey: "fixture" }, settings: { chatThinkingLevel: "low" }
   });
@@ -571,6 +573,7 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
   await source.settings.saveSettings({
     onboarded: true,
     chatThinkingLevel: "low",
+    overviewSummaryMode: "deep",
     asrSiliconFlowPaidConfirmed: true,
     readerTheme: "dark",
     readerPalette: "editorial",
@@ -594,7 +597,7 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
     app: "biliscript",
     schemaVersion: 1,
     includesSecrets: false,
-    settings: { downloadFormat: "vtt", chatThinkingLevel: "low" },
+    settings: { downloadFormat: "vtt", chatThinkingLevel: "low", overviewSummaryMode: "deep" },
     providers: {
       ai: [{ apiKey: "" }],
       asr: [{ apiKey: "" }],
@@ -612,6 +615,7 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
   await target.settings.importSettings(exported);
   expect(await target.settings.getSettings()).toMatchObject({
     chatThinkingLevel: "low",
+    overviewSummaryMode: "deep",
     readerTheme: "dark",
     readerPalette: "editorial",
     readerFontSizeScale: 115,

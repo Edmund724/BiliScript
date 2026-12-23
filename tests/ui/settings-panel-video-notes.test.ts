@@ -109,7 +109,9 @@ describe("设置抽屉：视频笔记 7 项控件读写、联动与摘要", () =
     actionMode.value = "overview";
     actionMode.dispatchEvent(new Event("change", { bubbles: true }));
     expect(quickPrompt.hidden).toBe(true);
-    expect(host.querySelector("[data-settings-section='overview'] .biliscript-set-hint")).toBeNull();
+    expect(
+      host.querySelector("[data-settings-section='overview'] .biliscript-set-hint")?.textContent?.trim()
+    ).toBe("深入的档位跟随对话");
 
     actionMode.value = "note";
     actionMode.dispatchEvent(new Event("change", { bubbles: true }));

@@ -19,8 +19,8 @@ export function assertChatSessionReadonlySurface(): void {
   chatSessionState.aiPrefs.defaultModel = "p1";
   // @ts-expect-error B 档对外只读：asrTranscribingActive 直写必须编译失败
   chatSessionState.asrTranscribingActive = true;
-  // @ts-expect-error B 档对外只读：aiThinkingLevel 直写必须编译失败
-  chatSessionState.aiThinkingLevel = "high";
+  // @ts-expect-error B 档对外只读：chatThinkingLevel 直写必须编译失败
+  chatSessionState.chatThinkingLevel = "high";
   // @ts-expect-error B 档对外只读：webSearchEnabled 直写必须编译失败
   chatSessionState.webSearchEnabled = true;
   // @ts-expect-error B 档对外只读：contextData 嵌套字段直写必须编译失败（快照深一层只读）

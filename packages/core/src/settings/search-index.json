@@ -44,17 +44,17 @@
       "aliases": ["概览模型", "解释模型", "默认模型", "模型选择", "default model"],
       "path": ["AI 模型平台", "默认模型与用量"],
       "platforms": {
-        "extension": { "view": "ai-providers", "title": "概览与解释模型" },
         "android": { "section": "ai" }
       }
     },
     {
-      "id": "ai.thinkingLevel",
-      "title": "全局思考强度",
-      "aliases": ["思考", "思考强度", "推理强度", "thinking"],
-      "path": ["AI 模型平台", "默认模型与用量"],
+      "id": "overview.summaryMode",
+      "title": "总结默认快速还是深入",
+      "aliases": ["总结默认", "快速", "深入", "深入总结", "总结模式", "思考", "summary mode"],
+      "path": ["概览、对话与快捷指令", "视频概览"],
       "platforms": {
-        "extension": { "view": "ai-providers" }
+        "extension": { "view": "ai-prompt" },
+        "android": { "section": "overview_chat", "title": "总结默认", "path": ["视频总结", "应用内总结"] }
       }
     },
     {

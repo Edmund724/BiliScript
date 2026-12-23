@@ -15,6 +15,7 @@ import {
 import { SEARCH_HEALTH_KEY } from "../../apps/extension/src/search/search-health.js";
 import { LIVE_PROVIDER_KEYS_STORAGE, LIVE_PROVIDERS_STORAGE } from "../../apps/extension/src/live/live-provider-store.js";
 import { TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE } from "../../apps/extension/src/asr/tencent-flash-quota.js";
+import { SELECTED_PROVIDER_KEY } from "@biliscript/core/shared/selected-provider";
 
 const AI_PROVIDER = {
   id: "openai",
@@ -287,6 +288,7 @@ type SnapshotDomainName =
   | "asr"
   | "search"
   | "live"
+  | "selectedProvider"
   | "searchOrder"
   | "searchHealth"
   | "tencentFlashQuota";
@@ -297,6 +299,7 @@ const DOMAIN_PROBE_ORDER: readonly SnapshotDomainName[] = [
   "asr",
   "search",
   "live",
+  "selectedProvider",
   "searchHealth",
   "searchOrder",
   "tencentFlashQuota"
@@ -332,6 +335,7 @@ function allDomainFixtures() {
       [LIVE_PROVIDER_KEYS_STORAGE]: { "moss-live": "sk-live" },
       [SEARCH_HEALTH_KEY]: {},
       [TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE]: "2026-12",
+      [SELECTED_PROVIDER_KEY]: `${AI_PROVIDER.id}${String.fromCharCode(1)}gpt-4o`,
       offlineAsrForceWasm: true
     }
   };
@@ -344,12 +348,14 @@ async function warmAllDomains(snapshot: SnapshotModule): Promise<void> {
   await snapshot.getProviderStore("search");
   await snapshot.getProviderStore("live");
   await snapshot.getSearchProviderOrder();
+  await snapshot.getSelectedProviderSnapshot();
   await snapshot.getSearchHealth();
   await snapshot.getTencentFlashExhaustedMonthSnapshot();
 }
 
 async function readDomain(snapshot: SnapshotModule, domain: SnapshotDomainName): Promise<void> {
   if (domain === "settings") await snapshot.getSettingsSnapshot();
+  else if (domain === "selectedProvider") await snapshot.getSelectedProviderSnapshot();
   else if (domain === "searchOrder") await snapshot.getSearchProviderOrder();
   else if (domain === "searchHealth") await snapshot.getSearchHealth();
   else if (domain === "tencentFlashQuota") await snapshot.getTencentFlashExhaustedMonthSnapshot();
@@ -377,6 +383,8 @@ async function domainWasInvalidated(snapshot: SnapshotModule, domain: SnapshotDo
       return syncArgs.some((arg) => Boolean(arg) && typeof arg === "object" && !Array.isArray(arg));
     case "searchOrder":
       return readKeysInclude(syncArgs, SEARCH_PROVIDER_ORDER_STORAGE);
+    case "selectedProvider":
+      return readKeysInclude(localArgs, SELECTED_PROVIDER_KEY);
     case "searchHealth":
       return localArgs.some((arg) => typeof arg === "string");
     case "tencentFlashQuota":
@@ -561,6 +569,7 @@ describe("键 → 域单源：SNAPSHOT_STORAGE_KEYS（invalidate 判据与 onCha
       { key: SEARCH_PROVIDER_KEYS_STORAGE, area: "local", domain: "search" },
       { key: LIVE_PROVIDERS_STORAGE, area: "sync", domain: "live" },
       { key: LIVE_PROVIDER_KEYS_STORAGE, area: "local", domain: "live" },
+      { key: SELECTED_PROVIDER_KEY, area: "local", domain: "selectedProvider" },
       { key: SEARCH_PROVIDER_ORDER_STORAGE, area: "sync", domain: "searchOrder" },
       { key: SEARCH_HEALTH_KEY, area: "local", domain: "searchHealth" },
       { key: TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE, area: "local", domain: "tencentFlashQuota" }

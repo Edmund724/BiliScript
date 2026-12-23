@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setupEnvironment } from "../setup.js";
 import { SMART_SEARCH_ACTIVE_ID } from "@biliscript/core/settings/search-mode";
 import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../../apps/extension/src/agent-bridge/auth.js";
+import { SELECTED_PROVIDER_KEY } from "@biliscript/core/shared/selected-provider";
 
 const AI_PROVIDER = {
   id: "openai",
@@ -240,6 +241,43 @@ describe("热路径命中：四个读 handler 二次调用 storage 读为 0", ()
 });
 
 describe("写后读失效：写消息落盘后读 handler 拿新值", () => {
+  it("resolve-ai-provider 优先读取本地已选模型并命中快照缓存", async () => {
+    stubStorage({
+      syncFixture: {
+        defaultModel: "openai",
+        aiProviders: [
+          AI_PROVIDER,
+          {
+            ...AI_PROVIDER,
+            id: "p2",
+            presetId: "deepseek",
+            name: "DeepSeek",
+            baseUrl: "https://api.deepseek.com/v1",
+            models: ["deepseek-v4-pro"]
+          }
+        ]
+      },
+      localFixture: {
+        aiProviderKeys: { openai: "sk-openai", p2: "sk-p2" },
+        [SELECTED_PROVIDER_KEY]: `p2${String.fromCharCode(1)}deepseek-v4-pro`
+      }
+    });
+    const listener = await importBackground();
+
+    const first = await callHandler(listener, { type: "resolve-ai-provider" });
+    expect(first).toMatchObject({
+      ok: true,
+      provider: { id: "p2" },
+      apiKey: "sk-p2",
+      model: "deepseek-v4-pro"
+    });
+
+    vi.mocked(chrome.storage.sync.get).mockClear();
+    vi.mocked(chrome.storage.local.get).mockClear();
+    expect(await callHandler(listener, { type: "resolve-ai-provider" })).toEqual(first);
+    expect(storageGetCalls()).toBe(0);
+  });
+
   it("ai-providers-save 后 resolve-ai-provider 拿新列表 + 新 Key", async () => {
     stubStorage({
       syncFixture: { defaultModel: "openai", aiProviders: [AI_PROVIDER] },

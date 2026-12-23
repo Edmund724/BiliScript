@@ -16,7 +16,7 @@ export interface AndroidExtraSettings {
   defaultSubtitleExportFormat: AndroidSubtitleExportFormat;
 }
 
-type AndroidKnownSettings = Omit<KnownSettings, "bilingualDisplayOrder" | "bilingualSubtitles" | "aiThinkingLevel">;
+type AndroidKnownSettings = Omit<KnownSettings, "bilingualDisplayOrder" | "bilingualSubtitles">;
 
 export type AndroidSettings = AndroidKnownSettings & AndroidExtraSettings & {
   readerTheme: AndroidThemeMode;

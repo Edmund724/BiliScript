@@ -126,9 +126,14 @@ export function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): strin
     ? `
     <div class="biliscript-reading-ov-footer">
       ${speechButton("overview", "biliscript-reading-ov-speech-btn")}
-      <button type="button" class="biliscript-reading-ov-regen-btn" data-overview-action="refresh">
-        ${READING_RESET_ICON}<span>重新生成概览</span>
-      </button>
+      <div class="biliscript-reading-ov-footer-actions">
+        <button type="button" class="biliscript-reading-ov-regen-btn" data-overview-action="deep">
+          ${renderUiIcon("lightbulb", { size: 16 })}<span>深入总结一次</span>
+        </button>
+        <button type="button" class="biliscript-reading-ov-regen-btn" data-overview-action="refresh">
+          ${READING_RESET_ICON}<span>重新生成概览</span>
+        </button>
+      </div>
     </div>`
     : "";
 

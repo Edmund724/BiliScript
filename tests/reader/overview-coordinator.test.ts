@@ -46,6 +46,7 @@ interface RunArgs {
   provider?: unknown;
   context?: Record<string, unknown>;
   forceRefresh?: boolean;
+  deep?: boolean;
   sections?: unknown;
   thinkingLevel?: string;
   signal?: AbortSignal;
@@ -101,7 +102,7 @@ function seedClip() {
   };
 }
 
-function makeHarness(): Harness {
+function makeHarness(overrides: Partial<CreateOverviewCoordinatorDeps> = {}): Harness {
   const clip = seedClip();
   const runOverviewAnalysis = vi.fn();
   const confirm = vi.fn(async () => true);
@@ -127,7 +128,8 @@ function makeHarness(): Harness {
     }) as unknown as typeof setInterval,
     clearInterval: ((id: number) => {
       intervals.delete(id);
-    }) as unknown as typeof clearInterval
+    }) as unknown as typeof clearInterval,
+    ...overrides
   };
   const coordinator = createOverviewCoordinator(deps);
   return {
@@ -247,6 +249,93 @@ describe("相位迁移", () => {
 
     h.clip.subtitleBody = [...BODY];
     expect(h.coordinator.getPhase()).toBe("idle");
+  });
+
+  it("快速默认保持 thinkingLevel=off 且不标记 deep", async () => {
+    const h = makeHarness();
+    h.runOverviewAnalysis.mockResolvedValue(SAMPLE_ANALYSIS);
+
+    await h.coordinator.trigger();
+
+    const args = h.runOverviewAnalysis.mock.calls[0][0] as RunArgs;
+    expect(args.thinkingLevel).toBe("off");
+    expect(args).not.toHaveProperty("deep");
+  });
+
+  it("深入总结一次使用 forceRefresh+deep，并按对话档位解析深入思考档位", async () => {
+    const deepseek = {
+      ...PROVIDER,
+      presetId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-v4-pro"
+    } as unknown as AiProvider;
+    const h = makeHarness({
+      resolveProvider: async () => deepseek,
+      getChatThinkingLevel: () => "max"
+    });
+    h.runOverviewAnalysis.mockResolvedValue(SAMPLE_ANALYSIS);
+
+    const actions = h.registerUiActions.mock.calls[0]?.[0] as { deep: () => void };
+    actions.deep();
+
+    await waitForRunStarted(h);
+    const args = h.runOverviewAnalysis.mock.calls[0][0] as RunArgs;
+    expect(args.forceRefresh).toBe(true);
+    expect(args.deep).toBe(true);
+    expect(args.thinkingLevel).toBe("max");
+  });
+
+  it("总结默认设为深入时普通触发也走 deep，并保底到模型支持的中档以上", async () => {
+    const deepseek = {
+      ...PROVIDER,
+      presetId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-v4-pro"
+    } as unknown as AiProvider;
+    const h = makeHarness({
+      getOverviewConfig: () => ({
+        autoGenerate: false,
+        summaryMode: "deep",
+        sections: { summary: true, chapters: true },
+        includeComments: false,
+        includeDanmaku: false
+      }),
+      resolveProvider: async () => deepseek,
+      getChatThinkingLevel: () => "low"
+    });
+    h.runOverviewAnalysis.mockResolvedValue(SAMPLE_ANALYSIS);
+
+    await h.coordinator.trigger({ manual: true });
+
+    const args = h.runOverviewAnalysis.mock.calls[0][0] as RunArgs;
+    expect(args.deep).toBe(true);
+    expect(args.thinkingLevel).toBe("high");
+  });
+
+  it("深入失败后重试仍保留 deep 与深入思考档位", async () => {
+    const deepseek = {
+      ...PROVIDER,
+      presetId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-v4-pro"
+    } as unknown as AiProvider;
+    const h = makeHarness({
+      resolveProvider: async () => deepseek,
+      getChatThinkingLevel: () => "high"
+    });
+    const actions = h.registerUiActions.mock.calls[0]?.[0] as { deep: () => void; retry: () => void };
+    h.runOverviewAnalysis.mockRejectedValueOnce(new Error("临时失败"));
+    actions.deep();
+    await vi.waitFor(() => expect(h.coordinator.getPhase()).toBe("error"));
+
+    h.runOverviewAnalysis.mockResolvedValueOnce(SAMPLE_ANALYSIS);
+    actions.retry();
+    await waitForRunStarted(h, 2);
+
+    const args = h.runOverviewAnalysis.mock.calls[1]?.[0] as RunArgs;
+    expect(args.deep).toBe(true);
+    expect(args.forceRefresh).toBe(true);
+    expect(args.thinkingLevel).toBe("high");
   });
 });
 
@@ -659,6 +748,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: false,
+        summaryMode: "fast",
         sections: { summary: true, chapters: true }
       }),
       isReadingViewOpen: () => false,
@@ -692,6 +782,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: false,
+        summaryMode: "fast",
         sections: { summary: true, chapters: false }
       }),
       isReadingViewOpen: () => false,
@@ -731,6 +822,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: false,
+        summaryMode: "fast",
         sections: { summary: true, chapters: true }
       }),
       isReadingViewOpen: () => false,
@@ -777,6 +869,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: true,
+        summaryMode: "fast",
         sections: { summary: false, chapters: false }
       }),
       isReadingViewOpen: () => false,
@@ -845,6 +938,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: true,
+        summaryMode: "fast",
         sections: { summary: true, chapters: true },
         includeComments: false,
         includeDanmaku
@@ -936,6 +1030,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: true,
+        summaryMode: "fast",
         sections: { summary: true, chapters: true },
         includeComments: true,
         includeDanmaku: true
@@ -1007,6 +1102,7 @@ describe("自动生成开关与本地缓存复用", () => {
       getClip: () => clip,
       getOverviewConfig: () => ({
         autoGenerate: true,
+        summaryMode: "fast",
         sections: { summary: true, chapters: true },
         includeComments: false,
         includeDanmaku: false

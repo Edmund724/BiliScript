@@ -283,6 +283,48 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
     expect(exportBtn?.hidden).toBe(false);
   });
 
+  it("ready 底部「深入总结一次」强制刷新并走深入", async () => {
+    seedClip();
+    state.settings.overviewSummaryMode = "fast";
+    state.settings.chatThinkingLevel = "max";
+    runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
+    await reader.triggerReaderOverviewGeneration();
+
+    const deepBtn = overviewBody().querySelector<HTMLButtonElement>(
+      ".biliscript-reading-ov-footer [data-overview-action='deep']"
+    );
+    expect(deepBtn).not.toBeNull();
+    expect(deepBtn?.textContent).toContain("深入总结一次");
+    bindOverviewDelegation();
+    runOverviewMock.mockResolvedValueOnce(SAMPLE_ANALYSIS);
+    deepBtn!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(runOverviewMock).toHaveBeenCalledTimes(2));
+    const deepArgs = runOverviewMock.mock.calls[1]?.[0] as {
+      forceRefresh?: boolean;
+      deep?: boolean;
+      thinkingLevel?: string;
+    };
+    expect(deepArgs.forceRefresh).toBe(true);
+    expect(deepArgs.deep).toBe(true);
+    expect(deepArgs.thinkingLevel).not.toBe("off");
+  });
+
+  it("总结默认设为深入时，普通概览生成透传 deep 并使用深入档位", async () => {
+    seedClip();
+    state.settings.overviewSummaryMode = "deep";
+    state.settings.chatThinkingLevel = "max";
+    runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
+
+    await reader.triggerReaderOverviewGeneration();
+
+    const args = runOverviewMock.mock.calls[0]?.[0] as {
+      deep?: boolean;
+      thinkingLevel?: string;
+    };
+    expect(args.deep).toBe(true);
+    expect(args.thinkingLevel).not.toBe("off");
+  });
+
   it("presetId 穿线：解析链带回记录的 presetId（preset 词表键），随 provider 进入概览管线", async () => {
     seedClip();
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);

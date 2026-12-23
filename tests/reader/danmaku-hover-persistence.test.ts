@@ -40,7 +40,7 @@ function setupConfiguredProviders(): void {
   applyProviderPrefs({
     providers: [{ id: "p1", name: "Test", model: "m1", models: ["m1"], enabled: true }],
     aiPrefs: { aiSystemPrompt: "" },
-    aiThinkingLevel: "default",
+    chatThinkingLevel: "default",
     webSearchEnabled: false
   });
 }

@@ -52,6 +52,7 @@ import type { ReaderOverviewSnapshot } from "./coordinator.js";
 
 export interface OverviewUiActions {
   generate?: () => void;
+  deep?: () => void;
   retry: () => void;
   grantPermission?: () => void;
   retryWithSubtitle?: () => void;
@@ -528,6 +529,10 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
     }
     if (action === "retry-failed" || action === "retry" || action === "refresh") {
       currentActions?.retry();
+      return;
+    }
+    if (action === "deep") {
+      currentActions?.deep?.();
       return;
     }
     if (action === "grant-permission") {

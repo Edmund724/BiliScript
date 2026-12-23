@@ -191,7 +191,7 @@ describe("Wave 2 [P0-1]: 行内删除 IPC 校验、失败回滚与搜索/AI 联�
     expect(host.querySelector<HTMLElement>(".search-chain-footer-bar")?.hidden).toBe(false);
   });
 
-  it("AI 行内删除：同步刷新概览与翻译模型下拉选项（选中被删平台时回落内置 Index-Translate）", async () => {
+  it("AI 行内删除：同步刷新翻译模型下拉选项（选中被删平台时回落内置 Index-Translate）", async () => {
     let currentAi = [...AI_PROVIDERS];
     const { host } = await mountPanel({
       "ai-providers-list": () => ({ ok: true, providers: currentAi }),
@@ -201,26 +201,28 @@ describe("Wave 2 [P0-1]: 行内删除 IPC 校验、失败回滚与搜索/AI 联�
       },
       "get-settings": () => ({
         ok: true,
-        settings: { defaultModel: "ai-1", subtitleTranslateProviderId: "ai-1", subtitleTranslateModel: "gpt-4o-mini" }
+        settings: { subtitleTranslateProviderId: "ai-1", subtitleTranslateModel: "gpt-4o-mini" }
       })
     });
 
     await waitForFast(() => {
-      expect(host.querySelector<HTMLSelectElement>("#aiDefaultModel")?.value).toBe(`ai-1${String.fromCharCode(1)}gpt-4o-mini`);
+      expect(host.querySelector<HTMLSelectElement>("#subtitleTranslateModel")?.value).toBe(
+        `ai-1${String.fromCharCode(1)}gpt-4o-mini`
+      );
     });
     expect(host.querySelectorAll("#subtitleTranslateModel optgroup").length).toBe(2);
+    expect(host.querySelector("#aiDefaultModel")).toBeNull();
 
     const row = host.querySelector<HTMLElement>('.ai-provider-row[data-provider-id="ai-1"]')!;
     fireClick(row.querySelector(".provider-row-remove"));
     await confirmModalDelete();
 
     await waitForFast(() => {
-      expect(host.querySelector<HTMLSelectElement>("#aiDefaultModel")?.value).toBe(`ai-2${String.fromCharCode(1)}deepseek-chat`);
+      expect(host.querySelector<HTMLSelectElement>("#subtitleTranslateModel")?.value).toBe(
+        `bilibili-index-translate${String.fromCharCode(1)}Index-Translate-35B-A3B`
+      );
     });
     expect(host.querySelector<HTMLSelectElement>("#subtitleTranslateSource")?.value).toBe("bilibili-index-translate");
-    expect(host.querySelector<HTMLSelectElement>("#subtitleTranslateModel")?.value).toBe(
-      `bilibili-index-translate${String.fromCharCode(1)}Index-Translate-35B-A3B`
-    );
     expect(host.querySelector('.ai-provider-row[data-provider-id="ai-2"] .provider-row-badge')).toBeNull();
     expect(host.querySelector('.ai-provider-row[data-provider-id="ai-2"] .provider-row-model')).toBeNull();
   });
@@ -299,41 +301,39 @@ describe("Wave 2 [P0-2]: 动态跨族凭据引用与双击互斥锁", () => {
   });
 });
 
-describe("Wave 2 [P1-1]: 概览与解释模型选择器及失败回滚", () => {
-  it("切换 #aiDefaultModel 持久化 defaultModel + defaultAiModel，失败则回滚；AI 行不渲染「设为默认」按钮", async () => {
-    let currentSettings: Record<string, unknown> = { defaultModel: "ai-1", defaultAiModel: "gpt-4o-mini" };
+describe("Wave 2 [P1-1]: 概览总结默认选择器及失败回滚", () => {
+  it("切换 #overviewSummaryMode 持久化 overviewSummaryMode，失败则回滚", async () => {
+    let currentSettings: Record<string, unknown> = { overviewSummaryMode: "fast" };
     let failSave = false;
     const { host, sent } = await mountPanel({
-      "ai-providers-list": () => ({ ok: true, providers: AI_PROVIDERS }),
       "get-settings": () => ({ ok: true, settings: currentSettings }),
       "save-settings": (msg) => {
-        if (failSave) return { ok: false, error: "保存模型失败" };
+        if (failSave) return { ok: false, error: "保存总结默认失败" };
         currentSettings = { ...currentSettings, ...(msg.settings as Record<string, unknown>) };
         return { ok: true };
       }
     });
 
-    const select = host.querySelector<HTMLSelectElement>("#aiDefaultModel")!;
+    const select = host.querySelector<HTMLSelectElement>("#overviewSummaryMode")!;
     await waitForFast(() => {
-      expect(select.value).toBe(`ai-1${String.fromCharCode(1)}gpt-4o-mini`);
+      expect(select.value).toBe("fast");
     });
-    expect(host.querySelector(".ai-provider-default-btn")).toBeNull();
 
-    select.value = `ai-2${String.fromCharCode(1)}deepseek-chat`;
+    select.value = "deep";
     select.dispatchEvent(new Event("change", { bubbles: true }));
     await waitForFast(() => {
-      expect(sent.some((m) => m.type === "save-settings" && m.settings?.defaultModel === "ai-2")).toBe(true);
+      expect(sent.some((m) => m.type === "save-settings" && m.settings?.overviewSummaryMode === "deep")).toBe(true);
     });
 
     failSave = true;
-    select.value = `ai-1${String.fromCharCode(1)}gpt-4o-mini`;
+    select.value = "fast";
     select.dispatchEvent(new Event("change", { bubbles: true }));
     await waitForFast(() => {
       expect(statusEl(host).dataset.error).toBe("true");
     });
-    expect(statusEl(host).textContent).toBe("保存模型失败");
+    expect(statusEl(host).textContent).toBe("保存总结默认失败");
     await waitForFast(() => {
-      expect(select.value).toBe(`ai-2${String.fromCharCode(1)}deepseek-chat`);
+      expect(select.value).toBe("deep");
     });
   });
 });

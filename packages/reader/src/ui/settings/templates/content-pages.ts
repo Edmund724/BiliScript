@@ -325,6 +325,14 @@ export function buildOverviewPreferencesHtml(): string {
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
+          <div class="biliscript-set-row" data-setting-key="overview.summaryMode">
+            <label class="biliscript-set-label" for="${ids.overviewSummaryMode}">总结默认</label>
+            <select id="${ids.overviewSummaryMode}" class="biliscript-set-select">
+              <option value="fast">快速</option>
+              <option value="deep">深入</option>
+            </select>
+          </div>
+          <p class="biliscript-set-hint">深入的档位跟随对话</p>
           <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="overview.aiSummary">
             <span class="biliscript-toggle-text">AI 生成全片简介</span>
             <label class="biliscript-toggle-switch">

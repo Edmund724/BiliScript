@@ -197,17 +197,6 @@ export function buildAiPreferencesHtml(): string {
       <section class="biliscript-set-group" data-settings-section="llm-preferences">
         <div class="biliscript-set-h">默认模型与用量</div>
         <div class="biliscript-set-card">
-          <div class="biliscript-set-row" data-setting-key="ai.defaultModel">
-            <label class="biliscript-set-label" for="${ids.aiDefaultModel}">概览与解释模型</label>
-            <select id="${ids.aiDefaultModel}" class="biliscript-set-select">
-              <option value="">暂无可用模型</option>
-            </select>
-          </div>
-          <div class="biliscript-set-row" data-setting-key="ai.thinkingLevel">
-            <label class="biliscript-set-label" for="${ids.aiThinkingLevel}">全局思考强度</label>
-            <select id="${ids.aiThinkingLevel}" class="biliscript-set-select" aria-describedby="${ids.aiThinkingHint}" disabled></select>
-          </div>
-          <p id="${ids.aiThinkingHint}" class="biliscript-set-hint" hidden></p>
           <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="ai.costGuard" title="生成概览或对话分析预计消耗较多 Token 时，请我确认后再继续">
             <span class="biliscript-toggle-text">分析长视频用量较大时先确认</span>
             <label class="biliscript-toggle-switch">

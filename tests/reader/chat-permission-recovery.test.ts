@@ -667,7 +667,7 @@ describe("独立窗口监听迁移、按需卸载、跳过并发与边界分支"
         { id: "p2", name: "平台 B", model: "m2", baseUrl: "https://api.beta.example/v1", enabled: true }
       ],
       aiPrefs: { aiSystemPrompt: "" },
-      aiThinkingLevel: "default",
+      chatThinkingLevel: "default",
       webSearchEnabled: false
     });
     chatStateMod.applyContextToMain(

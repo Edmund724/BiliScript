@@ -121,6 +121,7 @@ async function createHarness(options: {
     getClip: () => clip,
     getOverviewConfig: () => ({
       autoGenerate,
+      summaryMode: "fast",
       sections: { summary: true, chapters: true }
     }),
     isReadingViewOpen: () => readingViewOpen,

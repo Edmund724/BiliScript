@@ -1605,6 +1605,73 @@ describe("sections 按模块选择与缓存隔离", () => {
   });
 });
 
+describe("概览深入缓存变体隔离", () => {
+  const variantStorageKey = (baseKey: string) => `biliscript_lvs_overview_variant_${baseKey}`;
+
+  it("快速与深入分别落盘并更新 marker，读取缓存与章节产物跟随当前 marker", async () => {
+    const { readCachedClipOverviewArtifacts } = await import("../../apps/extension/src/ai/l1-chapter-index.js");
+    const context = makeContext({ subtitleBody: makeSubtitleBody(20, 5) });
+    const payload = (summary: string) => ({
+      summary,
+      chapters: [{ title: `${summary}章节`, timestampSeconds: 0, summary: `${summary}摘要` }]
+    });
+    const { chatCompletion: fastCompletion } = buildCompletionFake({ parts: { 1: payload("快速概览") } });
+    const { chatCompletion: deepCompletion } = buildCompletionFake({ parts: { 1: payload("深入概览") } });
+
+    const fastResult = await mod.runOverviewAnalysis(
+      { provider: makeProvider(), context },
+      { chatCompletion: fastCompletion }
+    );
+    expect(fastResult.summary).toBe("快速概览");
+    const deepResult = await mod.runOverviewAnalysis(
+      { provider: makeProvider(), context, deep: true, forceRefresh: true },
+      { chatCompletion: deepCompletion }
+    );
+    expect(deepResult.summary).toBe("深入概览");
+    expect(fastCompletion).toHaveBeenCalledTimes(1);
+    expect(deepCompletion).toHaveBeenCalledTimes(1);
+
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
+    const finalKeys = (await defaultSubtitleIdbStore.listAllAiArtifacts())
+      .filter((a) => a.family === "biliscript_lvs_analysis_final_")
+      .map((a) => a.key);
+    expect(finalKeys).toHaveLength(2);
+    const deepKey = finalKeys.find((key) => key.endsWith("_deep"))!;
+    const baseKey = deepKey.slice(0, -"_deep".length);
+    expect(finalKeys).toContain(baseKey);
+    expect(storage.map.get(variantStorageKey(baseKey))).toBe("deep");
+    expect(await mod.loadCachedOverviewAnalysis(context)).toEqual(deepResult);
+    expect((await readCachedClipOverviewArtifacts(context)).analysisFinal).toEqual(deepResult);
+
+    const { chatCompletion: fastCompletionAgain } = buildCompletionFake({ parts: { 1: payload("快速概览二") } });
+    const fastAgain = await mod.runOverviewAnalysis(
+      { provider: makeProvider(), context, forceRefresh: true },
+      { chatCompletion: fastCompletionAgain }
+    );
+    expect(fastAgain.summary).toBe("快速概览二");
+    expect(storage.map.get(variantStorageKey(baseKey))).toBe("fast");
+    expect(await mod.loadCachedOverviewAnalysis(context)).toEqual(fastAgain);
+    expect((await readCachedClipOverviewArtifacts(context)).analysisFinal).toEqual(fastAgain);
+  });
+
+  it("marker 指向深入但深入产物缺失时返回 null，不回退旧快速结果", async () => {
+    const { readCachedClipOverviewArtifacts } = await import("../../apps/extension/src/ai/l1-chapter-index.js");
+    const context = makeContext({ subtitleBody: makeSubtitleBody(20, 5) });
+    const { chatCompletion } = buildCompletionFake({
+      parts: { 1: { summary: "快速概览", chapters: [{ title: "快速章节", timestampSeconds: 0, summary: "快速摘要" }] } }
+    });
+    await mod.runOverviewAnalysis({ provider: makeProvider(), context }, { chatCompletion });
+    const { defaultSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
+    const baseKey = (await defaultSubtitleIdbStore.listAllAiArtifacts()).find(
+      (a) => a.family === "biliscript_lvs_analysis_final_"
+    )!.key;
+    storage.map.set(variantStorageKey(baseKey), "deep");
+
+    expect(await mod.loadCachedOverviewAnalysis(context)).toBeNull();
+    expect((await readCachedClipOverviewArtifacts(context)).analysisFinal).toBeNull();
+  });
+});
+
 describe("概览空正文末次降档救回", () => {
   it("平台输出上限封顶且空正文时：直接降档 thinkingLevel=off 救回正文并透出提示", async () => {
     const body = makeSubtitleBody(20, 5);

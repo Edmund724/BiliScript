@@ -4,7 +4,6 @@ import {
   type ThinkingLevelAdjustment
 } from "./thinking-profiles.js";
 import {
-  normalizeChatThinkingLevel,
   resolveChatThinkingLevel,
   THINKING_DEFAULT_LEVEL,
   THINKING_LEVEL_LABELS,
@@ -24,14 +23,13 @@ export type ThinkingPickerInput = Pick<
 >;
 
 export interface ThinkingPickerEntry {
-  level: ThinkingLevelValue | "inherit";
+  level: ThinkingLevelValue;
   label: string;
   effective: boolean;
   writesPreference: boolean;
 }
 
 export interface ThinkingView {
-  inheritsGlobal?: boolean;
   label: string;
   entries: readonly ThinkingPickerEntry[];
   hint: string | null;
@@ -47,18 +45,9 @@ export function thinkingViewOf(input: ResolveThinkingInput): ThinkingView {
 }
 
 export function chatThinkingViewOf(
-  { chatThinkingLevel, ...input }: ResolveThinkingInput & { chatThinkingLevel: unknown }
+  { chatThinkingLevel, ...input }: Omit<ResolveThinkingInput, "level"> & { chatThinkingLevel: unknown }
 ): ThinkingView {
-  const inheritsGlobal = normalizeChatThinkingLevel(chatThinkingLevel) === null;
-  const view = thinkingViewOf({ ...input, level: resolveChatThinkingLevel(input.level, chatThinkingLevel) });
-  return {
-    ...view,
-    inheritsGlobal,
-    entries: [
-      { level: "inherit", label: "跟随全局", effective: false, writesPreference: !inheritsGlobal },
-      ...view.entries.map(entry => inheritsGlobal ? { ...entry, writesPreference: true } : entry)
-    ]
-  };
+  return thinkingViewOf({ ...input, level: resolveChatThinkingLevel(chatThinkingLevel) });
 }
 
 function isSwitchCollapsed(input: ThinkingPickerInput): boolean {

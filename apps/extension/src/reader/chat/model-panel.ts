@@ -1,10 +1,5 @@
-import { normalizeAiThinkingLevel } from "@biliscript/core/settings/validators";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
-import {
-  normalizeChatThinkingLevel,
-  resolveChatThinkingLevel,
-  type ThinkingLevelValue
-} from "@biliscript/core/settings/thinking-levels";
+import { normalizeChatThinkingLevel, resolveChatThinkingLevel, type ThinkingLevelValue } from "@biliscript/core/settings/thinking-levels";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import type { ThinkingLevelInput } from "@biliscript/core/ai/thinking-levels";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
@@ -50,7 +45,7 @@ import {
   applyProviderPrefs,
   chatSessionState,
   defaultProviderMissingKey,
-  setAiThinkingLevel,
+  setChatThinkingLevel,
   setSelectedModelValue,
   setWebSearchEnabled as setWebSearchEnabledState,
   type ChatSessionProvider
@@ -194,8 +189,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   let lastCatalogKey: string | null = null;
 
   let chipLevelLabel: string | null = null;
-  let globalLevel: ThinkingLevelValue = chatSessionState.aiThinkingLevel;
-  let chatLevel: ThinkingLevelValue | null = null;
+  let chatLevel: ThinkingLevelValue | null = chatSessionState.chatThinkingLevel;
   let savedChatLevel: ThinkingLevelValue | null = null;
   let writeSequence = 0;
   let pendingWrites = 0;
@@ -435,12 +429,12 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     );
     if (!matchedGroup) {
       chipModel.textContent = "未配置平台";
-      chipLevel.textContent = chipLevelLabel ?? thinkingLevelValueLabel(chatSessionState.aiThinkingLevel);
+      chipLevel.textContent = chipLevelLabel ?? thinkingLevelValueLabel(resolveChatThinkingLevel(chatSessionState.chatThinkingLevel));
       updateChipWidth();
       return;
     }
     setSplitLabel(chipModel, formatProviderModelLabel(matchedGroup.label, parsed.model), displayModelName(parsed.model));
-    chipLevel.textContent = chipLevelLabel ?? thinkingLevelValueLabel(chatSessionState.aiThinkingLevel);
+    chipLevel.textContent = chipLevelLabel ?? thinkingLevelValueLabel(resolveChatThinkingLevel(chatSessionState.chatThinkingLevel));
     updateChipWidth();
   }
 
@@ -471,7 +465,6 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       presetId: String(provider?.presetId || ""),
       baseUrl: String(provider?.baseUrl || ""),
       model: selected.model || String(provider?.model || ""),
-      level: globalLevel,
       chatThinkingLevel: chatLevel,
       stream: true
     });
@@ -607,7 +600,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
 
   function updateChatLevel(level: ThinkingLevelValue | null): void {
     chatLevel = level;
-    setAiThinkingLevel(resolveChatThinkingLevel(globalLevel, chatLevel));
+    setChatThinkingLevel(level);
     refreshThinkingUi();
   }
 
@@ -680,13 +673,12 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       applyProviderPrefs({
         providers: chatSessionState.providers,
         aiPrefs: { ...chatSessionState.aiPrefs, aiSystemPrompt },
-        aiThinkingLevel: chatSessionState.aiThinkingLevel,
+        chatThinkingLevel: chatSessionState.chatThinkingLevel,
         webSearchEnabled: chatSessionState.webSearchEnabled
       });
     }
-    if (changes.aiThinkingLevel || changes.chatThinkingLevel) {
-      if (changes.aiThinkingLevel) globalLevel = normalizeAiThinkingLevel(changes.aiThinkingLevel.newValue);
-      if (changes.chatThinkingLevel && !pendingWrites) {
+    if (changes.chatThinkingLevel) {
+      if (!pendingWrites) {
         savedChatLevel = normalizeChatThinkingLevel(changes.chatThinkingLevel.newValue);
         chatLevel = savedChatLevel;
       }
@@ -720,7 +712,6 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     storedSelectedProviderId = String(storedPrefs[SELECTED_PROVIDER_KEY] || "").trim();
     const providers = providersResp?.ok && Array.isArray(providersResp.providers) ? providersResp.providers : [];
     const settings = settingsResp?.ok ? settingsResp.settings : null;
-    globalLevel = normalizeAiThinkingLevel(settings?.aiThinkingLevel);
     if (!pendingWrites) {
       savedChatLevel = normalizeChatThinkingLevel(settings?.chatThinkingLevel);
       chatLevel = savedChatLevel;
@@ -745,7 +736,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         defaultModel: String(settings?.defaultModel || "").trim(),
         defaultAiModel: String(settings?.defaultAiModel || "").trim()
       },
-      aiThinkingLevel: resolveChatThinkingLevel(globalLevel, chatLevel),
+      chatThinkingLevel: chatLevel,
       webSearchEnabled: settings?.webSearchEnabled !== false
     });
     explicitlyCleared = false;
@@ -757,7 +748,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   function renderThinkingPicker(view: ThinkingView): void {
     syncCatalogFromState();
     committedView = view;
-    const entries = view.entries.filter((entry) => entry.level !== "inherit");
+    const entries = view.entries;
     chipLevelLabel = view.label;
     thinkingRowValue.textContent = view.label;
     thinkingRow.hidden = !selectedValue;

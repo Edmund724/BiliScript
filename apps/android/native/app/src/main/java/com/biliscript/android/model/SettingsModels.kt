@@ -99,6 +99,7 @@ internal data class MobileSettings(
     val defaultAiModel: String = "",
     val chatThinkingLevel: String? = null,
     val autoGenerateOverview: Boolean = true,
+    val overviewSummaryMode: String = "fast",
     val summaryIncludeComments: Boolean = false,
     val summaryIncludeDanmaku: Boolean = false,
     val enableCostGuard: Boolean = false,
@@ -141,6 +142,7 @@ internal data class MobileSettings(
         putIfChanged("defaultAiModel", defaultAiModel, previous?.defaultAiModel)
         putIfChanged("chatThinkingLevel", chatThinkingLevel, previous?.chatThinkingLevel) { it ?: JSONObject.NULL }
         putIfChanged("autoGenerateOverview", autoGenerateOverview, previous?.autoGenerateOverview)
+        putIfChanged("overviewSummaryMode", overviewSummaryMode, previous?.overviewSummaryMode)
         putIfChanged("summaryIncludeComments", summaryIncludeComments, previous?.summaryIncludeComments)
         putIfChanged("summaryIncludeDanmaku", summaryIncludeDanmaku, previous?.summaryIncludeDanmaku)
         putIfChanged("enableCostGuard", enableCostGuard, previous?.enableCostGuard)
@@ -187,6 +189,8 @@ internal data class MobileSettings(
                 defaultAiModel = json.optStringOrDefault("defaultAiModel", defaults.defaultAiModel),
                 chatThinkingLevel = json.optNullableString("chatThinkingLevel"),
                 autoGenerateOverview = json.optBooleanOrDefault("autoGenerateOverview", defaults.autoGenerateOverview),
+                overviewSummaryMode = json.optStringOrDefault("overviewSummaryMode", defaults.overviewSummaryMode)
+                    .takeIf { it == "deep" } ?: "fast",
                 summaryIncludeComments = json.optBooleanOrDefault("summaryIncludeComments", defaults.summaryIncludeComments),
                 summaryIncludeDanmaku = json.optBooleanOrDefault("summaryIncludeDanmaku", defaults.summaryIncludeDanmaku),
                 enableCostGuard = json.optBooleanOrDefault("enableCostGuard", defaults.enableCostGuard),

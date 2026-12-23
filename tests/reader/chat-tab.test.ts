@@ -1079,16 +1079,16 @@ describe("联网搜索回放重建（spec §4：tool 消息 → 时间线卡 + �
     runtime.sendMessage = callbackStyleSendMessage({
       "ai-providers-list": () => ({ ok: true, providers: providerList }),
       "get-settings": () => ({ ok: true, settings: {
-        webSearchEnabled: false, aiSystemPrompt: "简洁", aiThinkingLevel: "high"
+        webSearchEnabled: false, aiSystemPrompt: "简洁", chatThinkingLevel: "high"
       } })
     });
     fireStorageChange({
       webSearchEnabled: { newValue: false },
       aiSystemPrompt: { newValue: "简洁" },
-      aiThinkingLevel: { newValue: "high" }
+      chatThinkingLevel: { newValue: "high" }
     }, "sync");
     await waitFor(() => !chatSessionState.webSearchEnabled);
-    expect(chatSessionState.aiThinkingLevel).toBe("high");
+    expect(chatSessionState.chatThinkingLevel).toBe("high");
     expect(chatSessionState.aiPrefs.aiSystemPrompt).toBe("简洁");
     expect(card.isConnected).toBe(true);
     expect(card.classList.contains("chat-thought-chain-collapsed")).toBe(false);

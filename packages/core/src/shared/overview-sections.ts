@@ -1,4 +1,5 @@
 import type { ChapterSource, OutlineChapter } from "./chapter-outline.js";
+import type { OverviewSummaryMode } from "../settings/defaults.js";
 import {
   normalizeSiteId,
   resolveVideoStorageKey,
@@ -22,6 +23,7 @@ export interface OverviewAiSections {
 
 export interface OverviewGenerationConfig {
   autoGenerate: boolean;
+  summaryMode: OverviewSummaryMode;
   sections: OverviewAiSections;
   includeComments?: boolean;
   includeDanmaku?: boolean;
@@ -34,6 +36,7 @@ export const DEFAULT_OVERVIEW_AI_SECTIONS: Readonly<OverviewAiSections> = Object
 
 export const DEFAULT_OVERVIEW_GENERATION_CONFIG: Readonly<OverviewGenerationConfig> = Object.freeze({
   autoGenerate: true,
+  summaryMode: "fast",
   sections: DEFAULT_OVERVIEW_AI_SECTIONS,
   includeComments: false,
   includeDanmaku: false
@@ -53,6 +56,7 @@ export function resolveOverviewConfigFromSettings(
 ): OverviewGenerationConfig {
   return {
     autoGenerate: settings?.autoGenerateOverview !== false,
+    summaryMode: settings?.overviewSummaryMode === "deep" ? "deep" : "fast",
     sections: {
       summary: settings?.overviewAiSummary !== false,
       chapters: settings?.overviewAiChapters !== false

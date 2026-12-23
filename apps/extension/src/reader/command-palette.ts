@@ -146,7 +146,7 @@ function thinkingCommands(controls: ChatThinkingControls | undefined): CommandPa
     group: "聊天思考强度",
     title: `切换聊天思考强度：${choice.label}`,
     keywords: `thinking ${choice.level} ${choice.label}强度`,
-    ...(choice.effective ? { badge: "生效中" } : choice.level === "inherit" && view.inheritsGlobal ? { badge: "当前" } : {}),
+    ...(choice.effective ? { badge: "生效中" } : {}),
     run: async () => {
       const entry = controls.getThinkingView()?.entries.find(item => item.level === choice.level);
       if (!entry) return "当前模型已变更，请重新选择聊天思考强度。";

@@ -581,9 +581,10 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(document.activeElement).toBe(noteExportHeading);
   });
 
-  it("视频概览区块不展示常驻快捷键解释段落", async () => {
+  it("视频概览区块仅展示总结默认档位提示，不展示常驻快捷键解释段落", async () => {
     const host = await mountPanel();
-    expect(host.querySelector('[data-settings-section="overview"] .biliscript-set-hint')).toBeNull();
+    const hints = [...host.querySelectorAll("[data-settings-section='overview'] .biliscript-set-hint")];
+    expect(hints.map((hint) => hint.textContent?.trim())).toEqual(["深入的档位跟随对话"]);
     expect(host.querySelector("#overviewShortcutHint")).toBeNull();
   });
 });

@@ -193,7 +193,7 @@ describe("reload 与持久化状态水合", () => {
         settings: {
           aiSystemPrompt: "  系统提示  ",
           defaultModel: "p3",
-          aiThinkingLevel: "low"
+          chatThinkingLevel: "low"
         }
       })
     });
@@ -210,7 +210,7 @@ describe("reload 与持久化状态水合", () => {
       defaultModel: "p3",
       defaultAiModel: ""
     });
-    expect(chatSessionState.aiThinkingLevel).toBe("low");
+    expect(chatSessionState.chatThinkingLevel).toBe("low");
     expect(modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p3", "模型三"));
     expect(chatSessionState.selectedModelValue).toBe(buildModelOptionValue("p3", "模型三"));
     expect(chip.dataset.selectedValue).toBe(buildModelOptionValue("p3", "模型三"));
@@ -218,7 +218,7 @@ describe("reload 与持久化状态水合", () => {
     expect(chipLevel.textContent).toBe("轻度");
   });
 
-  it("get-settings 失败不阻断：aiPrefs 与 aiThinkingLevel 走默认兜底", async () => {
+  it("get-settings 失败不阻断：aiPrefs 与 chatThinkingLevel 走默认兜底", async () => {
     mockRuntimeReplies({
       providers: { providers: [{ id: "p1", enabled: true }] },
       settings: async () => {
@@ -230,10 +230,10 @@ describe("reload 与持久化状态水合", () => {
     await expect(modelPanel.reload()).resolves.toBeUndefined();
 
     expect(chatSessionState.aiPrefs.aiSystemPrompt).toBe("");
-    expect(chatSessionState.aiThinkingLevel).toBe("default");
+    expect(chatSessionState.chatThinkingLevel).toBeNull();
   });
 
-  it("旧本地缓存不影响全局偏好，聊天跟随全局且能显式选择平台默认", async () => {
+  it("旧本地缓存与旧全局 aiThinkingLevel 不参与聊天偏好，聊天只读写 chatThinkingLevel", async () => {
     const storage = makeStorageFake({ biliscript_ai_thinking_level: "off" });
     mockRuntimeReplies({
       providers: { providers: [{ id: "p1", enabled: true, model: "deepseek-v4-pro", presetId: "deepseek" }] },
@@ -241,14 +241,14 @@ describe("reload 与持久化状态水合", () => {
     });
     const { modelPanel } = makeHarness({ seedProviders: false, storage });
     await modelPanel.reload();
-    expect(modelPanel.getThinkingView()?.inheritsGlobal).toBe(true);
-    expect(chatSessionState.aiThinkingLevel).toBe("high");
+    expect(chatSessionState.chatThinkingLevel).toBeNull();
+    expect(modelPanel.getThinkingView()?.entries.some((entry) => entry.label === "跟随全局")).toBe(false);
     await modelPanel.setThinkingLevel("default");
-    modelPanel.applyPreferenceChanges({ aiThinkingLevel: { newValue: "low" } });
-    expect(chatSessionState.aiThinkingLevel).toBe("default");
-    await modelPanel.setThinkingLevel("inherit");
-    expect(chatSessionState.aiThinkingLevel).toBe("low");
-    expect(sendRuntimeMessageMock).toHaveBeenLastCalledWith({ type: "save-settings", settings: { chatThinkingLevel: null } });
+    expect(chatSessionState.chatThinkingLevel).toBe("default");
+    expect(sendRuntimeMessageMock).toHaveBeenLastCalledWith({
+      type: "save-settings",
+      settings: { chatThinkingLevel: "default" }
+    });
   });
 
   it("缺少密钥时引导用户设置密钥", async () => {
@@ -264,13 +264,13 @@ describe("reload 与持久化状态水合", () => {
   it.each(["minimal", "medium", "xhigh", "max"] as const)("settings 档位 %s 原样读回", async (level) => {
     mockRuntimeReplies({
       providers: { providers: [{ id: "p1", enabled: true }] },
-      settings: async () => ({ ok: true, settings: { aiThinkingLevel: level } })
+      settings: async () => ({ ok: true, settings: { chatThinkingLevel: level } })
     });
     const { modelPanel } = makeHarness({ seedProviders: false });
 
     await modelPanel.reload();
 
-    expect(chatSessionState.aiThinkingLevel).toBe(level);
+    expect(chatSessionState.chatThinkingLevel).toBe(level);
   });
 
   it("选中回落优先级：preferredProviderId > storage 复合值 > defaultModel > 首项；复合值编解码往返", async () => {
@@ -342,7 +342,7 @@ describe("reload 与持久化状态水合", () => {
 });
 
 describe("setThinkingLevel 与 webSearchPill 联网开关", () => {
-  it("保存失败时回退已保存的聊天偏好，后续全局变更不覆盖它", async () => {
+  it("保存失败时回退已保存的聊天偏好，旧全局键变更不影响聊天偏好", async () => {
     mockRuntimeReplies({
       settings: async () => ({ ok: true, settings: { aiThinkingLevel: "high", chatThinkingLevel: "low" } })
     });
@@ -350,11 +350,11 @@ describe("setThinkingLevel 与 webSearchPill 联网开关", () => {
     await modelPanel.reload();
     sendRuntimeMessageMock.mockResolvedValueOnce({ ok: false, error: "同步存储配额已满" });
     expect(await modelPanel.setThinkingLevel("max")).toContain("同步存储配额已满");
-    expect(chatSessionState.aiThinkingLevel).toBe("low");
+    expect(chatSessionState.chatThinkingLevel).toBe("low");
     sendRuntimeMessageMock.mockRejectedValueOnce(new Error("后台通道已断开"));
-    expect(await modelPanel.setThinkingLevel("inherit")).toContain("后台通道已断开");
+    expect(await modelPanel.setThinkingLevel("off")).toContain("后台通道已断开");
     modelPanel.applyPreferenceChanges({ aiThinkingLevel: { newValue: "medium" } });
-    expect(chatSessionState.aiThinkingLevel).toBe("low");
+    expect(chatSessionState.chatThinkingLevel).toBe("low");
   });
 
   it.each(["default", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const)(
@@ -365,7 +365,7 @@ describe("setThinkingLevel 与 webSearchPill 联网开关", () => {
 
       await modelPanel.setThinkingLevel(level);
 
-      expect(chatSessionState.aiThinkingLevel).toBe(level);
+      expect(chatSessionState.chatThinkingLevel).toBe(level);
       expect(storage.set).not.toHaveBeenCalled();
       expect(sendRuntimeMessageMock).toHaveBeenCalledWith({
         type: "save-settings",
@@ -377,7 +377,7 @@ describe("setThinkingLevel 与 webSearchPill 联网开关", () => {
   it("webSearchPill：水合首帧不转，点击切换发持久化并驱动旋转类与 animationend 清理", async () => {
     mockRuntimeReplies({
       providers: { ok: true, providers: [] },
-      settings: async () => ({ ok: true, settings: { aiThinkingLevel: "off", webSearchEnabled: true } })
+      settings: async () => ({ ok: true, settings: { webSearchEnabled: true } })
     });
     const { webSearchPill, modelPanel } = makeHarness({ seedProviders: false, withWebSearchPill: true });
     const pill = webSearchPill!;
@@ -411,7 +411,7 @@ describe("setThinkingLevel 与 webSearchPill 联网开关", () => {
 
 describe("renderChip", () => {
   it("模型名带平台名前缀（中点分隔）与档位分写两个 span（默认 off → Off）", () => {
-    chatSessionStateForTests.aiThinkingLevel = "off";
+    chatSessionStateForTests.chatThinkingLevel = "off";
     const { chip, chipModel, chipLevel, modelPanel } = makeHarness();
 
     modelPanel.renderChip();
@@ -430,8 +430,8 @@ describe("renderChip", () => {
     expect(chipModel.textContent).toBe("solo-model");
   });
 
-  it("档位 span 随 chatSessionState.aiThinkingLevel（high → High），模型名不动", () => {
-    chatSessionStateForTests.aiThinkingLevel = "high";
+  it("档位 span 随 chatSessionState.chatThinkingLevel（high → High），模型名不动", () => {
+    chatSessionStateForTests.chatThinkingLevel = "high";
     const { chipModel, chipLevel, modelPanel } = makeHarness();
 
     modelPanel.renderChip();
@@ -449,14 +449,14 @@ describe("renderChip", () => {
     ["xhigh", "极高"],
     ["max", "最高"]
   ] as const)("7 档标签表：%s → %s", (level, label) => {
-    chatSessionStateForTests.aiThinkingLevel = level;
+    chatSessionStateForTests.chatThinkingLevel = level;
     const { chipLevel, modelPanel } = makeHarness();
     modelPanel.renderChip();
     expect(chipLevel.textContent).toBe(label);
   });
 
   it("档位条派生过显示名：chip 用它（开关型模型显示 On）", () => {
-    chatSessionStateForTests.aiThinkingLevel = "low";
+    chatSessionStateForTests.chatThinkingLevel = "low";
     const { chipLevel, thinkingToggle, modelPanel } = makeHarness();
 
     modelPanel.renderThinkingPicker(
@@ -787,7 +787,7 @@ describe("chip 宽度度量、面板宽度与 resize rAF 合帧", () => {
     stubNoCanvas();
 
     chatSessionStateForTests.providers = [{ id: "p1", name: "", models: ["AI"], enabled: true }];
-    chatSessionStateForTests.aiThinkingLevel = "off";
+    chatSessionStateForTests.chatThinkingLevel = "off";
     const shortH = makeHarness({ seedProviders: false });
     shortH.modelPanel.renderChip();
     expect(shortH.chip.style.width).toBe("92px");
@@ -855,7 +855,7 @@ describe("chip 宽度度量、面板宽度与 resize rAF 合帧", () => {
     });
 
     chatSessionStateForTests.providers = [{ id: "p1", name: "", models: ["AI"], enabled: true }];
-    chatSessionStateForTests.aiThinkingLevel = "off";
+    chatSessionStateForTests.chatThinkingLevel = "off";
     const { chip, modelPanel } = makeHarness({ seedProviders: false });
     modelPanel.renderChip();
     chip.style.width = "";

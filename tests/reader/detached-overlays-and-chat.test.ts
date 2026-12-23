@@ -377,7 +377,7 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
 
     realm = createDetachedRealm();
     chatSessionStateForTests.providers = [{ id: "p1", name: "", models: ["AI"], enabled: true }];
-    chatSessionStateForTests.aiThinkingLevel = "off";
+    chatSessionStateForTests.chatThinkingLevel = "off";
 
     const chip = document.createElement("button");
     const chipModel = document.createElement("span");

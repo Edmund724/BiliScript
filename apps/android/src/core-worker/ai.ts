@@ -109,7 +109,9 @@ export async function generate(
   const { provider, searchProviders } = config;
   const settings = { ...DEFAULT_SETTINGS, ...config.settings };
   const overview = resolveOverviewConfigFromSettings(settings);
-  const deepOverview = task.kind === "overview" && task.deep === true;
+  const deepOverview =
+    task.kind === "overview" &&
+    (task.deep === true || settings.overviewSummaryMode === "deep");
   const cache = createAiCache(this.storage, clipKey, overview, deepOverview ? "_deep" : "");
   const lease = this.storage.acquireActiveClipLock(clipKey);
   const danmakuCache = createDanmakuDigestCache(this.storage);

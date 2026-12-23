@@ -41,6 +41,6 @@ export function normalizeChatThinkingLevel(value: unknown): ThinkingLevelValue |
   return isThinkingLevelValue(value) ? value : null;
 }
 
-export function resolveChatThinkingLevel(global: unknown, chat: unknown): ThinkingLevelValue {
-  return normalizeChatThinkingLevel(chat) ?? normalizeThinkingLevel(global);
+export function resolveChatThinkingLevel(chat: unknown): ThinkingLevelValue {
+  return normalizeChatThinkingLevel(chat) ?? THINKING_DEFAULT_LEVEL;
 }

@@ -15,7 +15,12 @@ import {
   type AsrProvider
 } from "@biliscript/core/asr/asr-provider-normalize";
 import { decodeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
-import { buildModelChoices, isEnabledAiProvider, resolveModelChoice } from "@biliscript/core/shared/selected-provider";
+import {
+  buildModelChoices,
+  isEnabledAiProvider,
+  parseModelOptionValue,
+  resolveModelChoice
+} from "@biliscript/core/shared/selected-provider";
 import type {
   AsrProviderListEntry,
   GetAsrRuntimeConfigResponse,
@@ -271,12 +276,14 @@ export interface AiResolvedProviderHandlerDeps {
   getMergedSettings: () => Promise<{ defaultModel?: unknown; defaultAiModel?: unknown }>;
   loadProviders: () => Promise<ProviderListEntry[]>;
   loadKeys: () => Promise<Record<string, string>>;
+  loadSelectedModel?: () => Promise<unknown>;
 }
 
 export function createAiResolvedProviderHandler({
   getMergedSettings,
   loadProviders,
-  loadKeys
+  loadKeys,
+  loadSelectedModel
 }: AiResolvedProviderHandlerDeps) {
   return function handleResolveAiProvider(
     message: unknown,
@@ -298,10 +305,21 @@ export function createAiResolvedProviderHandler({
             throw new Error(SELECTED_PROVIDER_NOT_FOUND_MESSAGE);
           }
         } else {
-          const settings = await getMergedSettings();
-          const preferredId = String(settings?.defaultModel || "").trim();
-          const selected = resolveModelChoice(buildModelChoices(providers, "settings"), {
-            providerId: preferredId, model: settings?.defaultAiModel
+          const [settings, selectedModelRaw] = await Promise.all([
+            getMergedSettings(),
+            Promise.resolve(loadSelectedModel ? loadSelectedModel() : undefined)
+          ]);
+          const groups = buildModelChoices(providers, "settings");
+          const selectedModel = parseModelOptionValue(selectedModelRaw);
+          const hasSelectedProvider =
+            selectedModel.providerId !== "" &&
+            groups.some((group) => group.providerId === selectedModel.providerId);
+          const preferredId = hasSelectedProvider
+            ? selectedModel.providerId
+            : String(settings?.defaultModel || "").trim();
+          const selected = resolveModelChoice(groups, {
+            providerId: preferredId,
+            model: hasSelectedProvider ? selectedModel.model : settings?.defaultAiModel
           });
           provider = selected?.provider ?? providers.find(isEnabledAiProvider) ?? null;
           if (!provider) {

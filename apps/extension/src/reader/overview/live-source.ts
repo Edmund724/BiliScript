@@ -4,7 +4,7 @@ import type { LiveOverviewSource } from "../../live/live-overview-context.js";
 export interface ReaderOverviewSource {
   getSnapshot(): LiveOverviewSource | null;
   subscribe(listener: () => void): () => void;
-  ensureOverview?(options?: { forceRefresh?: boolean }): Promise<LiveOverviewSource | null>;
+  ensureOverview?(options?: { forceRefresh?: boolean; deep?: boolean }): Promise<LiveOverviewSource | null>;
   cancel?(): void;
 }
 
@@ -76,6 +76,7 @@ async function ensureDefaultOverviewSource(): Promise<ReaderOverviewSource> {
       getClip: () => state.clip,
       isReadingViewOpen: () => state.reader.readingViewOpen,
       resolveProvider: () => resolveActiveProvider(),
+      getChatThinkingLevel: () => state.settings?.chatThinkingLevel,
       loadAnalysis: () => import("../../ai/analysis.js"),
       confirm: (options) =>
         state.settings?.enableCostGuard === true
@@ -113,7 +114,7 @@ export function getReaderOverviewSource(): LiveOverviewSource | null {
 }
 
 export async function ensureReaderOverviewSource(
-  options?: { forceRefresh?: boolean }
+  options?: { forceRefresh?: boolean; deep?: boolean }
 ): Promise<LiveOverviewSource | null> {
   const slots = overviewSourceSlots();
   const source = slots.currentSource ?? (await ensureDefaultOverviewSource());

@@ -284,6 +284,28 @@ it.each(["off", "minimal", "low", "default"] as const)(
   }
 );
 
+it("总结默认设为深入时普通概览按深入档位生成并与快速缓存隔离", async () => {
+  const reply = (summary: string) => answer(JSON.stringify({ summary }));
+  const { worker, requests, events } = nativeBindings(reply("深入"), reply("快速"));
+  const provider = { ...config.provider, presetId: "deepseek", model: "deepseek-v4-pro" };
+  const deepConfig: GenerationConfig = {
+    ...config,
+    provider,
+    settings: { chatThinkingLevel: "max", overviewSummaryMode: "deep" }
+  };
+  const request = { ...task, kind: "overview" as const };
+  await worker.generate(request, clip, deepConfig);
+  expect(JSON.parse(requests[0]!)).toMatchObject({ reasoning_effort: "max" });
+  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "深入" } });
+  await worker.generate(request, clip, {
+    ...deepConfig,
+    settings: { chatThinkingLevel: "max", overviewSummaryMode: "fast" }
+  });
+  expect(requests).toHaveLength(2);
+  expect(JSON.parse(requests[1]!)).toMatchObject({ thinking: { type: "disabled" } });
+  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "快速" } });
+});
+
 it("概览推荐字段格式错误时仍保留完整的梗概", async () => {
   const { worker, requests, events } = nativeBindings(answer('{"summary":"完整梗概","questions":[错误]}'));
   await worker.generate({ ...task, kind: "overview" }, clip, config);

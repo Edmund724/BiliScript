@@ -14,7 +14,11 @@ const MEDIUM_RANK = AI_THINKING_LEVELS.indexOf("medium");
 
 export interface OverviewDeepThinkingInput {
   chatThinkingLevel: unknown;
-  provider: Pick<ResolveThinkingInput, "presetId" | "baseUrl" | "model">;
+  provider: {
+    presetId?: string | undefined;
+    baseUrl?: string | undefined;
+    model?: string | undefined;
+  };
   stream?: boolean;
 }
 
@@ -29,7 +33,7 @@ function providerInput({
   return {
     ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
     ...(provider.baseUrl !== undefined ? { baseUrl: provider.baseUrl } : {}),
-    model: provider.model,
+    model: provider.model ?? "",
     stream
   };
 }

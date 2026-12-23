@@ -551,6 +551,10 @@ internal fun OverviewChatSettingsPanel(
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
+    val summaryModeOptions = listOf(
+        SettingsOption("fast", "快速"),
+        SettingsOption("deep", "深入")
+    )
 
     Column(
         modifier = modifier
@@ -560,6 +564,18 @@ internal fun OverviewChatSettingsPanel(
     ) {
         VideoOpeningSettings(store)
         SettingsGroupCard(title = "应用内总结") {
+            SettingsPickerRow(
+                title = "总结默认",
+                subtitle = "深入的档位跟随对话",
+                options = summaryModeOptions,
+                selected = settings.overviewSummaryMode,
+                onSelect = { mode ->
+                    scope.launch { onUpdateSettings(JSONObject().put("overviewSummaryMode", mode)) }
+                },
+                testTag = "settings_overview_summary_mode_picker",
+                searchKey = "overview.summaryMode"
+            )
+            SettingsDivider()
             SettingsToggleRow(
                 title = "打开视频时自动总结",
                 subtitle = "在应用内打开时生成摘要和章节，会消耗所选平台的额度。",

@@ -121,10 +121,16 @@ describe("概览 Tab 导出笔记图标与文末重新生成入口", () => {
     const body = document.getElementById(ids.readingOverviewBody)!;
     const footer = body.querySelector<HTMLElement>(".biliscript-reading-ov-footer")!;
     const speechBtn = footer.querySelector<HTMLButtonElement>('[data-speech-action="overview"]')!;
-    const refreshBtn = footer.querySelector<HTMLButtonElement>("[data-overview-action='refresh']")!;
-    expect(Array.from(footer.children).map((node) => (node as HTMLElement).dataset.speechAction ?? (node as HTMLElement).dataset.overviewAction))
-      .toEqual(["overview", "refresh"]);
+    const actions = footer.querySelector<HTMLElement>(".biliscript-reading-ov-footer-actions")!;
+    const deepBtn = actions.querySelector<HTMLButtonElement>("[data-overview-action='deep']")!;
+    const refreshBtn = actions.querySelector<HTMLButtonElement>("[data-overview-action='refresh']")!;
+    expect(Array.from(footer.children).map((node) => (node as HTMLElement).dataset.speechAction ?? (node as HTMLElement).className))
+      .toEqual(["overview", "biliscript-reading-ov-footer-actions"]);
+    expect(Array.from(actions.children).map((node) => (node as HTMLElement).dataset.overviewAction))
+      .toEqual(["deep", "refresh"]);
     expect(speechBtn.hidden).toBe(false);
+    expect(deepBtn).not.toBeNull();
+    expect(deepBtn.textContent).toContain("深入总结一次");
     expect(refreshBtn).not.toBeNull();
     expect(refreshBtn.textContent).toContain("重新生成概览");
     expect(body.querySelector("[data-overview-action='export-note']")).toBeNull();

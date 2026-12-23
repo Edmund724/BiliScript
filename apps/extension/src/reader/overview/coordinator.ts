@@ -1,5 +1,6 @@
 import { isReusableDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { OVERVIEW_THINKING_LEVEL } from "@biliscript/core/settings/thinking-levels";
+import { resolveOverviewDeepThinkingLevel } from "@biliscript/core/ai/overview-thinking";
 import type { ChapterSource } from "@biliscript/core/shared/chapter-outline";
 import {
   extractDanmakuErrorReason,
@@ -82,7 +83,7 @@ export type { ReaderOverviewPhase };
 export type ReaderOverviewSnapshot = OverviewSnapshot<NativeVideoStateSnapshot>;
 
 export interface ReaderOverviewCoordinator {
-  trigger(options?: { forceRefresh?: boolean; manual?: boolean }): Promise<void>;
+  trigger(options?: { forceRefresh?: boolean; manual?: boolean; deep?: boolean }): Promise<void>;
   retryWithSubtitle(): Promise<void>;
   recheckPermission(): Promise<void>;
   cancel(): void;
@@ -157,6 +158,7 @@ export interface CreateOverviewCoordinatorDeps {
   ensureCommunitySignals?: (options: EnsureOverviewCommunitySignalsOptions) => Promise<void>;
   isReadingViewOpen(): boolean;
   resolveProvider(): Promise<AiProvider>;
+  getChatThinkingLevel?: () => unknown;
   loadAnalysis(): Promise<typeof import("../../ai/analysis.js")>;
   confirm(options: ConfirmDialogOptions): Promise<boolean>;
   registerUiActions(actions: OverviewUiActions): void;
@@ -266,6 +268,7 @@ export function createOverviewCoordinator(
   let waitTicker: ReturnType<typeof setInterval> | null = null;
   let previewFrame: MigratingFrameHandle | null = null;
   let pendingManualOverview = false;
+  let latestOverviewDeep = false;
   let onDemandAsrInFlight: Promise<void> | null = null;
   let onDemandAsrAttemptedKey = "";
   let taskEpoch = 0;
@@ -294,7 +297,7 @@ export function createOverviewCoordinator(
 
   function resumeOrResetIdleAfterPermission(): void {
     if (Boolean(deps.isOverviewTabActive?.()) || currentOverviewConfig().autoGenerate) {
-      void triggerReaderOverviewGeneration({ forceRefresh: true });
+      void triggerReaderOverviewGeneration({ forceRefresh: true, deep: latestOverviewDeep });
       return;
     }
     dropOverviewProduct();
@@ -326,7 +329,7 @@ export function createOverviewCoordinator(
     },
     onGranted: (_token, { trigger }) => {
       if (trigger === "grant") {
-        void triggerReaderOverviewGeneration({ forceRefresh: true });
+        void triggerReaderOverviewGeneration({ forceRefresh: true, deep: latestOverviewDeep });
         return;
       }
       resumeOrResetIdleAfterPermission();
@@ -436,6 +439,7 @@ export function createOverviewCoordinator(
     if (!raw) {
       return {
         autoGenerate: DEFAULT_OVERVIEW_GENERATION_CONFIG.autoGenerate,
+        summaryMode: DEFAULT_OVERVIEW_GENERATION_CONFIG.summaryMode,
         sections: { ...DEFAULT_OVERVIEW_GENERATION_CONFIG.sections },
         includeComments: false,
         includeDanmaku: false
@@ -443,6 +447,7 @@ export function createOverviewCoordinator(
     }
     return {
       autoGenerate: raw.autoGenerate !== false,
+      summaryMode: raw.summaryMode === "deep" ? "deep" : "fast",
       sections: normalizeOverviewAiSections(raw.sections),
       includeComments: raw.includeComments === true,
       includeDanmaku: raw.includeDanmaku === true
@@ -726,8 +731,10 @@ export function createOverviewCoordinator(
     clipKey: string,
     forceRefresh: boolean,
     sections: OverviewAiSections,
+    deep: boolean,
     externalAbortSignal?: AbortSignal
   ): Promise<void> {
+    latestOverviewDeep = deep;
     let slot = inflightAbort;
     if (!slot || slot.key !== clipKey || slot.controller.signal.aborted) {
       slot = { key: clipKey, controller: new AbortController(), startedAt: deps.now(), lastActivityAt: 0 };
@@ -762,7 +769,7 @@ export function createOverviewCoordinator(
     renderIfOpen();
     notifyOverviewChanged();
 
-    const run = startOverviewRun(forceRefresh, targetSlot, sections);
+    const run = startOverviewRun(forceRefresh, targetSlot, sections, deep);
     if (overview.phase === "generating") {
       overview.inflight = run;
     }
@@ -786,9 +793,10 @@ export function createOverviewCoordinator(
   }
 
   function triggerReaderOverviewGeneration(
-    { forceRefresh = false, manual = false }: { forceRefresh?: boolean; manual?: boolean } = {}
+    { forceRefresh = false, manual = false, deep = false }: { forceRefresh?: boolean; manual?: boolean; deep?: boolean } = {}
   ): Promise<void> {
     const config = currentOverviewConfig();
+    const deepOverview = deep === true || config.summaryMode === "deep";
     const nativeActive = isNativeVideoActive();
     if (
       overview.phase === "generating" &&
@@ -854,6 +862,7 @@ export function createOverviewCoordinator(
           const startEpoch = taskEpoch;
           const startClipKey = currentClipIdentityKey();
           const requestedForceRefresh = forceRefresh;
+          const requestedDeep = deepOverview;
           const ensureOnDemandAsr = deps.ensureOnDemandAsr;
           let run: Promise<void> | null = null;
           run = (async () => {
@@ -870,7 +879,8 @@ export function createOverviewCoordinator(
               if (result.ok && getClipBody().length > 0) {
                 await triggerReaderOverviewGeneration({
                   forceRefresh: requestedForceRefresh,
-                  manual: true
+                  manual: true,
+                  deep: requestedDeep
                 });
                 return;
               }
@@ -951,20 +961,21 @@ export function createOverviewCoordinator(
             ) {
               return;
             }
-            void launchOverviewRun(clipKey, forceRefresh, config.sections, shortsSignal);
+            void launchOverviewRun(clipKey, forceRefresh, config.sections, deepOverview, shortsSignal);
           }
         });
         cancelPendingShortsDwell = scheduled.cancel;
       })();
     }
 
-    return launchOverviewRun(clipKey, forceRefresh, config.sections);
+    return launchOverviewRun(clipKey, forceRefresh, config.sections, deepOverview);
   }
 
   async function startOverviewRun(
     forceRefresh: boolean,
     slot: ReaderOverviewInflightAbort,
-    sections: OverviewAiSections
+    sections: OverviewAiSections,
+    deep: boolean
   ): Promise<void> {
     if (overview.phase !== "generating") return;
     const generation = overview;
@@ -1033,6 +1044,12 @@ export function createOverviewCoordinator(
       const provider = await deps.resolveProvider();
       if (!isCurrent()) return;
       resolvedPermissionOrigin = toPermissionMatchPattern(provider?.baseUrl);
+      const thinkingLevel = deep
+        ? resolveOverviewDeepThinkingLevel({
+            chatThinkingLevel: deps.getChatThinkingLevel?.(),
+            provider
+          })
+        : OVERVIEW_THINKING_LEVEL;
       const analysis = await runOverviewAnalysis(
         {
           provider,
@@ -1040,7 +1057,8 @@ export function createOverviewCoordinator(
           forceRefresh,
           ...(preserveComplete ? { preserveComplete } : {}),
           sections,
-          thinkingLevel: OVERVIEW_THINKING_LEVEL,
+          thinkingLevel,
+          ...(deep ? { deep: true } : {}),
           signal: slot.controller.signal
         },
         {
@@ -1132,7 +1150,11 @@ export function createOverviewCoordinator(
       dropOverviewProduct();
     }
     if (getClipBody().length > 0) {
-      await triggerReaderOverviewGeneration({ forceRefresh: true, manual: true });
+      await triggerReaderOverviewGeneration({
+        forceRefresh: true,
+        manual: true,
+        deep: latestOverviewDeep
+      });
       return;
     }
     const fetchState = deps.getClip().subtitleFetchState;
@@ -1149,7 +1171,11 @@ export function createOverviewCoordinator(
           return;
         }
         if (getClipBody().length > 0 && overview.phase === "empty") {
-          await triggerReaderOverviewGeneration({ forceRefresh: true, manual: true });
+          await triggerReaderOverviewGeneration({
+            forceRefresh: true,
+            manual: true,
+            deep: latestOverviewDeep
+          });
           return;
         }
         const afterFetchState = deps.getClip().subtitleFetchState;
@@ -1278,8 +1304,15 @@ export function createOverviewCoordinator(
     generate: () => {
       void triggerReaderOverviewGeneration({ manual: true });
     },
+    deep: () => {
+      void triggerReaderOverviewGeneration({ forceRefresh: true, manual: true, deep: true });
+    },
     retry: () => {
-      void triggerReaderOverviewGeneration({ forceRefresh: true, manual: true });
+      void triggerReaderOverviewGeneration({
+        forceRefresh: true,
+        manual: true,
+        deep: latestOverviewDeep
+      });
     },
     grantPermission: () => {
       grantOverviewPermission();
@@ -1299,7 +1332,12 @@ export function createOverviewCoordinator(
           (getClipBody().length > 0 || isNativeVideoActive()) &&
           snapshotKey === currentOverviewKey() &&
           snapshotEpoch === taskEpoch,
-        onResume: () => triggerReaderOverviewGeneration({ forceRefresh: true, manual: true })
+        onResume: () =>
+          triggerReaderOverviewGeneration({
+            forceRefresh: true,
+            manual: true,
+            deep: latestOverviewDeep
+          })
       });
     },
     openTranscribeSettings: () => {
@@ -1325,7 +1363,11 @@ export function createOverviewCoordinator(
           overview.generatedFor === currentOverviewKey() &&
           overview.analysis.source === "native-media";
         if (!alreadyShowingNative && overview.phase !== "generating") {
-          void triggerReaderOverviewGeneration({ forceRefresh: false, manual: true });
+          void triggerReaderOverviewGeneration({
+            forceRefresh: false,
+            manual: true,
+            deep: latestOverviewDeep
+          });
         }
       }
     }

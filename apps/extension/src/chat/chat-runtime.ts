@@ -74,6 +74,7 @@ import type {
 import type { GateOutcome } from "./send-gate.js";
 import type { ChatNoticeSlot } from "@biliscript/reader/views/chat-notices";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
+import { resolveChatThinkingLevel } from "@biliscript/core/settings/thinking-levels";
 import { createChatStreamRenderer, type ChatAssistantTurn, type ChatInPlaceSession } from "@biliscript/reader/chat/chat-stream-render";
 import type { SaveNoteActionResult } from "@biliscript/reader/chat/render/message-actions";
 import { imageUnsupportedErrorHint } from "./image-support.js";
@@ -1877,7 +1878,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         providerId,
         model: deps.getSelectedModel() || "",
         conversationId: chatSessionState.currentConversationId,
-        thinkingLevel: chatSessionState.aiThinkingLevel,
+        thinkingLevel: resolveChatThinkingLevel(chatSessionState.chatThinkingLevel),
         turnKind: current.kind,
         ...(requestedTranscriptMode ? { transcriptMode: requestedTranscriptMode } : {}),
         ...(effectiveSummaryAnchor ? { summaryAnchor: effectiveSummaryAnchor } : {}),

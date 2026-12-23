@@ -89,6 +89,7 @@ const ANDROID_BACKUP_FIELD_KEYS = [
   "defaultAiModel",
   "chatThinkingLevel",
   "autoGenerateOverview",
+  "overviewSummaryMode",
   "summaryIncludeComments",
   "summaryIncludeDanmaku",
   "enableCostGuard",
@@ -155,7 +156,7 @@ function settingsPatch(raw: Record<string, unknown>): StoredSettings {
 
 function resolveSettings(config: Config): AndroidSettings {
   const stored = config.settings;
-  const { bilingualDisplayOrder, bilingualSubtitles, aiThinkingLevel: _aiThinkingLevel, ...defaults } = DEFAULT_SETTINGS;
+  const { bilingualDisplayOrder, bilingualSubtitles, ...defaults } = DEFAULT_SETTINGS;
   return {
     ...defaults,
     liveCaptionPlatformId: "",

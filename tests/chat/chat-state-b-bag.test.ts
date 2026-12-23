@@ -10,7 +10,7 @@ import {
   noteLiveTabUrl,
   resetChatSessionStateForTests,
   resetLiveContext,
-  setAiThinkingLevel,
+  setChatThinkingLevel,
   setWebSearchEnabled
 } from "@biliscript/reader/chat/chat-state";
 import type { ChatSessionContextSnapshot } from "@biliscript/reader/chat/chat-state";
@@ -38,7 +38,7 @@ describe("chat-state B 档意图原语", () => {
       applyProviderPrefs({
         providers: [{ id: "p1", name: "平台一", models: ["m1"] }],
         aiPrefs: { aiSystemPrompt: "你是助手", defaultModel: "p1" },
-        aiThinkingLevel: "high",
+        chatThinkingLevel: "high",
         webSearchEnabled: true
       });
       expect(chatSessionState.providers).toEqual([{ id: "p1", name: "平台一", models: ["m1"] }]);
@@ -46,7 +46,7 @@ describe("chat-state B 档意图原语", () => {
         aiSystemPrompt: "你是助手",
         defaultModel: "p1"
       });
-      expect(chatSessionState.aiThinkingLevel).toBe("high");
+      expect(chatSessionState.chatThinkingLevel).toBe("high");
       expect(chatSessionState.webSearchEnabled).toBe(true);
     });
 
@@ -54,12 +54,12 @@ describe("chat-state B 档意图原语", () => {
       applyProviderPrefs({
         providers: [],
         aiPrefs: { aiSystemPrompt: "", defaultModel: "" },
-        aiThinkingLevel: "off",
+        chatThinkingLevel: "off",
         webSearchEnabled: false
       });
       expect(chatSessionState.providers).toEqual([]);
       expect(chatSessionState.aiPrefs.defaultModel).toBe("");
-      expect(chatSessionState.aiThinkingLevel).toBe("off");
+      expect(chatSessionState.chatThinkingLevel).toBe("off");
       expect(chatSessionState.webSearchEnabled).toBe(false);
     });
 
@@ -70,7 +70,7 @@ describe("chat-state B 档意图原语", () => {
       applyProviderPrefs({
         providers: [{ id: "p1" }],
         aiPrefs: { aiSystemPrompt: "s" },
-        aiThinkingLevel: "low",
+        chatThinkingLevel: "low",
         webSearchEnabled: false
       });
       expect(chatSessionState.contextData).toBe(kept);
@@ -79,10 +79,12 @@ describe("chat-state B 档意图原语", () => {
     });
   });
 
-  describe("setAiThinkingLevel / setWebSearchEnabled（单键切换）", () => {
+  describe("setChatThinkingLevel / setWebSearchEnabled（单键切换）", () => {
     it("档位与开关各自单键写", () => {
-      setAiThinkingLevel("low");
-      expect(chatSessionState.aiThinkingLevel).toBe("low");
+      setChatThinkingLevel("low");
+      expect(chatSessionState.chatThinkingLevel).toBe("low");
+      setChatThinkingLevel(null);
+      expect(chatSessionState.chatThinkingLevel).toBeNull();
       setWebSearchEnabled(true);
       expect(chatSessionState.webSearchEnabled).toBe(true);
       setWebSearchEnabled(false);

@@ -3339,6 +3339,13 @@
     padding: var(--biliscript-space-xs) 0 var(--biliscript-space-sm);
   }
 
+  .biliscript-reading-ov-footer-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--bs-gap-detail);
+    margin-left: auto;
+  }
+
   .biliscript-reading-ov-speech-btn {
     width: 32px;
     min-width: 32px;
