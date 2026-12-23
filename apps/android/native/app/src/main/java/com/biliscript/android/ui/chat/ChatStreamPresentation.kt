@@ -1,9 +1,6 @@
 package com.biliscript.android.ui.chat
 
 import android.icu.text.BreakIterator
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,9 +17,8 @@ import androidx.compose.runtime.withFrameNanos
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import java.util.Locale
-import kotlinx.coroutines.Job
+import kotlin.math.abs
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 
 @Stable
 internal class ChatFollowState {
@@ -31,11 +27,7 @@ internal class ChatFollowState {
     var hasNewContent by mutableStateOf(false)
         private set
 
-    internal var snap = true
-        private set
-
     fun resume() {
-        snap = true
         jumpToBottom()
     }
 
@@ -45,12 +37,10 @@ internal class ChatFollowState {
     }
 
     internal fun reachedBottom() {
-        snap = false
         jumpToBottom()
     }
 
     internal fun pause() {
-        snap = false
         showJump = true
     }
 
@@ -81,7 +71,6 @@ internal fun rememberChatFollow(
 ): ChatFollowState {
     val follow = rememberSaveable(listState, conversationKey, saver = ChatFollowState.Saver) { ChatFollowState() }
     var overviewPositioned by rememberSaveable(conversationKey, readingOverview) { mutableStateOf(false) }
-    val reducedMotion = rememberBiliReducedMotionEnabled()
     val currentTask by rememberUpdatedState(activeTask)
 
     LaunchedEffect(follow, stream) {
@@ -98,7 +87,7 @@ internal fun rememberChatFollow(
         }
     }
 
-    LaunchedEffect(follow, reducedMotion, readingOverview) {
+    LaunchedEffect(follow, readingOverview) {
         if (readingOverview) {
             if (!overviewPositioned) {
                 listState.scrollToItem(0)
@@ -106,44 +95,58 @@ internal fun rememberChatFollow(
             }
             return@LaunchedEffect
         }
-        var movement: Job? = null
         var index = listState.firstVisibleItemIndex
         var offset = listState.firstVisibleItemScrollOffset
         snapshotFlow {
-            Triple(listState.layoutInfo, listState.isScrollInProgress, follow.showJump)
-        }.collect { (layout, scrolling, paused) ->
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()
+            ChatFollowSignal(
+                totalItems = layout.totalItemsCount,
+                viewportEnd = layout.viewportEndOffset,
+                lastIndex = last?.index ?: -1,
+                lastBottom = last?.let { it.offset + it.size } ?: 0,
+                scrolling = listState.isScrollInProgress,
+                canScrollForward = listState.canScrollForward,
+                paused = follow.showJump
+            )
+        }.collect { signal ->
             val newIndex = listState.firstVisibleItemIndex
             val newOffset = listState.firstVisibleItemScrollOffset
             val movedBack = newIndex < index || (newIndex == index && newOffset < offset)
             index = newIndex
             offset = newOffset
-            if (layout.visibleItemsInfo.isEmpty()) return@collect
+            if (signal.totalItems == 0 || listState.layoutInfo.visibleItemsInfo.isEmpty()) return@collect
             when {
-                !listState.canScrollForward -> follow.reachedBottom()
-                movement?.isActive == true -> return@collect
-                scrolling || movedBack -> follow.pause()
-                !paused -> {
-                    movement = launch { listState.reachChatEnd(follow.snap || reducedMotion) }
-                }
+                signal.scrolling || movedBack -> follow.pause()
+                !signal.paused -> listState.alignChatEnd()
             }
+            if (!listState.canScrollForward) follow.reachedBottom()
         }
     }
     return follow
 }
 
-private suspend fun LazyListState.reachChatEnd(snap: Boolean) {
+private data class ChatFollowSignal(
+    val totalItems: Int,
+    val viewportEnd: Int,
+    val lastIndex: Int,
+    val lastBottom: Int,
+    val scrolling: Boolean,
+    val canScrollForward: Boolean,
+    val paused: Boolean
+)
+
+// 键盘逐帧改变视口高度时同步钉住末条底边，不能用挂起动画追赶（会吞掉动画期间的测量帧）。
+private fun LazyListState.alignChatEnd() {
     val end = layoutInfo.totalItemsCount - 1
-    if (end < 0 || !canScrollForward) return
+    if (end < 0) return
     if (layoutInfo.visibleItemsInfo.lastOrNull()?.index != end) {
-        if (snap) scrollToItem(end) else animateScrollToItem(end)
+        requestScrollToItem(end, 0)
+        return
     }
-    // 最后一条消息可能比视口高，滚到它的起点后才能取得真实高度。
-    val layout = layoutInfo
-    val last = layout.visibleItemsInfo.lastOrNull() ?: return
-    if (last.index != end) return
-    val remaining = last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset
-    if (remaining <= 0) return
-    if (snap) scrollBy(remaining.toFloat()) else animateScrollBy(remaining.toFloat(), tween(120))
+    val last = layoutInfo.visibleItemsInfo.lastOrNull() ?: return
+    val remaining = last.offset + last.size + layoutInfo.afterContentPadding - layoutInfo.viewportEndOffset
+    if (abs(remaining) > 0.5f) dispatchRawDelta(remaining.toFloat())
 }
 
 @Composable

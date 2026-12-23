@@ -5,6 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -15,9 +18,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,7 +49,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -71,6 +78,8 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
+import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import kotlinx.coroutines.flow.StateFlow
 
 @Immutable
@@ -161,6 +170,24 @@ internal fun ChatPanel(
     val follow = rememberChatFollow(
         listState, displayMessages.firstOrNull()?.id, input.chatStream, input.activeChatTask, readingOverview
     )
+    val highContrast = rememberBiliHighContrastEnabled()
+    val reducedMotion = rememberBiliReducedMotionEnabled()
+    val topFadeAlpha by animateFloatAsState(
+        targetValue = if (listState.canScrollBackward) 1f else 0f,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 160),
+        label = "chat_messages_top_fade_alpha"
+    )
+    val bottomFadeAlpha by animateFloatAsState(
+        targetValue = if (listState.canScrollForward) 1f else 0f,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 160),
+        label = "chat_messages_bottom_fade_alpha"
+    )
+    val topFadeBrush = remember(colors.canvas) {
+        Brush.verticalGradient(0f to colors.canvas, 1f to colors.canvas.copy(alpha = 0f))
+    }
+    val bottomFadeBrush = remember(colors.canvas) {
+        Brush.verticalGradient(0f to colors.canvas.copy(alpha = 0f), 1f to colors.canvas)
+    }
     fun resumeConversation() {
         openedFromOverview = false
         follow.resume()
@@ -422,6 +449,27 @@ internal fun ChatPanel(
                         ChatQuickPromptsColumn(questions, ::sendQuestion)
                     }
                 }
+            }
+
+            if (!highContrast && topFadeAlpha > 0.001f) {
+                Spacer(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(BiliScriptSpacing.section + BiliScriptSpacing.detail)
+                        .drawBehind { drawRect(brush = topFadeBrush, alpha = topFadeAlpha) }
+                        .testTag("chat_messages_top_fade")
+                )
+            }
+            if (!highContrast && bottomFadeAlpha > 0.001f) {
+                Spacer(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(BiliScriptSpacing.section)
+                        .drawBehind { drawRect(brush = bottomFadeBrush, alpha = bottomFadeAlpha) }
+                        .testTag("chat_messages_bottom_fade")
+                )
             }
 
             androidx.compose.animation.AnimatedVisibility(
