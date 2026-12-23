@@ -497,6 +497,97 @@ describe("B 站本地字幕", () => {
   });
 });
 
+describe("任意轨编辑生成本地校对副本", () => {
+  it("编辑原生轨生成副本并保留原轨，重载后选中副本，重复编辑只更新同一副本", async () => {
+    const { reviewLocalLine } = await import("../../apps/extension/src/ocr/controls.js");
+    const { buildReadingSubtitleItemHtml } = await import("@biliscript/reader/views/batched-render");
+    const { clipState } = coreState;
+    queueBundleTracks([toRawTrack(NATIVE_ZH_OLD)]);
+    bodyResponses.set(NATIVE_ZH_OLD.subtitleUrl, { ok: true, body: NATIVE_BODY });
+    await fetcher.refreshClip();
+    expect(clipState.selectedSubtitleId).toBe("sub-zh");
+
+    document.body.innerHTML = '<div id="biliscript-reading-view" class="open"></div>';
+    const view = document.querySelector<HTMLElement>("#biliscript-reading-view")!;
+    view.innerHTML = buildReadingSubtitleItemHtml({ ...clipState.subtitleBody[0]!, index: 0 }, false);
+    reviewLocalLine(view.querySelector<HTMLElement>("[data-edit-subtitle]")!);
+    const input = view.querySelector("textarea")!;
+    expect(input.value).toBe(NATIVE_BODY[0]!.content);
+    input.value = "原生第一句已改";
+    view.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!.click();
+    await vi.waitFor(() => expect(clipState.rawSubtitleBody[0]?.content).toBe("原生第一句已改"));
+
+    expect(clipState.subtitles.map(track => track.origin)).toEqual(["bilibili", "manual"]);
+    expect(clipState.selectedSubtitleId.startsWith("manual-")).toBe(true);
+    expect(clipState.rawSubtitleBody).toEqual([{ from: 0, to: 2, content: "原生第一句已改" }, NATIVE_BODY[1]]);
+
+    fetcher.resetClipState();
+    await fetcher.refreshClip();
+    expect(clipState.selectedSubtitleId.startsWith("manual-")).toBe(true);
+    expect(clipState.rawSubtitleBody[0]?.content).toBe("原生第一句已改");
+
+    view.innerHTML = buildReadingSubtitleItemHtml({ ...clipState.subtitleBody[0]!, index: 0 }, false);
+    reviewLocalLine(view.querySelector<HTMLElement>("[data-edit-subtitle]")!);
+    const second = view.querySelector("textarea")!;
+    second.value = "原生第一句二次修改";
+    view.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!.click();
+    await vi.waitFor(() => expect(clipState.rawSubtitleBody[0]?.content).toBe("原生第一句二次修改"));
+
+    expect(clipState.subtitles.map(track => track.origin)).toEqual(["bilibili", "manual"]);
+    const page = await cache.getSubtitlePageCacheRecord(clipState.bvid, clipState.cid);
+    expect(Object.values(page?.rawTracks ?? {}).filter(row => row.kind === "manual")).toHaveLength(1);
+    view.remove();
+  });
+
+  it("编辑 ASR 轨生成副本并保留 ASR 轨", async () => {
+    const { reviewLocalLine } = await import("../../apps/extension/src/ocr/controls.js");
+    const { buildReadingSubtitleItemHtml } = await import("@biliscript/reader/views/batched-render");
+    const { clipState } = coreState;
+    queueBundleTracks([toRawTrack(NATIVE_ZH_OLD)]);
+    bodyResponses.set(NATIVE_ZH_OLD.subtitleUrl, { ok: true, body: NATIVE_BODY });
+    await fetcher.refreshClip();
+    const asrTrack = selection.createAsrPseudoTrack("语音转写（中文）");
+    clipState.setSubtitles([...clipState.subtitles.filter(track => track.origin === "bilibili"), asrTrack]);
+    clipState.setSelectedSubtitleId(asrTrack.id);
+    clipState.setSelectedSubtitleUrl("");
+    clipState.setSelectedSubtitleLang(asrTrack.lanDoc || asrTrack.lan);
+    clipState.setRawSubtitleBody(ASR_BODY);
+    clipState.setSubtitleBody(ASR_BODY);
+
+    document.body.innerHTML = '<div id="biliscript-reading-view" class="open"></div>';
+    const view = document.querySelector<HTMLElement>("#biliscript-reading-view")!;
+    view.innerHTML = buildReadingSubtitleItemHtml({ ...ASR_BODY[0]!, index: 0 }, false);
+    reviewLocalLine(view.querySelector<HTMLElement>("[data-edit-subtitle]")!);
+    const input = view.querySelector("textarea")!;
+    expect(input.value).toBe(ASR_BODY[0]!.content);
+    input.value = "转写第一句已改";
+    view.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!.click();
+    await vi.waitFor(() => expect(clipState.rawSubtitleBody[0]?.content).toBe("转写第一句已改"));
+
+    expect(clipState.subtitles.map(track => track.origin)).toEqual(["bilibili", "manual", "asr"]);
+    expect(clipState.selectedSubtitleId.startsWith("manual-")).toBe(true);
+    expect(clipState.rawSubtitleBody).toEqual([{ from: 0, to: 2, content: "转写第一句已改" }, ASR_BODY[1]]);
+    view.remove();
+  });
+
+  it("不同来源的本地校对副本互不覆盖", async () => {
+    const { saveLocalTrack } = await import("../../apps/extension/src/ocr/tracks.js");
+    const { clipState } = coreState;
+    queueBundleTracks([toRawTrack(NATIVE_ZH_OLD)]);
+    bodyResponses.set(NATIVE_ZH_OLD.subtitleUrl, { ok: true, body: NATIVE_BODY });
+    await fetcher.refreshClip();
+    const clip = { bvid: clipState.bvid, cid: clipState.cid, select: true, remember: true };
+    await saveLocalTrack({ ...clip, origin: "manual", sourceKey: "sub-zh", body: [{ from: 0, to: 2, content: "甲" }, NATIVE_BODY[1]!] });
+    await saveLocalTrack({ ...clip, origin: "manual", sourceKey: "sub-en", body: [{ from: 0, to: 2, content: "乙" }, NATIVE_BODY[1]!] });
+
+    const page = await cache.getSubtitlePageCacheRecord(clipState.bvid, clipState.cid);
+    expect(Object.values(page?.rawTracks ?? {}).filter(row => row.kind === "manual")).toHaveLength(2);
+    fetcher.resetClipState();
+    await fetcher.refreshClip();
+    expect(clipState.subtitles.filter(track => track.origin === "manual")).toHaveLength(2);
+  });
+});
+
 describe("refreshClip：B 站原生轨与缓存 ASR 伪轨共存", () => {
   it("首次进入有 B 站原生轨且本地有 ASR 缓存：默认选原生轨（不干扰普通有轨行为），轨列保留 ASR 供切换", async () => {
     const { state } = coreState;

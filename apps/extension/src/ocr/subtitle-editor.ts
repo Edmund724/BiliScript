@@ -1,5 +1,6 @@
 import { formatClock } from "@biliscript/core/shared/clock-text";
-import { isLocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
+import { resolveSubtitleTrackOrigin } from "@biliscript/core/subtitle/selection";
+import { isLocalSubtitleOrigin, subtitleSourceKey, trackIdentity } from "@biliscript/core/subtitle/source-key";
 import { clipState } from "@biliscript/reader/state/page-state";
 import { mountPanelModalShell } from "@biliscript/reader/ui/focus-scope";
 import { jumpReadingTarget } from "../reader/sync.js";
@@ -7,12 +8,21 @@ import { contentEventBus } from "../shared/content-event-bus.js";
 import { clearOcrNotice, ocrState } from "./task.js";
 
 export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: number; to: number }) => void) {
-  const { bvid, cid, fetchRunId, rawSubtitleBody: raw, selectedSubtitleId } = clipState;
-  const origin = clipState.subtitles.find(track => track.id === selectedSubtitleId)?.origin;
+  const { bvid, cid, fetchRunId, rawSubtitleBody: raw, selectedSubtitleId, selectedSubtitleUrl, selectedSubtitleLang } = clipState;
+  const selectedTrack = clipState.subtitles.find(track => track.id === selectedSubtitleId);
+  const origin = selectedTrack?.origin ??
+    resolveSubtitleTrackOrigin({ id: selectedSubtitleId, subtitleUrl: selectedSubtitleUrl, lan: selectedSubtitleLang });
+  const local = isLocalSubtitleOrigin(origin);
   const index = Number(trigger.closest<HTMLElement>("[data-subtitle-index]")?.dataset.subtitleIndex);
   const item = clipState.subtitleBody[index];
-  if (!item || !isLocalSubtitleOrigin(origin)) return;
-  const lines = origin === "ocr" ? raw.filter(line => line.to > item.from && line.from < item.to) : raw.slice(index, index + 1);
+  if (!item || (!local && !selectedSubtitleId)) return;
+  const displayBody = clipState.subtitleBody;
+  const baseBody = local ? raw : displayBody;
+  const lines = local
+    ? origin === "ocr"
+      ? raw.filter(line => line.to > item.from && line.from < item.to)
+      : raw.slice(index, index + 1)
+    : [item];
   const focus = lines.find(line => line.ocrUncertain) ?? lines[0];
   if (!focus) return;
   const current = () => clipState.fetchRunId === fetchRunId && clipState.rawSubtitleBody === raw &&
@@ -120,7 +130,7 @@ export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: 
       error.textContent = "字幕轨已变化，请关闭后重新编辑。";
       return;
     }
-    const body = raw.flatMap(line => {
+    const body = baseBody.flatMap(line => {
       const input = inputs.get(line);
       if (!input) return [line];
       if (input.disabled) return [];
@@ -133,14 +143,30 @@ export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: 
       error.textContent = "请至少保留一条字幕，正文不能为空。";
       return;
     }
-    if (body.length === raw.length && body.every((line, i) => line === raw[i])) return close();
+    if (body.length === baseBody.length && body.every((line, i) => line === baseBody[i])) return close();
     saving = true;
     save.setAttribute("aria-busy", "true");
     fields.inert = true;
     try {
       const { saveLocalTrack } = await import("./tracks.js");
       if (!current()) throw new Error("字幕轨已变化");
-      await saveLocalTrack({ bvid, cid, origin, body, select: true, remember: true });
+      const saveOrigin = local ? origin : "manual";
+      await saveLocalTrack({
+        bvid,
+        cid,
+        origin: saveOrigin,
+        body,
+        select: true,
+        remember: true,
+        ...(saveOrigin === "manual"
+          ? {
+              lang: selectedTrack?.lan || selectedSubtitleLang || "",
+              ...(local
+                ? {}
+                : { sourceKey: subtitleSourceKey(trackIdentity(selectedSubtitleId, selectedSubtitleUrl, selectedSubtitleLang)) })
+            }
+          : {})
+      });
       clearOcrNotice();
       close();
     } catch {

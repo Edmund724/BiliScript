@@ -1013,6 +1013,67 @@ describe("YouTube 三级字幕采集（timedtext json3 / get_transcript / 失败
   });
 });
 
+describe("YouTube 本地校对与 SRT 轨", () => {
+  it("原生轨编辑保存为本地校对副本，刷新后仍加载修改内容", async () => {
+    setLocationUrl("https://www.youtube.com/watch?v=ytDemo01234");
+    const snapshot = buildSnapshotFromFixtures();
+    setYoutubeMainWorldReaderForTests(async () => snapshot);
+    const fetchMock = vi.fn(async () => makeJsonFetchResponse(readYoutubeFixture<unknown>("timedtext-json3.json")));
+    setYoutubeSameOriginFetchForTests(fetchMock);
+    await fetcher.refreshClip();
+    expect(state.clip.subtitleFetchState).toBe("ready");
+
+    const { reviewLocalLine } = await import("../../apps/extension/src/ocr/controls.js");
+    const { buildReadingSubtitleItemHtml } = await import("@biliscript/reader/views/batched-render");
+    document.body.innerHTML = '<div id="biliscript-reading-view" class="open"></div>';
+    const view = document.querySelector<HTMLElement>("#biliscript-reading-view")!;
+    view.innerHTML = buildReadingSubtitleItemHtml({ ...clipState.subtitleBody[0]!, index: 0 }, false);
+    reviewLocalLine(view.querySelector<HTMLElement>("[data-edit-subtitle]")!);
+    const input = view.querySelector("textarea")!;
+    input.value = "Edited YouTube line";
+    view.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!.click();
+    await vi.waitFor(() => expect(clipState.rawSubtitleBody[0]?.content).toBe("Edited YouTube line"));
+    expect(clipState.selectedSubtitleId.startsWith("manual-")).toBe(true);
+    expect(clipState.subtitles.some(track => track.origin === "youtube")).toBe(true);
+
+    fetcher.resetClipState();
+    await fetcher.refreshClip();
+    expect(clipState.selectedSubtitleId.startsWith("manual-")).toBe(true);
+    expect(clipState.rawSubtitleBody[0]?.content).toBe("Edited YouTube line");
+    view.remove();
+  });
+
+  it("保存本地 SRT 后刷新仍保留并选中", async () => {
+    setLocationUrl("https://www.youtube.com/watch?v=ytDemo01234");
+    const snapshot = buildSnapshotFromFixtures();
+    setYoutubeMainWorldReaderForTests(async () => snapshot);
+    const fetchMock = vi.fn(async () => makeJsonFetchResponse(readYoutubeFixture<unknown>("timedtext-json3.json")));
+    setYoutubeSameOriginFetchForTests(fetchMock);
+    await fetcher.refreshClip();
+    expect(state.clip.subtitleFetchState).toBe("ready");
+
+    const { saveLocalTrack } = await import("../../apps/extension/src/ocr/tracks.js");
+    const body = [{ from: 0, to: 2, content: "Local line" }, { from: 3, to: 5, content: "Second line" }];
+    await saveLocalTrack({
+      bvid: clipState.bvid,
+      cid: clipState.cid,
+      origin: "srt",
+      body,
+      select: true,
+      remember: true
+    });
+    expect(clipState.selectedSubtitleId.startsWith("srt-")).toBe(true);
+    expect(clipState.subtitles.filter(track => track.origin === "srt")).toHaveLength(1);
+
+    fetcher.resetClipState();
+    await fetcher.refreshClip();
+    expect(clipState.subtitles.some(track => track.origin === "youtube")).toBe(true);
+    expect(clipState.subtitles.filter(track => track.origin === "srt")).toHaveLength(1);
+    expect(clipState.selectedSubtitleId.startsWith("srt-")).toBe(true);
+    expect(clipState.rawSubtitleBody).toEqual(body);
+  });
+});
+
 describe("YouTube 平台自动字幕分类、标签与自动断句", () => {
   it("kind=asr 映射为 youtube-auto（绝不归入扩展 asr），混源标注（YouTube 自动）且紧凑 trigger 保留裸语言名", () => {
     const snapshot = buildSnapshotFromFixtures();

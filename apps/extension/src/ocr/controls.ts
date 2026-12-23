@@ -14,7 +14,7 @@ import { showSubtitleNotice } from "../reader/subtitle/notice.js";
 import { parseSrt } from "../subtitle/srt.js";
 import { mountOcrModelPanel } from "./model-panel.js";
 import { editLocalSubtitle } from "./subtitle-editor.js";
-import { answerOcr, clearOcrNotice, canUseLocalTracks, canReviewSpeech, cancelOcr, ocrState, startOcr, watchOcr } from "./task.js";
+import { answerOcr, clearOcrNotice, canUseLocalTracks, canImportLocalSubtitle, canReviewSpeech, cancelOcr, ocrState, startOcr, watchOcr } from "./task.js";
 import type { OcrChoice, OcrRegion, OcrTarget } from "./protocol.js";
 
 let modelPanel: ReturnType<typeof mountOcrModelPanel> | undefined;
@@ -64,7 +64,7 @@ export function reviewLocalLine(marker: HTMLElement) {
 function pickSrt(doc: Document) {
   const { bvid, cid, fetchRunId, selectedSubtitleId } = state.clip;
   const current = () => state.clip.bvid === bvid && state.clip.cid === cid && state.clip.fetchRunId === fetchRunId &&
-    state.clip.selectedSubtitleId === selectedSubtitleId && canUseLocalTracks() && !ocrState().active && !isReaderTranscribing();
+    state.clip.selectedSubtitleId === selectedSubtitleId && canImportLocalSubtitle() && !ocrState().active && !isReaderTranscribing();
   const input = doc.createElement("input");
   input.type = "file";
   input.accept = ".srt";
@@ -128,14 +128,16 @@ export function renderLocalTrackControls(container: HTMLElement) {
   container.replaceChildren();
   const { phase, active } = ocrState();
   const empty = container.id === "biliscript-reading-ocr-empty";
-  container.hidden = !canUseLocalTracks() || (empty && active);
+  const canImport = canImportLocalSubtitle();
+  container.hidden = !canImport || (empty && active);
   if (container.hidden) return;
-  if (!empty && canReviewSpeech()) {
+  const localOps = canUseLocalTracks();
+  if (!empty && localOps && canReviewSpeech()) {
     for (const mode of ["gaps", "proofread"] as const) {
       button(container, actions[mode], () => { void requestReview(mode); }).disabled = active || isReaderTranscribing();
     }
   }
-  if (!empty || phase.kind === "idle") {
+  if (localOps && (!empty || phase.kind === "idle")) {
     const exists = state.clip.subtitles.some(track => track.origin === "ocr");
     const control = button(container, exists ? "重新识别画面字幕" : "识别画面字幕", () => launch());
     control.disabled = active;

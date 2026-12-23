@@ -103,7 +103,7 @@ describe("无字幕视频的本地字幕入口", () => {
   it.each([
     ["moz-extension", "asr-disabled", ["识别画面字幕", "导入 SRT"]],
     ["chrome-extension", "asr-disabled", ["识别画面字幕", "导入 SRT"]],
-    ["moz-extension", "upower-exclusive", []]
+    ["moz-extension", "upower-exclusive", ["导入 SRT"]]
   ] as const)("%s 遇到 %s 时只显示可用的本地字幕操作", (scheme, reason, expected) => {
     vi.spyOn(chrome.runtime, "getURL").mockImplementation(path => `${scheme}://test/${path}`);
     clipState.setBvid("BV1test000000");
@@ -114,6 +114,18 @@ describe("无字幕视频的本地字幕入口", () => {
 
     const buttons = subtitleList().querySelectorAll("#biliscript-reading-ocr-empty:not([hidden]) button");
     expect(Array.from(buttons, button => button.textContent)).toEqual(expected);
+  });
+
+  it("YouTube 无字幕时只提供本地 SRT 导入", () => {
+    clipState.setSite("youtube");
+    clipState.setBvid("ytDemo01234");
+    clipState.setCid("yt");
+    clipState.setSubtitleFetchState("empty");
+    clipState.setNoSubtitleReason("youtube-no-subtitles");
+    shell.renderReadingView();
+
+    const buttons = subtitleList().querySelectorAll("#biliscript-reading-ocr-empty:not([hidden]) button");
+    expect(Array.from(buttons, button => button.textContent)).toEqual(["导入 SRT"]);
   });
 });
 

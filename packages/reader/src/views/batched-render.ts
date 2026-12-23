@@ -1,6 +1,5 @@
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { formatClock } from "@biliscript/core/shared/clock-text";
-import { isLocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
 import { clipState, state } from "../state/page-state.js";
 import { isReaderTranscribing } from "../state/transcribing.js";
 import {
@@ -106,8 +105,7 @@ export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHour
   const subtextHtml = buildReadingSubtextHtml(subtext);
   const translatedSpeech = subtext?.state === "ready" ? speakTranslation : "";
   const mainHtml = escapeHtml(item.content);
-  const editable = !isReaderTranscribing() && clipState.subtitles.some(track =>
-    track.id === clipState.selectedSubtitleId && isLocalSubtitleOrigin(track.origin));
+  const editable = !isReaderTranscribing() && Boolean(clipState.selectedSubtitleId);
   const time = escapeHtml(formatClock(item.from, { hours: withHours ? "always" : "never" }));
   const marker = item.ocrUncertain || item.reviewLabel
     ? `class="biliscript-ocr-uncertain" data-ocr-at="${item.from}" data-ocr-end="${item.to}"`

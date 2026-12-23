@@ -238,8 +238,17 @@ function normalizePageHeader(raw: unknown): SubtitlePageHeaderRecord | null {
 
 function replacedLocalRows(header: SubtitlePageHeaderRecord, row: SubtitleTrackRow): string[] {
   if (row.tier !== "raw" || !isLocalSubtitleOrigin(row.data.kind)) return [];
-  const trackPrefix = localTrackPrefix(row.data.kind);
-  const sourcePrefix = localSourcePrefix(row.data.kind);
+  let trackPrefix = localTrackPrefix(row.data.kind);
+  let sourcePrefix = localSourcePrefix(row.data.kind);
+  if (row.data.kind === "manual") {
+    const lineage = row.key.slice(sourcePrefix.length);
+    const sep = lineage.lastIndexOf("-");
+    if (sep > 0) {
+      const lineagePrefix = lineage.slice(0, sep + 1);
+      trackPrefix += lineagePrefix;
+      sourcePrefix += lineagePrefix;
+    }
+  }
   if (header.preferredTrackId?.startsWith(trackPrefix)) {
     header.preferredTrackId = trackPrefix + row.key.slice(sourcePrefix.length);
   }

@@ -5,6 +5,7 @@ import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/offline-
 import type { SubtitleBodyItem, SubtitleTrack } from "@biliscript/core/shared/video-dto";
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { inferSubtitleLangFromItems } from "@biliscript/core/subtitle/selection";
+import { resolveSubtitleLangLabel } from "@biliscript/core/subtitle/labels";
 import { buildSubtitleSourceKey, isLocalSubtitleOrigin, localSourcePrefix, localTrackPrefix, subtitleSourceKey, type LocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
 import { clipState, triggerSubtitleSessionBoundary } from "@biliscript/reader/state/page-state";
 import { notifyReaderPresenter } from "../reader/event-bus.js";
@@ -12,11 +13,18 @@ import { getSubtitlePageCacheRecord, loadRawSubtitleTrack, saveRawSubtitleTrack,
 import { loadAsrProviderList } from "../asr/asr-setup.js";
 import { acceptSubtitle } from "../subtitle/commit.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
-import { isReviewLines, supportsLocalTracks } from "./protocol.js";
+import { isReviewLines, supportsLocalSubtitleStorage } from "./protocol.js";
+
+function localTrackLabel(origin: LocalSubtitleOrigin, lan: string): string {
+  if (origin === "manual") {
+    const langLabel = resolveSubtitleLangLabel(lan);
+    return langLabel ? `本地校对（${langLabel}）` : "本地校对";
+  }
+  return { ocr: "画面字幕", srt: "本地 SRT", fusion: "画面＋语音" }[origin];
+}
 
 function localTrack(origin: LocalSubtitleOrigin, revision: string, lan: string): SubtitleTrack {
-  const lanDoc = { ocr: "画面字幕", srt: "本地 SRT", fusion: "画面＋语音" }[origin];
-  return { id: localTrackPrefix(origin) + revision, lan, lanDoc, subtitleUrl: "", origin, source: origin };
+  return { id: localTrackPrefix(origin) + revision, lan, lanDoc: localTrackLabel(origin, lan), subtitleUrl: "", origin, source: origin };
 }
 
 export function cachedLocalTracks(page: SubtitlePageRecord | null): SubtitleTrack[] {
@@ -49,7 +57,7 @@ export async function readLocalSpeech(bvid: string, cid: string, duration: numbe
 }
 
 export async function rememberSelectedTrack(runId: number): Promise<void> {
-  if (!supportsLocalTracks(clipState) || clipState.fetchRunId !== runId || clipState.subtitleFetchState !== "ready") return;
+  if (!supportsLocalSubtitleStorage(clipState) || clipState.fetchRunId !== runId || clipState.subtitleFetchState !== "ready") return;
   const { bvid, cid, selectedSubtitleId } = clipState;
   if (!selectedSubtitleId) return;
   try {
@@ -79,6 +87,7 @@ async function selectLocalTrack(track: SubtitleTrack, body: SubtitleBodyItem[], 
 export async function loadLocalTrack(track: SubtitleTrack, runId: number): Promise<void> {
   ensureRunActive(runId, clipState.fetchRunId);
   const body = await loadRawSubtitleTrack({
+    site: clipState.site,
     bvid: clipState.bvid,
     cid: clipState.cid,
     trackKey: buildSubtitleSourceKey(track.id, "", track.lan)
@@ -95,9 +104,11 @@ export async function saveLocalTrack(args: {
   body: SubtitleBodyItem[];
   select: boolean;
   remember: boolean;
+  sourceKey?: string;
+  lang?: string;
 }): Promise<void> {
   const { bvid, cid, body, origin } = args;
-  if (!supportsLocalTracks(clipState) || bvid !== clipState.bvid || cid !== clipState.cid) throw makeStaleRunError();
+  if (!supportsLocalSubtitleStorage(clipState) || bvid !== clipState.bvid || cid !== clipState.cid) throw makeStaleRunError();
   if (!body.length || body.some((line) => !line.content.trim() || !(line.to > line.from))) {
     throw new Error("字幕内容或时间轴无效，请检查后重试。");
   }
@@ -111,9 +122,21 @@ export async function saveLocalTrack(args: {
       : ["v1", selectedSubtitleId, BUILTIN_OFFLINE_ASR_MODEL_ID].join("-");
     revision = source + "-" + digest;
   }
-  const lan = origin === "srt" ? inferSubtitleLangFromItems(body) || "und" : "zh";
+  if (origin === "manual") {
+    const prefix = localTrackPrefix("manual");
+    const existing = selectedSubtitleId.startsWith(prefix)
+      ? selectedSubtitleId.slice(prefix.length, selectedSubtitleId.lastIndexOf("-"))
+      : "";
+    const sourceHash = args.sourceKey
+      ? fnv1a32(args.sourceKey).toString(36)
+      : existing || fnv1a32(selectedSubtitleId).toString(36);
+    revision = sourceHash + "-" + digest;
+  }
+  const inferred = inferSubtitleLangFromItems(body);
+  const lan = origin === "srt" || origin === "manual" ? inferred || args.lang || "und" : "zh";
   const track = localTrack(origin, revision, lan);
   const result = await saveRawSubtitleTrack({
+    site: clipState.site,
     bvid,
     cid,
     trackKey: buildSubtitleSourceKey(track.id, "", track.lan),
@@ -124,7 +147,12 @@ export async function saveLocalTrack(args: {
   if (!result.ok) throw new Error("本地字幕保存失败，请检查本机存储空间后重试。", { cause: result.error });
   ensureRunActive(runId, clipState.fetchRunId);
   const tracks = clipState.subtitles;
-  const others = tracks.filter((item) => item.origin !== origin && item.origin !== "asr");
+  const manualPrefix = origin === "manual" ? localTrackPrefix("manual") + revision.slice(0, revision.lastIndexOf("-") + 1) : "";
+  const others = tracks.filter((item) => {
+    if (item.origin === "asr") return false;
+    if (item.origin !== origin) return true;
+    return origin === "manual" && !item.id.startsWith(manualPrefix);
+  });
   const asr = tracks.filter((item) => item.origin === "asr");
   clipState.setSubtitles([...others, track, ...asr]);
   if (!args.select || selectedSubtitleId !== clipState.selectedSubtitleId) {

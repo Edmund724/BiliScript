@@ -72,7 +72,7 @@ import {
 } from "./cache.js";
 import { isLocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
 import { cachedLocalTracks, loadLocalTrack } from "../ocr/tracks.js";
-import { supportsLocalTracks } from "../ocr/protocol.js";
+import { supportsLocalSubtitleStorage } from "../ocr/protocol.js";
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
 import { buildSubtitleCandidates } from "@biliscript/core/subtitle/signature";
@@ -543,8 +543,16 @@ async function refreshYoutubeClip({
     throw new Error("无法获取当前视频时长，已停止抓取以避免串到错误字幕。");
   }
 
+  const cachedPage = supportsLocalSubtitleStorage(clipState)
+    ? await getSubtitlePageCacheRecord(clipState.bvid, clipState.cid, "youtube").catch((error) => {
+        logWarn("[BILISCRIPT] 读取本机字幕缓存失败", error);
+        return null;
+      })
+    : null;
   const nativeTracks = normalizeSubtitleTracks(ytBundle.tracks);
-  clipState.setSubtitles(nativeTracks);
+  const localTracks = cachedLocalTracks(cachedPage ?? null);
+  const primaryTracks = [...nativeTracks, ...localTracks];
+  clipState.setSubtitles(primaryTracks);
   applyClipChapters(ytBundle.chapters);
 
   if (isReaderViewOpen()) {
@@ -553,13 +561,17 @@ async function refreshYoutubeClip({
 
   setStatus("正在获取可用字幕...");
 
-  if (nativeTracks.length === 0) {
+  if (primaryTracks.length === 0) {
     await finishNoSubtitle(runId, null, manualAsr, signal);
     return;
   }
 
-  const preferred = await selectSubtitleTrack(runId, null, manualAsr, signal);
+  const preferred = await selectSubtitleTrack(runId, null, manualAsr, signal, cachedPage?.preferredTrackId);
   if (!preferred) {
+    return;
+  }
+  if (isLocalSubtitleOrigin(preferred.origin)) {
+    await loadLocalTrack(preferred, runId);
     return;
   }
 
@@ -568,6 +580,11 @@ async function refreshYoutubeClip({
     preferred
   );
   if (nativeCandidates.length === 0) {
+    const fallback = localTracks[0];
+    if (fallback) {
+      await loadLocalTrack(fallback, runId);
+      return;
+    }
     await finishNoSubtitle(runId, null, manualAsr, signal);
     return;
   }
@@ -585,6 +602,11 @@ async function refreshYoutubeClip({
   } catch (error) {
     if (isStaleRunError(error)) {
       throw error;
+    }
+    const fallback = localTracks[0];
+    if (fallback) {
+      await loadLocalTrack(fallback, runId);
+      return;
     }
     const code = getErrorCode(error);
     if (
@@ -691,8 +713,8 @@ export async function refreshClip(options?: {
         ? isSameVideoRef(prevRef, currentRef)
         : Boolean(prevBvid && prevCid && prevBvid === state.clip.bvid && prevCid === state.clip.cid);
     const nativeTracks = normalizeSubtitleTracks(subtitleBundle.tracks);
-    const cachedPage = !accessBlocker && supportsLocalTracks(clipState)
-      ? await getSubtitlePageCacheRecord(clipState.bvid, clipState.cid).catch((error) => {
+    const cachedPage = supportsLocalSubtitleStorage(clipState)
+      ? await getSubtitlePageCacheRecord(clipState.bvid, clipState.cid, clipState.site).catch((error) => {
           logWarn("[BILISCRIPT] 读取本机字幕缓存失败", error);
           return null;
         })

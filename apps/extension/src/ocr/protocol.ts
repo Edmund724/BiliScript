@@ -15,6 +15,10 @@ export function supportsLocalTracks(clip: ClipState): boolean {
   return supportsLocalTrackSite(clip.site) && clip.contentKind === "ugc" && !clip.isPreview;
 }
 
+export function supportsLocalSubtitleStorage(clip: ClipState): boolean {
+  return (clip.site === "bilibili" || clip.site === "youtube") && Boolean(clip.bvid && clip.cid);
+}
+
 export interface OcrRegion {
   x: number;
   y: number;

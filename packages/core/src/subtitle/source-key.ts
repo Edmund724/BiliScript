@@ -27,7 +27,7 @@ export type TrackIdentity =
   | { kind: "track-translated"; sourceKey: unknown; targetLang: unknown };
 
 const ASR_VARIANT_ROOT = "asr";
-export const LOCAL_SUBTITLE_ORIGINS = ["ocr", "srt", "fusion"] as const;
+export const LOCAL_SUBTITLE_ORIGINS = ["ocr", "srt", "fusion", "manual"] as const;
 export type LocalSubtitleOrigin = typeof LOCAL_SUBTITLE_ORIGINS[number];
 
 export function isLocalSubtitleOrigin(value: unknown): value is LocalSubtitleOrigin {
