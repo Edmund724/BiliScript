@@ -150,7 +150,7 @@ export function resolveTtsCredential(
   directKey = ""
 ): string {
   if (directKey) return directKey;
-  if (provider.kind === "azure" || provider.kind === "openai") return "";
+  if (provider.kind === "azure" || provider.kind === "openai" || provider.kind === "mimo") return "";
   if (provider.kind === "sambert") {
     const asr = (sources.asr ?? []).find(item =>
       item.enabled && item.presetId === BAILIAN_ASR_PRESET_ID &&

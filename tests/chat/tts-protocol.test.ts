@@ -109,4 +109,15 @@ describe("跨端朗读凭据来源策略", () => {
     expect(resolveTtsCredential(gemini, { ai: [] })).toBe("");
     expect(resolveTtsCredential(provider("mimo"), { ai: [source({ presetId: "mimo", baseUrl: "https://token-plan-cn.xiaomimimo.com/v1" })] })).toBe("");
   });
+
+  it("MiMo 不复用 AI 平台密钥，即使 AI 平台改址到普通 API 域名", () => {
+    const sources = {
+      ai: [
+        source({ presetId: "mimo", baseUrl: "https://token-plan-cn.xiaomimimo.com/v1", key: "plan" }),
+        source({ presetId: "mimo", baseUrl: "https://api.xiaomimimo.com/v1", key: "api" })
+      ]
+    };
+    expect(resolveTtsCredential(provider("mimo"), sources)).toBe("");
+    expect(resolveTtsCredential(provider("mimo"), sources, "direct")).toBe("direct");
+  });
 });
