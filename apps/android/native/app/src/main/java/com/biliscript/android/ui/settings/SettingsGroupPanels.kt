@@ -103,7 +103,7 @@ internal fun AiProvidersSettingsPanel(
             onEditProvider = { id -> onEditProvider(ProviderFamily.AI, id) },
             onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.AI, presetId) },
             onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.AI, item) },
-            emptyHint = "添加 AI 平台后即可生成视频总结和提问。",
+            emptyHint = "添加 AI 平台后即可生成视频概览和提问。",
             addSearchKey = "ai.addProvider"
         )
 
