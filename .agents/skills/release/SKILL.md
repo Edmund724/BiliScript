@@ -71,6 +71,8 @@ try {
 公开页不可用或结果有疑问时，使用已配置的 Chrome 商店凭据只读查询 [fetchStatus](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/fetchStatus)。从 `publishedItemRevisionStatus.distributionChannels[].crxVersion` 取已发布版本，待审版本只用于防止重复提交。确认唯一线上版本及对应标签后设置 `$chromeBase`。多版本并存、来源冲突或标签缺失时将 `$chromeBase` 置为 `$null`。
 
 ```powershell
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
 $chromeBaseVerified = [bool]$chromeBase
 if (!$chromeBaseVerified) {
   Write-Warning "Chrome 基线未核实，$lastTag 仅供参考，需核对全部权限理由"
@@ -79,18 +81,33 @@ if (!$chromeBaseVerified) {
 "Chrome 权限对比标签 $chromeBase"
 $manifestPath = git ls-tree -r --name-only $chromeBase -- apps/extension/public/manifest.json extension/manifest.json
 if (@($manifestPath).Count -ne 1) { throw "请核对 Chrome 基线标签及 manifest 路径" }
-$previous = git show "${chromeBase}:$manifestPath" | ConvertFrom-Json
+$previous = (git show "${chromeBase}:$manifestPath" | Out-String) | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or !$previous) { throw "无法读取 Chrome 权限基线，请核对标签和 manifest 路径" }
-$current = Get-Content -Raw dist/manifest.json -ErrorAction Stop | ConvertFrom-Json
+$current = Get-Content -Raw -Encoding UTF8 dist/manifest.json -ErrorAction Stop | ConvertFrom-Json
 if (!$current) { throw "无法读取 Chromium 构建结果，请检查 dist/manifest.json" }
+$addedCapabilities = @()
+$addedHosts = @()
 foreach ($field in 'permissions','optional_permissions','host_permissions','optional_host_permissions') {
   foreach ($item in $current.$field) {
-    if ($item -cnotin $previous.$field) { "新增 $field  $item" }
+    if ($item -cnotin $previous.$field) {
+      "新增 $field  $item"
+      if ($field -in 'permissions','optional_permissions') { $addedCapabilities += "$field $item" }
+      else { $addedHosts += "$field $item" }
+    }
   }
 }
+$broadHostExpansion = @($addedHosts | Where-Object {
+  $_ -match '<all_urls>|\*://\*/\*' -or
+  ($previous.host_permissions.Count -eq 0 -and $current.host_permissions.Count -gt 0)
+}).Count -gt 0
+$chromeRequiresJustification = !$chromeBaseVerified -or $addedCapabilities.Count -gt 0 -or $broadHostExpansion
+"Chrome 需补填理由: $chromeRequiresJustification"
 ```
 
-逐项核对新增权限（含重新引入、可选转必需）和新增主机范围的实际调用点。在第 5 步审批消息中单列 Chrome 后台填写清单，与公开发行说明分开。按后台字段生成可粘贴的中文理由，每项不超过 1000 字，写清触发条件、访问范围、具体功能及必要性。主机权限合并说明各域名用途。基线未核实或上次有未补填项时，核对全部现有权限，不能凭差异为空推断后台已保存。
+按预检结果区分处理：
+
+- 在已有 `host_permissions` 上仅追加若干具体域名（含既有主机清单内的子域或镜像域名）时，不重填 Chrome 后台权限理由，也不阻断自动上传；在审批消息中简报新增域名清单即可。
+- 出现新增或重新引入的能力权限（`permissions`、`optional_permissions`）、可选转必需、首次引入 `host_permissions`，或主机范围扩大到 `<all_urls>` / `*://*/*` 等全站范围时，逐项核对实际调用点；基线未核实或上次有未补填项时同样核对全部现有权限，不能凭差异为空推断后台已保存。此时在第 5 步审批消息中单列 Chrome 后台填写清单，与公开发行说明分开。按后台字段生成可粘贴的中文理由，每项不超过 1000 字，写清触发条件、访问范围、具体功能及必要性；主机权限合并说明各域名用途。
 
 ## 4. 提交并推送 `main`
 
@@ -148,8 +165,8 @@ pnpm run publish:edge -- --notes-file "<github-notes-file>"
 
 Chrome 单独处理：
 
-- `$chromeBaseVerified` 为真、权限预检无新增且无待核实项时，执行 `pnpm run publish:chrome`。
-- 有新增权限、基线未核实或理由待补填时，提醒维护者在 Chrome 开发者后台核对隐私权页面。若需上传新包才能看到字段，使用本次 Chromium ZIP 手动上传草稿，补齐理由并保存，然后在后台提审。自动脚本上传后立即提审，不会填写理由，已手动上传时勿重复运行。若维护者确认理由已保存且尚未上传本次包，可执行 `pnpm run publish:chrome`。
+- `$chromeBaseVerified` 为真且 `$chromeRequiresJustification` 为假时，直接执行 `pnpm run publish:chrome`。仅在既有 `host_permissions` 上追加具体域名不触发补填，也不阻断自动上传。
+- `$chromeRequiresJustification` 为真时，提醒维护者在 Chrome 开发者后台核对隐私权页面并补填理由。若需上传新包才能看到字段，使用本次 Chromium ZIP 手动上传草稿，补齐理由并保存，然后在后台提审。自动脚本上传后立即提审，不会填写理由，已手动上传时勿重复运行。若维护者确认理由已保存且尚未上传本次包，可执行 `pnpm run publish:chrome`。
 
 ### 上传异常排查
 
