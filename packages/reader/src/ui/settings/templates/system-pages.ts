@@ -120,6 +120,8 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
         </div>
       </section>
 
+      <div id="${ids.ttsSettingsHost}" class="biliscript-settings-stack" data-settings-section="tts"></div>
+
       <section class="biliscript-set-group" data-settings-section="player-behavior">
         <div class="biliscript-set-h">播放器交互</div>
         <div class="biliscript-set-card">

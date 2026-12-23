@@ -4,7 +4,6 @@ import { state } from "@biliscript/reader/state/page-state";
 import {
   initCustomSelect, rebuildCustomSelectOptions, setCustomSelectState
 } from "@biliscript/reader/ui/custom-select";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { createProviderRow, type ProviderRowPreset } from "@biliscript/reader/ui/provider-row";
 import { createDefaultSpeechEngine, type ChatSpeechVoice } from "../chat/chat-speech.js";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
@@ -12,7 +11,7 @@ import { openTtsEditor, type TtsEditorHandle } from "./editor.js";
 import { previewCloud, ttsSettingsRequest } from "./playback.js";
 import { TTS_SAMPLE, ttsOrigins, type TtsState } from "./protocol.js";
 
-export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>) {
+export function mountTtsPanel(host: HTMLElement) {
   const doc = host.ownerDocument;
   const engine = createDefaultSpeechEngine();
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") => {
@@ -23,6 +22,7 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
   };
 
   const platformGroup = make("section", "biliscript-set-group");
+  platformGroup.dataset.settingsSection = "tts-provider";
   const platformHeader = make("div", "biliscript-set-header-row");
   const platformHeading = make("div", "biliscript-set-h", "朗读平台");
   const addButton = make("button", "add-property-btn", "+ 添加平台");
@@ -40,6 +40,7 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
   platformGroup.append(platformHeader, platformCard);
 
   const settingsGroup = make("section", "biliscript-set-group");
+  settingsGroup.dataset.settingsSection = "tts-preferences";
   const settingsHeading = make("div", "biliscript-set-h", "朗读设置");
   const settingsCard = make("div", "biliscript-set-card");
 
@@ -62,19 +63,6 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
   settingsCard.append(platformHint);
   const voiceRow = makeSelectRow("ttsVoice", "系统音色", "tts.voice");
   const rateRow = makeSelectRow("ttsRate", "语速", "tts.rate");
-
-  const volumeRow = make("button", "biliscript-set-row biliscript-entry-row");
-  volumeRow.id = "ttsVolume";
-  volumeRow.type = "button";
-  volumeRow.dataset.searchIgnore = "true";
-  const volumeLabel = make("span", "biliscript-set-label", "朗读音量");
-  const volumeSummary = make("span", "biliscript-entry-summary");
-  const volumeSummaryText = make("span", "biliscript-entry-summary-text", "100%");
-  volumeSummaryText.id = "ttsVolumeSummary";
-  volumeSummary.innerHTML = renderUiIcon("chevronRight", { className: "biliscript-entry-chevron", size: 16 });
-  volumeSummary.prepend(volumeSummaryText);
-  volumeRow.append(volumeLabel, volumeSummary);
-  settingsCard.append(volumeRow);
 
   const actionRow = make("div", "biliscript-set-action-row");
   const status = make("p", "biliscript-set-status");
@@ -106,11 +94,6 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
 
   function showError(error: unknown): void {
     setPanelStatus(readErrorMessage(error, "语音设置操作失败，请重试。"), true);
-  }
-
-  function syncVolumeSummary(): void {
-    const volume = state.settings?.speechVoiceVolume ?? 100;
-    volumeSummaryText.textContent = `${Math.round(volume)}%`;
   }
 
   function fillSelect(
@@ -170,7 +153,6 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
     voiceRow.row.hidden = Boolean(settings.activeId);
     syncVoiceOptions(settings);
     syncRateOptions(settings);
-    syncVolumeSummary();
   }
 
   const rowController = createProviderRow({
@@ -262,7 +244,6 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
     setSelectBusy(rateRow.select, value);
     setControlBusy(addButton, value);
     setControlBusy(previewButton, value);
-    volumeRow.disabled = value;
     providersList.inert = value;
   }
 
@@ -383,7 +364,6 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
 
   function refresh(): void {
     if (disposed) return;
-    syncVolumeSummary();
     if (!current && !locked) void load();
   }
 
@@ -397,9 +377,6 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
     void applySettings({ rate: Number(rateRow.select.value) });
   });
   addButton.addEventListener("click", () => openEditor());
-  volumeRow.addEventListener("click", () => {
-    void openVolume();
-  });
   previewButton.addEventListener("click", () => {
     void listen();
   });

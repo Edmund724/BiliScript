@@ -110,12 +110,10 @@ import {
   createSettingsNavigator,
   resolveSettingsSubpageId,
   resolveSettingsUiTarget,
+  resolveSubtitleRecognitionSubtitle,
+  resolveSubtitleRecognitionTitle,
   resolveSystemHubSubtitle,
-  resolveSystemHubTitle,
-  resolveVoiceSearchLiveSegment,
-  resolveVoiceSearchLiveSubtitle,
-  resolveVoiceSearchLiveTitle,
-  type VoiceSearchLiveSegment
+  resolveSystemHubTitle
 } from "./settings/navigation.js";
 import {
   WATCHED_SCALAR_SYNC_KEYS,
@@ -207,7 +205,7 @@ const navigator = createSettingsNavigator({
   getMounted: () => mounted,
   ensureRendered: () => renderReaderSettingsPanel(),
   onAgentAddressClosed: (options) => mounted?.agentBridge?.onAddressViewClosed(options),
-  onViewEntered: (view, context) => {
+  onViewEntered: (view) => {
     const ctx = mounted;
     if (!ctx) return;
     const { elements } = ctx;
@@ -248,8 +246,14 @@ const navigator = createSettingsNavigator({
         onStatus: (message, isError) => setStatus(elements, message, isError)
       });
     }
-    if (view === "voice-search-live" && context?.segment) {
-      enterVoiceSearchLiveSegment(context.segment);
+    if (view === "subtitle-recognition") {
+      enterSubtitleRecognition();
+    }
+    if (view === "appearance" && ctx.capabilities.ttsAvailable && ctx.tts) {
+      ctx.tts.refresh();
+    }
+    if (view === "live" && ctx.capabilities.liveAvailable) {
+      void syncLiveVoiceFallbackHint(elements, true);
     }
     if (ctx.capabilities.agentAvailable && (view === "system" || view === "agent" || view === "agent-address")) {
       ensureAgentBridge(ctx);
@@ -265,7 +269,6 @@ const navigator = createSettingsNavigator({
       }
     }
   },
-  onVoiceSearchLiveSegmentEntered: enterVoiceSearchLiveSegment,
   openLinkedCredentialEditor: (target) => mounted?.providerHost?.openLinkedCredentialEditor(target)
 });
 
@@ -273,7 +276,7 @@ const setupFlows = createSetupFlows({
   ensureRendered: () => renderReaderSettingsPanel(),
   getHost: () => mounted?.host ?? null,
   getProviderHost: () => mounted?.providerHost ?? null,
-  openView: (view, options) => navigator.focusSettingsView(view, options)
+  openView: (view) => navigator.focusSettingsView(view)
 });
 
 function setElementGated(el: HTMLElement | null | undefined, gated: boolean): void {
@@ -316,33 +319,31 @@ function applySiteSettingsGating(
   }
   syncBrowserSidePanelAvailability(elements, sidePanelAvailable);
 
-  const voiceSearchLiveTitle = resolveVoiceSearchLiveTitle(capabilities);
-  elements.voiceSearchLiveLabel.textContent = voiceSearchLiveTitle;
-  elements.voiceSearchLiveSubtitle.textContent = resolveVoiceSearchLiveSubtitle(capabilities);
-  elements.voiceSearchLiveTabs.setAttribute("aria-label", voiceSearchLiveTitle);
+  elements.subtitleRecognitionLabel.textContent = resolveSubtitleRecognitionTitle();
+  elements.subtitleRecognitionSubtitle.textContent = resolveSubtitleRecognitionSubtitle(capabilities);
 
-  setElementGated(elements.voiceSearchLiveTabLive, !liveAvailable);
+  const subtitleRecognitionGated = !(asrAvailable || ocrAvailable);
+  setElementGated(elements.openSubtitleRecognitionBtn, subtitleRecognitionGated);
+  if (subtitleRecognitionGated) {
+    elements.subpageSubtitleRecognition.hidden = true;
+  }
+  setElementGated(elements.openLiveSettingsBtn, !liveAvailable);
   if (!liveAvailable) {
-    elements.voiceSearchLivePanelLive.hidden = true;
+    elements.subpageLive.hidden = true;
   }
+  setElementGated(elements.ttsSettingsHost, !capabilities.ttsAvailable);
 
-  setElementGated(elements.voiceSearchLiveTabTts, !capabilities.ttsAvailable);
-  if (!capabilities.ttsAvailable) {
-    elements.voiceSearchLivePanelTts.hidden = true;
-  }
-
-  setElementGated(elements.voiceSearchLiveTabAsr, !asrAvailable);
-  setElementGated(elements.voiceSearchLiveTabOcr, !ocrAvailable);
+  setElementGated(elements.subtitleRecognitionStrategy, subtitleRecognitionGated);
+  const asrAutoFallbackRow = elements.asrAutoFallback.closest<HTMLElement>(
+    '[data-settings-item="asr-auto-fallback"]'
+  );
+  setElementGated(asrAutoFallbackRow, !asrAvailable);
   const ocrPriorityRow = elements.ocrEnabled.closest<HTMLElement>('[data-settings-item="ocr-priority"]');
   setElementGated(ocrPriorityRow, !ocrAvailable);
   setElementGated(elements.ocrHint, !ocrAvailable);
-  if (!ocrAvailable) {
-    elements.voiceSearchLivePanelOcr.hidden = true;
-  }
+  setElementGated(elements.subtitleRecognitionAsrSection, !asrAvailable);
+  setElementGated(elements.ocrPreferences, !ocrAvailable);
   setElementGated(elements.liveRoomPreferences, !liveAvailable);
-  if (!asrAvailable) {
-    elements.voiceSearchLivePanelAsr.hidden = true;
-  }
 
   elements.systemHubLabel.textContent = resolveSystemHubTitle(capabilities);
   elements.systemHubSubtitle.textContent = resolveSystemHubSubtitle(capabilities);
@@ -634,23 +635,11 @@ function ensureAgentBridge(ctx: MountedSettingsHost): void {
   if (ctx.settings) ctx.agentBridge.sync(ctx.settings);
 }
 
-function enterVoiceSearchLiveSegment(segment: VoiceSearchLiveSegment): void {
+function enterSubtitleRecognition(): void {
   const ctx = mounted;
   if (!ctx) return;
   const { capabilities, elements } = ctx;
-  if (segment === "tts") {
-    ctx.tts?.refresh();
-    return;
-  }
-  if (segment === "ocr" && capabilities.ocrAvailable) {
-    if (ctx.ocrModel) {
-      void ctx.ocrModel.refresh();
-      return;
-    }
-    ctx.ocrModel = mountOcrModelPanel(elements.ocrModelHost);
-    return;
-  }
-  if (segment === "asr" && capabilities.asrAvailable) {
+  if (capabilities.asrAvailable) {
     if (capabilities.liveAvailable) {
       ctx.liveRoomPermission ??= bindLiveRoomPermissionSettings(
         elements,
@@ -660,14 +649,21 @@ function enterVoiceSearchLiveSegment(segment: VoiceSearchLiveSegment): void {
     }
     if (ctx.offlineAsrModel) {
       void ctx.offlineAsrModel.refresh();
-      return;
+    } else {
+      ctx.offlineAsrModel = mountOfflineAsrModelPanel({
+        container: elements.subtitleRecognitionAsrSection,
+        insertBefore: elements.liveRoomPreferences,
+        onStatus: (text, isError) => setStatus(elements, text, isError)
+      });
+      void ctx.offlineAsrModel.refresh();
     }
-    ctx.offlineAsrModel = mountOfflineAsrModelPanel({
-      container: elements.voiceSearchLivePanelAsr,
-      insertBefore: elements.liveRoomPreferences,
-      onStatus: (text, isError) => setStatus(elements, text, isError)
-    });
-    void ctx.offlineAsrModel.refresh();
+  }
+  if (capabilities.ocrAvailable) {
+    if (ctx.ocrModel) {
+      void ctx.ocrModel.refresh();
+    } else {
+      ctx.ocrModel = mountOcrModelPanel(elements.ocrModelHost);
+    }
   }
 }
 
@@ -684,7 +680,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   navigator.bindSettingsNavigation(host, elements);
   applySiteSettingsGating(elements, capabilities);
   if (capabilities.ttsAvailable) {
-    ctx.tts = mountTtsPanel(elements.voiceSearchLivePanelTts, () => navigator.openSettingsTarget("appearance"));
+    ctx.tts = mountTtsPanel(elements.ttsSettingsHost);
   }
   if (!isChatDisplaySliderAvailable("speechVoiceVolume")) {
     elements.chatPreferencesHeading.textContent = "对话阅读";
@@ -828,11 +824,7 @@ export function disposeReaderSettingsPanel(): void {
 }
 
 function resolveCurrentSettingsSection(): string {
-  const view = navigator.getActiveSettingsView();
-  if (view === "voice-search-live") {
-    return navigator.getActiveVoiceSearchLiveSegment();
-  }
-  return view;
+  return navigator.getActiveSettingsView();
 }
 
 export async function openSettingsSection(section?: string): Promise<void> {
@@ -844,35 +836,14 @@ export async function openSettingsSection(section?: string): Promise<void> {
     navigator.navigateSettingsView("root", { focusOnEnter: false, animate: false });
     return;
   }
-  const target = resolveSettingsUiTarget(normalized);
-  if (target === "asr-settings") {
-    navigator.focusSettingsView("voice-search-live", { segment: "asr" });
-    return;
-  }
-  if (target === "asr" || target === "tts" || target === "live") {
-    navigator.focusSettingsView("voice-search-live", { segment: target });
-    return;
-  }
-  const segment = resolveVoiceSearchLiveSegment(normalized);
-  if (segment) {
-    navigator.focusSettingsView("voice-search-live", { segment });
-    return;
-  }
-  if (target === "gemini-key") {
-    await openLiveSettings("gemini-key");
-    return;
-  }
-  if (target === "note-export") {
-    navigator.focusSettingsView("notes");
-    return;
-  }
-  if (target === "agent-address") {
-    await openAgentAddressSettings();
-    return;
-  }
-  const subpage = resolveSettingsSubpageId(target ?? normalized);
+  const subpage = resolveSettingsSubpageId(normalized);
   if (subpage) {
     navigator.focusSettingsView(subpage);
+    return;
+  }
+  const target = resolveSettingsUiTarget(normalized);
+  if (target) {
+    await navigator.openSettingsTarget(target);
   }
 }
 

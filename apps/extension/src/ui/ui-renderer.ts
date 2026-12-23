@@ -501,6 +501,9 @@ function resolveSettingsTargetAction(
     case "asr":
     case undefined:
       return null;
+    case "ocr":
+    case "search":
+      return (mod) => mod.openSettingsSection(target);
     default: {
       const _exhaustive: never = target;
       void _exhaustive;

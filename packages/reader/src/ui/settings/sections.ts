@@ -2,7 +2,8 @@ import { SETTINGS_PANEL_DOM_IDS, type SettingsPanelDomId } from "./dom-ids.js";
 
 export const SETTINGS_SUBPAGE_IDS = [
   "ai-providers",
-  "voice-search-live",
+  "subtitle-recognition",
+  "live",
   "ai-prompt",
   "subtitle",
   "notes",
@@ -15,10 +16,6 @@ export const SETTINGS_SUBPAGE_IDS = [
 
 export type SettingsSubpageId = (typeof SETTINGS_SUBPAGE_IDS)[number];
 
-export const VOICE_SEARCH_LIVE_SEGMENTS = ["asr", "ocr", "tts", "search", "live"] as const;
-
-export type VoiceSearchLiveSegment = (typeof VOICE_SEARCH_LIVE_SEGMENTS)[number];
-
 export type SettingsViewId = "root" | SettingsSubpageId | "agent-address";
 
 export type SettingsUiTarget =
@@ -28,18 +25,21 @@ export type SettingsUiTarget =
   | "note-export"
   | "shortcuts"
   | "asr"
+  | "ocr"
+  | "search"
   | "asr-settings"
   | "tts"
   | "agent"
   | "agent-address"
   | "about";
 
-export type SettingsOpenTarget = SettingsUiTarget | "search";
+export type SettingsOpenTarget = SettingsUiTarget;
 
 export const SETTINGS_VIEW_DOM_IDS = {
   root: SETTINGS_PANEL_DOM_IDS.settingsRootView,
   "ai-providers": SETTINGS_PANEL_DOM_IDS.subpageAiProviders,
-  "voice-search-live": SETTINGS_PANEL_DOM_IDS.subpageVoiceSearchLive,
+  "subtitle-recognition": SETTINGS_PANEL_DOM_IDS.subpageSubtitleRecognition,
+  live: SETTINGS_PANEL_DOM_IDS.subpageLive,
   "ai-prompt": SETTINGS_PANEL_DOM_IDS.subpageAiPrompt,
   subtitle: SETTINGS_PANEL_DOM_IDS.subpageSubtitle,
   notes: SETTINGS_PANEL_DOM_IDS.subpageNotes,
@@ -67,6 +67,9 @@ const SETTINGS_UI_TARGET_ALIASES: Readonly<Record<string, SettingsUiTarget>> = {
   display: "appearance",
   shortcuts: "shortcuts",
   asr: "asr",
+  ocr: "ocr",
+  search: "search",
+  "voice-search-live": "asr",
   "asr-settings": "asr-settings",
   tts: "tts",
   voice: "asr",
@@ -88,16 +91,6 @@ export function resolveSettingsSubpageId(section?: string): SettingsSubpageId | 
   for (const id of SETTINGS_SUBPAGE_IDS) {
     if (id === normalized) {
       return id;
-    }
-  }
-  return null;
-}
-
-export function resolveVoiceSearchLiveSegment(section?: string): VoiceSearchLiveSegment | null {
-  const normalized = String(section || "").trim().toLowerCase();
-  for (const segment of VOICE_SEARCH_LIVE_SEGMENTS) {
-    if (segment === normalized) {
-      return segment;
     }
   }
   return null;

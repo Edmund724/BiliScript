@@ -23,7 +23,7 @@ import { kickSubtitleFetch } from "../../subtitle/kick-subtitle-fetch.js";
 import type { ProviderRowItem } from "@biliscript/reader/ui/provider-row";
 import type { ProviderSettingsHost } from "../provider-settings-host.js";
 import { collectElements, setStatus, type SettingsElements } from "./elements.js";
-import type { SettingsSubpageId, VoiceSearchLiveSegment } from "./navigation.js";
+import type { SettingsSubpageId } from "./navigation.js";
 
 export interface AiSetupSession {
   onAfterSave(): void;
@@ -40,7 +40,7 @@ export interface SetupFlowDeps {
   ensureRendered: () => Promise<void>;
   getHost: () => HTMLElement | null;
   getProviderHost: () => ProviderSettingsHost | null;
-  openView: (view: SettingsSubpageId, options?: { segment?: VoiceSearchLiveSegment }) => void;
+  openView: (view: SettingsSubpageId) => void;
 }
 
 async function loadProvidersByMessage(
@@ -278,7 +278,7 @@ async function openReaderAsrSetup(deps: SetupFlowDeps): Promise<void> {
     activeAsrProviderId: settings.activeAsrProviderId,
     providers
   });
-  deps.openView("voice-search-live", { segment: "asr" });
+  deps.openView("subtitle-recognition");
   const activeProvider =
     providers.find((provider) => String(provider?.id || "").trim() === setupState.targetProviderId) ?? null;
   if (!setupState.needsProviderSetup && isSiliconFlowXingChenBillingTarget(activeProvider)) {

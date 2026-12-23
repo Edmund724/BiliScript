@@ -81,8 +81,7 @@ try {
     await cdp.send("Page.navigate", { url: video });
     const enter = async () => {
       await click(cdp, "#biliscript-reading-settings-btn");
-      await click(cdp, "#openVoiceSearchLiveBtn");
-      await click(cdp, "#voiceSearchLiveTabTts");
+      await click(cdp, "#openAppearanceBtn");
       await waitFor("朗读平台", () => cdp.evaluate(`(() => {
         const add = document.querySelector("#ttsAddProviderBtn");
         const platform = document.querySelector("#ttsPlatform");
@@ -150,7 +149,7 @@ try {
         document.querySelector("#ttsRate").value === "1.2" &&
         document.querySelectorAll("#ttsProvidersList .tts-provider-row").length === 1 &&
         document.querySelector("#ttsVoice").closest(".biliscript-set-row").hidden &&
-        !document.querySelector("#voiceSearchLivePanelTts").innerHTML.includes(${JSON.stringify(marker)})`
+        !document.querySelector("#ttsSettingsHost").innerHTML.includes(${JSON.stringify(marker)})`
       ));
       await click(cdp, ".tts-provider-row .provider-row-edit");
       await waitFor("编辑朗读平台", () => cdp.evaluate(

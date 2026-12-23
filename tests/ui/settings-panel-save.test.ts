@@ -717,7 +717,8 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
     await waitForFast(() => {
       expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("已配置");
     });
-    expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("已开启");
+    expect(host.querySelector("#subtitleRecognitionSummary")?.textContent).toBe("已开启");
+    expect(host.querySelector("#liveSettingsSummary")?.textContent).toBe("未开启");
     expect(host.querySelector("#shortcutsSettingsSummary")?.textContent).toBe("");
     expect(host.querySelector("#openAppearanceBtn .biliscript-entry-summary-text")).toBeNull();
     expect(host.querySelector("#openSystemHubBtn .biliscript-entry-summary-text")).toBeNull();

@@ -1331,10 +1331,11 @@ export async function runYoutubeSmoke({
         };
         return {
           liveGated:
-            isGated("voiceSearchLiveTabLive") &&
-            Boolean(document.getElementById("voiceSearchLivePanelLive")?.hidden),
+            isGated("openLiveSettingsBtn") &&
+            Boolean(document.getElementById("biliscriptSettingsSubpageLive")?.hidden),
           asrVisible:
-            isVisible("openVoiceSearchLiveBtn") && isVisible("voiceSearchLiveTabAsr"),
+            isVisible("openSubtitleRecognitionBtn") &&
+            Boolean(document.getElementById("subtitleRecognitionAsrSection")),
           agentVisible:
             isVisible("openSystemHubBtn") && isVisible("openAgentSettingsBtn"),
           subtitleVisible: isVisible("openSubtitleSettingsBtn"),

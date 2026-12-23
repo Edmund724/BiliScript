@@ -128,15 +128,23 @@ describe("设置搜索框交互", () => {
     expect(panel.scrollTop).toBe(0);
   });
 
-  it("跳转到分段设置会切换对应分段，并展开折叠分组后定位", async () => {
+  it("跳转到新归属设置页会打开对应子页并定位高亮，折叠分组自动展开", async () => {
     const host = await mountPanel();
     searchButton(host).click();
     typeQuery(host, "伴看音量");
     host.querySelector<HTMLButtonElement>('#biliscriptSettingsSearchResults [data-search-result-id="live.voiceVolume"]')!.click();
-    expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")!.hidden).toBe(false);
-    expect(host.querySelector<HTMLElement>("#voiceSearchLivePanelLive")!.hidden).toBe(false);
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageLive")!.hidden).toBe(false);
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!.textContent).toBe("实时伴看");
     const liveAnchor = host.querySelector<HTMLElement>('[data-setting-key="live.voiceVolume"]')!;
     expect(liveAnchor.classList.contains("is-search-highlight")).toBe(true);
+
+    searchButton(host).click();
+    typeQuery(host, "添加搜索平台");
+    host.querySelector<HTMLButtonElement>('#biliscriptSettingsSearchResults [data-search-result-id="search.addProvider"]')!.click();
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAiPrompt")!.hidden).toBe(false);
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!.textContent).toBe("概览、对话与快捷指令");
+    const searchAnchor = host.querySelector<HTMLElement>('[data-setting-key="search.addProvider"]')!;
+    expect(searchAnchor.classList.contains("is-search-highlight")).toBe(true);
 
     searchButton(host).click();
     typeQuery(host, "自定义系统提示词");
@@ -149,9 +157,10 @@ describe("设置搜索框交互", () => {
     searchButton(host).click();
     typeQuery(host, "朗读平台");
     host.querySelector<HTMLButtonElement>('#biliscriptSettingsSearchResults [data-search-result-id="tts.platform"]')!.click();
-    expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")!.hidden).toBe(false);
-    expect(host.querySelector<HTMLElement>("#voiceSearchLivePanelTts")!.hidden).toBe(false);
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAppearance")!.hidden).toBe(false);
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!.textContent).toBe("外观、朗读与播放器");
     const ttsAnchor = host.querySelector<HTMLElement>('[data-setting-key="tts.platform"]')!;
+    expect(ttsAnchor.closest("#ttsSettingsHost")).not.toBeNull();
     expect(ttsAnchor.classList.contains("is-search-highlight")).toBe(true);
   });
 
@@ -238,8 +247,7 @@ describe("扩展设置搜索覆盖", () => {
 
   it("所有可交互设置控件都带清单锚点或被显式忽略，清单项均有锚点", async () => {
     const host = await mountPanel();
-    host.querySelector<HTMLButtonElement>("#openVoiceSearchLiveBtn")!.click();
-    host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabTts")!.click();
+    host.querySelector<HTMLButtonElement>("#openSubtitleRecognitionBtn")!.click();
 
     const searchView = host.querySelector<HTMLElement>("#biliscriptSettingsSearchView")!;
     const interactiveSelector = [

@@ -11,6 +11,7 @@ import { SILICONFLOW_API_KEY_URL } from "@biliscript/core/settings/presets";
 import { NOTE_PROMPT_PRESET_OPTIONS } from "@biliscript/core/notes/note-prompts";
 import { NOTE_TEMPLATE_VARIABLES_HELP } from "@biliscript/core/notes/template-defaults";
 import { DOWNLOAD_FORMAT_VALUES, SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS } from "@biliscript/core/settings/defaults";
+import { READING_RESET_ICON } from "../../reading-icons.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 import { CHEVRON_DOWN_SVG } from "./shell-and-root.js";
 
@@ -76,6 +77,8 @@ export function buildContentPagesHtml(): string {
           <div id="${ids.slashSkillsList}" class="biliscript-slash-skills-list" data-search-ignore="true" hidden></div>
         </div>
       </section>
+
+      ${buildSearchPreferencesHtml(true)}
     </div>
 
     <div id="${ids.subpageSubtitle}" class="biliscript-settings-view" hidden>
@@ -311,6 +314,56 @@ export function buildContentPagesHtml(): string {
         </div>
       </section>
     </div>`;
+}
+
+function buildSearchPreferencesHtml(reorder: boolean): string {
+  const ids = SETTINGS_PANEL_DOM_IDS;
+  return `<section class="biliscript-set-group" data-settings-section="search">
+          <div class="biliscript-set-header-row">
+            <div class="biliscript-set-h">搜索平台</div>
+            <button id="${ids.addSearchProviderBtn}" data-setting-key="search.addProvider" class="add-property-btn" type="button">+ 添加平台</button>
+          </div>
+          <div class="biliscript-set-card biliscript-provider-group">
+            <p class="biliscript-set-hint search-chain-mode-note" hidden>已单选平台：只使用选中的平台搜索，失败不会切换到其他平台。</p>
+            <p id="${ids.searchProvidersDanglingHint}" class="biliscript-set-hint" hidden>原选用的平台已不可用，当前按默认顺序搜索</p>
+            <div id="${ids.searchProvidersList}" class="ai-providers-list" data-search-ignore="true"></div>
+            <p id="${ids.searchProvidersEmpty}" class="ai-providers-empty">暂无已配置平台</p>
+            ${reorder ? `<div class="search-chain-footer-bar">
+              <button id="${ids.resetSearchProviderOrderBtn}" data-setting-key="search.resetOrder" class="add-property-btn" type="button">恢复默认顺序</button>
+            </div>` : ""}
+          </div>
+        </section>
+
+        <section class="biliscript-set-group" data-settings-section="search-preferences">
+          <div class="biliscript-set-h">搜索策略</div>
+          <div class="biliscript-set-card">
+            <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="search.allowPaid">
+              <span class="biliscript-toggle-text">允许智能搜索使用付费平台</span>
+              <label class="biliscript-toggle-switch">
+                <input id="${ids.allowPaidSearchProviders}" type="checkbox" class="biliscript-toggle-input" aria-label="允许智能搜索使用付费平台" />
+                <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+              </label>
+            </div>
+
+            <div id="${ids.webSearchMaxToolCallsContainer}" class="biliscript-set-row biliscript-slider-row" data-setting-key="search.maxToolCalls">
+              <label class="biliscript-set-label" for="${ids.webSearchMaxToolCalls}">单轮搜索次数上限</label>
+              <div class="biliscript-slider-control">
+                <input
+                  id="${ids.webSearchMaxToolCalls}"
+                  type="range"
+                  class="biliscript-range-input"
+                  min="1"
+                  max="20"
+                  step="1"
+                  value="5"
+                  style="--range-progress: 21.05%;"
+                />
+                <span id="${ids.webSearchMaxToolCallsValue}" class="biliscript-slider-badge">5</span>
+                <button id="${ids.webSearchMaxToolCallsResetBtn}" type="button" class="biliscript-slider-reset-btn" title="恢复默认搜索次数 (5)" aria-label="恢复默认搜索次数">${READING_RESET_ICON}</button>
+              </div>
+            </div>
+          </div>
+        </section>`;
 }
 
 export function buildOverviewPreferencesHtml(): string {

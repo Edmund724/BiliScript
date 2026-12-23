@@ -26,7 +26,8 @@ export interface SettingsSummariesInput {
 
 export interface DerivedSettingsSummaries {
   aiProviders: string | null;
-  voiceSearchLive: string | null;
+  subtitleRecognition: string | null;
+  liveSettings: string | null;
   shortcutsSettings: string;
   agentSettings: string;
 }
@@ -41,7 +42,8 @@ export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedS
   const liveAvailable = input.liveAvailable ?? true;
 
   let aiProviders: string | null = null;
-  let voiceSearchLive: string | null = null;
+  let subtitleRecognition: string | null = null;
+  let liveSettings: string | null = null;
 
   if (providerSnapshot) {
     const aiTotal = providerSnapshot.aiProviders.length;
@@ -54,10 +56,10 @@ export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedS
       aiProviders = "已配置";
     }
 
-    const asrReady = asrAvailable && hasEnabledProvider(providerSnapshot.asrProviders);
-    const searchReady = hasEnabledProvider(providerSnapshot.searchProviders);
-    const liveReady = liveAvailable && hasEnabledProvider(providerSnapshot.liveProviders);
-    voiceSearchLive = asrReady || searchReady || liveReady ? "已开启" : "未开启";
+    subtitleRecognition =
+      asrAvailable && hasEnabledProvider(providerSnapshot.asrProviders) ? "已开启" : "未开启";
+    liveSettings =
+      liveAvailable && hasEnabledProvider(providerSnapshot.liveProviders) ? "已开启" : "未开启";
   }
 
   let agentSettings: string;
@@ -76,7 +78,8 @@ export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedS
 
   return {
     aiProviders,
-    voiceSearchLive,
+    subtitleRecognition,
+    liveSettings,
     shortcutsSettings,
     agentSettings
   };
@@ -96,7 +99,10 @@ export function syncAllSummaries(elements: SettingsElements, context: SettingsSu
   });
 
   if (derived.aiProviders !== null) elements.aiProvidersSummary.textContent = derived.aiProviders;
-  if (derived.voiceSearchLive !== null) elements.voiceSearchLiveSummary.textContent = derived.voiceSearchLive;
+  if (derived.subtitleRecognition !== null) {
+    elements.subtitleRecognitionSummary.textContent = derived.subtitleRecognition;
+  }
+  if (derived.liveSettings !== null) elements.liveSettingsSummary.textContent = derived.liveSettings;
 
   elements.shortcutsSettingsSummary.textContent = derived.shortcutsSettings;
   elements.agentSettingsSummary.textContent = derived.agentSettings;

@@ -11,6 +11,7 @@ import {
   openLiveSettings,
   openNoteExportSettings,
   openReaderAsrSetup,
+  openSettingsSection,
   openShortcutsSettings,
   openTtsSettings,
   renderReaderSettingsPanel
@@ -40,7 +41,8 @@ async function mountPanel(overrides: Record<string, BusResponder> = {}): Promise
 
 const ROOT_SUBPAGE_CASES = [
   { entryId: "openAiProvidersBtn", subpageId: "biliscriptSettingsSubpageAiProviders", title: "AI 模型平台" },
-  { entryId: "openVoiceSearchLiveBtn", subpageId: "biliscriptSettingsSubpageVoiceSearchLive", title: "语音、搜索与伴看" },
+  { entryId: "openSubtitleRecognitionBtn", subpageId: "biliscriptSettingsSubpageSubtitleRecognition", title: "字幕识别" },
+  { entryId: "openLiveSettingsBtn", subpageId: "biliscriptSettingsSubpageLive", title: "实时伴看" },
   { entryId: "openAppearanceBtn", subpageId: "biliscriptSettingsSubpageAppearance", title: "外观、朗读与播放器" },
   { entryId: "openAiPromptBtn", subpageId: "biliscriptSettingsSubpageAiPrompt", title: "概览、对话与快捷指令" },
   { entryId: "openSubtitleSettingsBtn", subpageId: "biliscriptSettingsSubpageSubtitle", title: "字幕翻译与导出" },
@@ -60,7 +62,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!.hidden).toBe(false);
   });
 
-  it("首次渲染默认停在设置总览，3 张卡片共 10 行全实名入口（8 子页 + 凭据迁移和新手引导），无「进阶/高级」黑盒词", async () => {
+  it("首次渲染默认停在设置总览，3 张卡片共 11 行全实名入口（9 子页 + 凭据迁移和新手引导），无「进阶/高级」黑盒词", async () => {
     const host = await mountPanel();
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
     const rootView = host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!;
@@ -75,15 +77,16 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
       "内容与阅读体验",
       "系统与外部协同"
     ]);
-    expect(rootView.querySelectorAll(".biliscript-entry-row")).toHaveLength(8);
+    expect(rootView.querySelectorAll(".biliscript-entry-row")).toHaveLength(9);
     const rootRows = Array.from(rootView.querySelectorAll<HTMLElement>(".biliscript-root-entry-row"));
-    expect(rootRows).toHaveLength(10);
+    expect(rootRows).toHaveLength(11);
     expect(rootRows.every((row) => row.querySelector(".biliscript-entry-icon svg") !== null)).toBe(true);
     expect(rootRows.every((row) => (row.querySelector(".biliscript-entry-subtitle")?.textContent?.trim().length ?? 0) > 0)).toBe(true);
     const allRootLabels = rootRows.map((row) => row.querySelector(".biliscript-set-label")?.textContent?.trim());
     expect(allRootLabels).toEqual([
       "AI 模型平台",
-      "语音、搜索与伴看",
+      "字幕识别",
+      "实时伴看",
       "外观、朗读与播放器",
       "概览、对话与快捷指令",
       "字幕翻译与导出",
@@ -93,7 +96,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
       "新手引导 / 快速上手",
       "关于"
     ]);
-    expect(rootView.querySelectorAll(".biliscript-entry-summary-text")).toHaveLength(3);
+    expect(rootView.querySelectorAll(".biliscript-entry-summary-text")).toHaveLength(4);
     expect(rootView.textContent).not.toMatch(/高级|进阶/);
     expect(resetBtn.hidden).toBe(false);
     expect(host.querySelector("#agentBridgeAddressView")?.hasAttribute("hidden")).toBe(true);
@@ -141,89 +144,43 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     }
   });
 
-  it("「语音、搜索与伴看」默认选中语音转写，点击与键盘切换五段胶囊不叠加返回栈，语音合成分段复用常驻面板，返回键一步回总览", async () => {
+  it("「字幕识别」单页平铺识别策略与语音转写、画面字幕，无分段控件；语音合成、联网搜索、实时伴看已按归属移出", async () => {
     const host = await mountPanel();
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
     const rootView = host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!;
-    const hubView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")!;
-    const openBtn = host.querySelector<HTMLButtonElement>("#openVoiceSearchLiveBtn")!;
-    const tabs = host.querySelector<HTMLElement>("#voiceSearchLiveTabs")!;
-    const asrTab = host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabAsr")!;
-    const ocrTab = host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabOcr")!;
-    const ttsTab = host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabTts")!;
-    const searchTab = host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabSearch")!;
-    const liveTab = host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabLive")!;
-    const asrPanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelAsr")!;
-    const ocrPanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelOcr")!;
-    const ttsPanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelTts")!;
-    const searchPanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelSearch")!;
-    const livePanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelLive")!;
+    const recognitionView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageSubtitleRecognition")!;
+    const openBtn = host.querySelector<HTMLButtonElement>("#openSubtitleRecognitionBtn")!;
     const backBtn = host.querySelector<HTMLButtonElement>("#biliscript-reading-settings-back-btn")!;
 
     openBtn.click();
-    expect(hubView.hidden).toBe(false);
-    expect(title.textContent?.trim()).toBe("语音、搜索与伴看");
-    expect(tabs.getAttribute("data-segment-count")).toBe("5");
-    expect(tabs.getAttribute("data-active-index")).toBe("0");
-    expect(asrTab.getAttribute("aria-selected")).toBe("true");
-    expect(asrPanel.hidden).toBe(false);
-    expect(asrPanel.hasAttribute("data-tab-dir")).toBe(false);
-    expect(ocrPanel.hidden).toBe(true);
-    expect(ttsPanel.hidden).toBe(true);
-    expect(ttsPanel.querySelector("#ttsPlatform")).not.toBeNull();
-    expect(searchPanel.hidden).toBe(true);
-    expect(livePanel.hidden).toBe(true);
+    expect(recognitionView.hidden).toBe(false);
+    expect(rootView.hidden).toBe(true);
+    expect(title.textContent?.trim()).toBe("字幕识别");
+    expect(recognitionView.querySelector(".biliscript-settings-segmented")).toBeNull();
+    expect(recognitionView.querySelector('[role="tablist"]')).toBeNull();
+    expect(recognitionView.querySelector('[data-settings-section="recognition-strategy"]')?.textContent).toContain("识别策略");
+    expect(recognitionView.querySelector<HTMLElement>("#subtitleRecognitionAsrSection")?.hidden).toBe(false);
+    expect(recognitionView.querySelector<HTMLElement>("#ocrPreferences")?.hidden).toBe(false);
+    expect(recognitionView.querySelector("#ocrModelHost .offline-ocr-model")).not.toBeNull();
+    expect(recognitionView.querySelector('[data-settings-section="offline-asr-model"]')).not.toBeNull();
 
-    ocrTab.click();
-    expect(tabs.getAttribute("data-active-index")).toBe("1");
-    expect(ocrTab.getAttribute("aria-selected")).toBe("true");
-    expect(asrPanel.hidden).toBe(true);
-    expect(ocrPanel.hidden).toBe(false);
-    expect(ocrPanel.getAttribute("data-tab-dir")).toBe("forward");
-    expect(ocrPanel.querySelector("#ocrModelHost .offline-ocr-model")).not.toBeNull();
-
-    ttsTab.click();
-    expect(tabs.getAttribute("data-active-index")).toBe("2");
-    expect(ttsTab.getAttribute("aria-selected")).toBe("true");
-    expect(ocrPanel.hidden).toBe(true);
-    expect(ttsPanel.hidden).toBe(false);
-    expect(ttsPanel.getAttribute("data-tab-dir")).toBe("forward");
-    expect(ttsPanel.querySelector("#ttsPlatform")).not.toBeNull();
-    expect(Array.from(ttsPanel.querySelectorAll(".biliscript-set-h"), (el) => el.textContent?.trim()))
+    const appearanceView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAppearance")!;
+    const ttsHost = appearanceView.querySelector<HTMLElement>("#ttsSettingsHost")!;
+    expect(ttsHost.querySelector("#ttsPlatform")).not.toBeNull();
+    expect(Array.from(ttsHost.querySelectorAll(".biliscript-set-h"), (el) => el.textContent?.trim()))
       .toEqual(["朗读平台", "朗读设置"]);
+    expect(ttsHost.querySelector("#ttsVolume")).toBeNull();
 
-    searchTab.click();
-    expect(tabs.getAttribute("data-active-index")).toBe("3");
-    expect(searchTab.getAttribute("aria-selected")).toBe("true");
-    expect(ttsPanel.hidden).toBe(true);
-    expect(ttsPanel.querySelector("#ttsPlatform")).not.toBeNull();
-    expect(searchPanel.hidden).toBe(false);
-    expect(searchPanel.getAttribute("data-tab-dir")).toBe("forward");
+    const aiPromptView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAiPrompt")!;
+    expect(aiPromptView.querySelector('[data-settings-section="search"] #searchProvidersList')).not.toBeNull();
+    expect(aiPromptView.querySelector('[data-settings-section="search-preferences"] #allowPaidSearchProviders')).not.toBeNull();
 
-    tabs.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    expect(tabs.getAttribute("data-active-index")).toBe("4");
-    expect(liveTab.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(liveTab);
-    expect(livePanel.hidden).toBe(false);
-    expect(livePanel.getAttribute("data-tab-dir")).toBe("forward");
-    expect(searchPanel.hidden).toBe(true);
-
-    tabs.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
-    expect(tabs.getAttribute("data-active-index")).toBe("0");
-    expect(asrTab.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(asrTab);
-    expect(asrPanel.hidden).toBe(false);
-    expect(asrPanel.getAttribute("data-tab-dir")).toBe("backward");
-
-    tabs.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-    expect(tabs.getAttribute("data-active-index")).toBe("4");
-    expect(liveTab.getAttribute("aria-selected")).toBe("true");
-    expect(livePanel.hidden).toBe(false);
-    expect(livePanel.getAttribute("data-tab-dir")).toBe("forward");
-    expect(searchPanel.hidden).toBe(true);
+    const liveView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageLive")!;
+    expect(liveView.querySelector('[data-settings-section="live"] #liveProvidersList')).not.toBeNull();
+    expect(liveView.querySelector('[data-settings-section="live-audio"] #liveVoiceVolume')).not.toBeNull();
 
     backBtn.click();
-    expect(hubView.hidden).toBe(true);
+    expect(recognitionView.hidden).toBe(true);
     expect(rootView.hidden).toBe(false);
     expect(document.activeElement).toBe(openBtn);
   });
@@ -339,17 +296,18 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     });
   });
 
-  it("伴看语音与画面在「实时伴看」胶囊段内直接平铺展示，无折叠触发器", async () => {
+  it("实时伴看独立成页，伴看语音与画面直接平铺展示，无折叠触发器", async () => {
     const host = await mountPanel();
-    host.querySelector<HTMLButtonElement>("#openVoiceSearchLiveBtn")!.click();
-    host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabLive")!.click();
+    host.querySelector<HTMLButtonElement>("#openLiveSettingsBtn")!.click();
 
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("实时伴看");
     expect(host.querySelector("#toggleLiveAudioBtn")).toBeNull();
     expect(host.querySelector("#liveAudioContainer")).toBeNull();
     expect(host.querySelector("#liveAudioSummary")).toBeNull();
 
     const audioSection = host.querySelector<HTMLElement>('[data-settings-section="live-audio"]')!;
     expect(audioSection).not.toBeNull();
+    expect(audioSection.closest("#biliscriptSettingsSubpageLive")).not.toBeNull();
     expect(audioSection.querySelector(".biliscript-set-h")?.textContent?.trim()).toBe("伴看语音与画面");
     for (const id of ["liveVoiceVolume", "liveVoiceSpeed", "liveShareVideoAudio", "liveVoicePriority", "liveLowBandwidth"]) {
       const el = audioSection.querySelector<HTMLElement>(`#${id}`)!;
@@ -406,34 +364,30 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     });
   });
 
-  it("openLiveSettings 定位到「语音、搜索与伴看」并激活实时伴看胶囊，关闭设置抽屉后自动复位回总览", async () => {
+  it("openLiveSettings 定位到「实时伴看」并聚焦平台标题，关闭设置抽屉后自动复位回总览", async () => {
     const host = await mountPanel();
     const { closeReaderSettingsMode, openReaderSettingsMode } = await import("../../apps/extension/src/reader/settings-mode.js");
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
-    const hubView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")!;
-    const livePanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelLive")!;
-    const liveTab = host.querySelector<HTMLButtonElement>("#voiceSearchLiveTabLive")!;
+    const liveView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageLive")!;
     const rootView = host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!;
 
     openReaderSettingsMode();
     await openLiveSettings("live");
 
-    expect(hubView.hidden).toBe(false);
-    expect(livePanel.hidden).toBe(false);
-    expect(liveTab.getAttribute("aria-selected")).toBe("true");
+    expect(liveView.hidden).toBe(false);
     expect(rootView.hidden).toBe(true);
-    expect(title.textContent?.trim()).toBe("语音、搜索与伴看");
-    const heading = livePanel.querySelector<HTMLElement>(".biliscript-set-h")!;
+    expect(title.textContent?.trim()).toBe("实时伴看");
+    const heading = liveView.querySelector<HTMLElement>('[data-settings-section="live"] .biliscript-set-h')!;
     expect(heading.tabIndex).toBe(-1);
     expect(document.activeElement).toBe(heading);
 
     closeReaderSettingsMode();
-    expect(hubView.hidden).toBe(true);
+    expect(liveView.hidden).toBe(true);
     expect(rootView.hidden).toBe(false);
     expect(title.textContent?.trim()).toBe("设置");
   });
 
-  it("首次渲染完成前调用 openLiveSettings 仍会切到「语音、搜索与伴看」并激活实时伴看胶囊", async () => {
+  it("首次渲染完成前调用 openLiveSettings 仍会切到「实时伴看」", async () => {
     document.body.innerHTML = `
       <div id="biliscript-reading-view">
         <section id="biliscript-reading-settings-panel">
@@ -446,10 +400,9 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     const host = document.getElementById("biliscript-reading-settings-host")!;
     await waitForFast(() => {
       expect(host.dataset.biliscriptSettingsRendered).toBe("1");
-      expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")?.hidden).toBe(false);
-      expect(host.querySelector<HTMLElement>("#voiceSearchLivePanelLive")?.hidden).toBe(false);
+      expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageLive")?.hidden).toBe(false);
     });
-    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("语音、搜索与伴看");
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("实时伴看");
   });
 
   it("外部深链（ASR、语音合成、快捷键、外部连接、连接地址）直达目标并沿访问栈逐层回退恢复焦点", async () => {
@@ -473,28 +426,30 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     });
     const { openReaderSettingsMode, stepBackReaderSettings } = await import("../../apps/extension/src/reader/settings-mode.js");
     const rootView = host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!;
-    const voiceHub = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")!;
-    const asrPanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelAsr")!;
-    const ttsPanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelTts")!;
+    const recognitionView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageSubtitleRecognition")!;
+    const asrSection = host.querySelector<HTMLElement>("#subtitleRecognitionAsrSection")!;
+    const appearanceView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAppearance")!;
+    const ttsHost = host.querySelector<HTMLElement>("#ttsSettingsHost")!;
     const systemHub = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageSystemHub")!;
     const shortcutsView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageShortcuts")!;
     const agentView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAgent")!;
     const addressView = host.querySelector<HTMLElement>("#agentBridgeAddressView")!;
 
     await openReaderAsrSetup();
-    expect(voiceHub.hidden).toBe(false);
-    expect(asrPanel.hidden).toBe(false);
+    expect(recognitionView.hidden).toBe(false);
+    expect(asrSection.hidden).toBe(false);
     stepBackReaderSettings();
     expect(rootView.hidden).toBe(false);
-    expect(document.activeElement).toBe(host.querySelector("#openVoiceSearchLiveBtn"));
+    expect(document.activeElement).toBe(host.querySelector("#openSubtitleRecognitionBtn"));
 
     openReaderSettingsMode();
     await openTtsSettings();
-    expect(voiceHub.hidden).toBe(false);
-    expect(ttsPanel.hidden).toBe(false);
+    expect(appearanceView.hidden).toBe(false);
+    expect(ttsHost.hidden).toBe(false);
+    expect(ttsHost.querySelector("#ttsPlatform")).not.toBeNull();
     stepBackReaderSettings();
     expect(rootView.hidden).toBe(false);
-    expect(document.activeElement).toBe(host.querySelector("#openVoiceSearchLiveBtn"));
+    expect(document.activeElement).toBe(host.querySelector("#openAppearanceBtn"));
 
     openReaderSettingsMode();
     await openShortcutsSettings();
@@ -557,6 +512,33 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(panelEl.hasAttribute("data-biliscript-scrolled")).toBe(false);
   });
 
+  it("外部深链「联网搜索」「画面字幕」直达新归属页面并聚焦对应分区标题，旧别名仍可进入字幕识别", async () => {
+    const host = await mountPanel();
+    const { openReaderSettingsMode } = await import("../../apps/extension/src/reader/settings-mode.js");
+    const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
+
+    openReaderSettingsMode();
+    await openSettingsSection("search");
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAiPrompt")!.hidden).toBe(false);
+    expect(title.textContent?.trim()).toBe("概览、对话与快捷指令");
+    expect(document.activeElement).toBe(
+      host.querySelector('[data-settings-section="search"] .biliscript-set-h')
+    );
+
+    await openSettingsSection("ocr");
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageSubtitleRecognition")!.hidden).toBe(false);
+    expect(title.textContent?.trim()).toBe("字幕识别");
+    expect(document.activeElement).toBe(
+      host.querySelector('#ocrPreferences .biliscript-set-h')
+    );
+
+    await openSettingsSection("voice-search-live");
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageSubtitleRecognition")!.hidden).toBe(false);
+    expect(document.activeElement).toBe(
+      host.querySelector('[data-settings-section="asr"] .biliscript-set-h')
+    );
+  });
+
   it("openAppearanceSettings 与 openNoteExportSettings 复用已挂载元素定位到对应子页与分区标题", async () => {
     const host = await mountPanel();
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
@@ -595,7 +577,7 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
     const appearanceView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAppearance")!;
     const playerBehavior = appearanceView.querySelector<HTMLElement>('[data-settings-section="player-behavior"]')!;
     const aiPromptView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAiPrompt")!;
-    const livePanel = host.querySelector<HTMLElement>("#voiceSearchLivePanelLive")!;
+    const liveView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageLive")!;
 
     expect(playerBehavior.querySelector("#enablePlayerAiQuickAction")).not.toBeNull();
     expect(playerBehavior.querySelector("#enableWatchLaterRemoveButton")).not.toBeNull();
@@ -607,8 +589,8 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
 
     expect(aiPromptView.querySelector('[data-settings-section="ai-button"]')).toBeNull();
     expect(aiPromptView.querySelector("#enablePlayerAiQuickAction")).toBeNull();
-    expect(livePanel.querySelector('[data-settings-section="live-button"]')).toBeNull();
-    expect(livePanel.querySelector("#enablePlayerLiveQuickAction")).toBeNull();
+    expect(liveView.querySelector('[data-settings-section="live-button"]')).toBeNull();
+    expect(liveView.querySelector("#enablePlayerLiveQuickAction")).toBeNull();
   });
 
   it("不支持实时伴看或播放器 AI 按钮的环境分别隐藏对应控件与提示", async () => {
@@ -825,7 +807,8 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
       agentBridgeState: null
     });
     expect(emptyDerived.aiProviders).toBe("未配置");
-    expect(emptyDerived.voiceSearchLive).toBe("未开启");
+    expect(emptyDerived.subtitleRecognition).toBe("未开启");
+    expect(emptyDerived.liveSettings).toBe("未开启");
 
     const disabledAi = deriveSettingsSummaries({
       form: baseForm,
@@ -849,7 +832,8 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
       agentBridgeState: { enabled: true, connected: true, savedUrl: "ws://127.0.0.1:18492" }
     });
     expect(configured.aiProviders).toBe("已配置");
-    expect(configured.voiceSearchLive).toBe("已开启");
+    expect(configured.subtitleRecognition).toBe("已开启");
+    expect(configured.liveSettings).toBe("已开启");
     expect(configured.agentSettings).toBe("已连接");
 
     const liveGatedOff = deriveSettingsSummaries({
@@ -861,7 +845,8 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
       agentBridgeState: null,
       liveAvailable: false
     });
-    expect(liveGatedOff.voiceSearchLive).toBe("未开启");
+    expect(liveGatedOff.liveSettings).toBe("未开启");
+    expect(liveGatedOff.subtitleRecognition).toBe("未开启");
 
     const host = await mountPanel({
       "get-settings": () => ({ ok: true, settings: { asrAutoFallback: "always", videoCacheMaxMb: 150, enableDebugLogs: false } }),
@@ -875,7 +860,8 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
       })
     });
     await waitForFast(() => {
-      expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("已开启");
+      expect(host.querySelector("#subtitleRecognitionSummary")?.textContent).toBe("已开启");
+      expect(host.querySelector("#liveSettingsSummary")?.textContent).toBe("未开启");
     });
     expect(host.querySelector("#openSystemHubBtn .biliscript-entry-summary-text")).toBeNull();
     expect(host.querySelector("#systemHubSubtitle")?.textContent).toBe("快捷键 · 缓存备份 · 外部连接");

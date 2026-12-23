@@ -73,7 +73,7 @@
       "aliases": ["添加平台", "语音识别平台", "语音转写", "ASR"],
       "path": ["语音与联网搜索", "语音转写平台"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "asr" },
+        "extension": { "view": "subtitle-recognition", "capability": "asr", "path": ["字幕识别", "语音转写平台"] },
         "android": { "section": "voice_search", "segment": "asr", "path": ["语音与联网搜索", "语音识别平台"] }
       }
     },
@@ -83,7 +83,7 @@
       "aliases": ["自动转写", "按需转写", "转写策略", "无字幕"],
       "path": ["语音与联网搜索", "转写策略"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "asr" }
+        "extension": { "view": "subtitle-recognition", "capability": "asr", "path": ["字幕识别", "识别策略"] }
       }
     },
     {
@@ -92,7 +92,7 @@
       "aliases": ["离线模型", "本地模型", "下载模型", "离线转写", "离线语音"],
       "path": ["语音与联网搜索", "离线模型"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "asr" }
+        "extension": { "view": "subtitle-recognition", "capability": "asr", "path": ["字幕识别", "语音转写", "离线模型"] }
       }
     },
     {
@@ -101,7 +101,7 @@
       "aliases": ["直播字幕", "实时字幕", "流式识别", "字幕平台"],
       "path": ["语音与联网搜索", "直播字幕"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "asr" },
+        "extension": { "view": "subtitle-recognition", "capability": "asr", "path": ["字幕识别", "直播字幕"] },
         "android": { "section": "voice_search", "segment": "asr", "title": "实时字幕识别平台", "path": ["语音与联网搜索", "实时字幕"] }
       }
     },
@@ -111,7 +111,7 @@
       "aliases": ["OCR", "画面字幕", "画面文字", "识别画面", "本地识别", "转写策略", "优先级"],
       "path": ["语音与联网搜索", "转写策略"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "ocr" }
+        "extension": { "view": "subtitle-recognition", "capability": "ocr", "path": ["字幕识别", "识别策略"] }
       }
     },
     {
@@ -138,7 +138,7 @@
       "aliases": ["添加平台", "联网搜索", "搜索平台", "search provider"],
       "path": ["语音与联网搜索", "搜索平台"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "search" },
+        "extension": { "view": "ai-prompt", "path": ["概览、对话与快捷指令", "联网搜索", "搜索平台"] },
         "android": { "section": "voice_search", "segment": "search" }
       }
     },
@@ -148,7 +148,7 @@
       "aliases": ["搜索顺序", "重置搜索平台", "排序", "平台顺序"],
       "path": ["语音与联网搜索", "搜索平台"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "search" }
+        "extension": { "view": "ai-prompt", "path": ["概览、对话与快捷指令", "联网搜索", "搜索平台"] }
       }
     },
     {
@@ -157,7 +157,7 @@
       "aliases": ["付费搜索", "搜索额度", "付费平台"],
       "path": ["语音与联网搜索", "搜索策略"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "search", "title": "允许智能搜索使用付费平台" },
+        "extension": { "view": "ai-prompt", "title": "允许智能搜索使用付费平台", "path": ["概览、对话与快捷指令", "联网搜索", "搜索策略"] },
         "android": { "section": "voice_search", "segment": "search" }
       }
     },
@@ -167,7 +167,7 @@
       "aliases": ["搜索次数", "搜索上限", "工具调用", "最大搜索"],
       "path": ["语音与联网搜索", "搜索策略"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "search" }
+        "extension": { "view": "ai-prompt", "path": ["概览、对话与快捷指令", "联网搜索", "搜索策略"] }
       }
     },
     {
@@ -194,7 +194,7 @@
       "aliases": ["伴看平台", "添加平台", "实时伴看", "live"],
       "path": ["语音与联网搜索", "实时伴看平台"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+        "extension": { "view": "live", "capability": "live", "path": ["实时伴看", "实时伴看平台"] }
       }
     },
     {
@@ -203,7 +203,7 @@
       "aliases": ["音量", "伴看声音", "实时伴看音量"],
       "path": ["语音与联网搜索", "伴看语音与画面"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+        "extension": { "view": "live", "capability": "live", "path": ["实时伴看", "伴看语音与画面"] }
       }
     },
     {
@@ -212,7 +212,7 @@
       "aliases": ["语速", "伴看速度", "实时伴看语速"],
       "path": ["语音与联网搜索", "伴看语音与画面"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+        "extension": { "view": "live", "capability": "live", "path": ["实时伴看", "伴看语音与画面"] }
       }
     },
     {
@@ -221,7 +221,7 @@
       "aliases": ["视频原声", "共享声音", "伴看声音"],
       "path": ["语音与联网搜索", "伴看语音与画面"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+        "extension": { "view": "live", "capability": "live", "path": ["实时伴看", "伴看语音与画面"] }
       }
     },
     {
@@ -230,7 +230,7 @@
       "aliases": ["降低视频音量", "播报优先", "伴看语音"],
       "path": ["语音与联网搜索", "伴看语音与画面"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+        "extension": { "view": "live", "capability": "live", "path": ["实时伴看", "伴看语音与画面"] }
       }
     },
     {
@@ -239,7 +239,7 @@
       "aliases": ["低带宽", "画面采集", "省流量", "画面"],
       "path": ["语音与联网搜索", "伴看语音与画面"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+        "extension": { "view": "live", "capability": "live", "path": ["实时伴看", "伴看语音与画面"] }
       }
     },
     {
@@ -248,7 +248,7 @@
       "aliases": ["直播间", "授权直播间", "伴看权限", "B 站直播间", "直播字幕"],
       "path": ["语音与联网搜索", "B 站直播间"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "live" }
+        "extension": { "view": "subtitle-recognition", "capability": "live", "path": ["字幕识别", "B 站直播间"] }
       }
     },
     {
@@ -551,7 +551,7 @@
       "aliases": ["语音合成", "TTS", "朗读引擎", "系统语音"],
       "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "tts" },
+        "extension": { "view": "appearance", "path": ["外观、朗读与播放器", "语音合成", "朗读设置"] },
         "android": { "section": "voice_search", "segment": "tts", "title": "默认朗读平台", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
       }
     },
@@ -561,7 +561,7 @@
       "aliases": ["朗读音色", "声音", "系统音色", "voice"],
       "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "tts" },
+        "extension": { "view": "appearance", "path": ["外观、朗读与播放器", "语音合成", "朗读设置"] },
         "android": { "section": "voice_search", "segment": "tts", "title": "系统音色", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
       }
     },
@@ -571,7 +571,7 @@
       "aliases": ["朗读语速", "语速调节", "speed"],
       "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "tts" },
+        "extension": { "view": "appearance", "path": ["外观、朗读与播放器", "语音合成", "朗读设置"] },
         "android": { "section": "voice_search", "segment": "tts", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
       }
     },
@@ -590,7 +590,7 @@
       "aliases": ["朗读试听", "预览", "停止试听"],
       "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "tts" },
+        "extension": { "view": "appearance", "path": ["外观、朗读与播放器", "语音合成", "朗读设置"] },
         "android": { "section": "voice_search", "segment": "tts", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
       }
     },
@@ -600,7 +600,7 @@
       "aliases": ["添加平台", "新增朗读平台", "朗读平台"],
       "path": ["语音合成", "云端平台"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "tts" },
+        "extension": { "view": "appearance", "path": ["外观、朗读与播放器", "语音合成", "朗读平台"] },
         "android": { "section": "voice_search", "segment": "tts", "path": ["语音与联网搜索", "语音合成", "朗读平台"] }
       }
     },

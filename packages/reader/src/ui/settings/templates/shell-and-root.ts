@@ -52,14 +52,25 @@ export function buildSettingsRootViewHtml(): string {
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openVoiceSearchLiveBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
-            ${rootIcon("audioLines")}
+          <button id="${ids.openSubtitleRecognitionBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+            ${rootIcon("captions")}
             <span class="biliscript-entry-copy">
-              <span id="${ids.voiceSearchLiveLabel}" class="biliscript-set-label">语音、搜索与伴看</span>
-              <span id="${ids.voiceSearchLiveSubtitle}" class="biliscript-entry-subtitle">语音转写 · 语音合成 · 联网搜索 · 实时伴看</span>
+              <span id="${ids.subtitleRecognitionLabel}" class="biliscript-set-label">字幕识别</span>
+              <span id="${ids.subtitleRecognitionSubtitle}" class="biliscript-entry-subtitle">语音转写 · 画面字幕</span>
             </span>
             <span class="biliscript-entry-summary">
-              <span id="${ids.voiceSearchLiveSummary}" class="biliscript-entry-summary-text">未开启</span>
+              <span id="${ids.subtitleRecognitionSummary}" class="biliscript-entry-summary-text">未开启</span>
+              ${CHEVRON_RIGHT_SVG}
+            </span>
+          </button>
+          <button id="${ids.openLiveSettingsBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+            ${rootIcon("audioLines")}
+            <span class="biliscript-entry-copy">
+              <span class="biliscript-set-label">实时伴看</span>
+              <span class="biliscript-entry-subtitle">平台 · 语音与画面</span>
+            </span>
+            <span class="biliscript-entry-summary">
+              <span id="${ids.liveSettingsSummary}" class="biliscript-entry-summary-text">未开启</span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>

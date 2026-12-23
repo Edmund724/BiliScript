@@ -224,7 +224,7 @@ describe("TTS 后台防御判空与界面门控", () => {
     const ffSettingsHost = await mountSettingsPanelInScheme("moz-extension");
     expect(ffSettingsHost.querySelector("#speechVoiceVolume")?.closest<HTMLElement>(".biliscript-slider-row")?.hidden).toBe(true);
     expect(ffSettingsHost.querySelector("#chatPreferencesHeading")?.textContent).toBe("对话阅读");
-    expect(ffSettingsHost.querySelector("#voiceSearchLiveSubtitle")?.textContent).toBe("语音转写 · 画面字幕 · 联网搜索");
+    expect(ffSettingsHost.querySelector("#subtitleRecognitionSubtitle")?.textContent).toBe("语音转写 · 画面字幕");
 
     installSettingsPanelBus({
       "get-settings": () => ({
@@ -376,49 +376,51 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
     expect(chBtn.disabled).toBe(true);
   });
 
-  it("Firefox 下设置面板隐藏实时伴看胶囊并降级标题、不拉取 MOSS-LIVE 平台，Chromium 正常可进", async () => {
+  it("Firefox 下隐藏实时伴看根入口且不拉取 MOSS-LIVE 平台，Chromium 实时伴看独立成页", async () => {
     const panel = await import("../../apps/extension/src/ui/settings-panel.js");
     const ffSent: unknown[] = [];
     const ffHost = await mountSettingsPanelInScheme("moz-extension", ffSent);
-    const ffEntryBtn = ffHost.querySelector<HTMLButtonElement>("#openVoiceSearchLiveBtn")!;
-    const ffEntryLabel = ffHost.querySelector<HTMLElement>("#voiceSearchLiveLabel")!;
-    const ffLiveTab = ffHost.querySelector<HTMLButtonElement>("#voiceSearchLiveTabLive")!;
-    const ffLivePanel = ffHost.querySelector<HTMLElement>("#voiceSearchLivePanelLive")!;
-    const ffSubpage = ffHost.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")!;
+    const ffRecognitionBtn = ffHost.querySelector<HTMLButtonElement>("#openSubtitleRecognitionBtn")!;
+    const ffEntryLabel = ffHost.querySelector<HTMLElement>("#subtitleRecognitionLabel")!;
+    const ffLiveBtn = ffHost.querySelector<HTMLButtonElement>("#openLiveSettingsBtn")!;
+    const ffLiveSubpage = ffHost.querySelector<HTMLElement>("#biliscriptSettingsSubpageLive")!;
+    const ffRecognitionSubpage = ffHost.querySelector<HTMLElement>("#biliscriptSettingsSubpageSubtitleRecognition")!;
 
-    expect(ffEntryLabel.textContent?.trim()).toBe("语音与联网搜索");
-    expect(ffLiveTab.hidden).toBe(true);
-    expect(ffLiveTab.getAttribute("aria-hidden")).toBe("true");
-    expect(ffLivePanel.hidden).toBe(true);
+    expect(ffEntryLabel.textContent?.trim()).toBe("字幕识别");
+    expect(ffRecognitionBtn.hidden).toBe(false);
+    expect(ffLiveBtn.hidden).toBe(true);
+    expect(ffLiveBtn.getAttribute("aria-hidden")).toBe("true");
+    expect(ffLiveSubpage.hidden).toBe(true);
     expect(ffSent).toEqual([]);
 
     await panel.openLiveSettings("live");
-    expect(ffSubpage.hidden).toBe(true);
+    expect(ffLiveSubpage.hidden).toBe(true);
     expect(ffHost.querySelector<HTMLElement>("#biliscriptSettingsRootView")?.hidden).toBe(false);
 
-    ffEntryBtn.click();
-    expect(ffSubpage.hidden).toBe(false);
-    expect(ffHost.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("语音与联网搜索");
-    expect(ffHost.querySelector<HTMLElement>("#voiceSearchLivePanelAsr")?.hidden).toBe(false);
+    ffRecognitionBtn.click();
+    expect(ffRecognitionSubpage.hidden).toBe(false);
+    expect(ffHost.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("字幕识别");
+    expect(ffHost.querySelector<HTMLElement>("#subtitleRecognitionAsrSection")?.hidden).toBe(false);
     expect(ffHost.querySelector('[data-settings-section="offline-asr-model"]')).not.toBeNull();
-    expect(ffLivePanel.hidden).toBe(true);
+    expect(ffHost.querySelector<HTMLElement>("#ocrPreferences")?.hidden).toBe(false);
 
     const chSent: unknown[] = [];
     const chHost = await mountSettingsPanelInScheme("chrome-extension", chSent);
-    const chEntryLabel = chHost.querySelector<HTMLElement>("#voiceSearchLiveLabel")!;
-    const chLiveTab = chHost.querySelector<HTMLButtonElement>("#voiceSearchLiveTabLive")!;
-    const chLivePanel = chHost.querySelector<HTMLElement>("#voiceSearchLivePanelLive")!;
-    const chSubpage = chHost.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")!;
+    const chEntryLabel = chHost.querySelector<HTMLElement>("#subtitleRecognitionLabel")!;
+    const chLiveBtn = chHost.querySelector<HTMLButtonElement>("#openLiveSettingsBtn")!;
+    const chLiveSubpage = chHost.querySelector<HTMLElement>("#biliscriptSettingsSubpageLive")!;
+    const chRecognitionSubpage = chHost.querySelector<HTMLElement>("#biliscriptSettingsSubpageSubtitleRecognition")!;
 
-    expect(chEntryLabel.textContent?.trim()).toBe("语音、搜索与伴看");
-    expect(chLiveTab.hidden).toBe(false);
+    expect(chEntryLabel.textContent?.trim()).toBe("字幕识别");
+    expect(chLiveBtn.hidden).toBe(false);
     expect(chSent).toHaveLength(1);
     await panel.openLiveSettings("live");
-    expect(chSubpage.hidden).toBe(false);
-    expect(chLivePanel.hidden).toBe(false);
-    expect(chHost.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("语音、搜索与伴看");
+    expect(chLiveSubpage.hidden).toBe(false);
+    expect(chHost.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("实时伴看");
     expect(chHost.querySelector('[data-settings-section="offline-asr-model"]')).toBeNull();
-    chHost.querySelector<HTMLButtonElement>("#voiceSearchLiveTabAsr")!.click();
+    chHost.querySelector<HTMLButtonElement>("#biliscript-reading-settings-back-btn")!.click();
+    chHost.querySelector<HTMLButtonElement>("#openSubtitleRecognitionBtn")!.click();
+    expect(chRecognitionSubpage.hidden).toBe(false);
     expect(chHost.querySelector('[data-settings-section="offline-asr-model"]')).not.toBeNull();
   });
 
