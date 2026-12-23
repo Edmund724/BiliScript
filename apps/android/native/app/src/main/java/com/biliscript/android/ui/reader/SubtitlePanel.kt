@@ -783,7 +783,7 @@ internal fun SubtitlePanel(
                                     modifier = Modifier.testTag("subtitle_copy_summary")
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("分享到 AI App", color = colors.textPrimary) },
+                                    text = { Text("发给 AI", color = colors.textPrimary) },
                                     onClick = {
                                         showOptionsMenu = false
                                         deliver = videoOpening.copy(mode = VideoOpenMode.SHARE)

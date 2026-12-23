@@ -104,9 +104,7 @@ internal fun VideoOpeningSettings(store: ReaderStore) {
     SettingsGroupCard(title = "打开视频") {
         SettingsSegmentedField(
             title = "视频打开方式",
-            options = VideoOpenMode.entries.map {
-                BiliSegmentOption(it, if (it == VideoOpenMode.COPY) "复制字幕" else it.label)
-            },
+            options = VideoOpenMode.entries.map { BiliSegmentOption(it, it.label) },
             selected = opening.mode,
             onSelect = { store.setVideoOpening(opening.copy(mode = it)) },
             testTag = "settings_video_open_mode_segment",

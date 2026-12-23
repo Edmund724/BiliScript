@@ -44,7 +44,7 @@
 ```
 
 - 如果客户端打不开 GitHub 或读到旧版，直接粘贴 [「直接读取 B 站公开字幕」一节](../skills/biliscript/SKILL.md#直接读取-b-站公开字幕)，或上传 `SKILL.md` 作为附件。
-- 如果客户端无法访问 B 站接口或下载字幕，可从浏览器扩展导出 TXT，或用 [BiliScript Android 的「复制字幕和提示词」](../apps/android/README.md#视频打开方式)把带时间戳的字幕发给它。
+- 如果客户端无法访问 B 站接口或下载字幕，可从浏览器扩展导出 TXT，或用 [BiliScript Android 的「复制字幕」](../apps/android/README.md#视频打开方式)把带时间戳的字幕发给它。
 
 经常用 ChatGPT 的 dot 处理视频，也可以在自己的电脑上安装 Skill。在这台电脑上打开 ChatGPT 桌面应用，进入 dot 个人资料的 `Computers`，确认访问范围后授权连接，再让 dot 在本机使用 `biliscript`。使用期间需保持电脑在线、应用开启。详见 [OpenAI 的 dot 电脑连接说明](https://learn.chatgpt.com/docs/dots/computers-and-apps)。
 

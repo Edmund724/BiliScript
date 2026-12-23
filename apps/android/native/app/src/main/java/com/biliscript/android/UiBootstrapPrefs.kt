@@ -5,7 +5,7 @@ import android.content.Context
 import org.json.JSONObject
 
 internal enum class VideoOpenMode(val label: String) {
-    READER("应用内打开"), COPY("复制字幕和提示词"), SHARE("转发到 AI App")
+    READER("应用内"), COPY("复制字幕"), SHARE("发给 AI")
 }
 
 internal enum class VideoDelivery(val label: String) {

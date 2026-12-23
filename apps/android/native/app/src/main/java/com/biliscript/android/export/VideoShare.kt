@@ -111,7 +111,7 @@ internal fun Context.dispatchSummary(text: String, opening: VideoOpening): Boole
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         }
     }
-    val outgoing = if (target == null) Intent.createChooser(intent, "分享到 AI App").excludeReader(this) else intent
+    val outgoing = if (target == null) Intent.createChooser(intent, "发给 AI").excludeReader(this) else intent
     ArtifactExporter.launchIntentSafely(this, outgoing)
     return true
 }
