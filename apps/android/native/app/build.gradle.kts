@@ -66,9 +66,6 @@ fun resolveReleaseSigning(): ResolvedReleaseSigning? {
 }
 
 val releaseSigning = resolveReleaseSigning()
-val evaluateAsr = providers.environmentVariable("BILISCRIPT_ASR_EVAL").orNull == "1"
-// 增量打包移除模型后仍可能保留大块 ZIP 空间，评测与常规仪器包单独构建。
-if (evaluateAsr) layout.buildDirectory.set(layout.projectDirectory.dir("build/asr-eval"))
 
 android {
     namespace = "com.biliscript.android"
@@ -76,12 +73,6 @@ android {
     buildToolsVersion = "36.0.0"
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/native-widgets").path)
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/cross-platform").path)
-    if (evaluateAsr) {
-        sourceSets.getByName("androidTest").apply {
-            kotlin.directories.add(workspace.resolve("eval/asr/android/src").path)
-            assets.directories.add(workspace.resolve("eval/out/android-asr/assets").path)
-        }
-    }
 
     sourceSets.getByName("main").assets.directories.add(
         layout.buildDirectory.dir("generated/settingsSearchAssets").get().asFile.path
@@ -266,7 +257,4 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    if (evaluateAsr) {
-        androidTestImplementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
-    }
 }
