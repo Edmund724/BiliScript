@@ -180,6 +180,16 @@ internal class ReaderStore(
         }
     }
 
+    fun saveChatModel(providerId: String, model: String, onFailure: () -> Unit) {
+        enqueueEdit {
+            updateSettings(
+                JSONObject().put("defaultModel", providerId).put("defaultAiModel", model)
+            ).onFailure {
+                withContext(Dispatchers.Main) { onFailure() }
+            }
+        }
+    }
+
     suspend fun completeOnboarding(): Result<MobileSettings> =
         updateSettings(JSONObject().put("onboarded", true))
 

@@ -88,6 +88,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
@@ -212,7 +213,8 @@ internal fun ChatComposerBar(
     onRequestFullSheet: () -> Unit,
     modifier: Modifier = Modifier,
     autoFocus: Boolean = false,
-    isVideoContext: Boolean = true
+    isVideoContext: Boolean = true,
+    onModelSelect: ((ChatModelChoice) -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
@@ -580,13 +582,15 @@ internal fun ChatComposerBar(
                             ) {
                                 if (activeModelChoice != null) {
                                     ProviderLogo(
-                                        presetId = activeModelChoice.provider.presetId,
+                                        presetId = activeModelChoice.provider.presetId.ifBlank {
+                                            activeModelChoice.provider.id
+                                        },
                                         boxSize = 20.dp,
                                         markSize = 18.dp
                                     )
                                 }
                                 Text(
-                                    text = activeModelChoice?.shortLabel ?: "默认模型",
+                                    text = activeModelChoice?.shortLabel ?: modelPicker.emptyLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.textPrimary,
                                     maxLines = 1,
@@ -636,21 +640,36 @@ internal fun ChatComposerBar(
                                         )
                                     }
                                 } else {
-                                    groupedModels.forEach { (providerName, choices) ->
-                                        Text(
-                                            text = providerName,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.textFaint,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                    groupedModels.forEach { (providerName, providerChoices) ->
+                                        Row(
                                             modifier = Modifier.padding(
                                                 start = BiliScriptSpacing.group,
                                                 end = BiliScriptSpacing.group,
                                                 top = BiliScriptSpacing.related,
                                                 bottom = BiliScriptSpacing.detail
+                                            ),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+                                        ) {
+                                            providerChoices.firstOrNull()?.let { choice ->
+                                                ProviderLogo(
+                                                    presetId = choice.provider.presetId.ifBlank {
+                                                        choice.provider.id
+                                                    },
+                                                    boxSize = 16.dp,
+                                                    markSize = 14.dp
+                                                )
+                                            }
+                                            Text(
+                                                text = providerName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.textFaint,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
                                             )
-                                        )
-                                        choices.forEach { choice ->
+                                        }
+                                        providerChoices.forEach { choice ->
                                             val isSelected = choice == activeModelChoice
                                             DropdownMenuItem(
                                                 text = {
@@ -661,8 +680,8 @@ internal fun ChatComposerBar(
                                                     ) {
                                                         Text(
                                                             text = choice.shortLabel,
-                                                            style = BiliScriptTheme.typography.option(isSelected),
-                                                            color = if (isSelected) colors.accent else colors.textPrimary,
+                                                            style = BiliScriptTheme.typography.option(false),
+                                                            color = colors.textPrimary,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.StartEllipsis,
                                                             modifier = Modifier.weight(1f)
@@ -681,14 +700,20 @@ internal fun ChatComposerBar(
                                                 },
                                                 onClick = {
                                                     modelMenuOpen = false
-                                                    onDraftChange(
-                                                        draft.copy(
-                                                            overrideProviderId = choice.providerId,
-                                                            overrideModel = choice.model
+                                                    if (onModelSelect != null) {
+                                                        onModelSelect(choice)
+                                                    } else {
+                                                        onDraftChange(
+                                                            draft.copy(
+                                                                overrideProviderId = choice.providerId,
+                                                                overrideModel = choice.model
+                                                            )
                                                         )
-                                                    )
+                                                    }
                                                 },
-                                                modifier = Modifier.testTag("chat_model_option_${choice.model}")
+                                                modifier = Modifier
+                                                    .semantics { selected = isSelected }
+                                                    .testTag("chat_model_option_${choice.model}")
                                             )
                                         }
                                     }

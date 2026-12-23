@@ -74,15 +74,20 @@ internal fun OverviewIntro(
     text: String,
     hasConclusion: Boolean,
     streaming: Boolean,
-    action: @Composable () -> Unit
+    action: (@Composable () -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
     val tag = if (streaming) "stream" else "summary"
     val modifier = Modifier.fillMaxWidth().testTag("reader_overview_summary_section")
     if (!hasConclusion) {
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
-            OverviewText(text, tag, Modifier.weight(1f), streaming)
-            action()
+            OverviewText(
+                text,
+                tag,
+                if (action != null) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+                streaming
+            )
+            action?.invoke()
         }
         return
     }
@@ -110,7 +115,9 @@ internal fun OverviewIntro(
             }
             OverviewText(text, tag, streaming = streaming)
         }
-        Box(Modifier.align(Alignment.TopEnd)) { action() }
+        if (action != null) {
+            Box(Modifier.align(Alignment.TopEnd)) { action() }
+        }
     }
 }
 

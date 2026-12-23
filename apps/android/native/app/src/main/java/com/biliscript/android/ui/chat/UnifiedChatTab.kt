@@ -353,7 +353,7 @@ internal fun UnifiedChatTab(
                         )
                     }
 
-                    val modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.currentDraft, uiState.settings)
+                    val modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.settings)
                     val conversationId = uiState.activeConversationId
                     ChatPanel(
                         dictationTarget = DictationTarget(store.host, conversationId) {
@@ -373,6 +373,7 @@ internal fun UnifiedChatTab(
                             draft = uiState.currentDraft,
                             onDraftChange = controller::updateDraft,
                             modelPicker = modelPicker,
+                            onModelSelect = controller::selectChatModel,
                             onThinkingLevelChange = controller::selectThinkingLevel,
                             errorMessage = uiState.errorMessage,
                             costGuardMessage = uiState.costGuardMessage,

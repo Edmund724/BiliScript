@@ -510,7 +510,7 @@ internal class ReaderWorkspaceController(
         val requestId = running?.requestId ?: taskKind.newRequestId()
         if (action != null) {
             pendingTranscription = PendingTranscription(current.clipKey, action, requestId)
-            // 提问只请求一次回答，转写完成时不再附带触发自动总结。
+            // 提问只请求一次回答，转写完成时不再附带触发自动概览。
             if (action !is AfterTranscription.Delivery) drafts.attemptedOverviews.add(current.clipKey)
         }
         if (running != null) return publishState()
@@ -655,6 +655,14 @@ internal class ReaderWorkspaceController(
         requestOverviewGeneration(forceRefresh = true, costConfirmed = false, deep = true)
     }
 
+    fun retryOverviewGeneration() {
+        requestOverviewGeneration(
+            forceRefresh = true,
+            costConfirmed = false,
+            deep = latestOverviewDeep
+        )
+    }
+
     fun confirmOverviewCostGuard() {
         overviewCostGuardMessage = null
         publishState()
@@ -676,6 +684,8 @@ internal class ReaderWorkspaceController(
     }
 
     fun selectThinkingLevel(level: String) = chat.selectThinkingLevel(level)
+
+    fun selectChatModel(choice: ChatModelChoice) = chat.selectModel(choice)
 
     fun updateChatDraft(next: ChatComposerDraft) {
         drafts.chatByClip[activeDraftClipKey()] = next
@@ -1290,7 +1300,7 @@ internal class ReaderWorkspaceController(
                     taskLedger.remove(requestId)
                     overviewPreview.replace(null)
                     val msg = error.message?.takeIf { it.isNotBlank() }
-                        ?: "无法生成视频总结，请在设置中检查 AI 平台配置。"
+                        ?: "无法生成视频概览，请在设置中检查 AI 平台配置。"
                     if (msg.startsWith("费用确认：")) {
                         overviewCostGuardMessage = msg
                     } else {

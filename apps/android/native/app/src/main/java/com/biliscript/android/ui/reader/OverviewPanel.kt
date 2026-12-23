@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,7 +59,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 private const val SUMMARY_LINES = 3
 private const val CHAPTER_LINES = 2
-private const val GENERATING_SUMMARY = "正在生成总结…"
+private const val GENERATING_OVERVIEW = "正在生成概览…"
 
 internal fun isAiConfigMissingError(error: String?): Boolean {
     val msg = error?.trim().orEmpty()
@@ -159,7 +158,7 @@ internal fun OverviewPanel(
                 ) {
                     Text(
                         text = errorMessage?.takeIf { isAiConfigMissingError(it) }
-                            ?: "添加 AI 服务后就能总结视频和提问。",
+                            ?: "添加 AI 服务后就能生成概览和提问。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -184,55 +183,30 @@ internal fun OverviewPanel(
                     scanningVideo -> "正在识别画面字幕，可在「字幕」页查看进度。"
                     !hasSubtitles && asrEligible -> "没有可用字幕。转写会将音频发送给所选平台，可能产生费用。"
                     !hasSubtitles -> "暂时无法获取字幕，请在「字幕」页查看原因。"
-                    summaryIncludeComments && summaryIncludeDanmaku -> "总结将参考字幕、热门评论和弹幕。"
-                    summaryIncludeComments -> "总结将参考字幕和热门评论。"
-                    summaryIncludeDanmaku -> "总结将参考字幕和弹幕。"
+                    summaryIncludeComments && summaryIncludeDanmaku -> "概览将参考字幕、热门评论和弹幕。"
+                    summaryIncludeComments -> "概览将参考字幕和热门评论。"
+                    summaryIncludeDanmaku -> "概览将参考字幕和弹幕。"
                     else -> null
                 }
                 if (description != null && errorMessage.isNullOrBlank()) {
                     Text(description, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                 }
                 if (canGenerate) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                    ) {
-                        BiliPrimaryButton(
-                            text = when {
-                                !hasSubtitles -> "转写并总结"
-                                !errorMessage.isNullOrBlank() -> "重试"
-                                else -> "生成总结"
-                            },
-                            onClick = onGenerateOverview,
-                            modifier = Modifier.testTag("reader_overview_generate")
-                        )
-                        OverviewTextAction(
-                            text = "深入总结一次",
-                            icon = Icons.Outlined.Lightbulb,
-                            onClick = onDeepGenerate,
-                            modifier = Modifier.testTag("reader_overview_deep_generate")
-                        )
-                    }
+                    BiliPrimaryButton(
+                        text = when {
+                            !hasSubtitles -> "转写并生成概览"
+                            !errorMessage.isNullOrBlank() -> "重试"
+                            else -> "生成概览"
+                        },
+                        onClick = onGenerateOverview,
+                        modifier = Modifier.testTag("reader_overview_generate")
+                    )
                 }
                 return@summary
             }
 
-            val readAll: @Composable () -> Unit = {
-                if (!isBusy) SpeechButton(speech, "overview", "朗读概览全文") {
-                    speechTextFromMarkdown(buildList {
-                        add(overview.summary)
-                        overview.chapters.ifEmpty { sourceChapters }.forEach {
-                            add(it.title)
-                            add(it.summary)
-                        }
-                        addAll(overview.communitySupplement)
-                    }.joinToString("\n"))
-                }
-            }
             if (overview.summary.isNotBlank()) {
-                OverviewIntro(overview.summary, overview.hasConclusion, streaming = false, action = readAll)
-            } else {
-                Box(Modifier.align(Alignment.End)) { readAll() }
+                OverviewIntro(overview.summary, overview.hasConclusion, streaming = false)
             }
         }
 
@@ -305,7 +279,7 @@ internal fun OverviewPanel(
         }
         if (overview.summary.isBlank() && chapters.isEmpty()) {
             Text(
-                text = "未获取到视频总结。",
+                text = "未获取到视频概览。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary
             )
@@ -313,29 +287,46 @@ internal fun OverviewPanel(
         if (isBusy) {
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (isChainingAsr) "正在转写视频…" else "正在重新生成总结…",
+                    if (isChainingAsr) "正在转写视频…" else "正在重新生成概览…",
                     color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium
                 )
                 OverviewStop(isChainingAsr, cancel)
             }
-        } else if (canGenerate && !missingAiConfig) {
+        } else {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
-                modifier = Modifier.align(Alignment.End)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                OverviewTextAction(
-                    text = "深入总结一次",
-                    icon = Icons.Outlined.Lightbulb,
-                    onClick = onDeepGenerate,
-                    modifier = Modifier.testTag("reader_overview_deep_generate")
-                )
-                OverviewTextAction(
-                    text = if (hasSubtitles) "重新生成总结" else "转写并重新总结",
-                    icon = Icons.Outlined.Refresh,
-                    onClick = onForceRefresh,
-                    modifier = Modifier.testTag("reader_overview_refresh")
-                )
+                SpeechButton(speech, "overview", "朗读概览全文") {
+                    speechTextFromMarkdown(buildList {
+                        add(overview.summary)
+                        overview.chapters.ifEmpty { sourceChapters }.forEach {
+                            add(it.title)
+                            add(it.summary)
+                        }
+                        addAll(overview.communitySupplement)
+                    }.joinToString("\n"))
+                }
+                if (canGenerate && !missingAiConfig) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+                    ) {
+                        OverviewTextAction(
+                            text = "深入总结一次",
+                            icon = Icons.Outlined.Lightbulb,
+                            onClick = onDeepGenerate,
+                            modifier = Modifier.testTag("reader_overview_deep_generate")
+                        )
+                        OverviewTextAction(
+                            text = if (hasSubtitles) "重新生成概览" else "转写并重新生成概览",
+                            icon = Icons.Outlined.Refresh,
+                            onClick = onForceRefresh,
+                            modifier = Modifier.testTag("reader_overview_refresh")
+                        )
+                    }
+                }
             }
         }
     }
@@ -384,7 +375,12 @@ private fun OverviewProgress(
     val style = MaterialTheme.typography.bodyLarge
     Column(Modifier.fillMaxWidth().testTag("reader_overview_progress")) {
         if (text.isNotBlank()) {
-            OverviewIntro(text, preview?.hasConclusion == true, streaming = true) { OverviewStop(false, onCancel) }
+            OverviewIntro(
+                text,
+                preview?.hasConclusion == true,
+                streaming = true,
+                action = { OverviewStop(false, onCancel) }
+            )
             return@Column
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -404,8 +400,7 @@ private fun OverviewProgress(
                         text = if (isChainingAsr) {
                             subtitleProgress.ifBlank { "正在转写视频…" }
                         } else {
-                            preview?.progress.orEmpty().ifBlank { GENERATING_SUMMARY }
-                                .replaceFirst("正在生成概览…", GENERATING_SUMMARY)
+                            preview?.progress.orEmpty().ifBlank { GENERATING_OVERVIEW }
                         },
                         style = tabularNumberStyle(MaterialTheme.typography.bodyMedium),
                         color = colors.textSecondary
@@ -421,7 +416,7 @@ private fun OverviewProgress(
 @Composable
 internal fun OverviewStop(isChainingAsr: Boolean, onCancel: () -> Unit) {
     BiliTouchIconButton(
-        contentDescription = if (isChainingAsr) "停止转写并取消总结" else "停止生成总结",
+        contentDescription = if (isChainingAsr) "停止转写并取消概览" else "停止生成概览",
         tint = BiliScriptTheme.colors.textSecondary,
         onClick = onCancel,
         modifier = Modifier.testTag("reader_overview_cancel")

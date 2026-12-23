@@ -218,6 +218,8 @@ internal class UnifiedChatController(
 
     fun selectThinkingLevel(level: String) = chat.selectThinkingLevel(level)
 
+    fun selectChatModel(choice: ChatModelChoice) = chat.selectModel(choice)
+
     fun updateDraft(next: ChatComposerDraft) {
         draft = next
         publishState()

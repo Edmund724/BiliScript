@@ -480,9 +480,7 @@ internal fun ReaderWorkspaceScreen(
                             onOpenAsrSettings = openAsrSettings,
                             summaryIncludeComments = settings.summaryIncludeComments,
                             summaryIncludeDanmaku = settings.summaryIncludeDanmaku,
-                            onForceRefresh = {
-                                activeController.requestOverviewGeneration(forceRefresh = true, costConfirmed = false)
-                            },
+                            onForceRefresh = activeController::retryOverviewGeneration,
                             onDeepGenerate = activeController::requestDeepOverviewOnce,
                             onConfirmCostGuard = activeController::confirmOverviewCostGuard,
                             onDismissCostGuard = activeController::dismissOverviewCostGuard,
@@ -506,7 +504,8 @@ internal fun ReaderWorkspaceScreen(
                     chatStream = activeController.chatStream,
                     draft = uiState.currentChatDraft,
                     onDraftChange = activeController::updateChatDraft,
-                    modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.currentChatDraft, settings),
+                    modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, settings),
+                    onModelSelect = activeController::selectChatModel,
                     onThinkingLevelChange = activeController::selectThinkingLevel,
                     errorMessage = uiState.chatError,
                     costGuardMessage = uiState.chatCostGuardMessage,

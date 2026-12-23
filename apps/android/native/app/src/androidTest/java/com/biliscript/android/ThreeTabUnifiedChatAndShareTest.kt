@@ -138,7 +138,8 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithTag("chat_model_selector").assertTextContains(other.models.single())
             composeRule.onNodeWithTag("chat_error_banner").assertDoesNotExist()
             composeRule.onNodeWithText("配置 API Key 后即可在应用内对话。").assertDoesNotExist()
-            assertEquals(primary.id, store.settings.value.defaultModel)
+            assertEquals(other.id, store.settings.value.defaultModel)
+            assertEquals(other.models.single(), store.settings.value.defaultAiModel)
         }
     }
 

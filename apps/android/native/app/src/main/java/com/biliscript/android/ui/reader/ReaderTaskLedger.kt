@@ -124,7 +124,7 @@ internal class ReaderTaskLedger {
     }
 
     fun applyEventSnapshot(tasks: List<ActiveTaskItem>, chat: ChatTaskFilter): SnapshotAdoption {
-        // 首次订阅的快照可能早于自动总结注册，缺少任务不代表生成已结束。
+        // 首次订阅的快照可能早于自动概览注册，缺少任务不代表生成已结束。
         val overview = tasks.firstOrNull { it.kind == TaskKind.Overview.wire }
         val localOverview = _activeTasks.firstOrNull { it.kind == TaskKind.Overview.wire }
         _activeTasks = if (overview == null && localOverview != null) tasks + localOverview else tasks

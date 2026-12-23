@@ -82,6 +82,13 @@ internal class ChatSessionEngine(
         }
     }
 
+    fun selectModel(choice: ChatModelChoice) {
+        store.saveChatModel(choice.providerId, choice.model) {
+            error = "模型选择保存失败，请重新选择。"
+            publish()
+        }
+    }
+
     fun reset() {
         conversation = null
         blockedProviderId = null
