@@ -1,5 +1,9 @@
 import { READING_RESET_ICON } from "../../reading-icons.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
+import {
+  SILICONFLOW_SENSEVOICE_MODEL_ID,
+  VAD_TIMESTAMP_HINT_LABEL
+} from "@biliscript/core/settings/presets";
 
 export function buildProvidersPagesHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
@@ -48,6 +52,8 @@ export function buildProvidersPagesHtml(): string {
         <div class="biliscript-set-h">画面字幕（本机）</div>
         <div id="${ids.ocrModelHost}"></div>
       </section>
+
+      ${buildLiveCaptionPreferencesHtml()}
     </div>
 
     <div id="${ids.subpageLive}" class="biliscript-settings-view" hidden>
@@ -146,9 +152,13 @@ export function buildAsrPreferencesHtml(): string {
             <div id="${ids.asrProvidersList}" class="ai-providers-list" data-search-ignore="true"></div>
             <p id="${ids.asrProvidersEmpty}" class="ai-providers-empty">暂无已配置平台</p>
           </div>
-        </section>
+          <p class="biliscript-set-hint">硅基流动的 ${SILICONFLOW_SENSEVOICE_MODEL_ID} 模型免费（${VAD_TIMESTAMP_HINT_LABEL}）。</p>
+        </section>`;
+}
 
-        <section class="biliscript-set-group" data-settings-section="live-caption">
+export function buildLiveCaptionPreferencesHtml(): string {
+  const ids = SETTINGS_PANEL_DOM_IDS;
+  return `<section id="${ids.liveCaptionPreferences}" class="biliscript-set-group" data-settings-section="live-caption">
           <div class="biliscript-set-h">直播字幕</div>
           <div class="biliscript-set-card">
             <div class="biliscript-set-row" data-setting-key="liveCaption.platform">

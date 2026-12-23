@@ -234,6 +234,7 @@ export function collectElements(host: HTMLElement) {
     asrProvidersList: byIdIn<HTMLElement>(dom.asrProvidersList),
     asrProvidersEmpty: byIdIn<HTMLElement>(dom.asrProvidersEmpty),
     addAsrProviderBtn: byIdIn<HTMLButtonElement>(dom.addAsrProviderBtn),
+    liveCaptionPreferences: byIdIn<HTMLElement>(dom.liveCaptionPreferences),
     liveCaptionPlatform: byIdIn<HTMLSelectElement>(dom.liveCaptionPlatform),
     liveCaptionPlatformHint: byIdIn<HTMLElement>(dom.liveCaptionPlatformHint),
     asrAutoFallback: byIdIn<HTMLSelectElement>(dom.asrAutoFallback),

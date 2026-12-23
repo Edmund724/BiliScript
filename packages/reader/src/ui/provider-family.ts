@@ -3,7 +3,6 @@ import {
   BUILTIN_OFFLINE_ASR_PRESET_ID,
   DEFAULT_SEARCH_PROVIDER_PRESET,
   SILICONFLOW_ASR_PRESET_ID,
-  SILICONFLOW_SENSEVOICE_PLATFORM_BADGE_LABEL,
   normalizeAsrStreamingLanguage
 } from "@biliscript/core/settings/presets";
 import { isKnownTimestamplessAsrModel } from "@biliscript/core/asr/asr-provider-normalize";
@@ -151,9 +150,7 @@ const ASR_FAMILY: FamilyRowDeclaration = {
     accessBadge: (preset, _hasSavedKey, item) => {
       const target = item ?? (preset ? { presetId: preset.id, baseUrl: preset.baseUrl, model: preset.model } : null);
       if (preset?.id === SILICONFLOW_ASR_PRESET_ID || isSiliconFlowAsrProvider(target)) {
-        return isKnownTimestamplessAsrModel(target)
-          ? SILICONFLOW_SENSEVOICE_PLATFORM_BADGE_LABEL
-          : SILICONFLOW_PAID_BADGE_LABEL;
+        return isKnownTimestamplessAsrModel(target) ? "" : SILICONFLOW_PAID_BADGE_LABEL;
       }
       return "";
     },

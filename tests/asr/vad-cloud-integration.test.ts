@@ -10,7 +10,6 @@ import {
   SILICONFLOW_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_BADGE_LABEL,
   SILICONFLOW_SENSEVOICE_MODEL_ID,
-  SILICONFLOW_SENSEVOICE_PLATFORM_BADGE_LABEL,
   TENCENT_ASR_PRESET_ID,
   VAD_TIMESTAMP_HINT_LABEL
 } from "@biliscript/core/settings/presets";
@@ -169,7 +168,7 @@ describe("无时间戳云端 ASR 预设标注与归一化（#141）", () => {
     expect(serialized.upsert.supportsTimestamps).toBe(false);
   });
 
-  it("主预设包含必剪，硅基流动 SenseVoiceSmall 模型标注「免费 · VAD 辅助时间戳」、平台行标明「仅该模型免费 · VAD 辅助时间戳」且星辰为「按量计费」", () => {
+  it("主预设包含必剪，硅基流动 SenseVoiceSmall 模型标注「免费 · VAD 辅助时间戳」、平台行不挂免费提示且星辰为「按量计费」", () => {
     expect(ASR_PROVIDER_PRESETS.map((p) => p.id)).toEqual([
       BAILIAN_ASR_PRESET_ID,
       BUILTIN_OFFLINE_ASR_PRESET_ID,
@@ -196,8 +195,7 @@ describe("无时间戳云端 ASR 预设标注与归一化（#141）", () => {
         baseUrl: "https://api.siliconflow.cn/v1",
         model: SILICONFLOW_SENSEVOICE_MODEL_ID
       })
-    ).toBe(SILICONFLOW_SENSEVOICE_PLATFORM_BADGE_LABEL);
-    expect(SILICONFLOW_SENSEVOICE_PLATFORM_BADGE_LABEL).not.toBe(SILICONFLOW_SENSEVOICE_BADGE_LABEL);
+    ).toBe("");
 
     expect(
       PROVIDER_FAMILY_ROWS.asr.editor.accessBadge(sfPreset, true, {

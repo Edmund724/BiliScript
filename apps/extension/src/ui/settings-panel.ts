@@ -343,7 +343,8 @@ function applySiteSettingsGating(
   setElementGated(elements.ocrHint, !ocrAvailable);
   setElementGated(elements.subtitleRecognitionAsrSection, !asrAvailable);
   setElementGated(elements.ocrPreferences, !ocrAvailable);
-  setElementGated(elements.liveRoomPreferences, !liveAvailable);
+  setElementGated(elements.liveCaptionPreferences, !asrAvailable);
+  setElementGated(elements.liveRoomPreferences, !asrAvailable || !liveAvailable);
 
   elements.systemHubLabel.textContent = resolveSystemHubTitle(capabilities);
   elements.systemHubSubtitle.textContent = resolveSystemHubSubtitle(capabilities);
@@ -652,7 +653,6 @@ function enterSubtitleRecognition(): void {
     } else {
       ctx.offlineAsrModel = mountOfflineAsrModelPanel({
         container: elements.subtitleRecognitionAsrSection,
-        insertBefore: elements.liveRoomPreferences,
         onStatus: (text, isError) => setStatus(elements, text, isError)
       });
       void ctx.offlineAsrModel.refresh();

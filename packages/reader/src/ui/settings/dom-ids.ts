@@ -94,6 +94,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   asrProvidersList: "asrProvidersList",
   asrProvidersEmpty: "asrProvidersEmpty",
   addAsrProviderBtn: "addAsrProviderBtn",
+  liveCaptionPreferences: "liveCaptionPreferences",
   liveCaptionPlatform: "liveCaptionPlatform",
   liveCaptionPlatformHint: "liveCaptionPlatformHint",
   asrAutoFallback: "asrAutoFallback",
