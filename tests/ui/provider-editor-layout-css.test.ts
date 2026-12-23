@@ -37,18 +37,22 @@ describe("平台编辑 Modal：矮容器滚动与窄面板折行", () => {
     expect(form).toContain("min-height: 0");
   });
 
-  it("模型行在窄面板折行、输入框有可收缩的 flex 基准；底部动作可折行", () => {
+  it("模型行在窄面板保持单行不换行，输入盒与省略层弹性收缩且状态槽固定宽度；底部动作可折行", () => {
     const row = ruleBlock(PROVIDERS_CSS, ".provider-editor-model-row");
-    expect(row).toContain("flex-wrap: wrap");
-    const input = ruleBlock(
-      PROVIDERS_CSS,
-      ".provider-editor-model-row .provider-editor-model-id"
+    expect(row).toContain("flex-wrap: nowrap");
+    expect(row).toContain("min-width: 0");
+    expect(
+      ruleBlock(PROVIDERS_CSS, ":scope#biliscript-reading-view .provider-editor-model-box .provider-editor-model-value")
+    ).toContain("flex: 1 1 0");
+    expect(
+      ruleBlock(PROVIDERS_CSS, ":scope#biliscript-reading-view .provider-editor-model-box .provider-editor-model-value")
+    ).toContain("min-width: 0");
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-model-tail")).toContain("direction: rtl");
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-model-tail")).toContain(
+      "text-overflow: ellipsis"
     );
-    expect(input).toContain("flex: 1 1 160px");
-    expect(input).toContain("min-width: 0");
-    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-foot")).toContain(
-      "flex-wrap: wrap"
-    );
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-model-status")).toContain("width: 16px");
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-foot")).toContain("flex-wrap: wrap");
   });
 
   it("400px 窄面板：两层弹层都按视口宽度收缩（不横向溢出）", () => {
@@ -150,23 +154,28 @@ describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-save")).toContain("min-height: 32px");
   });
 
-  it("服务商编辑器仅主提交按钮使用主强调色，一次性次级操作退回中性灰并区分真禁用与繁忙态", () => {
+  it("服务商编辑器仅主提交按钮使用主强调色，获取模型/测试统一中性无框文字键并区分真禁用与繁忙态", () => {
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-save")).toContain("var(--biliscript-reader-accent)");
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-fetch-confirm")).toContain("var(--biliscript-reader-accent)");
 
     for (const selector of [
       ".provider-editor-test",
       ".provider-editor-model-test",
-      ".provider-editor-fetch",
-      ".provider-editor-linked-credential-btn",
-      ".provider-editor-fetch-retry"
+      ".provider-editor-fetch"
     ]) {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const baseMatch = PROVIDERS_CSS.match(new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`));
       const block = baseMatch?.[1] ?? "";
       expect(block, `${selector} 不应使用主强调色`).not.toContain("var(--biliscript-reader-accent");
-      expect(block, `${selector} 应使用中性灰底`).toContain("var(--btn-secondary-bg, var(--biliscript-reader-surface-2))");
+      expect(block, `${selector} 应为透明无框文字键`).toContain("background: transparent");
+      expect(block, `${selector} 应为透明无框文字键`).toContain("border: 0");
     }
+
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-model-result[data-state=\"ok\"]::before")).toContain(
+      "width: 6px"
+    );
+    expect(PROVIDERS_CSS).not.toContain(".provider-editor-model-badge");
+    expect(PROVIDERS_CSS).not.toContain('content: "未保存"');
 
     expect(PROVIDERS_CSS).toMatch(/\.provider-editor-save[\s\S]*\):disabled:not\(\[aria-busy="true"\]\):not\(\[data-busy="1"\]\)/);
     expect(PROVIDERS_CSS).toContain("var(--btn-disabled-bg)");

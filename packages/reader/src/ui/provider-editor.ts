@@ -15,7 +15,8 @@ import { mountPanelModalShell } from "./focus-scope.js";
 import { shakeFormTarget } from "./form-error-feedback.js";
 import { wireModelPicker } from "./model-picker.js";
 import { FetchModelsController } from "./provider-editor-fetch-dialog.js";
-import { modelRowHtml } from "./provider-editor-model-rows.js";
+import { modelRowHtml, syncModelRowTailDom } from "./provider-editor-model-rows.js";
+import { renderUiIcon } from "./icon-registry.js";
 import {
   DRAFT_INPUT_FIELDS,
   normalizeProtocolValue,
@@ -91,7 +92,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
     <section class="provider-editor-dialog" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}" tabindex="-1">
       <header class="provider-editor-head">
         <span class="provider-editor-title">${escapeHtml(title)}</span>
-        ${session.canDelete ? `<button type="button" class="provider-editor-delete" data-provider-editor-action="delete" title="删除该平台">删除</button>` : ""}
+        <button type="button" class="provider-editor-close" data-provider-editor-action="close" aria-label="关闭" title="关闭">${renderUiIcon("close")}</button>
       </header>
       <form class="provider-editor-form" novalidate>
         <div class="provider-editor-body">
@@ -111,7 +112,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
         <div class="provider-editor-field provider-editor-catalog">
           <div class="provider-editor-catalog-head">
             <label class="provider-editor-label">模型</label>
-            <button type="button" class="provider-editor-fetch" data-provider-editor-action="fetch-models">获取可用模型</button>
+            <button type="button" class="provider-editor-fetch" data-provider-editor-action="fetch-models">${renderUiIcon("download", { size: 14 })}<span>获取模型</span></button>
           </div>
           <div class="provider-editor-model-list">
             ${session.draft.models.map((m) => modelRowHtml(m)).join("")}
@@ -142,8 +143,11 @@ function buildDialogHtml(session: ProviderEditorSession): string {
         </div>
         <p class="provider-editor-status" role="status" aria-live="polite" hidden></p>
         <footer class="provider-editor-foot">
-          <button type="button" class="provider-editor-cancel" data-provider-editor-action="close">${escapeHtml(session.options.cancelLabel?.trim() || "取消")}</button>
-          <button type="submit" class="provider-editor-save" data-provider-editor-action="save">${escapeHtml(session.options.submitLabel?.trim() || "保存")}</button>
+          ${session.canDelete ? `<button type="button" class="provider-editor-delete" data-provider-editor-action="delete" title="删除该平台">${renderUiIcon("trash", { size: 14 })}<span>删除平台</span></button>` : ""}
+          <div class="provider-editor-foot-actions">
+            <button type="button" class="provider-editor-cancel" data-provider-editor-action="close">${escapeHtml(session.options.cancelLabel?.trim() || "取消")}</button>
+            <button type="submit" class="provider-editor-save" data-provider-editor-action="save">${escapeHtml(session.options.submitLabel?.trim() || "保存")}</button>
+          </div>
         </footer>
       </form>
     </section>
@@ -404,7 +408,8 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
     });
   }
 
-  dialog.querySelector<HTMLElement>(".provider-editor-model-list")?.addEventListener("input", (event) => {
+  const modelList = dialog.querySelector<HTMLElement>(".provider-editor-model-list");
+  modelList?.addEventListener("input", (event) => {
     if (!isElementNode(event.target)) return;
     const target = event.target;
     if (!target.classList.contains("provider-editor-model-id")) return;
@@ -424,7 +429,17 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
     );
     if (row) {
       session.resetModelRowTestState(row);
+      syncModelRowTailDom(row);
     }
+  });
+  modelList?.addEventListener("focusin", (event) => {
+    if (!isElementNode(event.target) || !event.target.classList.contains("provider-editor-model-id")) return;
+    syncModelRowTailDom(event.target.closest<HTMLElement>(".provider-editor-model-row"));
+  });
+  modelList?.addEventListener("focusout", (event) => {
+    if (!isElementNode(event.target) || !event.target.classList.contains("provider-editor-model-id")) return;
+    const row = event.target.closest<HTMLElement>(".provider-editor-model-row");
+    queueMicrotask(() => syncModelRowTailDom(row));
   });
 
   if (family.editor.modelSource === "input" && session.hasInputModelFetcher()) {

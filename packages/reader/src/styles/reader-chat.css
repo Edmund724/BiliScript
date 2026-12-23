@@ -4218,8 +4218,9 @@
   .chat-model-anchor {
     position: relative;
     display: flex;
+    flex: 0 1 auto;
     min-width: 0;
-    max-width: 60%;
+    max-width: calc(100% - 112px);
     margin-left: auto;
   }
 
@@ -4268,11 +4269,16 @@
   }
 
   .chat-model-chip-model {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     line-height: normal;
+  }
+
+  .chat-model-chip-model .biliscript-split-label {
+    max-width: 100%;
   }
 
   .chat-model-chip-level {

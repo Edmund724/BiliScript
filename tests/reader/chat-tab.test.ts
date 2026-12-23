@@ -2133,8 +2133,8 @@ describe("外部设置变更与在途回合（refreshProviders 守卫）", () =>
   });
 });
 
-describe("resize 合帧（P2-3：model-select 宽度重算走 rAF 而非同步）", () => {
-  it("resize 不同步写宽度，帧落定后按计算结果写入", async () => {
+describe("模型胶囊宽度（纯 CSS 弹性伸缩，不由 resize 写内联宽）", () => {
+  it("resize 后胶囊不写内联像素宽度，模型标签保持渲染", async () => {
     seedReadyContext();
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
@@ -2144,13 +2144,10 @@ describe("resize 合帧（P2-3：model-select 宽度重算走 rAF 而非同步�
 
     window.dispatchEvent(new Event("resize"));
     window.dispatchEvent(new Event("resize"));
-    window.dispatchEvent(new Event("resize"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(chip.style.width).toBe("");
-
-    await waitFor(() => chip.style.width !== "");
     expect(chip.textContent).toContain("默认");
-    expect(chip.style.width).toBe("92px");
   });
 });
 

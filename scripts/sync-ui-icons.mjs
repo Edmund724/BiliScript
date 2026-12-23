@@ -68,7 +68,9 @@ const ICON_SOURCE_MAP = {
   captions: "closed-caption",
   slidersHorizontal: "sliders",
   compass: "compass",
-  info: "info"
+  info: "info",
+  image: "image",
+  video: "video"
 };
 
 function coordinates(values) {

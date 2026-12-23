@@ -559,7 +559,7 @@ describe("provider-editor：协议下拉（multi-protocol-ai 设置 UI 章）", 
 describe("provider-editor：头部删除按钮（用户拍板：× 改警示删除，编辑态提供）", () => {
   const aiItem = { id: "p1", presetId: "custom", name: "自定义", baseUrl: "https://api.example.com/v1", models: ["gpt-4o-mini"], requiresKey: true, enabled: true, hasSavedKey: true };
 
-  it("编辑态：头部显示删除按钮；面板内确认后发删除消息 + 权限回收现查 + 重渲 + 关 Modal", async () => {
+  it("编辑态：头部显示关闭键、底栏左侧显示删除按钮；面板内确认后发删除消息 + 权限回收现查 + 重渲 + 关 Modal", async () => {
     const { sent, host } = await mountPanel({
       "ai-providers-list": () => ({ ok: true, providers: [aiItem] }),
       "ai-providers-save": () => ({ ok: true, providers: [] }),
@@ -569,9 +569,11 @@ describe("provider-editor：头部删除按钮（用户拍板：× 改警示删�
     const row = host.querySelector<HTMLElement>("#aiProvidersList .ai-provider-row")!;
     const { dialog } = await openEditor(host, row.querySelector(".provider-row-edit")!);
 
-    const deleteBtn = dialog.querySelector<HTMLButtonElement>(".provider-editor-delete")!;
+    expect(dialog.querySelector(".provider-editor-head .provider-editor-close")).not.toBeNull();
+    expect(dialog.querySelector(".provider-editor-head .provider-editor-delete")).toBeNull();
+    const deleteBtn = dialog.querySelector<HTMLButtonElement>(".provider-editor-foot > .provider-editor-delete")!;
     expect(deleteBtn).not.toBeNull();
-    expect(deleteBtn.textContent).toBe("删除");
+    expect(deleteBtn.textContent).toContain("删除平台");
 
     fireClick(deleteBtn);
     const confirmButton = document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!;

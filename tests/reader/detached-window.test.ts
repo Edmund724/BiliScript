@@ -748,7 +748,6 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
       configurable: true
     });
     const childCreateElementSpy = vi.spyOn(childDoc, "createElement");
-    const childRemoveListenerSpy = vi.spyOn(childWin, "removeEventListener");
 
     const { setActiveReaderHost, resetActiveReaderHost } = await import("@biliscript/reader/shared/active-host");
     const { clearDetachedHostDocument } = await import("../../apps/extension/src/reader/window/detached.js");
@@ -839,11 +838,7 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
 
       expect(disconnectSpy).toHaveBeenCalledTimes(2);
       expect(isQuoteShareModalOpen()).toBe(false);
-      expect(
-        childRemoveListenerSpy.mock.calls.some(
-          ([type, listener]) => type === "resize" && typeof listener === "function"
-        )
-      ).toBe(true);
+      expect(chip.style.width).toBe("");
 
       combobox.dispose();
     } finally {
@@ -930,7 +925,7 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
       modelPanel.renderChip();
       openQuoteShareModal({ content: "OffscreenCanvas 优先测量测试" });
 
-      expect(offscreenContexts.length).toBeGreaterThanOrEqual(2);
+      expect(offscreenContexts.length).toBeGreaterThanOrEqual(1);
       const childCanvasCalls = childCreateElementSpy.mock.calls.filter(
         ([tag]) => String(tag).toLowerCase() === "canvas"
       );

@@ -11,16 +11,14 @@ import {
   getOpenerDocument,
   onActiveHostChange,
 } from "@biliscript/reader/shared/active-host";
-import { pinOpenerRealmWrappers, registerDetachedDocumentCleanup } from "../window/detached.js";
+import { pinOpenerRealmWrappers } from "../window/detached.js";
 import {
   isHtmlElement,
   prefersActiveReducedMotion,
   resolveNodeDocument,
   resolveNodeWindow,
   safeRemoveListener,
-  scheduleMigratingFrame,
   setInnerHtmlPreservingOpenerRealm,
-  type MigratingFrameHandle,
 } from "@biliscript/reader/shared/cross-doc";
 import { trySetPointerCapture } from "@biliscript/reader/shared/dom-utils";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
@@ -65,8 +63,6 @@ export type ChatSetupTarget = {
 
 const SNAP_THRESHOLD = 0.1;
 const ULTRA_BURST_MS = 420;
-const MODEL_CHIP_MAX_WIDTH = 420;
-const MODEL_CHIP_MIN_WIDTH = 92;
 const MODEL_PANEL_MIN_WIDTH = 240;
 const MODEL_PANEL_MAX_WIDTH = 320;
 
@@ -207,7 +203,6 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   let isBursting = false;
   let burstTimer: ReturnType<typeof setTimeout> | null = null;
   let renderedWebSearchEnabled: boolean | null = null;
-  let widthRafHandle: MigratingFrameHandle | null = null;
 
   function getProviderGroups(): ProviderGroup[] {
     return buildModelChoices(chatSessionState.providers, "chat");
@@ -364,43 +359,6 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     return Math.ceil(measuredTextWidth + extraBuffer + logoWidth + logoGap);
   }
 
-  function getModelChipMaxWidth(): number {
-    const inputBar = chip?.closest<HTMLElement>(".chat-input-bar");
-    const barWidth = inputBar ? inputBar.clientWidth : 0;
-    if (barWidth > 0) {
-      return Math.max(MODEL_CHIP_MIN_WIDTH, Math.floor(barWidth * 0.6));
-    }
-    return MODEL_CHIP_MAX_WIDTH;
-  }
-
-  function updateChipWidth(): void {
-    if (!chip) {
-      return;
-    }
-    const desiredWidth = measureChipContentWidth();
-    const maxWidth = getModelChipMaxWidth();
-    const nextWidth = Math.max(MODEL_CHIP_MIN_WIDTH, Math.min(desiredWidth, maxWidth));
-    chip.style.width = `${nextWidth}px`;
-  }
-
-  function scheduleChipWidthUpdate(preferredWin?: Window | null): void {
-    if (widthRafHandle) {
-      return;
-    }
-    let fired = false;
-    const handle = scheduleMigratingFrame(
-      () => {
-        fired = true;
-        widthRafHandle = null;
-        updateChipWidth();
-      },
-      { targetNode: chip, ...(preferredWin !== undefined ? { preferredWin } : {}) }
-    );
-    if (!fired) {
-      widthRafHandle = handle;
-    }
-  }
-
   function measureModelPanelWidth(): number {
     const visibleWidth = chip ? chip.getBoundingClientRect().width : 0;
     const source = visibleWidth > 0 ? visibleWidth : measureChipContentWidth();
@@ -438,7 +396,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       chipModel.textContent = errorClass === "missing-key" ? `${provider?.name || providerId}·未配置密钥`
         : errorClass === "no-model" ? "未配置模型" : "未配置平台";
       chipLevel.textContent = "";
-      updateChipWidth();
+      chip.title = chipModel.textContent || "";
       return;
     }
     const parsed = parseModelOptionValue(selectedValue);
@@ -449,14 +407,14 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       renderChipLogo("");
       chipModel.textContent = "未配置平台";
       chipLevel.textContent = chipLevelLabel ?? thinkingLevelValueLabel(resolveChatThinkingLevel(chatSessionState.chatThinkingLevel));
-      updateChipWidth();
+      chip.title = chipModel.textContent || "";
       return;
     }
     renderChipLogo(String(matchedGroup.provider.presetId || matchedGroup.providerId));
     const modelName = displayModelName(parsed.model);
     setSplitLabel(chipModel, modelName, modelName);
     chipLevel.textContent = chipLevelLabel ?? thinkingLevelValueLabel(resolveChatThinkingLevel(chatSessionState.chatThinkingLevel));
-    updateChipWidth();
+    chip.title = modelName;
   }
 
   function syncSelectedModel(): void {
@@ -1173,29 +1131,6 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       commitButton(tickButtons[nextIdx]);
     });
   }
-
-  const onChipResize = () => {
-    if (chip?.isConnected) {
-      scheduleChipWidthUpdate();
-    }
-  };
-  let boundResizeWin: Window | null = chip ? resolveNodeWindow(chip) : getActiveReaderWindow();
-  boundResizeWin?.addEventListener("resize", onChipResize);
-  registerDetachedDocumentCleanup((targetDoc) => {
-    const targetWin = targetDoc.defaultView;
-    if (boundResizeWin && targetWin && boundResizeWin === targetWin) {
-      safeRemoveListener(boundResizeWin, "resize", onChipResize);
-      boundResizeWin = null;
-    }
-  });
-  onActiveHostChange((ctx) => {
-    safeRemoveListener(boundResizeWin, "resize", onChipResize);
-    boundResizeWin = ctx.win;
-    boundResizeWin?.addEventListener("resize", onChipResize);
-    if (chip?.isConnected) {
-      scheduleChipWidthUpdate(ctx.win);
-    }
-  });
 
   return {
     reload,

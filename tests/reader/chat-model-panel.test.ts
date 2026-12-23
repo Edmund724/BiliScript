@@ -786,35 +786,18 @@ describe("renderPanel", () => {
   });
 });
 
-describe("chip 宽度度量、面板宽度与 resize rAF 合帧", () => {
-  it("canvas 降级下按模型名 + 档位测宽并夹取 [92, 420] 与 .chat-input-bar 60% 上限", () => {
-    stubNoCanvas();
-
-    chatSessionStateForTests.providers = [{ id: "p1", name: "", models: ["AI"], enabled: true }];
+describe("chip 宽度与尾部省略、面板宽度", () => {
+  it("chip 不写内联像素宽度（交给 CSS 随面板伸缩），保留尾部版本段并给出完整模型名 title", () => {
+    chatSessionStateForTests.providers = [
+      { id: "p1", name: "", models: ["org/DeepSeek-V4.1-Flash-1214"], enabled: true }
+    ];
     chatSessionStateForTests.chatThinkingLevel = "off";
-    const shortH = makeHarness({ seedProviders: false });
-    shortH.modelPanel.renderChip();
-    expect(shortH.chip.style.width).toBe("92px");
+    const { chip, chipModel, modelPanel } = makeHarness({ seedProviders: false });
+    modelPanel.renderChip();
 
-    chatSessionStateForTests.providers = [{ id: "p1", name: "", models: ["MODEL"], enabled: true }];
-    const hugH = makeHarness({ seedProviders: false });
-    hugH.modelPanel.renderChip();
-    expect(hugH.chip.style.width).toBe("100px");
-
-    chatSessionStateForTests.providers = [];
-    const emptyH = makeHarness({ seedProviders: false });
-    emptyH.modelPanel.renderChip();
-    expect(emptyH.chip.style.width).toBe("92px");
-
-    chatSessionStateForTests.providers = [{ id: "p1", name: "", models: ["x".repeat(60)], enabled: true }];
-    const longH = makeHarness({ seedProviders: false });
-    longH.modelPanel.renderChip();
-    expect(longH.chip.style.width).toBe("420px");
-
-    const barH = makeHarness({ seedProviders: false, withInputBar: true });
-    Object.defineProperty(barH.inputBar!, "clientWidth", { value: 500, configurable: true });
-    barH.modelPanel.renderChip();
-    expect(barH.chip.style.width).toBe("300px");
+    expect(chip.style.width).toBe("");
+    expect(chipModel.querySelector("bdi")?.textContent).toBe("DeepSeek-V4.1-Flash-1214");
+    expect(chip.title).toBe("DeepSeek-V4.1-Flash-1214");
   });
 
   it("面板宽度：打开时按 chip 可见宽夹在 [240, 320]，可见宽为 0 时回落内容度量宽，打开期间不抖动", () => {
@@ -845,8 +828,7 @@ describe("chip 宽度度量、面板宽度与 resize rAF 合帧", () => {
     expect(panel.style.width).toBe("240px");
   });
 
-  it("window resize：一帧内多次触发只排一帧 rAF，帧回调才写 chip 宽度", () => {
-    stubNoCanvas();
+  it("window resize 与面板宽度变化不再经 rAF 改写 chip 内联像素宽度（纯 CSS 弹性伸缩）", () => {
     const pending = new Map<number, FrameRequestCallback>();
     let nextId = 0;
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
@@ -854,28 +836,17 @@ describe("chip 宽度度量、面板宽度与 resize rAF 合帧", () => {
       pending.set(nextId, cb);
       return nextId;
     });
-    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
-      pending.delete(id);
-    });
 
     chatSessionStateForTests.providers = [{ id: "p1", name: "", models: ["AI"], enabled: true }];
     chatSessionStateForTests.chatThinkingLevel = "off";
     const { chip, modelPanel } = makeHarness({ seedProviders: false });
     modelPanel.renderChip();
-    chip.style.width = "";
 
     window.dispatchEvent(new Event("resize"));
     window.dispatchEvent(new Event("resize"));
-    window.dispatchEvent(new Event("resize"));
 
-    expect(pending.size).toBe(1);
+    expect(pending.size).toBe(0);
     expect(chip.style.width).toBe("");
-
-    [...pending.entries()].forEach(([id, cb]) => {
-      pending.delete(id);
-      cb(0);
-    });
-    expect(chip.style.width).toBe("92px");
   });
 });
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASR_PROVIDER_PRESETS, PRESETS } from "@biliscript/core/settings/presets";
+import { ASR_PROVIDER_PRESETS, PRESETS, SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import { LIVE_PROVIDER_PRESETS } from "../../apps/extension/src/live/live-provider-store.js";
 import type { ProviderRowItem } from "@biliscript/reader/ui/provider-row";
 
@@ -51,20 +51,24 @@ async function openEditor(options: {
   kind?: "ai" | "asr" | "search" | "live";
   firstSetup?: boolean;
   item?: ProviderRowItem | null;
+  presets?: Parameters<typeof openProviderEditor>[0]["presets"];
   onSave?: (kind: string, upsert: ProviderRowItem) => Promise<{ ok: boolean; error?: string; permissionDenied?: boolean }>;
+  onDelete?: Parameters<typeof openProviderEditor>[0]["onDelete"];
 } = {}): Promise<HTMLElement> {
   const kind = options.kind ?? "ai";
   const presets =
-    kind === "asr"
+    options.presets ??
+    (kind === "asr"
       ? ASR_PROVIDER_PRESETS
       : kind === "live"
         ? LIVE_PROVIDER_PRESETS
-        : PRESETS;
+        : PRESETS);
   openProviderEditor({
     kind,
     item: options.item ?? null,
     presets,
     onSave: options.onSave ?? (async () => ({ ok: true })),
+    ...(options.onDelete !== undefined ? { onDelete: options.onDelete } : {}),
     firstSetup: options.firstSetup === true
   });
   return document.querySelector<HTMLElement>(".provider-editor-dialog")!;
@@ -267,7 +271,7 @@ describe("重复提交拦截", () => {
 describe("焦点约束与归还", () => {
   it("Tab 在当前层内环绕：末位 Tab 回首位，首位 Shift+Tab 回末位", async () => {
     const editor = await openEditor();
-    const first = editor.querySelector<HTMLElement>(".custom-select-trigger")!;
+    const first = editor.querySelector<HTMLElement>(".provider-editor-close")!;
     const last = editor.querySelector<HTMLElement>(".provider-editor-save")!;
 
     last.focus();
@@ -427,5 +431,80 @@ describe("权限失败区分与重新授权", () => {
       model: "moss-live-draft"
     });
     expect(sent.some((message) => message.type === "live-providers-save")).toBe(false);
+  });
+});
+
+describe("C1 跨类型弹窗结构与模型行尾部省略", () => {
+  it.each([
+    { kind: "ai" as const, presets: undefined, testSelector: ".provider-editor-model-test", baseUrl: "https://api.example.com/v1" },
+    { kind: "asr" as const, presets: ASR_PROVIDER_PRESETS, testSelector: ".provider-editor-test", baseUrl: "https://asr.example.com/v1" },
+    { kind: "search" as const, presets: SEARCH_PROVIDER_PRESETS, testSelector: ".provider-editor-test", baseUrl: "https://search.example.com/v1" }
+  ])("$kind 编辑弹窗统一为顶栏关闭键、底栏删除键与无框测试文字键", async ({ kind, presets, testSelector, baseUrl }) => {
+    const editor = await openEditor({
+      kind,
+      ...(presets ? { presets } : {}),
+      onDelete: async () => ({ ok: true }),
+      item: {
+        id: `${kind}-c1`,
+        presetId: kind === "asr" ? ASR_PROVIDER_PRESETS[0]!.id : kind === "search" ? SEARCH_PROVIDER_PRESETS[0]!.id : "custom",
+        name: "C1 平台",
+        baseUrl,
+        apiKey: "",
+        models: ["org/DeepSeek-V4.1-Flash-1214"]
+      }
+    });
+
+    const head = editor.querySelector<HTMLElement>(".provider-editor-head")!;
+    expect(head.querySelector(".provider-editor-delete")).toBeNull();
+    expect(head.querySelector<HTMLButtonElement>(".provider-editor-close")?.dataset.providerEditorAction).toBe("close");
+
+    const foot = editor.querySelector<HTMLElement>(".provider-editor-foot")!;
+    expect(foot.querySelector<HTMLButtonElement>(".provider-editor-delete")?.textContent).toContain("删除平台");
+    expect(foot.querySelector(".provider-editor-foot-actions .provider-editor-cancel")).not.toBeNull();
+    expect(foot.querySelector(".provider-editor-foot-actions .provider-editor-save")).not.toBeNull();
+    expect(["测试", "测试连接"]).toContain(editor.querySelector<HTMLButtonElement>(testSelector)!.textContent);
+
+    fireClick(head.querySelector(".provider-editor-close"));
+    await waitForFast(() => expect(dialog()).toBeNull());
+  });
+
+  it("AI 模型行仅含盒内模态图标与尾部省略层，聚焦展开完整 ID，失焦恢复保留尾部并更新尾部文本", async () => {
+    const editor = await openEditor({
+      kind: "ai",
+      item: {
+        id: "ai-c1-rows",
+        presetId: "custom",
+        name: "C1 平台",
+        baseUrl: "https://api.example.com/v1",
+        apiKey: "",
+        models: ["org/DeepSeek-V4.1-Flash-1214"]
+      }
+    });
+
+    const fetchBtn = editor.querySelector<HTMLButtonElement>(".provider-editor-fetch")!;
+    expect(fetchBtn.textContent).toBe("获取模型");
+    expect(fetchBtn.querySelector("svg")).not.toBeNull();
+
+    const modelRow = editor.querySelector<HTMLElement>(".provider-editor-model-row")!;
+    const input = modelRow.querySelector<HTMLInputElement>(".provider-editor-model-id")!;
+    const valueBox = modelRow.querySelector<HTMLElement>(".provider-editor-model-value")!;
+    const tailBdi = valueBox.querySelector<HTMLElement>(".provider-editor-model-tail bdi")!;
+    expect(modelRow.querySelector(".provider-editor-model-status .provider-editor-model-result")).not.toBeNull();
+    expect(modelRow.querySelector(".provider-editor-model-badge")).toBeNull();
+    expect(input.value).toBe("org/DeepSeek-V4.1-Flash-1214");
+    expect(valueBox.dataset.tailCollapsed).toBe("1");
+    expect(tailBdi.textContent).toBe("org/DeepSeek-V4.1-Flash-1214");
+
+    input.focus();
+    input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    expect(valueBox.dataset.tailCollapsed).toBe("0");
+
+    input.value = "org/V4.1-Flash-1214";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.blur();
+    input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
+    expect(valueBox.dataset.tailCollapsed).toBe("1");
+    expect(tailBdi.textContent).toBe("org/V4.1-Flash-1214");
   });
 });

@@ -8,16 +8,36 @@ import { PROVIDER_FAMILY_ROWS, type ProviderEditorKind } from "./provider-family
 import type { ProviderRowPreset } from "./provider-row.js";
 
 export function modelRowHtml(value: string): string {
+  const collapsed = value.trim().length > 0;
   return `
     <div class="provider-editor-model-row">
-      <input class="provider-editor-model-id" type="text" placeholder="模型 ID（如 gpt-4o-mini）" value="${escapeHtml(value)}" />
-      <span class="provider-editor-model-meta" data-model-meta hidden></span>
-      <span class="provider-editor-model-result" data-state="idle" hidden></span>
+      <div class="provider-editor-model-box">
+        <div class="provider-editor-model-value" data-tail-collapsed="${collapsed ? "1" : "0"}">
+          <input class="provider-editor-model-id" type="text" placeholder="模型 ID（如 gpt-4o-mini）" value="${escapeHtml(value)}"${value.trim() ? ` title="${escapeHtml(value)}"` : ""} />
+          <span class="provider-editor-model-tail" aria-hidden="true"><bdi dir="ltr">${escapeHtml(value)}</bdi></span>
+        </div>
+        <span class="provider-editor-model-meta" data-model-meta hidden></span>
+      </div>
+      <span class="provider-editor-model-status"><span class="provider-editor-model-result" data-state="idle" hidden></span></span>
       <button type="button" class="provider-editor-model-test" data-provider-editor-action="test-model" title="用该行模型 ID 测试连通性">测试</button>
       <button type="button" class="provider-editor-model-remove" data-provider-editor-action="remove-model" aria-label="删除该模型" title="删除该模型">
         ${renderUiIcon("trash")}
       </button>
     </div>`;
+}
+
+export function syncModelRowTailDom(row: HTMLElement | null): void {
+  if (!row) return;
+  const input = row.querySelector<HTMLInputElement>(".provider-editor-model-id");
+  const valueBox = row.querySelector<HTMLElement>(".provider-editor-model-value");
+  const tailBdi = row.querySelector<HTMLElement>(".provider-editor-model-tail bdi");
+  if (!input || !valueBox || !tailBdi) return;
+  const value = input.value;
+  if (tailBdi.textContent !== value) {
+    tailBdi.textContent = value;
+  }
+  const collapsed = !input.matches(":focus") && value.trim().length > 0;
+  valueBox.dataset.tailCollapsed = collapsed ? "1" : "0";
 }
 
 export function isModelRowTestable(params: {
@@ -154,35 +174,40 @@ function formatContextWindow(tokens: number): string {
 
 function modelMetaHtml(meta: CatalogModelMeta): string {
   const parts: string[] = [];
-  const window = formatContextWindow(meta.contextWindow);
-  if (window) {
-    parts.push(`<span class="provider-editor-model-window">${escapeHtml(window)}</span>`);
-  }
-  if (meta.reasoning) {
-    parts.push('<span class="provider-editor-model-badge">思考</span>');
-  }
   if (meta.input.includes("image")) {
-    parts.push('<span class="provider-editor-model-badge">图片</span>');
+    parts.push(
+      `<span class="provider-editor-model-modality" role="img" aria-label="支持图片">${renderUiIcon("image", { size: 14 })}</span>`
+    );
+  }
+  if (meta.input.includes("video")) {
+    parts.push(
+      `<span class="provider-editor-model-modality" role="img" aria-label="支持视频">${renderUiIcon("video", { size: 14 })}</span>`
+    );
   }
   return parts.join("");
 }
 
 function modelMetaTitle(
   meta: CatalogModelMeta,
-  source: { source: string; contentHash: string } | null
+  source: { source: string; contentHash: string } | null,
+  modelId: string
 ): string {
   const contextText = formatContextWindow(meta.contextWindow);
   const outputText = formatContextWindow(meta.maxTokens);
-  const parts = [meta.name];
+  const parts = meta.name && meta.name !== modelId ? [modelId, meta.name] : [modelId || meta.name];
   if (contextText) {
     parts.push(`上下文 ${contextText}`);
   }
   if (outputText) {
     parts.push(`输出上限 ${outputText}`);
   }
+  const modalities = [
+    meta.input.includes("image") ? "图片" : "",
+    meta.input.includes("video") ? "视频" : ""
+  ].filter(Boolean);
   parts.push(
     meta.reasoning ? "支持思考" : "不支持思考",
-    meta.input.includes("image") ? "支持图片" : "仅文本输入"
+    modalities.length > 0 ? `支持${modalities.join("、")}` : "仅文本输入"
   );
   if (source) {
     parts.push(`目录 ${source.source} ${source.contentHash}`);
@@ -190,14 +215,26 @@ function modelMetaTitle(
   return parts.join(" · ");
 }
 
-function fillMetaSlot(slot: HTMLElement, meta: CatalogModelMeta | null): void {
+function fillMetaSlot(slot: HTMLElement, meta: CatalogModelMeta | null, modelId: string): void {
   const html = meta ? modelMetaHtml(meta) : "";
   slot.hidden = !html;
   slot.innerHTML = html;
-  if (meta && html) {
-    slot.title = modelMetaTitle(meta, loadedModelCatalog()?.UPSTREAM_CATALOG_SOURCE ?? null);
+  const source = loadedModelCatalog()?.UPSTREAM_CATALOG_SOURCE ?? null;
+  const tip = meta ? modelMetaTitle(meta, source, modelId) : modelId;
+  if (meta) {
+    slot.title = tip;
   } else {
     slot.removeAttribute("title");
+  }
+  const input = slot
+    .closest<HTMLElement>(".provider-editor-model-row")
+    ?.querySelector<HTMLInputElement>(".provider-editor-model-id");
+  if (input) {
+    if (tip) {
+      input.title = tip;
+    } else {
+      input.removeAttribute("title");
+    }
   }
 }
 
@@ -223,6 +260,10 @@ export function refreshModelCatalogMetaDom(
     } else {
       modelId = row?.dataset.modelId || "";
     }
-    fillMetaSlot(slot, catalog && modelId ? catalog.lookupCatalogMeta(params.presetId, baseUrl, modelId) : null);
+    fillMetaSlot(
+      slot,
+      catalog && modelId ? catalog.lookupCatalogMeta(params.presetId, baseUrl, modelId) : null,
+      modelId
+    );
   });
 }

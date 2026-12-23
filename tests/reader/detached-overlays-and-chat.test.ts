@@ -359,7 +359,7 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
     expect(onInput).toHaveBeenCalledTimes(1);
   });
 
-  it("chat-model-panel 在 opener 测宽 rAF 挂起期间切换宿主时取消旧帧并在 detached 窗口完成宽度更新", async () => {
+  it("chat-model-panel 在 opener 与 detached 宿主间切换及 resize 时不排测宽 rAF、不写内联像素宽", async () => {
     const activeHost = await import("@biliscript/reader/shared/active-host");
     const { createReaderChatModelPanel } = await import("../../apps/extension/src/reader/chat/model-panel.js");
     const { chatSessionStateForTests } = await import("@biliscript/reader/chat/chat-state");
@@ -407,22 +407,23 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
     });
 
     modelPanel.renderChip();
-    chip.style.width = "";
+    expect(chip.style.width).toBe("");
 
     window.dispatchEvent(new Event("resize"));
-    expect(openerRafQueue.size).toBe(1);
+    expect(openerRafQueue.size).toBe(0);
     expect(chip.style.width).toBe("");
 
     realm.doc.body.appendChild(realm.doc.adoptNode(chip));
     activeHost.setActiveReaderHost(realm.doc, realm.win);
 
-    expect(openerCancelSpy).toHaveBeenCalledTimes(1);
+    expect(openerCancelSpy).not.toHaveBeenCalled();
     expect(openerRafQueue.size).toBe(0);
-    expect(realm.rafQueue.size).toBe(1);
+    expect(realm.rafQueue.size).toBe(0);
     expect(chip.style.width).toBe("");
 
-    realm.flushRaf(32);
-    expect(chip.style.width).toMatch(/^\d+px$/);
+    window.dispatchEvent(new Event("resize"));
+    expect(chip.style.width).toBe("");
+    expect(chipModel.textContent).toBe("AI");
   });
 
   it("quote-share-modal 在 host.isConnected 与 remove 抛错时仍通过宿主切换安全关闭", async () => {

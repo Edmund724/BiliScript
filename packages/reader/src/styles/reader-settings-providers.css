@@ -95,24 +95,66 @@
     color: var(--biliscript-reader-text);
   }
 
-  .provider-editor-delete {
+  .provider-editor-close {
+    width: 32px;
+    min-width: 32px;
     min-height: 32px;
-    padding: var(--biliscript-space-xs) var(--biliscript-space-md);
+    margin-right: calc(-1 * var(--biliscript-space-xs));
+    padding: 0;
     border: 0;
-    border-radius: var(--btn-radius);
-    background: var(--biliscript-reader-danger-soft);
-    color: var(--biliscript-reader-danger);
-    font: inherit;
-    font-size: var(--btn-font-size);
-    font-family: var(--biliscript-reader-font-sans);
-    font-weight: 600;
+    border-radius: var(--biliscript-radius-circle);
+    background: transparent;
+    color: var(--biliscript-reader-faint);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
     transition: transform 100ms ease-out, background 0.15s, color 0.15s;
   }
 
+  .provider-editor-close svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .provider-editor-close:hover:not(:disabled) {
+    background: var(--biliscript-reader-fill-hover);
+    color: var(--biliscript-reader-text);
+  }
+
+  .provider-editor-close:disabled {
+    background: transparent;
+    color: var(--btn-ghost-disabled-text);
+    cursor: not-allowed;
+  }
+
+  .provider-editor-delete {
+    min-height: 32px;
+    padding: 0 var(--biliscript-space-sm);
+    border: 0;
+    border-radius: var(--biliscript-radius-sm);
+    background: transparent;
+    color: var(--biliscript-reader-muted);
+    font: inherit;
+    font-size: var(--biliscript-font-size-sm);
+    font-family: var(--biliscript-reader-font-sans);
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--bs-gap-detail);
+    cursor: pointer;
+    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
+  }
+
+  .provider-editor-delete svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+
   .provider-editor-delete:hover:not(:disabled) {
-    background: var(--biliscript-reader-danger);
-    color: var(--biliscript-reader-on-fill);
+    background: var(--biliscript-reader-danger-soft);
+    color: var(--biliscript-reader-danger);
   }
 
   .provider-editor-body {
@@ -205,7 +247,7 @@
     min-height: 32px;
     padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
     border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--biliscript-radius-panel);
+    border-radius: var(--biliscript-radius-md);
     corner-shape: var(--biliscript-corner-shape);
     font: inherit;
     font-size: var(--biliscript-font-size-base);
@@ -268,36 +310,35 @@
 
   .provider-editor-test {
     min-height: 32px;
-    min-width: 72px;
+    min-width: 48px;
     flex: 0 0 auto;
-    padding: var(--biliscript-space-xs) var(--biliscript-space-md);
-    font-size: var(--btn-font-size);
+    padding: 0 var(--biliscript-space-sm);
+    font-size: var(--biliscript-font-size-sm);
     line-height: 1;
-    border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--btn-radius);
-    background: var(--btn-secondary-bg, var(--biliscript-reader-surface-2));
+    border: 0;
+    border-radius: var(--biliscript-radius-sm);
+    background: transparent;
     color: var(--biliscript-reader-text);
     font-family: var(--biliscript-reader-font-sans);
-    font-weight: 600;
+    font-weight: 500;
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, border-color 0.15s;
+    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
   }
 
-  .provider-editor-test:hover:not(:disabled),
-  .provider-editor-linked-credential-btn:hover:not(:disabled),
-  .provider-editor-fetch:hover:not(:disabled),
-  .provider-editor-model-test:hover:not(:disabled),
-  .provider-editor-fetch-retry:hover:not(:disabled) {
+  :is(.provider-editor-test, .provider-editor-fetch, .provider-editor-model-test):hover:not(:disabled) {
+    background: var(--biliscript-reader-fill-hover);
+  }
+
+  :is(
+    .provider-editor-linked-credential-btn,
+    .provider-editor-fetch-retry
+  ):hover:not(:disabled) {
     background: var(--biliscript-reader-surface-3);
   }
 
   :is(
-    .provider-editor-test,
     .provider-editor-save,
-    .provider-editor-delete,
     .provider-editor-linked-credential-btn,
-    .provider-editor-fetch,
-    .provider-editor-model-test,
     .provider-editor-fetch-retry,
     .provider-editor-fetch-confirm
   ):disabled:not([aria-busy="true"]):not([data-busy="1"]) {
@@ -312,12 +353,8 @@
   }
 
   :is(
-    .provider-editor-test,
     .provider-editor-save,
-    .provider-editor-delete,
     .provider-editor-linked-credential-btn,
-    .provider-editor-fetch,
-    .provider-editor-model-test,
     .provider-editor-fetch-retry,
     .provider-editor-fetch-confirm
   ):is([aria-busy="true"], [data-busy="1"]) {
@@ -330,11 +367,16 @@
 
   :is(
     .provider-editor-cancel,
+    .provider-editor-delete,
+    .provider-editor-test,
+    .provider-editor-model-test,
+    .provider-editor-fetch,
     .provider-editor-model-add,
     .provider-editor-model-remove,
     .provider-editor-fetch-cancel,
     .biliscript-reading-settings-host .provider-row-edit
   ):disabled:not([aria-busy="true"]):not([data-busy="1"]) {
+    border-color: transparent;
     background: var(--btn-ghost-disabled-bg);
     color: var(--btn-ghost-disabled-text);
     box-shadow: none;
@@ -345,6 +387,10 @@
 
   :is(
     .provider-editor-cancel,
+    .provider-editor-delete,
+    .provider-editor-test,
+    .provider-editor-model-test,
+    .provider-editor-fetch,
     .provider-editor-model-add,
     .provider-editor-model-remove,
     .provider-editor-fetch-cancel,
@@ -424,6 +470,16 @@
     border-top: 1px solid var(--biliscript-reader-border);
   }
 
+  .provider-editor-foot-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--bs-gap-related);
+    margin-left: auto;
+    min-width: 0;
+  }
+
   .provider-editor-cancel {
     min-height: 32px;
     padding: var(--biliscript-space-xs) var(--biliscript-space-md);
@@ -471,17 +527,27 @@
 
   .provider-editor-fetch {
     min-height: 28px;
-    padding: var(--biliscript-space-xs) var(--biliscript-space-md);
-    border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--btn-radius);
-    background: var(--btn-secondary-bg, var(--biliscript-reader-surface-2));
+    flex: 0 0 auto;
+    padding: 0 var(--biliscript-space-sm);
+    border: 0;
+    border-radius: var(--biliscript-radius-sm);
+    background: transparent;
     color: var(--biliscript-reader-text);
     font: inherit;
-    font-size: var(--btn-font-size);
+    font-size: var(--biliscript-font-size-sm);
     font-family: var(--biliscript-reader-font-sans);
-    font-weight: 600;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--bs-gap-detail);
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, border-color 0.15s;
+    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
+  }
+
+  .provider-editor-fetch svg {
+    width: 14px;
+    height: 14px;
   }
 
   .provider-editor-model-list {
@@ -494,14 +560,95 @@
   .provider-editor-model-row {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: var(--bs-gap-related);
+    flex-wrap: nowrap;
+    gap: var(--bs-gap-detail);
     min-width: 0;
   }
 
-  .provider-editor-model-row .provider-editor-model-id {
-    flex: 1 1 160px;
+  :scope#biliscript-reading-view .provider-editor-model-box {
+    flex: 1 1 0;
     min-width: 0;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    gap: var(--bs-gap-detail);
+    padding: 0 var(--biliscript-space-sm);
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-md);
+    corner-shape: var(--biliscript-corner-shape);
+    background: var(--biliscript-reader-card);
+    color: var(--biliscript-reader-text);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+
+  :scope#biliscript-reading-view .provider-editor-model-box:focus-within {
+    border-color: var(--biliscript-reader-accent);
+  }
+
+  :scope:not([data-palette="editorial"]) .provider-editor-model-box:focus-within {
+    box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft);
+  }
+
+  :scope#biliscript-reading-view .provider-editor-model-box .provider-editor-model-value {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+  }
+
+  :scope#biliscript-reading-view .provider-editor-model-box .provider-editor-model-value .provider-editor-model-id,
+  :scope#biliscript-reading-view .provider-editor-model-box .provider-editor-model-value .provider-editor-model-id:focus,
+  :scope#biliscript-reading-view .provider-editor-model-box .provider-editor-model-value .provider-editor-model-id:focus-visible {
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    height: 30px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    outline-offset: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--biliscript-reader-text);
+    font-family: var(--biliscript-reader-font-mono);
+    font-size: var(--biliscript-font-size-sm);
+  }
+
+  :scope#biliscript-reading-view .provider-editor-model-value[data-tail-collapsed="1"] .provider-editor-model-id {
+    color: transparent;
+  }
+
+  .provider-editor-model-tail {
+    position: absolute;
+    inset: 0;
+    display: block;
+    direction: rtl;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+    line-height: 30px;
+    color: var(--biliscript-reader-text);
+    font-family: var(--biliscript-reader-font-mono);
+    font-size: var(--biliscript-font-size-sm);
+  }
+
+  .provider-editor-model-tail > bdi {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  .provider-editor-model-value[data-tail-collapsed="0"] .provider-editor-model-tail {
+    display: none;
+  }
+
+  .provider-editor-model-value:has(.provider-editor-model-id:disabled) .provider-editor-model-tail {
+    color: var(--biliscript-reader-disabled-text);
   }
 
   [data-model-meta] {
@@ -519,24 +666,30 @@
     display: none;
   }
 
-  .provider-editor-model-badge {
-    padding: 0 var(--biliscript-space-xs);
-    border-radius: var(--biliscript-radius-xs);
-    corner-shape: var(--biliscript-corner-shape);
-    background: var(--biliscript-reader-surface-3);
-    font-size: var(--chip-font-size, var(--biliscript-font-size-sm));
+  .provider-editor-model-modality {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 20px;
+  }
+
+  .provider-editor-model-status {
+    flex: 0 0 16px;
+    width: 16px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .provider-editor-model-result {
     flex: 0 0 auto;
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans);
-    font-weight: 700;
     line-height: 1;
   }
 
@@ -558,20 +711,11 @@
   }
 
   .provider-editor-model-result[data-state="ok"]::before {
-    content: "✓";
-  }
-
-  .provider-editor-model-result[data-unsaved="true"] {
-    width: auto;
-    white-space: nowrap;
-  }
-
-  .provider-editor-model-result[data-unsaved="true"]::after {
-    content: "未保存";
-    padding-left: var(--biliscript-space-xs);
-    font-size: var(--biliscript-font-size-sm);
-    font-weight: 400;
-    color: var(--biliscript-reader-faint);
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: var(--biliscript-radius-circle);
+    background: var(--biliscript-reader-success);
   }
 
   .provider-editor-model-result[data-state="error"] {
@@ -584,19 +728,20 @@
 
   .provider-editor-model-test {
     min-height: 32px;
+    min-width: 48px;
     flex: 0 0 auto;
-    padding: var(--biliscript-space-xs) var(--biliscript-space-md);
+    padding: 0 var(--biliscript-space-sm);
     font: inherit;
-    font-size: var(--btn-font-size);
+    font-size: var(--biliscript-font-size-sm);
     line-height: 1;
-    border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--btn-radius);
-    background: var(--btn-secondary-bg, var(--biliscript-reader-surface-2));
+    border: 0;
+    border-radius: var(--biliscript-radius-sm);
+    background: transparent;
     color: var(--biliscript-reader-text);
     font-family: var(--biliscript-reader-font-sans);
-    font-weight: 600;
+    font-weight: 500;
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, border-color 0.15s;
+    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
   }
 
   .provider-editor-model-remove {
@@ -667,9 +812,9 @@
   .provider-editor-model-add {
     align-self: flex-start;
     min-height: 32px;
-    padding: var(--biliscript-space-xs) var(--biliscript-space-md);
+    padding: 0 var(--biliscript-space-sm);
     border: 0;
-    border-radius: var(--btn-radius);
+    border-radius: var(--biliscript-radius-sm);
     background: transparent;
     color: var(--biliscript-reader-muted);
     font: inherit;
@@ -992,6 +1137,7 @@
 
   :is(
     .provider-editor-delete,
+    .provider-editor-close,
     .provider-editor-test,
     .provider-editor-linked-credential-btn,
     .provider-editor-cancel,

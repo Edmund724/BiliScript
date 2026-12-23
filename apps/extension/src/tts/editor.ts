@@ -10,6 +10,7 @@ import {
   initCustomSelect, rebuildCustomSelectOptions, setCustomSelectState
 } from "@biliscript/reader/ui/custom-select";
 import { mountPanelModalShell, type PanelModalShell } from "@biliscript/reader/ui/focus-scope";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import { previewCloud, ttsSettingsRequest } from "./playback.js";
 import { ttsOrigins, type TtsDraft, type TtsState } from "./protocol.js";
@@ -53,7 +54,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       <section class="provider-editor-dialog" role="dialog" aria-modal="true" aria-label="${title}" tabindex="-1">
         <header class="provider-editor-head">
           <span class="provider-editor-title">${title}</span>
-          ${editing ? `<button type="button" class="provider-editor-delete" data-tts-editor-action="delete" title="删除该平台">删除</button>` : ""}
+          <button type="button" class="provider-editor-close" data-tts-editor-action="close" aria-label="关闭" title="关闭">${renderUiIcon("close")}</button>
         </header>
         <form class="provider-editor-form" novalidate>
           <div class="provider-editor-body">
@@ -95,8 +96,11 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
           </div>
           <p class="provider-editor-status" role="status" aria-live="polite" hidden></p>
           <footer class="provider-editor-foot">
-            <button type="button" class="provider-editor-cancel" data-tts-editor-action="close">取消</button>
-            <button type="submit" class="provider-editor-save" data-tts-editor-action="save">保存</button>
+            ${editing ? `<button type="button" class="provider-editor-delete" data-tts-editor-action="delete" title="删除该平台">${renderUiIcon("trash", { size: 14 })}<span>删除平台</span></button>` : ""}
+            <div class="provider-editor-foot-actions">
+              <button type="button" class="provider-editor-cancel" data-tts-editor-action="close">取消</button>
+              <button type="submit" class="provider-editor-save" data-tts-editor-action="save">保存</button>
+            </div>
           </footer>
         </form>
       </section>

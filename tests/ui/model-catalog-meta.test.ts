@@ -122,15 +122,15 @@ afterEach(() => {
   closeProviderEditor(true);
 });
 
-describe("元数据短格式（经编辑器模型行展示验证）", () => {
-  it("≥10⁶ 用 M，否则十进制取整到 K，非正数/NaN 不显示窗口文本", async () => {
+describe("模态图标与上下文悬停提示（不显示 1M / 思考文字徽标）", () => {
+  it("上下文窗口格式只出现在悬停提示里，纯文本模型不渲染可见图标徽标", async () => {
     const cases: [string, number, string][] = [
-      ["m-1m", 1_000_000, "1M"],
-      ["m-524k", 524_288, "524K"],
-      ["m-128k", 128_000, "128K"],
-      ["m-384k", 384_000, "384K"],
-      ["m-8k", 8_192, "8K"],
-      ["m-1.5m", 1_500_000, "1.5M"],
+      ["m-1m", 1_000_000, "上下文 1M"],
+      ["m-524k", 524_288, "上下文 524K"],
+      ["m-128k", 128_000, "上下文 128K"],
+      ["m-384k", 384_000, "上下文 384K"],
+      ["m-8k", 8_192, "上下文 8K"],
+      ["m-1.5m", 1_500_000, "上下文 1.5M"],
       ["m-0", 0, ""],
       ["m-nan", Number.NaN, ""]
     ];
@@ -151,17 +151,18 @@ describe("元数据短格式（经编辑器模型行展示验证）", () => {
 
     cases.forEach(([, , expected], index) => {
       const slot = metaSlot(dialog, index);
+      expect(slot.hidden).toBe(true);
+      expect(slot.textContent).toBe("");
+      expect(modelInput(dialog, index).title.startsWith(cases[index][0])).toBe(true);
       if (expected) {
-        expect(slot.hidden).toBe(false);
-        expect(slot.querySelector(".provider-editor-model-window")?.textContent).toBe(expected);
+        expect(modelInput(dialog, index).title).toContain(expected);
       } else {
-        expect(slot.hidden).toBe(true);
-        expect(slot.textContent).toBe("");
+        expect(modelInput(dialog, index).title).not.toContain("上下文");
       }
     });
   });
 
-  it("上下文或输出上限为 0 但存在能力徽标时，title 省略空上限文案", async () => {
+  it("上下文或输出上限为 0 时提示省略空上限文案，纯文本思考信息只在提示里", async () => {
     catalogGate.customLookup = () => ({
       id: "zero-limit-reasoning",
       name: "Zero Limit Model",
@@ -179,16 +180,17 @@ describe("元数据短格式（经编辑器模型行展示验证）", () => {
     await flushMicrotasks();
 
     const slot = metaSlot(dialog, 0);
-    expect(slot.hidden).toBe(false);
-    expect(slot.textContent).toBe("思考");
-    expect(slot.title).toContain("Zero Limit Model");
-    expect(slot.title).not.toContain("上下文");
-    expect(slot.title).not.toContain("输出上限");
+    expect(slot.hidden).toBe(true);
+    expect(slot.textContent).toBe("");
+    expect(modelInput(dialog, 0).title).toContain("Zero Limit Model");
+    expect(modelInput(dialog, 0).title).toContain("支持思考");
+    expect(modelInput(dialog, 0).title).not.toContain("上下文");
+    expect(modelInput(dialog, 0).title).not.toContain("输出上限");
   });
 });
 
 describe("模型行元数据", () => {
-  it("命中：延迟加载前隐藏，加载后展示窗口 + 能力徽标；title 带输出上限与数据版本", async () => {
+  it("命中：延迟加载前隐藏，加载后仅显示单色图片/视频图标；title 带完整 ID、窗口、思考与数据版本", async () => {
     deferCatalogLoad();
     const dialog = mountEditor({
       presetId: "custom",
@@ -202,17 +204,22 @@ describe("模型行元数据", () => {
 
     const slot = metaSlot(dialog, 0);
     expect(slot.hidden).toBe(false);
-    expect(slot.textContent).toBe("1M思考图片");
-    expect(slot.querySelectorAll(".provider-editor-model-badge")).toHaveLength(2);
+    expect(slot.textContent).toBe("");
+    const icons = Array.from(slot.querySelectorAll<HTMLElement>(".provider-editor-model-modality"));
+    expect(icons.map((icon) => icon.getAttribute("aria-label"))).toEqual(["支持图片", "支持视频"]);
+    expect(slot.title).toContain("mimo-v2.6-pro");
     expect(slot.title).toContain("MiMo-V2.6-Pro");
+    expect(slot.title).toContain("上下文 1M");
     expect(slot.title).toContain("输出上限 131K");
+    expect(slot.title).toContain("支持思考");
+    expect(slot.title).toContain("支持图片、视频");
     expect(slot.title).toContain(
       `目录 ${UPSTREAM_CATALOG_SOURCE.source} ${UPSTREAM_CATALOG_SOURCE.contentHash}`
     );
     expect(slot.title).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
   });
 
-  it("只文本的模型不挂「图片」徽标", async () => {
+  it("只文本的模型不显示图标，仅文本与思考信息收进提示", async () => {
     const dialog = mountEditor({
       presetId: "deepseek",
       baseUrl: DEEPSEEK_BASE_URL,
@@ -221,8 +228,10 @@ describe("模型行元数据", () => {
     await flushMicrotasks();
 
     const slot = metaSlot(dialog, 0);
-    expect(slot.textContent).toBe("1M思考");
-    expect(slot.title).toContain("仅文本输入");
+    expect(slot.hidden).toBe(true);
+    expect(slot.textContent).toBe("");
+    expect(modelInput(dialog, 0).title).toContain("仅文本输入");
+    expect(modelInput(dialog, 0).title).toContain("支持思考");
   });
 
   it("查不到整栏静默隐藏：不占位、无 title、无徽标", async () => {
@@ -250,7 +259,7 @@ describe("模型行元数据", () => {
     expect(metaSlot(dialog, 0).hidden).toBe(true);
   });
 
-  it("原无数据平台（qwen）改源后命中：窗口 + 思考 + 图片徽标（10 号票白名单收缩）", async () => {
+  it("qwen 命中多模态模型：只显示图片、视频两个图标", async () => {
     const dialog = mountEditor({
       presetId: "qwen",
       baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
@@ -260,7 +269,8 @@ describe("模型行元数据", () => {
 
     const slot = metaSlot(dialog, 0);
     expect(slot.hidden).toBe(false);
-    expect(slot.textContent).toBe("1M思考图片");
+    expect(slot.textContent).toBe("");
+    expect(slot.querySelectorAll(".provider-editor-model-modality")).toHaveLength(2);
   });
 
   it("只跟着平台身份与模型 id 走：改 baseUrl / 模型 id / 预设都重算", async () => {
@@ -275,7 +285,7 @@ describe("模型行元数据", () => {
     const baseUrl = dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!;
     baseUrl.value = MIMO_BASE_URL;
     fireInput(baseUrl);
-    expect(metaSlot(dialog, 0).textContent).toBe("1M思考图片");
+    expect(metaSlot(dialog, 0).querySelectorAll(".provider-editor-model-modality")).toHaveLength(2);
 
     const input = modelInput(dialog, 0);
     input.value = "no-such-model";
@@ -294,17 +304,18 @@ describe("模型行元数据", () => {
 
   it("新加的行也带上元数据（草稿行增删路径）", async () => {
     const dialog = mountEditor({
-      presetId: "deepseek",
-      baseUrl: DEEPSEEK_BASE_URL,
+      presetId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
       models: []
     });
     await flushMicrotasks();
 
     fireClick(dialog.querySelector(".provider-editor-model-add"));
     const input = modelInput(dialog, 0);
-    input.value = "deepseek-v4-pro";
+    input.value = "qwen3.8-max";
     fireInput(input);
-    expect(metaSlot(dialog, 0).textContent).toBe("1M思考");
+    expect(metaSlot(dialog, 0).hidden).toBe(false);
+    expect(metaSlot(dialog, 0).querySelectorAll(".provider-editor-model-modality")).toHaveLength(2);
   });
 
   it("仅以 session draft 为真源：裸改 DOM 不生效，经 input 写入 draft 后重算元数据", async () => {
@@ -324,19 +335,19 @@ describe("模型行元数据", () => {
     baseUrlInput.value = MIMO_BASE_URL;
     fireInput(baseUrlInput);
     expect(metaSlot(dialog, 0).hidden).toBe(false);
-    expect(metaSlot(dialog, 0).textContent).toBe("1M思考图片");
+    expect(metaSlot(dialog, 0).querySelectorAll(".provider-editor-model-modality")).toHaveLength(2);
   });
 });
 
-describe("「获取可用模型」勾选弹窗（同一套短格式）", () => {
-  it("勾选项按同一格式化显示窗口与徽标，查不到的项隐藏", async () => {
+describe("「获取可用模型」勾选弹窗（同一套单色模态图标）", () => {
+  it("勾选项同样只显示图片/视频图标而不显示窗口与思考文字，查不到的项隐藏", async () => {
     fetchMocks.fetchProviderModels.mockResolvedValueOnce({
       ok: true,
-      models: ["deepseek-v4-pro", "no-such-model"]
+      models: ["qwen3.8-max", "no-such-model"]
     });
     const dialog = mountEditor({
-      presetId: "deepseek",
-      baseUrl: DEEPSEEK_BASE_URL,
+      presetId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
       models: []
     });
     await flushMicrotasks();
@@ -347,7 +358,10 @@ describe("「获取可用模型」勾选弹窗（同一套短格式）", () => {
     });
 
     const items = document.querySelectorAll<HTMLElement>(".provider-editor-fetch-item");
-    expect(items[0].querySelector<HTMLElement>("[data-model-meta]")!.textContent).toBe("1M思考");
+    const firstMeta = items[0].querySelector<HTMLElement>("[data-model-meta]")!;
+    expect(firstMeta.hidden).toBe(false);
+    expect(firstMeta.textContent).toBe("");
+    expect(firstMeta.querySelectorAll(".provider-editor-model-modality")).toHaveLength(2);
     expect(items[1].querySelector<HTMLElement>("[data-model-meta]")!.hidden).toBe(true);
   });
 
@@ -355,11 +369,11 @@ describe("「获取可用模型」勾选弹窗（同一套短格式）", () => {
     deferCatalogLoad();
     fetchMocks.fetchProviderModels.mockResolvedValueOnce({
       ok: true,
-      models: ["deepseek-v4-pro"]
+      models: ["qwen3.8-max"]
     });
     const dialog = mountEditor({
-      presetId: "deepseek",
-      baseUrl: DEEPSEEK_BASE_URL,
+      presetId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
       models: []
     });
 
@@ -378,7 +392,10 @@ describe("「获取可用模型」勾选弹窗（同一套短格式）", () => {
     catalogGate.resolveDeferred!(realModelCatalog);
     await flushMicrotasks();
 
-    expect(item.querySelector<HTMLElement>("[data-model-meta]")!.textContent).toBe("1M思考");
+    const meta = item.querySelector<HTMLElement>("[data-model-meta]")!;
+    expect(meta.hidden).toBe(false);
+    expect(meta.textContent).toBe("");
+    expect(meta.querySelectorAll(".provider-editor-model-modality")).toHaveLength(2);
     expect(item.querySelector<HTMLInputElement>(".provider-editor-fetch-check")!.checked).toBe(true);
   });
 });
