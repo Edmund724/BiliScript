@@ -233,7 +233,8 @@ internal fun VoiceSearchSettingsPanel(
                     SettingsOption(
                         value = provider.id,
                         label = provider.name.ifBlank { provider.id },
-                        description = provider.type
+                        description = provider.type,
+                        leadingIcon = { ProviderLogo(provider.presetId) }
                     )
                 )
             }

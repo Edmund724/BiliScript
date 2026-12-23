@@ -26,7 +26,13 @@ const PROVIDER_LOGO_BODIES = {
   minimax: (id: string) =>
     `<defs><linearGradient id="${id}-g" gradientUnits="userSpaceOnUse" x1="0" y1="12.011415" x2="24.04368" y2="12.011415"><stop offset="0" stop-color="#E2167E" /><stop offset="1" stop-color="#FE603C" /></linearGradient></defs><path fill="url(#${id}-g)" d="M 16.278 2 c 1.156 0 2.093 .927 2.093 2.07 v 12.501 a .74 .74 0 0 0 .744 .709 .74 .74 0 0 0 .743 -.709 V 9.099 a 2.06 2.06 0 0 1 2.071 -2.049 A 2.06 2.06 0 0 1 24 9.1 v 6.561 a .649 .649 0 0 1 -.652 .645 .649 .649 0 0 1 -.653 -.645 V 9.1 a .762 .762 0 0 0 -.766 -.758 .762 .762 0 0 0 -.766 .758 v 7.472 a 2.037 2.037 0 0 1 -2.048 2.026 2.037 2.037 0 0 1 -2.048 -2.026 v -12.5 a .785 .785 0 0 0 -.788 -.753 .785 .785 0 0 0 -.789 .752 l -.001 15.904 A 2.037 2.037 0 0 1 13.441 22 a 2.037 2.037 0 0 1 -2.048 -2.026 V 18.04 c 0 -.356 .292 -.645 .652 -.645 .36 0 .652 .289 .652 .645 v 1.934 c 0 .263 .142 .506 .372 .638 .23 .131 .514 .131 .744 0 a .734 .734 0 0 0 .372 -.638 V 4.07 c 0 -1.143 .937 -2.07 2.093 -2.07 z m -5.674 0 c 1.156 0 2.093 .927 2.093 2.07 v 11.523 a .648 .648 0 0 1 -.652 .645 .648 .648 0 0 1 -.652 -.645 V 4.07 a .785 .785 0 0 0 -.789 -.78 .785 .785 0 0 0 -.789 .78 v 14.013 a 2.06 2.06 0 0 1 -2.07 2.048 2.06 2.06 0 0 1 -2.071 -2.048 V 9.1 a .762 .762 0 0 0 -.766 -.758 .762 .762 0 0 0 -.766 .758 v 3.8 a 2.06 2.06 0 0 1 -2.071 2.049 A 2.06 2.06 0 0 1 0 12.9 v -1.378 c 0 -.357 .292 -.646 .652 -.646 .36 0 .653 .29 .653 .646 V 12.9 c 0 .418 .343 .757 .766 .757 s .766 -.339 .766 -.757 V 9.099 a 2.06 2.06 0 0 1 2.07 -2.048 2.06 2.06 0 0 1 2.071 2.048 v 8.984 c 0 .419 .343 .758 .767 .758 .423 0 .766 -.339 .766 -.758 V 4.07 c 0 -1.143 .937 -2.07 2.093 -2.07 z" />`,
   stepfun: (id: string) =>
-    `<defs><linearGradient id="${id}-g" gradientUnits="userSpaceOnUse" x1="1.646" y1="1.916" x2="18.342" y2="22.091"><stop offset="0" stop-color="#01A9FF" /><stop offset="1" stop-color="#0160FF" /></linearGradient></defs><path fill="url(#${id}-g)" fill-rule="evenodd" d="M 22.012 0 h 1.032 v .927 H 24 v .968 h -.956 V 3.78 h -1.032 V 1.896 h -1.878 v -.97 h 1.878 V 0 z M 2.6 12.371 V 1.87 h .969 v 10.502 h -.97 z m 10.423 .66 h 10.95 v .918 h -6.208 v 9.579 h -4.742 V 13.03 z M 5.629 3.333 v 12.356 H 0 v 4.51 h 10.386 V 8 L 20.859 8 l -.003 -4.668 -15.227 .001 z" />`
+    `<defs><linearGradient id="${id}-g" gradientUnits="userSpaceOnUse" x1="1.646" y1="1.916" x2="18.342" y2="22.091"><stop offset="0" stop-color="#01A9FF" /><stop offset="1" stop-color="#0160FF" /></linearGradient></defs><path fill="url(#${id}-g)" fill-rule="evenodd" d="M 22.012 0 h 1.032 v .927 H 24 v .968 h -.956 V 3.78 h -1.032 V 1.896 h -1.878 v -.97 h 1.878 V 0 z M 2.6 12.371 V 1.87 h .969 v 10.502 h -.97 z m 10.423 .66 h 10.95 v .918 h -6.208 v 9.579 h -4.742 V 13.03 z M 5.629 3.333 v 12.356 H 0 v 4.51 h 10.386 V 8 L 20.859 8 l -.003 -4.668 -15.227 .001 z" />`,
+  azure: `<path fill="#50E6FF" d="M 13.05 2.5 H 7.55 L 1.9 21.5 H 7.4 L 13.05 2.5 Z" /><path fill="#0078D4" d="M 13.05 2.5 8.68 15.58 13.48 18.46 17.03 21.5 H 22.1 L 13.05 2.5 Z" />`,
+  tavily: `<path fill="#1F8FFF" d="M 7 2 H 17 A 5 5 0 0 1 22 7 V 17 A 5 5 0 0 1 17 22 H 7 A 5 5 0 0 1 2 17 V 7 A 5 5 0 0 1 7 2 Z" /><path fill="#FFFFFF" d="M 6 6.2 H 18 V 9.1 H 13.65 V 18 H 10.35 V 9.1 H 6 Z" />`,
+  exa: `<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M 18 12.4 H 6.1 A 5.9 5.9 0 1 0 17 16.1" /><path fill="currentColor" d="M 18.7 3.1 A 2.1 2.1 0 1 0 18.7 7.3 A 2.1 2.1 0 1 0 18.7 3.1 Z" />`,
+  firecrawl: `<path fill="#FF4D00" d="M 12.9 1.8 C 13.3 5.8 10.7 7.9 8.7 10.2 C 7 12.1 6 14.1 6 16.4 C 6 19.5 8.6 22 11.9 22 C 15.3 22 18.1 19.4 18.1 15.9 C 18.1 13.4 17 11.4 15.6 9.6 C 15.1 10.8 14.3 11.4 13.6 11.7 C 14.1 8.4 13.8 4.9 12.9 1.8 Z" /><path fill="#FFB020" d="M 12.1 12.9 C 10.7 14.5 9.8 15.7 9.8 17.5 C 9.8 19.1 11 20.3 12.6 20.3 C 14.2 20.3 15.4 19.1 15.4 17.4 C 15.4 15.8 14.5 14.5 13.7 13.1 C 13.3 14 12.8 14.5 12.2 14.8 C 12.3 14.1 12.3 13.5 12.1 12.9 Z" />`,
+  moss: `<path fill="#00B8A9" d="M 7 2 H 17 A 5 5 0 0 1 22 7 V 17 A 5 5 0 0 1 17 22 H 7 A 5 5 0 0 1 2 17 V 7 A 5 5 0 0 1 7 2 Z" /><path fill="#FFFFFF" d="M 5.6 16 V 8 H 8 L 10.2 11.4 12.4 8 H 14.8 V 16 H 12.6 V 11.7 L 10.7 14.5 H 9.7 L 7.8 11.7 V 16 Z M 16.2 16 V 8 H 18.3 V 16 Z M 19.9 16 V 8 H 22 V 16 Z" />`,
+  chrome: `<path fill="none" stroke="#EA4335" stroke-width="2.6" stroke-linecap="round" d="M 4 12 A 8 8 0 0 1 16 5.07" /><path fill="none" stroke="#FBBC05" stroke-width="2.6" stroke-linecap="round" d="M 16 5.07 A 8 8 0 0 1 16 18.93" /><path fill="none" stroke="#34A853" stroke-width="2.6" stroke-linecap="round" d="M 16 18.93 A 8 8 0 0 1 4 12" /><path fill="#FFFFFF" d="M 12 12 m -4.2 0 a 4.2 4.2 0 1 0 8.4 0 a 4.2 4.2 0 1 0 -8.4 0 Z" /><path fill="#4285F4" d="M 12 12 m -3.2 0 a 3.2 3.2 0 1 0 6.4 0 a 3.2 3.2 0 1 0 -6.4 0 Z" />`
 } satisfies Record<string, string | ((id: string) => string)>;
 
 type ProviderLogoId = keyof typeof PROVIDER_LOGO_BODIES;
@@ -39,25 +45,35 @@ const PROVIDER_LOGO_ALIASES: Readonly<Record<string, ProviderLogoId>> = {
   "deepseek-asr": "deepseek",
   opencodego: "opencode",
   "opencode-go": "opencode",
+  xiaomi: "xiaomimimo",
   gemini: "gemini",
   "gemini-live": "gemini",
   moonshot: "kimi",
   zhipu: "zhipu",
   qwen: "qwen",
+  sambert: "qwen",
   stepfun: "stepfun",
   mimo: "xiaomimimo",
+  azure: "azure",
   minimax: "minimax",
   openrouter: "openrouter",
   "openrouter-asr": "openrouter",
   openai: "openai",
+  "local-whisper": "openai",
   anthropic: "anthropic",
   "siliconflow-translate": "siliconcloud",
   "siliconflow-sensevoice": "siliconcloud",
   "bilibili-index-translate": "bilibiliindex",
+  "chrome-builtin-translator": "chrome",
   "bailian-paraformer": "bailian",
+  "builtin-offline-sensevoice": "qwen",
   "tencent-asr": "tencentcloud",
   "groq-whisper": "groq",
-  "bcut-asr": "bilibili"
+  "bcut-asr": "bilibili",
+  "moss-live": "moss",
+  tavily: "tavily",
+  exa: "exa",
+  firecrawl: "firecrawl"
 };
 
 const FALLBACK_LOGO_BODY =

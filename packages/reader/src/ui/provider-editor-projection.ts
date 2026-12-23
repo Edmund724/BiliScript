@@ -274,7 +274,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       const options = scope.ctx.presets
         .map((preset) => {
           const logoAttr =
-            scope.ctx.kind !== "search" && preset.id !== "custom"
+            preset.id !== "custom"
               ? ` data-provider-logo="${escapeHtml(preset.id)}"`
               : "";
           return `<option value="${escapeHtml(preset.id)}"${logoAttr} ${preset.id === projection.value ? "selected" : ""}>${escapeHtml(preset.name)}</option>`;

@@ -31,22 +31,28 @@ internal fun ProviderLogo(
         "amd" -> R.drawable.provider_amdradeoncloud
         "deepseek", "deepseek-asr" -> R.drawable.provider_deepseek
         "opencodego" -> R.drawable.provider_opencode
-        "gemini" -> R.drawable.provider_gemini
+        "gemini", "gemini-live" -> R.drawable.provider_gemini
         "moonshot" -> R.drawable.provider_kimi
         "zhipu" -> R.drawable.provider_zhipu
-        "qwen" -> R.drawable.provider_qwen
+        "qwen", "sambert", "builtin-offline-sensevoice" -> R.drawable.provider_qwen
         "stepfun" -> R.drawable.provider_stepfun
-        "mimo" -> R.drawable.provider_xiaomimimo
+        "mimo", "xiaomi" -> R.drawable.provider_xiaomimimo
+        "azure" -> R.drawable.provider_azure
         "minimax" -> R.drawable.provider_minimax
         "openrouter", "openrouter-asr" -> R.drawable.provider_openrouter
-        "openai" -> R.drawable.provider_openai
+        "openai", "local-whisper" -> R.drawable.provider_openai
         "anthropic" -> R.drawable.provider_anthropic
         "siliconflow-translate", "siliconflow-sensevoice" -> R.drawable.provider_siliconcloud
         "bilibili-index-translate" -> R.drawable.provider_bilibiliindex
+        "chrome-builtin-translator" -> R.drawable.provider_chrome
         "bailian-paraformer" -> R.drawable.provider_bailian
         "tencent-asr" -> R.drawable.provider_tencentcloud
         "groq-whisper" -> R.drawable.provider_groq
         "bcut-asr" -> R.drawable.provider_bilibili
+        "moss-live", "moss" -> R.drawable.provider_moss
+        "tavily" -> R.drawable.provider_tavily
+        "exa" -> R.drawable.provider_exa
+        "firecrawl" -> R.drawable.provider_firecrawl
         else -> null
     }
     val colors = BiliScriptTheme.colors
@@ -64,7 +70,8 @@ internal fun ProviderLogo(
         R.drawable.provider_groq,
         R.drawable.provider_bilibiliindex,
         R.drawable.provider_openai,
-        R.drawable.provider_anthropic -> Icon(painterResource(logo), null, modifier, tint = colors.textPrimary)
+        R.drawable.provider_anthropic,
+        R.drawable.provider_exa -> Icon(painterResource(logo), null, modifier, tint = colors.textPrimary)
         else -> Icon(painterResource(logo), null, modifier, tint = Color.Unspecified)
     }
 }

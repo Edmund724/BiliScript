@@ -148,20 +148,25 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
 
   function setSelectOptions(
     select: HTMLSelectElement,
-    pairs: ReadonlyArray<readonly [string, string]>,
+    pairs: ReadonlyArray<readonly [string, string, string?]>,
     value: string
   ): void {
-    select.replaceChildren(...pairs.map(([key, label]) => {
+    select.replaceChildren(...pairs.map(([key, label, logo]) => {
       const option = doc.createElement("option");
       option.value = key;
       option.textContent = label;
+      if (logo) option.dataset.providerLogo = logo;
       return option;
     }));
     select.value = value;
     if (select.dataset.customSelectInitialized === "1") rebuildCustomSelectOptions(select);
   }
 
-  setSelectOptions(presetSelect, TTS_PRESETS.map(preset => [preset.kind, preset.name] as const), presetKind);
+  setSelectOptions(
+    presetSelect,
+    TTS_PRESETS.map(preset => [preset.kind, preset.name, preset.kind] as const),
+    presetKind
+  );
   const initialPreset = presetOf(presetKind);
   const initialVoice = editing?.voice ?? initialPreset.voice;
   setSelectOptions(voiceSelect, voicePairs(initialPreset, initialVoice), initialVoice);

@@ -706,7 +706,7 @@ internal fun ProviderEditorScreenContent(
                                                     vertical = BiliScriptSpacing.related
                                                 )
                                             ) {
-                                                if (family != ProviderFamily.SEARCH && preset.id != "custom") {
+                                                if (preset.id != "custom") {
                                                     ProviderLogo(preset.id)
                                                 }
                                                 Text(

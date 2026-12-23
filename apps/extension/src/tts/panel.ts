@@ -98,13 +98,14 @@ export function mountTtsPanel(host: HTMLElement) {
 
   function fillSelect(
     select: HTMLSelectElement,
-    options: ReadonlyArray<readonly [string, string]>,
+    options: ReadonlyArray<readonly [string, string, string?]>,
     value: string
   ): void {
-    select.replaceChildren(...options.map(([key, label]) => {
+    select.replaceChildren(...options.map(([key, label, logo]) => {
       const option = doc.createElement("option");
       option.value = key;
       option.textContent = label;
+      if (logo) option.dataset.providerLogo = logo;
       return option;
     }));
     select.value = value;
@@ -115,7 +116,7 @@ export function mountTtsPanel(host: HTMLElement) {
   function syncPlatformOptions(settings: TtsSettings): void {
     fillSelect(platformRow.select, [
       ["", "系统语音"],
-      ...settings.providers.map((provider): [string, string] => [provider.id, provider.name || provider.id])
+      ...settings.providers.map((provider): [string, string, string] => [provider.id, provider.name || provider.id, provider.kind])
     ], settings.activeId);
   }
 

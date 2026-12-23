@@ -14,7 +14,36 @@ describe("provider logos", () => {
     expect(resolveProviderLogoId("siliconflow-sensevoice")).toBe("siliconcloud");
     expect(resolveProviderLogoId("bilibili-index-translate")).toBe("bilibiliindex");
     expect(resolveProviderLogoId("bcut-asr")).toBe("bilibili");
+    expect(resolveProviderLogoId("mimo")).toBe("xiaomimimo");
+    expect(resolveProviderLogoId("sambert")).toBe("qwen");
+    expect(resolveProviderLogoId("azure")).toBe("azure");
+    expect(resolveProviderLogoId("builtin-offline-sensevoice")).toBe("qwen");
+    expect(resolveProviderLogoId("local-whisper")).toBe("openai");
+    expect(resolveProviderLogoId("chrome-builtin-translator")).toBe("chrome");
+    expect(resolveProviderLogoId("moss-live")).toBe("moss");
+    expect(resolveProviderLogoId("tavily")).toBe("tavily");
+    expect(resolveProviderLogoId("exa")).toBe("exa");
+    expect(resolveProviderLogoId("firecrawl")).toBe("firecrawl");
     expect(resolveProviderLogoId("custom")).toBeNull();
+  });
+
+  it("renders logos for non-LLM platform presets without falling back", () => {
+    for (const presetId of [
+      "mimo",
+      "sambert",
+      "azure",
+      "gemini",
+      "openai",
+      "tavily",
+      "exa",
+      "firecrawl",
+      "moss-live",
+      "chrome-builtin-translator"
+    ]) {
+      const svg = renderProviderLogoSvg(presetId);
+      expect(svg).not.toContain("provider-logo-fallback");
+      expect(svg).toContain("provider-logo-svg");
+    }
   });
 
   it("renders colored brand marks and a fallback globe for unknown presets", () => {

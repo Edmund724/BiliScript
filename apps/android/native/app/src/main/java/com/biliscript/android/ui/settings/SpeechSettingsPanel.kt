@@ -68,7 +68,6 @@ private fun JSONArray.rows() = List(length()) { getJSONObject(it) }
 
 private fun ttsLogoId(kind: String): String = when (kind) {
     "sambert" -> "qwen"
-    "azure" -> ""
     else -> kind
 }
 
@@ -215,7 +214,12 @@ internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier
             SettingsPickerRow(
                 title = "默认朗读平台",
                 options = listOf(SettingsOption("", "系统语音")) + rows.map { row ->
-                    SettingsOption(row.getString("id"), row.getString("name"), preset(row).getString("quota"))
+                    SettingsOption(
+                        value = row.getString("id"),
+                        label = row.getString("name"),
+                        description = preset(row).getString("quota"),
+                        leadingIcon = { ProviderLogo(ttsLogoId(row.getString("kind"))) }
+                    )
                 },
                 selected = active,
                 onSelect = { update(JSONObject().put("activeId", it)) },
@@ -261,7 +265,15 @@ internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier
     }
     if (adding) SettingsOptionPickerDialog(
         "添加朗读平台",
-        presets.map { SettingsOption(it.getString("kind"), it.getString("name"), it.getString("quota")) },
+        presets.map {
+            val kind = it.getString("kind")
+            SettingsOption(
+                value = kind,
+                label = it.getString("name"),
+                description = it.getString("quota"),
+                leadingIcon = { ProviderLogo(ttsLogoId(kind)) }
+            )
+        },
         "", { kind ->
             adding = false
             editing = presets.first { it.getString("kind") == kind }
