@@ -54,6 +54,14 @@ import com.biliscript.android.ui.theme.cardRadius
 import java.net.URI
 
 internal const val PRESET_ROUTE_PREFIX: String = "preset:"
+internal const val SILICONFLOW_ASR_PRESET_ID = "siliconflow-sensevoice"
+internal const val SILICONFLOW_SENSEVOICE_MODEL_ID = "FunAudioLLM/SenseVoiceSmall"
+internal const val SILICONFLOW_SENSEVOICE_BADGE_LABEL = "免费 · VAD 辅助时间戳"
+internal const val SILICONFLOW_ASR_FREE_HINT = "硅基流动的 $SILICONFLOW_SENSEVOICE_MODEL_ID 模型免费（VAD 辅助时间戳）。"
+internal const val SILICONFLOW_ASR_MODEL_NOTE =
+    "$SILICONFLOW_SENSEVOICE_MODEL_ID（$SILICONFLOW_SENSEVOICE_BADGE_LABEL）：免费模型，自动通过前端 VAD 切片生成句级时间轴。"
+internal const val SILICONFLOW_ASR_PRESET_NOTE =
+    "XingChenAGI/* 系列语音转写模型已按量计费（¥0.000168/秒），需先填写硅基流动 API Key。免费模型可选 $SILICONFLOW_SENSEVOICE_MODEL_ID（$SILICONFLOW_SENSEVOICE_BADGE_LABEL）。"
 
 @Composable
 internal fun ProviderListSection(
@@ -67,7 +75,8 @@ internal fun ProviderListSection(
     onDeleteProvider: (ProviderItem) -> Unit,
     modifier: Modifier = Modifier,
     emptyHint: String = "暂未配置平台，点击右上角添加。",
-    addSearchKey: String? = null
+    addSearchKey: String? = null,
+    footnote: String? = null
 ) {
     val colors = BiliScriptTheme.colors
     var showAddDialog by remember { mutableStateOf(false) }
@@ -121,6 +130,19 @@ internal fun ProviderListSection(
                     onRequestDelete = { pendingDelete = item }
                 )
             }
+        }
+        if (!footnote.isNullOrBlank()) {
+            if (providers.isNotEmpty()) {
+                SettingsRowDivider(startIndent = BiliScriptSpacing.group)
+            }
+            Text(
+                text = footnote,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item)
+            )
         }
     }
 

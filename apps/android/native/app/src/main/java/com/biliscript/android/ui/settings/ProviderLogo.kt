@@ -30,7 +30,7 @@ internal fun ProviderLogo(
         "sensenova" -> R.drawable.provider_sensenova
         "amd" -> R.drawable.provider_amdradeoncloud
         "deepseek", "deepseek-asr" -> R.drawable.provider_deepseek
-        "opencodego" -> R.drawable.provider_opencode
+        "opencodego", "opencode-go" -> R.drawable.provider_opencode
         "gemini", "gemini-live" -> R.drawable.provider_gemini
         "moonshot" -> R.drawable.provider_kimi
         "zhipu" -> R.drawable.provider_zhipu

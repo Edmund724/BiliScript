@@ -541,6 +541,15 @@ internal fun ProviderEditorScreenContent(
     val isTencent = remember(draft, family) { draft.isTencentAsr(family) }
     val isDeepSeekAsr = remember(draft, family) { draft.isDeepSeekAsr(family) }
     val isBcutAsr = draft.isBcutAsr(family)
+    val isSiliconFlowAsr = family == ProviderFamily.ASR && (
+        draft.presetId == SILICONFLOW_ASR_PRESET_ID ||
+            draft.baseUrl.trim().trimEnd('/').equals("https://api.siliconflow.cn/v1", ignoreCase = true)
+        )
+    val siliconFlowAsrNote = when {
+        !isSiliconFlowAsr -> null
+        draft.model.trim() == SILICONFLOW_SENSEVOICE_MODEL_ID -> SILICONFLOW_ASR_MODEL_NOTE
+        else -> SILICONFLOW_ASR_PRESET_NOTE
+    }
     val baseUrlChangedWithSavedKey = isEditing &&
         hasSavedKey &&
         originalBaseUrl.isNotBlank() &&
@@ -855,6 +864,15 @@ internal fun ProviderEditorScreenContent(
                                         testTag = "provider_clear_saved_key"
                                     )
                                 }
+                            }
+                            if (siliconFlowAsrNote != null) {
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
+                                Text(
+                                    text = siliconFlowAsrNote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.testTag("provider_preset_note")
+                                )
                             }
                         }
 

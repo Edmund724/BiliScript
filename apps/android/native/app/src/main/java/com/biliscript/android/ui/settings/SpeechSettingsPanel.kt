@@ -48,7 +48,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.ReaderHost
+import com.biliscript.android.SpeechFailure
 import com.biliscript.android.ui.chat.ChatSpeech
+import com.biliscript.android.ui.chat.playAudio
 import com.biliscript.android.ui.chat.rememberChatSpeech
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliDangerButton
@@ -56,13 +58,18 @@ import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.android.ui.theme.BiliStatusDot
+import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.cardRadius
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
+
+private const val SPEECH_PREVIEW_TEXT = "欢迎使用文摘。这是当前的朗读音色。"
 
 private fun JSONArray.rows() = List(length()) { getJSONObject(it) }
 
@@ -206,6 +213,7 @@ internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier
                     SpeechProviderRow(
                         row = row,
                         preset = preset(row),
+                        isActive = row.getString("id") == active,
                         enabled = !busy,
                         onEdit = { editing = row },
                         onDelete = { update(JSONObject().put("remove", row.getString("id"))) }
@@ -259,7 +267,7 @@ internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier
                 title = if (playing) "停止试听" else "试听",
                 subtitle = selected?.let { "朗读文字会发送给所选平台。" + preset(it).getString("quota") }
                     ?: "由设备的语音引擎合成，部分音色需要联网。",
-                onClick = { speech.toggle("preview", "欢迎使用文摘。这是当前的朗读音色。") },
+                onClick = { speech.toggle("preview", SPEECH_PREVIEW_TEXT) },
                 enabled = !busy,
                 testTag = "tts_preview",
                 searchKey = "tts.preview"
@@ -283,10 +291,20 @@ internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier
         }, { adding = false }
     )
     editing?.let { row ->
-        SpeechEditor(row, preset(row), busy, error, ::update) {
-            editing = null
-            error = ""
-        }
+        SpeechEditor(
+            host = host,
+            row = row,
+            preset = preset(row),
+            rate = data.getDouble("rate"),
+            volume = data.getDouble("volume"),
+            busy = busy,
+            error = error,
+            save = ::update,
+            close = {
+                editing = null
+                error = ""
+            }
+        )
     }
 }
 
@@ -294,6 +312,7 @@ internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier
 private fun SpeechProviderRow(
     row: JSONObject,
     preset: JSONObject,
+    isActive: Boolean,
     enabled: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit
@@ -340,6 +359,13 @@ private fun SpeechProviderRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            if (isActive) {
+                BiliStatusDot(
+                    label = "使用中",
+                    tone = BiliStatusTone.ACCENT,
+                    modifier = Modifier.testTag("tts_active_badge_$id")
+                )
+            }
             if (address.isNotBlank()) {
                 Text(
                     text = address,
@@ -407,21 +433,96 @@ private fun SpeechProviderRow(
 
 @Composable
 private fun SpeechEditor(
-    row: JSONObject, preset: JSONObject, busy: Boolean, error: String,
-    save: (JSONObject) -> Unit, close: () -> Unit
+    host: ReaderHost,
+    row: JSONObject,
+    preset: JSONObject,
+    rate: Double,
+    volume: Double,
+    busy: Boolean,
+    error: String,
+    save: (JSONObject) -> Unit,
+    close: () -> Unit
 ) {
     val id = row.optString("id")
     val kind = row.getString("kind")
     val uri = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(row.getString("name")) }
     var baseUrl by remember { mutableStateOf(row.getString("baseUrl")) }
     var model by remember { mutableStateOf(row.getString("model")) }
     var voice by remember { mutableStateOf(row.getString("voice")) }
     var key by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
+    var previewing by remember { mutableStateOf(false) }
+    var previewError by remember { mutableStateOf("") }
+    var previewJob by remember { mutableStateOf<Job?>(null) }
+    var previewGeneration by remember { mutableStateOf(0) }
     val colors = BiliScriptTheme.colors
+
+    fun stopPreview() {
+        previewGeneration += 1
+        previewJob?.cancel()
+        previewJob = null
+        previewing = false
+        previewError = ""
+    }
+
+    fun buildDraftProvider(): JSONObject {
+        val draftBaseUrl = if (kind == "gemini" || kind == "mimo") preset.optString("baseUrl") else baseUrl.trim()
+        val draftModel = if (kind == "openai") model.trim() else preset.optString("model")
+        return JSONObject()
+            .put("id", id)
+            .put("kind", kind)
+            .put("name", name.trim())
+            .put("baseUrl", draftBaseUrl)
+            .put("model", draftModel)
+            .put("voice", voice.trim())
+    }
+
+    fun togglePreview() {
+        if (previewJob?.isActive == true) {
+            stopPreview()
+            return
+        }
+        val provider = buildDraftProvider()
+        val draftKey = key.trim()
+        previewError = ""
+        ChatSpeech.stopActive()
+        previewGeneration += 1
+        val generation = previewGeneration
+        previewing = true
+        previewJob = scope.launch {
+            try {
+                val bytes = host.previewSpeechDraft(provider, draftKey, SPEECH_PREVIEW_TEXT)
+                playAudio(bytes, rate.toFloat(), volume.toFloat())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (previewGeneration == generation) {
+                    previewError = (e as? SpeechFailure)?.notice
+                        ?: e.message?.takeIf { it.isNotBlank() }
+                        ?: "试听失败，请检查平台设置与网络。"
+                }
+            } finally {
+                if (previewGeneration == generation) {
+                    previewing = false
+                    previewJob = null
+                }
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { stopPreview() }
+    }
+
     AlertDialog(
-        onDismissRequest = { if (!busy) close() },
+        onDismissRequest = {
+            if (!busy) {
+                stopPreview()
+                close()
+            }
+        },
         shape = RoundedCornerShape(colors.cardRadius),
         containerColor = colors.elevated,
         titleContentColor = colors.textPrimary,
@@ -467,14 +568,36 @@ private fun SpeechEditor(
                 SettingsTextField("API Key", key, { key = it }, supportingText = hint, isSecret = true, fieldTestTag = "tts_key")
                 val link = preset.getString("keyUrl")
                 if (link.isNotBlank()) BiliSecondaryButton(text = "获取 API Key", onClick = { uri.openUri(link) })
-                if (id.isNotBlank()) BiliDangerButton(text = "删除平台", onClick = { deleting = true }, enabled = !busy)
-                if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall, color = colors.danger)
+                BiliSecondaryButton(
+                    text = if (previewing) "停止试听" else "试听",
+                    onClick = ::togglePreview,
+                    enabled = !busy,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (previewing) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    modifier = Modifier.testTag("tts_editor_preview")
+                )
+                val shownError = if (previewError.isNotBlank()) previewError else error
+                if (shownError.isNotBlank()) Text(shownError, style = MaterialTheme.typography.bodySmall, color = colors.danger)
+                if (id.isNotBlank()) BiliDangerButton(
+                    text = "删除平台",
+                    onClick = {
+                        stopPreview()
+                        deleting = true
+                    },
+                    enabled = !busy
+                )
             }
         },
         confirmButton = {
             BiliPrimaryButton(
                 text = "保存",
                 onClick = {
+                    stopPreview()
                     val provider = JSONObject().put("id", id).put("kind", kind).put("name", name.trim())
                         .put("baseUrl", baseUrl.trim()).put("model", model.trim()).put("voice", voice.trim())
                     save(JSONObject().put("provider", provider).put("apiKey", key.trim()))
@@ -483,10 +606,25 @@ private fun SpeechEditor(
                 modifier = Modifier.testTag("tts_save")
             )
         },
-        dismissButton = { BiliSecondaryButton(text = "取消", onClick = close, enabled = !busy) }
+        dismissButton = {
+            BiliSecondaryButton(
+                text = "取消",
+                onClick = {
+                    stopPreview()
+                    close()
+                },
+                enabled = !busy
+            )
+        }
     )
     if (deleting) BiliConfirmDialog(
         "删除朗读平台", "将移除平台和独立保存的密钥。若正在使用，将切回系统语音。", "删除",
-        { deleting = false; save(JSONObject().put("remove", id)) }, { deleting = false }, destructive = true
+        {
+            deleting = false
+            stopPreview()
+            save(JSONObject().put("remove", id))
+        },
+        { deleting = false },
+        destructive = true
     )
 }

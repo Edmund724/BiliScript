@@ -1,6 +1,6 @@
 import "./wintercg";
 import { captionClose, captionMessage, openLiveCaption, sendCaptionAudio } from "./live-captions";
-import { prepareSpeech, speechSettings, synthesizeSpeech } from "./tts";
+import { prepareSpeech, previewSpeechDraft, speechSettings, synthesizeSpeech } from "./tts";
 import { buildAnkiExport, parseNativeWidgetBlock, type NativeWidgetKind } from "@biliscript/core/ai/native-widget-schema";
 import { renderSubtitleBatch, subtitleFileName } from "@biliscript/core/subtitle/export";
 import { decodeUtf8TextAttachment, TextAttachmentRejectError } from "@biliscript/core/shared/text-attachment-reader";
@@ -65,6 +65,9 @@ const biliscriptCore = {
   },
   synthesizeSpeech(id: string, text: string) {
     return synthesizeSpeech(this.storage, this.http, id, text);
+  },
+  previewSpeechDraft(draft: Parameters<typeof previewSpeechDraft>[2], text: string) {
+    return previewSpeechDraft(this.storage, this.http, draft, text);
   },
   openLiveCaption(id: string, mode: "stream" | "probe") {
     return openLiveCaption(this.storage, id, mode);

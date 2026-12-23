@@ -30,7 +30,7 @@ private class SpeechAudio(private val data: ByteArray) : MediaDataSource() {
     }
 }
 
-private suspend fun playAudio(data: ByteArray, rate: Float, volume: Float) {
+internal suspend fun playAudio(data: ByteArray, rate: Float, volume: Float) {
     val player = MediaPlayer()
     val ended = CompletableDeferred<Unit>()
     try {

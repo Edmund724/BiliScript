@@ -205,7 +205,7 @@ class OnboardingHomeAndLibraryTest {
             composeRule.onNodeWithTag("subtitle_asr_start_button").assertDoesNotExist()
             composeRule.onNodeWithText("ASR Key", substring = true).assertIsDisplayed()
             composeRule.onNodeWithText("设置语音转写").performClick()
-            composeRule.onNodeWithTag("settings_panel_voice_search").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_panel_subtitle_recognition").assertIsDisplayed()
             assertEquals(0, server.unexpectedReads.get())
         }
     }

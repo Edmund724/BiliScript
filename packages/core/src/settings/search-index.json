@@ -39,22 +39,13 @@
       }
     },
     {
-      "id": "ai.defaultModel",
-      "title": "默认对话模型",
-      "aliases": ["概览模型", "解释模型", "默认模型", "模型选择", "default model"],
-      "path": ["AI 模型平台", "默认模型与用量"],
-      "platforms": {
-        "android": { "section": "ai" }
-      }
-    },
-    {
       "id": "overview.summaryMode",
       "title": "总结默认快速还是深入",
       "aliases": ["总结默认", "快速", "深入", "深入总结", "总结模式", "思考", "summary mode"],
       "path": ["概览、对话与快捷指令", "视频概览"],
       "platforms": {
         "extension": { "view": "ai-prompt" },
-        "android": { "section": "overview_chat", "title": "总结默认", "path": ["视频总结", "应用内总结"] }
+        "android": { "section": "overview_chat", "title": "总结默认", "path": ["概览、对话与快捷指令", "应用内总结"] }
       }
     },
     {
@@ -74,7 +65,7 @@
       "path": ["语音与联网搜索", "语音转写平台"],
       "platforms": {
         "extension": { "view": "subtitle-recognition", "capability": "asr", "path": ["字幕识别", "语音转写平台"] },
-        "android": { "section": "voice_search", "segment": "asr", "path": ["语音与联网搜索", "语音识别平台"] }
+        "android": { "section": "subtitle_recognition", "path": ["字幕识别", "语音识别平台"] }
       }
     },
     {
@@ -102,7 +93,7 @@
       "path": ["语音与联网搜索", "直播字幕"],
       "platforms": {
         "extension": { "view": "subtitle-recognition", "capability": "asr", "path": ["字幕识别", "直播字幕"] },
-        "android": { "section": "voice_search", "segment": "asr", "title": "实时字幕识别平台", "path": ["语音与联网搜索", "实时字幕"] }
+        "android": { "section": "subtitle_recognition", "title": "实时字幕识别平台", "path": ["字幕识别", "实时字幕"] }
       }
     },
     {
@@ -120,7 +111,7 @@
       "aliases": ["语音识别平台", "默认平台", "转写平台"],
       "path": ["语音与联网搜索", "转写策略"],
       "platforms": {
-        "android": { "section": "voice_search", "segment": "asr" }
+        "android": { "section": "subtitle_recognition", "path": ["字幕识别", "转写策略"] }
       }
     },
     {
@@ -129,7 +120,7 @@
       "aliases": ["识别语言", "转写语言", "语种", "识别语种"],
       "path": ["语音与联网搜索", "转写策略"],
       "platforms": {
-        "android": { "section": "voice_search", "segment": "asr" }
+        "android": { "section": "subtitle_recognition", "path": ["字幕识别", "转写策略"] }
       }
     },
     {
@@ -139,7 +130,7 @@
       "path": ["语音与联网搜索", "搜索平台"],
       "platforms": {
         "extension": { "view": "ai-prompt", "path": ["概览、对话与快捷指令", "联网搜索", "搜索平台"] },
-        "android": { "section": "voice_search", "segment": "search" }
+        "android": { "section": "overview_chat", "path": ["概览、对话与快捷指令", "搜索平台"] }
       }
     },
     {
@@ -158,7 +149,7 @@
       "path": ["语音与联网搜索", "搜索策略"],
       "platforms": {
         "extension": { "view": "ai-prompt", "title": "允许智能搜索使用付费平台", "path": ["概览、对话与快捷指令", "联网搜索", "搜索策略"] },
-        "android": { "section": "voice_search", "segment": "search" }
+        "android": { "section": "overview_chat", "path": ["概览、对话与快捷指令", "搜索策略"] }
       }
     },
     {
@@ -176,7 +167,7 @@
       "aliases": ["联网搜索", "网络搜索", "实时资料", "web search"],
       "path": ["语音与联网搜索", "搜索策略"],
       "platforms": {
-        "android": { "section": "voice_search", "segment": "search" }
+        "android": { "section": "overview_chat", "path": ["概览、对话与快捷指令", "搜索策略"] }
       }
     },
     {
@@ -185,7 +176,7 @@
       "aliases": ["搜索平台", "默认平台"],
       "path": ["语音与联网搜索", "搜索策略"],
       "platforms": {
-        "android": { "section": "voice_search", "segment": "search" }
+        "android": { "section": "overview_chat", "path": ["概览、对话与快捷指令", "搜索策略"] }
       }
     },
     {
@@ -258,7 +249,7 @@
       "path": ["概览、对话与快捷指令", "视频概览"],
       "platforms": {
         "extension": { "view": "ai-prompt" },
-        "android": { "section": "overview_chat", "title": "打开视频时自动总结", "path": ["视频总结", "应用内总结"] }
+        "android": { "section": "overview_chat", "title": "打开视频时自动总结", "path": ["概览、对话与快捷指令", "应用内总结"] }
       }
     },
     {
@@ -286,7 +277,7 @@
       "path": ["概览、对话与快捷指令", "AI 对话"],
       "platforms": {
         "extension": { "view": "ai-prompt" },
-        "android": { "section": "overview_chat", "title": "参考热门评论", "path": ["视频总结", "应用内总结"] }
+        "android": { "section": "overview_chat", "title": "参考热门评论", "path": ["概览、对话与快捷指令", "应用内总结"] }
       }
     },
     {
@@ -296,7 +287,7 @@
       "path": ["概览、对话与快捷指令", "AI 对话"],
       "platforms": {
         "extension": { "view": "ai-prompt" },
-        "android": { "section": "overview_chat", "title": "参考弹幕", "path": ["视频总结", "应用内总结"] }
+        "android": { "section": "overview_chat", "title": "参考弹幕", "path": ["概览、对话与快捷指令", "应用内总结"] }
       }
     },
     {
@@ -305,7 +296,7 @@
       "aliases": ["打开视频", "打开方式", "内置浏览器", "外部应用"],
       "path": ["视频总结", "打开视频"],
       "platforms": {
-        "android": { "section": "overview_chat" }
+        "android": { "section": "overview_chat", "path": ["概览、对话与快捷指令", "打开视频"] }
       }
     },
     {
@@ -314,7 +305,7 @@
       "aliases": ["打开视频", "交付", "应用内", "外部浏览器"],
       "path": ["视频总结", "打开视频"],
       "platforms": {
-        "android": { "section": "overview_chat" }
+        "android": { "section": "overview_chat", "path": ["概览、对话与快捷指令", "打开视频"] }
       }
     },
     {
@@ -323,7 +314,7 @@
       "aliases": ["打开视频", "外部应用", "目标应用", "应用"],
       "path": ["视频总结", "打开视频"],
       "platforms": {
-        "android": { "section": "overview_chat" }
+        "android": { "section": "overview_chat", "path": ["概览、对话与快捷指令", "打开视频"] }
       }
     },
     {
@@ -552,7 +543,7 @@
       "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
         "extension": { "view": "appearance", "path": ["外观、朗读与播放器", "语音合成", "朗读设置"] },
-        "android": { "section": "voice_search", "segment": "tts", "title": "默认朗读平台", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
+        "android": { "section": "appearance", "title": "默认朗读平台", "path": ["外观、朗读与播放器", "朗读设置"] }
       }
     },
     {
@@ -562,7 +553,7 @@
       "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
         "extension": { "view": "appearance", "path": ["外观、朗读与播放器", "语音合成", "朗读设置"] },
-        "android": { "section": "voice_search", "segment": "tts", "title": "系统音色", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
+        "android": { "section": "appearance", "title": "系统音色", "path": ["外观、朗读与播放器", "朗读设置"] }
       }
     },
     {
@@ -572,7 +563,7 @@
       "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
         "extension": { "view": "appearance", "path": ["外观、朗读与播放器", "语音合成", "朗读设置"] },
-        "android": { "section": "voice_search", "segment": "tts", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
+        "android": { "section": "appearance", "path": ["外观、朗读与播放器", "朗读设置"] }
       }
     },
     {
@@ -581,7 +572,7 @@
       "aliases": ["朗读音量", "音量大小", "volume"],
       "path": ["语音合成", "朗读"],
       "platforms": {
-        "android": { "section": "voice_search", "segment": "tts", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
+        "android": { "section": "appearance", "path": ["外观、朗读与播放器", "朗读设置"] }
       }
     },
     {
@@ -591,7 +582,7 @@
       "path": ["语音与联网搜索", "语音合成", "朗读设置"],
       "platforms": {
         "extension": { "view": "appearance", "path": ["外观、朗读与播放器", "语音合成", "朗读设置"] },
-        "android": { "section": "voice_search", "segment": "tts", "path": ["语音与联网搜索", "语音合成", "朗读设置"] }
+        "android": { "section": "appearance", "path": ["外观、朗读与播放器", "朗读设置"] }
       }
     },
     {
@@ -601,7 +592,7 @@
       "path": ["语音合成", "云端平台"],
       "platforms": {
         "extension": { "view": "appearance", "path": ["外观、朗读与播放器", "语音合成", "朗读平台"] },
-        "android": { "section": "voice_search", "segment": "tts", "path": ["语音与联网搜索", "语音合成", "朗读平台"] }
+        "android": { "section": "appearance", "path": ["外观、朗读与播放器", "朗读平台"] }
       }
     },
     {
@@ -611,7 +602,7 @@
       "path": ["外观、朗读与播放器", "外观与排版"],
       "platforms": {
         "extension": { "view": "appearance" },
-        "android": { "section": "appearance", "title": "明暗模式", "path": ["外观与排版", "主题与色板"] }
+        "android": { "section": "appearance", "title": "明暗模式", "path": ["外观、朗读与播放器", "主题与色板"] }
       }
     },
     {
@@ -621,7 +612,7 @@
       "path": ["外观、朗读与播放器", "外观与排版"],
       "platforms": {
         "extension": { "view": "appearance" },
-        "android": { "section": "appearance", "path": ["外观与排版", "主题与色板"] }
+        "android": { "section": "appearance", "path": ["外观、朗读与播放器", "主题与色板"] }
       }
     },
     {
@@ -685,7 +676,7 @@
       "path": ["外观、朗读与播放器", "外观与排版"],
       "platforms": {
         "extension": { "view": "appearance" },
-        "android": { "section": "appearance", "title": "阅读字号缩放", "path": ["外观与排版", "阅读字号"] }
+        "android": { "section": "appearance", "title": "阅读字号缩放", "path": ["外观、朗读与播放器", "阅读字号"] }
       }
     },
     {
@@ -703,7 +694,7 @@
       "aliases": ["悬浮球", "悬浮窗", "伴读", "快捷伴读"],
       "path": ["外观与排版", "快捷伴读"],
       "platforms": {
-        "android": { "section": "appearance" }
+        "android": { "section": "appearance", "path": ["外观、朗读与播放器", "快捷伴读"] }
       }
     },
     {
@@ -712,7 +703,7 @@
       "aliases": ["悬浮球", "自动识别", "通知使用权", "悬浮窗"],
       "path": ["外观与排版", "快捷伴读"],
       "platforms": {
-        "android": { "section": "appearance" }
+        "android": { "section": "appearance", "path": ["外观、朗读与播放器", "快捷伴读"] }
       }
     },
     {
@@ -1085,7 +1076,7 @@
       "path": ["设置", "关于"],
       "platforms": {
         "extension": { "view": "about" },
-        "android": { "section": "about", "path": ["数据与关于", "关于"] }
+        "android": { "section": "about", "path": ["系统与外部协同", "关于"] }
       }
     },
     {
@@ -1095,7 +1086,7 @@
       "path": ["设置", "关于"],
       "platforms": {
         "extension": { "view": "about" },
-        "android": { "section": "about", "title": "版本信息", "path": ["数据与关于", "关于"] }
+        "android": { "section": "about", "title": "版本信息", "path": ["系统与外部协同", "关于"] }
       }
     },
     {
@@ -1105,7 +1096,7 @@
       "path": ["设置", "关于"],
       "platforms": {
         "extension": { "view": "about" },
-        "android": { "section": "about", "path": ["数据与关于", "关于"] }
+        "android": { "section": "about", "path": ["系统与外部协同", "关于"] }
       }
     }
   ]

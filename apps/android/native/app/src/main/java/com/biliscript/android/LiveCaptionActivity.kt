@@ -28,7 +28,7 @@ import com.biliscript.android.ui.navigation.mainSettingsIntent
 import com.biliscript.android.ui.settings.SettingsSection
 import kotlinx.coroutines.launch
 
-internal fun Context.captionSettings() = mainSettingsIntent(this, SettingsSection.VOICE_SEARCH.wireKey)
+internal fun Context.captionSettings() = mainSettingsIntent(this, SettingsSection.SUBTITLE_RECOGNITION.wireKey)
 
 class LiveCaptionActivity : ComponentActivity() {
     companion object {

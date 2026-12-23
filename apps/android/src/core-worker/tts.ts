@@ -14,6 +14,7 @@ declare function __sambert(request: string): Promise<Uint8Array>;
 declare function __speechAudio(bytes: Uint8Array): void;
 
 type Saved = TtsSettings & { volume: number; keys: Record<string, string> };
+export type TtsDraft = { provider: TtsProvider; apiKey?: string };
 type Edit = {
   provider?: TtsProvider;
   apiKey?: string;
@@ -89,12 +90,7 @@ export async function prepareSpeech(storage: StoragePort, text: string) {
     chunks: p ? splitTtsText(text, p.kind) : [] };
 }
 
-export async function synthesizeSpeech(storage: StoragePort, http: HttpStreamPort, id: string, text: string) {
-  const saved = await load(storage);
-  const provider = saved.providers.find(p => p.id === id);
-  if (!provider || saved.activeId !== id) return "朗读平台已变更，请重新朗读。";
-  const key = credential(provider, saved, await credentialSources(storage));
-  if (!key && provider.kind !== "openai") return "请在语音合成设置中填写 API Key。";
+async function synthesize(http: HttpStreamPort, provider: TtsProvider, key: string, text: string) {
   const request = buildTtsRequest(provider, key, text, crypto.randomUUID());
   if (request.format === "sambert") {
     __speechAudio(await __sambert(JSON.stringify(request)));
@@ -117,4 +113,48 @@ export async function synthesizeSpeech(storage: StoragePort, http: HttpStreamPor
   }
   __speechAudio(decodeTtsAudio(format, concatByteArrays(parts)));
   return "";
+}
+
+export async function synthesizeSpeech(storage: StoragePort, http: HttpStreamPort, id: string, text: string) {
+  const saved = await load(storage);
+  const provider = saved.providers.find(p => p.id === id);
+  if (!provider || saved.activeId !== id) return "朗读平台已变更，请重新朗读。";
+  const key = credential(provider, saved, await credentialSources(storage));
+  if (!key && provider.kind !== "openai") return "请在语音合成设置中填写 API Key。";
+  return synthesize(http, provider, key, text);
+}
+
+export async function previewSpeechDraft(
+  storage: StoragePort,
+  http: HttpStreamPort,
+  draft: TtsDraft,
+  text: string
+) {
+  const raw = draft?.provider;
+  if (!raw || typeof raw !== "object") return "朗读平台配置无效，请检查填写内容。";
+  const provider: TtsProvider = {
+    id: typeof raw.id === "string" ? raw.id.trim() : "",
+    kind: raw.kind,
+    name: typeof raw.name === "string" ? raw.name.trim() : "",
+    baseUrl: typeof raw.baseUrl === "string" ? raw.baseUrl.trim() : "",
+    model: typeof raw.model === "string" ? raw.model.trim() : "",
+    voice: typeof raw.voice === "string" ? raw.voice.trim() : ""
+  };
+  try {
+    validateTtsProvider(provider);
+  } catch (e) {
+    return (e as Error).message;
+  }
+  if (provider.kind === "openai" && !provider.baseUrl.startsWith("https://")) {
+    return "请输入 HTTPS 语音合成地址。";
+  }
+  const [saved, sources] = await Promise.all([load(storage), credentialSources(storage)]);
+  const old = saved.providers.find(row => row.id === provider.id);
+  const savedKey = old && old.kind === provider.kind && old.baseUrl === provider.baseUrl
+    ? saved.keys[provider.id] ?? ""
+    : "";
+  const directKey = typeof draft.apiKey === "string" ? draft.apiKey.trim() : "";
+  const key = resolveTtsCredential(provider, sources, directKey || savedKey);
+  if (!key && provider.kind !== "openai") return "当前语音平台没有可用的 API Key，请在语音合成设置中填写后重试。";
+  return synthesize(http, provider, key, text);
 }

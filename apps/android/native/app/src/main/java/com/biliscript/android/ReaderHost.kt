@@ -246,6 +246,19 @@ internal class ReaderHost(
         checkNotNull(task.result)
     }
 
+    suspend fun previewSpeechDraft(provider: JSONObject, apiKey: String, text: String): ByteArray =
+        http.fork().use { network ->
+            val task = SpeechTask(network)
+            val draft = JSONObject().put("provider", provider).put("apiKey", apiKey)
+            val error = speechRuntimes.evaluate(
+                task,
+                "biliscriptCore.previewSpeechDraft(...JSON.parse(__winterInput()))",
+                JSONArray().put(draft).put(text).toString()
+            )
+            if (error.isNotBlank()) throw SpeechFailure(error)
+            checkNotNull(task.result)
+        }
+
     fun activeTask(clipKey: String): Pair<String, String?>? =
         generations.activeTask(clipKey) ?: subtitleTasks[clipKey]?.let { it.kind to null }
 

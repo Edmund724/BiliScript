@@ -1,13 +1,11 @@
 package com.biliscript.android.ui.settings
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,17 +74,12 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
-internal const val VOICE_SEARCH_TAB_ASR = "asr"
-internal const val VOICE_SEARCH_TAB_TTS = "tts"
-internal const val VOICE_SEARCH_TAB_SEARCH = "search"
-
 @Composable
 internal fun AiProvidersSettingsPanel(
     settings: MobileSettings,
     aiProviders: List<ProviderItem>,
     aiPresets: List<ProviderItem>,
     onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
-    onSelectDefaultChatModel: (providerId: String, modelId: String) -> Unit,
     onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
     onEditProvider: (ProviderFamily, String) -> Unit,
     onAddProviderFromPreset: (ProviderFamily, String) -> Unit,
@@ -94,33 +87,6 @@ internal fun AiProvidersSettingsPanel(
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    val enabledChatProviders = remember(aiProviders) {
-        aiProviders.filter { it.defaultAvailable }
-    }
-    val modelOptions = remember(enabledChatProviders) {
-        buildList {
-            enabledChatProviders.forEach { provider ->
-                val displayName = provider.name.ifBlank { provider.id }
-                provider.models.forEach { modelId ->
-                    add(
-                        SettingsOption(
-                            value = "${provider.id}::$modelId",
-                            label = displayName,
-                            description = provider.modelLabel(modelId),
-                            leadingIcon = { ProviderLogo(provider.presetId) }
-                        )
-                    )
-                }
-            }
-        }
-    }
-    val selectedComposite = remember(settings.defaultModel, settings.defaultAiModel) {
-        if (settings.defaultModel.isNotBlank() && settings.defaultAiModel.isNotBlank()) {
-            "${settings.defaultModel}::${settings.defaultAiModel}"
-        } else {
-            ""
-        }
-    }
 
     Column(
         modifier = modifier
@@ -142,35 +108,6 @@ internal fun AiProvidersSettingsPanel(
         )
 
         SettingsGroupCard(title = "默认模型与用量") {
-            val activeDisplay = when {
-                selectedComposite.isNotBlank() -> {
-                    val provider = enabledChatProviders.firstOrNull { it.id == settings.defaultModel }
-                    val providerName = provider?.name?.ifBlank { settings.defaultModel } ?: settings.defaultModel
-                    "$providerName/${provider?.modelLabel(settings.defaultAiModel) ?: settings.defaultAiModel}"
-                }
-                enabledChatProviders.isEmpty() -> "请先启用 AI 平台"
-                else -> "未选择模型"
-            }
-            SettingsPickerRow(
-                title = "默认对话模型",
-                subtitle = "用于视频总结和对话",
-                options = modelOptions,
-                selected = selectedComposite,
-                valueBelowTitle = activeDisplay,
-                enabled = modelOptions.isNotEmpty(),
-                onSelect = { composite ->
-                    val providerId = composite.substringBefore("::")
-                    val modelId = composite.substringAfter("::", "")
-                    if (providerId.isNotBlank() && modelId.isNotBlank()) {
-                        onSelectDefaultChatModel(providerId, modelId)
-                    }
-                },
-                testTag = "settings_default_model_picker",
-                searchKey = "ai.defaultModel"
-            )
-
-            SettingsDivider()
-
             SettingsToggleRow(
                 title = "长视频用量较高时提醒我",
                 subtitle = "超长字幕发送前提示确认，避免意外消耗额度",
@@ -186,20 +123,15 @@ internal fun AiProvidersSettingsPanel(
 }
 
 @Composable
-internal fun VoiceSearchSettingsPanel(
+internal fun SubtitleRecognitionSettingsPanel(
     settings: MobileSettings,
     asrProviders: List<ProviderItem>,
     asrPresets: List<ProviderItem>,
-    searchProviders: List<ProviderItem>,
-    searchPresets: List<ProviderItem>,
     onUpdateSettings: (JSONObject) -> Unit,
     onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
     onEditProvider: (ProviderFamily, String) -> Unit,
     onAddProviderFromPreset: (ProviderFamily, String) -> Unit,
     onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit,
-    speechHost: ReaderHost,
-    activeSegment: String = VOICE_SEARCH_TAB_ASR,
-    onSelectSegment: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
@@ -221,168 +153,67 @@ internal fun VoiceSearchSettingsPanel(
             }
         }
     }
-
-    val enabledSearchProviders = remember(searchProviders) {
-        searchProviders.filter { it.enabled }
-    }
-    val searchProviderOptions = remember(enabledSearchProviders) {
-        buildList {
-            add(SettingsOption("", "智能调度（自动）", "按可用性与额度自动选择搜索平台"))
-            enabledSearchProviders.forEach { provider ->
-                add(
-                    SettingsOption(
-                        value = provider.id,
-                        label = provider.name.ifBlank { provider.id },
-                        description = provider.type,
-                        leadingIcon = { ProviderLogo(provider.presetId) }
-                    )
-                )
-            }
-        }
+    val showSiliconFlowHint = remember(asrPresets, asrProviders) {
+        asrPresets.any { it.id == SILICONFLOW_ASR_PRESET_ID } ||
+            asrProviders.any { it.presetId == SILICONFLOW_ASR_PRESET_ID }
     }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("settings_panel_voice_search"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
+            .testTag("settings_panel_subtitle_recognition"),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
-        BiliSegmentedControl(
-            options = listOf(
-                BiliSegmentOption(VOICE_SEARCH_TAB_ASR, "语音转写"),
-                BiliSegmentOption(VOICE_SEARCH_TAB_TTS, "语音合成"),
-                BiliSegmentOption(VOICE_SEARCH_TAB_SEARCH, "联网搜索")
-            ),
-            selected = activeSegment,
-            onSelect = onSelectSegment,
-            backdropColor = colors.canvas,
-            modifier = Modifier.testTag("settings_voice_search_segment")
+        ProviderListSection(
+            title = "语音识别平台",
+            family = ProviderFamily.ASR,
+            providers = asrProviders,
+            presets = asrPresets,
+            onToggleEnabled = { item, enabled ->
+                onToggleProviderEnabled(ProviderFamily.ASR, item, enabled)
+            },
+            onEditProvider = { id -> onEditProvider(ProviderFamily.ASR, id) },
+            onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.ASR, presetId) },
+            onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.ASR, item) },
+            emptyHint = "添加语音识别平台后，可转写无字幕视频。",
+            addSearchKey = "asr.addProvider",
+            footnote = if (showSiliconFlowHint) SILICONFLOW_ASR_FREE_HINT else null
         )
 
-        AnimatedContent(
-            targetState = activeSegment,
-            transitionSpec = {
-                fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(120))
-            },
-            label = "settings_voice_search_segment_body"
-        ) { segment ->
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
-            ) {
-                if (segment == VOICE_SEARCH_TAB_ASR) {
-                    LiveCaptionSettings(settings, asrProviders, asrPresets, onUpdateSettings)
-                    ProviderListSection(
-                        title = "语音识别平台",
-                        family = ProviderFamily.ASR,
-                        providers = asrProviders,
-                        presets = asrPresets,
-                        onToggleEnabled = { item, enabled ->
-                            onToggleProviderEnabled(ProviderFamily.ASR, item, enabled)
-                        },
-                        onEditProvider = { id -> onEditProvider(ProviderFamily.ASR, id) },
-                        onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.ASR, presetId) },
-                        onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.ASR, item) },
-                        emptyHint = "添加语音识别平台后，可转写无字幕视频。",
-                        addSearchKey = "asr.addProvider"
-                    )
-
-                    SettingsGroupCard(title = "转写策略") {
-                        SettingsPickerRow(
-                            title = "默认语音转写平台",
-                            subtitle = "无字幕时，提问、请求总结、分享或复制字幕会自动上传音频到所选平台，可能产生费用。",
-                            options = asrProviderOptions,
-                            selected = settings.activeAsrProviderId,
-                            valueBelowTitle = asrProviderOptions.firstOrNull { it.value == settings.activeAsrProviderId }
-                                ?.label ?: "请重新选择平台",
-                            onSelect = { providerId ->
-                                onUpdateSettings(JSONObject().put("activeAsrProviderId", providerId))
-                            },
-                            testTag = "settings_active_asr_picker",
-                            searchKey = "asr.defaultProvider"
-                        )
-                        SettingsDivider()
-                        Text(
-                            text = "语音识别语种",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary
-                        )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-                        BiliSegmentedControl(
-                            options = settings.options.asrLanguages.map { BiliSegmentOption(it.value, it.label) },
-                            selected = settings.asrLanguage,
-                            onSelect = { lang ->
-                                onUpdateSettings(JSONObject().put("asrLanguage", lang))
-                            },
-                            modifier = Modifier
-                                .testTag("settings_asr_language_segment")
-                                .settingsSearchAnchor("asr.language")
-                        )
-                    }
-                } else if (segment == VOICE_SEARCH_TAB_TTS) {
-                    SpeechSettingsPanel(speechHost)
-                } else {
-                    ProviderListSection(
-                        title = "搜索平台",
-                        family = ProviderFamily.SEARCH,
-                        providers = searchProviders,
-                        presets = searchPresets,
-                        onToggleEnabled = { item, enabled ->
-                            onToggleProviderEnabled(ProviderFamily.SEARCH, item, enabled)
-                        },
-                        onEditProvider = { id -> onEditProvider(ProviderFamily.SEARCH, id) },
-                        onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.SEARCH, presetId) },
-                        onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.SEARCH, item) },
-                        emptyHint = "尚未配置搜索平台，可添加 Tavily、Exa 或 Firecrawl。",
-                        addSearchKey = "search.addProvider"
-                    )
-
-                    SettingsGroupCard(title = "搜索策略") {
-                        SettingsToggleRow(
-                            title = "启用联网搜索",
-                            subtitle = "允许对话按需检索实时资料",
-                            checked = settings.webSearchEnabled,
-                            onCheckedChange = { checked ->
-                                onUpdateSettings(JSONObject().put("webSearchEnabled", checked))
-                            },
-                            testTag = "settings_web_search_toggle",
-                            searchKey = "search.enabled"
-                        )
-
-                        AnimatedVisibility(
-                            visible = settings.webSearchEnabled,
-                            enter = expandVertically(animationSpec = tween(200)) + fadeIn(animationSpec = tween(180)),
-                            exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                SettingsDivider()
-                                SettingsPickerRow(
-                                    title = "默认搜索平台",
-                                    options = searchProviderOptions,
-                                    selected = settings.activeSearchProviderId,
-                                    onSelect = { providerId ->
-                                        onUpdateSettings(JSONObject().put("activeSearchProviderId", providerId))
-                                    },
-                                    testTag = "settings_active_search_picker",
-                                    searchKey = "search.defaultProvider"
-                                )
-                                SettingsDivider()
-                                SettingsToggleRow(
-                                    title = "允许使用付费搜索平台",
-                                    subtitle = "开启后可在无免费额度时调用付费搜索接口",
-                                    checked = settings.allowPaidSearchProviders,
-                                    onCheckedChange = { checked ->
-                                        onUpdateSettings(JSONObject().put("allowPaidSearchProviders", checked))
-                                    },
-                                    testTag = "settings_allow_paid_search_toggle",
-                                    searchKey = "search.allowPaid"
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        SettingsGroupCard(title = "转写策略") {
+            SettingsPickerRow(
+                title = "默认语音转写平台",
+                subtitle = "无字幕时，提问、请求总结、分享或复制字幕会自动上传音频到所选平台，可能产生费用。",
+                options = asrProviderOptions,
+                selected = settings.activeAsrProviderId,
+                valueBelowTitle = asrProviderOptions.firstOrNull { it.value == settings.activeAsrProviderId }
+                    ?.label ?: "请重新选择平台",
+                onSelect = { providerId ->
+                    onUpdateSettings(JSONObject().put("activeAsrProviderId", providerId))
+                },
+                testTag = "settings_active_asr_picker",
+                searchKey = "asr.defaultProvider"
+            )
+            SettingsDivider()
+            Text(
+                text = "语音识别语种",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
+            BiliSegmentedControl(
+                options = settings.options.asrLanguages.map { BiliSegmentOption(it.value, it.label) },
+                selected = settings.asrLanguage,
+                onSelect = { lang ->
+                    onUpdateSettings(JSONObject().put("asrLanguage", lang))
+                },
+                modifier = Modifier
+                    .testTag("settings_asr_language_segment")
+                    .settingsSearchAnchor("asr.language")
+            )
         }
+
+        LiveCaptionSettings(settings, asrProviders, asrPresets, onUpdateSettings)
     }
 }
 
@@ -390,6 +221,7 @@ internal fun VoiceSearchSettingsPanel(
 internal fun AppearanceSettingsPanel(
     settings: MobileSettings,
     onUpdateSettings: (JSONObject) -> Unit,
+    speechHost: ReaderHost? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
@@ -541,6 +373,8 @@ internal fun AppearanceSettingsPanel(
                 )
             }
         }
+
+        speechHost?.let { SpeechSettingsPanel(it) }
     }
 }
 
@@ -548,7 +382,13 @@ internal fun AppearanceSettingsPanel(
 internal fun OverviewChatSettingsPanel(
     store: ReaderStore,
     settings: MobileSettings,
+    searchProviders: List<ProviderItem>,
+    searchPresets: List<ProviderItem>,
     onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
+    onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
+    onEditProvider: (ProviderFamily, String) -> Unit,
+    onAddProviderFromPreset: (ProviderFamily, String) -> Unit,
+    onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -556,6 +396,24 @@ internal fun OverviewChatSettingsPanel(
         SettingsOption("fast", "快速"),
         SettingsOption("deep", "深入")
     )
+    val enabledSearchProviders = remember(searchProviders) {
+        searchProviders.filter { it.enabled }
+    }
+    val searchProviderOptions = remember(enabledSearchProviders) {
+        buildList {
+            add(SettingsOption("", "智能调度（自动）", "按可用性与额度自动选择搜索平台"))
+            enabledSearchProviders.forEach { provider ->
+                add(
+                    SettingsOption(
+                        value = provider.id,
+                        label = provider.name.ifBlank { provider.id },
+                        description = provider.type,
+                        leadingIcon = { ProviderLogo(provider.presetId) }
+                    )
+                )
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -610,6 +468,65 @@ internal fun OverviewChatSettingsPanel(
                 searchKey = "overview.includeDanmaku"
             )
         }
+
+        ProviderListSection(
+            title = "搜索平台",
+            family = ProviderFamily.SEARCH,
+            providers = searchProviders,
+            presets = searchPresets,
+            onToggleEnabled = { item, enabled ->
+                onToggleProviderEnabled(ProviderFamily.SEARCH, item, enabled)
+            },
+            onEditProvider = { id -> onEditProvider(ProviderFamily.SEARCH, id) },
+            onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.SEARCH, presetId) },
+            onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.SEARCH, item) },
+            emptyHint = "尚未配置搜索平台，可添加 Tavily、Exa 或 Firecrawl。",
+            addSearchKey = "search.addProvider"
+        )
+
+        SettingsGroupCard(title = "搜索策略") {
+            SettingsToggleRow(
+                title = "启用联网搜索",
+                subtitle = "允许对话按需检索实时资料",
+                checked = settings.webSearchEnabled,
+                onCheckedChange = { checked ->
+                    scope.launch { onUpdateSettings(JSONObject().put("webSearchEnabled", checked)) }
+                },
+                testTag = "settings_web_search_toggle",
+                searchKey = "search.enabled"
+            )
+
+            AnimatedVisibility(
+                visible = settings.webSearchEnabled,
+                enter = expandVertically(animationSpec = tween(200)) + fadeIn(animationSpec = tween(180)),
+                exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsDivider()
+                    SettingsPickerRow(
+                        title = "默认搜索平台",
+                        options = searchProviderOptions,
+                        selected = settings.activeSearchProviderId,
+                        onSelect = { providerId ->
+                            scope.launch { onUpdateSettings(JSONObject().put("activeSearchProviderId", providerId)) }
+                        },
+                        testTag = "settings_active_search_picker",
+                        searchKey = "search.defaultProvider"
+                    )
+                    SettingsDivider()
+                    SettingsToggleRow(
+                        title = "允许使用付费搜索平台",
+                        subtitle = "开启后可在无免费额度时调用付费搜索接口",
+                        checked = settings.allowPaidSearchProviders,
+                        onCheckedChange = { checked ->
+                            scope.launch { onUpdateSettings(JSONObject().put("allowPaidSearchProviders", checked)) }
+                        },
+                        testTag = "settings_allow_paid_search_toggle",
+                        searchKey = "search.allowPaid"
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -652,6 +569,7 @@ internal fun SubtitleSettingsPanel(
         enabledTranslateAiProviders.firstOrNull { it.id == settings.subtitleTranslateProviderId }
     }
     val isBuiltinTranslate = translateProviderId == settings.options.indexTranslateProviderId
+    val selectedTranslateLogoId = selectedTranslateProvider?.presetId ?: translateProviderId
 
     Column(
         modifier = modifier
@@ -672,6 +590,7 @@ internal fun SubtitleSettingsPanel(
                 selected = translateProviderId,
                 valueBelowTitle = translateProviderOptions.firstOrNull { it.value == translateProviderId }
                     ?.label ?: "请重新选择平台",
+                leadingIcon = { ProviderLogo(selectedTranslateLogoId) },
                 onSelect = { providerId ->
                     scope.launch {
                         if (providerId == settings.options.indexTranslateProviderId) {
@@ -711,6 +630,7 @@ internal fun SubtitleSettingsPanel(
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    ProviderLogo(settings.options.indexTranslateProviderId)
                     Text(
                         text = "翻译模型",
                         style = MaterialTheme.typography.bodyLarge,
@@ -731,7 +651,13 @@ internal fun SubtitleSettingsPanel(
                 }
             } else {
                 val translateModels = selectedTranslateProvider?.let { provider ->
-                    provider.models.map { SettingsOption(it, provider.modelLabel(it)) }
+                    provider.models.map { modelId ->
+                        SettingsOption(
+                            value = modelId,
+                            label = provider.modelLabel(modelId),
+                            leadingIcon = { ProviderLogo(provider.presetId) }
+                        )
+                    }
                 }.orEmpty()
                 SettingsPickerRow(
                     title = "翻译模型",
@@ -739,6 +665,7 @@ internal fun SubtitleSettingsPanel(
                     selected = settings.subtitleTranslateModel,
                     valueBelowTitle = translateModels.firstOrNull { it.value == settings.subtitleTranslateModel }?.label
                         ?: "未选择模型",
+                    leadingIcon = { ProviderLogo(selectedTranslateLogoId) },
                     enabled = translateModels.isNotEmpty(),
                     onSelect = { modelId ->
                         scope.launch { onUpdateSettings(JSONObject().put("subtitleTranslateModel", modelId)) }

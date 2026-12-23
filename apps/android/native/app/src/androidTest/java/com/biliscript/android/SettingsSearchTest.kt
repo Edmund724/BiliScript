@@ -141,7 +141,7 @@ class SettingsSearchTest {
         assertEquals(0, exact.first().score)
 
         val prefix = searchSettingsEntries(entries, "默认")
-        assertEquals("ai.defaultModel", prefix.first().entry.item.id)
+        assertEquals("search.defaultProvider", prefix.first().entry.item.id)
         assertEquals(1, prefix.first().score)
 
         val contains = searchSettingsEntries(entries, "暗模")
@@ -371,8 +371,8 @@ class SettingsSearchTest {
 
             composeRule.onNodeWithTag("settings_search_button").performClick()
             waitForFocused("settings_search_input")
-            composeRule.onNodeWithTag("settings_search_input").performTextInput("默认对话模型")
-            waitForTagPresent("settings_search_result_ai.defaultModel")
+            composeRule.onNodeWithTag("settings_search_input").performTextInput("长视频用量")
+            waitForTagPresent("settings_search_result_ai.costGuard")
             composeRule.onNodeWithTag("settings_search_input").performImeAction()
             waitForTagPresent("settings_panel_ai")
             composeRule.onNodeWithTag("settings_search_input").assertDoesNotExist()
@@ -435,10 +435,10 @@ class SettingsSearchTest {
             composeRule.onNodeWithTag("settings_search_result_search.enabled")
                 .assertIsDisplayed()
                 .performClick()
-            waitForTagPresent("settings_panel_voice_search")
+            waitForTagPresent("settings_panel_overview_chat")
             composeRule.onNodeWithTag("settings_master_pane").assertIsDisplayed()
-            composeRule.onNodeWithTag("settings_entry_voice_search").assertIsSelected()
-            composeRule.onNodeWithTag("settings_panel_voice_search").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_entry_overview_chat").assertIsSelected()
+            composeRule.onNodeWithTag("settings_panel_overview_chat").assertIsDisplayed()
             waitForTagPresent("settings_web_search_toggle")
             waitForAnchorActive("settings_web_search_toggle")
 
@@ -446,8 +446,8 @@ class SettingsSearchTest {
             waitForFocused("settings_search_input")
             composeRule.onNodeWithTag("settings_search_close_button").performClick()
             waitForTagAbsent("settings_search_view")
-            composeRule.onNodeWithTag("settings_panel_voice_search").assertIsDisplayed()
-            composeRule.onNodeWithTag("settings_entry_voice_search").assertIsSelected()
+            composeRule.onNodeWithTag("settings_panel_overview_chat").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_entry_overview_chat").assertIsSelected()
         }
     }
 }

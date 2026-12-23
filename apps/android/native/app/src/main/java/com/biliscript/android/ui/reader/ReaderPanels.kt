@@ -52,7 +52,7 @@ internal fun AsrSetupPrompt(setup: AsrSetup, onOpenSettings: (SettingsSection) -
             val deepSeek = setup == AsrSetup.DEEPSEEK
             BiliPrimaryButton(
                 text = if (deepSeek) "设置 AI 平台" else "设置语音转写",
-                onClick = { onOpenSettings(if (deepSeek) SettingsSection.AI_PROVIDERS else SettingsSection.VOICE_SEARCH) }
+                onClick = { onOpenSettings(if (deepSeek) SettingsSection.AI_PROVIDERS else SettingsSection.SUBTITLE_RECOGNITION) }
             )
         }
     }

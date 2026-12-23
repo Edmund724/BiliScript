@@ -3,7 +3,7 @@ import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { TTS_PRESETS, type TtsProvider } from "@biliscript/core/shared/tts";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
 import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../apps/android/src/core-worker/storage";
-import { speechSettings, synthesizeSpeech } from "../../apps/android/src/core-worker/tts";
+import { previewSpeechDraft, speechSettings, synthesizeSpeech } from "../../apps/android/src/core-worker/tts";
 
 const wav = new TextEncoder().encode("RIFF0000WAVEfmt ");
 const geminiReply = JSON.stringify({
@@ -134,6 +134,24 @@ describe("Android 朗读凭据来源", () => {
     expect(speechState(await speechSettings(app.storage, {})).providers[0]).toMatchObject({ id: row.id, hasKey: false });
     expect(await synthesizeSpeech(app.storage, app.http, row.id, "测试朗读")).toBe("请在语音合成设置中填写 API Key。");
     expect(app.sambertRequests).toHaveLength(1);
+  });
+
+  it("试听草稿时使用临时密钥且不写入配置", async () => {
+    const app = worker();
+    const gemini = { ...TTS_PRESETS.find(p => p.kind === "gemini")!, id: "", name: "Gemini 试听" };
+    expect(await previewSpeechDraft(app.storage, app.http, { provider: gemini, apiKey: "draft-key" }, "试听")).toBe("");
+    expect(app.requests[0]).toMatchObject({ headers: { "x-goog-api-key": "draft-key" } });
+    expect(app.audioCalls).toEqual([wav]);
+    expect(await app.storage.get("local", "androidSpeech")).toBeUndefined();
+    expect(speechState(await speechSettings(app.storage, {})).providers).toEqual([]);
+  });
+
+  it("试听草稿缺少凭据时拒绝请求", async () => {
+    const app = worker();
+    const gemini = { ...TTS_PRESETS.find(p => p.kind === "gemini")!, id: "", name: "Gemini 试听" };
+    expect(await previewSpeechDraft(app.storage, app.http, { provider: gemini, apiKey: "" }, "试听"))
+      .toBe("当前语音平台没有可用的 API Key，请在语音合成设置中填写后重试。");
+    expect(app.requests).toHaveLength(0);
   });
 
   it("自定义预设即使命中官方域名也不链接，保存返回缺凭据错误", async () => {

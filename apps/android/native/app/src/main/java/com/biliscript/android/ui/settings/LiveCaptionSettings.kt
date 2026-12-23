@@ -67,7 +67,7 @@ internal fun LiveCaptionSettings(
             selected = selected?.id.orEmpty(),
             enabled = available.isNotEmpty() && !testing,
             valueBelowTitle = selected?.name ?: "未选择",
-            subtitle = if (available.isEmpty()) "请在下方添加并启用腾讯云、阿里云百炼或自定义流式端点。" else null,
+            subtitle = if (available.isEmpty()) "请在上方添加并启用腾讯云、阿里云百炼或自定义流式端点。" else null,
             onSelect = { id ->
                 if (id.isEmpty()) save("") else if (id != selected?.id || !confirmed) pending = available.find { it.id == id }
             },

@@ -118,15 +118,6 @@ internal fun SettingsScreen(
         mutableStateOf(SettingsSection.fromWireOrNull(route.initialGroup)?.wireKey)
     }
     val activeSection = SettingsSection.fromWireOrNull(activeSectionWire)
-    var voiceSearchSegmentWire by rememberSaveable {
-        mutableStateOf(
-            if (route.initialGroup.trim().equals("tts", ignoreCase = true)) {
-                VOICE_SEARCH_TAB_TTS
-            } else {
-                VOICE_SEARCH_TAB_ASR
-            }
-        )
-    }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchReturnWire by rememberSaveable { mutableStateOf<String?>(null) }
@@ -158,13 +149,6 @@ internal fun SettingsScreen(
     fun openSearchResult(hit: SettingsSearchHit) {
         val section = SettingsSection.fromWireOrNull(hit.entry.meta.section) ?: return
         activeSectionWire = section.wireKey
-        if (section == SettingsSection.VOICE_SEARCH) {
-            when (hit.entry.meta.segment) {
-                VOICE_SEARCH_TAB_ASR -> voiceSearchSegmentWire = VOICE_SEARCH_TAB_ASR
-                VOICE_SEARCH_TAB_TTS -> voiceSearchSegmentWire = VOICE_SEARCH_TAB_TTS
-                VOICE_SEARCH_TAB_SEARCH -> voiceSearchSegmentWire = VOICE_SEARCH_TAB_SEARCH
-            }
-        }
         searchQuery = ""
         searchOpen = false
         searchAnchorState.navigateTo(hit.entry.item.id)
@@ -203,17 +187,13 @@ internal fun SettingsScreen(
     var pendingSafExportJson by remember { mutableStateOf<String?>(null) }
 
     val statuses = remember(
-        settings,
         aiProviders,
         asrProviders,
-        searchProviders,
         versionName
     ) {
         deriveSettingsSectionStatuses(
-            settings = settings,
             aiProviders = aiProviders,
             asrProviders = asrProviders,
-            searchProviders = searchProviders,
             versionName = versionName
         )
     }
@@ -401,9 +381,6 @@ internal fun SettingsScreen(
                     aiProviders = aiProviders,
                     aiPresets = aiPresets,
                     onUpdateSettings = store::updateSettings,
-                    onSelectDefaultChatModel = { providerId, modelId ->
-                        updateSettingsPatch(JSONObject().put("defaultModel", providerId).put("defaultAiModel", modelId))
-                    },
                     onToggleProviderEnabled = ::toggleProviderEnabled,
                     onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
                     onAddProviderFromPreset = { family, presetId ->
@@ -411,31 +388,35 @@ internal fun SettingsScreen(
                     },
                     onDeleteProvider = ::deleteProvider
                 )
-                SettingsSection.VOICE_SEARCH -> VoiceSearchSettingsPanel(
+                SettingsSection.SUBTITLE_RECOGNITION -> SubtitleRecognitionSettingsPanel(
                     settings = settings,
                     asrProviders = asrProviders,
                     asrPresets = asrPresets,
-                    searchProviders = searchProviders,
-                    searchPresets = searchPresets,
                     onUpdateSettings = ::updateSettingsPatch,
                     onToggleProviderEnabled = ::toggleProviderEnabled,
                     onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
                     onAddProviderFromPreset = { family, presetId ->
                         onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
                     },
-                    onDeleteProvider = ::deleteProvider,
-                    speechHost = store.host,
-                    activeSegment = voiceSearchSegmentWire,
-                    onSelectSegment = { voiceSearchSegmentWire = it }
+                    onDeleteProvider = ::deleteProvider
                 )
                 SettingsSection.APPEARANCE -> AppearanceSettingsPanel(
                     settings = settings,
-                    onUpdateSettings = ::updateSettingsPatch
+                    onUpdateSettings = ::updateSettingsPatch,
+                    speechHost = store.host
                 )
                 SettingsSection.OVERVIEW_CHAT -> OverviewChatSettingsPanel(
                     store = store,
                     settings = settings,
-                    onUpdateSettings = store::updateSettings
+                    searchProviders = searchProviders,
+                    searchPresets = searchPresets,
+                    onUpdateSettings = store::updateSettings,
+                    onToggleProviderEnabled = ::toggleProviderEnabled,
+                    onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
+                    onAddProviderFromPreset = { family, presetId ->
+                        onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
+                    },
+                    onDeleteProvider = ::deleteProvider
                 )
                 SettingsSection.SUBTITLE -> SubtitleSettingsPanel(
                     settings = settings,
@@ -659,7 +640,7 @@ internal fun SettingsScreen(
 
 private fun settingsSectionIcon(section: SettingsSection): ImageVector = when (section) {
     SettingsSection.AI_PROVIDERS -> Icons.Outlined.AutoAwesome
-    SettingsSection.VOICE_SEARCH -> Icons.Outlined.GraphicEq
+    SettingsSection.SUBTITLE_RECOGNITION -> Icons.Outlined.GraphicEq
     SettingsSection.APPEARANCE -> Icons.Outlined.Palette
     SettingsSection.OVERVIEW_CHAT -> Icons.Outlined.Forum
     SettingsSection.SUBTITLE -> Icons.Outlined.Subtitles

@@ -387,6 +387,7 @@ internal fun <T> SettingsPickerRow(
     modifier: Modifier = Modifier,
     valueBelowTitle: String? = null,
     subtitle: String? = null,
+    leadingIcon: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
     testTag: String? = null,
     searchKey: String? = null
@@ -407,6 +408,7 @@ internal fun <T> SettingsPickerRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
+        leadingIcon?.invoke()
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)

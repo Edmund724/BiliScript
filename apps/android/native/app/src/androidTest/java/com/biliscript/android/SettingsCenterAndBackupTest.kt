@@ -27,7 +27,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -181,6 +180,7 @@ class SettingsCenterAndBackupTest {
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithText("朗读文字会发送给所选平台", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
+            composeRule.onNodeWithText("使用中", useUnmergedTree = true).assertExists()
             composeRule.onNodeWithTag("tts_preview").performScrollTo().performClick()
             composeRule.waitUntil(15_000) { received.get() }
             composeRule.waitUntil(10_000) { composeRule.onAllNodesWithText("试听").fetchSemanticsNodes().isNotEmpty() }
@@ -516,59 +516,6 @@ class SettingsCenterAndBackupTest {
     }
 
     @Test
-    fun longDefaultModelDoesNotOverlapItsTitleOrHintOnCompactScreens() = runBlocking {
-        withIsolatedEnvironment { _, _, store ->
-            val model = "deepseek-ai/DeepSeek-V3.2-Speciale"
-            val displayLabel = "Demo/DeepSeek-V3.2-Speciale"
-            store.saveProviders(
-                ProviderFamily.AI,
-                listOf(
-                    ProviderInput(
-                        id = "demo",
-                        name = "Demo",
-                        baseUrl = "https://api.example.com/v1",
-                        models = listOf("short", model),
-                        protocol = "openai"
-                    )
-                )
-            ).getOrThrow()
-            store.updateSettings(JSONObject().put("defaultModel", "demo").put("defaultAiModel", "short")).getOrThrow()
-
-            composeRule.setContent {
-                DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(360.dp, 800.dp))) {
-                    BiliScriptTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, fontSizeScale = 130) {
-                        SettingsScreen(
-                            route = SettingsRoute(initialGroup = "ai"),
-                            store = store,
-                            onBack = {},
-                            onOpenProviderEditor = { _, _ -> },
-                            onOpenAuthLogin = {}
-                        )
-                    }
-                }
-            }
-
-            composeRule.waitUntil(5_000) {
-                composeRule.onAllNodesWithTag("provider_row_ai_demo").fetchSemanticsNodes().isNotEmpty()
-            }
-            composeRule.onNodeWithTag("provider_switch_ai_demo").assertIsOn()
-            composeRule.onNodeWithText("已启用", substring = true).assertDoesNotExist()
-            val picker = composeRule.onNodeWithTag("settings_default_model_picker")
-            picker.performScrollTo().performClick()
-            composeRule.onNodeWithText("DeepSeek-V3.2-Speciale")
-                .assertTextEquals("Demo", "DeepSeek-V3.2-Speciale").performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.defaultAiModel == model }
-            picker.performScrollTo()
-            val title = composeRule.onNodeWithText("默认对话模型", useUnmergedTree = true)
-            val value = composeRule.onNodeWithText(displayLabel, useUnmergedTree = true)
-            val hint = composeRule.onNodeWithText("用于视频总结", substring = true, useUnmergedTree = true)
-            val modelBounds = value.assertIsDisplayed().getUnclippedBoundsInRoot()
-            assertTrue(title.getUnclippedBoundsInRoot().bottom <= modelBounds.top)
-            assertTrue(modelBounds.bottom <= hint.getUnclippedBoundsInRoot().top)
-        }
-    }
-
-    @Test
     fun videoTargetsKeepAskFirstAndPrioritizeAssistantsByPackageOrShareLabel() {
         val mail = TargetApp(ComponentName("example.mail", "Send"), "Mail")
         val yuanbao = TargetApp(ComponentName("com.tencent.hunyuan.app.chat", "Share"), "发送给元宝")
@@ -670,23 +617,22 @@ class SettingsCenterAndBackupTest {
             composeRule.waitUntil(5_000) { store.settings.value.enableCostGuard }
             assertEquals(HapticFeedbackType.ToggleOn, haptics.last())
 
-            composeRule.onNodeWithTag("settings_entry_voice_search").performScrollTo().performClick()
-            composeRule.onNodeWithTag("settings_panel_voice_search").assertIsDisplayed()
-            composeRule.onNodeWithTag("settings_voice_search_segment").assertIsDisplayed()
-            composeRule.onNodeWithText("语音转写").assertIsDisplayed()
-            composeRule.onNodeWithText("语音合成").assertIsDisplayed()
-            composeRule.onNodeWithText("联网搜索").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_entry_subtitle_recognition").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_panel_subtitle_recognition").assertIsDisplayed()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("硅基流动的 FunAudioLLM/SenseVoiceSmall 模型免费（VAD 辅助时间戳）。")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithText("中文").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.asrLanguage == "zh" }
 
-            composeRule.onNodeWithText("语音合成").performClick()
-            composeRule.waitUntil(5_000) {
-                composeRule.onAllNodesWithTag("settings_panel_tts").fetchSemanticsNodes().isNotEmpty()
-            }
-            composeRule.onNodeWithTag("settings_panel_tts").assertIsDisplayed()
-
-            composeRule.onNodeWithText("联网搜索").performClick()
-            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("settings_entry_overview_chat").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_panel_overview_chat").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_overview_summary_mode_picker").performScrollTo().performClick()
+            composeRule.onNodeWithText("深入").performClick()
+            composeRule.waitUntil(5_000) { store.settings.value.overviewSummaryMode == "deep" }
+            composeRule.onNodeWithTag("settings_overview_comments_toggle").performScrollTo().performClick()
+            composeRule.waitUntil(5_000) { store.settings.value.summaryIncludeComments }
             composeRule.onNodeWithTag("settings_web_search_toggle").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("settings_allow_paid_search_toggle").performScrollTo().assertIsDisplayed()
 
@@ -705,18 +651,13 @@ class SettingsCenterAndBackupTest {
 
             composeRule.onNodeWithTag("settings_entry_appearance").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_appearance").assertIsDisplayed()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("settings_panel_tts").fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithText("深色").performClick()
             composeRule.waitUntil(5_000) { store.settings.value.readerTheme == ReaderThemeMode.DARK }
             composeRule.onNodeWithText("Editorial").performClick()
             composeRule.waitUntil(5_000) { store.settings.value.readerPalette == ReaderPalette.EDITORIAL }
-
-            composeRule.onNodeWithTag("settings_entry_overview_chat").performScrollTo().performClick()
-            composeRule.onNodeWithTag("settings_panel_overview_chat").assertIsDisplayed()
-            composeRule.onNodeWithTag("settings_overview_summary_mode_picker").performScrollTo().performClick()
-            composeRule.onNodeWithText("深入").performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.overviewSummaryMode == "deep" }
-            composeRule.onNodeWithTag("settings_overview_comments_toggle").performScrollTo().performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.summaryIncludeComments }
 
             composeRule.onNodeWithTag("settings_entry_subtitle").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_subtitle").assertIsDisplayed()
@@ -812,7 +753,7 @@ class SettingsCenterAndBackupTest {
                 .performScrollTo()
                 .assertIsDisplayed()
                 .assertTextContains("未配置")
-            composeRule.onNodeWithTag("settings_entry_voice_search")
+            composeRule.onNodeWithTag("settings_entry_subtitle_recognition")
                 .performScrollTo()
                 .assertIsDisplayed()
                 .assertTextContains("未开启")
@@ -820,7 +761,7 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_entry_appearance")
                 .performScrollTo()
                 .assertIsDisplayed()
-                .assertTextContains("快捷伴读 · 明暗模式 · 色板 · 字号")
+                .assertTextContains("主题色板 · 排版朗读 · 播放器")
             composeRule.onNodeWithTag("settings_entry_about")
                 .performScrollTo()
                 .assertIsDisplayed()
@@ -832,7 +773,7 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_detail_pane").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_panel_appearance").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_root_view").assertDoesNotExist()
-            composeRule.onNodeWithText("外观与排版").assertIsDisplayed()
+            composeRule.onNodeWithText("外观、朗读与播放器").assertIsDisplayed()
 
             // Mutate theme + palette, navigate back -> root view restores cleanly without verbose right summaries
             composeRule.onNodeWithText("深色").performClick()

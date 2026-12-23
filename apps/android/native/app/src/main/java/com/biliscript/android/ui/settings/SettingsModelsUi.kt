@@ -15,7 +15,7 @@ import java.util.Locale
 internal enum class SettingsCategory(val title: String) {
     SERVICES("模型与扩展服务"),
     CONTENT("内容与阅读体验"),
-    SYSTEM("数据与关于");
+    SYSTEM("系统与外部协同");
 }
 
 internal enum class SettingsSection(
@@ -27,31 +27,31 @@ internal enum class SettingsSection(
     AI_PROVIDERS(
         wireKey = "ai",
         title = "AI 模型平台",
-        subtitle = "平台管理 · 默认模型 · 用量提醒",
+        subtitle = "平台管理 · 默认模型 · 用量护栏",
         category = SettingsCategory.SERVICES
     ),
-    VOICE_SEARCH(
-        wireKey = "voice_search",
-        title = "语音与联网搜索",
-        subtitle = "语音转写 · 语音合成 · 联网搜索",
+    SUBTITLE_RECOGNITION(
+        wireKey = "subtitle_recognition",
+        title = "字幕识别",
+        subtitle = "语音转写 · 画面字幕",
         category = SettingsCategory.SERVICES
     ),
     APPEARANCE(
         wireKey = "appearance",
-        title = "外观与排版",
-        subtitle = "快捷伴读 · 明暗模式 · 色板 · 字号",
+        title = "外观、朗读与播放器",
+        subtitle = "主题色板 · 排版朗读 · 播放器",
         category = SettingsCategory.CONTENT
     ),
     OVERVIEW_CHAT(
         wireKey = "overview_chat",
-        title = "视频总结",
-        subtitle = "视频打开方式 · 外部 AI · 自动总结",
+        title = "概览、对话与快捷指令",
+        subtitle = "视频概览 · 系统提示词 · 快捷指令",
         category = SettingsCategory.CONTENT
     ),
     SUBTITLE(
         wireKey = "subtitle",
         title = "字幕翻译与导出",
-        subtitle = "翻译语言 · 翻译平台 · 导出格式",
+        subtitle = "断句方式 · 翻译模型 · 术语表 · 导出",
         category = SettingsCategory.CONTENT
     ),
     STORAGE(
@@ -81,9 +81,9 @@ internal enum class SettingsSection(
             when (value?.trim()?.lowercase(Locale.ROOT)) {
                 null, "", "root" -> null
                 "ai", "model" -> AI_PROVIDERS
-                "voice_search", "asr", "search", "tts" -> VOICE_SEARCH
-                "appearance", "theme" -> APPEARANCE
-                "overview_chat", "overview" -> OVERVIEW_CHAT
+                "voice_search", "asr", "subtitle_recognition", "subtitle-recognition", "recognition" -> SUBTITLE_RECOGNITION
+                "appearance", "theme", "tts" -> APPEARANCE
+                "overview_chat", "overview", "search" -> OVERVIEW_CHAT
                 "subtitle", "subtitles", "subtitle_asr", "translate" -> SUBTITLE
                 "storage", "backup", "cache" -> STORAGE
                 "transfer" -> TRANSFER
@@ -96,12 +96,12 @@ internal enum class SettingsSection(
 @Immutable
 internal data class SettingsSectionStatuses(
     val aiProviders: String,
-    val voiceSearch: String,
+    val subtitleRecognition: String,
     val aboutVersion: String = ""
 ) {
     fun forSection(section: SettingsSection): String = when (section) {
         SettingsSection.AI_PROVIDERS -> aiProviders
-        SettingsSection.VOICE_SEARCH -> voiceSearch
+        SettingsSection.SUBTITLE_RECOGNITION -> subtitleRecognition
         SettingsSection.ABOUT -> aboutVersion
         else -> ""
     }
@@ -111,10 +111,8 @@ internal fun formatCacheLimitMb(mb: Int): String =
     if (mb >= 1024 && mb % 1024 == 0) "${mb / 1024} GB" else "$mb MB"
 
 internal fun deriveSettingsSectionStatuses(
-    settings: MobileSettings,
     aiProviders: List<ProviderItem>,
     asrProviders: List<ProviderItem>,
-    searchProviders: List<ProviderItem>,
     versionName: String = ""
 ): SettingsSectionStatuses {
     val aiStatus = when {
@@ -122,14 +120,12 @@ internal fun deriveSettingsSectionStatuses(
         aiProviders.none { it.enabled } -> "已停用"
         else -> "已配置"
     }
-    val voiceSearchActive = asrProviders.any { it.enabled } ||
-        (settings.webSearchEnabled && searchProviders.any { it.enabled })
-    val voiceSearchStatus = if (voiceSearchActive) "已开启" else "未开启"
+    val subtitleRecognitionStatus = if (asrProviders.any { it.enabled }) "已开启" else "未开启"
     val aboutStatus = versionName.trim().takeIf { it.isNotEmpty() }?.let { "v$it" }.orEmpty()
 
     return SettingsSectionStatuses(
         aiProviders = aiStatus,
-        voiceSearch = voiceSearchStatus,
+        subtitleRecognition = subtitleRecognitionStatus,
         aboutVersion = aboutStatus
     )
 }

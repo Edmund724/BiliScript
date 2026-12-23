@@ -71,6 +71,7 @@ const PROVIDER_LOGO_ALIASES: Readonly<Record<string, ProviderLogoId>> = {
   "groq-whisper": "groq",
   "bcut-asr": "bilibili",
   "moss-live": "moss",
+  moss: "moss",
   tavily: "tavily",
   exa: "exa",
   firecrawl: "firecrawl"
