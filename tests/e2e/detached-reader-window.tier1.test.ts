@@ -635,6 +635,21 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       await h.flushTimersAndMicrotasks(80);
       expect(childWin.document.documentElement.dataset.biliscriptReaderTheme).toBe("dark");
     });
+
+    it("T1-F10-06: content width segmented control in detached settings updates readingView dataset", async () => {
+      const h = await bootHarness({ sync: { readerContentWidth: "standard" } });
+      await h.openReaderInPage();
+      const childWin = await h.detachReader();
+      await h.openSettingsInActiveHost();
+      childWin.document.getElementById("openAppearanceBtn")?.click();
+      await h.flushTimersAndMicrotasks(60);
+      const tablist = childWin.document.getElementById("readerContentWidth")!;
+      tablist.querySelector<HTMLButtonElement>('[data-value="fill"]')!.click();
+      await h.flushTimersAndMicrotasks(20);
+      const view = childWin.document.getElementById("biliscript-reading-view")!;
+      expect(view.dataset.biliscriptContentWidth).toBe("fill");
+      expect(tablist.querySelector('[data-value="fill"]')!.getAttribute("aria-selected")).toBe("true");
+    });
   });
 
   describe("Feature #11: Detached Viewport CSS & Firefox Scrollbars", () => {

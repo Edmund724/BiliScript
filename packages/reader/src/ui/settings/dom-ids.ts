@@ -133,6 +133,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   addSlashSkillBtn: "addSlashSkillBtn",
   readerTheme: "readerTheme",
   readerPalette: "readerPalette",
+  readerContentWidth: "readerContentWidth",
   chatInputGlow: "chatInputGlow",
   reduceTransparency: "reduceTransparency",
   readerSplitLayout: "readerSplitLayout",

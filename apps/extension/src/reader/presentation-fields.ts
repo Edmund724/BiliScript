@@ -144,6 +144,7 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "subtitleSegmentationStrategy",
   "liveInterpretTargetLang",
   "readerFontSizeScale",
+  "readerContentWidth",
   "chatLineHeight",
   "chatParagraphSpacing",
   "speechVoiceVolume",

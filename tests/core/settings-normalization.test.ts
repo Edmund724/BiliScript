@@ -164,6 +164,22 @@ describe("normalizeSettings 纯函数", () => {
   });
 });
 
+describe("normalizeReaderContentWidth", () => {
+  it("standard / fill 放行，非法值回落 standard，且纳入恢复默认载荷", async () => {
+    const { normalizeReaderContentWidth } = await import("@biliscript/core/settings/validators");
+    const { buildDefaultPreferencePatch, normalizeSettingsPatch } = await import("@biliscript/core/settings/schema");
+
+    expect(DEFAULT_SETTINGS.readerContentWidth).toBe("standard");
+    expect(normalizeReaderContentWidth("fill")).toBe("fill");
+    expect(normalizeReaderContentWidth("standard")).toBe("standard");
+    expect(normalizeReaderContentWidth("wide")).toBe("standard");
+    expect(normalizeReaderContentWidth(null)).toBe("standard");
+    expect(normalizeSettingsPatch({ readerContentWidth: "fill" })).toEqual({ readerContentWidth: "fill" });
+    expect(normalizeSettingsPatch({ readerContentWidth: "bogus" })).toEqual({ readerContentWidth: "standard" });
+    expect(buildDefaultPreferencePatch().readerContentWidth).toBe("standard");
+  });
+});
+
 describe("normalizeReaderTheme", () => {
   it("bilibili/system/light/dark 原样放行；退役值 flyme 收敛为 bilibili", async () => {
     const { normalizeReaderTheme } = await import("@biliscript/core/settings/validators");

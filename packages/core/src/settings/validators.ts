@@ -10,6 +10,7 @@ import {
   DEFAULT_SETTINGS,
   DOWNLOAD_FORMAT_VALUES,
   OVERVIEW_SUMMARY_MODES,
+  READER_CONTENT_WIDTH_OPTIONS,
   VIDEO_CACHE_MAX_MB_OPTIONS,
   type AsrAutoFallbackMode,
   type ChatHistoryMaxCount,
@@ -19,6 +20,7 @@ import {
   type NotePromptPreset,
   type OverviewSummaryMode,
   type PlayerAiActionMode,
+  type ReaderContentWidth,
   type Settings,
   type SubtitleSegmentationStrategy,
   type VideoCacheMaxMb
@@ -421,6 +423,10 @@ export const normalizeReaderSplitLayout = BOOL_FALSE;
 
 export function normalizeDetachedWindowMode(value: unknown): DetachedWindowMode {
   return value === "popup" ? "popup" : "pip";
+}
+
+export function normalizeReaderContentWidth(value: unknown): ReaderContentWidth {
+  return oneOfString(READER_CONTENT_WIDTH_OPTIONS, value, DEFAULT_SETTINGS.readerContentWidth);
 }
 
 export const normalizeAutoOpenReader = BOOL_FALSE;

@@ -12,7 +12,8 @@ import {
   normalizeChatLineHeight,
   normalizeChatParagraphSpacing,
   normalizeChatInputGlow,
-  normalizeReduceTransparency
+  normalizeReduceTransparency,
+  normalizeReaderContentWidth
 } from "@biliscript/core/settings/validators";
 import {
   applyPrePaintReaderTheme,
@@ -103,6 +104,16 @@ export function applyChatInputGlow(view?: HTMLElement | null): void {
   if (isReaderDetached() || isNativeSidePanelHost()) {
     setGlowDataset(getActiveReaderDocument().documentElement, enabled);
   }
+}
+
+export function applyReaderContentWidth(view?: HTMLElement | null): void {
+  const readingView = view ?? activeById(ids.readingView);
+  if (!readingView) {
+    return;
+  }
+  readingView.dataset.biliscriptContentWidth = normalizeReaderContentWidth(
+    state.settings?.readerContentWidth
+  );
 }
 
 export function applyReduceTransparency(view?: HTMLElement | null): void {
@@ -208,6 +219,7 @@ export function applyReadingViewPresentation() {
     mirrorPresentationToDocument(activeDoc);
   }
   applyReadingViewTypography(readingView);
+  applyReaderContentWidth(readingView);
   applyChatInputGlow(readingView);
   applyReduceTransparency(readingView);
   refreshThemeButton();

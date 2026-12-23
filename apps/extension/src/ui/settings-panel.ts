@@ -124,6 +124,7 @@ import {
   hydrateScalarSettings,
   saveSettingField,
   syncBrowserSidePanelAvailability,
+  syncSegmentedControlsLayout,
   syncPlayerLiveQuickActionAvailability,
   syncPlayerQuickPromptVisibility,
   type ScalarBindingRuntimeHooks
@@ -249,8 +250,11 @@ const navigator = createSettingsNavigator({
     if (view === "subtitle-recognition") {
       enterSubtitleRecognition();
     }
-    if (view === "appearance" && ctx.capabilities.ttsAvailable && ctx.tts) {
-      ctx.tts.refresh();
+    if (view === "appearance") {
+      syncSegmentedControlsLayout();
+      if (ctx.capabilities.ttsAvailable && ctx.tts) {
+        ctx.tts.refresh();
+      }
     }
     if (view === "live" && ctx.capabilities.liveAvailable) {
       void syncLiveVoiceFallbackHint(elements, true);
@@ -803,6 +807,7 @@ export function renderReaderSettingsPanel(): Promise<void> {
     await loadPanelSettings(ctx);
     if (mounted === ctx) {
       navigator.flushPendingTarget();
+      syncSegmentedControlsLayout();
     }
   }).finally(() => {
     if (renderSettingsPromise === promise) {

@@ -278,6 +278,136 @@
     cursor: not-allowed;
   }
 
+  .biliscript-content-width-row {
+    flex-wrap: wrap;
+  }
+
+  .biliscript-settings-segmented {
+    position: relative;
+    isolation: isolate;
+    flex: 0 0 auto;
+    width: 208px;
+    min-width: 160px;
+    max-width: 100%;
+    box-sizing: border-box;
+    display: inline-grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: var(--pill-gap, var(--bs-gap-detail));
+    padding: var(--pill-pad-y, var(--biliscript-space-xs)) var(--pill-pad-x, var(--biliscript-space-xs));
+    background: var(--pill-track-bg, var(--biliscript-reader-pill-bg));
+    border: 1px solid var(--pill-track-border, transparent);
+    border-radius: var(--biliscript-radius-pill);
+    box-shadow: var(--pill-track-shadow, none);
+    touch-action: pan-y;
+    user-select: none;
+  }
+
+  .biliscript-settings-segmented[data-seg-dragging="1"] {
+    cursor: grabbing;
+  }
+
+  .biliscript-settings-segmented > .biliscript-seg-indicator {
+    position: absolute;
+    top: var(--pill-pad-y, var(--biliscript-space-xs));
+    bottom: var(--pill-pad-y, var(--biliscript-space-xs));
+    left: 0;
+    box-sizing: border-box;
+    width: calc((100% - 2 * var(--pill-pad-x, var(--biliscript-space-xs)) - var(--pill-gap, var(--bs-gap-detail))) / 2);
+    border-radius: var(--biliscript-radius-pill);
+    background: var(--pill-indicator-glass-bg, var(--pill-indicator-bg, var(--biliscript-reader-card)));
+    border: 1px solid var(--pill-indicator-border, transparent);
+    box-shadow: var(--pill-indicator-shadow, none);
+    pointer-events: none;
+    z-index: 1;
+    transform-origin: center center;
+    will-change: transform;
+    transform: translate3d(var(--pill-pad-x, var(--biliscript-space-xs)), 0, 0);
+  }
+
+  .biliscript-settings-segmented[data-active-index="1"] > .biliscript-seg-indicator {
+    transform: translate3d(calc(var(--pill-pad-x, var(--biliscript-space-xs)) + 100% + var(--pill-gap, var(--bs-gap-detail))), 0, 0);
+  }
+
+  .biliscript-settings-segmented[data-seg-gl-active="1"] > .biliscript-seg-indicator {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  .biliscript-settings-segmented > .biliscript-seg-glass {
+    position: absolute;
+    top: -14px;
+    left: -24px;
+    width: calc(100% + 48px);
+    height: calc(100% + 42px);
+    display: block;
+    pointer-events: none;
+    z-index: 3;
+    opacity: 0;
+  }
+
+  .biliscript-settings-segmented[data-seg-gl-active="1"] > .biliscript-seg-glass {
+    opacity: 1;
+  }
+
+  .biliscript-settings-segmented-tab {
+    position: relative;
+    z-index: 2;
+    min-width: 0;
+    box-sizing: border-box;
+    border: none;
+    background: transparent;
+    padding: var(--biliscript-space-sm) var(--biliscript-space-md);
+    border-radius: var(--biliscript-radius-pill);
+    color: var(--pill-text, var(--biliscript-reader-muted));
+    font-family: var(--biliscript-reader-font-sans);
+    font-size: var(--biliscript-font-size-base);
+    font-weight: 600;
+    line-height: 1.4;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    transition: color 180ms ease-out;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .biliscript-settings-segmented-tab:hover {
+      color: var(--pill-active-text, var(--biliscript-reader-text));
+    }
+  }
+
+  .biliscript-settings-segmented-tab[aria-selected="true"],
+  .biliscript-settings-segmented-tab.is-active,
+  .biliscript-settings-segmented-tab.is-seg-preview {
+    background: transparent;
+    color: var(--pill-active-text, var(--biliscript-reader-text));
+    box-shadow: none;
+  }
+
+  .biliscript-settings-segmented-tab:focus-visible {
+    outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
+    outline-offset: -2px;
+  }
+
+  .biliscript-settings-segmented-tab:disabled,
+  .biliscript-content-width-row.is-disabled .biliscript-settings-segmented {
+    cursor: not-allowed;
+  }
+
+  @container (max-width: 520px) {
+    .biliscript-set-card > .biliscript-set-row.biliscript-content-width-row {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--bs-gap-related);
+    }
+
+    .biliscript-settings-segmented {
+      width: 100%;
+    }
+  }
+
   .biliscript-toggle-row.is-disabled,
   .biliscript-set-row.is-disabled {
     opacity: 0.5;
@@ -1213,7 +1343,8 @@
     }
 
     .biliscript-set-card > .biliscript-collapsible-trigger,
-    .biliscript-about-version-btn {
+    .biliscript-about-version-btn,
+    .biliscript-settings-segmented-tab {
       transition: none;
     }
   }
@@ -1260,6 +1391,25 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-co
 @media (forced-colors: active) {
   #biliscript-reading-view .biliscript-collapsible-content {
     filter: none;
+  }
+
+  #biliscript-reading-view .biliscript-settings-segmented {
+    border-color: ButtonBorder;
+  }
+
+  #biliscript-reading-view .biliscript-settings-segmented > .biliscript-seg-indicator {
+    border-color: Highlight;
+    background: Highlight;
+    opacity: 1;
+    visibility: visible;
+  }
+
+  #biliscript-reading-view .biliscript-settings-segmented-tab {
+    color: ButtonText;
+  }
+
+  #biliscript-reading-view .biliscript-settings-segmented-tab[aria-selected="true"] {
+    color: HighlightText;
   }
 }
 

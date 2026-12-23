@@ -39,6 +39,14 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </select>
           </div>
 
+          <div class="biliscript-set-row biliscript-content-width-row" role="group" aria-label="内容宽度" data-setting-key="appearance.contentWidth">
+            <span class="biliscript-set-label">内容宽度</span>
+            <div id="${ids.readerContentWidth}" class="biliscript-settings-segmented" role="tablist" aria-label="内容宽度" data-segment-count="2" data-active-index="0">
+              <button type="button" class="biliscript-settings-segmented-tab is-active" role="tab" aria-selected="true" tabindex="0" data-value="standard">标准</button>
+              <button type="button" class="biliscript-settings-segmented-tab" role="tab" aria-selected="false" tabindex="-1" data-value="fill">铺满</button>
+            </div>
+          </div>
+
           <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="appearance.chatInputGlow">
             <span class="biliscript-toggle-text">AI 对话输入框光晕</span>
             <label class="biliscript-toggle-switch">

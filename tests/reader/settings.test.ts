@@ -161,6 +161,21 @@ describe("设置变更与 data-attribute", () => {
     expect(readingView.dataset.biliscriptReduceTransparency).toBe("1");
   });
 
+  it("applyReadingViewPresentation：按 readerContentWidth 写 data-biliscript-content-width", () => {
+    state.setSettings({ ...(state.settings || {}), readerContentWidth: "fill" } as typeof state.settings);
+    presentation.applyReadingViewPresentation();
+    const readingView = document.getElementById(ids.readingView) as HTMLElement;
+    expect(readingView.dataset.biliscriptContentWidth).toBe("fill");
+
+    state.setSettings({ ...(state.settings || {}), readerContentWidth: "invalid" } as unknown as typeof state.settings);
+    presentation.applyReadingViewPresentation();
+    expect(readingView.dataset.biliscriptContentWidth).toBe("standard");
+
+    state.setSettings({ ...(state.settings || {}), readerContentWidth: "standard" } as typeof state.settings);
+    presentation.applyReadingViewPresentation();
+    expect(readingView.dataset.biliscriptContentWidth).toBe("standard");
+  });
+
   it("applyReadingViewPresentation：header 主题按钮图标/文案随主题刷新", () => {
     const themeButton = document.createElement("button");
     themeButton.id = ids.readingThemeSelect;

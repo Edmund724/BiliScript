@@ -173,6 +173,70 @@ describe("设置项即时保存与生效", () => {
     expect(status.dataset.error).toBe("false");
   });
 
+  it("内容宽度分段控件：点击与方向键即时保存、重复点当前档不落盘并同步呈现 dataset", async () => {
+    const sent = installMessageBus();
+    const host = await mountPanel();
+    const tablist = host.querySelector<HTMLElement>("#readerContentWidth")!;
+    const standardBtn = tablist.querySelector<HTMLButtonElement>('[data-value="standard"]')!;
+    const fillBtn = tablist.querySelector<HTMLButtonElement>('[data-value="fill"]')!;
+    const readingView = document.getElementById("biliscript-reading-view")!;
+
+    expect(standardBtn.getAttribute("aria-selected")).toBe("true");
+    expect(standardBtn.tabIndex).toBe(0);
+    expect(fillBtn.tabIndex).toBe(-1);
+
+    fireClick(fillBtn);
+    expect(fillBtn.getAttribute("aria-selected")).toBe("true");
+    expect(fillBtn.tabIndex).toBe(0);
+    expect(standardBtn.tabIndex).toBe(-1);
+    expect(state.settings.readerContentWidth).toBe("fill");
+    expect(readingView.dataset.biliscriptContentWidth).toBe("fill");
+
+    await waitForFast(() => {
+      expect(sent.some((m) => m.type === "save-settings" && m.settings?.readerContentWidth === "fill")).toBe(true);
+    });
+
+    const countAfterFill = sent.filter((m) => m.type === "save-settings").length;
+    fireClick(fillBtn);
+    await flushMicrotasks();
+    expect(sent.filter((m) => m.type === "save-settings")).toHaveLength(countAfterFill);
+
+    fillBtn.focus();
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+    await waitForFast(() => {
+      expect(sent.some((m) => m.type === "save-settings" && m.settings?.readerContentWidth === "standard")).toBe(true);
+    });
+    expect(standardBtn.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(standardBtn);
+    expect(state.settings.readerContentWidth).toBe("standard");
+    expect(readingView.dataset.biliscriptContentWidth).toBe("standard");
+  });
+
+  it("内容宽度分段控件：落盘失败时回滚内存态、aria 选中态与呈现 dataset", async () => {
+    installMessageBus({
+      "get-settings": () => ({ ok: true, settings: { readerContentWidth: "standard" } }),
+      "save-settings": () => ({ ok: false, error: "同步存储写入失败" })
+    });
+    const host = await mountPanel();
+    const tablist = host.querySelector<HTMLElement>("#readerContentWidth")!;
+    const standardBtn = tablist.querySelector<HTMLButtonElement>('[data-value="standard"]')!;
+    const fillBtn = tablist.querySelector<HTMLButtonElement>('[data-value="fill"]')!;
+    const readingView = document.getElementById("biliscript-reading-view")!;
+
+    fireClick(fillBtn);
+    expect(fillBtn.getAttribute("aria-selected")).toBe("true");
+
+    await waitForFast(() => {
+      expect(lastStatus(host).textContent).toBe("同步存储写入失败");
+    });
+    expect(state.settings.readerContentWidth).toBe("standard");
+    expect(standardBtn.getAttribute("aria-selected")).toBe("true");
+    expect(standardBtn.tabIndex).toBe(0);
+    expect(fillBtn.getAttribute("aria-selected")).toBe("false");
+    expect(fillBtn.tabIndex).toBe(-1);
+    expect(readingView.dataset.biliscriptContentWidth).toBe("standard");
+  });
+
   it("各设置项改动落盘载荷键面 ⊆ DEFAULT_SETTINGS 键面", async () => {
     const sent = installMessageBus();
     const host = await mountPanel();
@@ -472,6 +536,7 @@ describe("恢复默认偏好按钮", () => {
       readerTheme: "dark",
       readerThemeUserSet: true,
       readerPalette: "editorial",
+      readerContentWidth: "fill",
       chatInputGlow: false,
       reduceTransparency: true,
       customPanelWidthEnabled: true,
@@ -527,6 +592,7 @@ describe("恢复默认偏好按钮", () => {
       readerTheme: DEFAULT_SETTINGS.readerTheme,
       readerThemeUserSet: DEFAULT_SETTINGS.readerThemeUserSet,
       readerPalette: DEFAULT_SETTINGS.readerPalette,
+      readerContentWidth: DEFAULT_SETTINGS.readerContentWidth,
       chatInputGlow: DEFAULT_SETTINGS.chatInputGlow,
       reduceTransparency: DEFAULT_SETTINGS.reduceTransparency,
       customPanelWidthEnabled: DEFAULT_SETTINGS.customPanelWidthEnabled,

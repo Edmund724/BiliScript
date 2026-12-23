@@ -127,6 +127,7 @@ export function collectElements(host: HTMLElement) {
     obsidianFolder: byIdIn<HTMLInputElement>(dom.obsidianFolder),
     readerTheme: byIdIn<HTMLSelectElement>(dom.readerTheme),
     readerPalette: byIdIn<HTMLSelectElement>(dom.readerPalette),
+    readerContentWidth: byIdIn<HTMLElement>(dom.readerContentWidth),
     chatInputGlow: byIdIn<HTMLInputElement>(dom.chatInputGlow),
     reduceTransparency: byIdIn<HTMLInputElement>(dom.reduceTransparency),
     readerSplitLayout: byIdIn<HTMLInputElement>(dom.readerSplitLayout),

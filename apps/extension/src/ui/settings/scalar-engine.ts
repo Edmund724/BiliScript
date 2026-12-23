@@ -16,7 +16,7 @@ import {
   normalizeSettingField
 } from "@biliscript/core/settings/schema";
 import { getReaderShellState, isReaderViewOpen, state } from "@biliscript/reader/state/page-state";
-import { normalizeReaderTheme } from "@biliscript/core/settings/validators";
+import { normalizeReaderContentWidth, normalizeReaderTheme } from "@biliscript/core/settings/validators";
 import {
   applyLiveAudioSettings,
   persistLiveAudioSettings
@@ -31,6 +31,7 @@ import {
 } from "../../reader/chat/display-settings.js";
 import {
   applyChatInputGlow,
+  applyReaderContentWidth,
   applyReaderHeaderButtonsVisibility,
   applyReadingViewPresentation,
   applyReadingViewTypography,
@@ -59,6 +60,7 @@ import { initCustomSelect, setCustomSelectState, setCustomSelectValue } from "@b
 import { bindResettableRangeSlider, setResettableRangeValue } from "@biliscript/reader/ui/range-slider";
 import { withReader } from "../reader-gate.js";
 import { initToggleSwitch, syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
+import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript/reader/ui/segmented-control";
 import {
   clearStatusClearTimer,
   debounce,
@@ -194,6 +196,15 @@ interface BooleanSelectFieldBinding<K extends BooleanSettingKey = BooleanSetting
   readonly watchSync?: boolean;
 }
 
+interface SegmentedFieldBinding<K extends StringSettingKey = StringSettingKey> {
+  readonly kind: "segmented";
+  readonly key: K;
+  readonly getElement: (elements: SettingsElements) => HTMLElement;
+  readonly normalize: (value: unknown) => KnownSettings[K];
+  readonly watchSync?: boolean;
+  readonly onApply?: (val: KnownSettings[K]) => void;
+}
+
 interface SliderFieldBinding<K extends NumberSettingKey = NumberSettingKey> {
   readonly kind: "slider";
   readonly key: K;
@@ -226,6 +237,7 @@ type ScalarFieldBinding =
   | SelectFieldBinding
   | ToggleFieldBinding
   | BooleanSelectFieldBinding
+  | SegmentedFieldBinding
   | SliderFieldBinding
   | DebouncedTextFieldBinding;
 
@@ -370,6 +382,7 @@ function defineSelectBinding<K extends StringSettingKey, V extends KnownSettings
 function normalizeScalarBindingValue(binding: SelectFieldBinding, value: unknown): string;
 function normalizeScalarBindingValue(binding: ToggleFieldBinding, value: unknown): boolean;
 function normalizeScalarBindingValue(binding: BooleanSelectFieldBinding, value: unknown): boolean;
+function normalizeScalarBindingValue(binding: SegmentedFieldBinding, value: unknown): string;
 function normalizeScalarBindingValue(binding: SliderFieldBinding, value: unknown): number;
 function normalizeScalarBindingValue(binding: DebouncedTextFieldBinding, value: unknown): string;
 function normalizeScalarBindingValue(binding: ScalarFieldBinding, value: unknown): unknown {
@@ -497,6 +510,16 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
       applyReadingViewPresentation();
     }
   }),
+  {
+    kind: "segmented",
+    key: "readerContentWidth",
+    getElement: (el) => el.readerContentWidth,
+    normalize: normalizeReaderContentWidth,
+    watchSync: true,
+    onApply: () => {
+      applyReaderContentWidth();
+    }
+  },
   {
     kind: "slider",
     key: "readerFontSizeScale",
@@ -1089,8 +1112,32 @@ function createElementChannelMap<TCommitted>(): (el: HTMLElement) => OptimisticS
 
 const getSelectChannel = createElementChannelMap<SelectCommitted>();
 const getToggleChannel = createElementChannelMap<boolean>();
+const getSegmentedChannel = createElementChannelMap<string>();
 const getSliderChannel = createElementChannelMap<SliderCommitted>();
 const getTextChannel = createElementChannelMap<string>();
+const segmentedControls = new Map<HTMLElement, SegmentedControlHandle>();
+
+function getSegmentedButtons(tablist: HTMLElement): HTMLButtonElement[] {
+  return Array.from(tablist.querySelectorAll<HTMLButtonElement>(':scope > button[role="tab"]'));
+}
+
+function syncSegmentedTabs(tablist: HTMLElement, value: string, animate = false): void {
+  for (const btn of getSegmentedButtons(tablist)) {
+    const active = btn.dataset.value === value;
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+    btn.tabIndex = active ? 0 : -1;
+    btn.classList.toggle("is-active", active);
+  }
+  segmentedControls.get(tablist)?.sync({ animate });
+}
+
+export function syncSegmentedControlsLayout(): void {
+  for (const [tablist, handle] of segmentedControls) {
+    if (tablist.isConnected) {
+      handle.sync({ animate: false });
+    }
+  }
+}
 
 export function disposeScalarBindings(): void {
   clearStatusClearTimer();
@@ -1098,6 +1145,10 @@ export function disposeScalarBindings(): void {
     cancel();
   }
   pendingDebounceCancels.clear();
+  for (const handle of segmentedControls.values()) {
+    handle.destroy();
+  }
+  segmentedControls.clear();
 }
 
 function hydrateScalarField(
@@ -1132,6 +1183,13 @@ function hydrateScalarField(
       getToggleChannel(el).hydrate(normalized);
       setCustomSelectValue(el, normalized ? "true" : "false");
       initCustomSelect(el, "custom-select-wrapper");
+      break;
+    }
+    case "segmented": {
+      const el = binding.getElement(elements);
+      const normalized = normalizeScalarBindingValue(binding, rawValue);
+      getSegmentedChannel(el).hydrate(normalized);
+      syncSegmentedTabs(el, normalized, false);
       break;
     }
     case "slider": {
@@ -1373,6 +1431,66 @@ function bindScalarFieldEvents(
           }
         });
       });
+      break;
+    }
+    case "segmented": {
+      const el = binding.getElement(elements);
+      const channel = getSegmentedChannel(el);
+      const readBaseline = (): string => normalizeScalarBindingValue(binding, state.settings[binding.key]);
+      const commitValue = (rawValue: string): void => {
+        const val = binding.normalize(rawValue);
+        const selectedValue = getSegmentedButtons(el).find(
+          (btn) => btn.getAttribute("aria-selected") === "true"
+        )?.dataset.value;
+        if (val === selectedValue && !channel.hasInFlight()) {
+          syncSegmentedTabs(el, val, false);
+          return;
+        }
+        const patch = buildSingleSettingPatch(binding.key, val);
+        void channel.commit({
+          elements,
+          readBaseline,
+          next: val,
+          patch,
+          applyOptimistic: () => {
+            state.patchSettings(patch);
+            syncSegmentedTabs(el, String(val), true);
+            binding.onApply?.(val);
+            deps.syncSummary(binding.key);
+          },
+          applyRollback: (baseline) => {
+            const baseVal = binding.normalize(baseline);
+            state.patchSettings(buildSingleSettingPatch(binding.key, baseVal));
+            syncSegmentedTabs(el, String(baseVal), false);
+            binding.onApply?.(baseVal);
+            deps.syncSummary(binding.key);
+          }
+        });
+      };
+      for (const btn of getSegmentedButtons(el)) {
+        btn.addEventListener("click", () => {
+          commitValue(btn.dataset.value ?? "");
+        });
+      }
+      segmentedControls.get(el)?.destroy();
+      const handle = attachSegmentedControl({
+        tablist: el,
+        enableKeyboard: true,
+        getTabs: () => getSegmentedButtons(el),
+        getActiveIndex: () => {
+          const buttons = getSegmentedButtons(el);
+          const idx = buttons.findIndex((btn) => btn.getAttribute("aria-selected") === "true");
+          return idx >= 0 ? idx : 0;
+        },
+        onSelect: (index, { moveFocus }) => {
+          const btn = getSegmentedButtons(el)[index];
+          if (!btn) return;
+          if (moveFocus) btn.focus({ preventScroll: true });
+          commitValue(btn.dataset.value ?? "");
+        }
+      });
+      segmentedControls.set(el, handle);
+      syncSegmentedTabs(el, String(binding.normalize(state.settings[binding.key])), false);
       break;
     }
     case "slider": {

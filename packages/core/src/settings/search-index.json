@@ -625,6 +625,15 @@
       }
     },
     {
+      "id": "appearance.contentWidth",
+      "title": "内容宽度",
+      "aliases": ["宽度", "行宽", "阅读宽度", "铺满", "标准", "content width", "width", "fill"],
+      "path": ["外观、朗读与播放器", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance" }
+      }
+    },
+    {
       "id": "appearance.chatInputGlow",
       "title": "AI 对话输入框光晕",
       "aliases": ["输入框光晕", "光晕", "发光"],

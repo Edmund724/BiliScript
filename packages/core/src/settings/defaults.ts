@@ -22,6 +22,8 @@ export const SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS: ReadonlyArray<{
 ];
 
 export type DetachedWindowMode = "pip" | "popup";
+export const READER_CONTENT_WIDTH_OPTIONS = ["standard", "fill"] as const;
+export type ReaderContentWidth = (typeof READER_CONTENT_WIDTH_OPTIONS)[number];
 export type AsrAutoFallbackMode = "always" | "on-demand" | "manual";
 export const ASR_AUTO_FALLBACK_MODES: readonly AsrAutoFallbackMode[] = [
   "always",
@@ -64,6 +66,7 @@ export interface KnownSettings {
   readerTheme: string;
   readerThemeUserSet: boolean;
   readerPalette: string;
+  readerContentWidth: ReaderContentWidth;
   chatInputGlow: boolean;
   reduceTransparency: boolean;
   aiSystemPrompt: string;
@@ -167,6 +170,7 @@ export const DEFAULT_SETTINGS: Settings = {
   readerTheme: "bilibili",
   readerThemeUserSet: false,
   readerPalette: "flyme",
+  readerContentWidth: "standard",
   chatInputGlow: true,
   reduceTransparency: false,
   aiSystemPrompt: "",
