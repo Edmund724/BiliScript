@@ -128,31 +128,43 @@ interface NavStackFrame {
   readonly returnButton: HTMLButtonElement | null;
 }
 
-function getSettingsViewDepth(view: SettingsViewId): number {
-  if (view === "root") return 0;
-  if (view === "shortcuts" || view === "agent") return 2;
-  if (view === "agent-address") return 3;
-  return 1;
+type SettingsNavView = Exclude<SettingsViewId, "root">;
+
+const SETTINGS_NAV_VIEWS = [...SETTINGS_SUBPAGE_IDS, "agent-address"] as const;
+
+const SETTINGS_ROUTES = {
+  "ai-providers": { parent: "root", entry: "openAiProvidersBtn", element: "subpageAiProviders" },
+  "subtitle-recognition": { parent: "root", entry: "openSubtitleRecognitionBtn", element: "subpageSubtitleRecognition" },
+  live: { parent: "root", entry: "openLiveSettingsBtn", element: "subpageLive" },
+  "ai-prompt": { parent: "root", entry: "openAiPromptBtn", element: "subpageAiPrompt" },
+  subtitle: { parent: "root", entry: "openSubtitleSettingsBtn", element: "subpageSubtitle" },
+  notes: { parent: "root", entry: "openNotesSettingsBtn", element: "subpageNotes" },
+  appearance: { parent: "root", entry: "openAppearanceBtn", element: "subpageAppearance" },
+  system: { parent: "root", entry: "openSystemHubBtn", element: "subpageSystemHub" },
+  shortcuts: { parent: "system", entry: "openShortcutsBtn", element: "subpageShortcuts" },
+  agent: { parent: "system", entry: "openAgentSettingsBtn", element: "subpageAgent" },
+  about: { parent: "root", entry: "openAboutSettingsBtn", element: "subpageAbout" },
+  "agent-address": { parent: "agent", entry: "agentBridgeAddressBtn", element: "agentBridgeAddressView" }
+} as const satisfies Record<SettingsNavView, {
+  parent: SettingsViewId;
+  entry: keyof SettingsElements;
+  element: keyof SettingsElements;
+}>;
+
+type SettingsRoute = (typeof SETTINGS_ROUTES)[SettingsNavView];
+
+function getSettingsPath(view: SettingsViewId): SettingsRoute[] {
+  const path: SettingsRoute[] = [];
+  while (view !== "root") {
+    const route: SettingsRoute = SETTINGS_ROUTES[view];
+    path.unshift(route);
+    view = route.parent;
+  }
+  return path;
 }
 
-const SETTINGS_NAV_VIEWS: readonly SettingsViewId[] = [
-  "ai-providers",
-  "subtitle-recognition",
-  "live",
-  "ai-prompt",
-  "subtitle",
-  "notes",
-  "appearance",
-  "system",
-  "shortcuts",
-  "agent",
-  "about",
-  "agent-address"
-];
-
 function isSettingsViewId(value: string | undefined): value is SettingsViewId {
-  if (value === "root" || value === "agent-address") return true;
-  return SETTINGS_SUBPAGE_IDS.some((id) => id === value);
+  return value === "root" || SETTINGS_NAV_VIEWS.some((id) => id === value);
 }
 
 function querySettingAnchor(host: HTMLElement, key: string): HTMLElement | null {
@@ -202,25 +214,7 @@ function getScrollContainer(host: HTMLElement): HTMLElement {
 }
 
 function getViewElement(elements: SettingsElements, view: SettingsViewId): HTMLElement {
-  switch (view) {
-    case "root": return elements.settingsRootView;
-    case "ai-providers": return elements.subpageAiProviders;
-    case "subtitle-recognition": return elements.subpageSubtitleRecognition;
-    case "live": return elements.subpageLive;
-    case "ai-prompt": return elements.subpageAiPrompt;
-    case "subtitle": return elements.subpageSubtitle;
-    case "notes": return elements.subpageNotes;
-    case "appearance": return elements.subpageAppearance;
-    case "system": return elements.subpageSystemHub;
-    case "shortcuts": return elements.subpageShortcuts;
-    case "agent": return elements.subpageAgent;
-    case "about": return elements.subpageAbout;
-    case "agent-address": return elements.agentBridgeAddressView;
-    default: {
-      const _exhaustive: never = view;
-      throw new Error(`Unhandled settings view: ${String(_exhaustive)}`);
-    }
-  }
+  return view === "root" ? elements.settingsRootView : elements[SETTINGS_ROUTES[view].element];
 }
 
 function getDefaultReturnButton(
@@ -228,37 +222,8 @@ function getDefaultReturnButton(
   parentView: SettingsViewId,
   childView: SettingsViewId
 ): HTMLButtonElement | null {
-  if (parentView === "root") {
-    switch (childView) {
-      case "root": return null;
-      case "ai-providers": return elements.openAiProvidersBtn;
-      case "subtitle-recognition": return elements.openSubtitleRecognitionBtn;
-      case "live": return elements.openLiveSettingsBtn;
-      case "ai-prompt": return elements.openAiPromptBtn;
-      case "subtitle": return elements.openSubtitleSettingsBtn;
-      case "notes": return elements.openNotesSettingsBtn;
-      case "appearance": return elements.openAppearanceBtn;
-      case "system":
-      case "shortcuts":
-      case "agent":
-      case "agent-address":
-        return elements.openSystemHubBtn;
-      case "about":
-        return elements.openAboutSettingsBtn;
-      default: {
-        const _exhaustive: never = childView;
-        throw new Error(`Unhandled settings view: ${String(_exhaustive)}`);
-      }
-    }
-  }
-  if (parentView === "system") {
-    if (childView === "shortcuts") return elements.openShortcutsBtn;
-    if (childView === "agent" || childView === "agent-address") return elements.openAgentSettingsBtn;
-  }
-  if (parentView === "agent" && childView === "agent-address") {
-    return elements.agentBridgeAddressBtn;
-  }
-  return null;
+  const route = getSettingsPath(childView).find(({ parent }) => parent === parentView);
+  return route ? elements[route.entry] : null;
 }
 
 export function isSettingsViewAllowed(view: SettingsViewId): boolean {
@@ -276,46 +241,11 @@ export function isSettingsViewAllowed(view: SettingsViewId): boolean {
 }
 
 function buildCanonicalParentStack(elements: SettingsElements, targetView: SettingsViewId): NavStackFrame[] {
-  switch (targetView) {
-    case "root":
-      return [];
-    case "ai-providers":
-    case "subtitle-recognition":
-    case "live":
-    case "ai-prompt":
-    case "subtitle":
-    case "notes":
-    case "appearance":
-    case "system":
-    case "about":
-      return [
-        {
-          view: "root",
-          scrollTop: 0,
-          returnButton: getDefaultReturnButton(elements, "root", targetView)
-        }
-      ];
-    case "shortcuts":
-      return [
-        { view: "root", scrollTop: 0, returnButton: elements.openSystemHubBtn },
-        { view: "system", scrollTop: 0, returnButton: elements.openShortcutsBtn }
-      ];
-    case "agent":
-      return [
-        { view: "root", scrollTop: 0, returnButton: elements.openSystemHubBtn },
-        { view: "system", scrollTop: 0, returnButton: elements.openAgentSettingsBtn }
-      ];
-    case "agent-address":
-      return [
-        { view: "root", scrollTop: 0, returnButton: elements.openSystemHubBtn },
-        { view: "system", scrollTop: 0, returnButton: elements.openAgentSettingsBtn },
-        { view: "agent", scrollTop: 0, returnButton: elements.agentBridgeAddressBtn }
-      ];
-    default: {
-      const _exhaustive: never = targetView;
-      throw new Error(`Unhandled settings view: ${String(_exhaustive)}`);
-    }
-  }
+  return getSettingsPath(targetView).map(({ parent, entry }) => ({
+    view: parent,
+    scrollTop: 0,
+    returnButton: elements[entry]
+  }));
 }
 
 export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNavigator {
@@ -427,6 +357,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     const requested = isSettingsViewAllowed(view) ? view : "root";
     const targetView = split && requested === "root" && !scrollContainer.hidden ? "ai-providers" : requested;
     const previousView = activeSettingsView;
+    const prevDepth = getSettingsPath(previousView).length;
+    const targetDepth = getSettingsPath(targetView).length;
 
     cancelNavTransition(host);
 
@@ -446,8 +378,6 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       if (targetView === "root") {
         navStack = [];
       } else if (targetView !== previousView) {
-        const prevDepth = getSettingsViewDepth(previousView);
-        const targetDepth = getSettingsViewDepth(targetView);
         if (targetDepth > prevDepth) {
           navStack.push({
             view: previousView,
@@ -457,7 +387,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
         } else {
           while (navStack.length > 0) {
             const top = navStack[navStack.length - 1];
-            if (!top || getSettingsViewDepth(top.view) < targetDepth) break;
+            if (!top || getSettingsPath(top.view).length < targetDepth) break;
             navStack.pop();
           }
         }
@@ -506,7 +436,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       const targetEl = getViewElement(elements, targetView);
       const direction: NavDirection = options.popFrame
         ? "backward"
-        : getSettingsViewDepth(targetView) >= getSettingsViewDepth(previousView)
+        : targetDepth >= prevDepth
           ? "forward"
           : "backward";
       const actualScrollTop = scrollContainer.scrollTop;
@@ -697,21 +627,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       layoutObserver.observe(host);
     }
 
-    const entries: ReadonlyArray<[HTMLButtonElement, SettingsSubpageId]> = [
-      [elements.openAiProvidersBtn, "ai-providers"],
-      [elements.openSubtitleRecognitionBtn, "subtitle-recognition"],
-      [elements.openLiveSettingsBtn, "live"],
-      [elements.openAiPromptBtn, "ai-prompt"],
-      [elements.openSubtitleSettingsBtn, "subtitle"],
-      [elements.openNotesSettingsBtn, "notes"],
-      [elements.openAppearanceBtn, "appearance"],
-      [elements.openSystemHubBtn, "system"],
-      [elements.openShortcutsBtn, "shortcuts"],
-      [elements.openAgentSettingsBtn, "agent"],
-      [elements.openAboutSettingsBtn, "about"]
-    ];
-
-    for (const [button, view] of entries) {
+    for (const view of SETTINGS_SUBPAGE_IDS) {
+      const button = elements[SETTINGS_ROUTES[view].entry];
       button.addEventListener("click", () => {
         if (!isSettingsViewAllowed(view)) return;
         const fromRail = split && elements.settingsRootView.contains(button);
@@ -729,7 +646,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
         closeSearch();
         return true;
       }
-      if (activeSettingsView === "root" || (split && getSettingsViewDepth(activeSettingsView) === 1)) return false;
+      if (activeSettingsView === "root" || (split && SETTINGS_ROUTES[activeSettingsView].parent === "root")) return false;
       const frame: NavStackFrame = navStack.pop() ?? {
         view: "root",
         scrollTop: 0,

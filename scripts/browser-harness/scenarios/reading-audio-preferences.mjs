@@ -189,10 +189,18 @@ await withBrowser({ muted: true }, async (ctx) => {
     await page.cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: target.x, y: target.y, button: "left", buttons: 0, clickCount: 1 });
   }
 
+  const waitForSettingsSettled = () => waitFor("设置页过渡结束", () => page.cdp.evaluate(`
+    !document.querySelector("[data-settings-view-leaving]") &&
+    !document.getAnimations().some(animation =>
+      animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime)
+    )
+  `));
+
   await page.cdp.evaluate(`ReadingAudioPreferences.settingsPanel.openAppearanceSettings()`);
   await waitFor("Aa 深链聚焦", () => page.cdp.evaluate(
     `document.activeElement?.id === 'chatPreferencesHeading'`
   ));
+  await waitForSettingsSettled();
   const deepLink = await page.cdp.evaluate(`(() => {
     const panel = document.getElementById('biliscript-reading-settings-panel');
     const heading = document.getElementById('chatPreferencesHeading');
@@ -213,7 +221,7 @@ await withBrowser({ muted: true }, async (ctx) => {
       visible: rect.top >= panelRect.top && rect.top >= navRect.bottom && rect.bottom <= panelRect.bottom,
       subpageOpen:
         document.getElementById('biliscriptSettingsSubpageAppearance')?.hidden === false &&
-        document.getElementById('biliscriptSettingsTitle')?.textContent?.trim() === '阅读器与播放器'
+        document.getElementById('biliscriptSettingsTitle')?.textContent?.trim() === '外观、朗读与播放器'
     };
   })()`);
   check("R1-appearance-deep-link-scrolls-without-sticky-occlusion",
@@ -228,16 +236,19 @@ await withBrowser({ muted: true }, async (ctx) => {
 
   await clickAt("#biliscript-reading-settings-back-btn");
   await waitFor("返回设置总览", () => page.cdp.evaluate(`document.getElementById('biliscriptSettingsRootView')?.hidden === false`));
+  await waitForSettingsSettled();
   await clickAt("#openLiveSettingsBtn");
   await waitFor("打开实时伴看子页", () => page.cdp.evaluate(
     `document.getElementById('biliscriptSettingsSubpageLive')?.hidden === false && document.getElementById('liveVoiceVolume') !== null`
   ));
 
+  await waitForSettingsSettled();
   await clickAt("#liveVoiceVolume", 0.25);
   await waitFor("抽屉音量同步浮窗", () => page.cdp.evaluate(`(() => {
     const value = document.getElementById('liveVoiceVolume').value;
     return value !== '100' && document.querySelector('.live-overlay-volume-slider:not(.live-overlay-speed-slider)').value === value;
   })()`));
+  await waitForSettingsSettled();
   const sameSource = await page.cdp.evaluate(`(() => ({
     drawer: document.getElementById('liveVoiceVolume').value,
     overlay: document.querySelector('.live-overlay-volume-slider:not(.live-overlay-speed-slider)').value,

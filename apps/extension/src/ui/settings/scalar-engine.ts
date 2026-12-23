@@ -211,8 +211,6 @@ interface SliderFieldBinding<K extends NumberSettingKey = NumberSettingKey> {
   readonly patchState?: boolean;
   readonly watchSync?: boolean;
   readonly persist?: ScalarFieldPersist;
-  readonly commitExtras?: () => KnownSettingsPatch;
-  readonly resetExtras?: () => KnownSettingsPatch;
   readonly onPreview?: (val: number) => void;
 }
 
@@ -220,6 +218,10 @@ interface DebouncedTextFieldBinding<K extends PlainStringSettingKey = PlainStrin
   readonly kind: "debounced-text";
   readonly key: K;
   readonly getElement: (elements: SettingsElements) => HTMLTextAreaElement | HTMLInputElement;
+  readonly reset?: {
+    readonly getResetBtn: (elements: SettingsElements) => HTMLButtonElement;
+    readonly defaultValue: string;
+  };
   readonly normalize?: (value: unknown) => string;
   readonly patchState?: boolean;
   readonly watchSync?: boolean;
@@ -236,11 +238,6 @@ type ScalarFieldBinding =
 
 interface SelectCommitted {
   readonly value: string;
-  readonly extras?: KnownSettingsPatch;
-}
-
-interface SliderCommitted {
-  readonly value: number;
   readonly extras?: KnownSettingsPatch;
 }
 
@@ -458,6 +455,10 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     kind: "debounced-text",
     key: "noteExportTemplate",
     getElement: (el) => el.noteExportTemplate,
+    reset: {
+      getResetBtn: (el) => el.noteExportResetTemplateBtn,
+      defaultValue: DEFAULT_NOTE_TEMPLATE
+    },
     watchSync: true
   },
   {
@@ -771,7 +772,11 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   {
     kind: "debounced-text",
     key: "aiSystemPrompt",
-    getElement: (el) => el.aiSystemPrompt
+    getElement: (el) => el.aiSystemPrompt,
+    reset: {
+      getResetBtn: (el) => el.aiSystemPromptResetBtn,
+      defaultValue: DEFAULT_AI_SYSTEM_PROMPT
+    }
   },
   defineSegmentedBinding({
     key: "ocrEnabled",
@@ -993,7 +998,6 @@ const scalarEffects: Partial<Record<KnownSettingKey, ScalarEffect>> = {
 const allScalarEffects = new Set(Object.values(scalarEffects));
 
 const pendingDebounceCancels = new Set<() => void>();
-const debouncedTextResetters = new WeakMap<HTMLElement, (nextValue: string) => void>();
 let suppressingChatDisplaySync = false;
 
 function withSuppressedChatDisplaySync<T>(fn: () => T): T {
@@ -1121,7 +1125,7 @@ function createElementChannelMap<TCommitted>(): (el: HTMLElement) => OptimisticS
 const getSelectChannel = createElementChannelMap<SelectCommitted>();
 const getToggleChannel = createElementChannelMap<boolean>();
 const getSegmentedChannel = createElementChannelMap<string>();
-const getSliderChannel = createElementChannelMap<SliderCommitted>();
+const getSliderChannel = createElementChannelMap<number>();
 const getTextChannel = createElementChannelMap<string>();
 const segmentedControls = new Map<HTMLElement, SegmentedControlHandle>();
 
@@ -1223,10 +1227,7 @@ function hydrateScalarField(
     case "slider": {
       const el = binding.getElement(elements);
       const normalized = normalizeScalarBindingValue(binding, rawValue);
-      const extras = binding.commitExtras
-        ? snapshotExtrasFromSettings(binding.commitExtras(), settingsSource ?? state.settings)
-        : undefined;
-      getSliderChannel(el).hydrate({ value: normalized, ...(extras ? { extras } : {}) });
+      getSliderChannel(el).hydrate(normalized);
       setResettableRangeValue(el, normalized);
       break;
     }
@@ -1281,7 +1282,7 @@ export function applyChatDisplayPatch(
     if (key in patch) {
       const el = elements[key];
       if (!suppressingChatDisplaySync) {
-        getSliderChannel(el).hydrate({ value: normalizeSettingField(key, patch[key]) });
+        getSliderChannel(el).hydrate(normalizeSettingField(key, patch[key]));
       }
       setResettableRangeValue(el, patch[key]);
     }
@@ -1516,41 +1517,7 @@ function bindScalarFieldEvents(
     case "slider": {
       const inputEl = binding.getElement(elements);
       const channel = getSliderChannel(inputEl);
-      const resetExtras = binding.resetExtras;
-      const readBaseline = (): SliderCommitted => {
-        const extras = binding.commitExtras
-          ? snapshotExtrasFromSettings(binding.commitExtras(), state.settings)
-          : undefined;
-        return {
-          value: normalizeScalarBindingValue(binding, state.settings[binding.key]),
-          ...(extras ? { extras } : {})
-        };
-      };
-      const commitSlider = (val: number, extras?: KnownSettingsPatch, beforeCommit?: () => void): void => {
-        const patch: KnownSettingsPatch = {
-          ...buildSingleSettingPatch(binding.key, val),
-          ...(extras ?? {})
-        };
-        void channel.commit({
-          elements,
-          readBaseline,
-          next: { value: val, ...(extras ? { extras } : {}) },
-          patch,
-          ...(binding.persist ? { persist: binding.persist } : {}),
-          applyOptimistic: () => beforeCommit?.(),
-          applyRollback: (baseline) => {
-            const rollbackPatch: KnownSettingsPatch = {
-              ...buildSingleSettingPatch(binding.key, baseline.value),
-              ...(baseline.extras ?? {})
-            };
-            state.patchSettings(rollbackPatch);
-            setResettableRangeValue(inputEl, baseline.value);
-            withSuppressedChatDisplaySync(() => {
-              binding.onPreview?.(baseline.value);
-            });
-          }
-        });
-      };
+      const readBaseline = (): number => normalizeScalarBindingValue(binding, state.settings[binding.key]);
       bindResettableRangeSlider({
         input: inputEl,
         badge: binding.getBadge(elements),
@@ -1561,36 +1528,29 @@ function bindScalarFieldEvents(
         onPreview: (val) => {
           channel.invalidateInFlight(readBaseline);
           if (binding.patchState !== false) {
-            state.patchSettings({
-              ...buildSingleSettingPatch(binding.key, val),
-              ...(binding.commitExtras?.() ?? {})
-            });
+            state.patchSettings(buildSingleSettingPatch(binding.key, val));
           }
           withSuppressedChatDisplaySync(() => {
             binding.onPreview?.(val);
           });
         },
         onCommit: (val) => {
-          commitSlider(val, binding.commitExtras?.());
-        },
-        ...(resetExtras
-          ? {
-              onReset: (val: number) => {
-                const extras = resetExtras();
-                commitSlider(val, extras, () => {
-                  if (binding.patchState !== false) {
-                    state.patchSettings({
-                      ...buildSingleSettingPatch(binding.key, val),
-                      ...extras
-                    });
-                  }
-                  withSuppressedChatDisplaySync(() => {
-                    binding.onPreview?.(val);
-                  });
-                });
-              }
+          void channel.commit({
+            elements,
+            readBaseline,
+            next: val,
+            patch: buildSingleSettingPatch(binding.key, val),
+            ...(binding.persist ? { persist: binding.persist } : {}),
+            applyOptimistic: () => {},
+            applyRollback: (baseline) => {
+              state.patchSettings(buildSingleSettingPatch(binding.key, baseline));
+              setResettableRangeValue(inputEl, baseline);
+              withSuppressedChatDisplaySync(() => {
+                binding.onPreview?.(baseline);
+              });
             }
-          : {})
+          });
+        }
       });
       break;
     }
@@ -1623,11 +1583,12 @@ function bindScalarFieldEvents(
       };
       const debouncedSave = debounce(() => save(), 400);
       pendingDebounceCancels.add(debouncedSave.cancel);
-      debouncedTextResetters.set(el, (nextValue: string) => {
+      const { reset } = binding;
+      reset?.getResetBtn(elements).addEventListener("click", () => {
         debouncedSave.cancel();
-        el.value = nextValue;
+        el.value = reset.defaultValue;
         deps.syncSummary(binding.key);
-        save(normalizeScalarBindingValue(binding, nextValue));
+        save(normalizeScalarBindingValue(binding, reset.defaultValue));
       });
       el.addEventListener("input", () => {
         channel.invalidateInFlight(readBaseline);
@@ -1655,32 +1616,10 @@ function bindScalarFieldEvents(
 
 function bindScalarSectionActions(
   elements: SettingsElements,
-  deps: Pick<ScalarSettingsBindDeps, "syncSummary" | "reloadSettings">
+  deps: Pick<ScalarSettingsBindDeps, "reloadSettings">
 ): void {
   elements.resetBtn.addEventListener("click", () => {
-    void resetPreferences(elements, { reloadSettings: deps.reloadSettings });
-  });
-  elements.aiSystemPromptResetBtn.addEventListener("click", () => {
-    const reset = debouncedTextResetters.get(elements.aiSystemPrompt);
-    if (reset) {
-      reset(DEFAULT_AI_SYSTEM_PROMPT);
-      return;
-    }
-    elements.aiSystemPrompt.value = DEFAULT_AI_SYSTEM_PROMPT;
-    state.patchSettings({ aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT });
-    deps.syncSummary("aiSystemPrompt");
-    void saveSettingField(elements, { aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT });
-  });
-  elements.noteExportResetTemplateBtn.addEventListener("click", () => {
-    const reset = debouncedTextResetters.get(elements.noteExportTemplate);
-    if (reset) {
-      reset(DEFAULT_NOTE_TEMPLATE);
-      return;
-    }
-    elements.noteExportTemplate.value = DEFAULT_NOTE_TEMPLATE;
-    state.patchSettings({ noteExportTemplate: DEFAULT_NOTE_TEMPLATE });
-    deps.syncSummary("noteExportTemplate");
-    void saveSettingField(elements, { noteExportTemplate: DEFAULT_NOTE_TEMPLATE });
+    void resetPreferences(elements, deps);
   });
   elements.openCredentialTransferBtn.addEventListener("click", async (event) => {
     if (!event.isTrusted) return;
