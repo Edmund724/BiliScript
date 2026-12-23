@@ -159,7 +159,15 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
     const subtextSpan = getSubtextNode(node);
     if (subtextSpan && isSubtextReady(node) && secondaryRanges.length > 0) {
       const subtextRaw = secondaryText ?? subtextSpan.textContent ?? "";
-      subtextSpan.replaceChildren(buildHighlightFragment(subtextRaw, secondaryRanges, resolveNodeDocument(node)));
+      const speech = Array.from(subtextSpan.children).find((child) =>
+        child.classList.contains("biliscript-speech-btn")
+      );
+      const fragment = buildHighlightFragment(subtextRaw, secondaryRanges, resolveNodeDocument(node));
+      if (speech) {
+        subtextSpan.replaceChildren(fragment, speech);
+      } else {
+        subtextSpan.replaceChildren(fragment);
+      }
     }
     return replaceMainLineContent(node, buildHighlightFragment(mainText, mainRanges, resolveNodeDocument(node)));
   }

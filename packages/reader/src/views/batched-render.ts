@@ -8,6 +8,7 @@ import {
 } from "../shared/cross-doc.js";
 import { secondaryAlignmentFor } from "../subtitle/alignment.js";
 import { speechButton } from "../ui/speech-button.js";
+import { READING_EDIT_ICON } from "../ui/reading-icons.js";
 import type { ReadingSubtitleItem } from "../subtitle/items.js";
 import {
   SUBTITLE_ITEM_CLASS,
@@ -88,13 +89,13 @@ function resolveReadingSubtext(item: ReadingSubtitleItem): ReadingSubtext | null
   return text ? { text, state: "ready" } : null;
 }
 
-function buildReadingSubtextHtml(subtext: ReadingSubtext | null): string {
+function buildReadingSubtextHtml(subtext: ReadingSubtext | null, translatedSpeech: string): string {
   if (!subtext) {
     return "";
   }
   return `<span class="${SUBTITLE_SUBTEXT_CLASS}" data-state="${subtext.state}">${escapeHtml(
     subtext.text
-  )}</span>`;
+  )}${translatedSpeech}</span>`;
 }
 
 const speakOriginal = speechButton("original");
@@ -102,21 +103,24 @@ const speakTranslation = speechButton("translation");
 
 export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHours: boolean) {
   const subtext = resolveReadingSubtext(item);
-  const subtextHtml = buildReadingSubtextHtml(subtext);
   const translatedSpeech = subtext?.state === "ready" ? speakTranslation : "";
+  const subtextHtml = buildReadingSubtextHtml(subtext, translatedSpeech);
   const mainHtml = escapeHtml(item.content);
-  const editable = !isReaderTranscribing() && Boolean(clipState.selectedSubtitleId);
   const time = escapeHtml(formatClock(item.from, { hours: withHours ? "always" : "never" }));
-  const marker = item.ocrUncertain || item.reviewLabel
-    ? `class="biliscript-ocr-uncertain" data-ocr-at="${item.from}" data-ocr-end="${item.to}"`
+  const editable = !isReaderTranscribing() && Boolean(clipState.selectedSubtitleId);
+  const reviewLabel = item.reviewLabel ?? (item.ocrUncertain ? "存疑" : "");
+  const reviewBadge = reviewLabel
+    ? `<span class="biliscript-subtitle-review-badge">${reviewLabel}</span>`
     : "";
-  const stamp = editable
-    ? `<span class="biliscript-subtitle-actions">
-        <button type="button" class="biliscript-reading-time" aria-label="跳转到 ${time}">${time}</button>
-        <button type="button" ${marker} data-edit-subtitle aria-label="${item.reviewLabel ?? "编辑"} ${time} 的字幕">${item.reviewLabel ?? (item.ocrUncertain ? "存疑" : "编辑")}</button>
-      </span>`
-    : `<button type="button" class="biliscript-reading-time" aria-label="跳转到 ${time}">${time}</button>`;
+  const reviewClass = reviewLabel ? " biliscript-ocr-uncertain" : "";
+  const reviewAttrs = reviewLabel
+    ? ` data-ocr-at="${item.from}" data-ocr-end="${item.to}"`
+    : "";
+  const editButton = editable
+    ? `<button type="button" class="biliscript-subtitle-edit-btn${reviewClass}"${reviewAttrs} data-edit-subtitle title="编辑" aria-label="编辑 ${time} 的字幕${reviewLabel ? `（${reviewLabel}）` : ""}">${READING_EDIT_ICON}</button>`
+    : "";
   const translationFirst = state.settings.bilingualDisplayOrder === "translation-first";
+  const orderAttr = translationFirst && subtextHtml ? ' data-bilingual-order="translation-first"' : "";
   const textBodyHtml =
     subtextHtml && translationFirst
       ? `${subtextHtml}${mainHtml}`
@@ -127,11 +131,11 @@ export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHour
       tabindex="-1"
       data-index="${item.index}"
       data-subtitle-index="${item.index}"
-      data-seconds="${item.from}"
+      data-seconds="${item.from}"${orderAttr}
     >
-      ${stamp}
+      <button type="button" class="biliscript-reading-time" aria-label="跳转到 ${time}">${time}</button>
       <span class="${SUBTITLE_TEXT_CLASS}">${textBodyHtml}</span>
-      <span class="biliscript-line-speech">${translationFirst ? translatedSpeech + speakOriginal : speakOriginal + translatedSpeech}</span>
+      <span class="biliscript-line-actions">${speakOriginal}${reviewBadge}${editButton}</span>
     </div>
   `;
 }

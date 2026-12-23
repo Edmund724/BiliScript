@@ -188,6 +188,54 @@ describe("06 双语列表：双语关零行为差", () => {
     expect(textSpan(0).textContent).toBe("第一句");
   });
 
+  it("编辑与朗读收在右侧行尾操作区，时间列只保留时间戳", () => {
+    setBilingual(false);
+    state.clip.selectedSubtitleId = "sub-main";
+    renderBody(MAIN_BODY);
+
+    const actions = row(0).querySelector(".biliscript-line-actions");
+    const edit = row(0).querySelector<HTMLElement>("[data-edit-subtitle]");
+    expect(row(0).querySelector(".biliscript-reading-time")?.nextElementSibling).toBe(textSpan(0));
+    expect(row(0).querySelector(".biliscript-subtitle-actions")).toBeNull();
+    expect(actions?.querySelector('button[aria-label="朗读原文"]')).not.toBeNull();
+    expect(actions?.contains(edit)).toBe(true);
+    expect(edit?.classList.contains("biliscript-subtitle-edit-btn")).toBe(true);
+    expect(edit?.classList.contains("is-text")).toBe(false);
+    expect(edit?.textContent?.trim()).toBe("");
+    expect(edit?.querySelector("svg")).not.toBeNull();
+  });
+
+  it("OCR 存疑行把状态标记与常显编辑按钮分开", () => {
+    setBilingual(false);
+    state.clip.selectedSubtitleId = "sub-main";
+    renderList([{ index: 0, from: 31, to: 34, content: "存疑句", ocrUncertain: true }]);
+
+    const actions = row(0).querySelector(".biliscript-line-actions");
+    const badge = actions?.querySelector<HTMLElement>(".biliscript-subtitle-review-badge");
+    const edit = actions?.querySelector<HTMLElement>("[data-edit-subtitle]");
+    expect(badge?.tagName).toBe("SPAN");
+    expect(badge?.textContent).toBe("存疑");
+    expect(badge?.hasAttribute("data-edit-subtitle")).toBe(false);
+    expect(edit?.classList.contains("biliscript-ocr-uncertain")).toBe(true);
+    expect(edit?.classList.contains("is-text")).toBe(false);
+    expect(edit?.dataset.ocrAt).toBe("31");
+    expect(edit?.querySelector("svg")).not.toBeNull();
+    expect(actions?.lastElementChild).toBe(edit);
+  });
+
+  it("校对行同样用状态标记说明状态，铅笔按钮保留编辑入口", () => {
+    setBilingual(false);
+    state.clip.selectedSubtitleId = "sub-main";
+    renderList([{ index: 0, from: 31, to: 34, content: "校对句", reviewLabel: "校对" }]);
+
+    const badge = row(0).querySelector<HTMLElement>(".biliscript-subtitle-review-badge");
+    const edit = row(0).querySelector<HTMLElement>("[data-edit-subtitle]");
+    expect(badge?.textContent).toBe("校对");
+    expect(badge?.hasAttribute("data-edit-subtitle")).toBe(false);
+    expect(edit?.classList.contains("biliscript-ocr-uncertain")).toBe(true);
+    expect(edit?.querySelector("svg")).not.toBeNull();
+  });
+
   it("双语关：搜索命中集合与单轨态逐项相同（副轨正文不参与）", () => {
     setBilingual(false);
     seedSecondaryReady([{ from: 0, to: 5, content: "target in secondary" }]);
@@ -209,11 +257,30 @@ describe("06 双语列表：副行渲染（ready / 折叠 / 占位）", () => {
 
     expect(textSpan(0).parentElement).toBe(row(0));
     expect(row(0).querySelector(".biliscript-reading-time")?.nextElementSibling).toBe(textSpan(0));
-    expect(
-      render.buildReadingSubtitleItemHtml(core.getReadingSubtitleItems(MAIN_BODY)[0], false)
-    ).toContain(
-      '<span class="biliscript-reading-text">第一句<span class="biliscript-reading-subtext" data-state="ready">First and second</span></span>'
+    const html = render.buildReadingSubtitleItemHtml(core.getReadingSubtitleItems(MAIN_BODY)[0], false);
+    expect(html).toContain(
+      '<span class="biliscript-reading-text">第一句<span class="biliscript-reading-subtext" data-state="ready">First and second<button'
     );
+    expect(subtextOf(0)?.querySelector('button[aria-label="朗读译文"]')).not.toBeNull();
+    expect(row(0).querySelector('.biliscript-line-actions [data-speech-action="translation"]')).toBeNull();
+    expect(row(0).querySelector('.biliscript-line-actions [data-speech-action="original"]')).not.toBeNull();
+    expect(row(0).dataset.bilingualOrder).toBeUndefined();
+  });
+
+  it("译文在上时标记语序，译文朗读仍留在译文行内", () => {
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      bilingualSubtitles: true,
+      bilingualDisplayOrder: "translation-first",
+      secondarySubtitleLang: "en-US"
+    });
+    seedSecondaryReady(SECONDARY_MERGED);
+    renderBody(MAIN_BODY);
+
+    expect(row(0).dataset.bilingualOrder).toBe("translation-first");
+    expect(subtextOf(0)?.querySelector('button[aria-label="朗读译文"]')).not.toBeNull();
+    expect(row(0).querySelector('.biliscript-line-actions [data-speech-action="translation"]')).toBeNull();
+    expect(row(0).querySelector('.biliscript-line-actions [data-speech-action="original"]')).not.toBeNull();
   });
 
   it("合并段（2 主段 ↔ 1 副段）：两行显示同一句；无重叠的行没有副行节点", () => {

@@ -588,6 +588,7 @@
   .biliscript-reading-item {
     --biliscript-reader-time-col: calc(76px * var(--biliscript-reader-font-scale, 1));
     width: 100%;
+    box-sizing: border-box;
     display: grid;
     grid-template-columns: var(--biliscript-reader-time-col) minmax(0, 1fr) auto;
     gap: var(--bs-gap-item);
@@ -1074,20 +1075,19 @@
     gap: var(--bs-gap-related);
   }
 
-  .biliscript-subtitle-actions {
-    display: grid;
-    justify-items: start;
-  }
-
   .biliscript-reading-item button.biliscript-reading-time {
     border: 0;
     cursor: pointer;
   }
 
-  .biliscript-speech-btn {
+  .biliscript-speech-btn,
+  .biliscript-subtitle-edit-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex: 0 0 auto;
+    min-width: 24px;
+    min-height: 24px;
     border: 0;
     padding: var(--biliscript-space-xs);
     border-radius: var(--biliscript-radius-md);
@@ -1098,37 +1098,88 @@
     user-select: none;
   }
 
-  .biliscript-speech-btn svg {
+  .biliscript-speech-btn svg,
+  .biliscript-subtitle-edit-btn svg {
     width: 16px;
     height: 16px;
     flex-shrink: 0;
   }
 
-  .biliscript-speech-btn:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  .biliscript-speech-btn:is(:hover, :focus-visible, [aria-pressed="true"]),
+  .biliscript-subtitle-edit-btn:is(:hover, :focus-visible) {
     background: var(--biliscript-reader-accent-soft);
     color: var(--biliscript-reader-accent);
   }
 
-  .biliscript-line-speech {
+  .biliscript-speech-btn {
+    width: 24px;
+  }
+
+  .biliscript-subtitle-review-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: var(--biliscript-review-badge-width);
+    min-height: 24px;
+    padding: 0 var(--biliscript-space-xs);
+    color: var(--biliscript-reader-warning);
+    font-family: inherit;
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.6;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .biliscript-reading-item {
+    --biliscript-line-action-size: 24px;
+    --biliscript-review-badge-width: calc(
+      var(--biliscript-font-size-sm) * 2 + var(--biliscript-space-xs) * 2
+    );
+    --biliscript-line-actions-width: var(--biliscript-line-action-size);
+  }
+
+  .biliscript-reading-item:has(.biliscript-subtitle-edit-btn) {
+    --biliscript-line-actions-width: calc(
+      var(--biliscript-line-action-size) * 2 + var(--bs-gap-detail)
+    );
+  }
+
+  .biliscript-reading-item:has(.biliscript-subtitle-review-badge) {
+    --biliscript-line-actions-width: calc(
+      var(--biliscript-line-action-size) + var(--bs-gap-detail) +
+        var(--biliscript-review-badge-width)
+    );
+  }
+
+  .biliscript-reading-item:has(.biliscript-subtitle-review-badge):has(.biliscript-subtitle-edit-btn) {
+    --biliscript-line-actions-width: calc(
+      var(--biliscript-line-action-size) * 2 + var(--bs-gap-detail) * 2 +
+        var(--biliscript-review-badge-width)
+    );
+  }
+
+  .biliscript-line-actions {
     grid-area: 1 / 3;
-    display: grid;
-    align-self: stretch;
-    align-items: start;
-    justify-items: end;
+    width: var(--biliscript-line-actions-width);
+    display: flex;
+    align-self: start;
+    align-items: flex-start;
+    justify-content: flex-end;
     gap: var(--bs-gap-detail);
   }
 
-  .biliscript-reading-item.is-note-highlighted:not(:has(.biliscript-reading-subtext)) .biliscript-line-speech {
+  .biliscript-reading-item.is-note-highlighted:not(:has(.biliscript-reading-subtext)) .biliscript-line-actions {
     grid-column: 4;
   }
 
-  .biliscript-reading-item.is-note-highlighted:has(.biliscript-reading-subtext[data-state="ready"]) .biliscript-line-speech {
+  .biliscript-reading-item.is-note-highlighted:has(.biliscript-reading-subtext[data-state="ready"]) .biliscript-line-actions {
     grid-row: 1 / -1;
   }
 
-  [data-speech-action="translation"]::after {
-    content: "译";
-    font-size: var(--biliscript-font-size-sm);
+  .biliscript-reading-item[data-bilingual-order="translation-first"] .biliscript-line-actions {
+    align-self: end;
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -1137,7 +1188,6 @@
     }
   }
 
-  .biliscript-subtitle-actions [data-edit-subtitle],
   .biliscript-subtitle-editor .biliscript-ocr-row button {
     padding: 0 var(--biliscript-space-sm);
     border: 0;
