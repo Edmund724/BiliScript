@@ -130,6 +130,7 @@ internal class ReaderHost(
     private val commands = ConcurrentHashMap<String, ReaderCommand>()
     private val current = MutableStateFlow<ReaderEvent?>(null)
     private val runtime = CoreRuntime(application, storage, session = CoreRuntime.Session(http) { current.value = null })
+    val ocrModels = OcrModelManager(application, http)
     private val updates = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 1)
 
     private val translations = ReaderTranslations(
@@ -378,7 +379,7 @@ internal class ReaderHost(
             request.put(name, option)
         }
         val clip = eligibleSnapshot().getJSONObject("clip")
-        val running = SubtitleTask(application, storage, http.fork(), subtitleRuntimes, scope, request, clip)
+        val running = SubtitleTask(application, storage, http.fork(), ocrModels, subtitleRuntimes, scope, request, clip)
         return keepAlive.submit(task, clip, running::cancel) { lease ->
             // 字幕任务使用独立引擎，登记和停止不应等待其他视频的网络请求。
             synchronized(subtitleTasks) {
@@ -411,6 +412,27 @@ internal class ReaderHost(
         }
         return running.terminal(fields)
     }
+
+    private suspend fun ocrModelSpec(): JSONObject = JSONObject(
+        evaluate(
+            "JSON.stringify(biliscriptCore.ocrModelSpec())",
+            "无法读取画面字幕模型清单，请重试。"
+        )
+    )
+
+    suspend fun refreshOcrModel() {
+        ocrModels.configure(ocrModelSpec())
+        ocrModels.refresh()
+    }
+
+    suspend fun downloadOcrModel(sourceId: String) {
+        ocrModels.configure(ocrModelSpec())
+        ocrModels.startDownload(sourceId)
+    }
+
+    suspend fun cancelOcrModelDownload() = ocrModels.cancel()
+
+    suspend fun deleteOcrModel() = ocrModels.delete()
 
     suspend fun loadSubtitles(clipKey: String, trackId: String? = null): String = runtimeAccess.withLock {
         require(clipKey == current.value?.clipKey) { "当前视频已切换，请重新打开视频。" }
@@ -450,6 +472,7 @@ internal class ReaderHost(
     }
 
     suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
+        ocrModels.close()
         http.close()
         runtimeAccess.withLock {
             closed = true

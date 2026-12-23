@@ -19,6 +19,7 @@ import { createSettings, generationConfig } from "./settings";
 import { createPublicReader, resolvePlayback, saveAsr, saveOcr, type PlaybackLookup } from "./public-reader";
 import { MediaNotice } from "./media-source";
 import { OcrNotice, runAndroidOcr } from "./ocr";
+import { OCR_MODEL_FILES, OCR_MODEL_ID, OCR_MODEL_NAME } from "@biliscript/core/settings/ocr-model";
 import { createStoragePort } from "./storage";
 
 declare function __winterUnbase64(data: string): Uint8Array;
@@ -37,6 +38,9 @@ const biliscriptCore = {
   renderSubtitleBatch,
   subtitleFileName,
   buildAnkiExport,
+  ocrModelSpec() {
+    return { id: OCR_MODEL_ID, name: OCR_MODEL_NAME, files: OCR_MODEL_FILES };
+  },
   parseNativeWidgetBlock(kind: NativeWidgetKind, source: string) {
     const result = parseNativeWidgetBlock(kind, source);
     return result.ok ? { kind: result.kind, data: result.data } : { kind: "invalid", lines: result.lines };

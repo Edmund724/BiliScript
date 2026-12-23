@@ -106,6 +106,15 @@
       }
     },
     {
+      "id": "ocr.model",
+      "title": "画面字幕模型",
+      "aliases": ["OCR", "画面字幕", "画面文字", "本地模型", "下载模型", "离线模型", "识别画面"],
+      "path": ["语音与联网搜索", "画面字幕（本机）"],
+      "platforms": {
+        "android": { "section": "subtitle_recognition", "path": ["字幕识别", "画面字幕（本机）"] }
+      }
+    },
+    {
       "id": "asr.defaultProvider",
       "title": "默认语音转写平台",
       "aliases": ["语音识别平台", "默认平台", "转写平台"],

@@ -623,6 +623,11 @@ class SettingsCenterAndBackupTest {
                 composeRule.onAllNodesWithText("硅基流动的 FunAudioLLM/SenseVoiceSmall 模型免费（VAD 辅助时间戳）。")
                     .fetchSemanticsNodes().isNotEmpty()
             }
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("PP-OCRv6 tiny").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("PP-OCRv6 tiny").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_ocr_status").assertIsDisplayed()
             composeRule.onNodeWithText("中文").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.asrLanguage == "zh" }
 

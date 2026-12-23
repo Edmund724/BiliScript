@@ -21,6 +21,7 @@ internal class SubtitleTask(
     context: Context,
     private val storage: NativeStorage,
     private val http: NativeHttp,
+    private val ocrModels: OcrModelManager,
     runtimes: TaskRuntimes<SubtitleTask>,
     scope: CoroutineScope,
     request: JSONObject,
@@ -37,7 +38,7 @@ internal class SubtitleTask(
     private var failure = if (kind == "ocr") "画面识别失败，请检查视频是否能完整播放后重试。"
         else "语音转写失败，请检查平台配置、音轨和网络连接后重试。"
     private val audio by lazy { NativeAudio(context.cacheDir, http) }
-    private val ocr by lazy { NativeOcr(context.noBackupFilesDir.resolve("ocr"), http) }
+    private val ocr by lazy { NativeOcr(ocrModels, http) }
     private val updates = Channel<JSONObject>(Channel.CONFLATED)
 
     companion object {

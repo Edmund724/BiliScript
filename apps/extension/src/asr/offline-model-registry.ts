@@ -1,5 +1,5 @@
 import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/offline-asr-model";
-import { OCR_MODEL_FILES, OCR_MODEL_ID } from "@biliscript/core/settings/ocr-model";
+import { OCR_MODEL_FILES, OCR_MODEL_ID, OCR_MODEL_NAME } from "@biliscript/core/settings/ocr-model";
 
 export const SENSEVOICE_SMALL_INT8_MODEL_ID = BUILTIN_OFFLINE_ASR_MODEL_ID;
 export { OCR_MODEL_ID };
@@ -95,7 +95,7 @@ export const SENSEVOICE_SMALL_INT8_SPEC: OfflineModelSpec = {
 
 export const OCR_MODEL_SPEC = {
   id: OCR_MODEL_ID,
-  name: "PP-OCRv6 tiny",
+  name: OCR_MODEL_NAME,
   totalBytes: OCR_MODEL_FILES.reduce((total, file) => total + file.bytes, 0),
   files: OCR_MODEL_FILES,
   ...modelSources({ modelscope: "PaddlePaddle/", huggingface: "PaddlePaddle/" })

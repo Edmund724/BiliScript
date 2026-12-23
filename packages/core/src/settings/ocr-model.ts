@@ -1,4 +1,5 @@
 export const OCR_MODEL_ID = "pp-ocrv6-tiny";
+export const OCR_MODEL_NAME = "PP-OCRv6 tiny";
 
 function sourceFilePaths(modelscope: string, huggingface: string) {
   return {

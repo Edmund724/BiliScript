@@ -1,6 +1,6 @@
 import type { AiContext } from "@biliscript/core/ai/types";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
-import { OCR_MODEL_FILES } from "@biliscript/core/settings/ocr-model";
+import { OCR_MODEL_FILES, OCR_MODEL_ID, OCR_MODEL_NAME } from "@biliscript/core/settings/ocr-model";
 import { getMediaUrls } from "./media-source";
 import { createOcrScanSession, OcrNotice, type OcrScanChunk } from "./ocr-scan-session";
 
@@ -20,7 +20,7 @@ export async function runAndroidOcr(clip: AiContext, http: HttpStreamPort) {
   const urls = await getMediaUrls(clip, http, signal, "video");
   __subtitleProgress(JSON.stringify({ message: "正在准备画面字幕模型", fraction: 0 }));
   try {
-    await __ocrPrepare(JSON.stringify(OCR_MODEL_FILES));
+    await __ocrPrepare(JSON.stringify({ id: OCR_MODEL_ID, name: OCR_MODEL_NAME, files: OCR_MODEL_FILES }));
   } catch {
     throw new OcrNotice("画面字幕模型下载、校验或加载失败，请检查网络和存储空间后重试。");
   }

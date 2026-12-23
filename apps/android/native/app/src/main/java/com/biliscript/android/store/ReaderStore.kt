@@ -2,6 +2,7 @@ package com.biliscript.android.store
 
 import android.content.Context
 import com.biliscript.android.LocalNetworkFailure
+import com.biliscript.android.OcrModelSnapshot
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.UiBootstrapPrefs
 import com.biliscript.android.VideoOpenMode
@@ -97,6 +98,7 @@ internal class ReaderStore(
     val history: StateFlow<List<HistoryItem>> = _history.asStateFlow()
     val homeBookshelfView: StateFlow<Boolean> = _homeBookshelfView.asStateFlow()
     val cacheBytes: StateFlow<Long> = _cacheBytes.asStateFlow()
+    val ocrModel: StateFlow<OcrModelSnapshot> = host.ocrModels.state
     val accountState: StateFlow<AuthAccountState> = authManager.accountState
     val uiEvents: SharedFlow<ReaderUiEvent> = _uiEvents.asSharedFlow()
 
@@ -366,6 +368,18 @@ internal class ReaderStore(
         _cacheBytes.value = bytes
         bytes
     }
+
+    suspend fun refreshOcrModel(): Result<Unit> = safeCall { host.refreshOcrModel() }
+
+    suspend fun downloadOcrModel(sourceId: String): Result<Unit> = safeCall {
+        host.downloadOcrModel(sourceId)
+    }
+
+    suspend fun cancelOcrModelDownload(): Result<Unit> = safeCall {
+        host.cancelOcrModelDownload()
+    }
+
+    suspend fun deleteOcrModel(): Result<Unit> = safeCall { host.deleteOcrModel() }
 
     suspend fun loadSubtitles(clipKey: String, trackId: String? = null): Result<String> = safeCall {
         host.loadSubtitles(clipKey, trackId)

@@ -110,6 +110,7 @@ internal fun SettingsScreen(
     val scope = rememberCoroutineScope()
 
     val settings by store.settings.collectAsState()
+    val ocrModel by store.ocrModel.collectAsState()
     val cacheBytes by store.cacheBytes.collectAsState()
     val versionName = remember(context) { resolveAppVersionName(context) }
     val versionCode = remember(context) { resolveAppVersionCode(context) }
@@ -181,6 +182,7 @@ internal fun SettingsScreen(
 
     var clearingCache by remember { mutableStateOf(false) }
     var clearCacheFailed by remember { mutableStateOf(false) }
+    var ocrActionError by remember { mutableStateOf<String?>(null) }
     var backupBusy by remember { mutableStateOf(false) }
     var backupFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var pendingImport by remember { mutableStateOf<PendingBackupImport?>(null) }
@@ -201,9 +203,19 @@ internal fun SettingsScreen(
     suspend fun refreshAllState() {
         store.refreshSettings()
         store.refreshCacheBytes()
+        store.refreshOcrModel()
         store.listProviders(ProviderFamily.AI).onSuccess { aiProviders = it }
         store.listProviders(ProviderFamily.ASR).onSuccess { asrProviders = it }
         store.listProviders(ProviderFamily.SEARCH).onSuccess { searchProviders = it }
+    }
+
+    LaunchedEffect(activeSection, store) {
+        if (activeSection == SettingsSection.SUBTITLE_RECOGNITION) {
+            ocrActionError = null
+            store.refreshOcrModel().onFailure {
+                ocrActionError = it.message ?: "无法读取画面字幕模型状态，请重试。"
+            }
+        }
     }
 
     LaunchedEffect(transfer) {
@@ -271,6 +283,13 @@ internal fun SettingsScreen(
     fun updateSettingsPatch(patch: JSONObject) {
         scope.launch {
             store.updateSettings(patch)
+        }
+    }
+
+    fun handleOcrAction(block: suspend () -> Result<*>) {
+        ocrActionError = null
+        scope.launch {
+            block().onFailure { ocrActionError = it.message ?: "画面字幕模型操作失败，请重试。" }
         }
     }
 
@@ -392,6 +411,17 @@ internal fun SettingsScreen(
                     settings = settings,
                     asrProviders = asrProviders,
                     asrPresets = asrPresets,
+                    ocrModel = ocrModel,
+                    ocrActionError = ocrActionError,
+                    onDownloadOcrModel = { sourceId ->
+                        handleOcrAction { store.downloadOcrModel(sourceId) }
+                    },
+                    onCancelOcrModelDownload = {
+                        handleOcrAction { store.cancelOcrModelDownload() }
+                    },
+                    onDeleteOcrModel = {
+                        handleOcrAction { store.deleteOcrModel() }
+                    },
                     onUpdateSettings = ::updateSettingsPatch,
                     onToggleProviderEnabled = ::toggleProviderEnabled,
                     onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
