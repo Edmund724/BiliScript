@@ -548,7 +548,7 @@ internal class ReaderWorkspaceController(
         subtitleProgress = task.progress
         subtitleError = null
         asrPreview = null
-        subtitleFraction = null
+        subtitleFraction = task.fraction
     }
 
     private fun finishTranscription(requestId: String, error: String?) {

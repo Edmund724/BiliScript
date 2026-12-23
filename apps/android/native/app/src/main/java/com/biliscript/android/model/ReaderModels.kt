@@ -202,7 +202,8 @@ internal data class ActiveTaskItem(
     val partialToolSteps: List<ChatToolStep> = emptyList(),
     val chatNotice: String? = null,
     val processStartedAtMs: Long? = null,
-    val processElapsedMs: Long? = null
+    val processElapsedMs: Long? = null,
+    val fraction: Double? = null
 ) {
     val subtitleKind: SubtitleTaskKind?
         get() = SubtitleTaskKind.entries.firstOrNull { it.wire == kind }
@@ -220,7 +221,8 @@ internal data class ActiveTaskItem(
             chatNotice = json.optNullableString("chatNotice"),
             processStartedAtMs = json.optLong("processStartedAtMs", -1L).takeIf { it >= 0 },
             processElapsedMs = json.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
-            partialToolSteps = ChatToolStep.listFromJsonArray(json.optJSONArray("partialToolSteps"))
+            partialToolSteps = ChatToolStep.listFromJsonArray(json.optJSONArray("partialToolSteps")),
+            fraction = json.optDoubleOrNull("fraction")?.takeIf { it.isFinite() }
         )
 
         fun listFromJsonArray(array: JSONArray?): List<ActiveTaskItem> {

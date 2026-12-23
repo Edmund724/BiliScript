@@ -61,6 +61,11 @@ async function readConfig(storage: StoragePort, task: AsrTask) {
   };
 }
 
+function formatMinutes(seconds: number): string {
+  const minutes = Math.round(Math.max(0, seconds) / 6) / 10;
+  return Number.isInteger(minutes) ? String(minutes) : minutes.toFixed(1);
+}
+
 function createPreview(
   task: AsrTask, storage: StoragePort, signal: AbortSignal, language: string, duration: number, strategy: unknown
 ) {
@@ -80,11 +85,25 @@ function createPreview(
       if (!completedChunkIndices.length || (completed === completedChunkIndices.length && total === totalChunks)) return;
       completed = completedChunkIndices.length;
       total = totalChunks;
-      const fraction = totalChunks === completed ? 1 : duration > 0 ? Math.min(coveredDurationSec / duration, 1) : undefined;
+      const hasTotal = totalChunks !== null && totalChunks > 0;
+      const finished = hasTotal && completed >= totalChunks;
+      const fraction = finished
+        ? 1
+        : duration > 0
+          ? Math.min(coveredDurationSec / duration, 0.99)
+          : hasTotal
+            ? Math.min(completed / totalChunks, 0.99)
+            : undefined;
+      const percent = fraction === undefined ? undefined : Math.round(fraction * 100);
+      const message = duration > 0
+        ? `已转写 ${formatMinutes(coveredDurationSec)}/${formatMinutes(duration)} 分钟${percent !== undefined ? `（${percent}%）` : ""}`
+        : hasTotal
+          ? `已转写 ${completed}/${totalChunks} 个音频片段（${percent ?? 0}%）`
+          : `已转写 ${completed} 个音频片段`;
       const preview = { islands, coveredDurationSec, completedChunkIndices, totalChunks } satisfies Pick<
         AsrPreviewSessionSnapshot, "islands" | "coveredDurationSec" | "completedChunkIndices" | "totalChunks"
       >;
-      const progress = { message: `已转写 ${completed} 个音频片段`, fraction, preview };
+      const progress = { message, fraction, preview };
       const now = performance.now();
       if (!task.previewKey || now < nextSaveMs) {
         __subtitleProgress(JSON.stringify(progress));

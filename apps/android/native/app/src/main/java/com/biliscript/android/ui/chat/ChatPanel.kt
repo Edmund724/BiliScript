@@ -69,6 +69,7 @@ import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.ui.markdown.isSafeMarkdownUrl
 import com.biliscript.android.ui.navigation.CtrlShortcut
+import com.biliscript.android.ui.reader.AsrProgressBar
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliSecondaryButton
@@ -89,6 +90,7 @@ internal data class ChatPanelInput(
     val videoTitle: String = "",
     val activeChatTask: ActiveTaskItem? = null,
     val transcription: ActiveTaskItem? = null,
+    val transcriptionFraction: Double? = null,
     val chatStream: StateFlow<ActiveTaskItem?>? = null,
     val draft: ChatComposerDraft = ChatComposerDraft(),
     val onDraftChange: (ChatComposerDraft) -> Unit = {},
@@ -436,12 +438,23 @@ internal fun ChatPanel(
                 }
                 input.transcription?.let { task ->
                     item(key = "chat_transcription") {
-                        Text(
-                            text = task.progress.ifBlank { "正在转写视频，完成后将发送问题…" },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary,
-                            modifier = Modifier.testTag("chat_transcription")
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+                        ) {
+                            Text(
+                                text = task.progress.ifBlank { "正在转写视频，完成后将发送问题…" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary,
+                                modifier = Modifier.testTag("chat_transcription")
+                            )
+                            AsrProgressBar(
+                                fraction = input.transcriptionFraction,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("chat_transcription_progress_bar")
+                            )
+                        }
                     }
                 }
                 if (questions.isNotEmpty() && !showKeyboardQuestions) {

@@ -235,6 +235,7 @@ class AsrTaskTest {
                 payload.optJSONObject("preview")?.let {
                     assertEquals("progress", event.type)
                     assertTrue(payload.getDouble("fraction") in 0.0..1.0)
+                    assertTrue(payload.getString("message").contains("分钟"))
                     previews += it
                 }
                 event.type in setOf("asr-ready", "cancelled", "failed")

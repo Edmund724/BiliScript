@@ -62,6 +62,7 @@ internal class SubtitleTask(
     @Volatile private var preview: ReaderEvent? = null
     @Volatile private var persisted = false
     @Volatile private var message: String? = null
+    @Volatile private var fraction: Double? = null
 
     suspend fun replayPreview(): ReaderEvent? {
         preview?.let { return it }
@@ -76,6 +77,7 @@ internal class SubtitleTask(
         .put("requestId", requestId)
         .put("kind", kind)
         .put("progress", message)
+        .put("fraction", fraction)
 
     private fun event(type: String, payload: JSONObject = JSONObject()): ReaderEvent =
         ReaderEvent(payload.put("type", type).put("clipKey", clipKey).put("requestId", requestId))
@@ -98,6 +100,8 @@ internal class SubtitleTask(
                 if (phase.get() == Phase.CANCELLED) break
                 val status = payload.getString("message")
                 message = status
+                val nextFraction = payload.optDouble("fraction", Double.NaN)
+                fraction = nextFraction.takeIf { it.isFinite() }
                 lease?.update(status)
                 persisted = payload.remove("persisted") == true
                 val progress = event("progress", payload)

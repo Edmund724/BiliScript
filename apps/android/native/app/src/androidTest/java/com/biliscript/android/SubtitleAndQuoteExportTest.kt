@@ -765,6 +765,8 @@ class SubtitleAndQuoteExportTest {
                 }.getOrDefault(false)
             }
             composeRule.onNodeWithTag("subtitle_asr_progress_bar").assertIsDisplayed()
+            composeRule.onNodeWithText("已转写 2 个音频片段").assertIsDisplayed()
+            composeRule.onNodeWithTag("subtitle_asr_chunk_progress").assertTextContains("已完成 2/4 个片段")
             composeRule.onNodeWithText("流式转写预览第一段").assertIsDisplayed()
             composeRule.onNodeWithText("流式转写预览第二段").assertIsDisplayed()
 

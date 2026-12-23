@@ -400,6 +400,7 @@ class OverviewPanelTest {
                         activeSubtitleTask = activeSubtitleTask,
                         chainingAsrForOverview = chainingAsr,
                         subtitleProgress = "正在语音转写第 1/3 段...",
+                        subtitleFraction = 0.34,
                         errorMessage = null,
                         costGuardMessage = costGuard,
                         aiProviderConfigured = aiConfigured,
@@ -437,6 +438,7 @@ class OverviewPanelTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("正在语音转写第 1/3 段...").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_asr_progress_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_overview_cancel").performClick()
         composeRule.waitForIdle()
         assertEquals(1, cancelledAsrChainCount)

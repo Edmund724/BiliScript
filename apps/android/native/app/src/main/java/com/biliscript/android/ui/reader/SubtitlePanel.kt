@@ -56,7 +56,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -466,8 +465,7 @@ internal fun SubtitlePanel(
                 val (statusLabel, statusTone) = when {
                     activeSubtitleTask != null -> {
                         val label = subtitleProgress.ifBlank { activeSubtitleTask.progress }.ifBlank { "语音转写中" }
-                        val suffix = if (previewCues.isNotEmpty()) " · 预览 ${previewCues.size} 条" else ""
-                        "$label$suffix" to BiliStatusTone.ACCENT
+                        label to BiliStatusTone.ACCENT
                     }
                     busyTranslating -> {
                         val label = if (translatedCount > 0 && cues.isNotEmpty()) {
@@ -537,43 +535,15 @@ internal fun SubtitlePanel(
                         .testTag("subtitle_${activeSubtitleTask.kind}_progress_bar"),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
-                    val progressFraction = subtitleFraction?.takeIf { it.isFinite() }?.toFloat()?.coerceIn(0f, 1f)
-                    if (progressFraction != null) {
-                        LinearProgressIndicator(
-                            progress = { progressFraction },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(BiliScriptRadius.pill)),
-                            color = colors.accent,
-                            trackColor = colors.surface3
+                    AsrProgressBar(fraction = subtitleFraction, modifier = Modifier.fillMaxWidth())
+                    val totalChunks = asrPreview?.totalChunks
+                    if (totalChunks != null && totalChunks > 0) {
+                        Text(
+                            text = "已完成 ${asrPreview.completedChunkIndices.size}/$totalChunks 个片段",
+                            style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                            color = colors.textSecondary,
+                            modifier = Modifier.testTag("subtitle_asr_chunk_progress")
                         )
-                    } else {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(BiliScriptRadius.pill)),
-                            color = colors.accent,
-                            trackColor = colors.surface3
-                        )
-                    }
-                    if (asrPreview != null) {
-                        val completed = asrPreview.completedChunkIndices.size
-                        val chunkSummary = if (asrPreview.totalChunks != null && asrPreview.totalChunks > 0) {
-                            "已转写 $completed/${asrPreview.totalChunks} 段 · 覆盖 ${formatTimestampSeconds(asrPreview.coveredDurationSec)}"
-                        } else if (completed > 0) {
-                            "已转写 $completed 段 · 覆盖 ${formatTimestampSeconds(asrPreview.coveredDurationSec)}"
-                        } else {
-                            ""
-                        }
-                        if (chunkSummary.isNotEmpty()) {
-                            Text(
-                                text = chunkSummary,
-                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                color = colors.textSecondary
-                            )
-                        }
                     }
                 }
             }

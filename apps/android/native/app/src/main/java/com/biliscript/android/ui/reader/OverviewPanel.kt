@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -88,6 +89,7 @@ internal fun OverviewPanel(
     activeSubtitleTask: ActiveTaskItem? = null,
     chainingAsrForOverview: Boolean = false,
     subtitleProgress: String = "",
+    subtitleFraction: Double? = null,
     costGuardMessage: String? = null,
     aiProviderConfigured: Boolean = true,
     hasSubtitles: Boolean = true,
@@ -140,7 +142,7 @@ internal fun OverviewPanel(
         ) summary@{
             if (waitingForChat && overview == null) return@summary
             if (loading) {
-                OverviewProgress(preview, isChainingAsr, subtitleProgress, cancel)
+                OverviewProgress(preview, isChainingAsr, subtitleProgress, subtitleFraction, cancel)
                 return@summary
             }
 
@@ -282,12 +284,31 @@ internal fun OverviewPanel(
             )
         }
         if (isBusy) {
-            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (isChainingAsr) "正在转写视频…" else "正在重新生成概览…",
-                    color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium
-                )
-                OverviewStop(isChainingAsr, cancel)
+            if (isChainingAsr) {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+                ) {
+                    AsrProgressBar(
+                        fraction = subtitleFraction,
+                        modifier = Modifier.fillMaxWidth().testTag("overview_asr_progress_bar")
+                    )
+                    Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            subtitleProgress.ifBlank { "正在转写视频…" },
+                            color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium
+                        )
+                        OverviewStop(true, cancel)
+                    }
+                }
+            } else {
+                Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "正在重新生成概览…",
+                        color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium
+                    )
+                    OverviewStop(false, cancel)
+                }
             }
         } else {
             Row(
@@ -365,12 +386,35 @@ private fun OverviewProgress(
     preview: ActiveTaskItem?,
     isChainingAsr: Boolean,
     subtitleProgress: String,
+    subtitleFraction: Double?,
     onCancel: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val text = preview?.partialText.orEmpty()
     val style = MaterialTheme.typography.bodyLarge
     Column(Modifier.fillMaxWidth().testTag("reader_overview_progress")) {
+        if (isChainingAsr) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+            ) {
+                Text(
+                    text = subtitleProgress.ifBlank { "正在转写视频…" },
+                    style = tabularNumberStyle(MaterialTheme.typography.bodyMedium),
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                OverviewStop(true, onCancel)
+            }
+            Spacer(Modifier.height(BiliScriptSpacing.detail))
+            AsrProgressBar(
+                fraction = subtitleFraction,
+                modifier = Modifier.fillMaxWidth().testTag("overview_asr_progress_bar")
+            )
+            OverviewPlaceholder(style, SUMMARY_LINES - 1)
+            return@Column
+        }
         if (text.isNotBlank()) {
             OverviewIntro(
                 text,
