@@ -13,7 +13,10 @@ const provider: TtsProvider = {
   baseUrl: "https://voice.example.com/v1/audio/speech", id: "voice"
 };
 const save = {
-  action: "save", draft: { provider, apiKey: "tts-example" }, voice: "", rate: 1.2
+  action: "save", draft: { provider, apiKey: "tts-example" }
+} as const;
+const activate = {
+  action: "settings", activeId: provider.id, rate: 1.2
 } as const;
 
 function setup() {
@@ -29,9 +32,13 @@ afterEach(() => {
 });
 
 describe("语音平台授权边界", () => {
-  it("同步只传设置，其他设备必须主动选用云端", async () => {
+  it("保存平台不自动启用，同步只传设置，其他设备必须主动选用云端", async () => {
     const source = setup();
-    const result = await updateTtsSettings(save);
+    const saved = await updateTtsSettings(save);
+    expect(saved.settings.activeId).toBe("");
+    expect(await getTtsPlayback()).toMatchObject({ cloud: false });
+    const result = await updateTtsSettings(activate);
+    expect(result.settings.activeId).toBe(provider.id);
     expect(JSON.stringify(result)).not.toContain(save.draft.apiKey);
     expect(JSON.stringify(Object.fromEntries(source.syncMap))).not.toContain(save.draft.apiKey);
     expect(await getTtsPlayback()).toMatchObject({ cloud: true, rate: 1.2 });
@@ -40,9 +47,25 @@ describe("语音平台授权边界", () => {
     expect(await getTtsPlayback()).toMatchObject({ cloud: false, rate: 1.2 });
   });
 
+  it("编辑正在使用的平台保存后保持启用并使用新配置", async () => {
+    setup();
+    await updateTtsSettings(save);
+    await updateTtsSettings(activate);
+    const before = await getTtsPlayback();
+    const edited = { ...provider, name: "改名后的平台", voice: "nova" };
+    const result = await updateTtsSettings({ action: "save", draft: { provider: edited, apiKey: "" } });
+    expect(result.settings.activeId).toBe(provider.id);
+    expect(result.settings.providers[0]).toMatchObject({ name: "改名后的平台", voice: "nova" });
+    const after = await getTtsPlayback();
+    expect(after).toMatchObject({ cloud: true });
+    expect(after.providerId).not.toBe(before.providerId);
+    expect(await resolveTtsKey({ provider: edited, apiKey: "" })).toBe(save.draft.apiKey);
+  });
+
   it("编辑地址不能复用原密钥，同步篡改地址时也停用云端", async () => {
     const host = setup();
-    const state = await updateTtsSettings(save);
+    await updateTtsSettings(save);
+    const state = await updateTtsSettings(activate);
     const changed = { ...provider, baseUrl: "https://other.example.com/v1/audio/speech" };
     host.syncMap.set(TTS_SETTINGS, { ...state.settings, providers: [changed] });
     expect(await getTtsPlayback()).toMatchObject({ cloud: false });
@@ -52,6 +75,7 @@ describe("语音平台授权边界", () => {
   it("配置写入失败后保留旧密钥和本机选择", async () => {
     const host = setup();
     await updateTtsSettings(save);
+    await updateTtsSettings(activate);
     host.sync.set.mockRejectedValueOnce(new Error("quota"));
     await expect(updateTtsSettings({ ...save, draft: { provider, apiKey: "replacement" } })).rejects.toThrow("保存失败");
     expect(await resolveTtsKey({ provider, apiKey: "" })).toBe(save.draft.apiKey);
@@ -101,6 +125,8 @@ describe("语音平台授权边界", () => {
   it("删除平台清除本机凭据并恢复系统朗读", async () => {
     setup();
     await updateTtsSettings(save);
+    await updateTtsSettings(activate);
+    expect(await getTtsPlayback()).toMatchObject({ cloud: true });
     await updateTtsSettings({ action: "delete", id: provider.id });
     expect(await resolveTtsKey({ provider, apiKey: "" })).toBe("");
     expect(await getTtsPlayback()).toMatchObject({ cloud: false });
@@ -109,6 +135,7 @@ describe("语音平台授权边界", () => {
   it("系统语音抢占时中断正在请求的音频并取消后续片段", async () => {
     setup();
     await updateTtsSettings(save);
+    await updateTtsSettings(activate);
     const { providerId } = await getTtsPlayback();
     const reply = vi.fn<(message: TtsReply) => void>();
     const fetcher = vi.fn((_url: string, options: RequestInit) => new Promise<Response>((_, reject) => {

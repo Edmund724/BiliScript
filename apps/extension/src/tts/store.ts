@@ -82,26 +82,31 @@ async function commit(update: TtsUpdate): Promise<TtsState> {
   const [settings, keys] = await Promise.all([readTtsSettings(), readKeys()]);
   const prior = settings.providers.find(p => p.id === settings.activeId);
   const nextKeys = { ...keys };
-  const id = update.action === "delete" ? update.id : update.draft?.provider.id;
-  const previous = settings.providers.find(p => p.id === id);
+  let changedProvider: TtsProvider | undefined;
   if (update.action === "delete") {
+    changedProvider = settings.providers.find(p => p.id === update.id);
     settings.providers = settings.providers.filter(p => p.id !== update.id);
     if (settings.activeId === update.id) settings.activeId = "";
     delete nextKeys[update.id];
+  } else if (update.action === "save") {
+    const { provider, apiKey } = update.draft;
+    validateTtsProvider(provider);
+    await resolveTtsKey(update.draft, keys);
+    const index = settings.providers.findIndex(p => p.id === provider.id);
+    changedProvider = index >= 0 ? settings.providers[index] : undefined;
+    if (index >= 0) settings.providers[index] = provider;
+    else settings.providers.push(provider);
+    if (apiKey.trim()) {
+      nextKeys[provider.id] = { endpoint: endpoint(provider), key: apiKey.trim() };
+    } else if (!savedKey(keys, provider)) {
+      delete nextKeys[provider.id];
+    }
   } else {
-    settings.rate = update.rate;
-    settings.voice = update.voice;
-    settings.activeId = update.draft?.provider.id ?? "";
-    if (update.draft) {
-      const { provider, apiKey } = update.draft;
-      await resolveTtsKey(update.draft, keys);
-      if (previous) settings.providers[settings.providers.indexOf(previous)] = provider;
-      else settings.providers.push(provider);
-      if (apiKey.trim()) {
-        nextKeys[provider.id] = { endpoint: endpoint(provider), key: apiKey.trim() };
-      } else if (!savedKey(keys, provider)) {
-        delete nextKeys[provider.id];
-      }
+    if (typeof update.rate === "number") settings.rate = update.rate;
+    if (typeof update.voice === "string") settings.voice = update.voice;
+    if (update.activeId !== undefined) {
+      const requested = update.activeId.trim();
+      settings.activeId = settings.providers.some(p => p.id === requested) ? requested : "";
     }
   }
   const normalized = normalizeTtsSettings(settings);
@@ -114,7 +119,7 @@ async function commit(update: TtsUpdate): Promise<TtsState> {
     await chrome.storage.local.set({ [TTS_KEYS]: keys, [TTS_ACTIVE]: prior ? playbackId(prior) : "" });
     throw new Error("语音设置保存失败，请检查浏览器同步存储空间后重试。");
   }
-  if (previous) await releaseUnusedOrigins(previous, normalized);
+  if (changedProvider) await releaseUnusedOrigins(changedProvider, normalized);
   return getTtsState();
 }
 

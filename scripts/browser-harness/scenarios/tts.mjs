@@ -83,24 +83,52 @@ try {
       await click(cdp, "#biliscript-reading-settings-btn");
       await click(cdp, "#openVoiceSearchLiveBtn");
       await click(cdp, "#voiceSearchLiveTabTts");
-      await waitFor("朗读平台", () => cdp.evaluate('document.querySelector("#ttsPlatform")?.options.length > 1'));
+      await waitFor("朗读平台", () => cdp.evaluate(`(() => {
+        const add = document.querySelector("#ttsAddProviderBtn");
+        const platform = document.querySelector("#ttsPlatform");
+        return Boolean(add && platform && platform.options.length >= 1 && !add.disabled && !add.hasAttribute("aria-busy"));
+      })()`));
     };
     try {
       await enter();
-      await select(cdp, "ttsPlatform", "new");
-      await select(cdp, "ttsVoice", "Chloe");
-      await select(cdp, "ttsRate", "1.2");
-      await screenshot(cdp, path.join(out, "platform.png"));
-      await click(cdp, "#ttsApiKey");
+      await click(cdp, "#ttsAddProviderBtn");
+      await waitFor("添加朗读平台", () => cdp.evaluate(
+        'document.querySelector(".provider-editor-dialog")?.getAttribute("aria-label") === "添加朗读平台" && document.querySelector("#ttsEditorVoice")?.options.length > 1'
+      ));
+      await select(cdp, "ttsEditorVoice", "Chloe");
+      await click(cdp, "#ttsEditorKey");
       await cdp.send("Input.insertText", { text: marker });
-      await click(cdp, "#ttsPreview");
-      await waitFor("试听结束", async () => requests.length === 1 && cdp.evaluate('document.querySelector("#ttsPreview").textContent === "试听"'));
+      await screenshot(cdp, path.join(out, "editor.png"));
+      await click(cdp, ".provider-editor-dialog .provider-editor-test");
+      await waitFor("试听结束", async () => requests.length === 1 && cdp.evaluate(
+        'document.querySelector(".provider-editor-dialog .provider-editor-test")?.textContent === "试听"'
+      ));
       check("试听使用指定的 MiMo 音色", requests[0].voice === "Chloe" && requests[0].authenticated &&
-        requests[0].model === "mimo-v2.5-tts" && await cdp.evaluate('!document.querySelector("#ttsStatus").textContent'));
-      await click(cdp, "#ttsSave");
-      await waitFor("保存语音平台", () => worker.evaluate('chrome.storage.local.get("ttsActiveProvider").then(x=>!!x.ttsActiveProvider)'));
+        requests[0].model === "mimo-v2.5-tts" && await cdp.evaluate(
+          '!document.querySelector(".provider-editor-dialog .provider-editor-status").textContent'
+        ));
+      await click(cdp, ".provider-editor-dialog .provider-editor-save");
+      await waitFor("保存语音平台", () => cdp.evaluate(
+        '!document.querySelector(".provider-editor-dialog") && document.querySelectorAll("#ttsProvidersList .tts-provider-row").length === 1'
+      ));
       check("密钥仅写入本机", await worker.evaluate(`(async()=>JSON.stringify(await chrome.storage.local.get("ttsProviderKeys")).includes("${marker}") &&
         !JSON.stringify(await chrome.storage.sync.get(null)).includes("${marker}"))()`));
+      const providerId = await cdp.evaluate('document.querySelector("#ttsPlatform").options[1]?.value ?? ""');
+      const providerIdJson = JSON.stringify(providerId);
+      check("保存平台后不自动切换默认平台", providerId !== "" &&
+        await cdp.evaluate('document.querySelector("#ttsPlatform").value === ""'));
+      await select(cdp, "ttsPlatform", providerId);
+      await waitFor("选用朗读平台", () => cdp.evaluate(
+        `document.querySelector("#ttsPlatform").value === ${providerIdJson} && !document.querySelector("#ttsPlatform + .custom-select-trigger").disabled`
+      ));
+      await select(cdp, "ttsRate", "1.2");
+      await waitFor("保存语速", () => cdp.evaluate(
+        'document.querySelector("#ttsRate").value === "1.2" && !document.querySelector("#ttsRate + .custom-select-trigger").disabled'
+      ));
+      await waitFor("云端平台启用", () => worker.evaluate(
+        'chrome.storage.local.get("ttsActiveProvider").then(x=>!!x.ttsActiveProvider)'
+      ));
+      await screenshot(cdp, path.join(out, "panel.png"));
       await cdp.send("Page.reload");
       await click(cdp, "#biliscript-reading-tab-chat");
       await click(cdp, "#biliscript-reading-chat-more-btn");
@@ -117,8 +145,23 @@ try {
       await cdp.send("Page.reload");
       await enter();
       check("停止后未继续请求后续段落", requests.length === 2);
-      check("重载保留语速、音色且不回填明文密钥", await cdp.evaluate('document.querySelector("#ttsRate").value === "1.2" && document.querySelector("#ttsVoice").value === "Chloe" && !document.querySelector("#ttsApiKey").value'));
-      await click(cdp, "#ttsDelete");
+      check("重载保留平台与语速且不回填明文密钥", await cdp.evaluate(
+        `document.querySelector("#ttsPlatform").value === ${providerIdJson} &&
+        document.querySelector("#ttsRate").value === "1.2" &&
+        document.querySelectorAll("#ttsProvidersList .tts-provider-row").length === 1 &&
+        document.querySelector("#ttsVoice").closest(".biliscript-set-row").hidden &&
+        !document.querySelector("#voiceSearchLivePanelTts").innerHTML.includes(${JSON.stringify(marker)})`
+      ));
+      await click(cdp, ".tts-provider-row .provider-row-edit");
+      await waitFor("编辑朗读平台", () => cdp.evaluate(
+        'document.querySelector(".provider-editor-dialog")?.getAttribute("aria-label") === "编辑朗读平台"'
+      ));
+      check("编辑弹层回填配置且不回填密钥", await cdp.evaluate(
+        'document.querySelector("#ttsEditorVoice")?.value === "Chloe" && !document.querySelector("#ttsEditorKey")?.value && document.querySelector("#ttsEditorKey")?.placeholder === "已保存，留空保留" && document.querySelector("#ttsEditorPreset")?.closest(".provider-editor-field")?.hidden === true'
+      ));
+      await click(cdp, ".provider-editor-dialog .provider-editor-cancel");
+      await waitFor("关闭编辑弹层", () => cdp.evaluate('!document.querySelector(".provider-editor-dialog")'));
+      await click(cdp, ".tts-provider-row .provider-row-remove");
       await click(cdp, ".confirm-dialog-confirm");
       await waitFor("删除平台", () => cdp.evaluate('document.querySelector("#ttsStatus").textContent.includes("已删除")'));
       check("删除恢复系统语音且清理密钥", await worker.evaluate(`(async()=>!JSON.stringify(await chrome.storage.local.get("ttsProviderKeys")).includes("${marker}") &&

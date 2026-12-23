@@ -912,7 +912,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   }
 
   :scope#biliscript-reading-view :is(.ai-provider-row, .search-provider-row),
-  :scope#biliscript-reading-view :is(.biliscript-reading-settings-host .asr-provider-row, .biliscript-reading-settings-host .live-provider-row) {
+  :scope#biliscript-reading-view :is(.biliscript-reading-settings-host .asr-provider-row, .biliscript-reading-settings-host .live-provider-row, .biliscript-reading-settings-host .tts-provider-row) {
     border: none;
     border-radius: 0;
     box-shadow: none;

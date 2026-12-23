@@ -639,6 +639,10 @@ function enterVoiceSearchLiveSegment(segment: VoiceSearchLiveSegment): void {
   const ctx = mounted;
   if (!ctx) return;
   const { capabilities, elements } = ctx;
+  if (segment === "tts") {
+    ctx.tts?.refresh();
+    return;
+  }
   if (segment === "ocr" && capabilities.ocrAvailable) {
     if (ctx.ocrModel) {
       void ctx.ocrModel.refresh();

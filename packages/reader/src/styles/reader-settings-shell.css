@@ -917,6 +917,29 @@
     accent-color: var(--biliscript-reader-accent);
   }
 
+  .biliscript-set-action-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--bs-gap-related);
+    min-width: 0;
+  }
+
+  .biliscript-set-action-row > .biliscript-set-status {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .biliscript-set-action-row > .biliscript-set-status[hidden] {
+    display: none;
+  }
+
+  .biliscript-set-action-row > .provider-editor-test {
+    flex: 0 0 auto;
+  }
+
   .biliscript-set-actions {
     display: flex;
     align-items: center;

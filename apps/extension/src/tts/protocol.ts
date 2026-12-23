@@ -8,7 +8,8 @@ export const TTS_SAMPLE = "欢迎使用语音朗读。点击朗读按钮，可�
 
 export type TtsDraft = { provider: TtsProvider; apiKey: string };
 export type TtsUpdate =
-  | { action: "save"; rate: number; voice: string; draft?: TtsDraft }
+  | { action: "save"; draft: TtsDraft }
+  | { action: "settings"; activeId?: string; rate?: number; voice?: string }
   | { action: "delete"; id: string };
 export type TtsCommand =
   | TtsUpdate
@@ -40,9 +41,16 @@ export function isTtsCommand(raw: unknown): raw is TtsCommand {
   if (raw.action === "read") return true;
   if (raw.action === "delete") return typeof raw.id === "string";
   if (raw.action === "speak") return typeof raw.text === "string" && typeof raw.providerId === "string";
-  if (typeof raw.rate !== "number" || !(raw.rate >= 0.5 && raw.rate <= 2)) return false;
-  if (raw.action === "sample") return isDraft(raw.draft);
-  return raw.action === "save" && typeof raw.voice === "string" && (!("draft" in raw) || isDraft(raw.draft));
+  if (raw.action === "sample") {
+    return typeof raw.rate === "number" && raw.rate >= 0.5 && raw.rate <= 2 && isDraft(raw.draft);
+  }
+  if (raw.action === "save") return isDraft(raw.draft);
+  if (raw.action === "settings") {
+    return (raw.activeId === undefined || typeof raw.activeId === "string") &&
+      (raw.rate === undefined || (typeof raw.rate === "number" && Number.isFinite(raw.rate) && raw.rate >= 0.5 && raw.rate <= 2)) &&
+      (raw.voice === undefined || typeof raw.voice === "string");
+  }
+  return false;
 }
 
 export function parseTtsReply(raw: unknown): TtsReply | undefined {

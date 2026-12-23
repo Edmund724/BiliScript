@@ -1,0 +1,423 @@
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import {
+  TTS_PRESETS, validateTtsProvider,
+  type TtsKind, type TtsPreset, type TtsProvider
+} from "@biliscript/core/shared/tts";
+import { state } from "@biliscript/reader/state/page-state";
+import { isElementNode } from "@biliscript/reader/shared/cross-doc";
+import { confirmDialog, isConfirmDialogOpen } from "@biliscript/reader/ui/confirm-dialog";
+import {
+  initCustomSelect, rebuildCustomSelectOptions, setCustomSelectState
+} from "@biliscript/reader/ui/custom-select";
+import { mountPanelModalShell, type PanelModalShell } from "@biliscript/reader/ui/focus-scope";
+import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
+import { previewCloud, ttsSettingsRequest } from "./playback.js";
+import { ttsOrigins, type TtsDraft, type TtsState } from "./protocol.js";
+
+export interface TtsEditorOptions {
+  current: TtsState;
+  editing?: TtsProvider;
+  onChanged: (state: TtsState, message: string) => void;
+}
+
+export interface TtsEditorHandle {
+  dispose(): void;
+}
+
+function presetOf(kind: TtsKind): TtsPreset {
+  const preset = TTS_PRESETS.find(item => item.kind === kind);
+  if (!preset) throw new Error("未知朗读平台预设");
+  return preset;
+}
+
+function voicePairs(preset: TtsPreset, selected: string): Array<[string, string]> {
+  const voices = [...preset.voices];
+  if (selected && !voices.includes(selected)) voices.unshift(selected);
+  if (!voices.length) voices.push(preset.voice);
+  return voices.map(value => [value, value]);
+}
+
+export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
+  const editing = options.editing;
+  const title = editing ? "编辑朗读平台" : "添加朗读平台";
+  let presetKind: TtsKind = editing?.kind ?? TTS_PRESETS[0]?.kind ?? "mimo";
+  const providerId = editing?.id ?? crypto.randomUUID();
+  let disposed = false;
+  let busyAction: "save" | "delete" | null = null;
+  let previewController: AbortController | undefined;
+
+  const modal: PanelModalShell = mountPanelModalShell({
+    hostClassName: "provider-editor-host",
+    html: `
+      <div class="provider-editor-mask" data-tts-editor-action="close"></div>
+      <section class="provider-editor-dialog" role="dialog" aria-modal="true" aria-label="${title}" tabindex="-1">
+        <header class="provider-editor-head">
+          <span class="provider-editor-title">${title}</span>
+          ${editing ? `<button type="button" class="provider-editor-delete" data-tts-editor-action="delete" title="删除该平台">删除</button>` : ""}
+        </header>
+        <form class="provider-editor-form" novalidate>
+          <div class="provider-editor-body">
+            <div class="provider-editor-field" data-tts-field="preset"${editing ? " hidden" : ""}>
+              <label class="provider-editor-label" for="ttsEditorPreset">平台预设</label>
+              <select id="ttsEditorPreset" class="provider-editor-preset"></select>
+            </div>
+            <div class="provider-editor-field">
+              <label class="provider-editor-label" for="ttsEditorName">名称</label>
+              <input id="ttsEditorName" class="provider-editor-name" type="text" autocomplete="off" placeholder="用于区分多个朗读平台" />
+            </div>
+            <div class="provider-editor-field" data-tts-field="endpoint">
+              <label id="ttsEditorEndpointLabel" class="provider-editor-label" for="ttsEditorEndpoint">接口地址</label>
+              <input id="ttsEditorEndpoint" class="provider-editor-endpoint" type="text" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="provider-editor-field" data-tts-field="model">
+              <label class="provider-editor-label" for="ttsEditorModel">模型</label>
+              <input id="ttsEditorModel" class="provider-editor-model" type="text" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="provider-editor-field" data-tts-field="voice">
+              <label class="provider-editor-label" for="ttsEditorVoice">音色</label>
+              <select id="ttsEditorVoice" class="provider-editor-voice"></select>
+            </div>
+            <div class="provider-editor-field" data-tts-field="customVoice">
+              <label class="provider-editor-label" for="ttsEditorCustomVoice">音色</label>
+              <input id="ttsEditorCustomVoice" class="provider-editor-custom-voice" type="text" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="provider-editor-field">
+              <div class="provider-editor-label-row">
+                <label class="provider-editor-label" for="ttsEditorKey">API Key</label>
+                <a class="provider-editor-helper-link provider-editor-apikey-link" target="_blank" rel="noopener noreferrer" hidden></a>
+              </div>
+              <input id="ttsEditorKey" class="provider-editor-apikey" type="password" autocomplete="off" spellcheck="false" />
+            </div>
+            <p class="provider-editor-protocol-notes provider-editor-preset-note"></p>
+            <div class="provider-editor-testrow">
+              <button type="button" class="provider-editor-test" data-tts-editor-action="test">试听</button>
+            </div>
+          </div>
+          <p class="provider-editor-status" role="status" aria-live="polite" hidden></p>
+          <footer class="provider-editor-foot">
+            <button type="button" class="provider-editor-cancel" data-tts-editor-action="close">取消</button>
+            <button type="submit" class="provider-editor-save" data-tts-editor-action="save">保存</button>
+          </footer>
+        </form>
+      </section>
+    `,
+    dialogSelector: ".provider-editor-dialog",
+    maskSelector: ".provider-editor-mask",
+    isTopLayer: () => !disposed && !isConfirmDialogOpen(),
+    isFocusActive: () => !disposed && !isConfirmDialogOpen(),
+    enterMotion: { scale: 0.94, durationMs: 200 },
+    exitMotion: { scale: 0.94, durationMs: 140 },
+    onRequestDismiss: () => {
+      if (!busyAction) dispose();
+    },
+    onForceDismiss: () => dispose()
+  });
+
+  const host = modal.host;
+  const dialog = modal.dialog;
+  if (!dialog) {
+    modal.dispose(false);
+    throw new Error("朗读平台编辑弹层挂载失败");
+  }
+  const dialogNode = dialog;
+  const doc = dialog.ownerDocument;
+
+  function required<T extends Element>(selector: string): T {
+    const node = dialogNode.querySelector<T>(selector);
+    if (!node) throw new Error(`朗读平台编辑弹层缺少 ${selector}`);
+    return node;
+  }
+
+  const presetField = required<HTMLElement>('[data-tts-field="preset"]');
+  const endpointField = required<HTMLElement>('[data-tts-field="endpoint"]');
+  const modelField = required<HTMLElement>('[data-tts-field="model"]');
+  const voiceField = required<HTMLElement>('[data-tts-field="voice"]');
+  const customVoiceField = required<HTMLElement>('[data-tts-field="customVoice"]');
+  const presetSelect = required<HTMLSelectElement>("#ttsEditorPreset");
+  const nameInput = required<HTMLInputElement>("#ttsEditorName");
+  const endpointLabel = required<HTMLElement>("#ttsEditorEndpointLabel");
+  const endpointInput = required<HTMLInputElement>("#ttsEditorEndpoint");
+  const modelInput = required<HTMLInputElement>("#ttsEditorModel");
+  const voiceSelect = required<HTMLSelectElement>("#ttsEditorVoice");
+  const customVoiceInput = required<HTMLInputElement>("#ttsEditorCustomVoice");
+  const keyInput = required<HTMLInputElement>("#ttsEditorKey");
+  const keyLink = required<HTMLAnchorElement>(".provider-editor-apikey-link");
+  const presetNote = required<HTMLElement>(".provider-editor-preset-note");
+  const testButton = required<HTMLButtonElement>(".provider-editor-test");
+  const statusNode = required<HTMLElement>(".provider-editor-status");
+
+  function setSelectOptions(
+    select: HTMLSelectElement,
+    pairs: ReadonlyArray<readonly [string, string]>,
+    value: string
+  ): void {
+    select.replaceChildren(...pairs.map(([key, label]) => {
+      const option = doc.createElement("option");
+      option.value = key;
+      option.textContent = label;
+      return option;
+    }));
+    select.value = value;
+    if (select.dataset.customSelectInitialized === "1") rebuildCustomSelectOptions(select);
+  }
+
+  setSelectOptions(presetSelect, TTS_PRESETS.map(preset => [preset.kind, preset.name] as const), presetKind);
+  const initialPreset = presetOf(presetKind);
+  const initialVoice = editing?.voice ?? initialPreset.voice;
+  setSelectOptions(voiceSelect, voicePairs(initialPreset, initialVoice), initialVoice);
+  initCustomSelect(presetSelect, "custom-select-wrapper provider-editor-preset-wrapper");
+  initCustomSelect(voiceSelect, "custom-select-wrapper provider-editor-voice-wrapper");
+
+  function setStatus(message: string, isError = false): void {
+    statusNode.textContent = message;
+    statusNode.hidden = message.length === 0;
+    if (isError) statusNode.dataset.error = "true";
+    else delete statusNode.dataset.error;
+  }
+
+  function showError(error: unknown): void {
+    setStatus(readErrorMessage(error, "语音设置操作失败，请重试。"), true);
+  }
+
+  function syncKeyPlaceholder(): void {
+    const unchanged = Boolean(
+      editing &&
+      options.current.saved.includes(editing.id) &&
+      endpointInput.value.trim() === editing.baseUrl
+    );
+    keyInput.placeholder = unchanged ? "已保存，留空保留"
+      : presetKind === "openai" ? "按需填写"
+      : presetKind === "azure" ? "填写语音资源密钥"
+      : presetKind === "sambert" ? "可复用百炼北京 Key"
+      : "可复用官方 AI Key";
+  }
+
+  function applyKind(
+    nextKind: TtsKind,
+    initial?: { name: string; baseUrl: string; model: string; voice: string }
+  ): void {
+    const preset = presetOf(nextKind);
+    presetKind = preset.kind;
+    presetField.hidden = Boolean(editing);
+    endpointField.hidden = presetKind === "gemini" || presetKind === "mimo";
+    endpointLabel.textContent = presetKind === "azure" ? "资源区域"
+      : presetKind === "sambert" ? "业务空间 ID" : "接口地址";
+    endpointInput.placeholder = presetKind === "sambert" ? "留空使用北京通用地址" : preset.baseUrl;
+    modelField.hidden = presetKind !== "openai";
+    customVoiceField.hidden = presetKind !== "openai";
+    voiceField.hidden = presetKind === "openai";
+    keyLink.hidden = !preset.keyUrl;
+    if (preset.keyUrl) keyLink.href = preset.keyUrl;
+    else keyLink.removeAttribute("href");
+
+    const voice = initial ? initial.voice : preset.voice;
+    nameInput.value = initial ? initial.name : preset.name;
+    endpointInput.value = initial ? initial.baseUrl : preset.baseUrl;
+    modelInput.value = initial ? initial.model : preset.model;
+    customVoiceInput.value = voice;
+    setSelectOptions(voiceSelect, voicePairs(preset, voice), voice);
+    presetNote.textContent = `${preset.quota}。试听和朗读会将文字发送到该平台。`;
+    syncKeyPlaceholder();
+  }
+
+  applyKind(presetKind, editing ? {
+    name: editing.name,
+    baseUrl: editing.baseUrl,
+    model: editing.model,
+    voice: editing.voice
+  } : undefined);
+
+  function buildDraft(): TtsDraft {
+    const preset = presetOf(presetKind);
+    const baseUrl = presetKind === "gemini" || presetKind === "mimo"
+      ? preset.baseUrl
+      : endpointInput.value.trim();
+    const model = presetKind === "openai" ? modelInput.value.trim() : preset.model;
+    const voice = presetKind === "openai" ? customVoiceInput.value.trim() : voiceSelect.value;
+    const provider: TtsProvider = {
+      id: providerId,
+      kind: presetKind,
+      name: nameInput.value.trim(),
+      baseUrl,
+      model,
+      voice
+    };
+    validateTtsProvider(provider);
+    return { provider, apiKey: keyInput.value.trim() };
+  }
+
+  async function ensureOrigins(provider: TtsProvider): Promise<void> {
+    const permission = await requestProviderOriginsViaBackground(ttsOrigins(provider));
+    if (!permission.ok) throw new Error(permission.error || "请授权语音平台域名后重试。");
+  }
+
+  function stopPreview(): void {
+    if (!previewController) return;
+    const controller = previewController;
+    previewController = undefined;
+    controller.abort();
+    testButton.textContent = "试听";
+  }
+
+  function setBusy(action: "save" | "delete" | null): void {
+    busyAction = action;
+    const busy = action !== null;
+    dialogNode.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement>(
+      "input, button, select, textarea"
+    ).forEach(control => {
+      control.disabled = busy;
+    });
+    setCustomSelectState(presetSelect, { disabled: busy, busy: false });
+    setCustomSelectState(voiceSelect, { disabled: busy, busy: false });
+    const buttons: ReadonlyArray<readonly ["save" | "delete", string]> = [
+      ["save", ".provider-editor-save"],
+      ["delete", ".provider-editor-delete"]
+    ];
+    for (const [kind, selector] of buttons) {
+      const button = dialogNode.querySelector<HTMLButtonElement>(selector);
+      if (!button) continue;
+      if (action === kind) button.setAttribute("aria-busy", "true");
+      else button.removeAttribute("aria-busy");
+    }
+  }
+
+  async function save(): Promise<void> {
+    if (disposed || busyAction) return;
+    stopPreview();
+    setStatus("");
+    let draft: TtsDraft;
+    try {
+      draft = buildDraft();
+    } catch (error) {
+      showError(error);
+      return;
+    }
+    setBusy("save");
+    setStatus("正在保存...");
+    try {
+      await ensureOrigins(draft.provider);
+      if (disposed) return;
+      const next = await ttsSettingsRequest({ action: "save", draft });
+      if (disposed) return;
+      options.onChanged(next, "平台已保存");
+      dispose();
+    } catch (error) {
+      if (disposed) return;
+      setBusy(null);
+      showError(error);
+    }
+  }
+
+  async function removeProvider(): Promise<void> {
+    if (disposed || busyAction || !editing) return;
+    stopPreview();
+    const active = options.current.settings.activeId === editing.id;
+    const confirmed = await confirmDialog({
+      title: "删除朗读平台",
+      message: `删除朗读平台「${editing.name}」及其本机密钥？${active ? "当前正在使用，将切回系统语音。" : ""}`,
+      confirmText: "删除",
+      danger: true,
+      ...(host.parentElement ? { mountHost: host.parentElement } : {})
+    });
+    if (!confirmed || disposed || busyAction) return;
+    setBusy("delete");
+    setStatus("正在删除...");
+    try {
+      const next = await ttsSettingsRequest({ action: "delete", id: editing.id });
+      if (disposed) return;
+      options.onChanged(next, "平台已删除");
+      dispose();
+    } catch (error) {
+      if (disposed) return;
+      setBusy(null);
+      showError(error);
+    }
+  }
+
+  async function testPreview(): Promise<void> {
+    if (disposed || busyAction) return;
+    if (previewController) {
+      stopPreview();
+      return;
+    }
+    setStatus("");
+    let draft: TtsDraft;
+    try {
+      draft = buildDraft();
+    } catch (error) {
+      showError(error);
+      return;
+    }
+    const controller = new AbortController();
+    previewController = controller;
+    testButton.textContent = "停止";
+    try {
+      await ensureOrigins(draft.provider);
+      if (controller.signal.aborted) return;
+      const gain = (state.settings?.speechVoiceVolume ?? 100) / 100;
+      await previewCloud(draft, options.current.settings.rate, {
+        volume: gain,
+        signal: controller.signal,
+        onStart: () => {}
+      });
+    } catch (error) {
+      if (!controller.signal.aborted && !(error instanceof Error && error.name === "AbortError")) {
+        showError(error);
+      }
+    } finally {
+      if (previewController === controller) {
+        previewController = undefined;
+        testButton.textContent = "试听";
+      }
+    }
+  }
+
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    stopPreview();
+    try {
+      modal.dispose(true);
+    } catch {
+    }
+  }
+
+  host.addEventListener("click", (event) => {
+    const target = event.target;
+    const action = isElementNode(target)
+      ? target.closest<HTMLElement>("[data-tts-editor-action]")?.dataset.ttsEditorAction
+      : undefined;
+    if (action === "close") {
+      if (!busyAction) dispose();
+    } else if (action === "save") {
+      event.preventDefault();
+      void save();
+    } else if (action === "test") {
+      void testPreview();
+    } else if (action === "delete") {
+      void removeProvider();
+    }
+  });
+
+  dialog.querySelector<HTMLFormElement>(".provider-editor-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void save();
+  });
+
+  presetSelect.addEventListener("change", () => {
+    if (busyAction) return;
+    setStatus("");
+    const nextKind = TTS_PRESETS.find(preset => preset.kind === presetSelect.value)?.kind;
+    if (nextKind) applyKind(nextKind);
+  });
+
+  endpointInput.addEventListener("input", syncKeyPlaceholder);
+  dialog.addEventListener("input", () => {
+    if (!busyAction) setStatus("");
+  });
+  dialog.addEventListener("change", () => {
+    if (!busyAction) setStatus("");
+  });
+
+  return { dispose };
+}

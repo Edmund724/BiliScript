@@ -189,7 +189,8 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(ttsPanel.hidden).toBe(false);
     expect(ttsPanel.getAttribute("data-tab-dir")).toBe("forward");
     expect(ttsPanel.querySelector("#ttsPlatform")).not.toBeNull();
-    expect(ttsPanel.querySelector(".biliscript-set-h")?.textContent?.trim()).toBe("朗读设置");
+    expect(Array.from(ttsPanel.querySelectorAll(".biliscript-set-h"), (el) => el.textContent?.trim()))
+      .toEqual(["朗读平台", "朗读设置"]);
 
     searchTab.click();
     expect(tabs.getAttribute("data-active-index")).toBe("3");

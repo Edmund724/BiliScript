@@ -744,7 +744,8 @@
   .ai-provider-row,
   .asr-provider-row,
   .search-provider-row,
-  .live-provider-row {
+  .live-provider-row,
+  .tts-provider-row {
     display: flex;
     flex-direction: column;
     min-width: 0;

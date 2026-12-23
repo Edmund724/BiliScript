@@ -71,8 +71,9 @@ export function attachTtsPort(port: chrome.runtime.Port): boolean {
 
   async function run(command: TtsCommand) {
     if (command.action === "read") return send({ type: "state", state: await getTtsState() });
-    if (command.action === "save" || command.action === "delete") {
+    if (command.action === "save" || command.action === "settings" || command.action === "delete") {
       interruptCloudSpeech();
+      interruptSystemSpeech();
       return send({ type: "state", state: await updateTtsSettings(command) });
     }
     interruptCloudSpeech();
