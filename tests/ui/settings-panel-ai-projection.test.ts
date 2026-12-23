@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus, type BusMessage } from "../helpers/settings-panel-bus.js";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
+import { clickSegmentedOption, segmentedOptions, segmentedValue } from "../helpers/settings-segmented.js";
 
 type ProvidersReply = { ok: boolean; providers?: Record<string, unknown>[]; error?: string };
 
@@ -29,8 +30,8 @@ function subtitleModelSelect(host: HTMLElement): HTMLSelectElement {
   return host.querySelector<HTMLSelectElement>("#subtitleTranslateModel")!;
 }
 
-function overviewSummaryModeSelect(host: HTMLElement): HTMLSelectElement {
-  return host.querySelector<HTMLSelectElement>("#overviewSummaryMode")!;
+function overviewSummaryModeSegmented(host: HTMLElement): HTMLElement {
+  return host.querySelector<HTMLElement>("#overviewSummaryMode")!;
 }
 
 function captureOnChangedListeners(): Array<(changes: Record<string, unknown>, areaName: string) => void> {
@@ -69,14 +70,14 @@ describe("设置面板概览与模型选择器", () => {
     installBus();
     const host = await mountPanel();
 
-    const select = overviewSummaryModeSelect(host);
-    expect(Array.from(select.options, (option) => [option.value, option.textContent])).toEqual([
+    const segmented = overviewSummaryModeSegmented(host);
+    expect(segmentedOptions(host, "overviewSummaryMode")).toEqual([
       ["fast", "快速"],
       ["deep", "深入"]
     ]);
-    await waitForFast(() => expect(select.value).toBe("deep"));
-    expect(select.closest("[data-setting-key]")?.getAttribute("data-setting-key")).toBe("overview.summaryMode");
-    expect(select.closest(".biliscript-set-card")?.querySelector("p.biliscript-set-hint")?.textContent).toBe(
+    await waitForFast(() => expect(segmentedValue(host, "overviewSummaryMode")).toBe("deep"));
+    expect(segmented.closest("[data-setting-key]")?.getAttribute("data-setting-key")).toBe("overview.summaryMode");
+    expect(segmented.closest(".biliscript-set-card")?.querySelector("p.biliscript-set-hint")?.textContent).toBe(
       "深入的档位跟随对话"
     );
     expect(host.querySelector("#aiDefaultModel")).toBeNull();
@@ -96,11 +97,9 @@ describe("设置面板概览与模型选择器", () => {
     };
     installBus();
     const host = await mountPanel();
-    const select = overviewSummaryModeSelect(host);
-    await waitForFast(() => expect(select.value).toBe("fast"));
+    await waitForFast(() => expect(segmentedValue(host, "overviewSummaryMode")).toBe("fast"));
 
-    select.value = "deep";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "overviewSummaryMode", "deep");
 
     await waitForFast(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.settings).toEqual({ overviewSummaryMode: "deep" });

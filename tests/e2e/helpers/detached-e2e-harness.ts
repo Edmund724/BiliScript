@@ -1655,21 +1655,16 @@ export async function switchDetachedModeInSettings(
     doc.getElementById("openAppearanceBtn")?.click();
     await harness.flushTimersAndMicrotasks(60);
   }
-  const select = doc.getElementById("detachedWindowMode") as HTMLSelectElement | null;
-  if (!select) {
-    throw new Error("Missing #detachedWindowMode select control in settings");
+  const segmented = doc.getElementById("detachedWindowMode");
+  if (!segmented) {
+    throw new Error("Missing #detachedWindowMode segmented control in settings");
   }
-  const wrapper = select.closest(".custom-select-wrapper");
-  const trigger = wrapper?.querySelector<HTMLElement>(".custom-select-trigger");
-  const option = wrapper?.querySelector<HTMLElement>(`.custom-select-option[data-value="${mode}"]`);
-  if (trigger && option) {
-    trigger.click();
-    await harness.flushTimersAndMicrotasks(20);
-    option.click();
-  } else {
-    select.value = mode;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+  const tab = Array.from(segmented.querySelectorAll<HTMLButtonElement>('button[role="tab"]'))
+    .find((btn) => btn.dataset.value === mode);
+  if (!tab) {
+    throw new Error(`Missing #detachedWindowMode segment for ${mode}`);
   }
+  tab.click();
   await harness.flushStyles([doc]);
   await harness.flushTimersAndMicrotasks(80);
   return doc;

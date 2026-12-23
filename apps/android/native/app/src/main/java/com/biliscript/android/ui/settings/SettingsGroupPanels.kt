@@ -393,8 +393,8 @@ internal fun OverviewChatSettingsPanel(
 ) {
     val scope = rememberCoroutineScope()
     val summaryModeOptions = listOf(
-        SettingsOption("fast", "快速"),
-        SettingsOption("deep", "深入")
+        BiliSegmentOption("fast", "快速"),
+        BiliSegmentOption("deep", "深入")
     )
     val enabledSearchProviders = remember(searchProviders) {
         searchProviders.filter { it.enabled }
@@ -431,7 +431,7 @@ internal fun OverviewChatSettingsPanel(
                 onSelect = { mode ->
                     scope.launch { onUpdateSettings(JSONObject().put("overviewSummaryMode", mode)) }
                 },
-                testTag = "settings_overview_summary_mode_picker",
+                testTag = "settings_overview_summary_mode_segment",
                 searchKey = "overview.summaryMode"
             )
             SettingsDivider()

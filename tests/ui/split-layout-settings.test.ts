@@ -66,9 +66,9 @@ async function triggerResetPreferences(host: HTMLElement): Promise<void> {
 function expectOverlayControlsDisabled(host: HTMLElement, disabled: boolean): void {
   const detachToggle = requireElement<HTMLInputElement>(host, "#showReaderDetachButton");
   const detachRow = detachToggle.closest<HTMLElement>(".biliscript-toggle-row");
-  const detachedModeSelect = requireElement<HTMLSelectElement>(host, "#detachedWindowMode");
-  const detachedModeRow = detachedModeSelect.closest<HTMLElement>(".biliscript-set-row");
-  const detachedModeTrigger = detachedModeRow?.querySelector<HTMLButtonElement>(".custom-select-trigger");
+  const detachedModeSegmented = requireElement<HTMLElement>(host, "#detachedWindowMode");
+  const detachedModeRow = detachedModeSegmented.closest<HTMLElement>(".biliscript-set-row");
+  const detachedModeButtons = detachedModeSegmented.querySelectorAll<HTMLButtonElement>('button[role="tab"]');
   const overlayHint = requireElement<HTMLElement>(host, "#sidePanelOverlayOnlyHint");
   const autoOpenHint = requireElement<HTMLElement>(host, "#autoOpenReaderSidePanelHint");
 
@@ -76,8 +76,9 @@ function expectOverlayControlsDisabled(host: HTMLElement, disabled: boolean): vo
   expect(detachRow?.classList.contains("is-disabled")).toBe(disabled);
   expect(detachRow?.title).toBe(disabled ? "仅在页内覆盖模式生效" : "");
 
-  expect(detachedModeSelect.disabled).toBe(disabled);
-  expect(detachedModeTrigger?.disabled).toBe(disabled);
+  expect(detachedModeButtons.length).toBe(2);
+  expect(Array.from(detachedModeButtons).every((btn) => btn.disabled === disabled)).toBe(true);
+  expect(detachedModeSegmented.getAttribute("aria-disabled")).toBe(String(disabled));
   expect(detachedModeRow?.classList.contains("is-disabled")).toBe(disabled);
   expect(detachedModeRow?.title).toBe(disabled ? "仅在页内覆盖模式生效" : "");
 

@@ -304,10 +304,12 @@ async function openReaderAsrSetup(deps: SetupFlowDeps): Promise<void> {
   });
   if (effectiveKind === "disabled") {
     setStatus(elements, "可在此调整「无字幕语音转写」策略（设为「全部自动」后打开无字幕视频将自动转写）");
-    const trigger = elements.asrAutoFallback.parentElement?.querySelector<HTMLButtonElement>(
+    const focusTarget = elements.asrAutoFallback.querySelector<HTMLButtonElement>(
+      '[role="tab"][aria-selected="true"]'
+    ) ?? elements.asrAutoFallback.parentElement?.querySelector<HTMLButtonElement>(
       ".custom-select-trigger"
-    );
-    (trigger ?? elements.asrAutoFallback).focus();
+    ) ?? elements.asrAutoFallback;
+    focusTarget.focus();
     return;
   }
   const banner =

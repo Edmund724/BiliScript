@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliMenuIconSize
 import com.biliscript.android.ui.theme.BiliMenuTextIndent
+import com.biliscript.android.ui.theme.BiliSegmentOption
+import com.biliscript.android.ui.theme.BiliSegmentedControl
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -548,6 +550,49 @@ internal fun <T> SettingsOptionPickerDialog(
             BiliSecondaryButton(text = "关闭", onClick = onDismiss)
         }
     )
+}
+
+@Composable
+internal fun <T> SettingsSegmentedField(
+    title: String,
+    options: List<BiliSegmentOption<T>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    testTag: String? = null,
+    searchKey: String? = null
+) {
+    val colors = BiliScriptTheme.colors
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (searchKey != null) Modifier.settingsSearchAnchor(searchKey) else Modifier),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) colors.textPrimary else colors.textFaint
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            }
+        }
+        BiliSegmentedControl(
+            options = options,
+            selected = selected,
+            onSelect = onSelect,
+            enabled = enabled,
+            modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

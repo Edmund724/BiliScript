@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
+import { clickSegmentedOption, segmentedOptions, segmentedValue } from "../helpers/settings-segmented.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
 
@@ -281,11 +282,10 @@ describe("设置项即时保存与生效", () => {
     });
     const host = await mountPanel();
 
-    const asrSelect = host.querySelector<HTMLSelectElement>("#asrAutoFallback")!;
     const paidToggle = host.querySelector<HTMLInputElement>("#allowPaidSearchProviders")!;
     const maxCallsSlider = host.querySelector<HTMLInputElement>("#webSearchMaxToolCalls")!;
-    expect(asrSelect.value).toBe("always");
-    expect(Array.from(asrSelect.options).map((o) => o.value)).toEqual(["always", "on-demand", "manual"]);
+    expect(segmentedValue(host, "asrAutoFallback")).toBe("always");
+    expect(segmentedOptions(host, "asrAutoFallback").map(([value]) => value)).toEqual(["always", "on-demand", "manual"]);
     expect(paidToggle.checked).toBe(false);
 
     expect(() => {
@@ -300,7 +300,7 @@ describe("设置项即时保存与生效", () => {
       }
     }).not.toThrow();
 
-    expect(asrSelect.value).toBe("always");
+    expect(segmentedValue(host, "asrAutoFallback")).toBe("always");
     expect(paidToggle.checked).toBe(true);
     expect(maxCallsSlider.value).toBe("5");
   });
@@ -315,17 +315,14 @@ describe("设置项即时保存与生效", () => {
       }
     });
     const host = await mountPanel();
-    const asrSelect = host.querySelector<HTMLSelectElement>("#asrAutoFallback")!;
-    expect(asrSelect.value).toBe("on-demand");
+    expect(segmentedValue(host, "asrAutoFallback")).toBe("on-demand");
 
-    asrSelect.value = "manual";
-    asrSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "asrAutoFallback", "manual");
     await waitForFast(() => {
       expect(saved).toContainEqual({ asrAutoFallback: "manual" });
     });
 
-    asrSelect.value = "always";
-    asrSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "asrAutoFallback", "always");
     await waitForFast(() => {
       expect(saved).toContainEqual({ asrAutoFallback: "always" });
     });
@@ -341,15 +338,13 @@ describe("设置项即时保存与生效", () => {
       }
     });
     const host = await mountPanel();
-    const select = host.querySelector<HTMLSelectElement>("#ocrEnabled")!;
-    expect(select.value).toBe("true");
-    expect(Array.from(select.options).map((option) => [option.value, option.textContent])).toEqual([
+    expect(segmentedValue(host, "ocrEnabled")).toBe("true");
+    expect(segmentedOptions(host, "ocrEnabled")).toEqual([
       ["true", "优先识别画面字幕"],
       ["false", "优先语音转写"]
     ]);
 
-    select.value = "false";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "ocrEnabled", "false");
     await waitForFast(() => {
       expect(saved).toContainEqual({ ocrEnabled: false });
     });
@@ -809,7 +804,7 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
     const host = await mountPanel();
 
     await waitForFast(() => {
-      expect(host.querySelector<HTMLSelectElement>("#overviewSummaryMode")?.value).toBe("fast");
+      expect(segmentedValue(host, "overviewSummaryMode")).toBe("fast");
     });
     host.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
     const statusCallsBefore = sent.filter((m) => m.type === "agent-bridge-status").length;
@@ -834,7 +829,7 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
     await waitForFast(() => {
       expect(sent.filter((m) => m.type === "agent-bridge-status").length).toBeGreaterThan(statusCallsBefore);
       expect(host.querySelector<HTMLElement>("#agentSettingsSummary")?.textContent).toBe("已连接");
-      expect(host.querySelector<HTMLSelectElement>("#overviewSummaryMode")?.value).toBe("deep");
+      expect(segmentedValue(host, "overviewSummaryMode")).toBe("deep");
     });
   });
 
@@ -919,7 +914,7 @@ describe("系统提示词留空与恢复默认按钮", () => {
 });
 
 describe("设置标量控件与模型选择持久化失败回退及乱序守卫", () => {
-  it("select（readerTheme / readerPalette）落盘失败时原子回退内存态、DOM、视觉副作用、联动禁用态与摘要", async () => {
+  it("choice（readerTheme 下拉 / readerPalette 分段）落盘失败时原子回退内存态、DOM、视觉副作用、联动禁用态与摘要", async () => {
     installMessageBus({
       "get-settings": () => ({
         ok: true,
@@ -934,7 +929,6 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     const host = await mountPanel();
 
     const themeSelect = host.querySelector<HTMLSelectElement>("#readerTheme")!;
-    const paletteSelect = host.querySelector<HTMLSelectElement>("#readerPalette")!;
     const glowToggle = host.querySelector<HTMLInputElement>("#chatInputGlow")!;
 
     themeSelect.value = "dark";
@@ -949,11 +943,12 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     expect(themeSelect.value).toBe("bilibili");
     expect(state.reader.readingThemeMode).toBe("bilibili");
 
-    paletteSelect.value = "editorial";
-    paletteSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "readerPalette", "editorial");
+    expect(glowToggle.disabled).toBe(true);
 
     await waitForFast(() => {
-      expect(paletteSelect.value).toBe("flyme");
+      expect(segmentedValue(host, "readerPalette")).toBe("flyme");
+      expect(glowToggle.disabled).toBe(false);
     });
     expect(state.settings.readerPalette).toBe("flyme");
     expect(state.reader.readingPalette).toBe("flyme");

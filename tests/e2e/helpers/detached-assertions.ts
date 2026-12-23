@@ -97,17 +97,25 @@ export async function setSettingsSelectValue(
   doc: Document,
   id: string,
   value: string
-): Promise<HTMLSelectElement> {
-  const select = doc.getElementById(id) as HTMLSelectElement | null;
-  expect(select).not.toBeNull();
-  if (!select) {
-    throw new Error(`Missing select #${id}`);
+): Promise<HTMLElement> {
+  const control = doc.getElementById(id);
+  expect(control).not.toBeNull();
+  if (!control) {
+    throw new Error(`Missing settings control #${id}`);
   }
-  select.value = value;
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+  if (control.tagName === "SELECT") {
+    const select = control as HTMLSelectElement;
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  } else {
+    const tab = Array.from(control.querySelectorAll<HTMLButtonElement>('button[role="tab"]'))
+      .find((btn) => btn.dataset.value === value);
+    if (!tab) throw new Error(`Missing segment "${value}" in #${id}`);
+    tab.click();
+  }
   await harness.flushStyles([doc]);
   await harness.flushTimersAndMicrotasks(80);
-  return select;
+  return control;
 }
 
 export async function setSettingsCheckboxValue(

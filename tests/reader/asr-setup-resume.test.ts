@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
+import { clickSegmentedOption } from "../helpers/settings-segmented.js";
 
 vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))
@@ -260,14 +261,14 @@ describe("openReaderAsrSetup：非全部自动 → 策略选择器定位路径",
     });
     await panel.openReaderAsrSetup();
     expect(document.querySelector(".provider-editor-dialog")).toBeNull();
-    const select = host.querySelector<HTMLSelectElement>("#asrAutoFallback");
-    expect(select).not.toBeNull();
-    const trigger = select!.parentElement?.querySelector<HTMLButtonElement>(".custom-select-trigger");
-    expect(document.activeElement).toBe(trigger ?? select);
+    const segmented = host.querySelector<HTMLElement>("#asrAutoFallback");
+    expect(segmented).not.toBeNull();
+    expect(document.activeElement).toBe(
+      segmented!.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')
+    );
     expect(leaf.peekAsrSetupResumeToken()).toMatchObject({ kind: "disabled" });
 
-    select!.value = "always";
-    select!.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "asrAutoFallback", "always");
     await vi.waitFor(() => {
       expect(refresh).toHaveBeenCalledTimes(1);
     });
@@ -282,9 +283,7 @@ describe("openReaderAsrSetup：非全部自动 → 策略选择器定位路径",
       "save-settings": () => ({ ok: false, error: "写入失败" })
     });
     await panel.openReaderAsrSetup();
-    const select = host.querySelector<HTMLSelectElement>("#asrAutoFallback")!;
-    select.value = "always";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "asrAutoFallback", "always");
     await vi.waitFor(() => {
       expect(core.state.reader.readingSettingsExpanded).toBe(true);
     });

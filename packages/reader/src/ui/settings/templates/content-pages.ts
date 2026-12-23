@@ -11,9 +11,11 @@ import { SILICONFLOW_API_KEY_URL } from "@biliscript/core/settings/presets";
 import { NOTE_PROMPT_PRESET_OPTIONS } from "@biliscript/core/notes/note-prompts";
 import { NOTE_TEMPLATE_VARIABLES_HELP } from "@biliscript/core/notes/template-defaults";
 import { DOWNLOAD_FORMAT_VALUES, SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS } from "@biliscript/core/settings/defaults";
+import { BILINGUAL_DISPLAY_ORDER_OPTIONS } from "@biliscript/core/settings/interpret-subtitle-preferences";
 import { READING_RESET_ICON } from "../../reading-icons.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 import { CHEVRON_DOWN_SVG } from "./shell-and-root.js";
+import { renderSettingsSegmented } from "./segmented.js";
 
 export function buildContentPagesHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
@@ -118,13 +120,12 @@ export function buildContentPagesHtml(): string {
               <a class="biliscript-reading-mini-btn biliscript-set-inline-link" href="${SILICONFLOW_API_KEY_URL}" target="_blank" rel="noopener noreferrer">获取 Key ↗</a>
             </div>
           </div>
-          <div class="biliscript-set-row" data-setting-key="subtitle.bilingualOrder">
-            <label class="biliscript-set-label" for="${ids.bilingualDisplayOrder}">双语上下顺序</label>
-            <select id="${ids.bilingualDisplayOrder}" class="biliscript-set-select">
-              <option value="original-first">主轨/原文在上</option>
-              <option value="translation-first">副轨/译文在上</option>
-            </select>
-          </div>
+          ${renderSettingsSegmented({
+            id: ids.bilingualDisplayOrder,
+            label: "双语上下顺序",
+            settingKey: "subtitle.bilingualOrder",
+            items: BILINGUAL_DISPLAY_ORDER_OPTIONS
+          })}
         </div>
         <div class="biliscript-set-card biliscript-set-collapsible" data-settings-collapsible="subtitle-glossary" data-expanded="false">
           <button
@@ -215,13 +216,15 @@ export function buildContentPagesHtml(): string {
       <section class="biliscript-set-group" data-settings-section="note-export">
         <div class="biliscript-set-h">模板与导出</div>
         <div class="biliscript-set-card">
-          <div class="biliscript-set-row" data-setting-key="notes.exportTarget">
-            <label class="biliscript-set-label" for="${ids.noteExportTarget}">笔记导出目标</label>
-            <select id="${ids.noteExportTarget}" class="biliscript-set-select">
-              <option value="download">下载本地 .md</option>
-              <option value="obsidian">写入 Obsidian</option>
-            </select>
-          </div>
+          ${renderSettingsSegmented({
+            id: ids.noteExportTarget,
+            label: "笔记导出目标",
+            settingKey: "notes.exportTarget",
+            items: [
+              { value: "download", label: "下载本地 .md" },
+              { value: "obsidian", label: "写入 Obsidian" }
+            ]
+          })}
 
           <div class="biliscript-set-row" data-setting-key="notes.downloadSubdir">
             <label class="biliscript-set-label" for="${ids.noteDownloadSubdir}">下载子目录</label>
@@ -378,13 +381,15 @@ export function buildOverviewPreferencesHtml(): string {
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
-          <div class="biliscript-set-row" data-setting-key="overview.summaryMode">
-            <label class="biliscript-set-label" for="${ids.overviewSummaryMode}">总结默认</label>
-            <select id="${ids.overviewSummaryMode}" class="biliscript-set-select">
-              <option value="fast">快速</option>
-              <option value="deep">深入</option>
-            </select>
-          </div>
+          ${renderSettingsSegmented({
+            id: ids.overviewSummaryMode,
+            label: "总结默认",
+            settingKey: "overview.summaryMode",
+            items: [
+              { value: "fast", label: "快速" },
+              { value: "deep", label: "深入" }
+            ]
+          })}
           <p class="biliscript-set-hint">深入的档位跟随对话</p>
           <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="overview.aiSummary">
             <span class="biliscript-toggle-text">AI 生成全片简介</span>

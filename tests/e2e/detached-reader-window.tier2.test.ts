@@ -1270,14 +1270,14 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
       expect(h.storage.localMap.size).toBe(0);
     });
 
-    it("T2-F22-05: external storage.onChanged for detachedWindowMode updates settings UI select when docked", async () => {
+    it("T2-F22-05: external storage.onChanged for detachedWindowMode updates settings UI segmented control when docked", async () => {
       const h = await bootHarness({ sync: { detachedWindowMode: "pip" } });
       await h.openReaderInPage();
       const doc = await h.openSettingsInActiveHost();
       h.storage.emitExternalChange("sync", "detachedWindowMode", "pip", "popup");
       await h.flushTimersAndMicrotasks(80);
-      const select = doc.getElementById("detachedWindowMode") as HTMLSelectElement | null;
-      expect(select?.value).toBe("popup");
+      const selected = doc.querySelector('#detachedWindowMode [role="tab"][aria-selected="true"]');
+      expect((selected as HTMLElement | null)?.dataset.value).toBe("popup");
     });
   });
 

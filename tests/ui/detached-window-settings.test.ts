@@ -4,6 +4,7 @@ import { DETACHED_WINDOW_BOUNDS_KEY } from "../../apps/extension/src/core/detach
 import * as activeHost from "@biliscript/reader/shared/active-host";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
+import { clickSegmentedOption, segmentedValue } from "../helpers/settings-segmented.js";
 
 type SentMessage = { type: string; settings?: Record<string, unknown>; [key: string]: unknown };
 
@@ -46,15 +47,13 @@ describe("detachedWindowMode 设置控件与偏好重置", () => {
     const { host, sent } = await mountPanel({ detachedWindowMode: "popup" });
 
     const subpage = host.querySelector("#biliscriptSettingsSubpageAppearance")!;
-    const select = subpage.querySelector<HTMLSelectElement>("#detachedWindowMode")!;
-    expect(select).toBeTruthy();
+    const segmented = subpage.querySelector<HTMLElement>("#detachedWindowMode")!;
+    expect(segmented.getAttribute("role")).toBe("tablist");
     await waitForFast(() => {
-      expect(select.value).toBe("popup");
+      expect(segmentedValue(subpage, "detachedWindowMode")).toBe("popup");
     });
 
-    const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;
-    const pipOption = wrapper.querySelector<HTMLElement>('.custom-select-option[data-value="pip"]')!;
-    fireClick(pipOption);
+    clickSegmentedOption(subpage, "detachedWindowMode", "pip");
 
     await waitForFast(() => {
       expect(
@@ -73,7 +72,7 @@ describe("detachedWindowMode 设置控件与偏好重置", () => {
         "sync"
       );
     }
-    expect(select.value).toBe("popup");
+    expect(segmentedValue(subpage, "detachedWindowMode")).toBe("popup");
   });
 
   it("停靠态切换不触发模式迁移钩子；独立窗口态下在 change 同步栈内立即触发 requestDetachedModeSwitch", async () => {
@@ -83,10 +82,8 @@ describe("detachedWindowMode 设置控件与偏好重置", () => {
     });
 
     const { host, sent } = await mountPanel({ detachedWindowMode: "pip" });
-    const select = host.querySelector<HTMLSelectElement>("#detachedWindowMode")!;
 
-    select.value = "popup";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "detachedWindowMode", "popup");
     expect(switchEvents).toEqual([]);
 
     const detachedDoc = document.implementation.createHTMLDocument("Detached");
@@ -94,8 +91,7 @@ describe("detachedWindowMode 设置控件与偏好重置", () => {
     activeHost.setActiveReaderHost(detachedDoc, detachedWin);
 
     const saveCountBefore = sent.filter((message) => message.type === "save-settings").length;
-    select.value = "pip";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "detachedWindowMode", "pip");
 
     expect(switchEvents).toEqual(["pip"]);
     expect(sent.filter((message) => message.type === "save-settings").length).toBeGreaterThan(
@@ -121,9 +117,7 @@ describe("detachedWindowMode 设置控件与偏好重置", () => {
       const detachedWin = { closed: false } as unknown as Window;
       activeHost.setActiveReaderHost(detachedDoc, detachedWin);
 
-      const select = host.querySelector<HTMLSelectElement>("#detachedWindowMode")!;
-      select.value = "popup";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      clickSegmentedOption(host, "detachedWindowMode", "popup");
       await flushMicrotasks();
       expect(unhandled).toEqual([]);
     } finally {
@@ -150,9 +144,7 @@ describe("detachedWindowMode 设置控件与偏好重置", () => {
       activeHost.setActiveReaderHost(detachedDoc, detachedWin);
 
       const sentBefore = sent.length;
-      const select = host.querySelector<HTMLSelectElement>("#detachedWindowMode")!;
-      select.value = "popup";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      clickSegmentedOption(host, "detachedWindowMode", "popup");
 
       await waitForFast(() => {
         expect(

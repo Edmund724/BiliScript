@@ -628,7 +628,7 @@ class SettingsCenterAndBackupTest {
 
             composeRule.onNodeWithTag("settings_entry_overview_chat").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_overview_chat").assertIsDisplayed()
-            composeRule.onNodeWithTag("settings_overview_summary_mode_picker").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_overview_summary_mode_segment").performScrollTo()
             composeRule.onNodeWithText("深入").performClick()
             composeRule.waitUntil(5_000) { store.settings.value.overviewSummaryMode == "deep" }
             composeRule.onNodeWithTag("settings_overview_comments_toggle").performScrollTo().performClick()

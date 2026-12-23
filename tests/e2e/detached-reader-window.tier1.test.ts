@@ -1365,12 +1365,12 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       expect(SETTINGS_PASSTHROUGH_KEYS).not.toContain("detachedWindowMode");
     });
 
-    it("T1-F22-05: settings UI hydrates detachedWindowMode select from sync storage", async () => {
+    it("T1-F22-05: settings UI hydrates detachedWindowMode segmented control from sync storage", async () => {
       const h = await bootHarness({ sync: { detachedWindowMode: "popup" } });
       await h.openReaderInPage();
       const doc = await h.openSettingsInActiveHost();
-      const select = doc.getElementById("detachedWindowMode") as HTMLSelectElement | null;
-      expect(select?.value).toBe("popup");
+      const selected = doc.querySelector('#detachedWindowMode [role="tab"][aria-selected="true"]');
+      expect((selected as HTMLElement | null)?.dataset.value).toBe("popup");
     });
   });
 
@@ -1506,13 +1506,13 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       expect(h.storage.localMap.has(EXPECTED_BOUNDS_KEY)).toBe(false);
     });
 
-    it("T1-F25-03: confirm reset updates detachedWindowMode UI select back to pip", async () => {
+    it("T1-F25-03: confirm reset updates detachedWindowMode UI segmented control back to pip", async () => {
       const h = await bootHarness({ sync: { detachedWindowMode: "popup" } });
       await h.openReaderInPage();
       const doc = await h.openSettingsInActiveHost();
       await clickResetAndSettle(h, doc, true);
-      const select = doc.getElementById("detachedWindowMode") as HTMLSelectElement | null;
-      expect(select?.value).toBe("pip");
+      const selected = doc.querySelector('#detachedWindowMode [role="tab"][aria-selected="true"]');
+      expect((selected as HTMLElement | null)?.dataset.value).toBe("pip");
     });
 
     it("T1-F25-04: next detach after reset recalculates initial default geometry", async () => {

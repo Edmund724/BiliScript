@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
+import { clickSegmentedOption } from "../helpers/settings-segmented.js";
 import {
   flushMicrotasks,
   resetSettingsPanelState
@@ -62,11 +63,10 @@ describe("设置抽屉：视频笔记 7 项控件读写、联动与摘要", () =
     });
 
     const quickActionToggle = host.querySelector<HTMLInputElement>("#enablePlayerAiQuickAction")!;
-    const actionMode = host.querySelector<HTMLSelectElement>("#playerAiActionMode")!;
+    const actionMode = host.querySelector<HTMLElement>("#playerAiActionMode")!;
     const actionModeRow = actionMode.closest<HTMLElement>(".biliscript-set-row")!;
     const quickPrompt = host.querySelector<HTMLTextAreaElement>("#playerAiQuickPrompt")!;
     const autoExport = host.querySelector<HTMLInputElement>("#playerAiAutoExportNote")!;
-    const exportTarget = host.querySelector<HTMLSelectElement>("#noteExportTarget")!;
     const subdir = host.querySelector<HTMLInputElement>("#noteDownloadSubdir")!;
     const subdirRow = subdir.closest<HTMLElement>(".biliscript-set-row")!;
     const obsidianVault = host.querySelector<HTMLInputElement>("#obsidianVaultName")!;
@@ -87,8 +87,11 @@ describe("设置抽屉：视频笔记 7 项控件读写、联动与摘要", () =
 
     expect(host.querySelector("#noteExportCopyBtn")).toBeNull();
     expect(host.querySelector("#noteExportObsidianBtn")).toBeNull();
+    const actionModeDisabled = () =>
+      Array.from(actionMode.querySelectorAll<HTMLButtonElement>('button[role="tab"]')).every((btn) => btn.disabled);
+
     expect(actionModeRow.hidden).toBe(false);
-    expect(actionMode.disabled).toBe(false);
+    expect(actionModeDisabled()).toBe(false);
     expect(quickPrompt.hidden).toBe(false);
     expect(customPromptRow.hidden).toBe(true);
     expect(subdir.disabled).toBe(false);
@@ -100,21 +103,19 @@ describe("设置抽屉：视频笔记 7 项控件读写、联动与摘要", () =
 
     quickActionToggle.click();
     expect(actionModeRow.hidden).toBe(true);
-    expect(actionMode.disabled).toBe(true);
+    expect(actionModeDisabled()).toBe(true);
     expect(quickPrompt.hidden).toBe(true);
     quickActionToggle.click();
     expect(actionModeRow.hidden).toBe(false);
-    expect(actionMode.disabled).toBe(false);
+    expect(actionModeDisabled()).toBe(false);
 
-    actionMode.value = "overview";
-    actionMode.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "playerAiActionMode", "overview");
     expect(quickPrompt.hidden).toBe(true);
     expect(
       host.querySelector("[data-settings-section='overview'] .biliscript-set-hint")?.textContent?.trim()
     ).toBe("深入的档位跟随对话");
 
-    actionMode.value = "note";
-    actionMode.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "playerAiActionMode", "note");
     expect(quickPrompt.hidden).toBe(true);
 
     autoExport.click();
@@ -130,8 +131,7 @@ describe("设置抽屉：视频笔记 7 项控件读写、联动与摘要", () =
     keyframes.click();
     noteDateToggle.click();
 
-    exportTarget.value = "obsidian";
-    exportTarget.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "noteExportTarget", "obsidian");
     expect(noteDateRow.hidden).toBe(false);
     expect(noteDateToggle.disabled).toBe(false);
     expect(subdir.disabled).toBe(true);

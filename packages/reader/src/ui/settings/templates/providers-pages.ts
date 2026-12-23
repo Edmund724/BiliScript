@@ -1,9 +1,11 @@
 import { READING_RESET_ICON } from "../../reading-icons.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
+import { ASR_AUTO_FALLBACK_LABELS, ASR_AUTO_FALLBACK_MODES } from "@biliscript/core/settings/defaults";
 import {
   SILICONFLOW_SENSEVOICE_MODEL_ID,
   VAD_TIMESTAMP_HINT_LABEL
 } from "@biliscript/core/settings/presets";
+import { renderSettingsSegmented } from "./segmented.js";
 
 export function buildProvidersPagesHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
@@ -15,21 +17,25 @@ export function buildProvidersPagesHtml(): string {
       <section id="${ids.subtitleRecognitionStrategy}" class="biliscript-set-group" data-settings-section="recognition-strategy">
         <div class="biliscript-set-h">识别策略</div>
         <div class="biliscript-set-card">
-          <div class="biliscript-set-row" data-settings-item="asr-auto-fallback" data-setting-key="asr.autoFallback">
-            <label class="biliscript-set-label" for="${ids.asrAutoFallback}">无字幕语音转写</label>
-            <select id="${ids.asrAutoFallback}" class="biliscript-set-select" aria-label="无字幕语音转写策略">
-              <option value="always">全部自动</option>
-              <option value="on-demand">按需自动</option>
-              <option value="manual">从不自动</option>
-            </select>
-          </div>
-          <div class="biliscript-set-row" data-settings-item="ocr-priority" data-setting-key="ocr.enabled">
-            <label class="biliscript-set-label" for="${ids.ocrEnabled}">画面字幕优先级</label>
-            <select id="${ids.ocrEnabled}" class="biliscript-set-select" aria-label="画面字幕优先级" aria-describedby="${ids.ocrHint}">
-              <option value="true">优先识别画面字幕</option>
-              <option value="false">优先语音转写</option>
-            </select>
-          </div>
+          ${renderSettingsSegmented({
+            id: ids.asrAutoFallback,
+            label: "无字幕语音转写",
+            ariaLabel: "无字幕语音转写策略",
+            settingKey: "asr.autoFallback",
+            item: "asr-auto-fallback",
+            items: ASR_AUTO_FALLBACK_MODES.map((value) => ({ value, label: ASR_AUTO_FALLBACK_LABELS[value] }))
+          })}
+          ${renderSettingsSegmented({
+            id: ids.ocrEnabled,
+            label: "画面字幕优先级",
+            ariaDescribedby: ids.ocrHint,
+            settingKey: "ocr.enabled",
+            item: "ocr-priority",
+            items: [
+              { value: "true", label: "优先识别画面字幕" },
+              { value: "false", label: "优先语音转写" }
+            ]
+          })}
           <p id="${ids.ocrHint}" class="biliscript-set-hint">仅限 B 站普通投稿。每台设备需下载约 6.3 MB 模型，识别时可能额外加载整片（最高 720p）。画面仅在本机处理，识别文字按现有 AI 设置使用。</p>
         </div>
       </section>

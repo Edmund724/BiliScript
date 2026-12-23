@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
+import { clickSegmentedOption, segmentedOptions, segmentedValue } from "../helpers/settings-segmented.js";
 import type { TestState, ChromeRuntimeStub } from "./reader-test-env.js";
 
 let state: TestState;
@@ -477,16 +478,15 @@ describe("主题：只剩明暗一轴", () => {
     const appearance = document.querySelector<HTMLElement>('.biliscript-set-group[data-settings-section="appearance"]');
     expect(appearance, "外观分区应存在").toBeTruthy();
     expect(appearance?.querySelector(".biliscript-set-h")?.textContent?.startsWith("外观")).toBe(true);
-    const paletteSelect = appearance!.querySelector<HTMLSelectElement>("#readerPalette")!;
-    expect(paletteSelect).toBeTruthy();
-    expect([...paletteSelect.options].map((option) => option.value)).toEqual([
+    const paletteSegmented = appearance!.querySelector<HTMLElement>("#readerPalette")!;
+    expect(paletteSegmented).toBeTruthy();
+    expect(segmentedOptions(appearance!, "readerPalette").map(([value]) => value)).toEqual([
       "flyme",
       "editorial"
     ]);
-    expect(paletteSelect.value).toBe("editorial");
+    await vi.waitFor(() => expect(segmentedValue(appearance!, "readerPalette")).toBe("editorial"));
 
-    paletteSelect.value = "flyme";
-    paletteSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(appearance!, "readerPalette", "flyme");
     expect(document.getElementById("biliscriptSettingsSaveBtn")).toBeNull();
     await vi.waitFor(() => {
       expect(saveSettingsPayload).not.toBeNull();
@@ -566,8 +566,9 @@ describe("主题：只剩明暗一轴", () => {
       expect(sentTypes).toContain("search-providers-list");
     });
 
-    const paletteSelect = document.querySelector<HTMLSelectElement>("#readerPalette")!;
-    expect(paletteSelect.value).toBe("flyme");
+    await vi.waitFor(() => {
+      expect(segmentedValue(document, "readerPalette")).toBe("flyme");
+    });
   });
   it("设置抽屉：文摘排版滑块与重置键渲染、滑动即时预览与重置恢复", async () => {
     transitionReaderShell("open");

@@ -3,6 +3,7 @@ import { READING_RESET_ICON } from "../../reading-icons.js";
 import { renderUiIcon } from "../../icon-registry.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 import { CHEVRON_RIGHT_SVG } from "./shell-and-root.js";
+import { renderSettingsSegmented } from "./segmented.js";
 
 function settingChip(id: string, text: string, item?: string, key?: string): string {
   return `<label class="biliscript-toggle-row biliscript-setting-chip"${item ? ` data-settings-item="${item}"` : ""}${key ? ` data-setting-key="${key}"` : ""}>
@@ -31,13 +32,15 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </select>
           </div>
 
-          <div class="biliscript-set-row" data-setting-key="appearance.palette">
-            <label class="biliscript-set-label" for="${ids.readerPalette}">外观色板</label>
-            <select id="${ids.readerPalette}" class="biliscript-set-select">
-              <option value="flyme">蓝雾玻璃</option>
-              <option value="editorial">数字刊物</option>
-            </select>
-          </div>
+          ${renderSettingsSegmented({
+            id: ids.readerPalette,
+            label: "外观色板",
+            settingKey: "appearance.palette",
+            items: [
+              { value: "flyme", label: "蓝雾玻璃" },
+              { value: "editorial", label: "数字刊物" }
+            ]
+          })}
 
           <div class="biliscript-set-row biliscript-content-width-row" role="group" aria-label="内容宽度" data-setting-key="appearance.contentWidth">
             <span class="biliscript-set-label">内容宽度</span>
@@ -97,13 +100,15 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </div>
           </div>
 
-          <div class="biliscript-set-row" data-setting-key="appearance.detachedWindowMode">
-            <label class="biliscript-set-label" for="${ids.detachedWindowMode}">独立窗口模式</label>
-            <select id="${ids.detachedWindowMode}" class="biliscript-set-select">
-              <option value="pip">置顶画中画</option>
-              <option value="popup">普通窗口</option>
-            </select>
-          </div>
+          ${renderSettingsSegmented({
+            id: ids.detachedWindowMode,
+            label: "独立窗口模式",
+            settingKey: "appearance.detachedWindowMode",
+            items: [
+              { value: "pip", label: "置顶画中画" },
+              { value: "popup", label: "普通窗口" }
+            ]
+          })}
         </div>
         <p id="${ids.sidePanelOverlayOnlyHint}" class="biliscript-set-hint" data-settings-item="side-panel-overlay-only-hint" hidden>开启浏览器侧边栏模式后，独立窗口按钮与独立窗口模式仅在页内覆盖模式生效</p>
       </section>
@@ -160,14 +165,17 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </div>
           </div>
 
-          <div class="biliscript-set-row" data-settings-item="player-ai-action-mode" data-setting-key="player.aiActionMode">
-            <label class="biliscript-set-label" for="${ids.playerAiActionMode}">AI 按钮点击动作</label>
-            <select id="${ids.playerAiActionMode}" class="biliscript-set-select">
-              <option value="summary">当场总结</option>
-              <option value="note">生成视频笔记</option>
-              <option value="overview">生成视频概览</option>
-            </select>
-          </div>
+          ${renderSettingsSegmented({
+            id: ids.playerAiActionMode,
+            label: "AI 按钮点击动作",
+            settingKey: "player.aiActionMode",
+            item: "player-ai-action-mode",
+            items: [
+              { value: "summary", label: "当场总结" },
+              { value: "note", label: "生成视频笔记" },
+              { value: "overview", label: "生成视频概览" }
+            ]
+          })}
 
           <div class="biliscript-set-row biliscript-set-row-stack" data-settings-item="player-ai-quick-prompt" data-setting-key="player.aiQuickPrompt">
             <label class="biliscript-set-label" for="${ids.playerAiQuickPrompt}">AI 快捷提示词</label>

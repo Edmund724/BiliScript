@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus, type BusResponder } from "../helpers/settings-panel-bus.js";
+import { clickSegmentedOption, segmentedValue } from "../helpers/settings-segmented.js";
 
 type SentMessage = {
   type: string;
@@ -314,26 +315,23 @@ describe("Wave 2 [P1-1]: 概览总结默认选择器及失败回滚", () => {
       }
     });
 
-    const select = host.querySelector<HTMLSelectElement>("#overviewSummaryMode")!;
     await waitForFast(() => {
-      expect(select.value).toBe("fast");
+      expect(segmentedValue(host, "overviewSummaryMode")).toBe("fast");
     });
 
-    select.value = "deep";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "overviewSummaryMode", "deep");
     await waitForFast(() => {
       expect(sent.some((m) => m.type === "save-settings" && m.settings?.overviewSummaryMode === "deep")).toBe(true);
     });
 
     failSave = true;
-    select.value = "fast";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "overviewSummaryMode", "fast");
     await waitForFast(() => {
       expect(statusEl(host).dataset.error).toBe("true");
     });
     expect(statusEl(host).textContent).toBe("保存总结默认失败");
     await waitForFast(() => {
-      expect(select.value).toBe("deep");
+      expect(segmentedValue(host, "overviewSummaryMode")).toBe("deep");
     });
   });
 });

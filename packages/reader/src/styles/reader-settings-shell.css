@@ -325,8 +325,28 @@
     transform: translate3d(var(--pill-pad-x, var(--biliscript-space-xs)), 0, 0);
   }
 
+  .biliscript-set-row-stack > .biliscript-settings-segmented {
+    width: 100%;
+  }
+
+  .biliscript-set-row-stack .biliscript-settings-segmented-tab {
+    padding-inline: var(--biliscript-space-xs);
+  }
+
+  .biliscript-settings-segmented[data-segment-count="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .biliscript-settings-segmented[data-segment-count="3"] > .biliscript-seg-indicator {
+    width: calc((100% - 2 * var(--pill-pad-x, var(--biliscript-space-xs)) - 2 * var(--pill-gap, var(--bs-gap-detail))) / 3);
+  }
+
   .biliscript-settings-segmented[data-active-index="1"] > .biliscript-seg-indicator {
     transform: translate3d(calc(var(--pill-pad-x, var(--biliscript-space-xs)) + 100% + var(--pill-gap, var(--bs-gap-detail))), 0, 0);
+  }
+
+  .biliscript-settings-segmented[data-active-index="2"] > .biliscript-seg-indicator {
+    transform: translate3d(calc(var(--pill-pad-x, var(--biliscript-space-xs)) + 200% + 2 * var(--pill-gap, var(--bs-gap-detail))), 0, 0);
   }
 
   .biliscript-settings-segmented[data-seg-gl-active="1"] > .biliscript-seg-indicator {

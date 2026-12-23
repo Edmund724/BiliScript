@@ -32,6 +32,7 @@ import com.biliscript.android.export.videoTargets
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliSegmentOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -101,24 +102,26 @@ internal fun VideoOpeningSettings(store: ReaderStore) {
     val opening = current ?: return
     val context = LocalContext.current
     SettingsGroupCard(title = "打开视频") {
-        SettingsPickerRow(
+        SettingsSegmentedField(
             title = "视频打开方式",
-            options = VideoOpenMode.entries.map { SettingsOption(it, it.label) },
+            options = VideoOpenMode.entries.map {
+                BiliSegmentOption(it, if (it == VideoOpenMode.COPY) "复制字幕" else it.label)
+            },
             selected = opening.mode,
             onSelect = { store.setVideoOpening(opening.copy(mode = it)) },
-            testTag = "settings_video_open_mode",
+            testTag = "settings_video_open_mode_segment",
             searchKey = "overview.videoOpenMode"
         )
         if (opening.mode != VideoOpenMode.SHARE) return@SettingsGroupCard
         SettingsDivider()
-        SettingsPickerRow(
+        SettingsSegmentedField(
             title = "交付方式",
-            options = VideoDelivery.entries.map { SettingsOption(it, it.label) },
+            options = VideoDelivery.entries.map { BiliSegmentOption(it, it.label) },
             selected = opening.delivery,
             onSelect = {
                 if (it != opening.delivery) store.setVideoOpening(opening.copy(delivery = it, target = null))
             },
-            testTag = "settings_video_delivery",
+            testTag = "settings_video_delivery_segment",
             searchKey = "overview.videoDelivery"
         )
         SettingsDivider()

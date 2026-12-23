@@ -3,6 +3,7 @@ import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../../apps/extension/src/chat/s
 import { state } from "@biliscript/reader/state/page-state";
 import * as siteModule from "@biliscript/reader/shared/site";
 import { installSettingsPanelBus, type BusResponder } from "../helpers/settings-panel-bus.js";
+import { clickSegmentedOption } from "../helpers/settings-segmented.js";
 import {
   disposeReaderSettingsPanel,
   openAgentAddressSettings,
@@ -144,7 +145,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     }
   });
 
-  it("「字幕识别」单页平铺识别策略与语音转写、画面字幕，无分段控件；语音合成、联网搜索、实时伴看已按归属移出", async () => {
+  it("「字幕识别」单页平铺识别策略与语音转写、画面字幕，2–3 档策略直选呈现；语音合成、联网搜索、实时伴看已按归属移出", async () => {
     const host = await mountPanel();
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
     const rootView = host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!;
@@ -156,8 +157,9 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(recognitionView.hidden).toBe(false);
     expect(rootView.hidden).toBe(true);
     expect(title.textContent?.trim()).toBe("字幕识别");
-    expect(recognitionView.querySelector(".biliscript-settings-segmented")).toBeNull();
-    expect(recognitionView.querySelector('[role="tablist"]')).toBeNull();
+    expect(recognitionView.querySelectorAll(".biliscript-settings-segmented")).toHaveLength(2);
+    expect(recognitionView.querySelector("#asrAutoFallback")?.getAttribute("role")).toBe("tablist");
+    expect(recognitionView.querySelector("#ocrEnabled")?.getAttribute("role")).toBe("tablist");
     expect(recognitionView.querySelector('[data-settings-section="recognition-strategy"]')?.textContent).toContain("识别策略");
     expect(recognitionView.querySelector<HTMLElement>("#subtitleRecognitionAsrSection")?.hidden).toBe(false);
     expect(recognitionView.querySelector<HTMLElement>("#ocrPreferences")?.hidden).toBe(false);
@@ -345,7 +347,6 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
       }
     });
 
-    const palette = host.querySelector<HTMLSelectElement>("#readerPalette")!;
     const glow = host.querySelector<HTMLInputElement>("#chatInputGlow")!;
     const glowRow = glow.closest<HTMLElement>(".biliscript-toggle-row")!;
 
@@ -353,8 +354,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(glow.disabled).toBe(true);
     expect(glowRow.classList.contains("is-disabled")).toBe(true);
 
-    palette.value = "flyme";
-    palette.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSegmentedOption(host, "readerPalette", "flyme");
 
     expect(glow.disabled).toBe(false);
     expect(glowRow.classList.contains("is-disabled")).toBe(false);
