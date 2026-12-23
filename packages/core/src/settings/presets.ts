@@ -35,6 +35,7 @@ export interface AsrProviderPreset {
 export const SILICONFLOW_ASR_PRESET_ID = "siliconflow-sensevoice" as const;
 export const SILICONFLOW_SENSEVOICE_MODEL_ID = "FunAudioLLM/SenseVoiceSmall" as const;
 export const SILICONFLOW_SENSEVOICE_BADGE_LABEL = "免费 · VAD 辅助时间戳" as const;
+export const SILICONFLOW_SENSEVOICE_PLATFORM_BADGE_LABEL = "仅该模型免费 · VAD 辅助时间戳" as const;
 export const VAD_TIMESTAMP_HINT_LABEL = "VAD 辅助时间戳" as const;
 export const SILICONFLOW_SENSEVOICE_MODEL_NOTE =
   "FunAudioLLM/SenseVoiceSmall（免费 · VAD 辅助时间戳）：免费模型，自动通过前端 VAD 切片生成句级时间轴。" as const;
