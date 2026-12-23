@@ -198,6 +198,7 @@ describe("06 双语列表：双语关零行为差", () => {
     expect(row(0).querySelector(".biliscript-reading-time")?.nextElementSibling).toBe(textSpan(0));
     expect(row(0).querySelector(".biliscript-subtitle-actions")).toBeNull();
     expect(actions?.querySelector('button[aria-label="朗读原文"]')).not.toBeNull();
+    expect(actions?.lastElementChild?.getAttribute("data-speech-action")).toBe("original");
     expect(actions?.contains(edit)).toBe(true);
     expect(edit?.classList.contains("biliscript-subtitle-edit-btn")).toBe(true);
     expect(edit?.classList.contains("is-text")).toBe(false);
@@ -220,7 +221,8 @@ describe("06 双语列表：双语关零行为差", () => {
     expect(edit?.classList.contains("is-text")).toBe(false);
     expect(edit?.dataset.ocrAt).toBe("31");
     expect(edit?.querySelector("svg")).not.toBeNull();
-    expect(actions?.lastElementChild).toBe(edit);
+    expect(actions?.lastElementChild?.getAttribute("data-speech-action")).toBe("original");
+    expect(actions?.children[0]?.getAttribute("data-speech-action")).toBeNull();
   });
 
   it("校对行同样用状态标记说明状态，铅笔按钮保留编辑入口", () => {
@@ -234,6 +236,7 @@ describe("06 双语列表：双语关零行为差", () => {
     expect(badge?.hasAttribute("data-edit-subtitle")).toBe(false);
     expect(edit?.classList.contains("biliscript-ocr-uncertain")).toBe(true);
     expect(edit?.querySelector("svg")).not.toBeNull();
+    expect(row(0).querySelector(".biliscript-line-actions")?.lastElementChild?.getAttribute("data-speech-action")).toBe("original");
   });
 
   it("双语关：搜索命中集合与单轨态逐项相同（副轨正文不参与）", () => {

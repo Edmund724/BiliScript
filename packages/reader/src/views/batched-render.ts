@@ -135,7 +135,7 @@ export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHour
     >
       <button type="button" class="biliscript-reading-time" aria-label="跳转到 ${time}">${time}</button>
       <span class="${SUBTITLE_TEXT_CLASS}">${textBodyHtml}</span>
-      <span class="biliscript-line-actions">${speakOriginal}${reviewBadge}${editButton}</span>
+      <span class="biliscript-line-actions">${reviewBadge}${editButton}${speakOriginal}</span>
     </div>
   `;
 }
