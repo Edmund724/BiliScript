@@ -42,7 +42,16 @@ async function click(cdp, selector) {
 async function verify(ctx, distDir) {
   const { cdp } = await attachPage(ctx.browser);
   ctx.cdps = [cdp];
-  const worker = createWorkerSession({ pageCdp: cdp, browser: ctx.browser, distDir });
+  const failOffscreen = `(() => {
+    chrome.offscreen.createDocument = async () => { throw new Error("Offscreen document unavailable"); };
+  })()`;
+  let simulateFailure = false;
+  const worker = createWorkerSession({
+    pageCdp: cdp,
+    browser: ctx.browser,
+    distDir,
+    onReconnect: handle => simulateFailure && handle.cdp.evaluate(failOffscreen, { sessionId: handle.sessionId })
+  });
   assert(await worker.ensureAlive());
   ctx.cdps.push(worker.handle.cdp);
   await cdp.send("Fetch.enable", { patterns: [{ urlPattern: origin }] });
@@ -83,6 +92,24 @@ async function verify(ctx, distDir) {
         document.querySelector(".biliscript-live-caption-overlay")?.hidden &&
         document.querySelector(".biliscript-live-caption-toggle")?.getAttribute("aria-pressed") === "false";
     })()`));
+    await worker.evaluate("chrome.offscreen.closeDocument()");
+    simulateFailure = true;
+    await worker.evaluate(failOffscreen);
+    await click(cdp, ".biliscript-live-caption-toggle");
+    await click(cdp, ".biliscript-live-caption-switch");
+    evidence.settings = await waitFor("切换平台后打开字幕识别设置", () => cdp.evaluate(`(() => {
+      const view = document.getElementById("biliscriptSettingsSubpageSubtitleRecognition");
+      if (!view?.getClientRects().length || !view.contains(document.activeElement)) return null;
+      if (view.closest("#biliscript-reading-view").getAnimations({ subtree: true }).some(
+        animation => animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime)
+      )) return null;
+      return {
+        title: document.getElementById("biliscriptSettingsTitle").textContent,
+        section: document.activeElement.closest("[data-settings-section]")?.dataset.settingsSection
+      };
+    })()`));
+    assert.deepEqual(evidence.settings, { title: "字幕识别", section: "asr" });
+    await screenshot(cdp, path.join(output, "settings.png"));
     evidence.passed = true;
   } catch (error) {
     await screenshot(cdp, path.join(output, "failure.png"));
