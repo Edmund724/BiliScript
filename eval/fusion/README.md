@@ -127,3 +127,34 @@ node eval/fusion/dialogue.mjs $labels $capture
 
 补缺比较整句落入空白（`whole`）、按词元起点截取（`timed`）、要求所有存在的相邻行都能对齐（`aligned`）、至少一侧对齐且空白达到半秒（`hybrid`），以及先校时再用后一种方法（`calibrated`）。补文至少含两个汉字且汉字占规范化字符的一半以上。校时选取起点附近 1.2 秒内唯一精确匹配、至少四字的可见行。至少三处时取起点差的上中位数。每个遮挡案例排除被遮行后重算。遮挡和移时复用全片推理结果，不代表重新识别被遮画面的表现。
 
+## Android 内存对照
+
+按[原生 ASR 评测](../asr/android/README.md)准备 AISHELL-1、单句和连续组扩展基线及 Android SDK。另需 `eval/out/ocr/ff-workers/R.mp4`。仅使用 ASR 评测包，复用正式应用的 OCR 引擎。普通包不含评测代码或模型。
+
+```powershell
+node eval/asr/android/prepare.mjs eval/audio/sensevoice
+Copy-Item -LiteralPath eval/out/ocr/input/det.onnx,eval/out/ocr/input/tiny.onnx,eval/out/ocr/input/tiny.yml,eval/out/ocr/ff-workers/R.mp4 -Destination eval/out/android-asr/assets
+$env:BILISCRIPT_ASR_EVAL = '1'
+pnpm --dir apps/android build:instrument
+```
+
+为每组独立启动测试。在同一 PowerShell 会话中将 `$mode` 设为 `alone`、`release` 或 `resident`，将 `$baseline` 指向不带 `--compare` 的扩展基线。每次使用新日志。
+
+```powershell
+$mode = 'release'
+$extra = if ($mode -ne 'alone') { @('--arg', "ocr=$mode") }
+$log = "eval/out/android-asr/$mode-$(Get-Date -Format 'yyyyMMdd-HHmmss').log"
+pnpm --dir apps/android test:instrument -- --install --classes NativeSenseVoiceTest --arg output=reuse @extra --idle-timeout 320 2>&1 | Tee-Object -FilePath $log
+if ($LASTEXITCODE) { throw '评测未通过，请检查仪器日志。' }
+node eval/asr/android/score.mjs $baseline $log
+```
+
+全部完成后清除本次会话的评测变量，按原生 ASR 指南恢复普通包。
+
+```powershell
+Remove-Item Env:BILISCRIPT_ASR_EVAL
+pnpm --dir apps/android build:instrument
+pnpm --dir apps/android test:instrument -- --install --classes 'NativeAudioTest,AsrTaskTest'
+```
+
+`alone` 直接运行 ASR。其余两组用本地 Range 响应读取 30 秒 R 样片，验证 240 个采样时刻和非空识别结果。两组都先关闭视频解码器，`release` 在 ASR 前关闭 OCR，`resident` 在 ASR 后关闭 OCR。两种推理不并发。ASR 复用输出缓冲区。用评分文件的 `closed.memory.highWaterKiB / 1024` 比较进程峰值 RSS，`continuous.sessions.at(-1).memory.pssKiB / 1024` 比较连续组结束时的 PSS，`closed.ocr` 记录各 OCR 阶段。两路使用不同素材，只评估模型驻留成本。
