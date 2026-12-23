@@ -213,7 +213,7 @@ await withBrowser({ muted: true }, async (ctx) => {
       visible: rect.top >= panelRect.top && rect.top >= navRect.bottom && rect.bottom <= panelRect.bottom,
       subpageOpen:
         document.getElementById('biliscriptSettingsSubpageAppearance')?.hidden === false &&
-        document.getElementById('biliscriptSettingsTitle')?.textContent?.trim() === '阅读器与播放器'
+        document.getElementById('biliscriptSettingsTitle')?.textContent?.trim() === '外观、朗读与播放器'
     };
   })()`);
   check("R1-appearance-deep-link-scrolls-without-sticky-occlusion",
