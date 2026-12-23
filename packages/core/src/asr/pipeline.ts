@@ -1398,6 +1398,10 @@ export interface HeadlessAsrPipelineArgs {
   >;
   readonly decodeRetries?: number;
   readonly skipFailedSegments?: boolean;
+  readonly encodeWav?: (
+    pcm: Float32Array,
+    sampleRate: number
+  ) => Uint8Array<ArrayBuffer> | Promise<Uint8Array<ArrayBuffer>>;
   readonly signal?: AbortSignal | null;
   readonly onProgress?: (message: string) => void;
   readonly onStreamEvent?: (event: AsrChunkStreamEvent) => void;
@@ -1568,6 +1572,7 @@ export async function runHeadlessAsrPipeline(
     const commonStreamOpts = {
       decodeSegment,
       onChunk,
+      ...(args.encodeWav !== undefined ? { encodeWav: args.encodeWav } : {}),
       ...(args.decodeRetries !== undefined ? { decodeRetries: args.decodeRetries } : {}),
       ...(args.skipFailedSegments !== undefined ? { skipFailedSegments: args.skipFailedSegments } : {})
     };

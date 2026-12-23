@@ -4,12 +4,12 @@ import java.nio.ByteBuffer
 import java.nio.ShortBuffer
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 internal const val PCM_RATE = 16_000
-private const val RADIUS = 64
+private const val RADIUS = 32
 private const val TAPS = RADIUS * 2
+private const val SAMPLE_SCALE = 1f / 32768f
 
 private tailrec fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
 
@@ -24,6 +24,7 @@ internal class PcmResampler(val rate: Int, val channels: Int) {
     }
     private val samples = FloatArray(TAPS)
     private var frames = 0L
+    private var writeIndex = 0
     private var next = 0L
     private var end: Long? = null
 
@@ -40,28 +41,36 @@ internal class PcmResampler(val rate: Int, val channels: Int) {
     }
 
     // next 以 1/16000 个输入帧为单位跨块累加，尾部补零只用于滤波，不增加输出时长。
-    fun write(input: ShortBuffer?, output: ByteBuffer) {
+    fun write(input: ShortBuffer?, output: ByteBuffer): Float {
         if (input == null && end == null) end = frames * PCM_RATE
+        var peak = 0f
         while (output.hasRemaining() && next + (rate + 1) / 2 <= (end ?: Long.MAX_VALUE)) {
             val last = next / PCM_RATE + RADIUS
             while (frames <= last) {
-                if (input != null && !input.hasRemaining()) return
+                if (input != null && !input.hasRemaining()) return peak
                 val sample = when {
                     input == null -> 0f
                     channels == 1 -> input.get().toFloat()
                     else -> (input.get() + input.get()) * 0.5f
                 }
-                samples[frames.toInt() and (TAPS - 1)] = sample
+                samples[writeIndex] = sample
+                writeIndex = (writeIndex + 1) and (TAPS - 1)
                 frames++
             }
 
             val weights = kernels[(next % PCM_RATE).toInt() / phaseStep]
+            val base = writeIndex
             var value = 0f
-            for (tap in weights.indices) {
-                value += weights[tap] * samples[(frames.toInt() + tap) and (TAPS - 1)]
+            for (tap in 0 until TAPS) {
+                value += weights[tap] * samples[(base + tap) and (TAPS - 1)]
             }
-            output.putShort(value.roundToInt().coerceIn(-32768, 32767).toShort())
+            var normalized = value * SAMPLE_SCALE
+            if (normalized > 1f) normalized = 1f else if (normalized < -1f) normalized = -1f
+            val magnitude = if (normalized < 0f) -normalized else normalized
+            if (magnitude > peak) peak = magnitude
+            output.putFloat(normalized)
             next += rate
         }
+        return peak
     }
 }

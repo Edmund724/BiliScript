@@ -9,6 +9,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.ShortBuffer
 
+private const val PCM_READ_SECONDS = 4
+
 internal class AudioDecoder(private val source: ProgressiveMediaSource) : Closeable {
     private val extractor = MediaExtractor()
     private val codec: MediaCodec
@@ -17,6 +19,7 @@ internal class AudioDecoder(private val source: ProgressiveMediaSource) : Closea
     private var outputEnded = false
     private var pending = ShortBuffer.allocate(0)
     private var resampler: PcmResampler? = null
+    private var lastPeak = 0f
 
     init {
         try {
@@ -42,7 +45,9 @@ internal class AudioDecoder(private val source: ProgressiveMediaSource) : Closea
     }
 
     fun read(checkActive: () -> Unit): ByteArray {
-        val output = ByteBuffer.allocate(PCM_RATE * 2).order(ByteOrder.LITTLE_ENDIAN)
+        val output = ByteBuffer.allocate(PCM_RATE * Float.SIZE_BYTES * PCM_READ_SECONDS)
+            .order(ByteOrder.LITTLE_ENDIAN)
+        var peak = 0f
         while (output.hasRemaining()) {
             checkActive()
             if (!pending.hasRemaining() && !outputEnded) {
@@ -50,10 +55,18 @@ internal class AudioDecoder(private val source: ProgressiveMediaSource) : Closea
                 continue
             }
             val input = pending.takeIf { it.hasRemaining() }
-            checkNotNull(resampler).write(input, output)
+            val writePeak = checkNotNull(resampler).write(input, output)
+            if (writePeak > peak) peak = writePeak
             if (input == null) break
         }
+        lastPeak = peak
         return if (output.hasRemaining()) output.array().copyOf(output.position()) else output.array()
+    }
+
+    fun takePeak(): Float {
+        val peak = lastPeak
+        lastPeak = 0f
+        return peak
     }
 
     private fun feed(): Boolean {

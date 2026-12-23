@@ -16,6 +16,7 @@ export interface AudioSourceChunk {
   readonly segment: Uint8Array;
   readonly index?: number;
   readonly durationMs?: number;
+  readonly peak?: number;
 }
 
 export interface AudioDecodeOptions {

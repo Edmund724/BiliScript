@@ -43,6 +43,10 @@ interface StreamAsrAudioChunksBaseOptions {
   readonly decodeSegment: (segment: unknown) => Promise<Float32Array>;
   readonly onChunk: (chunk: WavChunk) => boolean | void | Promise<boolean | void>;
   readonly skipWavEncode?: boolean;
+  readonly encodeWav?: (
+    pcm: Float32Array,
+    sampleRate: number
+  ) => Uint8Array<ArrayBuffer> | Promise<Uint8Array<ArrayBuffer>>;
   readonly decodeRetries?: number;
   readonly skipFailedSegments?: boolean;
   readonly isAbortError?: (error: unknown) => boolean;
@@ -329,6 +333,14 @@ function toAsyncIterator(segments: Iterable<unknown> | AsyncIterable<unknown>): 
   };
 }
 
+function readDeclaredPeak(value: unknown): number | undefined {
+  if (typeof value !== "object" || value === null || !("peak" in value)) {
+    return undefined;
+  }
+  const peak = Number(value.peak);
+  return Number.isFinite(peak) ? Math.max(0, peak) : undefined;
+}
+
 class AsrAudioStream {
   readonly buffer = new SlidingPcmBuffer();
   peak = 0;
@@ -359,14 +371,22 @@ class AsrAudioStream {
         this.exhausted = true;
         return false;
       }
-      const mono = await this.decode(next.value);
+      const item = next.value;
+      const mono = await this.decode(item);
       if (!mono || mono.length === 0) {
         continue;
       }
-      for (let i = 0; i < mono.length; i += 1) {
-        const abs = Math.abs(mono[i] ?? 0);
-        if (abs > this.peak) {
-          this.peak = abs;
+      const declaredPeak = readDeclaredPeak(item);
+      if (declaredPeak !== undefined) {
+        if (declaredPeak > this.peak) {
+          this.peak = declaredPeak;
+        }
+      } else {
+        for (let i = 0; i < mono.length; i += 1) {
+          const abs = Math.abs(mono[i] ?? 0);
+          if (abs > this.peak) {
+            this.peak = abs;
+          }
         }
       }
       this.buffer.append(mono);
@@ -381,14 +401,19 @@ class AsrAudioStream {
   ): Promise<WavChunk> {
     const index = spec.index ?? this.emittedChunks;
     this.emittedChunks += 1;
+    const wavBlob = this.skipWavEncode
+      ? new Blob([], { type: "audio/wav" })
+      : this.options.encodeWav
+        ? new Blob([await this.options.encodeWav(pcm, SAMPLE_RATE)], { type: "audio/wav" })
+        : encodeWav(pcm, SAMPLE_RATE);
     const chunk: WavChunk = this.skipWavEncode
       ? {
           ...spec,
           index,
-          wavBlob: new Blob([], { type: "audio/wav" }),
+          wavBlob,
           pcm16k: pcm.byteOffset === 0 && pcm.byteLength === pcm.buffer.byteLength ? pcm : pcm.slice()
         }
-      : { ...spec, index, wavBlob: encodeWav(pcm, SAMPLE_RATE) };
+      : { ...spec, index, wavBlob };
     if ((await this.options.onChunk(chunk)) === false) {
       throw new Error(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
     }

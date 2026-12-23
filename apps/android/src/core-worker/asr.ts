@@ -27,13 +27,15 @@ import {
 } from "@biliscript/core/subtitle/selection";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { getMediaUrls } from "./media-source";
-import { androidAudioDecode } from "./audio-decode";
+import { androidAudioDecode, androidEncodeWav } from "./audio-decode";
 import { LocalNetworkFailure } from "./http";
 import { asrConfig, dictationProvider } from "./settings";
 
 declare function __subtitleProgress(json: string): void;
 
 export class AsrNotice extends Error {}
+
+const FIXED_MAX_PENDING_CHUNKS = 4;
 
 interface AsrTask {
   clipKey: string;
@@ -202,6 +204,7 @@ export async function runAndroidAsr(
       : { concurrency: resolveAsrConcurrency(provider), adaptiveRateLimit: true };
     const body = await runHeadlessAsrPipeline({
       audioDecode: androidAudioDecode,
+      encodeWav: androidEncodeWav,
       source: { kind: "url", urls, signal },
       signal,
       provider,
@@ -211,7 +214,7 @@ export async function runAndroidAsr(
       concurrency: scheduling.concurrency,
       engineOptions: {
         ...scheduling,
-        maxPendingChunks: vadMode ? VAD_MAX_QUEUED_CHUNKS : 1,
+        maxPendingChunks: vadMode ? VAD_MAX_QUEUED_CHUNKS : FIXED_MAX_PENDING_CHUNKS,
         ...(provider.type === "bcut-asr" ? { retries: 0, maxPendingChunks: 1 } : {}),
         sleepFor: ms => sleepWithAbort(ms, signal).catch(error => {
           if (!signal.aborted) throw error;

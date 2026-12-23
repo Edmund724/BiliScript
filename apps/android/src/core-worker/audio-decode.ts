@@ -4,7 +4,16 @@ import type { AudioDecodePort } from "@biliscript/core/ports/audio-decode";
 declare function __audioOpen(urlsJson: string): Promise<void>;
 declare function __audioRead(): Promise<void>;
 declare function __audioTake(): Uint8Array;
+declare function __audioPeak(): number;
 declare function __audioClose(): void;
+declare function __encodeWav(pcmBytes: Uint8Array, sampleRate: number): Uint8Array<ArrayBuffer>;
+
+export function androidEncodeWav(pcm: Float32Array, sampleRate: number): Uint8Array<ArrayBuffer> {
+  const bytes = pcm.byteOffset === 0 && pcm.byteLength === pcm.buffer.byteLength
+    ? new Uint8Array(pcm.buffer)
+    : new Uint8Array(pcm.slice().buffer);
+  return __encodeWav(bytes, sampleRate);
+}
 
 export const androidAudioDecode: AudioDecodePort = {
   targetSampleRate: VAD_SAMPLE_RATE,
@@ -22,7 +31,7 @@ export const androidAudioDecode: AudioDecodePort = {
         signal?.throwIfAborted();
         const segment = __audioTake();
         if (!segment.byteLength) return;
-        yield { segment };
+        yield { segment, peak: __audioPeak() };
       }
     } finally {
       signal?.removeEventListener("abort", close);
@@ -37,13 +46,11 @@ export const androidAudioDecode: AudioDecodePort = {
     return {
       async decode(bytes) {
         signal?.throwIfAborted();
-        if (bytes.byteLength % 2) throw new Error("音轨采样数据不完整，请重新转写。");
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        const samples = new Float32Array(bytes.byteLength / 2);
-        for (let i = 0; i < samples.length; i++) {
-          samples[i] = view.getInt16(i * 2, true) / 32768;
+        if (bytes.byteLength % 4) throw new Error("音轨采样数据不完整，请重新转写。");
+        if (bytes.byteOffset % 4) {
+          return new Float32Array(bytes.slice().buffer);
         }
-        return samples;
+        return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
       },
       close() {}
     };

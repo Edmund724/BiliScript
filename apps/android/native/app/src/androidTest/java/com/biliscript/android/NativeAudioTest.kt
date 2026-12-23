@@ -18,6 +18,9 @@ import java.net.Proxy
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.cos
@@ -28,13 +31,13 @@ import kotlin.math.sin
 @RunWith(AndroidJUnit4::class)
 class NativeAudioTest {
     private class Capture {
-        val requests = mutableListOf<Request>()
+        val requests = Collections.synchronizedList(mutableListOf<Request>())
         val sizes = mutableListOf<Int>()
         val pcm = ByteArrayOutputStream()
 
         // 取中间两秒跨过窗口边界，避开编码器延迟与尾部停顿。
         fun amplitude(hz: Int): Double {
-            val samples = ByteBuffer.wrap(pcm.toByteArray()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            val samples = ByteBuffer.wrap(pcm.toByteArray()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
             var real = 0.0
             var imaginary = 0.0
             for (frame in 8_000 until 40_000) {
@@ -46,9 +49,11 @@ class NativeAudioTest {
         }
 
         fun checkSpectrum() {
-            assertEquals(6553.6, amplitude(1000), 800.0)
-            assertEquals(6553.6, amplitude(2000), 800.0)
-            assertEquals(0.0, amplitude(4000), 64.0)
+            val signalTolerance = 800.0 / 32_768
+            val aliasTolerance = 64.0 / 32_768
+            assertEquals(0.2, amplitude(1000), signalTolerance)
+            assertEquals(0.2, amplitude(2000), signalTolerance)
+            assertEquals(0.0, amplitude(4000), aliasTolerance)
         }
     }
 
@@ -127,8 +132,32 @@ class NativeAudioTest {
                     }
                 })()
             """)
-            assertEquals("32000", size)
+            assertEquals("256000", size)
             assertTrue("首秒 PCM 前已请求 ${served.get()} / ${bytes.size} 字节", served.get() in 1L until bytes.size.toLong())
+        }
+    }
+
+    @Test
+    fun prefetchesTheNextRangePageAfterTheFirstBlock() {
+        val bytes = aacFixture(seconds = 600)
+        val prefetchStarted = CountDownLatch(1)
+        exercise({
+            if (checkNotNull(header("Range")).startsWith("bytes=1048576-")) prefetchStarted.countDown()
+            mediaPage(bytes)
+        }) { runtime, _ ->
+            val size = runtime.evaluate("""
+                (async () => {
+                    try {
+                        await __audioOpen(JSON.stringify(["https://upos-a.bilivideo.com/audio.m4s"]));
+                        await __audioRead();
+                        return String(__audioTake().byteLength);
+                    } finally {
+                        __audioClose();
+                    }
+                })()
+            """)
+            assertEquals("256000", size)
+            assertTrue("首块解码后未预取下一页", prefetchStarted.await(5, TimeUnit.SECONDS))
         }
     }
 
@@ -167,7 +196,7 @@ class NativeAudioTest {
         reply(200, aacFixture(44_100))
     }) { runtime, capture ->
         assertEquals("done", runtime.decode("https://upos-a.bilivideo.com/audio.m4s"))
-        assertEquals(listOf(32_000, 32_000, 32_000, 6_540, 0), capture.sizes)
+        assertEquals(listOf(205_080, 0), capture.sizes)
         capture.checkSpectrum()
     }
 
@@ -194,7 +223,7 @@ class NativeAudioTest {
         assertTrue(capture.requests.all { it.header("User-Agent") == BILI_USER_AGENT })
         assertTrue(capture.requests.all { it.header("Origin") == BILI_ORIGIN })
         assertTrue(capture.requests.all { it.header("Cookie") == null })
-        assertEquals(listOf(32_000, 32_000, 32_000, 6_400, 0), capture.sizes)
+        assertEquals(listOf(204_800, 0), capture.sizes)
         capture.checkSpectrum()
     }
 

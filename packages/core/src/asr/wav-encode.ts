@@ -34,10 +34,10 @@ export function encodePcm16WavBytes(monoPcm16Le: Uint8Array, sampleRate: number)
 export function encodeWavBytes(monoFloat32: Float32Array, sampleRate = 16000): Uint8Array<ArrayBuffer> {
   const sampleCount = monoFloat32.length;
   const buffer = allocateWav(sampleCount * Int16Array.BYTES_PER_ELEMENT, sampleRate);
-  const pcmView = new DataView(buffer, 44);
+  const pcmView = new Int16Array(buffer, 44, sampleCount);
   for (let i = 0; i < sampleCount; i++) {
     const q = Math.round((monoFloat32[i] ?? 0) * 32768);
-    pcmView.setInt16(i * 2, q > 32767 ? 32767 : q < -32768 ? -32768 : q, true);
+    pcmView[i] = q > 32767 ? 32767 : q < -32768 ? -32768 : q;
   }
 
   return new Uint8Array(buffer);

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { encodeWavBytes } from "@biliscript/core/asr/wav-encode";
 import { runAndroidAsr } from "../../apps/android/src/core-worker/asr.js";
 import { createHttpPort } from "../../apps/android/src/core-worker/http.js";
 import { createSettings } from "../../apps/android/src/core-worker/settings.js";
@@ -28,7 +29,7 @@ const audioUrl = "https://upos-test.bilivideo.com/audio.m4s";
 async function startWorker(
   seconds: number,
   responses: (number | null)[],
-  options: { provider?: TestProvider; samples?: Int16Array } = {}
+  options: { provider?: TestProvider; samples?: Float32Array } = {}
 ) {
   const rows = new Map<string, string>();
   vi.stubGlobal("__bsStorage", {
@@ -41,7 +42,8 @@ async function startWorker(
   });
   const controller = new AbortController();
   const selectedProvider = options.provider ?? provider;
-  const samples = options.samples ?? new Int16Array(16_000).fill(4096);
+  const samples = options.samples ?? new Float32Array(16_000).fill(0.125);
+  const peak = samples.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
   const pcm = new Uint8Array(samples.buffer);
   const closeAudio = vi.fn();
   const progress: string[] = [];
@@ -49,6 +51,11 @@ async function startWorker(
   vi.stubGlobal("__audioOpen", async () => {});
   vi.stubGlobal("__audioRead", async () => { reads++; });
   vi.stubGlobal("__audioTake", () => reads <= seconds ? pcm : new Uint8Array());
+  vi.stubGlobal("__audioPeak", () => peak);
+  vi.stubGlobal("__encodeWav", (pcm: Uint8Array, sampleRate: number) => {
+    const samples = new Float32Array(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength));
+    return encodeWavBytes(samples, sampleRate);
+  });
   vi.stubGlobal("__audioClose", closeAudio);
   vi.stubGlobal("__subtitleProgress", (json: string) => progress.push(json));
 
@@ -107,7 +114,8 @@ describe("Android QuickJS 转写任务", () => {
     const job = await startWorker(660, []);
     await vi.advanceTimersByTimeAsync(0);
     expect(job.blocked.size).toBe(2);
-    expect(job.reads()).toBeLessThan(240);
+    expect(job.reads()).toBeGreaterThan(240);
+    expect(job.reads()).toBeLessThan(420);
     expect(job.closeAudio).not.toHaveBeenCalled();
     job.controller.abort();
     await expect(job.result).rejects.toMatchObject({ name: "AbortError" });
@@ -137,9 +145,9 @@ describe("Android QuickJS 转写任务", () => {
 
   it("VAD 平台按扩展八并发错峰上传", async () => {
     vi.useFakeTimers();
-    const samples = new Int16Array(16_000);
+    const samples = new Float32Array(16_000);
     for (let i = 0; i < samples.length; i++) {
-      samples[i] = Math.round(Math.sin((2 * Math.PI * 300 * i) / 16_000) * 7200);
+      samples[i] = Math.sin((2 * Math.PI * 300 * i) / 16_000) * 0.22;
     }
     const job = await startWorker(120, [], {
       provider: {
