@@ -408,6 +408,7 @@ function createMenuDeps(overrides: {
   sessionKind?: "idle" | "asr" | "native-pair" | "native-single" | "cc-translate";
   translationSkipped?: boolean;
   sourceLan?: string;
+  asrTrackLabel?: string;
   youtubeOfficialAvailable?: boolean;
   youtubeOfficialKind?: "none" | "native" | "tlang";
   aiRefineMode?: "off" | "manual-refine" | "foreign-refine";
@@ -419,6 +420,7 @@ function createMenuDeps(overrides: {
     ...(overrides.sessionKind !== undefined ? { sessionKind: overrides.sessionKind } : {}),
     ...(overrides.translationSkipped !== undefined ? { translationSkipped: overrides.translationSkipped } : {}),
     ...(overrides.sourceLan !== undefined ? { sourceLan: overrides.sourceLan } : {}),
+    ...(overrides.asrTrackLabel !== undefined ? { asrTrackLabel: overrides.asrTrackLabel } : {}),
     youtubeOfficialAvailable: overrides.youtubeOfficialAvailable ?? false,
     youtubeOfficialKind: overrides.youtubeOfficialKind ?? "none",
     aiRefineMode: overrides.aiRefineMode ?? "off"
@@ -552,6 +554,41 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     expect(choices).toEqual([{ kind: "off" }]);
   });
 
+  it("字幕转写完成后菜单保留可点选的转写源轨，切回单语原稿不再依赖双语开关", async () => {
+    const { deps, choices } = createMenuDeps({
+      sessionState: "idle",
+      sourceLan: "asr-zh",
+      targetLang: "zh",
+      asrTrackLabel: "语音转写（中文）"
+    });
+    const menu = await openMenu(deps);
+
+    const asrItem = menu.querySelector<HTMLButtonElement>('[data-action="asr-single"]');
+    expect(asrItem?.textContent).toBe("语音转写（中文）");
+    expect(asrItem?.classList.contains("is-selected")).toBe(false);
+    expect(menu.querySelector('[data-lang="zh"]')).toBeNull();
+    expect(menu.querySelector('[data-action="off"]')?.classList.contains("is-selected")).toBe(true);
+
+    asrItem!.click();
+    await Promise.resolve();
+    expect(choices).toEqual([{ kind: "asr-single" }]);
+
+    const { deps: translationDeps, choices: translationChoices } = createMenuDeps({
+      sessionState: "connected",
+      sessionKind: "asr",
+      sourceLan: "asr-zh",
+      targetLang: "en",
+      displayMode: "translation",
+      asrTrackLabel: "语音转写（中文）"
+    });
+    const translationMenu = await openMenu(translationDeps);
+    const switchItem = translationMenu.querySelector<HTMLButtonElement>('[data-action="asr-single"]');
+    expect(switchItem?.classList.contains("is-selected")).toBe(false);
+    switchItem!.click();
+    await Promise.resolve();
+    expect(translationChoices).toEqual([{ kind: "asr-single" }]);
+  });
+
   it("同语种短路态下菜单过滤源语种「中文」、保持双语开关关闭，点选外语或开双语即切换跨语种翻译", async () => {
     const { deps, choices } = createMenuDeps({
       sessionState: "connected",
@@ -559,13 +596,15 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
       sourceLan: "asr-zh",
       targetLang: "zh",
       displayMode: "auto",
-      translationSkipped: true
+      translationSkipped: true,
+      asrTrackLabel: "语音转写（中文）"
     });
     const menu = await openMenu(deps);
 
     expect(menu.querySelector('[data-lang="zh"]')).toBeNull();
     expect(menu.querySelector('[data-lang="en"]')).not.toBeNull();
     expect(menu.querySelector('[data-lang="en"]')?.classList.contains("is-selected")).toBe(false);
+    expect(menu.querySelector('[data-action="asr-single"]')?.classList.contains("is-selected")).toBe(true);
     expect(menu.querySelector(".biliscript-interpret-menu-switch")?.classList.contains("is-on")).toBe(false);
 
     (menu.querySelector('[data-lang="en"]') as HTMLButtonElement).click();

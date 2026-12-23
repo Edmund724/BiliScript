@@ -134,6 +134,7 @@ export interface InterpretSessionSnapshot {
   displayMode: InterpretSubtitleDisplayMode;
   translationSkipped?: boolean;
   localTrackLabel?: string;
+  asrTrackLabel?: string;
   nativePairAvailable: boolean;
   youtubeOfficialAvailable?: boolean;
   youtubeOfficialKind?: "none" | "native" | "tlang";
@@ -415,6 +416,14 @@ export function createInterpretSessionController(
     return state.clip.subtitles.find(track => isLocalSubtitleOrigin(track.origin) && track.id === state.clip.selectedSubtitleId);
   }
 
+  function readyAsrTrackLabel(): string {
+    if (!hasReadyAsrTrack()) return "";
+    const track = (state.clip.subtitles || []).find((item) => isAsrSubtitleTrack(item));
+    const language = getLangFamily(track?.lan) || getLangFamily(state.settings?.asrLanguage);
+    if (language) return buildAsrSubtitleLabel(language);
+    return (track ? resolveSubtitleTrackLabel(track) : "") || buildAsrSubtitleLabel(undefined);
+  }
+
   function findNativeTrackById(
     nativeTracks: ReturnType<typeof currentNativeTracks>,
     trackId: string
@@ -523,6 +532,7 @@ export function createInterpretSessionController(
     const plan = resolveCurrentBilingualPlan();
     const youtubeOfficial = isYoutube ? plan.youtubeOfficialCandidate : null;
     const local = selectedLocalTrack();
+    const asrTrackLabel = readyAsrTrackLabel();
     return {
       state: stateVal,
       sessionKind: stateVal === "idle" ? "idle" : activeSessionKind,
@@ -533,6 +543,7 @@ export function createInterpretSessionController(
       targetLang: normalizeLiveInterpretTargetLang(plan.targetLang),
       displayMode: resolveConfiguredDisplayMode(Boolean(local)),
       ...(local ? { localTrackLabel: local.lanDoc || local.lan } : {}),
+      ...(asrTrackLabel ? { asrTrackLabel } : {}),
       translationSkipped: stateVal !== "idle" && asrTranslationSkipped,
       nativePairAvailable: !isYoutube && plan.canNativePair,
       youtubeOfficialAvailable: Boolean(youtubeOfficial),
@@ -2076,9 +2087,14 @@ export function createInterpretSessionController(
     }
 
     if (typeof intent === "object" && intent.kind === "asr-single") {
-      if (stateVal !== "idle") return true;
       setAiRefineMode("off");
       requestedMode = intent.kind;
+      if (stateVal !== "idle") {
+        if (activeSessionKind === "asr" && asrTranslationSkipped) {
+          return true;
+        }
+        await stopInternal();
+      }
       return startInternal();
     }
 

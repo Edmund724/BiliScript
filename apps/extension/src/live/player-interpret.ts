@@ -1081,6 +1081,7 @@ export interface InterpretSubtitleMenuPreferences {
   targetLang: string;
   displayMode: string;
   localTrackLabel?: string;
+  asrTrackLabel?: string;
   sessionKind?: InterpretSessionKind;
   translationSkipped?: boolean;
   sourceLan?: string;
@@ -1509,6 +1510,21 @@ function buildLangItem(
   return item;
 }
 
+function buildAsrTrackItem(label: string, selected: boolean): HTMLButtonElement {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.className = "biliscript-interpret-menu-item";
+  item.dataset.action = "asr-single";
+  item.setAttribute("role", "menuitemradio");
+  item.setAttribute("aria-checked", selected ? "true" : "false");
+  const labelEl = document.createElement("span");
+  labelEl.className = "biliscript-interpret-menu-item-label";
+  labelEl.textContent = label;
+  item.appendChild(labelEl);
+  if (selected) item.classList.add("is-selected");
+  return item;
+}
+
 function buildMenuShell(): HTMLElement {
   const menu = document.createElement("div");
   menu.id = MENU_ID;
@@ -1594,6 +1610,8 @@ async function renderMenu(): Promise<void> {
     translationSkipped = false,
     sourceLan = "",
     nativeTracks = [],
+    localTrackLabel,
+    asrTrackLabel,
     activeNativePrimaryId = "",
     activeNativeSecondaryId = "",
     nativePairAvailable = false,
@@ -1646,6 +1664,13 @@ async function renderMenu(): Promise<void> {
       item.addEventListener("click", () =>
         void choose({ kind: "native-single", trackId: track.id })
       );
+      list.appendChild(item);
+      if (selected) selectedItem = item;
+    }
+    if (asrTrackLabel) {
+      const selected = running && sessionKind === "asr" && translationSkipped === true;
+      const item = buildAsrTrackItem(asrTrackLabel, selected);
+      item.addEventListener("click", () => void choose({ kind: "asr-single" }));
       list.appendChild(item);
       if (selected) selectedItem = item;
     }
@@ -1750,14 +1775,14 @@ async function renderMenu(): Promise<void> {
       }
       secondaryCol.appendChild(secondaryList);
     }
-    if (prefs.localTrackLabel || !nativeTracks.length) {
+    if (localTrackLabel || asrTrackLabel || !nativeTracks.length) {
       const originalItem = document.createElement("div");
       originalItem.className = "biliscript-interpret-menu-item is-selected is-static";
       originalItem.setAttribute("aria-current", "true");
       const originalLabel = document.createElement("span");
       originalLabel.className = "biliscript-interpret-menu-item-label";
-      originalLabel.textContent = prefs.localTrackLabel || "原文";
-      if (showAiBadges && !prefs.localTrackLabel) {
+      originalLabel.textContent = localTrackLabel || asrTrackLabel || "原文";
+      if (showAiBadges && !localTrackLabel && !asrTrackLabel) {
         originalItem.append(originalLabel, buildAiBadge());
       } else {
         originalItem.append(originalLabel);
@@ -2687,6 +2712,7 @@ function buildPlayerInterpretMenuDeps(): InterpretSubtitleMenuDeps {
         targetLang: String(settings.liveInterpretTargetLang || "zh"),
         displayMode: snapshot.localTrackLabel ? snapshot.displayMode : String(settings.liveInterpretDisplayMode || "auto"),
         ...(snapshot.localTrackLabel ? { localTrackLabel: snapshot.localTrackLabel } : {}),
+        ...(snapshot.asrTrackLabel ? { asrTrackLabel: snapshot.asrTrackLabel } : {}),
         sessionKind: snapshot.sessionKind,
         translationSkipped: snapshot.translationSkipped === true,
         sourceLan: snapshot.sourceLan,

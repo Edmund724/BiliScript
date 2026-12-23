@@ -34,6 +34,7 @@ import type {
   translateSubtitleTrack
 } from "../../apps/extension/src/ai/subtitle-translate.js";
 import type { LiveInterpretTargetLang } from "@biliscript/core/settings/interpret-subtitle-preferences";
+import { createAsrPseudoTrack } from "@biliscript/core/subtitle/selection";
 import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
 import { subscribeReaderPresenter } from "../../apps/extension/src/reader/event-bus.js";
 
@@ -294,7 +295,13 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
     it("缺省依赖下通过 SW asr-providers-list 与 get-settings 解析 ASR 平台，不直读 chrome.storage 密钥", async () => {
       const storageLocalGetSpy = vi.spyOn(chrome.storage.local, "get");
       const storageSyncGetSpy = vi.spyOn(chrome.storage.sync, "get");
-      vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(
+      type SendMessageImpl = (message: unknown, callback?: (res: unknown) => void) => unknown;
+      const sendMessageMock = chrome.runtime.sendMessage as unknown as {
+        mockImplementation: (fn: SendMessageImpl) => unknown;
+        getMockImplementation: () => SendMessageImpl | undefined;
+      };
+      const originalSendMessage = sendMessageMock.getMockImplementation();
+      sendMessageMock.mockImplementation(
         (message: unknown, callback?: (res: unknown) => void) => {
           const msg = message as { type?: string } | null;
           if (msg?.type === "resolve-subtitle-translate-provider") {
@@ -329,12 +336,18 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         }
       );
 
-      const controller = createInterpretSessionController();
-      const res = await controller.refreshAvailability();
-      expect(res).toEqual({ ok: true });
-      expect(storageLocalGetSpy).not.toHaveBeenCalled();
-      expect(storageSyncGetSpy).not.toHaveBeenCalled();
-      controller.dispose();
+      try {
+        const controller = createInterpretSessionController();
+        const res = await controller.refreshAvailability();
+        expect(res).toEqual({ ok: true });
+        expect(storageLocalGetSpy).not.toHaveBeenCalled();
+        expect(storageSyncGetSpy).not.toHaveBeenCalled();
+        controller.dispose();
+      } finally {
+        if (originalSendMessage) {
+          sendMessageMock.mockImplementation(originalSendMessage);
+        }
+      }
     });
   });
 
@@ -391,6 +404,41 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       contentEventBus.emit("host:url-change", { url: location.href });
       expect(controller.getSnapshot().state).toBe("idle");
       expect(controller.getSnapshot().aiRefineMode).toBe("off");
+    });
+
+    it("转写原稿作为可单独显示的源字幕轨，可从翻译会话直接切回仅原文", async () => {
+      clipState.setSubtitles([createAsrPseudoTrack("语音转写", "asr-zh")]);
+      clipState.setSelectedSubtitleId("asr");
+      clipState.setSelectedSubtitleUrl("");
+      clipState.setSelectedSubtitleLang("语音转写");
+      clipState.setSubtitleBody([{ from: 0, to: 10, content: "中文原稿" }]);
+      clipState.setSubtitleFetchState("ready");
+      state.patchSettings({ asrLanguage: "auto", liveInterpretTargetLang: "zh" });
+
+      const { controller, translateItems, setSubtitle } = setupTest({ currentTime: 2 });
+      try {
+        expect(controller.getSnapshot().asrTrackLabel).toBe("语音转写（中文）");
+        expect(
+          await controller.applyMode({
+            kind: "translate",
+            displayMode: "translation",
+            targetLang: "en"
+          })
+        ).toBe(true);
+        await vi.waitFor(() => expect(translateItems).toHaveBeenCalledTimes(1));
+        expect(controller.getSnapshot().translationSkipped).toBe(false);
+
+        expect(await controller.applyMode({ kind: "asr-single" })).toBe(true);
+        expect(controller.getSnapshot()).toMatchObject({
+          state: "connected",
+          sessionKind: "asr",
+          translationSkipped: true,
+          asrTrackLabel: "语音转写（中文）"
+        });
+        expect(setSubtitle).toHaveBeenLastCalledWith("中文原稿", "", expect.any(Number));
+      } finally {
+        controller.dispose();
+      }
     });
 
     it("同语种切 displayMode 仅触发 syncAppearance 不重启；切换目标语种自动重启翻译", async () => {
