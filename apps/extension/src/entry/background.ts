@@ -38,8 +38,8 @@ import {
   applyNoteIncludeDateMigration,
   applyPlayerAiQuickActionDefaultOnMigration,
   applySubtitleTranslateDefaultMigration,
-  planSearchPresetsAutoActivation
 } from "./settings-migration.js";
+import { planSearchPresetsAutoActivation } from "@biliscript/core/search/search-presets-auto-activation";
 import { registerDebugLogGate } from "../shared/debug-log-gate.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { logWarn, logWarnAlways } from "@biliscript/core/shared/logging";

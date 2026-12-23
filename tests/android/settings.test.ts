@@ -103,6 +103,45 @@ const speech = {
   apiKey: "ignored"
 };
 
+it("首次读取自动预置免 Key 搜索平台并默认智能调度", async () => {
+  const { settings, storage } = worker();
+  const rows = await settings.listProviders("search");
+  expect(rows.map(item => item.id)).toEqual(["search_tavily", "search_firecrawl"]);
+  expect(rows).toMatchObject([
+    { presetId: "tavily", type: "tavily", baseUrl: "https://api.tavily.com", enabled: true,
+      requiresKey: false, hasSavedKey: false },
+    { presetId: "firecrawl", type: "firecrawl", baseUrl: "https://api.firecrawl.dev", enabled: true,
+      requiresKey: false, hasSavedKey: false }
+  ]);
+  expect(await settings.getSettings()).toMatchObject({ activeSearchProviderId: "", webSearchEnabled: true });
+  await settings.saveProviders("ai", [ai]);
+  expect(await generationConfig.call({ storage }, task)).toMatchObject({
+    searchProviders: [
+      { id: "search_tavily", presetId: "tavily", type: "tavily", apiKey: "" },
+      { id: "search_firecrawl", presetId: "firecrawl", type: "firecrawl", apiKey: "" }
+    ]
+  });
+});
+
+it("自动预置保留已有搜索平台和选择，删除预置平台后不再补回", async () => {
+  const { settings, storage } = worker();
+  await storage.set("local", ANDROID_CONFIG_STORAGE_KEY, {
+    settings: { activeSearchProviderId: "mine" },
+    search: [{
+      id: "mine", presetId: "custom", name: "自建", type: "exa",
+      baseUrl: "https://search.test", apiKey: "fixture", enabled: true, requiresKey: true
+    }]
+  });
+  expect((await settings.listProviders("search")).map(item => item.id)).toEqual([
+    "mine", "search_tavily", "search_firecrawl"
+  ]);
+  expect((await settings.getSettings()).activeSearchProviderId).toBe("mine");
+  for (const id of ["mine", "search_tavily", "search_firecrawl"]) {
+    await settings.deleteProvider("search", id);
+  }
+  expect(await settings.listProviders("search")).toEqual([]);
+});
+
 it("手机端优先使用 DeepSeek，保留用户选定的平台，内置预设提供密钥入口", async () => {
   const { settings } = worker();
   const presets = await settings.listPresets("ai");
@@ -185,12 +224,13 @@ it("迁移按类别隔离同名平台，跳过冲突和取消勾选项，确认�
   expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toEqual(before);
   await settings.confirmTransfer("a", [1, 3], []);
   await expect(settings.confirmTransfer("a", [2], [])).rejects.toThrow();
-  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toMatchObject({
+  const stored = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as { search: Array<{ id: string }> };
+  expect(stored).toMatchObject({
     ai: [{ id: ai.id, apiKey: "fixture" }, { id: "siliconflow-translate", apiKey: "fixture-translate" }],
     asr: [{ id: ai.id, apiKey: "fixture-voice", model: "whisper" }],
-    search: [],
     settings: { readerTheme: "dark", asrSiliconFlowPaidConfirmed: false }
   });
+  expect(stored.search.map(item => item.id)).not.toContain(ai.id);
   expect(await settings.exportSettings()).not.toContain("fixture");
   expect(requests).toHaveLength(0);
 });
@@ -207,15 +247,19 @@ it("异址替换须逐条确认，保留同址同密钥的本机平台", async (
     { status: "keep" }, { status: "add" }
   ]);
   await expect(settings.confirmTransfer("a", [0, 2], [])).rejects.toThrow();
-  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toMatchObject({
-    ai: [{ baseUrl: ai.baseUrl, apiKey: "fixture" }], search: []
-  });
+  const stored = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as { search: Array<{ id: string }> };
+  expect(stored).toMatchObject({ ai: [{ baseUrl: ai.baseUrl, apiKey: "fixture" }] });
+  expect(stored.search.map(item => item.id)).not.toContain(ai.id);
   await settings.previewTransfer("b", text, Date.now() + 60_000);
   await settings.confirmTransfer("b", [2, 0], [0]);
-  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toMatchObject({
+  const replaced = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as {
+    search: Array<{ id: string; apiKey: string }>;
+  };
+  expect(replaced).toMatchObject({
     ai: [{ baseUrl: replacement.baseUrl, apiKey: "fixture-ai" }],
-    asr: [{ name: "保留" }], search: [{ apiKey: "fixture-search" }]
+    asr: [{ name: "保留" }]
   });
+  expect(replaced.search).toContainEqual(expect.objectContaining({ id: ai.id, apiKey: "fixture-search" }));
 });
 
 it("确认时重读本机配置，冲突项仅密钥变化也会中止整次写入", async () => {
@@ -330,7 +374,11 @@ it("搜索、语音和翻译密钥不随平台列表返回，硅基翻译只复�
   expect(JSON.stringify(await settings.listProviders("asr"))).not.toContain("fixture");
   expect(JSON.stringify(await settings.listProviders("search"))).not.toContain("fixture");
   expect(await translationConfig(app.storage)).toMatchObject({ provider: { apiKey: "audio-fixture" } });
-  expect(await app.generationConfig(task)).toMatchObject({ searchProviders: [{ apiKey: "search-fixture" }] });
+  const generated = await app.generationConfig(task);
+  expect(generated.searchProviders).toContainEqual(expect.objectContaining({ id: "web", apiKey: "search-fixture" }));
+  expect(generated.searchProviders).toContainEqual(expect.objectContaining({
+    id: "search_tavily", presetId: "tavily", apiKey: ""
+  }));
   expect(await settings.testProvider("search", search)).toEqual({ ok: true });
   await settings.saveProviders("asr", [{ ...voice, baseUrl: "https://other.test" }]);
   await expect(translationConfig(app.storage)).rejects.toThrow("硅基");
@@ -625,7 +673,9 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
     videoCacheMaxMb: 500,
     chatHistoryMaxCount: 100
   });
-  expect((await target.settings.listProviders("search")).map(item => item.id)).toEqual(["web-b", "web-a"]);
+  expect((await target.settings.listProviders("search")).map(item => item.id)).toEqual([
+    "web-b", "web-a", "search_tavily", "search_firecrawl"
+  ]);
   expect((await target.settings.listProviders("ai"))[0]).toMatchObject({ id: "one", hasSavedKey: false });
   await expect(target.settings.importSettings("x".repeat(1024 * 1024 + 1))).rejects.toThrow("1 MB");
 });

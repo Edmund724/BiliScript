@@ -14,6 +14,8 @@ import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
+import { planSearchPresetsAutoActivation } from "@biliscript/core/search/search-presets-auto-activation";
+import { SMART_SEARCH_ACTIVE_ID } from "@biliscript/core/settings/search-mode";
 import {
   CONFIG_BACKUP_APP,
   CONFIG_BACKUP_SCHEMA_VERSION,
@@ -243,10 +245,45 @@ function reconcile({ settings, ai, asr, search }: Config) {
   }
 }
 
+function saveConfig(storage: StoragePort, config: Config) {
+  reconcile(config);
+  return storage.set("local", ANDROID_CONFIG_STORAGE_KEY, config);
+}
+
+const seedRequests = new WeakMap<StoragePort, Promise<void>>();
+
+async function seedSearchPresets(storage: StoragePort) {
+  const config = await read(storage);
+  if (config.settings.searchPresetsAutoActivated === true) return;
+  const plan = planSearchPresetsAutoActivation(config.settings, config.search);
+  if (plan.providersToAdd.length > 0) {
+    const rows = new Map(config.search.map(item => [item.id, item]));
+    for (const input of plan.providersToAdd) {
+      const row = normalize("search", input, config.search);
+      rows.set(row.id, row);
+    }
+    config.search = [...rows.values()];
+  }
+  if (plan.activeSearchProviderId !== undefined) {
+    config.settings.activeSearchProviderId =
+      plan.activeSearchProviderId === SMART_SEARCH_ACTIVE_ID ? "" : plan.activeSearchProviderId;
+  }
+  if (plan.shouldWriteFlag) config.settings.searchPresetsAutoActivated = true;
+  await saveConfig(storage, config);
+}
+
+function ensureSearchPresets(storage: StoragePort): Promise<void> {
+  let pending = seedRequests.get(storage);
+  if (!pending) {
+    pending = seedSearchPresets(storage);
+    seedRequests.set(storage, pending);
+  }
+  return pending;
+}
+
 export function createSettings(storage: StoragePort, http: HttpStreamPort): AndroidSettingsCommands {
   function save(config: Config) {
-    reconcile(config);
-    return storage.set("local", ANDROID_CONFIG_STORAGE_KEY, config);
+    return saveConfig(storage, config);
   }
   return {
     ...createTransferCommands(() => read(storage), save),
@@ -254,6 +291,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       return listPresets(kind);
     },
     async getSettings() {
+      await ensureSearchPresets(storage);
       return resolveSettings(await read(storage));
     },
     async getSettingsOptions() {
@@ -270,6 +308,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       return thinkingViewOf({ ...input, stream: true });
     },
     async saveSettings(changes) {
+      await ensureSearchPresets(storage);
       const config = await read(storage);
       const raw = changes as Record<string, unknown>;
       const patch = settingsPatch(raw);
@@ -289,9 +328,11 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       }
     },
     async listProviders(kind) {
+      await ensureSearchPresets(storage);
       return publicRows(family(kind), await read(storage));
     },
     async saveProviders(kind, inputs) {
+      await ensureSearchPresets(storage);
       const group = family(kind);
       const config = await read(storage);
       const rows = inputs.map(input => normalize(group, input, config[group]));
@@ -312,6 +353,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       return publicRows(group, config);
     },
     async deleteProvider(kind, id) {
+      await ensureSearchPresets(storage);
       const group = family(kind);
       const config = await read(storage);
       config[group] = config[group].filter(item => item.id !== id);
@@ -325,6 +367,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       return listModels(http, input, await read(storage));
     },
     async importSettings(text) {
+      await ensureSearchPresets(storage);
       const config = await read(storage);
       const { cacheBudgetUpdated } = importBackup(text, config);
       await save(config);
@@ -336,6 +379,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       }
     },
     async exportSettings() {
+      await ensureSearchPresets(storage);
       const config = await read(storage);
       reconcile(config);
       const current = resolveSettings(config);
@@ -362,6 +406,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
 export async function generationConfig(
   this: { storage: StoragePort }, task: Extract<ReaderTask, { kind: "chat" | "overview" }>
 ): Promise<GenerationConfig> {
+  await ensureSearchPresets(this.storage);
   const config = await read(this.storage);
   const { ai, search } = config;
   const settings = resolveSettings(config);

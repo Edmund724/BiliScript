@@ -108,10 +108,13 @@ describe("桌面迁移平台选择与密文", () => {
     expect(JSON.stringify(preview)).not.toContain("test-");
     await settings.confirmTransfer("batch", preview.map(row => row.index), []);
     const task = { kind: "overview" as const, requestId: "request", clipKey: "clip" };
-    expect(await generationConfig.call({ storage }, task)).toMatchObject({
-      provider: { id: "shared", presetId: "modelscope", protocol: "anthropic", models: ["one", "two"], apiKey: "test-ai" },
-      searchProviders: [{ id: "shared", type: "exa", apiKey: "test-search" }]
+    const generated = await generationConfig.call({ storage }, task);
+    expect(generated).toMatchObject({
+      provider: { id: "shared", presetId: "modelscope", protocol: "anthropic", models: ["one", "two"], apiKey: "test-ai" }
     });
+    expect(generated.searchProviders).toContainEqual(expect.objectContaining({
+      id: "shared", type: "exa", apiKey: "test-search"
+    }));
     expect(await asrConfig(storage)).toMatchObject({
       provider: { id: "shared", baseUrl, supportsTimestamps: false }, apiKey: "test-asr"
     });
@@ -129,7 +132,9 @@ describe("桌面迁移平台选择与密文", () => {
     const preview = await settings.previewTransfer("single", text, Date.now() + 60_000);
     expect(preview).toMatchObject([{ kind: "search", status: "add" }]);
     await settings.confirmTransfer("single", [0], []);
-    expect(await settings.listProviders("search")).toMatchObject([{ id: "shared", hasSavedKey: true }]);
+    expect(await settings.listProviders("search")).toContainEqual(
+      expect.objectContaining({ id: "shared", hasSavedKey: true })
+    );
     expect(await settings.listProviders("ai")).toEqual([]);
     expect(await settings.listProviders("asr")).toEqual([]);
     expect(JSON.parse(text)).toEqual({ entries: [
