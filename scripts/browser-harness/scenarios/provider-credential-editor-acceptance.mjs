@@ -41,13 +41,11 @@ const LIVE_HOST_PERMANENT = [
   "https://generativelanguage.googleapis.com/*",
   "wss://generativelanguage.googleapis.com/*"
 ];
-const DEEPSEEK_RELAY_BASE = "https://api.relay-fixture.test/v1";
 const GEMINI_RELAY_BASE = "https://gemini-relay-fixture.test";
 
 const CASE_PATH = path.join(REPO_ROOT, "tests/fixtures/provider-acceptance/case.json");
 const CASE = JSON.parse(readFileSync(CASE_PATH, "utf8"));
 if (!Array.isArray(CASE.aiModels) || CASE.aiModels.length < 3) throw new Error("case.json: aiModels 形状不符");
-if (!CASE.searchAnySearch?.data?.results?.length) throw new Error("case.json: searchAnySearch 形状不符");
 if (!CASE.fakeKeys?.chat || !CASE.fakeKeys?.searchRoundTrip || !CASE.fakeKeys?.liveRoundTrip) {
   throw new Error("case.json: fakeKeys 形状不符");
 }
@@ -269,17 +267,11 @@ const sourceResults = [
 ];
 
 function searchResponseFor(url) {
-  if (sourcesOnly && url.startsWith("https://api.tavily.com/")) return fulfilled({ results: sourceResults });
-  if (url.includes("api.anysearch.com")) {
-    return fulfilled(CASE.searchAnySearch);
-  }
-  if (url.includes("api.tavily.com")) {
+  if (!url.startsWith("https://api.tavily.com/")) return null;
+  if (url.startsWith("https://api.tavily.com/fail/")) {
     return fulfilled(CASE.searchTavilyFailure, jsonHeaders(), 500);
   }
-  if (url.includes("api.deepseek.com") && url.includes("search")) {
-    return fulfilled({ detail: "fixture deepseek search failure" }, jsonHeaders(), 500);
-  }
-  return null;
+  return fulfilled({ results: sourceResults });
 }
 
 async function createHarnessDist({ grantedFixtureHosts }) {
@@ -448,7 +440,6 @@ async function boot({ grantedFixtureHosts }) {
       autoOpenReader: false,
       asrAutoFallback: false,
       webSearchEnabled: false,
-      searchOptInNoticeAcknowledged: false,
       aiProviders: [],
       liveProviders: [],
       asrProviders: [],
@@ -526,12 +517,25 @@ async function clickCenter(pageCdp, selector) {
     const value = await pageCdp.evaluate(`(() => {
       const element = document.querySelector(${JSON.stringify(selector)});
       if (!element) return { blocked: "missing" };
+      let node = element;
+      while (node) {
+        if (typeof node.getAnimations === "function" && node.getAnimations().some((animation) => animation.playState === "running")) {
+          return { blocked: "animating" };
+        }
+        node = node.parentElement;
+      }
+      const initialRect = element.getBoundingClientRect();
+      if (!(initialRect.width > 0 && initialRect.height > 0)) return { blocked: "zero-size", rect: [initialRect.width, initialRect.height] };
+      if (initialRect.bottom <= 0 || initialRect.top >= innerHeight || initialRect.right <= 0 || initialRect.left >= innerWidth) {
+        element.scrollIntoView({ block: "center", inline: "nearest" });
+        return { blocked: "scrolled" };
+      }
       const rect = element.getBoundingClientRect();
-      if (!(rect.width > 0 && rect.height > 0)) return { blocked: "zero-size", rect: [rect.width, rect.height] };
       const x = rect.left + rect.width / 2;
       const y = rect.top + rect.height / 2;
       const hit = document.elementFromPoint(x, y);
       if (!(hit === element || element.contains(hit))) {
+        element.scrollIntoView({ block: "center", inline: "nearest" });
         return { blocked: "covered", rect: [rect.left, rect.top, rect.width, rect.height], hit: hit?.className || hit?.tagName || null };
       }
       return { x, y, width: rect.width, height: rect.height };
@@ -611,6 +615,7 @@ async function readEditor(pageCdp) {
     if (!dialog) return null;
     const linked = dialog.querySelector(".provider-editor-linked-credential");
     const keyField = dialog.querySelector(".provider-editor-apikey")?.closest(".provider-editor-field");
+    const keyInput = dialog.querySelector(".provider-editor-apikey");
     const status = dialog.querySelector(".provider-editor-status");
     return {
       title: dialog.querySelector(".provider-editor-title")?.textContent?.trim() || "",
@@ -619,13 +624,16 @@ async function readEditor(pageCdp) {
       name: dialog.querySelector(".provider-editor-name")?.value ?? "",
       baseUrl: dialog.querySelector(".provider-editor-baseurl")?.value ?? "",
       preset: dialog.querySelector(".provider-editor-preset")?.value ?? "",
-      linked: linked
+      linked: linked && !linked.hasAttribute("hidden")
         ? {
             text: linked.querySelector(".provider-editor-linked-credential-text")?.textContent?.trim() || "",
             action: linked.querySelector(".provider-editor-linked-credential-btn")?.textContent?.trim() || ""
           }
         : null,
+      linkedHidden: linked ? linked.hasAttribute("hidden") : null,
       keyHidden: keyField ? keyField.hasAttribute("hidden") : null,
+      keyPlaceholder: keyInput?.placeholder ?? "",
+      keyRequired: typeof keyInput?.required === "boolean" ? keyInput.required : null,
       status: status ? status.innerText.trim() : "",
       statusError: status?.dataset.error === "true",
       fieldErrors: Array.from(dialog.querySelectorAll(".provider-editor-field-error")).filter((node) => !node.hasAttribute("hidden")).map((node) => node.textContent.trim())
@@ -661,7 +669,25 @@ async function hoverPlayer(pageCdp) {
 async function openReader(pageCdp) {
   await hoverPlayer(pageCdp);
   await clickCenter(pageCdp, "#biliscript-player-ai-quick-action");
-  await waitFor("阅读视图打开", () => pageCdp.evaluate(`document.getElementById("biliscript-reading-view")?.classList.contains("open") === true && Boolean(document.getElementById("biliscript-reading-chat-input"))`), { timeoutMs: 45000 });
+  let previous = null;
+  await waitFor("阅读视图布局稳定", async () => {
+    const point = await pageCdp.evaluate(`(() => {
+      const view = document.getElementById("biliscript-reading-view");
+      if (!view?.classList.contains("open") || !document.getElementById("biliscript-reading-chat-input")) return null;
+      if (view.getAnimations().some((animation) => animation.playState === "running")) return null;
+      const button = document.getElementById("biliscript-reading-settings-btn");
+      const rect = button?.getBoundingClientRect();
+      if (!rect || !(rect.width > 0 && rect.height > 0)) return null;
+      return [Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2)];
+    })()`);
+    if (!point) {
+      previous = null;
+      return false;
+    }
+    if (previous && previous[0] === point[0] && previous[1] === point[1]) return true;
+    previous = point;
+    return false;
+  }, { timeoutMs: 45000, intervalMs: 120 });
 }
 
 async function activateTab(pageCdp, tabId) {
@@ -678,22 +704,27 @@ async function activateTab(pageCdp, tabId) {
 }
 
 const SECTION_ENTRY_MAP = {
-  llm: { entry: "#openAiProvidersBtn", subpage: "#biliscriptSettingsSubpageAiProviders" },
-  live: { entry: "#openLiveSettingsBtn", subpage: "#biliscriptSettingsSubpageLive" },
-  asr: { entry: "#openAsrSettingsBtn", subpage: "#biliscriptSettingsSubpageAsr" },
-  search: { entry: "#openSearchSettingsBtn", subpage: "#biliscriptSettingsSubpageSearch" },
-  subtitle: { entry: "#openSubtitleSettingsBtn", subpage: "#biliscriptSettingsSubpageSubtitle" },
-  appearance: { entry: "#openAppearanceBtn", subpage: "#biliscriptSettingsSubpageAppearance" },
-  agent: { entry: "#openAgentSettingsBtn", subpage: "#biliscriptSettingsSubpageAgent" }
+  llm: [{ entry: "#openAiProvidersBtn", subpage: "#biliscriptSettingsSubpageAiProviders" }],
+  live: [{ entry: "#openLiveSettingsBtn", subpage: "#biliscriptSettingsSubpageLive" }],
+  asr: [{ entry: "#openSubtitleRecognitionBtn", subpage: "#biliscriptSettingsSubpageSubtitleRecognition" }],
+  search: [{ entry: "#openAiPromptBtn", subpage: "#biliscriptSettingsSubpageAiPrompt" }],
+  subtitle: [{ entry: "#openSubtitleSettingsBtn", subpage: "#biliscriptSettingsSubpageSubtitle" }],
+  appearance: [{ entry: "#openAppearanceBtn", subpage: "#biliscriptSettingsSubpageAppearance" }],
+  agent: [
+    { entry: "#openSystemHubBtn", subpage: "#biliscriptSettingsSubpageSystemHub" },
+    { entry: "#openAgentSettingsBtn", subpage: "#biliscriptSettingsSubpageAgent" }
+  ]
 };
 
 async function openSettingsSection(pageCdp, section) {
-  const target = SECTION_ENTRY_MAP[section];
-  if (!target) throw new Error(`未知设置子页：${section}`);
-  if (!(await pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true`))) {
-    await clickCenter(pageCdp, "#biliscript-reading-settings-btn");
-    await waitFor("设置抽屉打开", () => pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true && Boolean(document.getElementById("biliscriptSettingsRootView"))`), { timeoutMs: 15000 });
+  const pathSteps = SECTION_ENTRY_MAP[section];
+  if (!pathSteps) throw new Error(`未知设置子页：${section}`);
+  if (await pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true`)) {
+    await closeSettings(pageCdp);
   }
+  await clickCenter(pageCdp, "#biliscript-reading-settings-btn");
+  await waitFor("设置抽屉打开", () => pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true && Boolean(document.getElementById("biliscriptSettingsRootView"))`), { timeoutMs: 15000 });
+  await waitFor("平台列表刷新", () => pageCdp.evaluate(`Boolean(document.querySelector('#aiProvidersList [data-provider-id="ai-alpha"]'))`), { timeoutMs: 10000 });
   for (let step = 0; step < 3; step += 1) {
     const atRoot = await pageCdp.evaluate(`document.getElementById("biliscriptSettingsRootView")?.hidden === false`);
     if (atRoot) break;
@@ -701,9 +732,11 @@ async function openSettingsSection(pageCdp, section) {
     await sleep(150);
   }
   await waitFor("回到设置总览", () => pageCdp.evaluate(`document.getElementById("biliscriptSettingsRootView")?.hidden === false`), { timeoutMs: 8000 });
-  await clickCenter(pageCdp, target.entry);
-  await waitFor(`打开子页 ${section}`, () => pageCdp.evaluate(`document.querySelector(${JSON.stringify(target.subpage)})?.hidden === false`), { timeoutMs: 8000 });
-  await sleep(250);
+  for (const { entry, subpage } of pathSteps) {
+    await clickCenter(pageCdp, entry);
+    await waitFor(`打开子页 ${section}`, () => pageCdp.evaluate(`document.querySelector(${JSON.stringify(subpage)})?.hidden === false`), { timeoutMs: 8000 });
+    await sleep(250);
+  }
 }
 
 async function openSearchSection() {
@@ -772,16 +805,15 @@ const AI_BASE = "https://api.bilibili.com/ai-fixture/v1";
 const AI_ALPHA = { id: "ai-alpha", presetId: "custom", name: "AI Alpha", baseUrl: AI_BASE, models: ["fixture-model-existing"], requiresKey: true, enabled: true, protocol: "openai" };
 const AI_DEEPSEEK = { id: "ai-deepseek-official", presetId: "deepseek", name: "DeepSeek 官方", baseUrl: "https://api.deepseek.com/v1", models: ["deepseek-chat"], requiresKey: true, enabled: true, protocol: "openai" };
 const AI_GEMINI = { id: "ai-gemini-official", presetId: "gemini", name: "Gemini 官方", baseUrl: "https://generativelanguage.googleapis.com", models: ["gemini-3-flash"], requiresKey: true, enabled: true, protocol: "gemini" };
-const SEARCH_DEEPSEEK = { id: "search_deepseek", presetId: "deepseek", name: "DeepSeek 搜索", type: "deepseek", baseUrl: "https://api.deepseek.com", enabled: true };
-const SEARCH_ANY = { id: "search_anysearch", presetId: "anysearch", name: "AnySearch", type: "anysearch", baseUrl: "https://api.anysearch.com", enabled: true };
 const SEARCH_TAVILY = { id: "search_tavily", presetId: "tavily", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com", enabled: true };
+const SEARCH_EXA = { id: "search_exa", presetId: "exa", name: "Exa", type: "exa", baseUrl: "https://api.exa.ai", enabled: true };
 const LIVE_GEMINI = { id: "live_gemini", presetId: "gemini-live", type: "gemini-live", name: "Gemini Live", baseUrl: "https://generativelanguage.googleapis.com", model: "gemini-3-flash-live", enabled: true };
 
 async function seedBaseline() {
   await seedSync({
     aiProviders: [AI_ALPHA],
     liveProviders: [LIVE_GEMINI],
-    searchProviders: [SEARCH_DEEPSEEK, SEARCH_ANY],
+    searchProviders: [SEARCH_TAVILY],
     defaultModel: "ai-alpha"
   });
   await seedLocal({ aiProviderKeys: { "ai-alpha": FAKE_KEYS.chat } });
@@ -800,7 +832,8 @@ async function rowState(listId, providerId) {
       name: row.querySelector(".provider-row-name")?.textContent?.trim() || "",
       dot: row.querySelector(".provider-row-dot")?.dataset.state || "",
       dotTitle: row.querySelector(".provider-row-dot")?.title || "",
-      note: row.querySelector(".provider-row-model")?.textContent?.trim() || ""
+      note: row.querySelector(".provider-row-model")?.textContent?.trim() || "",
+      badge: row.querySelector(".provider-row-badge")?.textContent?.trim() || ""
     };
   })()`);
 }
@@ -821,56 +854,46 @@ async function phaseA() {
   results.credentialStates = {};
 
   {
-    await seedSync({ aiProviders: [AI_ALPHA] });
-    await openSettingsSection(page.cdp, "llm");
-    await openSearchSection();
-    let editor = await openRowEditor("searchProvidersList", SEARCH_DEEPSEEK.id);
-    const noRecord = await readEditor(page.cdp);
+    await seedSync({ searchProviders: [SEARCH_TAVILY, SEARCH_EXA] });
+    await seedLocal({ searchProviderKeys: {} });
+    await openSettingsSection(page.cdp, "search");
+    let editor = await openRowEditor("searchProvidersList", SEARCH_TAVILY.id);
+    const keyless = await readEditor(page.cdp);
     await closeEditorIfOpen(page.cdp);
 
-    await seedSync({ aiProviders: [AI_ALPHA, AI_DEEPSEEK, AI_GEMINI] });
-    await seedLocal({ aiProviderKeys: { "ai-alpha": FAKE_KEYS.chat } });
-    await openSettingsSection(page.cdp, "llm");
-    await openSearchSection();
-    editor = await openRowEditor("searchProvidersList", SEARCH_DEEPSEEK.id);
-    const noKey = await readEditor(page.cdp);
+    await openSettingsSection(page.cdp, "search");
+    editor = await openRowEditor("searchProvidersList", SEARCH_EXA.id);
+    const required = await readEditor(page.cdp);
     await closeEditorIfOpen(page.cdp);
 
-    await seedSync({
-      aiProviders: [
-        AI_ALPHA,
-        { ...AI_DEEPSEEK, baseUrl: DEEPSEEK_RELAY_BASE },
-        { ...AI_GEMINI, baseUrl: GEMINI_RELAY_BASE }
-      ]
-    });
-    await openSettingsSection(page.cdp, "llm");
-    await openSearchSection();
-    editor = await openRowEditor("searchProvidersList", SEARCH_DEEPSEEK.id);
-    const unofficial = await readEditor(page.cdp);
+    await seedLocal({ searchProviderKeys: { [SEARCH_EXA.id]: FAKE_KEYS.searchRoundTrip } });
+    await openSettingsSection(page.cdp, "search");
+    editor = await openRowEditor("searchProvidersList", SEARCH_EXA.id);
+    const saved = await readEditor(page.cdp);
     await closeEditorIfOpen(page.cdp);
 
-    await seedSync({ aiProviders: [AI_ALPHA, AI_DEEPSEEK, AI_GEMINI] });
-    await seedLocal({ aiProviderKeys: { "ai-alpha": FAKE_KEYS.chat, "ai-deepseek-official": FAKE_KEYS.searchRoundTrip, "ai-gemini-official": FAKE_KEYS.liveRoundTrip } });
-    await openSettingsSection(page.cdp, "llm");
-    await openSearchSection();
-    editor = await openRowEditor("searchProvidersList", SEARCH_DEEPSEEK.id);
-    const ok = await readEditor(page.cdp);
-    await closeEditorIfOpen(page.cdp);
-
-    results.credentialStates.search = { noRecord, noKey, unofficial, ok };
+    results.credentialStates.search = { keyless, required, saved };
     check(
-      "C1.1-搜索 DeepSeek 编辑器四态文案与动作",
-      noRecord?.linked?.text === "请先在 AI 平台添加官方 DeepSeek 记录" &&
-        noRecord?.linked?.action === "配置官方 DeepSeek Key" &&
-        noKey?.linked?.text === "官方 DeepSeek AI Key 缺失或引用已失效" &&
-        noKey?.linked?.action === "填写 AI Key" &&
-        unofficial?.linked?.text === "AI 平台配置的并非 DeepSeek 官方接口地址" &&
-        unofficial?.linked?.action === "新建独立官方记录" &&
-        ok?.linked?.text === "已复用 AI 平台 Key · DeepSeek 官方" &&
-        ok?.linked?.action === "" &&
-        ok?.keyHidden === true &&
-        noKey?.keyHidden === true,
-      { noRecord: noRecord?.linked, noKey: noKey?.linked, unofficial: unofficial?.linked, ok: ok?.linked, keyHidden: ok?.keyHidden }
+      "C1.1-搜索平台编辑器 Key 三态（免 Key / 必填 / 已保存）",
+      keyless?.title === "编辑搜索平台" &&
+        keyless?.preset === "tavily" &&
+        keyless?.keyPlaceholder === "API Key（可选）" &&
+        keyless?.keyRequired === false &&
+        keyless?.linkedHidden === true &&
+        required?.title === "编辑搜索平台" &&
+        required?.preset === "exa" &&
+        required?.keyPlaceholder === "API Key" &&
+        required?.keyRequired === true &&
+        required?.linkedHidden === true &&
+        saved?.preset === "exa" &&
+        saved?.keyPlaceholder === "已保存" &&
+        saved?.keyRequired === false &&
+        saved?.keyHidden === false,
+      {
+        keyless: keyless && { placeholder: keyless.keyPlaceholder, required: keyless.keyRequired, linkedHidden: keyless.linkedHidden },
+        required: required && { placeholder: required.keyPlaceholder, required: required.keyRequired, linkedHidden: required.linkedHidden },
+        saved: saved && { placeholder: saved.keyPlaceholder, required: saved.keyRequired, keyHidden: saved.keyHidden }
+      }
     );
   }
 
@@ -921,39 +944,40 @@ async function phaseA() {
   }
 
   {
-    await seedSync({ aiProviders: [AI_ALPHA, AI_DEEPSEEK], liveProviders: [LIVE_GEMINI] });
-    await seedLocal({ aiProviderKeys: { "ai-alpha": FAKE_KEYS.chat } });
-    await openSettingsSection(page.cdp, "llm");
-    await openSearchSection();
-    await openRowEditor("searchProvidersList", SEARCH_DEEPSEEK.id);
-    await fillField(page.cdp, ".provider-editor-name", "搜索草稿-往返");
+    await seedSync({ aiProviders: [AI_ALPHA], searchProviders: [SEARCH_TAVILY, SEARCH_EXA] });
+    await seedLocal({ aiProviderKeys: { "ai-alpha": FAKE_KEYS.chat }, searchProviderKeys: {} });
+    await openSettingsSection(page.cdp, "search");
+    await openRowEditor("searchProvidersList", SEARCH_EXA.id);
     const before = await readEditor(page.cdp);
-    await clickCenter(page.cdp, ".provider-editor-linked-credential-btn");
-    const aiEditor = await waitEditor(page.cdp, { title: "编辑AI 平台", submit: "保存并返回搜索平台" });
-    const focusedKey = await focusInfo(page.cdp);
+    await fillField(page.cdp, ".provider-editor-name", "搜索草稿-往返");
     await fillField(page.cdp, ".provider-editor-apikey", FAKE_KEYS.searchRoundTrip);
-    await clickCenter(page.cdp, ".provider-editor-save");
-    const restored = await waitEditor(page.cdp, { title: "编辑搜索平台", submit: "保存" });
-    const after = await readEditor(page.cdp);
-    const hint = await page.cdp.evaluate(`document.getElementById("biliscriptSettingsStatus")?.textContent?.trim() || ""`);
+    const draft = await readEditor(page.cdp);
     await clickCenter(page.cdp, ".provider-editor-save");
     await waitEditorClosed(page.cdp);
-    const keys = await readStorage("local", ["aiProviderKeys"]);
+    const keys = await readStorage("local", ["searchProviderKeys"]);
     const providers = await readStorage("sync", ["searchProviders"]);
-    const keyIds = Object.keys(keys.aiProviderKeys || {});
-    results.searchRoundTrip = { before, aiEditor, focusedKey, restored, after, hint, keyIds, searchProviders: providers.searchProviders };
+    const record = providers.searchProviders?.find((item) => item.id === SEARCH_EXA.id) || {};
+    await openSettingsSection(page.cdp, "search");
+    await openRowEditor("searchProvidersList", SEARCH_EXA.id);
+    const after = await readEditor(page.cdp);
+    await closeEditorIfOpen(page.cdp);
+    const keyIds = Object.keys(keys.searchProviderKeys || {});
+    const savedSearchKey = keys.searchProviderKeys?.[SEARCH_EXA.id] === FAKE_KEYS.searchRoundTrip;
+    results.searchRoundTrip = { before, draft, after, keyIds, savedSearchKey, record };
     check(
-      "C1.3-搜索编辑器同层往返且草稿恢复、提示仍需显式保存搜索记录",
-      aiEditor?.submit === "保存并返回搜索平台" &&
-        aiEditor?.cancel === "返回搜索平台" &&
-        focusedKey?.className?.includes("provider-editor-apikey") &&
-        restored?.title === "编辑搜索平台" &&
+      "C1.3-搜索平台独立 Key 落 searchProviderKeys 且平台记录不含 Key、重开显示已保存",
+      before?.title === "编辑搜索平台" &&
+        before?.keyPlaceholder === "API Key" &&
+        draft?.name === "搜索草稿-往返" &&
+        record.name === "搜索草稿-往返" &&
+        !Object.keys(record).some((field) => /apikey|api_key/i.test(field)) &&
+        keyIds.includes(SEARCH_EXA.id) &&
+        savedSearchKey &&
+        after?.title === "编辑搜索平台" &&
         after?.name === "搜索草稿-往返" &&
-        after?.linked?.text === "已复用 AI 平台 Key · DeepSeek 官方" &&
-        hint.includes("AI Key 已保存，请继续保存搜索平台记录") &&
-        keys.aiProviderKeys?.["ai-deepseek-official"] === FAKE_KEYS.searchRoundTrip &&
-        Boolean(providers.searchProviders?.find((item) => item.id === SEARCH_DEEPSEEK.id)),
-      { aiEditor, focusedKey, restored, name: after?.name, linked: after?.linked, hint }
+        after?.keyPlaceholder === "已保存" &&
+        after?.keyRequired === false,
+      { before: { title: before?.title, placeholder: before?.keyPlaceholder }, draft: draft?.name, record, keyIds, savedSearchKey, after: { name: after?.name, placeholder: after?.keyPlaceholder, required: after?.keyRequired } }
     );
   }
 
@@ -985,42 +1009,49 @@ async function phaseA() {
         restored?.title === "编辑实时伴看平台" &&
         after?.name === "伴看草稿-往返" &&
         after?.linked?.text === "已复用 AI 平台 Key" &&
-        hint.includes("AI Key 已保存，请继续保存伴看平台记录") &&
+        String(after?.status || "").includes("AI Key 已保存，请继续保存伴看平台记录") &&
         discard?.title === "放弃更改" &&
         discard?.confirm === "放弃更改",
-      { aiEditor, restored, name: after?.name, linked: after?.linked, hint, discard }
+      { aiEditor, restored, name: after?.name, linked: after?.linked, status: after?.status, hint, discard }
     );
   }
 
   {
-    const keys = await readStorage("local", ["aiProviderKeys"]);
+    const keys = await readStorage("local", ["aiProviderKeys", "searchProviderKeys"]);
     const live = await readStorage("sync", ["liveProviders"]);
     const search = await readStorage("sync", ["searchProviders"]);
     const liveRecord = live.liveProviders?.find((item) => item.id === LIVE_GEMINI.id) || {};
-    const searchRecord = search.searchProviders?.find((item) => item.id === SEARCH_DEEPSEEK.id) || {};
+    const searchRecord = search.searchProviders?.find((item) => item.id === SEARCH_EXA.id) || {};
     const consumerHasOwnKey = ["liveProviders", "searchProviders"].some((area) =>
       Object.keys(area === "liveProviders" ? liveRecord : searchRecord).some((field) => /apikey|api_key/i.test(field))
     );
-    results.keyLocation = { keys: Object.keys(keys.aiProviderKeys || {}), liveRecord, searchRecord };
+    results.keyLocation = {
+      aiKeyIds: Object.keys(keys.aiProviderKeys || {}),
+      searchKeyIds: Object.keys(keys.searchProviderKeys || {}),
+      liveRecord,
+      searchRecord
+    };
     check(
-      "C2.1-Key 只落 AI 族且消费族编辑器无自有 Key 输入框",
+      "C2.1-Key 分族落盘：AI 与搜索 Key 分存 local，平台记录不含 Key 字段",
       keys.aiProviderKeys?.["ai-deepseek-official"] === FAKE_KEYS.searchRoundTrip &&
         keys.aiProviderKeys?.["ai-gemini-official"] === FAKE_KEYS.liveRoundTrip &&
+        keys.searchProviderKeys?.[SEARCH_EXA.id] === FAKE_KEYS.searchRoundTrip &&
         !consumerHasOwnKey,
-      { keyIds: Object.keys(keys.aiProviderKeys || {}), consumerHasOwnKey }
+      { ...results.keyLocation, consumerHasOwnKey }
     );
 
     await openSettingsSection(page.cdp, "llm");
     await openSearchSection();
-    const searchRow = await rowState("searchProvidersList", SEARCH_DEEPSEEK.id);
+    const searchRow = await rowState("searchProvidersList", SEARCH_EXA.id);
     await openSettingsSection(page.cdp, "live");
     const liveRow = await rowState("liveProvidersList", LIVE_GEMINI.id);
     results.syncedRows = { searchRow, liveRow };
     check(
-      "C2.2-AI Key 保存后搜索与伴看行状态同步可用",
+      "C2.2-搜索独立 Key 与伴看复用 Key 均同步显示可用状态",
       searchRow?.dot === "saved" &&
-        searchRow?.dotTitle === "已复用 AI 平台 Key" &&
-        searchRow?.note.includes("已复用 AI 平台 Key") &&
+        searchRow?.dotTitle === "已保存 API Key" &&
+        searchRow?.badge === "免费额度" &&
+        searchRow?.note.includes("每月 $10 赠送额度") &&
         liveRow?.dot === "saved" &&
         liveRow?.note.includes("已复用 AI 平台 Key"),
       results.syncedRows
@@ -1038,35 +1069,46 @@ async function phaseA() {
       await clickCenter(page.cdp, ".confirm-dialog-confirm");
       await waitFor(`删除后列表移除 ${providerId}`, () => page.cdp.evaluate(`!document.querySelector('#aiProvidersList [data-provider-id="${providerId}"]')`), { timeoutMs: 15000 });
     }
-    const keysAfterDelete = await readStorage("local", ["aiProviderKeys"]);
+    const keysAfterDelete = await readStorage("local", ["aiProviderKeys", "searchProviderKeys"]);
     await openSearchSection();
-    const searchRowAfter = await rowState("searchProvidersList", SEARCH_DEEPSEEK.id);
+    const searchRowAfter = await rowState("searchProvidersList", SEARCH_EXA.id);
     await openSettingsSection(page.cdp, "live");
     const liveRowAfter = await rowState("liveProvidersList", LIVE_GEMINI.id);
     await openRowEditor("liveProvidersList", LIVE_GEMINI.id);
     const liveEditorAfter = await readEditor(page.cdp);
     await closeEditorIfOpen(page.cdp);
     await openSearchSection();
-    await openRowEditor("searchProvidersList", SEARCH_DEEPSEEK.id);
+    await openRowEditor("searchProvidersList", SEARCH_EXA.id);
     const searchEditorAfter = await readEditor(page.cdp);
     await closeEditorIfOpen(page.cdp);
-    results.afterAiDelete = { keyIdsAfterDelete: Object.keys(keysAfterDelete.aiProviderKeys || {}), searchRowAfter, liveRowAfter, liveEditorAfter: liveEditorAfter?.linked, searchEditorAfter: searchEditorAfter?.linked, deleteDialog: results.deleteDialog };
+    results.afterAiDelete = {
+      aiKeyIdsAfterDelete: Object.keys(keysAfterDelete.aiProviderKeys || {}),
+      searchKeyIdsAfterDelete: Object.keys(keysAfterDelete.searchProviderKeys || {}),
+      searchRowAfter,
+      liveRowAfter,
+      liveEditorAfter: liveEditorAfter?.linked,
+      searchEditorAfter: { placeholder: searchEditorAfter?.keyPlaceholder, linkedHidden: searchEditorAfter?.linkedHidden },
+      deleteDialog: results.deleteDialog
+    };
     check(
-      "C2.3-AI 删除后搜索与伴看状态同步回落且 Key 被移除",
+      "C2.3-删除 AI 平台后伴看回落缺失，搜索独立 Key 与行状态保持不变",
       results.deleteDialog?.title === "删除平台" &&
         results.deleteDialog?.confirm === "删除" &&
         !keysAfterDelete.aiProviderKeys?.["ai-deepseek-official"] &&
         !keysAfterDelete.aiProviderKeys?.["ai-gemini-official"] &&
-        searchRowAfter?.dot === "missing" &&
+        keysAfterDelete.searchProviderKeys?.[SEARCH_EXA.id] === FAKE_KEYS.searchRoundTrip &&
+        searchRowAfter?.dot === "saved" &&
+        searchRowAfter?.dotTitle === "已保存 API Key" &&
         liveRowAfter?.dot === "missing" &&
-        searchEditorAfter?.linked?.text === "请先在 AI 平台添加官方 DeepSeek 记录" &&
-        liveEditorAfter?.linked?.text === "尚未配置官方 Gemini AI Key",
+        liveEditorAfter?.linked?.text === "尚未配置官方 Gemini AI Key" &&
+        searchEditorAfter?.keyPlaceholder === "已保存" &&
+        searchEditorAfter?.linkedHidden === true,
       results.afterAiDelete
     );
   }
 
   {
-    await seedSync({ aiProviders: [AI_ALPHA], liveProviders: [LIVE_GEMINI], searchProviders: [SEARCH_DEEPSEEK] });
+    await seedSync({ aiProviders: [AI_ALPHA], liveProviders: [LIVE_GEMINI], searchProviders: [SEARCH_TAVILY] });
     await seedLocal({ aiProviderKeys: { "ai-alpha": FAKE_KEYS.chat } });
     await openSettingsSection(page.cdp, "llm");
     await openRowEditor("aiProvidersList", AI_ALPHA.id);
@@ -1129,6 +1171,7 @@ async function phaseA() {
 
     await clickCenter(page.cdp, ".provider-editor-fetch");
     await waitFor("模型子视图重开", () => page.cdp.evaluate(`Boolean(document.querySelector(".provider-editor-fetch-dialog"))`), { timeoutMs: 20000 });
+    const focusBeforeEsc = await focusInfo(page.cdp);
     await pressEscape(page.cdp);
     await waitFor("Esc 只关子视图", () => page.cdp.evaluate(`!document.querySelector(".provider-editor-fetch-dialog") && Boolean(document.querySelector(".provider-editor-dialog"))`), { timeoutMs: 8000 });
     const focusAfterEsc = await focusInfo(page.cdp);
@@ -1136,7 +1179,7 @@ async function phaseA() {
     check(
       "C3.3-子视图 Esc 只退一层并把焦点还给获取可用模型",
       Boolean(focusAfterEsc) && String(focusAfterEsc.className).includes("provider-editor-fetch") && focusAfterEsc.insideDialog === true,
-      focusAfterEsc
+      { focusBeforeEsc, focusAfterEsc }
     );
 
     const tabTrace = [];
@@ -1328,161 +1371,202 @@ async function phaseA() {
 
   {
     await seedSync({
-      aiProviders: [AI_ALPHA, AI_DEEPSEEK],
+      aiProviders: [AI_ALPHA],
       defaultModel: "ai-alpha",
       webSearchEnabled: true,
-      searchOptInNoticeAcknowledged: false,
-      searchProviders: [SEARCH_TAVILY, SEARCH_ANY, SEARCH_DEEPSEEK],
-      allowPaidSearchProviders: true
+      searchProviders: [SEARCH_TAVILY],
+      activeSearchProviderId: "",
+      allowPaidSearchProviders: false
     });
-    await seedLocal({ aiProviderKeys: { "ai-alpha": FAKE_KEYS.chat, "ai-deepseek-official": FAKE_KEYS.searchRoundTrip } });
+    await seedLocal({ aiProviderKeys: { "ai-alpha": FAKE_KEYS.chat } });
     if (await page.cdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true`)) {
       await closeSettings(page.cdp);
     }
     await activateTab(page.cdp, "biliscript-reading-tab-chat");
     await waitFor("对话输入就绪", () => page.cdp.evaluate(`Boolean(document.getElementById("biliscript-reading-chat-input"))`), { timeoutMs: 20000 });
+    await page.cdp.evaluate(`(() => {
+      window.__sawSearchConfirm = false;
+      new MutationObserver(() => {
+        if (document.querySelector(".confirm-dialog")) window.__sawSearchConfirm = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    })()`);
+
+    const chatAssistantCount = () => page.cdp.evaluate(`document.querySelectorAll("#biliscript-reading-chat-messages .chat-msg-assistant").length`);
+    const sendChatAndWait = async (text) => {
+      const beforeCount = await chatAssistantCount();
+      await fillField(page.cdp, "#biliscript-reading-chat-input", text);
+      await waitFor("发送键可用", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-chat-send-btn")?.disabled === false`), { timeoutMs: 15000 });
+      await clickCenter(page.cdp, "#biliscript-reading-chat-send-btn");
+      await waitFor("对话回答完成", () => page.cdp.evaluate(`(() => {
+        const list = Array.from(document.querySelectorAll("#biliscript-reading-chat-messages .chat-msg-assistant"));
+        if (list.length <= ${beforeCount}) return null;
+        const last = list[list.length - 1];
+        return Boolean(last?.querySelector(".chat-msg-actions")) ? list.length : null;
+      })()`), { timeoutMs: 60000 });
+      await sleep(300);
+    };
+    const resetConfirmWatch = () => page.cdp.evaluate(`(() => { window.__sawSearchConfirm = false; return true; })()`);
 
     const completionsBase = requestLog.filter((entry) => entry.kind === "completion").length;
     const searchesBase = requestLog.filter((entry) => entry.kind === "search").length;
     toolCallBudget = 1;
-    await fillField(page.cdp, "#biliscript-reading-chat-input", "票13对话授权-第一次");
-    await waitFor("发送键可用", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-chat-send-btn")?.disabled === false`), { timeoutMs: 15000 });
-    await clickCenter(page.cdp, "#biliscript-reading-chat-send-btn");
-    const optIn = await waitFor("搜索首次授权弹层", () => page.cdp.evaluate(`(() => {
-      const box = document.querySelector(".confirm-dialog");
-      if (!box) return null;
-      return {
-        title: box.querySelector(".confirm-dialog-title")?.textContent?.trim() || "",
-        message: box.querySelector(".confirm-dialog-message")?.textContent?.trim() || "",
-        confirm: box.querySelector(".confirm-dialog-confirm")?.textContent?.trim() || "",
-        cancel: box.querySelector(".confirm-dialog-cancel")?.textContent?.trim() || "",
-        focus: document.activeElement?.className || "",
-        scroll: (() => { const s = getComputedStyle(box); return { overflowY: s.overflowY, scrollHeight: box.scrollHeight, clientHeight: box.clientHeight }; })()
-      };
-    })()`), { timeoutMs: 15000 });
-    await shot(page.cdp, "05-search-opt-in.png");
-    results.searchOptIn = { optIn };
-    check(
-      "C5.1-首次联网搜索弹出授权：标题、查询词外发说明、付费提示与双动作",
-      optIn.title === "允许联网搜索？" &&
-        optIn.message.includes("查询词") &&
-        optIn.message.includes("会产生费用") &&
-        optIn.confirm === "允许并继续" &&
-        optIn.cancel === "本次不搜索" &&
-        String(optIn.focus).includes("confirm-dialog-cancel"),
-      optIn
-    );
-
-    await clickCenter(page.cdp, ".confirm-dialog-cancel");
-    const declinedAnswer = await waitFor("拒绝后对话仍继续", () => page.cdp.evaluate(`(() => {
-      const text = document.getElementById("biliscript-reading-chat-messages")?.innerText || "";
-      return text.includes("受控对话回答") ? text : null;
-    })()`), { timeoutMs: 45000 });
-    const completionsAfterDecline = requestLog.filter((entry) => entry.kind === "completion").length;
-    const searchesAfterDecline = requestLog.filter((entry) => entry.kind === "search").length;
-    const afterDecline = await readStorage("sync", ["webSearchEnabled", "searchOptInNoticeAcknowledged"]);
-    const pillAfterDecline = await page.cdp.evaluate(`document.getElementById("biliscript-reading-chat-web-search-pill")?.classList.contains("is-active") === true`);
-    results.searchDecline = {
-      declinedAnswer: declinedAnswer.slice(-300),
-      completions: requestLog.filter((entry) => entry.kind === "completion").slice(-3),
-      completionDelta: completionsAfterDecline - completionsBase,
-      searchDelta: searchesAfterDecline - searchesBase,
-      settings: afterDecline,
-      pillActive: pillAfterDecline
+    await resetConfirmWatch();
+    await sendChatAndWait("票13联网搜索-第一次");
+    const completionsAfterFirst = requestLog.filter((entry) => entry.kind === "completion").length;
+    const searchesAfterFirst = requestLog.filter((entry) => entry.kind === "search").length;
+    const firstSearch = requestLog.filter((entry) => entry.kind === "search").at(-1)?.url || "";
+    const dialogAfterFirst = await page.cdp.evaluate(`Boolean(window.__sawSearchConfirm)`);
+    const pillAfterFirst = await page.cdp.evaluate(`document.getElementById("biliscript-reading-chat-web-search-pill")?.classList.contains("is-active") === true`);
+    results.searchEnabled = {
+      completionDelta: completionsAfterFirst - completionsBase,
+      searchDelta: searchesAfterFirst - searchesBase,
+      searchUrl: firstSearch,
+      dialog: dialogAfterFirst,
+      pillActive: pillAfterFirst
     };
     check(
-      "C5.2-拒绝后本轮无搜索继续、偏好关闭且开关同步",
-      completionsAfterDecline - completionsBase === 1 &&
-        searchesAfterDecline - searchesBase === 0 &&
-        afterDecline.webSearchEnabled === false &&
-        afterDecline.searchOptInNoticeAcknowledged === false &&
-        pillAfterDecline === false,
-      results.searchDecline
+      "C5.1-联网搜索开启时直接调用当前搜索平台且无二次确认弹层",
+      completionsAfterFirst - completionsBase >= 2 &&
+        searchesAfterFirst - searchesBase >= 1 &&
+        firstSearch.startsWith("https://api.tavily.com/search") &&
+        dialogAfterFirst === false &&
+        pillAfterFirst === true,
+      results.searchEnabled
     );
 
-    await fillField(page.cdp, "#biliscript-reading-chat-input", "票13对话授权-第二次");
-    await waitFor("发送键可用（第二条）", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-chat-send-btn")?.disabled === false`), { timeoutMs: 15000 });
-    await clickCenter(page.cdp, "#biliscript-reading-chat-send-btn");
-    const secondAnswer = await waitFor("第二条继续", () => page.cdp.evaluate(`(() => {
-      const text = document.getElementById("biliscript-reading-chat-messages")?.innerText || "";
-      return text.includes("票13对话授权-第二次") && text.includes("受控对话回答") ? text : null;
-    })()`), { timeoutMs: 45000 }).catch(() => null);
-    const dialogAfterSecond = await page.cdp.evaluate(`Boolean(document.querySelector(".confirm-dialog"))`);
-    const completionsAfterSecond = requestLog.filter((entry) => entry.kind === "completion").length;
-    results.searchNoRepeat = { answered: Boolean(secondAnswer), dialog: dialogAfterSecond, completionDelta: completionsAfterSecond - completionsAfterDecline };
-    check(
-      "C5.3-拒绝后的下一条消息不重复询问",
-      Boolean(secondAnswer) && dialogAfterSecond === false && completionsAfterSecond - completionsAfterDecline === 1,
-      results.searchNoRepeat
-    );
-
-    await clickCenter(page.cdp, "#biliscript-reading-chat-web-search-pill");
-    await waitFor("联网搜索开关打开", async () => (await readStorage("sync", ["webSearchEnabled"])).webSearchEnabled === true, { timeoutMs: 10000 });
+    const toggleSearchPill = async (expectedEnabled) => {
+      const toolsMenuSelector = "#biliscript-reading-chat-tools-menu";
+      if (await page.cdp.evaluate(`document.querySelector(${JSON.stringify(toolsMenuSelector)})?.hidden !== false`)) {
+        await clickCenter(page.cdp, "#biliscript-reading-chat-tools-btn");
+        await waitFor("工具菜单展开", () => page.cdp.evaluate(`document.querySelector(${JSON.stringify(toolsMenuSelector)})?.hidden === false`), { timeoutMs: 5000 });
+      }
+      await clickCenter(page.cdp, "#biliscript-reading-chat-web-search-pill");
+      await waitFor("搜索开关持久化", async () => (await readStorage("sync", ["webSearchEnabled"])).webSearchEnabled === expectedEnabled, { timeoutMs: 10000 });
+      if (await page.cdp.evaluate(`document.querySelector(${JSON.stringify(toolsMenuSelector)})?.hidden === false`)) {
+        await pressEscape(page.cdp);
+        await waitFor("工具菜单关闭", () => page.cdp.evaluate(`document.querySelector(${JSON.stringify(toolsMenuSelector)})?.hidden !== false`), { timeoutMs: 5000 });
+      }
+    };
+    await toggleSearchPill(false);
+    const pillOff = await page.cdp.evaluate(`document.getElementById("biliscript-reading-chat-web-search-pill")?.classList.contains("is-active") === true`);
+    const completionsBeforeOff = requestLog.filter((entry) => entry.kind === "completion").length;
+    const searchesBeforeOff = requestLog.filter((entry) => entry.kind === "search").length;
     toolCallBudget = 1;
-    await fillField(page.cdp, "#biliscript-reading-chat-input", "票13对话授权-第三次");
-    await waitFor("发送键可用（第三条）", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-chat-send-btn")?.disabled === false`), { timeoutMs: 15000 });
-    await clickCenter(page.cdp, "#biliscript-reading-chat-send-btn");
-    const optInAgain = await waitFor("重新开启后再次询问", () => page.cdp.evaluate(`Boolean(document.querySelector(".confirm-dialog"))`), { timeoutMs: 15000 }).catch(() => null);
-    const searchBaseAgree = requestLog.filter((entry) => entry.kind === "search").length;
-    await clickCenter(page.cdp, ".confirm-dialog-confirm");
-    const agreeAnswer = await waitFor("同意后对话继续", () => page.cdp.evaluate(`(() => {
-      const text = document.getElementById("biliscript-reading-chat-messages")?.innerText || "";
-      return text.includes("票13对话授权-第三次") && text.includes("受控对话回答") ? text : null;
-    })()`), { timeoutMs: 60000 });
-    await sleep(600);
-    const agreeSettings = await readStorage("sync", ["webSearchEnabled", "searchOptInNoticeAcknowledged"]);
-    const searchesAfterAgree = requestLog.filter((entry) => entry.kind === "search").length;
-    results.searchAgree = { reAsked: Boolean(optInAgain), answered: Boolean(agreeAnswer), settings: agreeSettings, searchDelta: searchesAfterAgree - searchBaseAgree };
+    await resetConfirmWatch();
+    await sendChatAndWait("票13联网搜索-关闭");
+    const completionsAfterOff = requestLog.filter((entry) => entry.kind === "completion").length;
+    const searchesAfterOff = requestLog.filter((entry) => entry.kind === "search").length;
+    const dialogAfterOff = await page.cdp.evaluate(`Boolean(window.__sawSearchConfirm)`);
+    results.searchDisabled = {
+      pillActive: pillOff,
+      completionDelta: completionsAfterOff - completionsBeforeOff,
+      searchDelta: searchesAfterOff - searchesBeforeOff,
+      dialog: dialogAfterOff
+    };
     check(
-      "C5.4-重新开启后再次询问；同意后写授权位并真实带搜索继续",
-      Boolean(optInAgain) === true &&
-        agreeSettings.searchOptInNoticeAcknowledged === true &&
-        agreeSettings.webSearchEnabled === true &&
-        searchesAfterAgree - searchBaseAgree >= 1,
-      results.searchAgree
+      "C5.2-关闭搜索开关后对话不发起搜索请求",
+      pillOff === false &&
+        completionsAfterOff - completionsBeforeOff === 1 &&
+        searchesAfterOff - searchesBeforeOff === 0 &&
+        dialogAfterOff === false &&
+        (await readStorage("sync", ["webSearchEnabled"])).webSearchEnabled === false,
+      results.searchDisabled
     );
+
+    await toggleSearchPill(true);
+    const pillOn = await page.cdp.evaluate(`document.getElementById("biliscript-reading-chat-web-search-pill")?.classList.contains("is-active") === true`);
+    const completionsBeforeOn = requestLog.filter((entry) => entry.kind === "completion").length;
+    const searchesBeforeOn = requestLog.filter((entry) => entry.kind === "search").length;
+    toolCallBudget = 1;
+    await resetConfirmWatch();
+    await sendChatAndWait("票13联网搜索-重新开启");
+    const completionsAfterOn = requestLog.filter((entry) => entry.kind === "completion").length;
+    const searchesAfterOn = requestLog.filter((entry) => entry.kind === "search").length;
+    const dialogAfterOn = await page.cdp.evaluate(`Boolean(window.__sawSearchConfirm)`);
+    results.searchReenabled = {
+      pillActive: pillOn,
+      completionDelta: completionsAfterOn - completionsBeforeOn,
+      searchDelta: searchesAfterOn - searchesBeforeOn,
+      dialog: dialogAfterOn
+    };
+    check(
+      "C5.3-重新开启搜索后恢复工具搜索且无需重复确认",
+      pillOn === true &&
+        completionsAfterOn - completionsBeforeOn >= 2 &&
+        searchesAfterOn - searchesBeforeOn >= 1 &&
+        dialogAfterOn === false,
+      results.searchReenabled
+    );
+
+    await seedSync({
+      searchProviders: [{ ...SEARCH_TAVILY, baseUrl: "https://api.tavily.com/fail" }],
+      activeSearchProviderId: ""
+    });
+    const completionsBeforeFail = requestLog.filter((entry) => entry.kind === "completion").length;
+    const searchesBeforeFail = requestLog.filter((entry) => entry.kind === "search").length;
+    toolCallBudget = 1;
+    await resetConfirmWatch();
+    await sendChatAndWait("票13联网搜索-平台失败");
+    const completionsAfterFail = requestLog.filter((entry) => entry.kind === "completion").length;
+    const searchesAfterFail = requestLog.filter((entry) => entry.kind === "search").length;
+    const failSearch = requestLog.filter((entry) => entry.kind === "search").at(-1)?.url || "";
+    const dialogAfterFail = await page.cdp.evaluate(`Boolean(window.__sawSearchConfirm)`);
+    results.searchFailure = {
+      completionDelta: completionsAfterFail - completionsBeforeFail,
+      searchDelta: searchesAfterFail - searchesBeforeFail,
+      searchUrl: failSearch,
+      dialog: dialogAfterFail
+    };
+    check(
+      "C5.4-搜索平台失败时对话仍完成并回传失败",
+      completionsAfterFail - completionsBeforeFail >= 2 &&
+        searchesAfterFail - searchesBeforeFail >= 1 &&
+        failSearch.startsWith("https://api.tavily.com/fail/search") &&
+        dialogAfterFail === false,
+      results.searchFailure
+    );
+    await seedSync({ searchProviders: [SEARCH_TAVILY], activeSearchProviderId: "" });
   }
 
   {
-    await seedSync({ webSearchEnabled: true, searchOptInNoticeAcknowledged: false, searchProviders: [SEARCH_ANY], allowPaidSearchProviders: false });
+    await seedSync({
+      webSearchEnabled: true,
+      searchProviders: [SEARCH_TAVILY],
+      activeSearchProviderId: "",
+      allowPaidSearchProviders: false
+    });
     await activateTab(page.cdp, "biliscript-reading-tab-subtitle");
     await waitFor("字幕列表就绪", () => page.cdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length > 0`), { timeoutMs: 45000 });
     const completionsBase = requestLog.filter((entry) => entry.kind === "completion").length;
     const searchesBase = requestLog.filter((entry) => entry.kind === "search").length;
     const selection = await selectExplainText(page.cdp);
+    toolCallBudget = 1;
+    await page.cdp.evaluate(`(() => { window.__sawSearchConfirm = false; return true; })()`);
     await clickCenter(page.cdp, ".biliscript-reading-explain-btn");
-    const explainOptIn = await waitFor("解释链搜索授权弹层", () => page.cdp.evaluate(`(() => {
-      const box = document.querySelector(".confirm-dialog");
-      if (!box) return null;
-      return { title: box.querySelector(".confirm-dialog-title")?.textContent?.trim() || "", message: box.querySelector(".confirm-dialog-message")?.textContent?.trim() || "" };
-    })()`), { timeoutMs: 45000 });
-    await clickCenter(page.cdp, ".confirm-dialog-cancel");
-    const explainAnswer = await waitFor("拒绝后解释继续", () => page.cdp.evaluate(`(() => {
+    const explainAnswer = await waitFor("解释回答完成", () => page.cdp.evaluate(`(() => {
       const text = document.querySelector("#biliscript-reading-explain-card .biliscript-reading-explain-card-answer")?.innerText?.trim() || "";
       return text.includes("受控解释回答") ? text : null;
     })()`), { timeoutMs: 45000 });
-    const afterExplain = await readStorage("sync", ["webSearchEnabled"]);
+    await sleep(400);
     const explainCompletions = requestLog.filter((entry) => entry.kind === "completion").length;
     const explainSearches = requestLog.filter((entry) => entry.kind === "search").length;
+    const explainDialog = await page.cdp.evaluate(`Boolean(window.__sawSearchConfirm)`);
+    toolCallBudget = 0;
     await clickCenter(page.cdp, '#biliscript-reading-explain-card [data-explain-card-action="close"]');
-    results.explainOptIn = {
+    results.explainSearch = {
       selection,
-      title: explainOptIn.title,
-      paidNotice: explainOptIn.message.includes("会产生费用"),
       answered: Boolean(explainAnswer),
       completionDelta: explainCompletions - completionsBase,
       searchDelta: explainSearches - searchesBase,
-      webSearchEnabled: afterExplain.webSearchEnabled
+      dialog: explainDialog
     };
     check(
-      "C5.5-解释链拒绝后主任务继续、无搜索请求且免费链无付费提示",
-      explainOptIn.title === "允许联网搜索？" &&
-        results.explainOptIn.paidNotice === false &&
-        results.explainOptIn.answered === true &&
-        results.explainOptIn.completionDelta === 1 &&
-        results.explainOptIn.searchDelta === 0 &&
-        afterExplain.webSearchEnabled === false,
-      results.explainOptIn
+      "C5.5-划词解释链复用搜索配置且无二次确认",
+      Boolean(explainAnswer) &&
+        explainCompletions - completionsBase >= 2 &&
+        explainSearches - searchesBase >= 1 &&
+        explainDialog === false,
+      results.explainSearch
     );
   }
 
