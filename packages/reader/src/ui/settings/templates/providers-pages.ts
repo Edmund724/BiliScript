@@ -91,7 +91,7 @@ export function buildProvidersPagesHtml(): string {
       >
         <section id="${ids.ocrPreferences}" class="biliscript-set-group" data-settings-section="ocr">
           <div class="biliscript-set-h">画面字幕（OCR）</div>
-          <div id="${ids.ocrModelHost}" class="biliscript-set-card"></div>
+          <div id="${ids.ocrModelHost}"></div>
         </section>
       </div>
 

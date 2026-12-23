@@ -52,19 +52,6 @@ function formatMb(bytes: number): string {
   return `${(Math.max(0, bytes) / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatSourceShortName(sourceId: OfflineModelSourceId): string {
-  if (sourceId === "modelscope") return "魔搭";
-  if (sourceId === "hf-mirror") return "HF 镜像";
-  return "Hugging Face";
-}
-
-function formatDownloadAction(sourceId: OfflineModelSourceId, action: string): string {
-  const name = formatSourceShortName(sourceId);
-  const from = sourceId === "modelscope" ? "从" : "从 ";
-  const gap = sourceId === "huggingface" ? " " : "";
-  return `${from}${name}${gap}${action}`;
-}
-
 function formatSpeed(bps: number): string {
   if (!Number.isFinite(bps) || bps <= 0) return "";
   return bps >= 1024 * 1024 ? `${(bps / (1024 * 1024)).toFixed(1)} MB/s` : `${Math.round(bps / 1024)} KB/s`;
@@ -141,7 +128,7 @@ export function mountOfflineAsrModelPanel(
   ensureOfflineAsrStyles();
   ensureCustomSelectStyles();
 
-  const section = mk("section", isOcr ? "offline-ocr-model" : "biliscript-set-group");
+  const section = mk("section", isOcr ? "offline-ocr-model biliscript-set-card" : "biliscript-set-group");
   section.dataset.settingsSection = isOcr ? "offline-ocr-model" : "offline-asr-model";
   if (isOcr) {
     section.dataset.searchIgnore = "true";
@@ -204,13 +191,10 @@ export function mountOfflineAsrModelPanel(
   const actionRow = mk("div", "biliscript-set-row offline-asr-act");
   actionRow.append(noticeText, primaryBtn, secondaryBtn);
 
-  if (isOcr) {
-    actionRow.replaceChildren(statusRow, primaryBtn, secondaryBtn);
-    section.append(actionRow, sourceRow, progressRow, errorRow);
-  } else {
-    const card = mk("div", "biliscript-set-card");
-    card.append(statusRow, backendRow, sourceRow, progressRow, errorRow, actionRow);
-    section.append(mk("div", "biliscript-set-h", "离线语音模型"), card);
+  const rowHost = isOcr ? section : mk("div", "biliscript-set-card");
+  rowHost.append(statusRow, backendRow, sourceRow, progressRow, errorRow, actionRow);
+  if (!isOcr) {
+    section.append(mk("div", "biliscript-set-h", "离线语音模型"), rowHost);
   }
 
   if (options.insertBefore && options.insertBefore.parentNode === options.container) {
@@ -362,19 +346,15 @@ export function mountOfflineAsrModelPanel(
     delete primaryBtn.dataset.tone;
 
     switch (phase) {
-      case "not-installed":
-        statusBadge.textContent = isOcr
-          ? `未下载 · ${formatSize(spec.totalBytes)}`
-          : `未下载（约 ${Math.round(spec.totalBytes / (1024 * 1024))} MB）`;
+      case "not-installed": {
+        const estimateText = isOcr ? formatSize(spec.totalBytes) : `${Math.round(spec.totalBytes / (1024 * 1024))} MB`;
+        statusBadge.textContent = `未下载（约 ${estimateText}）`;
         sourceRow.hidden = false;
         setCustomSelectState(sourceSelect, { disabled: busy });
         progressRow.hidden = true;
-        primaryBtn.textContent = busy
-          ? "请求权限…"
-          : isOcr
-            ? formatDownloadAction(selectedSource, "下载")
-            : "下载模型";
+        primaryBtn.textContent = busy ? "请求权限…" : "下载模型";
         break;
+      }
       case "downloading": {
         statusBadge.textContent = "下载中";
         sourceRow.hidden = false;
@@ -410,11 +390,7 @@ export function mountOfflineAsrModelPanel(
         sourceRow.hidden = false;
         setCustomSelectState(sourceSelect, { disabled: busy });
         progressRow.hidden = true;
-        primaryBtn.textContent = busy
-          ? "重试中…"
-          : isOcr
-            ? formatDownloadAction(selectedSource, "重试")
-            : "重试下载";
+        primaryBtn.textContent = busy ? "重试中…" : "重试下载";
         const alt = getAlternateOfflineModelSource(spec, selectedSource);
         if (alt) {
           secondaryBtn.hidden = false;

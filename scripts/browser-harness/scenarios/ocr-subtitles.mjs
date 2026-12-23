@@ -27,7 +27,7 @@ async function installModel(cdp, worker) {
   const panel = task + " .offline-ocr-model";
   check("授权前没有下载权限", !await worker.evaluate(modelAccess));
   await screenshot(cdp,path.join(out,"before-download.png"));
-  await click(cdp, panel + " button","从魔搭下载");
+  await click(cdp, panel + " button","下载模型");
   console.log("请在测试 Edge 中确认 BiliScript 的模型下载权限");
   const started = Date.now();
   evidence.download = { phases:[] };

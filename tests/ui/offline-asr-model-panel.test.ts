@@ -103,7 +103,7 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     controller.dispose();
   });
 
-  it("画面字幕模型可自选下载源，按钮文案与授权域名随选择变化", async () => {
+  it("画面字幕模型与语音模型共用卡片结构，按钮文案统一为下载模型且授权域名随下载源变化", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const requestOrigins = vi.fn(async () => ({ ok: true }));
@@ -128,6 +128,11 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       connectProgressPort: () => null
     });
 
+    expect(controller.element.classList.contains("offline-ocr-model")).toBe(true);
+    expect(controller.element.classList.contains("biliscript-set-card")).toBe(true);
+    const statusBadge = controller.element.querySelector<HTMLElement>(".offline-asr-status")!;
+    expect(statusBadge.textContent).toBe("未下载（约 6.3 MB）");
+    expect(controller.element.querySelector(".offline-asr-backend")).not.toBeNull();
     const sourceSelect = controller.element.querySelector<HTMLSelectElement>("select")!;
     const primaryBtn = controller.element.querySelector<HTMLButtonElement>("button.add-property-btn")!;
     expect([...sourceSelect.options].map((option) => option.value)).toEqual([
@@ -135,15 +140,15 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       "hf-mirror",
       "huggingface"
     ]);
-    expect(primaryBtn.textContent).toBe("从魔搭下载");
+    expect(primaryBtn.textContent).toBe("下载模型");
 
     sourceSelect.value = "huggingface";
     sourceSelect.dispatchEvent(new Event("change"));
-    expect(primaryBtn.textContent).toBe("从 Hugging Face 下载");
+    expect(primaryBtn.textContent).toBe("下载模型");
 
     sourceSelect.value = "hf-mirror";
     sourceSelect.dispatchEvent(new Event("change"));
-    expect(primaryBtn.textContent).toBe("从 HF 镜像下载");
+    expect(primaryBtn.textContent).toBe("下载模型");
 
     sourceSelect.value = "huggingface";
     sourceSelect.dispatchEvent(new Event("change"));
