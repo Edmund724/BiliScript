@@ -130,7 +130,6 @@ internal class ReaderHost(
     private val commands = ConcurrentHashMap<String, ReaderCommand>()
     private val current = MutableStateFlow<ReaderEvent?>(null)
     private val runtime = CoreRuntime(application, storage, session = CoreRuntime.Session(http) { current.value = null })
-    val ocrModels = OcrModelManager(application, http)
     private val updates = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 1)
 
     private val translations = ReaderTranslations(
@@ -198,7 +197,7 @@ internal class ReaderHost(
         register("startTask") { args ->
             val task = args.taskArgument()
             when (task.opt("kind")) {
-                "asr", "ocr" -> startSubtitleTask(task)
+                "asr" -> startSubtitleTask(task)
                 "translation" -> translations.start(task)
                 "overview", "chat" -> generations.start(task)
                 else -> error("当前版本不支持此任务，请检查可用功能。")
@@ -364,9 +363,6 @@ internal class ReaderHost(
             val snapshot = currentVideo.payload.getJSONObject("snapshot")
             require(snapshot.getBoolean("asrEligible")) { "仅可为已确认无字幕且可完整访问的视频生成字幕，请检查字幕列表和访问权限。" }
             require(!subtitleTasks.containsKey(clipKey)) { "该视频正在生成字幕，请等待完成或取消后重试。" }
-            require(kind != "ocr" || subtitleTasks.values.none { it.kind == "ocr" }) {
-                "其他视频正在识别画面字幕，请等待完成或取消后重试。"
-            }
             return snapshot
         }
         val request = JSONObject()
@@ -379,7 +375,7 @@ internal class ReaderHost(
             request.put(name, option)
         }
         val clip = eligibleSnapshot().getJSONObject("clip")
-        val running = SubtitleTask(application, storage, http.fork(), ocrModels, subtitleRuntimes, scope, request, clip)
+        val running = SubtitleTask(application, storage, http.fork(), subtitleRuntimes, scope, request, clip)
         return keepAlive.submit(task, clip, running::cancel) { lease ->
             // 字幕任务使用独立引擎，登记和停止不应等待其他视频的网络请求。
             synchronized(subtitleTasks) {
@@ -412,27 +408,6 @@ internal class ReaderHost(
         }
         return running.terminal(fields)
     }
-
-    private suspend fun ocrModelSpec(): JSONObject = JSONObject(
-        evaluate(
-            "JSON.stringify(biliscriptCore.ocrModelSpec())",
-            "无法读取画面字幕模型清单，请重试。"
-        )
-    )
-
-    suspend fun refreshOcrModel() {
-        ocrModels.configure(ocrModelSpec())
-        ocrModels.refresh()
-    }
-
-    suspend fun downloadOcrModel(sourceId: String) {
-        ocrModels.configure(ocrModelSpec())
-        ocrModels.startDownload(sourceId)
-    }
-
-    suspend fun cancelOcrModelDownload() = ocrModels.cancel()
-
-    suspend fun deleteOcrModel() = ocrModels.delete()
 
     suspend fun loadSubtitles(clipKey: String, trackId: String? = null): String = runtimeAccess.withLock {
         require(clipKey == current.value?.clipKey) { "当前视频已切换，请重新打开视频。" }
@@ -472,7 +447,6 @@ internal class ReaderHost(
     }
 
     suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
-        ocrModels.close()
         http.close()
         runtimeAccess.withLock {
             closed = true

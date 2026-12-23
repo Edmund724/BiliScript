@@ -171,7 +171,7 @@ export async function runAndroidAsr(
     const { id: providerId, model, language } = provider;
     const sourceKey = subtitleSourceKey({ kind: "asr", providerId, model, lang: language });
     __subtitleProgress(JSON.stringify({ message: "正在获取 B 站音轨", fraction: 0 }));
-    const urls = await getMediaUrls(clip, http, signal, "audio");
+    const urls = await getMediaUrls(clip, http, signal);
     signal.throwIfAborted();
     const preview = createPreview(task, storage, signal, language, clip.videoDuration ?? 0, segmentation);
     const vadMode =

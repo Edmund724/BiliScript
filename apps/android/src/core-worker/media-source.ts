@@ -33,15 +33,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export class MediaNotice extends Error {}
 
-type MediaKind = "video" | "audio";
-
-function videoPriority(track: Record<string, unknown>) {
-  const height = Number(track.height) || 0;
-  const avc = Number(track.codecid) === 7 || /^avc/i.test(String(track.codecs));
-  return (avc ? 0 : 2000) + Math.abs(height - 720);
-}
-
-function mediaUrls(value: unknown, kind: MediaKind, label: string): string[] {
+function mediaUrls(value: unknown, label: string): string[] {
   if (!isRecord(value) || value.code !== 0) {
     throw new MediaNotice(`无法获取 B 站${label}，请确认视频可正常播放后重试。`);
   }
@@ -51,12 +43,9 @@ function mediaUrls(value: unknown, kind: MediaKind, label: string): string[] {
     throw new MediaNotice(`当前视频仅提供试看${label}，请取得完整播放权限后重试。`);
   }
   const dash = isRecord(info) ? info.dash : undefined;
-  const tracks: unknown[] = isRecord(dash) && Array.isArray(dash[kind]) ? dash[kind] : [];
-  const candidates = tracks.filter(isRecord);
-  const ordered = kind === "video"
-    ? candidates.filter(track => !(Number(track.height) > 1920 || Number(track.width) > 1920))
-      .sort((a, b) => videoPriority(a) - videoPriority(b))
-    : candidates.sort((a, b) => Number(b.id === 30216) - Number(a.id === 30216)
+  const tracks: unknown[] = isRecord(dash) && Array.isArray(dash.audio) ? dash.audio : [];
+  const ordered = tracks.filter(isRecord)
+    .sort((a, b) => Number(b.id === 30216) - Number(a.id === 30216)
       || (Number(a.bandwidth) || Infinity) - (Number(b.bandwidth) || Infinity));
   const urls = ordered
     .flatMap(track => prioritizeDashAudioCandidateUrls(track, { excludeP2p: true }))
@@ -65,8 +54,8 @@ function mediaUrls(value: unknown, kind: MediaKind, label: string): string[] {
   return [...new Set(urls)];
 }
 
-export async function getMediaUrls(clip: AiContext, http: HttpStreamPort, signal: AbortSignal, kind: MediaKind) {
-  const label = kind === "audio" ? "音轨" : "视频轨";
+export async function getMediaUrls(clip: AiContext, http: HttpStreamPort, signal: AbortSignal) {
+  const label = "音轨";
   const response = await http.request({
     ...buildBiliJsonRequest(playurl(clip)),
     ...(clip.url ? { referrer: clip.url } : {}),
@@ -76,5 +65,5 @@ export async function getMediaUrls(clip: AiContext, http: HttpStreamPort, signal
     await response.cancel();
     throw new MediaNotice(`B 站${label}请求失败，HTTP ${response.status}，请稍后重试。`);
   }
-  return mediaUrls(await response.json(), kind, label);
+  return mediaUrls(await response.json(), label);
 }

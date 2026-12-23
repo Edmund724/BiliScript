@@ -45,7 +45,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.OcrModelSnapshot
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderFamily
@@ -128,11 +127,6 @@ internal fun SubtitleRecognitionSettingsPanel(
     settings: MobileSettings,
     asrProviders: List<ProviderItem>,
     asrPresets: List<ProviderItem>,
-    ocrModel: OcrModelSnapshot,
-    ocrActionError: String?,
-    onDownloadOcrModel: (String) -> Unit,
-    onCancelOcrModelDownload: () -> Unit,
-    onDeleteOcrModel: () -> Unit,
     onUpdateSettings: (JSONObject) -> Unit,
     onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
     onEditProvider: (ProviderFamily, String) -> Unit,
@@ -218,14 +212,6 @@ internal fun SubtitleRecognitionSettingsPanel(
                     .settingsSearchAnchor("asr.language")
             )
         }
-
-        OcrModelSettings(
-            model = ocrModel,
-            actionError = ocrActionError,
-            onDownload = onDownloadOcrModel,
-            onCancel = onCancelOcrModelDownload,
-            onDelete = onDeleteOcrModel
-        )
 
         LiveCaptionSettings(settings, asrProviders, asrPresets, onUpdateSettings)
     }

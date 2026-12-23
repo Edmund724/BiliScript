@@ -21,7 +21,6 @@ internal class SubtitleTask(
     context: Context,
     private val storage: NativeStorage,
     private val http: NativeHttp,
-    private val ocrModels: OcrModelManager,
     runtimes: TaskRuntimes<SubtitleTask>,
     scope: CoroutineScope,
     request: JSONObject,
@@ -35,17 +34,14 @@ internal class SubtitleTask(
 
     private val phase = AtomicReference(Phase.RUNNING)
     private val previewKey = "$kind-preview:$clipKey"
-    private var failure = if (kind == "ocr") "画面识别失败，请检查视频是否能完整播放后重试。"
-        else "语音转写失败，请检查平台配置、音轨和网络连接后重试。"
+    private var failure = "语音转写失败，请检查平台配置、音轨和网络连接后重试。"
     private val audio by lazy { NativeAudio(context.cacheDir, http) }
-    private val ocr by lazy { NativeOcr(ocrModels, http) }
     private val updates = Channel<JSONObject>(Channel.CONFLATED)
 
     companion object {
         fun runtimes(context: Context, storage: NativeStorage) = TaskRuntimes<SubtitleTask>(context, storage) { current ->
             NativeHttp.bind(this) { current().http }
             NativeAudio.bind(this) { current().audio }
-            NativeOcr.bind(this) { current().ocr }
             function("__subtitleProgress") { args ->
                 current().updates.trySend(JSONObject(args.single() as String))
                 Unit
@@ -152,7 +148,7 @@ internal class SubtitleTask(
         try {
             http.close()
         } finally {
-            if (kind == "ocr") ocr.close() else audio.close()
+            audio.close()
         }
     }
 }

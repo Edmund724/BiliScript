@@ -443,7 +443,6 @@ internal fun SubtitlePanel(
     val isUpowerExclusive = clip.noSubtitleReason?.trim() == "upower-exclusive"
     val previewOnly = clip.noSubtitleReason == "bili-preview-only"
     val fetchFailed = clip.subtitleFetchState == "error" && cues.isEmpty()
-    val scanningVideo = activeSubtitleTask?.subtitleKind == SubtitleTaskKind.OCR
     val offerRecognition = asrEligible && activeSubtitleTask == null && !subtitleLoading && !fetchFailed && cues.isEmpty()
     val busyTranslating = activeTranslationTask != null
     val toolbarLocked = subtitleLoading || activeSubtitleTask != null
@@ -466,9 +465,7 @@ internal fun SubtitlePanel(
             ) {
                 val (statusLabel, statusTone) = when {
                     activeSubtitleTask != null -> {
-                        val label = subtitleProgress.ifBlank { activeSubtitleTask.progress }.ifBlank {
-                            if (scanningVideo) "正在识别画面字幕" else "语音转写中"
-                        }
+                        val label = subtitleProgress.ifBlank { activeSubtitleTask.progress }.ifBlank { "语音转写中" }
                         val suffix = if (previewCues.isNotEmpty()) " · 预览 ${previewCues.size} 条" else ""
                         "$label$suffix" to BiliStatusTone.ACCENT
                     }
@@ -563,9 +560,7 @@ internal fun SubtitlePanel(
                     }
                     if (asrPreview != null) {
                         val completed = asrPreview.completedChunkIndices.size
-                        val chunkSummary = if (scanningVideo) {
-                            "已识别至 ${formatTimestampSeconds(asrPreview.coveredDurationSec)}"
-                        } else if (asrPreview.totalChunks != null && asrPreview.totalChunks > 0) {
+                        val chunkSummary = if (asrPreview.totalChunks != null && asrPreview.totalChunks > 0) {
                             "已转写 $completed/${asrPreview.totalChunks} 段 · 覆盖 ${formatTimestampSeconds(asrPreview.coveredDurationSec)}"
                         } else if (completed > 0) {
                             "已转写 $completed 段 · 覆盖 ${formatTimestampSeconds(asrPreview.coveredDurationSec)}"
@@ -601,9 +596,9 @@ internal fun SubtitlePanel(
                         color = colors.danger,
                         modifier = Modifier.weight(1f)
                     )
-                    if (offerRecognition && (failedKind == SubtitleTaskKind.OCR || asrSetup == null)) {
+                    if (offerRecognition && asrSetup == null) {
                         BiliSecondaryButton(
-                            text = if (failedKind == SubtitleTaskKind.OCR) "重试识别" else "重试转写",
+                            text = "重试转写",
                             onClick = { onStartSubtitleTask(failedKind) },
                             modifier = Modifier.testTag("subtitle_${failedKind.wire}_retry_button")
                         )
@@ -906,7 +901,6 @@ internal fun SubtitlePanel(
                             }
                             val emptyText = when {
                                 subtitleLoading -> "正在加载字幕内容..."
-                                scanningVideo -> "正在本机识别视频画面中的中文字幕…"
                                 activeSubtitleTask != null ->
                                     "正在解析音频并等待首个转写片段..."
                                 isUpowerExclusive ->
@@ -929,7 +923,7 @@ internal fun SubtitlePanel(
                             if (fetchFailed && !subtitleLoading && !(loginRequired && loggedIn)) {
                                 Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                 BiliPrimaryButton(text = "重试获取字幕", onClick = onRetrySubtitles)
-                            } else if (offerRecognition && subtitleError?.kind != SubtitleTaskKind.ASR) {
+                            } else if (offerRecognition && subtitleError == null) {
                                 Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                 BiliPrimaryButton(
                                     text = "语音转写",
@@ -939,28 +933,11 @@ internal fun SubtitlePanel(
                             }
                         }
                     }
-                    if (offerRecognition && subtitleError?.kind != SubtitleTaskKind.OCR) {
-                        item(key = "subtitle_ocr") {
-                            BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = "在本机识别画面中的中文字幕。首次使用需下载约 6.3 MB 模型，读取视频会消耗流量。",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textSecondary
-                                )
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                                BiliSecondaryButton(
-                                    text = "识别画面字幕",
-                                    onClick = { onStartSubtitleTask(SubtitleTaskKind.OCR) },
-                                    modifier = Modifier.testTag("subtitle_ocr_start_button")
-                                )
-                            }
-                        }
-                    }
                 } else {
                     if (isStreamingPreview) {
                         item(key = "asr_preview_banner") {
                             BiliStatusDot(
-                                label = if (scanningVideo) "画面字幕预览" else "实时转写预览 · 完成后将自动切换至正式字幕轨",
+                                label = "实时转写预览 · 完成后将自动切换至正式字幕轨",
                                 tone = BiliStatusTone.ACCENT,
                                 modifier = Modifier
                                     .padding(bottom = BiliScriptSpacing.detail)

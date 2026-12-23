@@ -6,7 +6,6 @@ import java.util.UUID
 
 internal enum class TaskKind(val wire: String) {
     Asr(SubtitleTaskKind.ASR.wire),
-    Ocr(SubtitleTaskKind.OCR.wire),
     Translation("translation"),
     Overview("overview"),
     Chat("chat");
@@ -26,7 +25,6 @@ internal enum class TaskKind(val wire: String) {
 
 internal fun SubtitleTaskKind.toTaskKind(): TaskKind = when (this) {
     SubtitleTaskKind.ASR -> TaskKind.Asr
-    SubtitleTaskKind.OCR -> TaskKind.Ocr
 }
 
 internal val ActiveTaskItem.taskKind: TaskKind?
@@ -81,7 +79,7 @@ internal class ReaderTaskLedger {
         _activeTasks = when (kind) {
             TaskKind.Overview, TaskKind.Translation, TaskKind.Chat ->
                 _activeTasks.filterNot { it.kind == kind.wire } + task
-            TaskKind.Asr, TaskKind.Ocr -> _activeTasks + task
+            TaskKind.Asr -> _activeTasks + task
         }
         when (kind) {
             TaskKind.Overview -> latestOverview = requestId

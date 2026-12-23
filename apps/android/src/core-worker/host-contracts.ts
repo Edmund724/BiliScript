@@ -66,7 +66,6 @@ export type ReaderTask = ReaderTaskId & (
       deep?: boolean;
     }
   | { kind: "asr"; providerId?: string; language?: string }
-  | { kind: "ocr" }
   | { kind: "translation"; targetLanguage: string; trackId?: string }
   | {
       kind: "chat";
@@ -114,7 +113,7 @@ export type ReaderTaskEvent = ReaderTaskId & (
     }
   | { type: "overview-delta"; text: string; reset?: boolean; chapter?: OverviewAnalysis["chapters"][number]; hasConclusion?: true }
   | { type: "overview-ready"; analysis: OverviewAnalysis }
-  | { type: "asr-ready" | "ocr-ready"; subtitles: ReaderSubtitles }
+  | { type: "asr-ready"; subtitles: ReaderSubtitles }
   | { type: "translation-delta"; startIndex: number; items: SubtitleBodyItem[] }
   | { type: "translation-ready"; subtitles: ReaderSubtitles }
   | { type: "chat"; conversationId: ConversationId; event: ReaderStreamChatEvent }

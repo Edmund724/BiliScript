@@ -688,8 +688,7 @@ async function runTests(adb, transport, options, signal) {
 
   const scriptDir = dirname(fileURLToPath(import.meta.url));
   const evaluateAsr = process.env.BILISCRIPT_ASR_EVAL === "1";
-  const evaluateOcr = process.env.BILISCRIPT_OCR_EVAL === "1";
-  const variant = evaluateAsr ? "asr-eval" : evaluateOcr ? "ocr-eval" : ".";
+  const variant = evaluateAsr ? "asr-eval" : ".";
   const apkRoot = resolve(scriptDir, "..", "native", "app", "build", variant, "outputs", "apk");
   if (options.install) {
     const apks = [
@@ -781,7 +780,6 @@ async function runTests(adb, transport, options, signal) {
     for (const line of lines) {
       if (line.startsWith("INSTRUMENTATION_STATUS: playbackProbe=")) process.stdout.write(line + "\n");
       if (evaluateAsr && line.startsWith("INSTRUMENTATION_STATUS: asrEval=")) process.stdout.write(line + "\n");
-      if (evaluateOcr && line.startsWith("INSTRUMENTATION_STATUS: ocrEval=")) process.stdout.write(line + "\n");
       parser.feedLine(line);
     }
   });

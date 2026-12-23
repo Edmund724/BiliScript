@@ -52,25 +52,14 @@ Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器（Compose 编�
 
 检测到声音后才连接所选平台。连续 5 秒数字静音时断开云端连接，保留本地检测，恢复时使用短时内存缓冲减少首字丢失。背景音乐也可能产生费用。网络瞬断最多重连两次，不补录断线期间的音频，不自动更换平台。音频和回看内容不落盘。导入配置后需在本机重新确认上传和计费。
 
-## 画面字幕与媒体读取
+## 媒体读取
 
-B 站确认当前分 P 没有可用字幕且允许完整播放时，可在「字幕」页点「识别画面字幕」。无需语音转写平台或 API Key。首次使用从 ModelScope、HF 镜像（hf-mirror.com）或 Hugging Face 下载 PP-OCRv6 tiny 的检测模型、识别模型和字典，合计约 6.3 MB。文件按[模型清单](../../packages/core/src/settings/ocr-model.ts)核对长度和 SHA-256，放在应用私有的免备份目录。
-
-也可在「设置 → 字幕识别 → 画面字幕（本机）」选择下载源、预览下载进度或删除本地模型。失败后可切换下载源重试。下载在应用进程内进行，离开设置页后继续；取消下载会移除未完成文件。画面字幕识别任务运行期间不能删除模型。
-
-识别在设备上运行。视频帧不上传，失败不会启动云端语音转写。已开启的自动总结仍按原设置处理生成的字幕。手机会持续读取和解码视频，建议在 Wi-Fi 下使用。字幕位置不稳定、文字太少、非中文对白或需要旋转的视频可能漏识别。进度条旁可取消，取消或失败不会保存半成品。
-
-音视频共用 OkHttp 和系统 MediaDataSource。每个媒体源按 256 KiB 分段，最多缓存 8 段，每次跳转都重新核对 CDN。视频需要支持 HTTP Range 的 DASH 地址。音轨若只返回完整的 HTTP 200 响应，按解封装器需要逐步写入临时文件。索引在文件尾时仍可能提前读到末尾。
-
-优先选择接近 720p 的 H.264 视频轨。系统解码器按格式和 YUV 输出能力排序，能取出首帧才开始识别。首帧失败时释放当前解码器，回到轨道起点再尝试下一个。已输出画面后发生解码错误则结束任务，避免重复拼接时间轴。
-
-MediaCodec 解码后按时间戳每 125 毫秒采样一次。ONNX Runtime Android 读取画面，QuickJS 每 30 秒用共享定位和合句逻辑生成预览，保留可能跨窗口的末句。模型和样片的[离线复测](../../eval/ocr/README.md#android-原生识别)单独构建。
+音轨使用 OkHttp 和系统 MediaDataSource。每个媒体源按 256 KiB 分段，最多缓存 8 段，每次跳转都重新核对 CDN。音轨若只返回完整的 HTTP 200 响应，按解封装器需要逐步写入临时文件。索引在文件尾时仍可能提前读到末尾。
 
 ## 与桌面扩展的能力边界
 
-- 字幕来自原轨、语音转写或画面识别结果；不提供字幕编辑或本地校对，也不保留扩展的任意字幕轨编辑与「本地校对」轨。
+- 字幕来自原轨或语音转写结果；不提供字幕编辑或本地校对，也不保留扩展的任意字幕轨编辑与「本地校对」轨。
 - 不提供本地 SRT 导入；仍支持字幕导出。
-- 画面字幕不展示存疑或校对状态，不提供逐句修正入口。
 - 不提供扩展的「内容宽度」标准 / 铺满设置；阅读区固定按栏宽铺满。
 
 ## 目标 API 37 与网络约束
@@ -249,6 +238,5 @@ try {
 - `dispatch("loadSubtitles", args)` 接收 JSON 数组 `[clipKey, trackId?]`，返回序列化的 `ReaderSubtitles`。轨道下载地址留在 worker 内。原生模块通过 `register` 注册命令，通过 `publish` 发布增量事件。只有 `open` 可以设置当前视频快照。
 - `snapshot.clip.subtitleFetchState` 为 `ready` 时可读取 `subtitleBody`。空轨为 `empty`，需要登录时 `noSubtitleReason` 为 `bili-login-required`。请求失败为 `error`，保留已有元信息和可解析的简介章节。
 - `snapshot.asrEligible` 表示允许转写，匿名补查明确返回空列表时可与 `bili-login-required` 同时出现。未配置平台或缺少密钥时，字幕页提供设置入口。手动转写或按需转写均调用 `dispatch("startTask", args)` 获取音轨并转写，拒绝试看音轨。参数形如 `[{"kind":"asr","clipKey":"…","requestId":"…","providerId":"…","language":"zh"}]`。`providerId` 和 `language` 可省略，默认读取当前配置。
-- 手动识别画面字幕也要求 `snapshot.asrEligible`，提交 `[{"kind":"ocr","clipKey":"…","requestId":"…"}]`。同一视频同时只运行一个字幕任务，宿主同时只允许一个 OCR 任务。
-- `snapshot.activeTasks` 列出进行中的任务。`progress` 事件的 `preview.islands` 提供已生成的字幕片段。`asr-ready` 和 `ocr-ready` 表示成稿已保存，调用 `loadSubtitles(clipKey, subtitles.trackId)` 重读对应轨道。调用 `dispatch("cancelTask", args)` 时传入 `[{"clipKey":"…","requestId":"…"}]`，两个标识都匹配才能取消。取消和失败分别发送 `cancelled` 和 `failed`。
+- `snapshot.activeTasks` 列出进行中的任务。`progress` 事件的 `preview.islands` 提供已生成的字幕片段。`asr-ready` 表示成稿已保存，调用 `loadSubtitles(clipKey, subtitles.trackId)` 重读对应轨道。调用 `dispatch("cancelTask", args)` 时传入 `[{"clipKey":"…","requestId":"…"}]`，两个标识都匹配才能取消。取消和失败分别发送 `cancelled` 和 `failed`。
 - 同一阅读页重试语音转写时，仅清除上一次转写错误。其他任务当前显示的错误会保留，即使提示文字相同。旧请求迟到的失败事件按 `requestId` 过滤。

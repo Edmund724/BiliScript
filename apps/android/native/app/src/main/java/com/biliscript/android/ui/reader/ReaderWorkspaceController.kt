@@ -480,7 +480,6 @@ internal class ReaderWorkspaceController(
         if (effectiveSubtitles(current).isNotEmpty()) return false
         val provider = turn.draft.overrideProviderId ?: settings.defaultModel
         chat.error = when {
-            taskLedger.activeTasks.any { it.subtitleKind == SubtitleTaskKind.OCR } -> "正在识别画面字幕，请在识别完成后再提问。"
             !current.asrEligible -> "未获取到视频字幕，暂时无法提问。请在「字幕」页检查原因并重试。"
             store.aiProviders.value.none { it.id == provider && it.chatAvailable } ->
                 "请先设置可用的 AI 模型，再发送问题。"
@@ -515,10 +514,7 @@ internal class ReaderWorkspaceController(
         }
         if (running != null) return publishState()
         onRequestNotificationPermission()
-        val progress = when (kind) {
-            SubtitleTaskKind.ASR -> "正在启动语音转写…"
-            SubtitleTaskKind.OCR -> "正在启动画面字幕识别…"
-        }
+        val progress = "正在启动语音转写…"
         val started = taskLedger.begin(taskKind, requestId, progress)
         if (started.subtitleLatestChanged) applySubtitleTaskLatest(started.task)
         publishState()
@@ -538,10 +534,8 @@ internal class ReaderWorkspaceController(
                     subtitleProgress = ""
                     subtitleFraction = null
                     asrPreview = null
-                    val message = error.message?.takeIf { it.isNotBlank() } ?: when (kind) {
-                        SubtitleTaskKind.ASR -> "无法启动语音转写，请在设置中检查语音识别平台配置。"
-                        SubtitleTaskKind.OCR -> "无法启动画面字幕识别，请重新打开视频后重试。"
-                    }
+                    val message = error.message?.takeIf { it.isNotBlank() }
+                        ?: "无法启动语音转写，请在设置中检查语音识别平台配置。"
                     subtitleError = SubtitleTaskError(kind, message)
                     finishTranscription(requestId, message)
                     publishState()
@@ -571,7 +565,7 @@ internal class ReaderWorkspaceController(
         if (pending !== pendingTranscription || pending.requestId != null || setup == AsrSetup.CHECKING) return
         val current = currentMatchedSnapshot() ?: return
         if (current.clipKey != pending.clipKey || effectiveSubtitles(current).isNotEmpty()) return
-        if (current.asrEligible && setup == null && taskLedger.activeTasks.none { it.subtitleKind == SubtitleTaskKind.OCR }) {
+        if (current.asrEligible && setup == null) {
             requestTranscription(pending.action)
         } else dismissDelivery(pending)
     }

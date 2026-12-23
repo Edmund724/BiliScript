@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ActiveTaskItem
-import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.OverviewChapter
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
@@ -127,8 +126,7 @@ internal fun OverviewPanel(
     }
     val missingAiConfig = !aiProviderConfigured || isAiConfigMissingError(errorMessage)
     val resize = if (rememberBiliReducedMotionEnabled()) Modifier else Modifier.animateContentSize(tween(200))
-    val scanningVideo = activeSubtitleTask?.subtitleKind == SubtitleTaskKind.OCR
-    val canGenerate = hasSubtitles || (asrEligible && !scanningVideo)
+    val canGenerate = hasSubtitles || asrEligible
     val typography = MaterialTheme.typography
     val chapterStyle = typography.bodyMedium.copy(lineHeight = typography.bodyLarge.lineHeight)
     val summaryHeight = with(LocalDensity.current) { typography.bodyLarge.lineHeight.toDp() * SUMMARY_LINES }
@@ -180,7 +178,6 @@ internal fun OverviewPanel(
             if (overview == null) {
                 if (missingAiConfig || !costGuardMessage.isNullOrBlank()) return@summary
                 val description = when {
-                    scanningVideo -> "正在识别画面字幕，可在「字幕」页查看进度。"
                     !hasSubtitles && asrEligible -> "没有可用字幕。转写会将音频发送给所选平台，可能产生费用。"
                     !hasSubtitles -> "暂时无法获取字幕，请在「字幕」页查看原因。"
                     summaryIncludeComments && summaryIncludeDanmaku -> "概览将参考字幕、热门评论和弹幕。"

@@ -33,7 +33,7 @@ internal enum class SettingsSection(
     SUBTITLE_RECOGNITION(
         wireKey = "subtitle_recognition",
         title = "字幕识别",
-        subtitle = "语音转写 · 画面字幕",
+        subtitle = "语音转写",
         category = SettingsCategory.SERVICES
     ),
     APPEARANCE(

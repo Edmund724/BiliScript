@@ -186,7 +186,7 @@ internal data class VideoClip(
 }
 
 internal enum class SubtitleTaskKind(val wire: String) {
-    ASR("asr"), OCR("ocr")
+    ASR("asr")
 }
 
 @Immutable
@@ -667,7 +667,7 @@ internal sealed interface ReaderUiEvent {
                     fraction = payload.optDoubleOrNull("fraction"),
                     previewJson = payload.optJSONObject("preview")?.let { JSONObject(it.toString()) }
                 )
-                "asr-ready", "ocr-ready" -> {
+                "asr-ready" -> {
                     val subtitles = payload.optJSONObject("subtitles")
                     SubtitlesReady(
                         clipKey = clipKey,

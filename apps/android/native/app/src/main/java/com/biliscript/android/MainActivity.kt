@@ -49,11 +49,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
 internal val appBiliRequests by lazy { BiliRequests() }
 
 class ReaderApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        if (isMainProcess()) {
+            // 旧版本下载的画面字幕模型不再使用，启动时清理。
+            File(noBackupFilesDir, "ocr").deleteRecursively()
+        }
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         RichMediaSandboxEngine.onTrimMemory(level)
