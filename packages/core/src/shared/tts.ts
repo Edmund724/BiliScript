@@ -23,6 +23,7 @@ export interface TtsSettings {
 export interface TtsPreset extends Omit<TtsProvider, "id"> {
   quota: string;
   voices: readonly string[];
+  voiceLabels?: Readonly<Record<string, string>>;
   keyUrl: string;
 }
 
@@ -44,6 +45,7 @@ export const TTS_PRESETS: readonly TtsPreset[] = [
     kind: "mimo", name: "小米 MiMo", baseUrl: "https://api.xiaomimimo.com/v1/chat/completions",
     model: "mimo-v2.5-tts", voice: "mimo_default",
     voices: ["mimo_default", "冰糖", "茉莉", "苏打", "白桦", "Mia", "Chloe", "Milo", "Dean"],
+    voiceLabels: { mimo_default: "MiMo-默认" },
     quota: "限时免费，活动结束后可能计费", keyUrl: "https://mimo.mi.com/platform/console"
   },
   {
@@ -74,6 +76,10 @@ export const TTS_PRESETS: readonly TtsPreset[] = [
 
 function clean(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+export function ttsVoiceLabel(preset: TtsPreset | undefined, voice: string): string {
+  return preset?.voiceLabels?.[voice] ?? voice;
 }
 
 export function normalizeTtsSettings(raw: unknown): TtsSettings {

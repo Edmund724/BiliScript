@@ -1,6 +1,6 @@
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
-  TTS_PRESETS, validateTtsProvider,
+  TTS_PRESETS, ttsVoiceLabel, validateTtsProvider,
   type TtsKind, type TtsPreset, type TtsProvider
 } from "@biliscript/core/shared/tts";
 import { state } from "@biliscript/reader/state/page-state";
@@ -34,7 +34,7 @@ function voicePairs(preset: TtsPreset, selected: string): Array<[string, string]
   const voices = [...preset.voices];
   if (selected && !voices.includes(selected)) voices.unshift(selected);
   if (!voices.length) voices.push(preset.voice);
-  return voices.map(value => [value, value]);
+  return voices.map(value => [value, ttsVoiceLabel(preset, value)]);
 }
 
 export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {

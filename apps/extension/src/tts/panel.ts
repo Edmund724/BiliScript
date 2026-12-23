@@ -1,5 +1,5 @@
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
-import { TTS_PRESETS, type TtsProvider, type TtsSettings } from "@biliscript/core/shared/tts";
+import { TTS_PRESETS, ttsVoiceLabel, type TtsProvider, type TtsSettings } from "@biliscript/core/shared/tts";
 import { state } from "@biliscript/reader/state/page-state";
 import {
   initCustomSelect, rebuildCustomSelectOptions, setCustomSelectState
@@ -176,6 +176,8 @@ export function mountTtsPanel(host: HTMLElement) {
         preset?.name,
         item.type === "openai" ? item.model : undefined,
         item.voiceId
+          ? ttsVoiceLabel(TTS_PRESETS.find(template => template.kind === item.type), item.voiceId)
+          : undefined
       ];
       return parts.filter((part): part is string => Boolean(part)).join(" · ");
     },

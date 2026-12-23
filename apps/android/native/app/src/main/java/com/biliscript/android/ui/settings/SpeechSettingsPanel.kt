@@ -80,6 +80,9 @@ private fun ttsAddress(row: JSONObject, preset: JSONObject): String {
     return runCatching { URI(raw).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: raw
 }
 
+private fun ttsVoiceLabel(preset: JSONObject, voice: String): String =
+    preset.optJSONObject("voiceLabels")?.optString(voice)?.takeIf { it.isNotBlank() } ?: voice
+
 @Composable
 private fun SystemVoices(selected: String, onSelect: (String) -> Unit) {
     val context = LocalContext.current.applicationContext
@@ -300,7 +303,7 @@ private fun SpeechProviderRow(
     val kind = row.getString("kind")
     val name = row.getString("name").ifBlank { id }
     val address = remember(row.toString()) { ttsAddress(row, preset) }
-    val voice = row.getString("voice")
+    val voice = ttsVoiceLabel(preset, row.getString("voice"))
     val hasKey = row.optBoolean("hasKey")
     val summary = listOfNotNull(
         voice.takeIf { it.isNotBlank() },
@@ -448,7 +451,9 @@ private fun SpeechEditor(
                 } else {
                     val voices = preset.getJSONArray("voices")
                     SettingsPickerRow(
-                        "音色", List(voices.length()) { i -> voices.getString(i).let { SettingsOption(it, it) } },
+                        "音色", List(voices.length()) { i ->
+                            voices.getString(i).let { SettingsOption(it, ttsVoiceLabel(preset, it)) }
+                        },
                         voice, { voice = it }
                     )
                 }
