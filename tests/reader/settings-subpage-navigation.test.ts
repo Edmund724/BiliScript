@@ -194,6 +194,19 @@ describe("设置子页导航", () => {
     expect(document.activeElement).toBe(element(ids.readingTabChat));
   });
 
+  it("设置页打开时点击或拖动改宽手柄不退出设置，点击面板外仍退出", () => {
+    openFromGear();
+    const handle = element(ids.readingResizeHandle);
+    handle.click();
+    expect(state.reader.readingSettingsExpanded).toBe(true);
+    expect(element(ids.readingSettingsPanel).hidden).toBe(false);
+
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    outside.click();
+    expect(state.reader.readingSettingsExpanded).toBe(false);
+  });
+
   it("程序化激活内容 Tab 时先同步退出设置，再执行内容激活", async () => {
     openFromGear();
     mocks.ensureReaderOverviewTab.mockImplementation(() => {

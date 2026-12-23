@@ -662,6 +662,11 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       readingHeader && (path.includes(readingHeader) || readingHeader.contains(targetNode))
     );
     if (hitHeader) return;
+    const resizeHandle = doc.getElementById(ids.readingResizeHandle);
+    const hitResizeHandle = Boolean(
+      resizeHandle && (path.includes(resizeHandle) || resizeHandle.contains(targetNode))
+    );
+    if (hitResizeHandle) return;
     const hitPanel = path.includes(scriptPanel) || scriptPanel.contains(targetNode);
     if (!hitPanel) {
       closeReaderSettingsMode({ restoreFocus: false });
