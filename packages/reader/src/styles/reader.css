@@ -370,13 +370,8 @@
     z-index: 20;
   }
 
-  .biliscript-reading-script-panel[data-active-tab="overview"]:has(#biliscript-reading-overview-export-btn:not([hidden])) .biliscript-reading-tabs-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 480px) minmax(76px, 1fr);
-  }
-
   @container (max-width: 380px) {
-    .biliscript-reading-tabs-row,
-    .biliscript-reading-script-panel[data-active-tab="overview"]:has(#biliscript-reading-overview-export-btn:not([hidden])) .biliscript-reading-tabs-row {
+    .biliscript-reading-tabs-row {
       grid-template-columns: minmax(0, 1fr) auto;
     }
 
