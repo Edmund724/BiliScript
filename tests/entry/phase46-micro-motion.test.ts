@@ -33,7 +33,7 @@ describe("Phase 4.6 全站开关、折叠箭头、按压回弹与倍速浮层动
     expect(chatCss).toMatch(/\.chat-thinking-chevron\s*\{[^}]*--biliscript-motion-spring-crisp/);
     expect(chatCss).toMatch(/\.chat-tools-note-toggle svg(?:\s*,\s*[^{}]+)?\s*\{[^}]*--biliscript-motion-spring-crisp/);
     expect(chatCss).toMatch(/\.chat-mcp-expand-toggle svg(?:\s*,\s*[^{}]+)?\s*\{[^}]*--biliscript-motion-spring-crisp/);
-    expect(chatCss).toMatch(/\.chat-model-chip svg\s*\{[^}]*--biliscript-motion-spring-crisp/);
+    expect(chatCss).toMatch(/\.chat-model-chip > svg\s*\{[^}]*--biliscript-motion-spring-crisp/);
   });
 
   it("B 站倍速浮层样式严禁 blur，具备底部锚定、异步退场与四类无障碍/拖拽降级规则", () => {

@@ -191,6 +191,7 @@ function collectChatTabElements() {
   return {
     root: requireChatElement(ids.readingChatRoot),
     modelChip,
+    modelChipLogo: requireChatChild(modelChip, ".chat-model-chip-logo"),
     modelChipModel: requireChatChild(modelChip, ".chat-model-chip-model"),
     modelChipLevel: requireChatChild(modelChip, ".chat-model-chip-level"),
     modelPanel: requireChatElement(ids.readingChatModelPanel),
@@ -1251,6 +1252,7 @@ surfaceStack.register({
 
 const modelPanel = createReaderChatModelPanel({
   chip: els.modelChip,
+  chipLogo: els.modelChipLogo,
   chipModel: els.modelChipModel,
   chipLevel: els.modelChipLevel,
   panelList: els.modelPanelList,

@@ -181,7 +181,7 @@ describe("组合根装配与懒加载边界", () => {
     expect(chatSessionState.selectedModelValue).toBe("p1\u0001模型一");
     expect(
       document.querySelector(`#${ids.readingChatModelChip} .chat-model-chip-model`)?.textContent
-    ).toBe("平台一/模型一");
+    ).toBe("模型一");
     expect(chatSessionState.contextData?.title).toContain("测试视频");
     const tools = document.querySelector(".biliscript-reading-tabs-tools")!;
     expect(Array.from(tools.children).map((node) => (node as HTMLElement).id)).toEqual([
@@ -399,7 +399,7 @@ describe("模型选择变化只落本地对话键，不覆写 defaultModel", () 
     expect(chatSessionState.selectedModelValue).toBe("p1\u0001m1");
     expect(
       document.querySelector(`#${ids.readingChatModelChip} .chat-model-chip-model`)?.textContent
-    ).toBe("平台一/m1");
+    ).toBe("m1");
 
     defaultModel = "p2";
     defaultAiModel = "m2";
@@ -415,7 +415,7 @@ describe("模型选择变化只落本地对话键，不覆写 defaultModel", () 
       expect(chatSessionState.selectedModelValue).toBe("p2\u0001m2");
       expect(
         document.querySelector(`#${ids.readingChatModelChip} .chat-model-chip-model`)?.textContent
-      ).toBe("平台二/m2");
+      ).toBe("m2");
     });
   });
 });
@@ -2150,7 +2150,7 @@ describe("resize 合帧（P2-3：model-select 宽度重算走 rAF 而非同步�
 
     await waitFor(() => chip.style.width !== "");
     expect(chip.textContent).toContain("默认");
-    expect(chip.style.width).toBe("116px");
+    expect(chip.style.width).toBe("92px");
   });
 });
 
@@ -2561,11 +2561,14 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
     await chat.ensureChatTabActivated();
 
     const chip = document.getElementById(ids.readingChatModelChip) as HTMLButtonElement;
+    const chipLogo = chip.querySelector(".chat-model-chip-logo") as HTMLElement;
     const chipModel = chip.querySelector(".chat-model-chip-model") as HTMLElement;
     const panelList = document.getElementById(ids.readingChatModelList) as HTMLElement;
     const steps: string[] = [];
 
-    expect(chipModel.textContent).toBe("ModelScope/DeepSeek-V4.1-Flash");
+    expect(chipLogo.hidden).toBe(false);
+    expect(chipLogo.querySelector("svg.provider-logo-svg")).not.toBe(null);
+    expect(chipModel.textContent).toBe("DeepSeek-V4.1-Flash");
     expect(chatSessionState.selectedModelValue).toBe(`modelscope${SEP}${PREFIXED}`);
     expect(chip.dataset.selectedValue).toBe(`modelscope${SEP}${PREFIXED}`);
     steps.push(
@@ -2592,7 +2595,7 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
       .storage.local.set;
     expect(chatSessionState.selectedModelValue).toBe(`modelscope${SEP}Qwen/Qwen3-32B`);
     expect(chip.dataset.selectedValue).toBe(`modelscope${SEP}Qwen/Qwen3-32B`);
-    expect(chipModel.textContent).toBe("ModelScope/Qwen3-32B");
+    expect(chipModel.textContent).toBe("Qwen3-32B");
     expect(setMock).toHaveBeenCalledWith({ [SELECTED_PROVIDER_KEY]: `modelscope${SEP}Qwen/Qwen3-32B` });
     steps.push(
       `3 点 Qwen/Qwen3-32B（带前缀） | chip=${chipModel.textContent} | 值源=${shown(chatSessionState.selectedModelValue)} | 落盘=${shown(
@@ -2604,7 +2607,7 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
     clickModelOption(panelList, `modelscope${SEP}glm-4.6`);
     expect(chatSessionState.selectedModelValue).toBe(`modelscope${SEP}glm-4.6`);
     expect(chip.dataset.selectedValue).toBe(`modelscope${SEP}glm-4.6`);
-    expect(chipModel.textContent).toBe("ModelScope/glm-4.6");
+    expect(chipModel.textContent).toBe("glm-4.6");
     steps.push(
       `4 点 glm-4.6（无斜杠裸名） | chip=${chipModel.textContent} | 值源=${shown(chatSessionState.selectedModelValue)}`
     );

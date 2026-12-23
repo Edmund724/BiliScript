@@ -796,9 +796,11 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
         { id: "p1", name: "平台一", models: ["gpt-4.1"], enabled: true }
       ];
       const chip = childDoc.createElement("button");
+      const chipLogo = childDoc.createElement("span");
+      chipLogo.hidden = true;
       const chipModel = childDoc.createElement("span");
       const chipLevel = childDoc.createElement("span");
-      chip.append(chipModel, chipLevel);
+      chip.append(chipLogo, chipModel, chipLevel);
       const panel = childDoc.createElement("div");
       const panelList = childDoc.createElement("div");
       const thinkingRow = childDoc.createElement("div");
@@ -810,6 +812,7 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
 
       const modelPanel = createReaderChatModelPanel({
         chip,
+        chipLogo,
         chipModel,
         chipLevel,
         panelList,
@@ -897,9 +900,11 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
         { id: "p1", name: "平台一", models: ["gpt-4.1"], enabled: true }
       ];
       const chip = childDoc.createElement("button");
+      const chipLogo = childDoc.createElement("span");
+      chipLogo.hidden = true;
       const chipModel = childDoc.createElement("span");
       const chipLevel = childDoc.createElement("span");
-      chip.append(chipModel, chipLevel);
+      chip.append(chipLogo, chipModel, chipLevel);
       const panel = childDoc.createElement("div");
       const panelList = childDoc.createElement("div");
       const thinkingRow = childDoc.createElement("div");
@@ -911,6 +916,7 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
 
       const modelPanel = createReaderChatModelPanel({
         chip,
+        chipLogo,
         chipModel,
         chipLevel,
         panelList,

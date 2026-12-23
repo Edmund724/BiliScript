@@ -369,7 +369,7 @@ describe("已选平台缺 Key：错误回合直达该记录，不自动重发", 
     expect(document.activeElement).toBe(alternative);
     expect(alternative?.getAttribute("aria-current")).toBe("false");
     clickElement(alternative);
-    expect(chip.textContent).toContain(otherProvider.name);
+    expect(chip.textContent).toContain(otherProvider.model);
     await vi.waitFor(() => expect(noticeText()).not.toContain("密钥"));
     sendEnter();
     await waitFor(() => ports.length === 1 && ports[0].postMessage.mock.calls.length === 1);

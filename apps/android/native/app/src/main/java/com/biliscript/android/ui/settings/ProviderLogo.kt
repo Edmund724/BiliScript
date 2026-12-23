@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -19,7 +20,11 @@ internal val ProviderLogoSize = 32.dp
 private val ProviderMarkSize = 26.dp
 
 @Composable
-internal fun ProviderLogo(presetId: String) {
+internal fun ProviderLogo(
+    presetId: String,
+    boxSize: Dp = ProviderLogoSize,
+    markSize: Dp = ProviderMarkSize
+) {
     val logo = when (presetId) {
         "modelscope" -> R.drawable.provider_modelscope
         "sensenova" -> R.drawable.provider_sensenova
@@ -46,8 +51,8 @@ internal fun ProviderLogo(presetId: String) {
     }
     val colors = BiliScriptTheme.colors
     val modifier = Modifier
-        .size(ProviderLogoSize)
-        .padding((ProviderLogoSize - ProviderMarkSize) / 2)
+        .size(boxSize)
+        .padding((boxSize - markSize) / 2)
     when (logo) {
         null -> Icon(Icons.Outlined.Language, contentDescription = null, modifier = modifier, tint = colors.textSecondary)
         R.drawable.provider_kimi -> Box(modifier) {

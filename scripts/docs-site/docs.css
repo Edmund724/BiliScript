@@ -2087,6 +2087,21 @@ body {
   background: var(--bs-fill-hover);
 }
 
+.wb-model-chip-logo {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wb-model-chip-logo > span {
+  display: inline-flex;
+}
+
+.wb-model-chip-logo > span[hidden] {
+  display: none;
+}
+
 .wb-model-chip-model {
   min-width: 0;
   overflow: hidden;
@@ -2100,13 +2115,13 @@ body {
   font-family: var(--bs-font-mono);
 }
 
-.wb-model-chip svg {
+.wb-model-chip > svg {
   flex: 0 0 auto;
   color: var(--bs-faint);
   transition: transform 220ms var(--bs-ease-spring);
 }
 
-.wb-model-chip[aria-expanded="true"] svg {
+.wb-model-chip[aria-expanded="true"] > svg {
   transform: rotate(180deg);
 }
 

@@ -380,9 +380,11 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
     chatSessionStateForTests.chatThinkingLevel = "off";
 
     const chip = document.createElement("button");
+    const chipLogo = document.createElement("span");
+    chipLogo.hidden = true;
     const chipModel = document.createElement("span");
     const chipLevel = document.createElement("span");
-    chip.append(chipModel, chipLevel);
+    chip.append(chipLogo, chipModel, chipLevel);
     const panelList = document.createElement("div");
     const panel = document.createElement("div");
     const thinkingToggle = document.createElement("div");
@@ -392,6 +394,7 @@ describe("reader 独立宿主：划词浮层、解释卡片、金句卡导出、
 
     const modelPanel = createReaderChatModelPanel({
       chip,
+      chipLogo,
       chipModel,
       chipLevel,
       panelList,

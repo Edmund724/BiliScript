@@ -604,6 +604,7 @@ import { attachSegmentedControl } from "@biliscript/reader/ui/segmented-control"
     }
 
     const modelLabel = document.getElementById("wb-model-label");
+    const modelLogo = document.getElementById("wb-model-logo");
     const modelLevel = document.getElementById("wb-model-level");
     const thinkingInput = document.getElementById("wb-thinking-input");
     const thinkingFill = document.getElementById("wb-thinking-fill");
@@ -637,7 +638,13 @@ import { attachSegmentedControl } from "@biliscript/reader/ui/segmented-control"
         opt.addEventListener("click", () => {
           const val = opt.getAttribute("data-wb-model") || "";
           modelOptions.forEach((el) => el.setAttribute("aria-selected", String(el === opt)));
-          if (modelLabel && val) modelLabel.textContent = val;
+          if (modelLabel && val) modelLabel.textContent = opt.querySelector("span")?.textContent || val;
+          const logoKey = opt.getAttribute("data-wb-logo") || "";
+          if (modelLogo) {
+            modelLogo.querySelectorAll("[data-wb-logo]").forEach((logo) => {
+              logo.hidden = logo.getAttribute("data-wb-logo") !== logoKey;
+            });
+          }
         });
       });
     }

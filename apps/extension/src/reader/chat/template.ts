@@ -132,6 +132,7 @@ export function buildChatTabBodyHtml(_site?: SiteId): string {
               <input id="${ids.readingChatFileInput}" type="file" class="chat-file-input" multiple hidden>
               <div class="chat-model-anchor">
                 <button id="${ids.readingChatModelChip}" type="button" class="chat-model-chip" aria-label="选择模型与思考档位" aria-haspopup="true" aria-controls="${ids.readingChatModelPanel}" aria-expanded="false">
+                  <span class="chat-model-chip-logo" aria-hidden="true" hidden></span>
                   <span class="chat-model-chip-model">未配置平台</span>
                   <span class="chat-model-chip-level">默认</span>
                   ${READING_CHEVRON_DOWN_ICON}

@@ -37,7 +37,6 @@ import {
   resolveModelChoice,
   buildModelOptionValue,
   displayModelName,
-  formatProviderModelLabel,
   normalizeProviderModels,
   parseModelOptionValue
 } from "@biliscript/core/shared/selected-provider";
@@ -131,6 +130,7 @@ function resolveOptionValue(
 
 export interface CreateReaderChatModelPanelDeps {
   chip: HTMLButtonElement;
+  chipLogo: HTMLElement;
   chipModel: HTMLElement;
   chipLevel: HTMLElement;
   panelList: HTMLElement;
@@ -166,6 +166,7 @@ export interface ReaderChatModelPanel {
 export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps): ReaderChatModelPanel {
   const {
     chip,
+    chipLogo,
     chipModel,
     chipLevel,
     panelList,
@@ -187,6 +188,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   let explicitlyCleared = false;
   let legacyDefaultNormalized = false;
   let lastCatalogKey: string | null = null;
+  let renderedChipLogoId = "";
 
   let chipLevelLabel: string | null = null;
   let chatLevel: ThinkingLevelValue | null = chatSessionState.chatThinkingLevel;
@@ -332,6 +334,19 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     return groups;
   }
 
+  function renderChipLogo(logoId: string): void {
+    if (logoId !== renderedChipLogoId) {
+      renderedChipLogoId = logoId;
+      if (logoId) {
+        const wrapped = setInnerHtmlPreservingOpenerRealm(chipLogo, renderProviderLogoSvg(logoId));
+        pinOpenerRealmWrappers(wrapped);
+      } else {
+        chipLogo.replaceChildren();
+      }
+    }
+    chipLogo.hidden = !logoId;
+  }
+
   function measureChipContentWidth(): number {
     const model = String(chipModel?.textContent || "").trim() || "未配置平台";
     const level = String(chipLevel?.textContent || "").trim();
@@ -343,8 +358,10 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     const measuredTextWidth =
       measureTextWidth(model, computedStyle) +
       (level ? measureTextWidth(level, computedStyle) : 0);
+    const logoWidth = chipLogo && !chipLogo.hidden ? chipLogo.offsetWidth : 0;
+    const logoGap = logoWidth > 0 ? parseFloat(computedStyle?.columnGap || "") || 0 : 0;
     const extraBuffer = chipMeasureCanvas?.getContext("2d") ? 48 : 44;
-    return Math.ceil(measuredTextWidth + extraBuffer);
+    return Math.ceil(measuredTextWidth + extraBuffer + logoWidth + logoGap);
   }
 
   function getModelChipMaxWidth(): number {
@@ -417,6 +434,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     if (!groups.length || !selectedValue) {
       const { errorClass, providerId } = resolveSetupTarget();
       const provider = chatSessionState.providers.find(item => item.id === providerId);
+      renderChipLogo("");
       chipModel.textContent = errorClass === "missing-key" ? `${provider?.name || providerId}·未配置密钥`
         : errorClass === "no-model" ? "未配置模型" : "未配置平台";
       chipLevel.textContent = "";
@@ -428,12 +446,15 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       group.providerId === parsed.providerId && group.models.includes(parsed.model)
     );
     if (!matchedGroup) {
+      renderChipLogo("");
       chipModel.textContent = "未配置平台";
       chipLevel.textContent = chipLevelLabel ?? thinkingLevelValueLabel(resolveChatThinkingLevel(chatSessionState.chatThinkingLevel));
       updateChipWidth();
       return;
     }
-    setSplitLabel(chipModel, formatProviderModelLabel(matchedGroup.label, parsed.model), displayModelName(parsed.model));
+    renderChipLogo(String(matchedGroup.provider.presetId || matchedGroup.providerId));
+    const modelName = displayModelName(parsed.model);
+    setSplitLabel(chipModel, modelName, modelName);
     chipLevel.textContent = chipLevelLabel ?? thinkingLevelValueLabel(resolveChatThinkingLevel(chatSessionState.chatThinkingLevel));
     updateChipWidth();
   }

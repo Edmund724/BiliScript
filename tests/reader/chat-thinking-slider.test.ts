@@ -58,9 +58,11 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
 
   function makeHarness() {
     const chip = document.createElement("button");
+    const chipLogo = document.createElement("span");
+    chipLogo.hidden = true;
     const chipModel = document.createElement("span");
     const chipLevel = document.createElement("span");
-    chip.append(chipModel, chipLevel);
+    chip.append(chipLogo, chipModel, chipLevel);
     const panelList = document.createElement("div");
     const panel = document.createElement("div");
     const thinkingToggle = document.createElement("div");
@@ -77,6 +79,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
     const pickLevel = vi.fn();
     const modelPanel = createReaderChatModelPanel({
       chip,
+      chipLogo,
       chipModel,
       chipLevel,
       panelList,

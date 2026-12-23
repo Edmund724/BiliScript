@@ -80,7 +80,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -109,6 +108,7 @@ import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.ThinkingEntry
 import com.biliscript.android.model.ThinkingView
+import com.biliscript.android.ui.settings.ProviderLogo
 import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -135,34 +135,6 @@ internal data class ChatComposerDraft(
             quote != null ||
             images.isNotEmpty() ||
             attachments.isNotEmpty()
-}
-
-@Composable
-private fun ChatModelLabel(platform: String, model: String, modifier: Modifier) {
-    val style = MaterialTheme.typography.labelMedium
-    val color = BiliScriptTheme.colors.textPrimary
-    Layout(
-        modifier = modifier,
-        content = {
-            Text(
-                text = if (platform.isEmpty()) "" else "$platform/",
-                style = style,
-                color = color,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(model, style = style, color = color, maxLines = 1, overflow = TextOverflow.StartEllipsis)
-        }
-    ) { (prefix, name), constraints ->
-        val width = constraints.maxWidth
-        val reserved = minOf(width / 2, name.maxIntrinsicWidth(constraints.maxHeight))
-        val provider = prefix.measure(constraints.copy(maxWidth = width - reserved))
-        val suffix = name.measure(constraints.copy(maxWidth = width - provider.width))
-        layout(provider.width + suffix.width, maxOf(provider.height, suffix.height)) {
-            provider.placeRelative(0, 0)
-            suffix.placeRelative(provider.width, 0)
-        }
-    }
 }
 
 @Composable
@@ -606,9 +578,19 @@ internal fun ChatComposerBar(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                             ) {
-                                ChatModelLabel(
-                                    platform = activeModelChoice?.providerName.orEmpty().trim(),
-                                    model = activeModelChoice?.shortLabel ?: "默认模型",
+                                if (activeModelChoice != null) {
+                                    ProviderLogo(
+                                        presetId = activeModelChoice.provider.presetId,
+                                        boxSize = 20.dp,
+                                        markSize = 18.dp
+                                    )
+                                }
+                                Text(
+                                    text = activeModelChoice?.shortLabel ?: "默认模型",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.StartEllipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (thinking != null) {

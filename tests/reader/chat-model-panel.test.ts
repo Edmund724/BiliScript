@@ -98,9 +98,11 @@ function makeHarness(options: {
   } = options;
   void (seedProviders && seedDefaultProviders());
   const chip = document.createElement("button");
+  const chipLogo = document.createElement("span");
+  chipLogo.hidden = true;
   const chipModel = document.createElement("span");
   const chipLevel = document.createElement("span");
-  chip.append(chipModel, chipLevel);
+  chip.append(chipLogo, chipModel, chipLevel);
   const panelList = document.createElement("div");
   const panel = document.createElement("div");
   const thinkingToggle = document.createElement("div");
@@ -122,6 +124,7 @@ function makeHarness(options: {
   const onSelect = vi.fn();
   const modelPanel = createReaderChatModelPanel({
     chip,
+    chipLogo,
     chipModel,
     chipLevel,
     panelList,
@@ -139,6 +142,7 @@ function makeHarness(options: {
   });
   return {
     chip,
+    chipLogo,
     chipModel,
     chipLevel,
     inputBar,
@@ -214,7 +218,7 @@ describe("reload 与持久化状态水合", () => {
     expect(modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p3", "模型三"));
     expect(chatSessionState.selectedModelValue).toBe(buildModelOptionValue("p3", "模型三"));
     expect(chip.dataset.selectedValue).toBe(buildModelOptionValue("p3", "模型三"));
-    expect(chipModel.textContent).toBe("模型三/模型三");
+    expect(chipModel.textContent).toBe("模型三");
     expect(chipLevel.textContent).toBe("轻度");
   });
 
@@ -416,7 +420,7 @@ describe("renderChip", () => {
 
     modelPanel.renderChip();
 
-    expect(chipModel.textContent).toBe("平台一/m1a");
+    expect(chipModel.textContent).toBe("m1a");
     expect(chipLevel.textContent).toBe("关闭");
     expect(chip.disabled).toBe(false);
   });
@@ -436,7 +440,7 @@ describe("renderChip", () => {
 
     modelPanel.renderChip();
 
-    expect(chipModel.textContent).toBe("平台一/m1a");
+    expect(chipModel.textContent).toBe("m1a");
     expect(chipLevel.textContent).toBe("高");
   });
 
@@ -520,7 +524,7 @@ describe("renderPanel", () => {
     expect(chatSessionState.selectedModelValue).toBe(`p2${SEP}m2`);
     expect(chip.dataset.selectedValue).toBe(`p2${SEP}m2`);
     expect(onSelect).toHaveBeenCalledWith(`p2${SEP}m2`);
-    expect(chipModel.textContent).toBe("平台二/m2");
+    expect(chipModel.textContent).toBe("m2");
     expect(storage.set).toHaveBeenCalledWith({ [SELECTED_PROVIDER_KEY]: `p2${SEP}m2` });
     expect(sendRuntimeMessageMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "save-settings" })
@@ -627,7 +631,7 @@ describe("renderPanel", () => {
     await modelPanel.reload();
     expect(modelPanel.isFollowingDefault()).toBe(true);
     expect(modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p2", "m2"));
-    expect(chipModel.textContent).toBe("平台二/m2");
+    expect(chipModel.textContent).toBe("m2");
     expect(storage.set).not.toHaveBeenCalled();
 
     modelPanel.renderPanel();
@@ -1230,25 +1234,36 @@ describe("模型名显示：集合站的 org 前缀只在显示层剥掉", () =>
     );
   }
 
-  it("chip：命名空间 id 只显示裸名（平台名/裸名，不再带 org/）", () => {
-    const { chipModel, modelPanel } = makeHarness({ seedProviders: false });
+  it("chip：只显示平台 logo 与模型裸名，不再拼接平台名", () => {
+    const { chipLogo, chipModel, modelPanel } = makeHarness({ seedProviders: false });
     seedNamespacedProviders();
 
     modelPanel.renderChip();
 
-    expect(chipModel.textContent).toBe("ModelScope/DeepSeek-V4.1-Flash");
+    expect(chipModel.textContent).toBe("DeepSeek-V4.1-Flash");
+    expect(chipLogo.hidden).toBe(false);
+    expect(chipLogo.querySelector("svg.provider-logo-svg")).not.toBe(null);
+    expect(chipLogo.querySelector(".provider-logo-fallback")).toBe(null);
   });
 
   it("chip：无斜杠裸名与尾斜杠 id 原样显示（不误伤、不剥成空串）", () => {
-    const { chipModel, modelPanel } = makeHarness({ seedProviders: false });
+    const { chipLogo, chipModel, modelPanel } = makeHarness({ seedProviders: false });
     seedNamespacedProviders();
     modelPanel.renderChip();
 
     modelPanel.selectValue(`siliconflow${SEP}glm-4.6`);
-    expect(chipModel.textContent).toBe("硅基流动/glm-4.6");
+    expect(chipModel.textContent).toBe("glm-4.6");
+    expect(chipLogo.hidden).toBe(false);
 
     modelPanel.selectValue(`siliconflow${SEP}org/`);
-    expect(chipModel.textContent).toBe("硅基流动/org/");
+    expect(chipModel.textContent).toBe("org/");
+  });
+
+  it("chip：无可用模型时隐藏 logo", () => {
+    const { chipLogo, modelPanel } = makeHarness({ seedProviders: false });
+    modelPanel.renderChip();
+    expect(chipLogo.hidden).toBe(true);
+    expect(chipLogo.childElementCount).toBe(0);
   });
 
   it("弹层列表条目同样剥前缀，data-value 仍是完整复合值", () => {

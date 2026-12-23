@@ -4249,6 +4249,24 @@
     background: var(--biliscript-reader-fill-hover);
   }
 
+  .chat-model-chip-logo {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--biliscript-reader-text);
+  }
+
+  .chat-model-chip-logo[hidden] {
+    display: none;
+  }
+
+  .chat-model-chip-logo svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+
   .chat-model-chip-model {
     min-width: 0;
     overflow: hidden;
@@ -4262,7 +4280,7 @@
     color: var(--biliscript-reader-muted);
   }
 
-  .chat-model-chip svg {
+  .chat-model-chip > svg {
     flex: 0 0 auto;
     width: var(--select-arrow-size, 14px);
     height: var(--select-arrow-size, 14px);
@@ -4274,7 +4292,7 @@
     transition: transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
-  .chat-model-chip.is-open svg {
+  .chat-model-chip.is-open > svg {
     transform: rotate(180deg);
   }
 
