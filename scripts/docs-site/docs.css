@@ -2186,14 +2186,9 @@ body {
   flex: 0 0 auto;
 }
 
-.wb-model-option[aria-selected="true"] {
-  background: var(--bs-accent-soft);
-  color: var(--bs-accent);
-  font-weight: 600;
-}
-
 .wb-model-option[aria-selected="true"] svg {
   opacity: 1;
+  color: var(--bs-accent);
 }
 
 .wb-thinking-box {
