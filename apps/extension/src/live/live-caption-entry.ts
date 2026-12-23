@@ -3,7 +3,7 @@ import {
   applyControlBarPlacement, observePlayerContainer, resolveControlBarPlacement
 } from "../bilibili/player-control-mount.js";
 import { isLiveRoomPage, parseLiveRoomId } from "../bilibili/video-id-shared.js";
-import { openLiveCompanionSettings } from "./live-companion-session.js";
+import { openLiveCompanionSettings } from "./live-settings.js";
 import {
   downloadCaptionModel,
   startLiveCaptionSession,

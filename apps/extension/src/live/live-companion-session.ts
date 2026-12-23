@@ -1,5 +1,3 @@
-import { exitPlayerFullscreenIfNeeded } from "../bilibili/fullscreen.js";
-import { ensureReaderShell } from "../reader/lazy-shell.js";
 import { isDictationRecording } from "../reader/chat/dictation-capture.js";
 import {
   cancelReaderOverviewSource,
@@ -8,20 +6,17 @@ import {
   subscribeReaderOverviewSource
 } from "../reader/overview/live-source.js";
 import {
-  requestUiCommand,
   setLiveCompanionStopHandler,
   subscribeReaderPresenter
 } from "../reader/event-bus.js";
-import { consumeRuntimeLastError } from "../shared/messaging.js";
-import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
-import { isBrowserSidePanelModeEnabled } from "../shared/side-panel-page-state.js";
-import type { FullscreenLiveOverlay, LiveSettingsTarget } from "./fullscreen-live-overlay.js";
+import type { FullscreenLiveOverlay } from "./fullscreen-live-overlay.js";
 import type { LiveChatController } from "./live-chat-controller.js";
 import {
   createLiveOverlayBinding,
   type LiveOverlayBinding,
   type LiveOverlayConsumerHooks
 } from "./live-overlay-binding.js";
+import { openLiveCompanionSettings } from "./live-settings.js";
 import { persistLiveTextToolRecord } from "./live-text-tool-records.js";
 import { createLiveToolsBridge } from "./live-tools-bridge.js";
 import {
@@ -31,6 +26,7 @@ import {
   showPlayerToast
 } from "./player-notice.js";
 
+export { openLiveCompanionSettings };
 export type LiveSessionConsumerHooks = LiveOverlayConsumerHooks;
 
 let sessionHooks: LiveSessionConsumerHooks | null = null;
@@ -112,32 +108,6 @@ export function setLiveSessionHooks(hooks: LiveSessionConsumerHooks | null): voi
 
 export function subscribeLiveSessionStatus(listener: () => void): () => void {
   return liveOverlayBinding.subscribeStatus(listener);
-}
-
-export async function openLiveCompanionSettings(target: LiveSettingsTarget): Promise<void> {
-  if (isNativeSidePanelHost()) {
-    requestUiCommand("open-settings", { target });
-    return;
-  }
-  if (isBrowserSidePanelModeEnabled()) {
-    try {
-      chrome.runtime.sendMessage(
-        {
-          type: "side-panel-open-request",
-          intent: { action: "open-settings", section: target }
-        },
-        () => {
-          consumeRuntimeLastError();
-        }
-      );
-    } catch {
-    }
-    await exitPlayerFullscreenIfNeeded();
-    return;
-  }
-  await exitPlayerFullscreenIfNeeded();
-  const shell = await ensureReaderShell();
-  await shell.enterReaderShell({ readerUrl: "", intent: "open", settingsTarget: target });
 }
 
 export function ensureLiveController(): LiveChatController {

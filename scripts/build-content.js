@@ -1685,6 +1685,7 @@ if (require.main === module) {
 
 module.exports = {
   buildContent,
+  createDynamicGroupBridgePlugin,
   findContentReadableStreamViolations,
   RESIDENT_RT_EXPORTS,
   ALL_GROUPS,

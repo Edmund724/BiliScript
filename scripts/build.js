@@ -15,6 +15,7 @@ const {
 const { moduleIdToAbsPath, workspaceOwner, workspaceSourceRoots } = require("./b2-shared-closure.js");
 const {
   buildContent,
+  createDynamicGroupBridgePlugin,
   RESIDENT_RT_EXPORTS,
   ALL_GROUPS,
   rewriteDynamicImportsInJs,
@@ -153,13 +154,7 @@ function copyStaticAssets() {
 }
 
 function classicContentScriptsOptions() {
-  return {
-    entryPoints: {
-      "entry/youtube-sabr-sniffer.main": path.join(extensionRoot, "youtube/sabr-sniffer.main.ts"),
-      "entry/youtube-sabr-worker.main": path.join(extensionRoot, "youtube/sabr-worker.main.ts"),
-      "entry/live-caption.iife": path.join(extensionRoot, "entry/live-caption.ts"),
-      "entry/live-volume-boost.iife": path.join(extensionRoot, "entry/live-volume-boost.ts"),
-    },
+  const options = {
     outdir: distDir,
     bundle: true,
     splitting: false,
@@ -173,6 +168,21 @@ function classicContentScriptsOptions() {
     logLevel: "warning",
     plugins: [localImportGuard],
   };
+  return [
+    {
+      ...options,
+      entryPoints: {
+        "entry/youtube-sabr-sniffer.main": path.join(extensionRoot, "youtube/sabr-sniffer.main.ts"),
+        "entry/youtube-sabr-worker.main": path.join(extensionRoot, "youtube/sabr-worker.main.ts"),
+        "entry/live-volume-boost.iife": path.join(extensionRoot, "entry/live-volume-boost.ts"),
+      },
+    },
+    {
+      ...options,
+      entryPoints: { "entry/live-caption.iife": path.join(extensionRoot, "entry/live-caption.ts") },
+      plugins: [...options.plugins, createDynamicGroupBridgePlugin("live-caption", { shimResidentRt: true })],
+    },
+  ];
 }
 
 const FIREFOX_BACKGROUND_LIVE_STUBS = new Map([
@@ -767,7 +777,7 @@ function assertFirefoxWasmAssets(files) {
   }
 }
 
-const SIDE_PANEL_FORBIDDEN_HEAVY_SOURCES = [
+const SHARED_ENTRY_FORBIDDEN_HEAVY_SOURCES = [
   /(^|\/)node_modules\/mermaid(\/|$)/,
   /(^|\/)node_modules\/katex(\/|$)/,
   /(^|\/)ui\/mermaid-render\.ts$/,
@@ -780,16 +790,16 @@ const SIDE_PANEL_FORBIDDEN_HEAVY_SOURCES = [
   /(^|\/)ai\/model-catalog\.ts$/,
 ];
 
-function assertSidePanelBundleSlim() {
-  const entryPath = path.join(distDir, "entry", "side-panel-entry.js");
+function assertSharedEntrySlim(file, forbidden) {
+  const entryPath = path.join(distDir, "entry", file);
   const mapPath = `${entryPath}.map`;
   if (!fs.existsSync(entryPath) || !fs.existsSync(mapPath)) {
-    console.error("build.js: 侧栏产物缺少 entry/side-panel-entry.js 或 sourcemap");
+    console.error(`build.js: 缺少 entry/${file} 或 sourcemap，请检查入口构建配置`);
     process.exit(1);
   }
   const text = fs.readFileSync(entryPath, "utf8");
-  if (/import\("__B2_/.test(text)) {
-    console.error("build.js: dist/entry/side-panel-entry.js 存在未改写的 __B2_ 动态导入标记");
+  if (text.includes("import(")) {
+    console.error(`build.js: entry/${file} 仍包含动态导入，请检查经典脚本分组配置`);
     process.exit(1);
   }
   const sources = sourcesFromMap(
@@ -798,12 +808,10 @@ function assertSidePanelBundleSlim() {
     extensionRoot,
     workspaceSourceRoots
   );
-  const leaked = sources.filter((source) =>
-    SIDE_PANEL_FORBIDDEN_HEAVY_SOURCES.some((re) => re.test(source))
-  );
+  const leaked = sources.filter((source) => forbidden.some((re) => re.test(source)));
   if (leaked.length > 0) {
     console.error(
-      "build.js: dist/entry/side-panel-entry.js 双份内联了禁止的重型模块（应复用经典分块 g-app/g-mermaid/g-math/g-subtitle）：\n" +
+      `build.js: entry/${file} 内联了以下模块，请复用经典脚本分组：\n` +
         leaked.map((source) => `  - ${source}`).join("\n")
     );
     process.exit(1);
@@ -1099,49 +1107,37 @@ async function main() {
     offscreenOptions(),
     cssOptions(),
     onboardingOptions(),
-    classicContentScriptsOptions(),
+    ...classicContentScriptsOptions(),
     sidePanelOptions(),
   ];
-  let jsResult, offscreenResult, cssResult, onboardingResult, classicContentScriptsResult, sidePanelResult;
-  let esbuildContexts = null;
-  if (watchMode) {
-    esbuildContexts = await Promise.all(
-      jobOptions.map((opts) => context({ ...opts, plugins: [...opts.plugins, watchRebuildLog] }))
-    );
-    [jsResult, offscreenResult, cssResult, onboardingResult, classicContentScriptsResult, sidePanelResult] = await Promise.all(
-      esbuildContexts.map((ctx) => ctx.rebuild())
-    );
-  } else {
-    [jsResult, offscreenResult, cssResult, onboardingResult, classicContentScriptsResult, sidePanelResult] = await Promise.all(
-      jobOptions.map((opts) => build(opts))
-    );
-  }
+  const esbuildContexts = watchMode
+    ? await Promise.all(jobOptions.map((opts) => context({ ...opts, plugins: [...opts.plugins, watchRebuildLog] })))
+    : [];
+  const [jsResult, offscreenResult, cssResult, ...classicResults] = await Promise.all(
+    watchMode ? esbuildContexts.map((ctx) => ctx.rebuild()) : jobOptions.map((opts) => build(opts))
+  );
 
   const outputs = [jsResult, offscreenResult]
     .flatMap((result) => Object.keys(result.metafile.outputs))
     .filter((f) => f.endsWith(".js") || f.endsWith(".ts"));
   await Promise.all(outputs.map((outfile) => syntaxCheckEsm(path.resolve(root, outfile))));
-  for (const outfile of [
-    ...Object.keys(onboardingResult.metafile.outputs),
-    ...Object.keys(classicContentScriptsResult.metafile.outputs),
-    ...(sidePanelResult ? Object.keys(sidePanelResult.metafile.outputs) : []),
-  ]) {
-    if (outfile.endsWith(".js")) {
+  for (const { metafile } of classicResults) {
+    for (const outfile of Object.keys(metafile.outputs)) {
+      if (!outfile.endsWith(".js")) continue;
       const filename = path.resolve(root, outfile);
       new Script(fs.readFileSync(filename, "utf8"), { filename });
     }
+    Object.assign(jsResult.metafile.outputs, metafile.outputs);
   }
-  Object.assign(
-    jsResult.metafile.outputs,
-    onboardingResult.metafile.outputs,
-    classicContentScriptsResult.metafile.outputs,
-    ...(sidePanelResult ? [sidePanelResult.metafile.outputs] : [])
-  );
   assertManifestReferences();
   assertHtmlReferences();
   assertBackgroundBundleSize();
   assertBackgroundStaticGraphSlim();
-  assertSidePanelBundleSlim();
+  assertSharedEntrySlim("side-panel-entry.js", SHARED_ENTRY_FORBIDDEN_HEAVY_SOURCES);
+  assertSharedEntrySlim("live-caption.iife.js", [
+    ...SHARED_ENTRY_FORBIDDEN_HEAVY_SOURCES,
+    /(^|\/)live\/(live-companion-session|fullscreen-live-overlay)\.ts$/,
+  ]);
   assertFirefoxBackgroundNoOffscreenApi();
   assertFirefoxSidebar();
   assertBackgroundNoDynamicImport(jsResult.metafile);

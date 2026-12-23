@@ -6,9 +6,7 @@ export const LIVE_ROOM_SCRIPT_ID = "biliscript-live-room" as const;
 export const LIVE_ROOM_CONTENT_SCRIPT: chrome.scripting.RegisteredContentScript = {
   id: LIVE_ROOM_SCRIPT_ID,
   matches: [LIVE_ROOM_ORIGIN_PATTERN],
-  js: typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-    ? ["entry/live-caption.iife.js"]
-    : ["entry/content-resident.iife.js", "entry/live-caption.iife.js"],
+  js: ["entry/content-resident.iife.js", "entry/live-caption.iife.js"],
   runAt: "document_idle",
   allFrames: true,
   persistAcrossSessions: true
