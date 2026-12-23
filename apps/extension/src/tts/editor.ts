@@ -194,6 +194,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       : presetKind === "openai" ? "按需填写"
       : presetKind === "azure" ? "填写语音资源密钥"
       : presetKind === "sambert" ? "可复用百炼北京 Key"
+      : presetKind === "mimo" ? "填写普通 API Key（Token Plan 不通用）"
       : "可复用官方 AI Key";
   }
 

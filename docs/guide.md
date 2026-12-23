@@ -66,13 +66,13 @@
 
 | 平台 | 免费条件 | 配置 |
 |---|---|---|
-| [小米 MiMo](https://mimo.mi.com/platform/docs/zh-CN/price/pay-as-you-go) | 限时免费，结束后可能计费 | 使用普通 API Key，模型为 `mimo-v2.5-tts` |
+| [小米 MiMo](https://mimo.mi.com/platform/docs/zh-CN/price/pay-as-you-go) | 限时免费，结束后可能计费 | 使用普通 API Key（与 AI 平台 Token Plan Key 不通用），模型为 `mimo-v2.5-tts` |
 | [百炼 Sambert](https://help.aliyun.com/zh/model-studio/model-pricing) | 北京地域每主账号每模型每月 3 万字符，超出后计费 | 使用北京地域 API Key。按需填写[业务空间 ID](https://help.aliyun.com/zh/model-studio/sambert-websocket-api)，留空走通用地址。音色对应具体模型 |
 | [Gemini 3.8 Flash-Lite TTS](https://aistudio.google.com/docs/pricing#gemini-3.8-flash-lite-tts) | 提供免费层，[每日请求额度](https://aistudio.google.com/docs/rate-limits)按太平洋时间零点刷新 | 使用 Google AI Studio 密钥，具体限额和计费取决于项目 |
 | [Azure Speech](https://azure.microsoft.com/zh-cn/pricing/details/speech/) | F0 每月 50 万字符 | 填写语音资源密钥和对应区域名，例如 `eastasia`。付费资源单独计费 |
 | 自定义 OpenAI 兼容接口 | 由服务商决定 | 填写完整的语音合成地址（含 `/v1/audio/speech`）、模型和音色，按需填写密钥 |
 
-MiMo、百炼和 Gemini 可以复用已启用的官方接口密钥。套餐端点与普通 API 端点可能不同，无法复用时请单独填写。自定义平台更换地址后需重新填写密钥。扩展在新设备上需重新选用云端平台。平台拒绝请求时，请核对密钥、域名权限和剩余额度，或改用系统语音。应用无法查询账户实际余额，试听和朗读均受服务商当期规则约束。
+百炼和 Gemini 可以复用已启用的官方接口密钥。MiMo 使用普通 API 端点，与 AI 模型平台的 Token Plan 预设端点不同，无法复用，需单独填写普通 API Key。自定义平台更换地址后需重新填写密钥。扩展在新设备上需重新选用云端平台。平台拒绝请求时，请核对密钥、域名权限和剩余额度，或改用系统语音。应用无法查询账户实际余额，试听和朗读均受服务商当期规则约束。
 
 ## 对话语音输入
 

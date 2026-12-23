@@ -456,6 +456,7 @@ private fun SpeechEditor(
                     row.optBoolean("hasKey") && baseUrl.trim() == row.getString("baseUrl") -> "留空保留原密钥"
                     kind == "openai" -> "可选，修改地址后请重新填写"
                     kind == "azure" -> "请填写 Azure 语音资源密钥"
+                    kind == "mimo" -> "填写普通 API Key（Token Plan 不通用）"
                     else -> "留空复用已启用的同平台官方 API Key"
                 }
                 SettingsTextField("API Key", key, { key = it }, supportingText = hint, isSecret = true, fieldTestTag = "tts_key")
