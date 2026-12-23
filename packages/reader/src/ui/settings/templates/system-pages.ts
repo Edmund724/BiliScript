@@ -161,12 +161,14 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </select>
           </div>
 
-          <textarea
-            id="${ids.playerAiQuickPrompt}"
-            class="biliscript-set-textarea"
-            data-settings-item="player-ai-quick-prompt" data-setting-key="player.aiQuickPrompt"
-            placeholder="例如：整理这期视频的内容，输出结构化总结。"
-          ></textarea>
+          <div class="biliscript-set-row biliscript-set-row-stack" data-settings-item="player-ai-quick-prompt" data-setting-key="player.aiQuickPrompt">
+            <label class="biliscript-set-label" for="${ids.playerAiQuickPrompt}">AI 快捷提示词</label>
+            <textarea
+              id="${ids.playerAiQuickPrompt}"
+              class="biliscript-set-textarea"
+              placeholder="例如：整理这期视频的内容，输出结构化总结。"
+            ></textarea>
+          </div>
 
           <div class="biliscript-set-row biliscript-set-row-stack" role="group" aria-label="播放器增强">
             <span class="biliscript-set-label">播放器增强</span>

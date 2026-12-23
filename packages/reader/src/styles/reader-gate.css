@@ -932,6 +932,13 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     box-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
   }
 
+  :scope#biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-textarea:not(:focus) {
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-md);
+    corner-shape: var(--biliscript-corner-shape);
+    box-shadow: none;
+  }
+
   :scope#biliscript-reading-view .provider-editor-dialog :is(input[type="text"], input[type="password"]):is([required], [pattern]):user-invalid {
     box-shadow: 0 0 0 1.5px var(--biliscript-reader-warning);
   }

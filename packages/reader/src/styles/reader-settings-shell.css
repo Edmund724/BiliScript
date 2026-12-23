@@ -217,7 +217,6 @@
   .biliscript-set-card > .biliscript-action-entry-row[hidden],
   .biliscript-set-card > .biliscript-toggle-row[hidden],
   .biliscript-set-card > .biliscript-set-hint[hidden],
-  .biliscript-set-card > .biliscript-set-textarea[hidden],
   .biliscript-set-card > .biliscript-about-update-feedback[hidden] {
     display: none;
   }
@@ -314,17 +313,6 @@
 
   [data-settings-section="data-storage"] .biliscript-set-select {
     text-align: end;
-  }
-
-  .biliscript-set-card > .biliscript-set-textarea {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    padding: var(--biliscript-space-md) var(--biliscript-space-lg);
-  }
-
-  .biliscript-set-card > .biliscript-set-textarea:focus {
-    box-shadow: none;
   }
 
   .biliscript-set-card > .biliscript-entry-row,

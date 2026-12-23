@@ -359,9 +359,10 @@ function applySiteSettingsGating(
   const aiQuickActionGated = !siteCaps.supportsPlayerQuickAiButton;
   setElementGated(aiQuickActionRow, aiQuickActionGated);
   const aiActionModeRow = elements.playerAiActionMode.closest<HTMLElement>(".biliscript-set-row");
+  const aiQuickPromptRow = elements.playerAiQuickPrompt.closest<HTMLElement>(".biliscript-set-row");
   if (aiQuickActionGated) {
     setElementGated(aiActionModeRow, true);
-    setElementGated(elements.playerAiQuickPrompt, true);
+    setElementGated(aiQuickPromptRow ?? elements.playerAiQuickPrompt, true);
   } else {
     aiActionModeRow?.removeAttribute("aria-hidden");
     elements.playerAiQuickPrompt.removeAttribute("aria-hidden");

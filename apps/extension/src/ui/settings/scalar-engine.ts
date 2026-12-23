@@ -848,7 +848,12 @@ export function syncPlayerQuickPromptVisibility(elements: SettingsElements): voi
     modeRow.hidden = !enabled;
   }
   elements.playerAiActionMode.disabled = !enabled;
-  elements.playerAiQuickPrompt.hidden = !enabled || mode === "note" || mode === "overview";
+  const quickPromptHidden = !enabled || mode === "note" || mode === "overview";
+  const quickPromptRow = elements.playerAiQuickPrompt.closest<HTMLElement>(".biliscript-set-row");
+  if (quickPromptRow) {
+    quickPromptRow.hidden = quickPromptHidden;
+  }
+  elements.playerAiQuickPrompt.hidden = quickPromptHidden;
 }
 
 function syncNoteCustomPromptVisibility(elements: SettingsElements): void {
