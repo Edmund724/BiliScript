@@ -872,7 +872,7 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
 });
 
 describe("系统提示词留空与恢复默认按钮", () => {
-  it("清空系统提示词后失焦保存为空串并保持留空，点击「恢复默认」填入默认提示词并保存", async () => {
+  it("清空系统提示词后失焦保存为空串，编辑中恢复默认并失焦只保存一次默认值", async () => {
     let currentSettings: Record<string, unknown> = { aiSystemPrompt: "自定义系统提示词" };
     const sent = installMessageBus({
       "get-settings": () => ({ ok: true, settings: currentSettings }),
@@ -900,12 +900,15 @@ describe("系统提示词留空与恢复默认按钮", () => {
     await renderReaderSettingsPanel();
     expect(textarea.value).toBe("");
 
+    const beforeReset = sent.length;
+    textarea.value = "未保存的提示词";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
     fireClick(resetPromptBtn);
+    textarea.dispatchEvent(new Event("blur", { bubbles: true }));
     await waitForFast(() => {
-      expect(sent).toContainEqual({
-        type: "save-settings",
-        settings: { aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT }
-      });
+      expect(sent.slice(beforeReset).filter((message) => message.type === "save-settings")).toEqual([
+        { type: "save-settings", settings: { aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT } }
+      ]);
     });
     expect(textarea.value).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(state.settings?.aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);

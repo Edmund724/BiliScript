@@ -480,6 +480,34 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(document.activeElement).toBe(host.querySelector("#openAgentSettingsBtn"));
   });
 
+  it("分栏直达连接地址时选中系统入口，逐层返回后切换入口更新选中态", async ({ onTestFinished }) => {
+    const resize = new Map<Element, () => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private readonly notify: () => void) {}
+      observe(target: Element) { resize.set(target, this.notify); }
+      unobserve(target: Element) { resize.delete(target); }
+      disconnect() {}
+    });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const host = await mountPanel();
+    host.style.setProperty("--bs-settings-split", "1");
+    Object.defineProperty(host, "clientWidth", { value: 900 });
+    resize.get(host)?.();
+    const currentEntry = () => host.querySelector('#biliscriptSettingsRootView [aria-current="page"]')?.id;
+    const back = host.querySelector<HTMLButtonElement>("#biliscript-reading-settings-back-btn")!;
+
+    await openAgentAddressSettings();
+    expect(currentEntry()).toBe("openSystemHubBtn");
+    back.click();
+    expect(document.activeElement?.id).toBe("agentBridgeAddressBtn");
+    expect(currentEntry()).toBe("openSystemHubBtn");
+    back.click();
+    expect(document.activeElement?.id).toBe("openAgentSettingsBtn");
+    expect(currentEntry()).toBe("openSystemHubBtn");
+    host.querySelector<HTMLButtonElement>("#openAboutSettingsBtn")!.click();
+    expect(currentEntry()).toBe("openAboutSettingsBtn");
+  });
+
   it("仅在设置面板发生滚动时标记 data-biliscript-settings-scrolled，切页与关闭时同步复位", async () => {
     const host = await mountPanel();
     const panelEl = document.getElementById("biliscript-reading-settings-panel")!;
