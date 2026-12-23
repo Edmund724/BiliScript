@@ -3329,9 +3329,21 @@
   }
 
   .biliscript-reading-ov-footer {
+    box-sizing: border-box;
     display: flex;
-    justify-content: center;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--bs-gap-related);
+    max-width: 65ch;
+    margin-inline: auto;
     padding: var(--biliscript-space-xs) 0 var(--biliscript-space-sm);
+  }
+
+  .biliscript-reading-ov-speech-btn {
+    width: 32px;
+    min-width: 32px;
+    min-height: 32px;
+    border-radius: var(--biliscript-radius-pill);
   }
 
   .biliscript-reading-ov-regen-btn {

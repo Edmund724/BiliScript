@@ -34,7 +34,6 @@ import {
 import { dispatchNoteExport } from "../../notes/export-actions.js";
 import { getNoteExportActionVisual, syncNoteExportIconButton } from "@biliscript/reader/ui/note-export-visual";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
-import { speechButton } from "@biliscript/reader/ui/speech-button";
 import { toggleReadingSpeech } from "../speech.js";
 import { flashCopyFailure, flashCopySuccess } from "@biliscript/reader/ui/copy-feedback";
 import { collapseBanner } from "@biliscript/reader/ui/banner-motion";
@@ -78,7 +77,7 @@ export function markOverviewPointerDownSelection(
 
 export function buildOverviewExportButtonHtml(): string {
   const visual = getNoteExportActionVisual(state.settings?.noteExportTarget);
-  return `${speechButton("overview", "biliscript-reading-icon-btn")}<button id="${ids.readingOverviewExportBtn}" type="button" class="biliscript-reading-icon-btn" data-overview-action="export-note" data-note-target="${visual.target}" title="${visual.label}" aria-label="${visual.label}" hidden>${visual.icon}</button>`;
+  return `<button id="${ids.readingOverviewExportBtn}" type="button" class="biliscript-reading-icon-btn" data-overview-action="export-note" data-note-target="${visual.target}" title="${visual.label}" aria-label="${visual.label}" hidden>${visual.icon}</button>`;
 }
 
 const OVERVIEW_SPEECH_CONTENT = ".biliscript-reading-ov-summary:not(.is-empty), .biliscript-reading-ov-chapter-title, .biliscript-reading-ov-chapter-desc:not(.is-missing), .biliscript-reading-ov-community-item";
@@ -161,8 +160,6 @@ export function bindReadingOverviewEvents(): void {
     withReader("overview click", (reader) => reader.onReadingOverviewClick(event));
   });
   const exportBtn = activeById(ids.readingOverviewExportBtn, "button");
-  const speech = activeById(ids.readingOverviewSpeechBtn, "button");
-  speech?.addEventListener("click", () => readOverview(speech, readingOverviewBody));
   exportBtn?.addEventListener("click", (event) => {
     withReader("overview export click", (reader) => reader.onReadingOverviewClick(event));
   });
@@ -509,6 +506,12 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
   hadSelectionOnOverviewPointerDown = false;
   const currentActions = actions || registeredActions;
   const eventTarget = isElementNode(event.target) ? event.target : null;
+  const overviewSpeech = eventTarget?.closest<HTMLButtonElement>('button[data-speech-action="overview"]');
+  if (overviewSpeech) {
+    const area = overviewSpeech.closest<HTMLElement>(".biliscript-reading-overview");
+    if (area) readOverview(overviewSpeech, area);
+    return;
+  }
   const speech = eventTarget?.closest<HTMLButtonElement>('button[data-speech-action="chapter"]');
   const chapter = speech?.closest<HTMLElement>(".biliscript-reading-ov-chapter");
   if (speech && chapter) return readOverview(speech, chapter);

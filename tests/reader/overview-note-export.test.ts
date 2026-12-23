@@ -119,7 +119,12 @@ describe("概览 Tab 导出笔记图标与文末重新生成入口", () => {
     renderReadingOverview(READY_SNAPSHOT);
 
     const body = document.getElementById(ids.readingOverviewBody)!;
-    const refreshBtn = body.querySelector<HTMLButtonElement>(".biliscript-reading-ov-footer [data-overview-action='refresh']")!;
+    const footer = body.querySelector<HTMLElement>(".biliscript-reading-ov-footer")!;
+    const speechBtn = footer.querySelector<HTMLButtonElement>('[data-speech-action="overview"]')!;
+    const refreshBtn = footer.querySelector<HTMLButtonElement>("[data-overview-action='refresh']")!;
+    expect(Array.from(footer.children).map((node) => (node as HTMLElement).dataset.speechAction ?? (node as HTMLElement).dataset.overviewAction))
+      .toEqual(["overview", "refresh"]);
+    expect(speechBtn.hidden).toBe(false);
     expect(refreshBtn).not.toBeNull();
     expect(refreshBtn.textContent).toContain("重新生成概览");
     expect(body.querySelector("[data-overview-action='export-note']")).toBeNull();
