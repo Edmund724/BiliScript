@@ -437,7 +437,7 @@ internal fun OverviewChatSettingsPanel(
     ) {
         VideoOpeningSettings(store)
         SettingsGroupCard(title = "应用内总结") {
-            SettingsPickerRow(
+            SettingsSegmentedField(
                 title = "总结默认",
                 subtitle = "深入的档位跟随对话",
                 options = summaryModeOptions,
