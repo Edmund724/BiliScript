@@ -1,16 +1,16 @@
 import { sleepWithAbort } from "@biliscript/core/ai/index-translate";
 import type { AiContext } from "@biliscript/core/ai/types";
 import {
-  SILICONFLOW_SENSEVOICE_SCHEDULING,
   TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE,
+  VAD_MAX_QUEUED_CHUNKS,
   createCloudAsrTranscriber,
   createHeadlessAsrPreviewSessionController,
   isKnownTimestamplessAsrModel,
   isOpenRouterAsrProvider,
-  isSiliconFlowSenseVoice,
   normalizeTencentFlashExhaustedMonth,
   readAsrFailureSummary,
   resolveAsrConcurrency,
+  resolveVadCloudScheduling,
   runHeadlessAsrPipeline,
   shouldRequireSiliconFlowManualConfirm,
   type AsrPreviewSessionSnapshot
@@ -174,9 +174,13 @@ export async function runAndroidAsr(
     const urls = await getMediaUrls(clip, http, signal, "audio");
     signal.throwIfAborted();
     const preview = createPreview(task, storage, signal, language, clip.videoDuration ?? 0, segmentation);
-    const scheduling = isSiliconFlowSenseVoice(provider)
-      ? SILICONFLOW_SENSEVOICE_SCHEDULING
-      : { concurrency: Math.min(2, resolveAsrConcurrency(provider)), adaptiveRateLimit: true };
+    const vadMode =
+      !provider.supportsTimestamps ||
+      isKnownTimestamplessAsrModel(provider) ||
+      isOpenRouterAsrProvider(provider);
+    const scheduling = vadMode
+      ? resolveVadCloudScheduling(provider)
+      : { concurrency: resolveAsrConcurrency(provider), adaptiveRateLimit: true };
     const body = await runHeadlessAsrPipeline({
       audioDecode: androidAudioDecode,
       source: { kind: "url", urls, signal },
@@ -184,17 +188,12 @@ export async function runAndroidAsr(
       provider,
       transcribe: cloudTranscriber(http, storage),
       videoMeta: { title: clip.title ?? "", description: clip.description ?? "" },
-      vadMode:
-        !provider.supportsTimestamps ||
-        isKnownTimestamplessAsrModel(provider) ||
-        isOpenRouterAsrProvider(provider)
-          ? "vad"
-          : "fixed",
+      vadMode: vadMode ? "vad" : "fixed",
       concurrency: scheduling.concurrency,
       engineOptions: {
-        maxPendingChunks: 1,
-        ...(provider.type === "bcut-asr" ? { retries: 0 } : {}),
-        adaptiveRateLimit: scheduling.adaptiveRateLimit,
+        ...scheduling,
+        maxPendingChunks: vadMode ? VAD_MAX_QUEUED_CHUNKS : 1,
+        ...(provider.type === "bcut-asr" ? { retries: 0, maxPendingChunks: 1 } : {}),
         sleepFor: ms => sleepWithAbort(ms, signal).catch(error => {
           if (!signal.aborted) throw error;
         }),

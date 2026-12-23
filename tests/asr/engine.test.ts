@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import {
   SILICONFLOW_SENSEVOICE_SCHEDULING,
   createTranscriptionEngine,
+  resolveVadCloudScheduling,
   transcribeChunk
 } from "@biliscript/core/asr/engine";
 import type { AsrTranscribeResult, TranscribeChunk } from "@biliscript/core/asr/engine";
+import type { AsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import * as errorHelpers from "@biliscript/core/shared/error-helpers";
 
 function makeChunk(index: number, extra: Partial<TranscribeChunk> & { fast?: boolean } = {}): TranscribeChunk {
@@ -57,6 +59,50 @@ describe("transcribeChunk 单片语义（镜像 pipeline transcribeChunk）", ()
     expect(onProgress).toHaveBeenCalledTimes(2);
     expect(onProgress).toHaveBeenNthCalledWith(1, "语音识别中 3 片…");
     expect(onProgress).toHaveBeenNthCalledWith(2, "语音识别中 3 片…");
+  });
+});
+
+describe("resolveVadCloudScheduling VAD 云端调度", () => {
+  const base: AsrProvider = {
+    id: "custom",
+    presetId: "custom",
+    name: "自定义",
+    type: "openai-transcriptions",
+    baseUrl: "https://asr.example.com/v1",
+    model: "whisper-large-v3",
+    supportsTimestamps: true,
+    enabled: true
+  };
+
+  it("非硅基平台按 VAD 并发上限与错峰参数调度", () => {
+    expect(resolveVadCloudScheduling(base)).toEqual({
+      concurrency: 8,
+      requestIntervalMs: 50,
+      adaptiveRateLimit: true,
+      retries: 3
+    });
+    expect(
+      resolveVadCloudScheduling({
+        ...base,
+        presetId: "openrouter-asr",
+        baseUrl: "https://openrouter.ai/api/v1"
+      })
+    ).toMatchObject({ concurrency: 2 });
+  });
+
+  it("硅基流动 SenseVoice 保持八并发且限流仅退避受影响分片", () => {
+    expect(
+      resolveVadCloudScheduling({
+        ...base,
+        presetId: "siliconflow-sensevoice",
+        baseUrl: "https://api.siliconflow.cn/v1",
+        model: "FunAudioLLM/SenseVoiceSmall"
+      })
+    ).toEqual({
+      concurrency: 8,
+      adaptiveRateLimit: "retry-only",
+      retries: 3
+    });
   });
 });
 

@@ -6,7 +6,18 @@ import { createStoragePort } from "../../apps/android/src/core-worker/storage.js
 
 const clip = { bvid: "BV1q9He6SEyX", cid: "42428139464" };
 const task = { clipKey: "test-clip", requestId: "test-request" };
-const provider = {
+interface TestProvider {
+  id: string;
+  name: string;
+  presetId: string;
+  apiKey: string;
+  type: string;
+  baseUrl: string;
+  model: string;
+  supportsTimestamps?: boolean;
+}
+
+const provider: TestProvider = {
   id: "groq", name: "Groq", presetId: "groq-whisper", apiKey: "fixture",
   type: "openai-transcriptions",
   baseUrl: "https://api.groq.com/openai/v1",
@@ -14,7 +25,11 @@ const provider = {
 };
 const audioUrl = "https://upos-test.bilivideo.com/audio.m4s";
 
-async function startWorker(seconds: number, responses: (number | null)[]) {
+async function startWorker(
+  seconds: number,
+  responses: (number | null)[],
+  options: { provider?: TestProvider; samples?: Int16Array } = {}
+) {
   const rows = new Map<string, string>();
   vi.stubGlobal("__bsStorage", {
     totalBytes: () => 0,
@@ -25,7 +40,8 @@ async function startWorker(seconds: number, responses: (number | null)[]) {
     }
   });
   const controller = new AbortController();
-  const samples = new Int16Array(16_000).fill(4096);
+  const selectedProvider = options.provider ?? provider;
+  const samples = options.samples ?? new Int16Array(16_000).fill(4096);
   const pcm = new Uint8Array(samples.buffer);
   const closeAudio = vi.fn();
   const progress: string[] = [];
@@ -67,8 +83,8 @@ async function startWorker(seconds: number, responses: (number | null)[]) {
   const http = createHttpPort();
   const storage = createStoragePort();
   const settings = createSettings(storage, http);
-  await settings.saveProviders("asr", [provider]);
-  await settings.saveSettings({ activeAsrProviderId: provider.id, asrLanguage: "en" });
+  await settings.saveProviders("asr", [selectedProvider]);
+  await settings.saveSettings({ activeAsrProviderId: selectedProvider.id, asrLanguage: "en" });
   const result = runAndroidAsr(task, { ...clip, videoDuration: seconds }, http, storage, controller.signal);
   return { result, controller, closeAudio, reads: () => reads, uploads, blocked, progress };
 }
@@ -98,6 +114,50 @@ describe("Android QuickJS 转写任务", () => {
     expect(job.closeAudio).toHaveBeenCalledOnce();
     expect(job.blocked.size).toBe(0);
     expect(job.uploads).toHaveLength(2);
+  });
+
+  it("固定分片平台沿用扩展并发档位，自定义端点最多十路在途", async () => {
+    vi.useFakeTimers();
+    const job = await startWorker(660, [], {
+      provider: {
+        ...provider,
+        id: "custom",
+        name: "自定义",
+        presetId: "custom",
+        baseUrl: "https://asr.example.com/v1"
+      }
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(job.blocked.size).toBe(10);
+    job.controller.abort();
+    await expect(job.result).rejects.toMatchObject({ name: "AbortError" });
+    expect(job.closeAudio).toHaveBeenCalledOnce();
+    expect(job.blocked.size).toBe(0);
+  });
+
+  it("VAD 平台按扩展八并发错峰上传", async () => {
+    vi.useFakeTimers();
+    const samples = new Int16Array(16_000);
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] = Math.round(Math.sin((2 * Math.PI * 300 * i) / 16_000) * 7200);
+    }
+    const job = await startWorker(120, [], {
+      provider: {
+        ...provider,
+        id: "custom-vad",
+        name: "自定义 VAD",
+        presetId: "custom",
+        baseUrl: "https://asr.example.com/v1",
+        supportsTimestamps: false
+      },
+      samples
+    });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(job.blocked.size).toBe(8);
+    job.controller.abort();
+    await expect(job.result).rejects.toMatchObject({ name: "AbortError" });
+    expect(job.closeAudio).toHaveBeenCalledOnce();
+    expect(job.blocked.size).toBe(0);
   });
 
   it("限流遵守 Retry-After，再次提交同一片并生成字幕", async () => {

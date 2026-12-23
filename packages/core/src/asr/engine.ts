@@ -2,7 +2,12 @@ import { isNonNullObject } from "../shared/record.js";
 import { getErrorMessage, isRetryableNetworkError, retryAsync } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
 import { sleep } from "../shared/utils.js";
-import { ASR_CONCURRENCY } from "./asr-provider-normalize.js";
+import {
+  ASR_CONCURRENCY,
+  isSiliconFlowSenseVoice,
+  resolveAsrConcurrency,
+  type AsrProvider
+} from "./asr-provider-normalize.js";
 import type { VadSpeechSegment } from "./vad-segmenter.js";
 import {
   ASR_MAX_PENDING_CHUNKS,
@@ -16,12 +21,32 @@ export const DEFAULT_RETRY_DELAY_MS = 500;
 export const VAD_CLOUD_CONCURRENCY = 8;
 export const VAD_CLOUD_REQUEST_INTERVAL_MS = 50;
 export const VAD_CLOUD_RETRIES = 3;
+export const VAD_MAX_QUEUED_CHUNKS = 16;
 export const SILICONFLOW_SENSEVOICE_SCHEDULING = {
   concurrency: VAD_CLOUD_CONCURRENCY,
   adaptiveRateLimit: "retry-only"
 } as const;
 export const RATE_LIMIT_INITIAL_BACKOFF_MS = 1000;
 export const RATE_LIMIT_MAX_BACKOFF_MS = 16000;
+
+export interface CloudAsrVadScheduling {
+  concurrency: number;
+  requestIntervalMs?: number;
+  adaptiveRateLimit: boolean | "retry-only";
+  retries: number;
+}
+
+export function resolveVadCloudScheduling(provider: AsrProvider): CloudAsrVadScheduling {
+  if (isSiliconFlowSenseVoice(provider)) {
+    return { ...SILICONFLOW_SENSEVOICE_SCHEDULING, retries: VAD_CLOUD_RETRIES };
+  }
+  return {
+    concurrency: Math.min(resolveAsrConcurrency(provider), VAD_CLOUD_CONCURRENCY),
+    requestIntervalMs: VAD_CLOUD_REQUEST_INTERVAL_MS,
+    adaptiveRateLimit: true,
+    retries: VAD_CLOUD_RETRIES
+  };
+}
 
 export type AsrTranscribeSegment = TranscriptSegment;
 export type AsrTranscribeWord = TranscriptWord;
@@ -53,7 +78,7 @@ export interface TranscribeChunkOptions {
 export interface AdaptiveEnginePatch {
   concurrency?: number;
   requestIntervalMs?: number;
-  adaptiveRateLimit?: boolean;
+  adaptiveRateLimit?: boolean | "retry-only";
   retries?: number;
 }
 
@@ -473,7 +498,7 @@ export function createTranscriptionEngine({
     if (typeof patch.requestIntervalMs === "number" && patch.requestIntervalMs >= 0) {
       activeIntervalMs = patch.requestIntervalMs;
     }
-    if (typeof patch.adaptiveRateLimit === "boolean") {
+    if (typeof patch.adaptiveRateLimit === "boolean" || patch.adaptiveRateLimit === "retry-only") {
       activeAdaptiveRateLimit = patch.adaptiveRateLimit;
     }
     if (typeof patch.retries === "number" && patch.retries >= 0) {

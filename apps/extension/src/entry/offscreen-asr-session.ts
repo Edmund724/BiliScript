@@ -31,10 +31,8 @@ import { classifyAsrFailure } from "@biliscript/core/asr/failure-kind";
 import { alignVadTranscript } from "@biliscript/core/asr/pipeline";
 import {
   createTranscriptionEngine,
-  SILICONFLOW_SENSEVOICE_SCHEDULING,
-  VAD_CLOUD_CONCURRENCY,
-  VAD_CLOUD_REQUEST_INTERVAL_MS,
-  VAD_CLOUD_RETRIES
+  resolveVadCloudScheduling,
+  VAD_MAX_QUEUED_CHUNKS
 } from "@biliscript/core/asr/engine";
 import { createEnergyVadScorer, type VadFrameScorer } from "@biliscript/core/asr/energy-vad";
 import {
@@ -75,7 +73,6 @@ import { resolveStreamingProbeTarget } from "../asr/streaming-target.js";
 import { testStreamingTargetConnection } from "../asr/streaming-probe.js";
 
 const ASR_ABORT_SENTINEL = Object.freeze({ asrAborted: true });
-const VAD_MAX_QUEUED_CHUNKS = 16;
 const ASR_PROBE_PROVIDER_ID = "__asr-probe__";
 
 export type AsrAdapterFn = (args: AsrTranscribeArgs) => Promise<TranscriptionResult>;
@@ -549,15 +546,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       const baseConcurrency = resolveAsrConcurrency(provider);
       const isBcut = provider.type === "bcut-asr";
       const senseVoice = isSiliconFlowSenseVoice(provider);
-      const defaultVadScheduling = {
-        concurrency: Math.min(baseConcurrency, VAD_CLOUD_CONCURRENCY),
-        requestIntervalMs: VAD_CLOUD_REQUEST_INTERVAL_MS,
-        adaptiveRateLimit: true,
-        retries: VAD_CLOUD_RETRIES
-      };
-      const vadScheduling = senseVoice
-        ? { ...SILICONFLOW_SENSEVOICE_SCHEDULING, retries: VAD_CLOUD_RETRIES }
-        : defaultVadScheduling;
+      const vadScheduling = resolveVadCloudScheduling(provider);
 
       const engine = createTranscriptionEngine({
         transcribe: async (chunk, { onProgress }) => {
@@ -732,7 +721,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
                         return false;
                       }
                       vadModeActive = true;
-                      engine.setAdaptiveMode(defaultVadScheduling);
+                      engine.setAdaptiveMode(vadScheduling);
                       safePostMessage(port, {
                         type: ASR_MSG_PROGRESS,
                         text: `已切换 ${VAD_TIMESTAMP_HINT_LABEL}…`
