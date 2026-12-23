@@ -54,8 +54,7 @@
       "aliases": ["思考", "思考强度", "推理强度", "thinking"],
       "path": ["AI 模型平台", "默认模型与用量"],
       "platforms": {
-        "extension": { "view": "ai-providers" },
-        "android": { "section": "ai", "title": "思考强度" }
+        "extension": { "view": "ai-providers" }
       }
     },
     {

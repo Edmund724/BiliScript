@@ -54,7 +54,6 @@ import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ReaderFontScale
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
-import com.biliscript.android.model.ThinkingView
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.modelLabel
 import com.biliscript.android.ui.theme.BiliConfirmDialog
@@ -86,7 +85,6 @@ internal fun AiProvidersSettingsPanel(
     settings: MobileSettings,
     aiProviders: List<ProviderItem>,
     aiPresets: List<ProviderItem>,
-    thinking: ThinkingView?,
     onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
     onSelectDefaultChatModel: (providerId: String, modelId: String) -> Unit,
     onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
@@ -170,24 +168,6 @@ internal fun AiProvidersSettingsPanel(
                 testTag = "settings_default_model_picker",
                 searchKey = "ai.defaultModel"
             )
-
-            if (thinking != null) {
-                SettingsDivider()
-                SettingsPickerRow(
-                    title = "思考强度",
-                    subtitle = thinking.hint,
-                    options = thinking.entries.map { SettingsOption(it.level, it.label) },
-                    selected = thinking.entries.firstOrNull { it.effective }?.level ?: thinking.label,
-                    enabled = thinking.entries.isNotEmpty(),
-                    onSelect = { level ->
-                        if (thinking.entries.any { it.level == level && it.writesPreference }) {
-                            scope.launch { onUpdateSettings(JSONObject().put("aiThinkingLevel", level)) }
-                        }
-                    },
-                    testTag = "settings_thinking_level_picker",
-                    searchKey = "ai.thinkingLevel"
-                )
-            }
 
             SettingsDivider()
 

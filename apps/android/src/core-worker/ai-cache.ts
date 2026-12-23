@@ -8,8 +8,13 @@ import {
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { overviewCommunityCacheSuffix, type OverviewGenerationConfig } from "@biliscript/core/shared/overview-sections";
 
-export function createAiCache(storage: StoragePort, clipKey: string, config: OverviewGenerationConfig): OverviewArtifactCachePort {
-  const suffix = overviewCommunityCacheSuffix(config);
+export function createAiCache(
+  storage: StoragePort,
+  clipKey: string,
+  config: OverviewGenerationConfig,
+  variantSuffix = ""
+): OverviewArtifactCachePort {
+  const suffix = overviewCommunityCacheSuffix(config) + variantSuffix;
   async function load(key: string) {
     const value = await storage.get("cache", key);
     if (value !== undefined) await storage.touchCacheEntry(key);

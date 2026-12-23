@@ -29,8 +29,6 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -144,31 +142,6 @@ class ThreeTabUnifiedChatAndShareTest {
         }
     }
 
-    @Test
-    fun unknownModelShowsPreferenceWithoutSelectingAnEffectiveLevel() {
-        withIsolatedStore { store, _ ->
-            val preference = chatCases.getJSONObject("preference")
-            runBlocking {
-                store.saveProviders(ProviderFamily.AI, listOf(chatProvider("defaultProvider"))).getOrThrow()
-                store.updateSettings(JSONObject().put("aiThinkingLevel", preference.getString("level"))).getOrThrow()
-            }
-            composeRule.setContent {
-                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
-                    AppNavHost(store = store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
-                }
-            }
-            composeRule.onNodeWithTag("main_tab_me").performClick()
-            composeRule.onNodeWithTag("me_item_settings").performScrollTo().performClick()
-            composeRule.onNodeWithTag("settings_entry_ai").performScrollTo().performClick()
-            val label = preference.getString("label")
-            waitForThinkingText(label)
-            composeRule.onNodeWithTag("settings_thinking_level_picker").performScrollTo().assertTextContains(label).performClick()
-            composeRule.onNode(hasText("默认") and isSelected()).assertDoesNotExist()
-            composeRule.onNodeWithText("默认").performClick()
-            composeRule.waitUntil(5000) { store.settings.value.aiThinkingLevel == "default" }
-        }
-    }
-
     private fun withIsolatedStore(
         httpClient: OkHttpClient? = null,
         block: (ReaderStore, ReaderHost) -> Unit
@@ -256,7 +229,7 @@ class ThreeTabUnifiedChatAndShareTest {
                 )
             )
         ).getOrThrow()
-        store.updateSettings(JSONObject().put("aiThinkingLevel", level)).getOrThrow()
+        store.updateSettings(JSONObject().put("chatThinkingLevel", level)).getOrThrow()
     }
 
     @Test
@@ -291,7 +264,6 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithText("高").assertIsDisplayed()
             composeRule.runOnIdle { generation++ }
             val saved = runBlocking { store.refreshSettings().getOrThrow() }
-            assertEquals("low", saved.aiThinkingLevel)
             assertEquals("high", saved.chatThinkingLevel)
             composeRule.onNodeWithTag("main_tab_chat").performClick()
             waitForThinkingText("高")
@@ -303,7 +275,7 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithTag("chat_model_selector").performClick()
             composeRule.onNodeWithTag("chat_thinking_option_inherit").assertDoesNotExist()
             composeRule.onNodeWithTag("chat_thinking_option_default").assertIsSelected()
-            assertEquals("low", store.settings.value.aiThinkingLevel)
+            assertEquals("default", store.settings.value.chatThinkingLevel)
         }
     }
 
@@ -334,42 +306,12 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithText("当前模型不支持「高」，已使用「中」").assertDoesNotExist()
             composeRule.onNodeWithTag("chat_model_option_deepseek-v4-pro").performClick()
             waitForThinkingText("高")
-            assertNull(store.settings.value.chatThinkingLevel)
+            assertEquals("high", store.settings.value.chatThinkingLevel)
         }
     }
 
     private fun waitForThinkingText(text: String) {
         composeRule.waitUntil(5000) { composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
-    }
-
-    @Test
-    fun defaultModelUpdatesThinkingOptionsAndAllowsSavingTheAdjustedLevel() {
-        withIsolatedStore { store, _ ->
-            configureThinkingModels(store, "high")
-            composeRule.setContent {
-                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
-                    AppNavHost(store = store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
-                }
-            }
-            composeRule.onNodeWithTag("main_tab_me").performClick()
-            composeRule.onNodeWithTag("me_item_settings").performScrollTo().performClick()
-            composeRule.onNodeWithTag("settings_entry_ai").performScrollTo().performClick()
-            waitForThinkingText("高")
-            val picker = composeRule.onNodeWithTag("settings_thinking_level_picker")
-            picker.performScrollTo().assertTextContains("高")
-            runBlocking {
-                store.updateSettings(JSONObject().put("defaultModel", "qw").put("defaultAiModel", "qwen3.8-max")).getOrThrow()
-            }
-            val hint = "当前模型不支持「高」，已使用「中」"
-            waitForThinkingText(hint)
-            picker.performScrollTo().assertTextContains("中").assertTextContains(hint).performClick()
-            composeRule.onNodeWithText("极高").assertIsDisplayed()
-            composeRule.onNodeWithText("高").assertDoesNotExist()
-            composeRule.onNode(hasText("中") and isSelected()).performClick()
-            composeRule.waitUntil(5000) { store.settings.value.aiThinkingLevel == "medium" }
-            composeRule.onNodeWithText(hint).assertDoesNotExist()
-            assertNull(store.settings.value.chatThinkingLevel)
-        }
     }
 
     @Test

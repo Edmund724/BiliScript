@@ -162,16 +162,13 @@ internal class ReaderStore(
     suspend fun getThinkingView(
         provider: ProviderItem,
         model: String,
-        level: String,
-        chat: Boolean,
-        chatThinkingLevel: String?
+        level: String
     ): Result<ThinkingView> = safeCall {
         val input = JSONObject()
             .put("presetId", provider.presetId)
             .put("baseUrl", provider.baseUrl)
             .put("model", model)
             .put("level", level)
-        if (chat) input.put("chatThinkingLevel", chatThinkingLevel ?: JSONObject.NULL)
         readerJson.decodeFromString<ThinkingView>(host.dispatch("getThinkingView", JSONArray().put(input)))
     }
 

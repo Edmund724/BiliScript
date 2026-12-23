@@ -58,7 +58,13 @@ export interface ReaderTaskId {
 }
 
 export type ReaderTask = ReaderTaskId & (
-  | { kind: "overview"; costConfirmed?: boolean; forceRefresh?: boolean; sections?: OverviewAiSections }
+  | {
+      kind: "overview";
+      costConfirmed?: boolean;
+      forceRefresh?: boolean;
+      sections?: OverviewAiSections;
+      deep?: boolean;
+    }
   | { kind: "asr"; providerId?: string; language?: string }
   | { kind: "ocr" }
   | { kind: "translation"; targetLanguage: string; trackId?: string }

@@ -5,7 +5,7 @@ import {
 import { SETTINGS_OPTIONS } from "@biliscript/core/settings/options";
 import { normalizeSettingField } from "@biliscript/core/settings/schema";
 import { translationLanguageView } from "@biliscript/core/subtitle/selection";
-import { chatThinkingViewOf, thinkingViewOf } from "@biliscript/core/ai/thinking-picker";
+import { thinkingViewOf } from "@biliscript/core/ai/thinking-picker";
 import { normalizeAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
 import { supportsBatchAsrType, supportsStreamingAsrType } from "@biliscript/core/asr/streaming";
 import { ASR_CUSTOM_STREAMING_PROTOCOL_OPTIONS, ASR_STREAMING_LANGUAGE_OPTIONS } from "@biliscript/core/settings/presets";
@@ -87,7 +87,6 @@ const ANDROID_BACKUP_FIELD_KEYS = [
   "readerFontSizeScale",
   "defaultModel",
   "defaultAiModel",
-  "aiThinkingLevel",
   "chatThinkingLevel",
   "autoGenerateOverview",
   "summaryIncludeComments",
@@ -156,7 +155,7 @@ function settingsPatch(raw: Record<string, unknown>): StoredSettings {
 
 function resolveSettings(config: Config): AndroidSettings {
   const stored = config.settings;
-  const { bilingualDisplayOrder, bilingualSubtitles, ...defaults } = DEFAULT_SETTINGS;
+  const { bilingualDisplayOrder, bilingualSubtitles, aiThinkingLevel: _aiThinkingLevel, ...defaults } = DEFAULT_SETTINGS;
   return {
     ...defaults,
     liveCaptionPlatformId: "",
@@ -267,9 +266,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       return translationLanguageView(source, preferred);
     },
     async getThinkingView(input) {
-      return input.chatThinkingLevel === undefined
-        ? thinkingViewOf({ ...input, stream: true })
-        : chatThinkingViewOf({ ...input, stream: true, chatThinkingLevel: input.chatThinkingLevel });
+      return thinkingViewOf({ ...input, stream: true });
     },
     async saveSettings(changes) {
       const config = await read(storage);

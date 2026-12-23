@@ -107,6 +107,7 @@ class OverviewPanelTest {
     fun overviewPanelRendersStructuredSectionsInlineMathJumpAndRefresh() {
         var jumpedSeconds: Double? = null
         var refreshCount by mutableIntStateOf(0)
+        var deepCount by mutableIntStateOf(0)
         val overview = sampleOverview()
 
         composeRule.setContent {
@@ -118,6 +119,7 @@ class OverviewPanelTest {
                         errorMessage = null,
                         onGenerateOverview = {},
                         onForceRefresh = { refreshCount++ },
+                        onDeepGenerate = { deepCount++ },
                         onCancelTask = {},
                         onJumpToBilibili = { jumpedSeconds = it },
                         modifier = Modifier.verticalScroll(rememberScrollState())
@@ -144,7 +146,9 @@ class OverviewPanelTest {
         // Community supplement renders
         composeRule.onNodeWithTag("reader_overview_community_section").performScrollTo().assertIsDisplayed()
 
-        // Force refresh triggers callback
+        // Force refresh and one-shot deep summary trigger callbacks
+        composeRule.onNodeWithTag("reader_overview_deep_generate").performScrollTo().performClick()
+        assertEquals(1, deepCount)
         composeRule.onNodeWithTag("reader_overview_refresh").performScrollTo().performClick()
         assertEquals(1, refreshCount)
     }

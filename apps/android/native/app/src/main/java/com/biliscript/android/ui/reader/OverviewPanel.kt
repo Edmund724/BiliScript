@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ActiveTaskItem
@@ -96,6 +99,7 @@ internal fun OverviewPanel(
     summaryIncludeComments: Boolean = false,
     summaryIncludeDanmaku: Boolean = false,
     onForceRefresh: () -> Unit = onGenerateOverview,
+    onDeepGenerate: () -> Unit = {},
     onConfirmCostGuard: () -> Unit = {},
     onDismissCostGuard: () -> Unit = {},
     onCancelAsrChain: () -> Unit = {},
@@ -189,15 +193,26 @@ internal fun OverviewPanel(
                     Text(description, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                 }
                 if (canGenerate) {
-                    BiliPrimaryButton(
-                        text = when {
-                            !hasSubtitles -> "转写并总结"
-                            !errorMessage.isNullOrBlank() -> "重试"
-                            else -> "生成总结"
-                        },
-                        onClick = onGenerateOverview,
-                        modifier = Modifier.testTag("reader_overview_generate")
-                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+                    ) {
+                        BiliPrimaryButton(
+                            text = when {
+                                !hasSubtitles -> "转写并总结"
+                                !errorMessage.isNullOrBlank() -> "重试"
+                                else -> "生成总结"
+                            },
+                            onClick = onGenerateOverview,
+                            modifier = Modifier.testTag("reader_overview_generate")
+                        )
+                        OverviewTextAction(
+                            text = "深入总结一次",
+                            icon = Icons.Outlined.Lightbulb,
+                            onClick = onDeepGenerate,
+                            modifier = Modifier.testTag("reader_overview_deep_generate")
+                        )
+                    }
                 }
                 return@summary
             }
@@ -307,27 +322,53 @@ internal fun OverviewPanel(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .heightIn(min = BiliScriptTouchMin)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onForceRefresh)
-                    .padding(horizontal = BiliScriptSpacing.related)
-                    .testTag("reader_overview_refresh")
+                modifier = Modifier.align(Alignment.End)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Refresh,
-                    contentDescription = null,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(18.dp)
+                OverviewTextAction(
+                    text = "深入总结一次",
+                    icon = Icons.Outlined.Lightbulb,
+                    onClick = onDeepGenerate,
+                    modifier = Modifier.testTag("reader_overview_deep_generate")
                 )
-                Text(
+                OverviewTextAction(
                     text = if (hasSubtitles) "重新生成总结" else "转写并重新总结",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.textSecondary
+                    icon = Icons.Outlined.Refresh,
+                    onClick = onForceRefresh,
+                    modifier = Modifier.testTag("reader_overview_refresh")
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun OverviewTextAction(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = BiliScriptTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
+        modifier = modifier
+            .heightIn(min = BiliScriptTouchMin)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = BiliScriptSpacing.related)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = colors.textSecondary,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.textSecondary
+        )
     }
 }
 

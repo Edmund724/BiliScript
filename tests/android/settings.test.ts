@@ -279,14 +279,17 @@ it("桌面备份按标识合并，保留相同地址的密钥并校正删除后�
   await settings.importSettings(JSON.stringify({
     app: "biliscript", schemaVersion: 1, includesSecrets: false,
     providers: { ai: [{ ...ai, apiKey: "" }] },
-    settings: { defaultModel: "one", defaultAiModel: "b", aiThinkingLevel: "high",
+    settings: { defaultModel: "one", defaultAiModel: "b", chatThinkingLevel: "low", aiThinkingLevel: "high",
       subtitleTranslateProviderId: "one", subtitleTranslateModel: "a", apiKey: "discard" }
   }));
   await expect(settings.importSettings('{"app":"wrong"}')).rejects.toThrow();
-  expect(await settings.getSettings()).not.toHaveProperty("apiKey");
+  const importedSettings = await settings.getSettings();
+  expect(importedSettings).not.toHaveProperty("apiKey");
+  expect(importedSettings).not.toHaveProperty("aiThinkingLevel");
   expect(await app.generationConfig(task)).toMatchObject({
-    provider: { model: "b", apiKey: "fixture" }, settings: { aiThinkingLevel: "high" }
+    provider: { model: "b", apiKey: "fixture" }, settings: { chatThinkingLevel: "low" }
   });
+  expect((await app.generationConfig(task)).settings).not.toHaveProperty("aiThinkingLevel");
   expect(await translationConfig(app.storage)).toMatchObject({ provider: { model: "a", apiKey: "fixture" } });
   await settings.deleteProvider("ai", "one");
   await expect(app.generationConfig(task)).rejects.toThrow("设置");
@@ -567,7 +570,6 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
   await source.settings.saveProviders("search", [searchB, search]);
   await source.settings.saveSettings({
     onboarded: true,
-    aiThinkingLevel: "high",
     chatThinkingLevel: "low",
     asrSiliconFlowPaidConfirmed: true,
     readerTheme: "dark",
@@ -592,7 +594,7 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
     app: "biliscript",
     schemaVersion: 1,
     includesSecrets: false,
-    settings: { downloadFormat: "vtt", aiThinkingLevel: "high", chatThinkingLevel: "low" },
+    settings: { downloadFormat: "vtt", chatThinkingLevel: "low" },
     providers: {
       ai: [{ apiKey: "" }],
       asr: [{ apiKey: "" }],
@@ -602,13 +604,13 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
     }
   });
   expect(parsed.settings).not.toHaveProperty("defaultSubtitleExportFormat");
+  expect(parsed.settings).not.toHaveProperty("aiThinkingLevel");
   expect(parsed.settings).not.toHaveProperty("onboarded");
   expect(parsed.settings).not.toHaveProperty("asrSiliconFlowPaidConfirmed");
 
   const target = worker();
   await target.settings.importSettings(exported);
   expect(await target.settings.getSettings()).toMatchObject({
-    aiThinkingLevel: "high",
     chatThinkingLevel: "low",
     readerTheme: "dark",
     readerPalette: "editorial",

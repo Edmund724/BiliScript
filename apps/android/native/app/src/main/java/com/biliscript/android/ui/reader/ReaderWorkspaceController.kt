@@ -51,7 +51,7 @@ private fun ReaderSessionState.chatFilter(): ChatTaskFilter = ChatTaskFilter(isN
 private fun ReaderSessionState.matchesChat(task: ActiveTaskItem): Boolean = chatFilter().matches(task)
 
 internal sealed interface AfterTranscription {
-    data class Overview(val forceRefresh: Boolean, val costConfirmed: Boolean) : AfterTranscription
+    data class Overview(val forceRefresh: Boolean, val costConfirmed: Boolean, val deep: Boolean = false) : AfterTranscription
     data class Question(val turn: ChatTurn) : AfterTranscription
     data class Delivery(val opening: VideoOpening) : AfterTranscription
 }
@@ -183,6 +183,7 @@ internal class ReaderWorkspaceController(
     private var overviewError: String? = null
     private var overviewCostGuardMessage: String? = null
     private var latestOverviewForceRefresh: Boolean = false
+    private var latestOverviewDeep: Boolean = false
     private var pendingTranscription by drafts::pendingTranscription
 
     private var aiProviderConfigured: Boolean? = null
@@ -591,7 +592,7 @@ internal class ReaderWorkspaceController(
         when (val action = pending.action) {
             is AfterTranscription.Overview -> {
                 pendingTranscription = null
-                startOverviewTask(action.forceRefresh, action.costConfirmed, requestPermission = false)
+                startOverviewTask(action.forceRefresh, action.costConfirmed, requestPermission = false, deep = action.deep)
             }
             is AfterTranscription.Question -> {
                 val turn = action.turn
@@ -628,7 +629,11 @@ internal class ReaderWorkspaceController(
         publishState()
     }
 
-    fun requestOverviewGeneration(forceRefresh: Boolean = false, costConfirmed: Boolean = false) {
+    fun requestOverviewGeneration(
+        forceRefresh: Boolean = false,
+        costConfirmed: Boolean = false,
+        deep: Boolean = false
+    ) {
         val current = currentMatchedSnapshot() ?: return
         if (aiProviderConfigured == false) {
             overviewError = "请在设置中添加并启用 AI 平台。"
@@ -640,16 +645,24 @@ internal class ReaderWorkspaceController(
             if (!current.asrEligible) return
             overviewError = null
             overviewCostGuardMessage = null
-            requestTranscription(AfterTranscription.Overview(forceRefresh, costConfirmed))
+            requestTranscription(AfterTranscription.Overview(forceRefresh, costConfirmed, deep))
             return
         }
-        startOverviewTask(forceRefresh = forceRefresh, costConfirmed = costConfirmed)
+        startOverviewTask(forceRefresh = forceRefresh, costConfirmed = costConfirmed, deep = deep)
+    }
+
+    fun requestDeepOverviewOnce() {
+        requestOverviewGeneration(forceRefresh = true, costConfirmed = false, deep = true)
     }
 
     fun confirmOverviewCostGuard() {
         overviewCostGuardMessage = null
         publishState()
-        requestOverviewGeneration(forceRefresh = latestOverviewForceRefresh, costConfirmed = true)
+        requestOverviewGeneration(
+            forceRefresh = latestOverviewForceRefresh,
+            costConfirmed = true,
+            deep = latestOverviewDeep
+        )
     }
 
     fun dismissOverviewCostGuard() {
@@ -1248,7 +1261,8 @@ internal class ReaderWorkspaceController(
     private fun startOverviewTask(
         forceRefresh: Boolean,
         costConfirmed: Boolean,
-        requestPermission: Boolean = true
+        requestPermission: Boolean = true,
+        deep: Boolean = false
     ) {
         val clipKey = currentMatchedSnapshot()?.clipKey ?: return
         if (requestPermission) {
@@ -1257,19 +1271,20 @@ internal class ReaderWorkspaceController(
         overviewError = null
         overviewCostGuardMessage = null
         latestOverviewForceRefresh = forceRefresh
+        latestOverviewDeep = deep
         val requestId = TaskKind.Overview.newRequestId()
         val task = taskLedger.begin(TaskKind.Overview, requestId).task
         overviewPreview.replace(task)
         publishState()
         scope.launch {
-            store.startTask(
-                JSONObject()
-                    .put("clipKey", clipKey)
-                    .put("kind", TaskKind.Overview.wire)
-                    .put("requestId", requestId)
-                    .put("forceRefresh", forceRefresh)
-                    .put("costConfirmed", costConfirmed)
-            ).onFailure { error ->
+            val payload = JSONObject()
+                .put("clipKey", clipKey)
+                .put("kind", TaskKind.Overview.wire)
+                .put("requestId", requestId)
+                .put("forceRefresh", forceRefresh)
+                .put("costConfirmed", costConfirmed)
+            if (deep) payload.put("deep", true)
+            store.startTask(payload).onFailure { error ->
                 if (error is CancellationException) throw error
                 if (currentMatchedSnapshot()?.clipKey == clipKey && taskLedger.latestOverviewRequestId == requestId) {
                     taskLedger.remove(requestId)
@@ -1386,6 +1401,7 @@ internal class ReaderWorkspaceController(
         overviewError = null
         overviewCostGuardMessage = null
         latestOverviewForceRefresh = false
+        latestOverviewDeep = false
         if (pendingTranscription?.clipKey == session.clipKey) pendingTranscription = null
 
         chat.reset()

@@ -140,8 +140,8 @@ class SettingsSearchTest {
         assertEquals("appearance.theme", exact.first().entry.item.id)
         assertEquals(0, exact.first().score)
 
-        val prefix = searchSettingsEntries(entries, "思考")
-        assertEquals("ai.thinkingLevel", prefix.first().entry.item.id)
+        val prefix = searchSettingsEntries(entries, "默认")
+        assertEquals("ai.defaultModel", prefix.first().entry.item.id)
         assertEquals(1, prefix.first().score)
 
         val contains = searchSettingsEntries(entries, "暗模")
@@ -371,8 +371,8 @@ class SettingsSearchTest {
 
             composeRule.onNodeWithTag("settings_search_button").performClick()
             waitForFocused("settings_search_input")
-            composeRule.onNodeWithTag("settings_search_input").performTextInput("思考强度")
-            waitForTagPresent("settings_search_result_ai.thinkingLevel")
+            composeRule.onNodeWithTag("settings_search_input").performTextInput("默认对话模型")
+            waitForTagPresent("settings_search_result_ai.defaultModel")
             composeRule.onNodeWithTag("settings_search_input").performImeAction()
             waitForTagPresent("settings_panel_ai")
             composeRule.onNodeWithTag("settings_search_input").assertDoesNotExist()

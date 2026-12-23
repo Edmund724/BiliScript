@@ -27,7 +27,7 @@ internal enum class SettingsSection(
     AI_PROVIDERS(
         wireKey = "ai",
         title = "AI 模型平台",
-        subtitle = "平台管理 · 默认模型 · 思考强度",
+        subtitle = "平台管理 · 默认模型 · 用量提醒",
         category = SettingsCategory.SERVICES
     ),
     VOICE_SEARCH(

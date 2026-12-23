@@ -6,8 +6,9 @@ import { formatDanmakuCoverageNotice } from "@biliscript/core/shared/community-n
 import type { AiContext, DanmakuDigest, ResolvedAiProvider } from "@biliscript/core/ai/types";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
+import { resolveOverviewDeepThinkingLevel } from "@biliscript/core/ai/overview-thinking";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
-import { OVERVIEW_THINKING_LEVEL, resolveChatThinkingLevel } from "@biliscript/core/settings/thinking-levels";
+import { OVERVIEW_THINKING_LEVEL, normalizeThinkingLevel } from "@biliscript/core/settings/thinking-levels";
 import {
   compactDanmakuDigest,
   isReusableDanmakuDigest,
@@ -108,7 +109,8 @@ export async function generate(
   const { provider, searchProviders } = config;
   const settings = { ...DEFAULT_SETTINGS, ...config.settings };
   const overview = resolveOverviewConfigFromSettings(settings);
-  const cache = createAiCache(this.storage, clipKey, overview);
+  const deepOverview = task.kind === "overview" && task.deep === true;
+  const cache = createAiCache(this.storage, clipKey, overview, deepOverview ? "_deep" : "");
   const lease = this.storage.acquireActiveClipLock(clipKey);
   const danmakuCache = createDanmakuDigestCache(this.storage);
   active = new AbortController();
@@ -169,7 +171,9 @@ export async function generate(
         signal,
         sections: task.sections ?? overview.sections,
         forceRefresh: task.forceRefresh === true,
-        thinkingLevel: OVERVIEW_THINKING_LEVEL
+        thinkingLevel: deepOverview
+          ? resolveOverviewDeepThinkingLevel({ chatThinkingLevel: settings.chatThinkingLevel, provider })
+          : OVERVIEW_THINKING_LEVEL
       }, {
         http: this.http,
         cache,
@@ -192,8 +196,8 @@ export async function generate(
       throw new Error("请输入提问内容后重试。");
     }
     const isGeneral = clip.isVideoContext === false || clipKey === GENERAL_CHAT_CONTEXT_KEY;
-    const effectiveThinkingLevel = resolveChatThinkingLevel(
-      settings.aiThinkingLevel, task.thinkingLevel?.trim() || settings.chatThinkingLevel
+    const effectiveThinkingLevel = normalizeThinkingLevel(
+      task.thinkingLevel?.trim() || settings.chatThinkingLevel
     );
     const reportTurnDanmakuDigest = (digest: DanmakuDigest | null | undefined): void => {
       const compact = compactDanmakuDigest(digest);

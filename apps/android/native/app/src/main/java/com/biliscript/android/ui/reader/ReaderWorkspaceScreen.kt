@@ -483,6 +483,7 @@ internal fun ReaderWorkspaceScreen(
                             onForceRefresh = {
                                 activeController.requestOverviewGeneration(forceRefresh = true, costConfirmed = false)
                             },
+                            onDeepGenerate = activeController::requestDeepOverviewOnce,
                             onConfirmCostGuard = activeController::confirmOverviewCostGuard,
                             onDismissCostGuard = activeController::dismissOverviewCostGuard,
                             onCancelAsrChain = activeController::cancelAsrChainForOverview,

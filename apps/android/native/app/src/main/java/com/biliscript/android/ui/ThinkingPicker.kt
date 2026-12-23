@@ -15,14 +15,12 @@ internal fun rememberThinkingView(
     store: ReaderStore,
     provider: ProviderItem?,
     model: String,
-    level: String,
-    chat: Boolean = false,
-    chatThinkingLevel: String? = null
+    level: String
 ): ThinkingView? {
     if (provider == null || model.isBlank()) return null
-    var view by remember(store, provider, model, level, chat, chatThinkingLevel) { mutableStateOf<ThinkingView?>(null) }
-    LaunchedEffect(store, provider, model, level, chat, chatThinkingLevel) {
-        view = store.getThinkingView(provider, model, level, chat, chatThinkingLevel).getOrElse {
+    var view by remember(store, provider, model, level) { mutableStateOf<ThinkingView?>(null) }
+    LaunchedEffect(store, provider, model, level) {
+        view = store.getThinkingView(provider, model, level).getOrElse {
             ThinkingView("—", emptyList(), "无法读取思考档位，请重新选择模型。")
         }
     }

@@ -104,6 +104,46 @@ class ReaderGenerationsTest {
     }
 
     @Test
+    fun deepOverviewUsesChatThinkingAndPersistsAsCurrentOverview() {
+        val replies = ArrayDeque(listOf("快速总结", "深入总结"))
+        val bodies = CopyOnWriteArrayList<JSONObject>()
+        val client = client { chain ->
+            val request = chain.request()
+            val buffer = Buffer()
+            request.body?.writeTo(buffer)
+            bodies.add(JSONObject(buffer.readUtf8()))
+            val data = sse("""{"summary":"${replies.removeFirst()}"}""") + CHAT_DONE
+            request.reply(200, data.toByteArray(), "Content-Type", "text/event-stream")
+        }.build()
+        exercise(client) {
+            val provider = JSONObject("""
+                {"id":"ds","name":"DeepSeek","presetId":"deepseek","baseUrl":"https://service.test/v1",
+                 "protocol":"openai","models":["deepseek-v4-pro"],"apiKey":"fixture"}
+            """.trimIndent())
+            dispatch("saveProviders", JSONArray().put("ai").put(JSONArray().put(provider)))
+            dispatch(
+                "saveSettings",
+                JSONArray().put(
+                    JSONObject()
+                        .put("defaultModel", "ds")
+                        .put("defaultAiModel", "deepseek-v4-pro")
+                        .put("chatThinkingLevel", "low")
+                        .put("enableCostGuard", false)
+                )
+            )
+            next(JSONObject().put("clipKey", KEY).put("kind", "overview").put("requestId", "ov-fast"), "overview-ready")
+            assertEquals("disabled", bodies[0].optJSONObject("thinking")?.optString("type"))
+            next(
+                JSONObject().put("clipKey", KEY).put("kind", "overview").put("requestId", "ov-deep").put("deep", true),
+                "overview-ready"
+            )
+            assertEquals("high", bodies[1].optString("reasoning_effort"))
+            val snapshot = JSONObject(open(VIDEO_ID).json).getJSONObject("snapshot")
+            assertEquals("深入总结", snapshot.getJSONObject("overview").getString("summary"))
+        }
+    }
+
+    @Test
     fun completedOverviewSurvivesNavigationAndChatFinishesWithoutAView() {
         val responses = ArrayDeque(listOf(
             """{"summary":"摘要","chapters":[{"timestampSeconds":1,"title":"章节","summary":"内容\n\n> [0:10] 原话"}]}""",
@@ -251,7 +291,7 @@ class ReaderGenerationsTest {
                     JSONObject()
                         .put("defaultModel", "mock")
                         .put("defaultAiModel", "o3")
-                        .put("aiThinkingLevel", "high")
+                        .put("chatThinkingLevel", "high")
                         .put("webSearchEnabled", true)
                         .put("activeSearchProviderId", "tavily-mock")
                         .put("enableCostGuard", false)
@@ -260,7 +300,7 @@ class ReaderGenerationsTest {
             host.open(VIDEO_ID)
 
             withTimeout(20_000) {
-                // 1. Baseline: no inline thinkingLevel inherits global aiThinkingLevel="high"
+                // 1. Baseline: no inline thinkingLevel inherits chatThinkingLevel="high"
                 val baselineTask = JSONObject()
                     .put("clipKey", KEY)
                     .put("kind", "chat")
@@ -333,7 +373,7 @@ class ReaderGenerationsTest {
                 assertEquals(3, capturedAiBodies.size)
                 val firstTurnBody = capturedAiBodies[1]
                 assertFalse(
-                    "Explicit inline thinkingLevel='default' must override global 'high' and omit reasoning_effort: $firstTurnBody",
+                    "Explicit inline thinkingLevel='default' must override chatThinkingLevel 'high' and omit reasoning_effort: $firstTurnBody",
                     firstTurnBody.has("reasoning_effort")
                 )
                 val outboundMessages = firstTurnBody.getJSONArray("messages")

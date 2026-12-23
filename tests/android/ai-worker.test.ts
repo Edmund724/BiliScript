@@ -240,15 +240,49 @@ it("视频简介已有十章时仍为每一段补齐正文", async () => {
 it.each([
   ["deepseek", "deepseek-v4-pro", { thinking: { type: "disabled" } }],
   ["openrouter", "z-ai/glm-5.3", { reasoning_effort: "low" }]
-] as const)("概览忽略全局与聊天偏好，%s 关闭思考或使用最低档", async (presetId, model, expected) => {
+] as const)("概览忽略对话档位，%s 关闭思考或使用最低档", async (presetId, model, expected) => {
   const { worker, requests } = nativeBindings(answer('{"summary":"梗概"}'));
   await worker.generate({ ...task, kind: "overview" }, clip, {
     ...config,
     provider: { ...config.provider, presetId, model },
-    settings: { aiThinkingLevel: "high", chatThinkingLevel: "max" }
+    settings: { chatThinkingLevel: "max" }
   });
   expect(JSON.parse(requests[0]!)).toMatchObject(expected);
 });
+
+it("概览深入模式跟随对话高思考档位并与快速缓存隔离", async () => {
+  const reply = (summary: string) => answer(JSON.stringify({ summary }));
+  const { worker, requests, events } = nativeBindings(reply("快速"), reply("深入"));
+  const provider = { ...config.provider, presetId: "deepseek", model: "deepseek-v4-pro" };
+  const overviewConfig: GenerationConfig = { ...config, provider, settings: { chatThinkingLevel: "max" } };
+  const request = { ...task, kind: "overview" as const };
+  await worker.generate(request, clip, overviewConfig);
+  expect(JSON.parse(requests[0]!)).toMatchObject({ thinking: { type: "disabled" } });
+  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "快速" } });
+  await worker.generate({ ...request, deep: true }, clip, overviewConfig);
+  expect(requests).toHaveLength(2);
+  expect(JSON.parse(requests[1]!)).toMatchObject({ reasoning_effort: "max" });
+  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "深入" } });
+  await worker.generate(request, clip, overviewConfig);
+  expect(requests).toHaveLength(2);
+  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "快速" } });
+  await worker.generate({ ...request, deep: true }, clip, overviewConfig);
+  expect(requests).toHaveLength(2);
+  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "深入" } });
+});
+
+it.each(["off", "minimal", "low", "default"] as const)(
+  "概览深入模式在对话档位 %s 时保底到模型支持的中档以上",
+  async (chatThinkingLevel) => {
+    const { worker, requests } = nativeBindings(answer('{"summary":"深入"}'));
+    await worker.generate({ ...task, kind: "overview", deep: true }, clip, {
+      ...config,
+      provider: { ...config.provider, presetId: "deepseek", model: "deepseek-v4-pro" },
+      settings: { chatThinkingLevel }
+    });
+    expect(JSON.parse(requests[0]!)).toMatchObject({ reasoning_effort: "high" });
+  }
+);
 
 it("概览推荐字段格式错误时仍保留完整的梗概", async () => {
   const { worker, requests, events } = nativeBindings(answer('{"summary":"完整梗概","questions":[错误]}'));

@@ -77,7 +77,6 @@ import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.SettingsRoute
-import com.biliscript.android.ui.rememberThinkingView
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -401,10 +400,6 @@ internal fun SettingsScreen(
                     settings = settings,
                     aiProviders = aiProviders,
                     aiPresets = aiPresets,
-                    thinking = rememberThinkingView(
-                        store, aiProviders.firstOrNull { it.id == settings.defaultModel && it.enabled },
-                        settings.defaultAiModel, settings.aiThinkingLevel
-                    ),
                     onUpdateSettings = store::updateSettings,
                     onSelectDefaultChatModel = { providerId, modelId ->
                         updateSettingsPatch(JSONObject().put("defaultModel", providerId).put("defaultAiModel", modelId))

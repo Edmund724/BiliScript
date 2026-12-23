@@ -97,7 +97,6 @@ internal data class MobileSettings(
     // AI & Overview
     val defaultModel: String = "",
     val defaultAiModel: String = "",
-    val aiThinkingLevel: String = "default",
     val chatThinkingLevel: String? = null,
     val autoGenerateOverview: Boolean = true,
     val summaryIncludeComments: Boolean = false,
@@ -140,7 +139,6 @@ internal data class MobileSettings(
         putIfChanged("readerFontSizeScale", readerFontSizeScale, previous?.readerFontSizeScale)
         putIfChanged("defaultModel", defaultModel, previous?.defaultModel)
         putIfChanged("defaultAiModel", defaultAiModel, previous?.defaultAiModel)
-        putIfChanged("aiThinkingLevel", aiThinkingLevel, previous?.aiThinkingLevel)
         putIfChanged("chatThinkingLevel", chatThinkingLevel, previous?.chatThinkingLevel) { it ?: JSONObject.NULL }
         putIfChanged("autoGenerateOverview", autoGenerateOverview, previous?.autoGenerateOverview)
         putIfChanged("summaryIncludeComments", summaryIncludeComments, previous?.summaryIncludeComments)
@@ -187,8 +185,6 @@ internal data class MobileSettings(
                     .coerceIn(ReaderFontScale.range),
                 defaultModel = json.optStringOrDefault("defaultModel", defaults.defaultModel),
                 defaultAiModel = json.optStringOrDefault("defaultAiModel", defaults.defaultAiModel),
-                aiThinkingLevel = json.optNullableString("aiThinkingLevel")
-                    ?: defaults.aiThinkingLevel,
                 chatThinkingLevel = json.optNullableString("chatThinkingLevel"),
                 autoGenerateOverview = json.optBooleanOrDefault("autoGenerateOverview", defaults.autoGenerateOverview),
                 summaryIncludeComments = json.optBooleanOrDefault("summaryIncludeComments", defaults.summaryIncludeComments),

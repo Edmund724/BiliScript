@@ -43,8 +43,7 @@ internal fun rememberChatModelPicker(
     }
     val thinking = active?.let {
         rememberThinkingView(
-            store, it.provider, it.model, settings.aiThinkingLevel,
-            chat = true, chatThinkingLevel = settings.chatThinkingLevel
+            store, it.provider, it.model, settings.chatThinkingLevel ?: "default"
         )
     }
     return ChatModelPicker(choices, active, thinking, settings.chatThinkingLevel != null)
