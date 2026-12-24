@@ -70,6 +70,35 @@ export function normalizeCss(css: string): string {
     .replace(/\s+\)/g, ")");
 }
 
+export function parseCssValue(raw: string) {
+  const missingFallbacks: string[] = [];
+  const items: string[] = [];
+  const starts: number[] = [];
+  let value = "";
+  for (const part of raw.split(/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?<![\w-])var\(|[(),])/i)) {
+    if (part === "," && !starts.length) {
+      items.push(value.trim());
+      value = "";
+      continue;
+    }
+    if (part.endsWith("(")) starts.push(value.length);
+    value += part;
+    if (part !== ")") continue;
+
+    const start = starts.pop();
+    if (start === undefined) throw new Error("CSS 值缺少左括号 " + raw);
+    const call = value.slice(start);
+    const variable = /^var\(\s*(--[\w-]+)\s*(?:,([\s\S]*))?\)$/i.exec(call);
+    if (variable) {
+      if (!variable[2]?.trim()) missingFallbacks.push(variable[1]);
+      value = value.slice(0, start) + "var(" + variable[1] + ")";
+    }
+  }
+  if (starts.length) throw new Error("CSS 值缺少右括号 " + raw);
+  items.push(value.trim());
+  return { value: items.join(", "), items, missingFallbacks };
+}
+
 export function extractBlock(css: string, tailSelector: string, headStartsWith?: string): string {
   const text = stripCssComments(css);
   const rules = text.match(/[^{}]+\{[^}]*\}/g) || [];

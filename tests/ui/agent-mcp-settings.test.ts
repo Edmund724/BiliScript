@@ -936,7 +936,7 @@ describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
     const { storage } = createMemoryStorage();
     const initial = makeSnapshot();
     const afterDelete = makeSnapshot({ servers: [], mcpServers: {}, statuses: [] });
-    const deleteMcpServer = vi.fn(async () => ({ ...afterDelete, deleted: true }));
+    const deleteMcpServer = vi.fn(async (name: string) => ({ ...afterDelete, deleted: true, name }));
     const hostClient: AgentBridgeHostClient = {
       getCapabilities: vi.fn(),
       getMcpConfig: vi.fn(async () => initial),

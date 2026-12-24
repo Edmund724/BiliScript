@@ -4,7 +4,7 @@ import {
   BILISCRIPT_FONT_SANS,
   BILISCRIPT_FONT_SERIF
 } from "@biliscript/core/shared/font-tokens";
-import { listStyleFiles, stylePath, readStyleFile, stripCssComments, stripCssCommentsKeepLines } from "./css-token-test-utils.js";
+import { listStyleFiles, parseCssValue, stylePath, readStyleFile, stripCssComments, stripCssCommentsKeepLines } from "./css-token-test-utils.js";
 
 describe("Design Tokens 全局架构与静态审计契约", () => {
   describe("1. 三层 Token 架构与加载时序完整性", () => {
@@ -113,6 +113,193 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
         return false;
       };
     };
+
+    type Declaration = ReturnType<typeof parseCssValue> & {
+      property: string;
+      raw: string;
+      line: number;
+    };
+
+    type Rule = {
+      file: string;
+      selector: string;
+      parent: string;
+      declarations: Declaration[];
+    };
+
+    const spacingProperty = /^(?:padding|margin)(?:-[\w-]+)?$/;
+    function readAuditRules(file: string) {
+      const css = stripCssCommentsKeepLines(readStyleFile(stylePath(file)));
+      const result: Rule[] = [];
+      const stack: Rule[] = [];
+      let start = 0;
+      let line = 1;
+      let depth = 0;
+      for (const match of css.matchAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[(){};]/g)) {
+        const delimiter = match[0];
+        if (delimiter === "(") depth++;
+        if (delimiter === ")") depth--;
+        if (depth || !/^[;{}]$/.test(delimiter)) continue;
+
+        const segment = css.slice(start, match.index);
+        const text = segment.trim().replace(/\s+/g, " ");
+        const rule = stack.at(-1);
+        if (delimiter === "{") {
+          const parent = rule?.selector ?? "";
+          const selector = text.startsWith("&") ? parent + " " + text : text;
+          const child: Rule = { file, selector, parent, declarations: [] };
+          stack.push(child);
+          result.push(child);
+        } else {
+          const declaration = /^([\w-]+)\s*:\s*(.*)$/.exec(text);
+          if (rule && declaration) {
+            const property = declaration[1].toLowerCase();
+            const raw = declaration[2].replace(/\s*!\s*important$/i, "");
+            rule.declarations.push({
+              property,
+              raw,
+              line: line + segment.slice(0, segment.search(/\S/)).split("\n").length - 1,
+              ...parseCssValue(raw)
+            });
+          }
+          if (delimiter === "}") stack.pop();
+        }
+        line += segment.split("\n").length - 1;
+        start = match.index + 1;
+      }
+      if (depth || stack.length) throw new Error(file + " 的样式规则未闭合");
+      return result;
+    }
+
+    const rules = AUDITED_STYLES.flatMap(readAuditRules);
+
+    function violationsFor(properties: RegExp, accepts: (rule: Rule, declaration: Declaration) => boolean) {
+      return rules.flatMap((rule) => rule.declarations
+        .filter((entry) => properties.test(entry.property) && !accepts(rule, entry))
+        .map(({ line, property, raw }) => `${rule.file}:${line} ${rule.selector} { ${property}: ${raw} }`));
+    }
+
+    function isQuotePreset({ file, selector }: Rule) {
+      return file === "reader.css" && !selector.includes(",") && createReaderQuoteCardPresetExemption()(selector + " {}");
+    }
+
+    it("z-index 仅使用层级令牌、auto 或 inherit", () => {
+      const violations = violationsFor(/^z-index$/, (_, { value }) =>
+        /^(?:auto|inherit|var\(--biliscript-z-[\w-]+\)|calc\([^)]*var\(--biliscript-z-[\w-]+\)[^)]*\))$/i.test(value)
+      );
+      expect(violations).toEqual([]);
+    });
+
+    it("box-shadow 每一层均引用令牌，仅豁免导出预设和开关轨道描边", () => {
+      const host = "#biliscript-reading-view :is(.biliscript-reading-settings-host, .provider-editor-host)";
+      const track = ".biliscript-toggle-track";
+      const border = "inset 0 0 0 1px var(--toggle-track-border-off)";
+      const toggleShadows = new Map([
+        [host + " " + track, border],
+        [host + " .biliscript-toggle-input:focus-visible ~ " + track, border + ", var(--toggle-focus-ring)"]
+      ]);
+      const violations = violationsFor(/^box-shadow$/, (rule, { value, items }) =>
+        isQuotePreset(rule) || /^(?:none|inherit)$/.test(value) ||
+        items.every((layer) => /^var\(--[\w-]+\)$/.test(layer)) ||
+        (rule.file === "toggle-switch.css" && toggleShadows.get(rule.selector) === value)
+      );
+      expect(violations).toEqual([]);
+    });
+
+    function hasContinuousAnimation(declarations: Declaration[], index: number) {
+      let infinite = false;
+      let scrollDriven = false;
+      for (const { property, items } of declarations) {
+        const item = items[index % items.length];
+        if (property === "animation") {
+          infinite = /(?<![\w-])infinite(?![\w-])/i.test(item);
+          scrollDriven = false;
+        } else if (property === "animation-iteration-count") {
+          infinite = /^infinite$/i.test(item);
+        } else if (property === "animation-timeline") {
+          scrollDriven = /^(?:scroll|view)\(/i.test(item);
+        }
+      }
+      return infinite || scrollDriven;
+    }
+
+    it("过渡和动画的时长、延迟与缓动均使用令牌，仅保留指定循环和连续进度", () => {
+      const ambientLoops = new Set([
+        "reader.css .biliscript-reading-explain-card-dot animation: biliscript-explain-spin 0.8s linear infinite",
+        "reader.css .biliscript-quote-card-blobs animation: biliscript-quote-drift 24s var(--biliscript-ease-in-out) infinite alternate",
+        "reader-chat.css .chat-thinking-energy animation: biliscript-thinking-energy-drift 0.98s linear infinite",
+        "reader-chat.css .chat-context-notice .chat-notice-spinner animation: biliscript-notice-spin 0.8s linear infinite",
+        "reader-chat.css .chat-subtitle-wait .chat-notice-spinner animation: biliscript-notice-spin 0.8s linear infinite"
+      ]);
+      const reducedMotionSpinners = new Set([
+        "reader.css .biliscript-reading-explain-card-dot animation-duration: 6s",
+        "reader-chat.css .chat-context-notice .chat-notice-spinner, .chat-subtitle-wait .chat-notice-spinner animation-duration: 6s"
+      ]);
+      const undoCountdowns = new Set([
+        'reader.css [data-cd="a"] .bs-undo-fill animation: biliscript-undo-a var(--u-d) linear var(--u-o) forwards',
+        'reader.css [data-cd="b"] .bs-undo-fill animation: biliscript-undo-b var(--u-d) linear var(--u-o) forwards'
+      ]);
+      const motion = /^(?:transition|animation)(?:-(?:duration|timing-function|delay))?$/;
+      const violations = violationsFor(motion, ({ file, selector, parent, declarations }, { property, value, items }) => {
+        const key = `${file} ${selector} ${property}: ${value}`;
+        if (undoCountdowns.has(key)) return true;
+        if (parent === "@media (prefers-reduced-motion: reduce)" && reducedMotionSpinners.has(key)) return true;
+
+        const times = value.matchAll(/(?<![\w.-])([+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?)(?:ms|s)\b/gi);
+        if (!ambientLoops.has(key) && [...times].some((time) => Number(time[1]) !== 0)) return false;
+        if (/(?<![\w-])(?:ease(?:-in-out|-in|-out)?(?![\w-])|(?:cubic-bezier|linear)\s*\()/i.test(value)) return false;
+        return items.every((item, index) => {
+          if (!/(?<![\w-])linear(?![\w-])/i.test(item)) return true;
+          if (property !== "animation" && property !== "animation-timing-function") return false;
+          return hasContinuousAnimation(declarations, index);
+        });
+      });
+      expect(violations).toEqual([]);
+    });
+
+    it("padding 与 margin 使用 4px 栅格令牌，仅保留细线、几何和宿主补偿", () => {
+      const wideDock = 'html[data-biliscript-bili-wide-dock="1"]:not( :fullscreen, :has(:fullscreen), ' +
+        ':has(.bpx-player-container:is([data-screen="web"], [data-screen="full"], [data-screen="fullscreen"], .bpx-state-web-fullscreen, .bpx-state-fullscreen)), ' +
+        ':has(body.player-mode-webfullscreen), :has(body.player-full-win) ) :is(.video-container-v1, .playlist-container):has( ' +
+        '.bpx-player-container:is([data-screen="wide"], [data-screen="mini"]), .bpx-player-container.bpx-state-wide )';
+      const liveAction = ':not([data-control-collapsed="true"], [hidden], .bpx-state-hide, [style*="display: none"], [style*="display:none"]) + .biliscript-player-live-quick-action-wrap';
+      const fullscreen = '.bpx-player-container:is([data-screen="full"], [data-screen="web"], .bpx-state-fullscreen, .bpx-state-web-fullscreen)';
+      const wideDockSidebar = wideDock + " & > :is(.right-container, .playlist-container--right)";
+      const geometry = new Set([
+        `reader-gate.css ${wideDock} padding-inline: 10px`,
+        `reader-gate.css ${wideDockSidebar} margin-left: clamp(14px, 2%, 30px)`,
+        `reader-gate.css ${wideDockSidebar} & #danmukuBox margin-top: calc(var(--biliscript-bili-wide-video-height) + 74px)`,
+        "reader-chat.css .biliscript-reading-chat .chat-thinking-thumb margin-left: -14px",
+        "reader-chat.css .chat-source-badge + .chat-source-badge margin-left: -5px",
+        `player-ai.css .bpx-player-ctrl-flac${liveAction} margin: 0 13px 0 -13px`,
+        `player-ai.css ${fullscreen} .bpx-player-ctrl-flac${liveAction} margin: 0 15px 0 -15px`,
+        `player-ai.css .bpx-player-ctrl-dolby${liveAction} margin: 0 7px 0 -7px`,
+        "player-ai.css .bpx-player-ctrl-btn.biliscript-subtitle-fallback-host margin: 0 5px",
+        "player-ai.css .biliscript-interpret-settings-range::-webkit-slider-thumb margin-top: -4.5px",
+        "player-ai.css .live-overlay-messages-stage.has-interrupt-btn .live-overlay-messages padding-bottom: 44px",
+        "onboarding.css .onboarding-page .model-picker-wrapper > input padding-right: 36px",
+        "onboarding.css .onboarding-topbar padding: var(--biliscript-space-md) max(var(--bs-gutter), calc((100% - 1080px) / 2 + var(--bs-gutter)))"
+      ]);
+      const hairlines = new Set([-2, -1, -0.5, 0, 0.5, 1, 2, 3]);
+      const violations = violationsFor(spacingProperty, (rule, { property, value }) => {
+        if (isQuotePreset(rule)) return true;
+        if (geometry.has(`${rule.file} ${rule.selector} ${property}: ${value}`)) return true;
+        const pixels = value.matchAll(/(?<![\w.-])([+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?)px\b/gi);
+        return [...pixels].every((pixel) => hairlines.has(Number(pixel[1])));
+      });
+      expect(violations).toEqual([]);
+    });
+
+    it("宿主浮层脱离阅读器时，层级、阴影和动效令牌均有非空回退值", () => {
+      const overlays = new Set([
+        "player-ai.css", "playback-rate.css", "volume-boost.css", "interpret-subtitles.css", "screenshot-overlay.css"
+      ]);
+      const protectedToken = /^--biliscript-(?:z|shadow|motion-duration|ease)-/;
+      const violations = violationsFor(/./, ({ file }, { missingFallbacks }) =>
+        !overlays.has(file) || !missingFallbacks.some((name) => protectedToken.test(name))
+      );
+      expect(violations).toEqual([]);
+    });
 
     it("所有被审计样式表中的 border-radius 均消费令牌或合法特殊值（inherit/0）", () => {
       const violations: string[] = [];

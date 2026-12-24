@@ -1963,7 +1963,7 @@
   }
 
   .chat-msg-assistant code:not(pre code) {
-    padding: 1px 5px;
+    padding: 1px var(--biliscript-space-xs);
     background: var(--biliscript-reader-surface-2);
     border: 0;
     border-radius: var(--biliscript-radius-xs);
