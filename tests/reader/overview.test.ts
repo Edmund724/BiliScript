@@ -958,6 +958,16 @@ describe("取消生成与等待计时", () => {
     expect(regenerateButton()).not.toBe(null);
   });
 
+  it("费用确认取消后，概览状态条显示协调器提供的取消原因", async () => {
+    seedClip();
+    runOverviewMock.mockRejectedValueOnce(Object.assign(new Error("已取消"), { cancelled: true }));
+
+    await reader.triggerReaderOverviewGeneration();
+
+    expect(overviewText()).toContain("费用确认已取消，未生成全片概览");
+    expect(regenerateButton()).not.toBeNull();
+  });
+
   it("取消后切 tab / 再 ensure 不自动重跑（cancelled 态进短路表）", async () => {
     seedClip();
     pendingRun();

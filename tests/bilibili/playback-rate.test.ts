@@ -622,10 +622,31 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
       nativeRateBtn.click();
       expect(popover.getAttribute("data-open")).toBe("false");
       expect(video.playbackRate).toBe(1);
+
+      nativeRateBtn.dispatchEvent(Object.assign(new Event("pointerenter"), { pointerType: "mouse" }));
+      expect(popover.getAttribute("data-open")).toBe("true");
+      nativeRateBtn.click();
+      expect(video.playbackRate).toBe(2);
     } finally {
       window.matchMedia = origMatchMedia;
       stopPlaybackRateButtons();
     }
+  });
+
+  it("触控拖出滑块并松手或收到文档 mouseleave 后保留倍速浮层", () => {
+    startPlaybackRateButtons();
+    const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover")!;
+    const slider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
+    vi.spyOn(popover, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 260, 280, 128));
+    nativeRateBtn.dispatchEvent(Object.assign(new Event("pointerenter"), { pointerType: "touch" }));
+    nativeRateBtn.click();
+    slider.dispatchEvent(Object.assign(new Event("pointerdown", { bubbles: true }), { pointerType: "touch" }));
+    slider.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 500, clientY: 100 }));
+    vi.runOnlyPendingTimers();
+    expect(popover.getAttribute("data-open")).toBe("true");
+    document.dispatchEvent(new MouseEvent("mouseleave"));
+    vi.runOnlyPendingTimers();
+    expect(popover.getAttribute("data-open")).toBe("true");
   });
 
   it("混合设备收到 pointerType=touch 的点击切换浮层，随后 mouse 悬停恢复原有行为", () => {

@@ -85,16 +85,20 @@
   box-shadow: none;
 }
 
-.bs-btn--icon {
+.bs-btn--icon,
+.bs-btn--icon-elevated {
   flex: 0 0 auto;
+  padding: 0;
+  border-radius: var(--biliscript-radius-circle);
+  corner-shape: round;
+}
+
+.bs-btn--icon {
   width: 32px;
   height: 32px;
   min-width: 32px;
   min-height: 32px;
-  padding: 0;
   border-color: transparent;
-  border-radius: var(--biliscript-radius-circle);
-  corner-shape: round;
   background: transparent;
   color: var(--btn-text);
   box-shadow: none;
@@ -198,13 +202,17 @@
     transition: none;
   }
 
-  .bs-btn:active {
+  .bs-btn:active:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
     transform: none;
   }
 }
 
 .bs-btn:is(#biliscript-reading-view[data-biliscript-script-resizing="1"] *, html[data-biliscript-panel-resizing="1"] *) {
   transition: none;
+
+  &:active {
+    transform: none;
+  }
 }
 
 @media (forced-colors: active) {

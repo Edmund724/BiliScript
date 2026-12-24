@@ -383,6 +383,12 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
       await vi.waitFor(() => {
         expect(document.getElementById("biliscript-interpret-menu")).toBeNull();
       });
+
+      nativeSubtitle!.dispatchEvent(Object.assign(new Event("pointerenter"), { pointerType: "mouse" }));
+      nativeSubtitle!.dispatchEvent(new MouseEvent("mouseenter"));
+      await vi.waitFor(() => {
+        expect(document.getElementById("biliscript-interpret-menu")).not.toBeNull();
+      });
     } finally {
       window.matchMedia = origMatchMedia;
     }

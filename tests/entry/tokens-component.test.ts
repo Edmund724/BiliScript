@@ -86,7 +86,7 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(block).toContain("--chat-input-border: var(--biliscript-reader-border)");
       expect(block).toContain("--chat-input-radius: var(--biliscript-radius-panel)");
       expect(block).toContain("--chat-input-focus-border: var(--biliscript-reader-accent)");
-      expect(block).toContain("--chat-input-focus-ring: 0 0 0 2px var(--biliscript-reader-accent-soft)");
+      expect(block).toContain("--chat-input-focus-ring: var(--biliscript-shadow-focus)");
       expect(block).toContain("--chat-input-action-shadow: var(--biliscript-reader-card-highlight)");
       expect(block).toContain("--chat-input-font-size: var(--biliscript-font-size-base)");
     });
@@ -101,6 +101,7 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(block).toContain("--select-trigger-border: var(--biliscript-reader-border)");
       expect(block).toContain("--select-trigger-radius: var(--biliscript-radius-panel)");
       expect(block).toContain("--select-trigger-font-size: var(--biliscript-font-size-base)");
+      expect(block).toContain("--select-trigger-focus-ring: var(--biliscript-shadow-focus)");
       expect(block).toContain("--select-dropdown-bg: var(--biliscript-reader-card)");
       expect(block).toContain("--select-dropdown-border: var(--biliscript-reader-border)");
       expect(block).toContain("--select-dropdown-radius: var(--biliscript-radius-panel)");
@@ -146,7 +147,7 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(block).toContain("--toggle-track-bg-off: var(--biliscript-primitive-color-white)");
       expect(block).toContain("--toggle-track-border-off:");
       expect(block).toContain("--toggle-track-bg-on: var(--biliscript-reader-accent)");
-      expect(block).toContain("--toggle-focus-ring: 0 0 0 2px var(--biliscript-reader-accent-soft)");
+      expect(block).toContain("--toggle-focus-ring: var(--biliscript-shadow-focus)");
       expect(block).toContain("--toggle-thumb-radius: var(--biliscript-radius-circle)");
       expect(block).toContain("--toggle-thumb-bg: var(--biliscript-primitive-color-white)");
       expect(block).toContain("--toggle-thumb-shadow:");

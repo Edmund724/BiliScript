@@ -357,6 +357,7 @@ export function bindAgentBridgeSettings(
   });
   elements.agentBridgeTestBtn.addEventListener("click", () => void testAddress());
   elements.agentBridgeSaveBtn.addEventListener("click", () => void saveAddress());
+  elements.agentBridgeUrl.value = savedUrl;
   renderConnection();
   renderAddressSummary();
 

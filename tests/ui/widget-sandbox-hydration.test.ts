@@ -30,6 +30,7 @@ import {
 } from "@biliscript/reader/ui/markdown";
 import {
   parseWidgetSeekSeconds,
+  readHostWidgetThemeSnapshot,
   WIDGET_HANDSHAKE_TIMEOUT_MS,
   WIDGET_MAX_HEIGHT,
   WIDGET_MIN_HEIGHT,
@@ -50,6 +51,8 @@ import {
 } from "../../apps/extension/src/ui/widget-sandbox-doc.js";
 import {
   WIDGET_SANDBOX_TOKENS_PLACEHOLDER,
+  buildWidgetSandboxTokensCss,
+  resolveTokenValueFromCss,
   injectWidgetSandboxTokens
 } from "../../scripts/build-widget-sandbox-tokens.mjs";
 import { resetModuleState } from "../setup.js";
@@ -218,6 +221,7 @@ function createSandboxBootstrapSession(html: string): SandboxBootstrapSession {
     rootEl.remove();
     document.documentElement.removeAttribute("data-widget-id");
     document.documentElement.removeAttribute("data-theme");
+    document.documentElement.removeAttribute("data-palette");
     document.documentElement.classList.remove("dark");
     for (const token of WIDGET_SEMANTIC_TOKEN_NAMES) {
       document.documentElement.style.removeProperty(token);
@@ -373,6 +377,7 @@ describe("交互 widget 围栏流式骨架态、视口门控与受控握手", ()
     const readingView = document.createElement("div");
     readingView.id = "biliscript-reading-view";
     readingView.setAttribute("data-theme", "dark");
+    readingView.dataset.palette = "editorial";
     readingView.innerHTML = renderMarkdown(
       "```WIDGET\n<div class=\"card\"><input type=\"range\" min=\"1\" max=\"10\"></div><script>window.__ok=1;</script>\n```"
     );
@@ -418,6 +423,7 @@ describe("交互 widget 围栏流式骨架态、视口门控与受控握手", ()
     expect(initPayload.type).toBe("biliscript-widget:init");
     expect(initPayload.widgetId).toBe(widgetId);
     expect(initPayload.theme).toBe("dark");
+    expect(initPayload).toMatchObject({ palette: "editorial" });
     expect(initPayload.html).toContain("<input type=\"range\"");
     expect(Object.keys(initPayload.tokens)).toEqual(expect.arrayContaining([...WIDGET_SEMANTIC_TOKEN_NAMES]));
     expect(block.querySelector(".biliscript-md-graphic-tools")).not.toBeNull();
@@ -594,7 +600,12 @@ describe("沙箱壳资源一致性、源码切换、朗读过滤、历史回放�
     const builtHtml = injectWidgetSandboxTokens(htmlOnDisk, process.cwd());
     expect(builtHtml).not.toContain(WIDGET_SANDBOX_TOKENS_PLACEHOLDER);
     expect(builtHtml).not.toMatch(/https?:\/\//i);
-    expect(new TextEncoder().encode(WIDGET_SANDBOX_CSS).byteLength).toBeLessThanOrEqual(3072);
+    const tokens = buildWidgetSandboxTokensCss(process.cwd());
+    const encoder = new TextEncoder();
+    expect(WIDGET_SANDBOX_CSS.startsWith(tokens)).toBe(true);
+    expect(encoder.encode(tokens).byteLength).toBeLessThanOrEqual(3072);
+    expect(encoder.encode(WIDGET_SANDBOX_CSS.slice(tokens.length)).byteLength).toBeLessThanOrEqual(2688);
+    expect(encoder.encode(WIDGET_SANDBOX_CSS).byteLength).toBeLessThanOrEqual(5632);
 
     const { rootEl, posted } = createSandboxBootstrapSession(
       '<script type="application/json" id="payload">{"answer":42}</script>' +
@@ -695,6 +706,23 @@ describe("沙箱壳资源一致性、源码切换、朗读过滤、历史回放�
 });
 
 describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘焦点治理", () => {
+  it.each([
+    ["light", "flyme", ":root"],
+    ["dark", "flyme", ":root[data-theme='dark']"],
+    ["light", "editorial", ":root[data-palette='editorial']"],
+    ["dark", "editorial", ":root[data-theme='dark'][data-palette='editorial']"]
+  ])("宿主缺少样式时 %s / %s 的全部回退令牌与沙箱一致", (theme, palette, selector) => {
+    const view = document.createElement("div");
+    view.id = "biliscript-reading-view";
+    view.dataset.theme = theme;
+    view.dataset.palette = palette;
+    const css = buildWidgetSandboxTokensCss(process.cwd());
+    const expected = Object.fromEntries(WIDGET_SEMANTIC_TOKEN_NAMES.map((name) => [
+      name, resolveTokenValueFromCss(css, name, selector)
+    ]));
+    expect(readHostWidgetThemeSnapshot(view)).toEqual({ theme, palette, tokens: expected });
+  });
+
   it("切换文摘面板深浅色主题时向已挂载沙箱原地广播 theme 更新而不重建 iframe", () => {
     vi.stubGlobal("IntersectionObserver", undefined);
     const readingView = document.createElement("div");
@@ -722,6 +750,7 @@ describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘�
     });
 
     state.reader.setTheme("dark");
+    state.reader.setPalette("editorial");
     applyReadingViewPresentation();
 
     expect(block.querySelector("iframe")).toBe(iframe);
@@ -730,14 +759,12 @@ describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘�
       type: "biliscript-widget:theme",
       widgetId,
       theme: "dark",
-      tokens: expect.objectContaining({
-        "--background": "#0f1215",
-        "--foreground": "#eaecef",
-        "--chart-1": "#669df6"
-      })
+      palette: "editorial",
+      tokens: readHostWidgetThemeSnapshot(readingView).tokens
     });
 
     state.reader.setTheme("light");
+    state.reader.setPalette("flyme");
     applyReadingViewPresentation();
 
     expect(block.querySelector("iframe")).toBe(iframe);
@@ -746,11 +773,8 @@ describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘�
       type: "biliscript-widget:theme",
       widgetId,
       theme: "light",
-      tokens: expect.objectContaining({
-        "--background": "#f3f5f7",
-        "--foreground": "#14171c",
-        "--chart-1": "#4285f4"
-      })
+      palette: "flyme",
+      tokens: readHostWidgetThemeSnapshot(readingView).tokens
     });
   });
 
@@ -773,10 +797,12 @@ describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘�
       });
     });
 
+    expect(document.documentElement.dataset.palette).toBe("flyme");
     session.sendFromHost({
       type: "biliscript-widget:theme",
       widgetId: "w-bootstrap-test",
       theme: "dark",
+      palette: "editorial",
       tokens: {
         "--background": "#0f1215",
         "--chart-1": "#669df6",
@@ -785,6 +811,7 @@ describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘�
     });
 
     expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(document.documentElement.dataset.palette).toBe("editorial");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(document.documentElement.style.getPropertyValue("--chart-1")).toBe("#669df6");
     expect(session.rootEl.querySelector("#plot")).toBe(canvasBefore);
@@ -808,6 +835,7 @@ describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘�
       tokens: { "--chart-1": "#4285f4" }
     });
     expect(document.documentElement.dataset.theme).toBe("light");
+    expect(document.documentElement.dataset.palette).toBe("flyme");
     expect(redraws).toHaveLength(2);
     expect(redraws[1]).toEqual({ theme: "light", chart1: "#4285f4", sliderValue: "8" });
   });

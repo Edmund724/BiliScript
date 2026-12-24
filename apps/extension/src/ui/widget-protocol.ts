@@ -4,19 +4,21 @@ import { BILISCRIPT_FONT_MONO, BILISCRIPT_FONT_SANS } from "@biliscript/core/sha
 
 export type WidgetTheme = "light" | "dark";
 
-export interface HostToWidgetInitMessage {
-  type: "biliscript-widget:init";
-  widgetId: string;
-  html: string;
+export interface WidgetThemeSnapshot {
   theme: WidgetTheme;
+  palette?: "flyme" | "editorial";
   tokens: Record<string, string>;
 }
 
-export interface HostToWidgetThemeMessage {
+export interface HostToWidgetInitMessage extends WidgetThemeSnapshot {
+  type: "biliscript-widget:init";
+  widgetId: string;
+  html: string;
+}
+
+export interface HostToWidgetThemeMessage extends WidgetThemeSnapshot {
   type: "biliscript-widget:theme";
   widgetId: string;
-  theme: WidgetTheme;
-  tokens: Record<string, string>;
 }
 
 export interface WidgetReadyMessage {
@@ -54,11 +56,6 @@ export type WidgetToHostMessage =
   | WidgetSeekMessage
   | WidgetEscapeMessage;
 
-export interface WidgetThemeSnapshot {
-  theme: WidgetTheme;
-  tokens: Record<string, string>;
-}
-
 export const WIDGET_MIN_HEIGHT = 48;
 export const WIDGET_MAX_HEIGHT = 450;
 export const WIDGET_DEFAULT_HEIGHT = 160;
@@ -69,27 +66,29 @@ type TokenSpec = readonly [
   lightHostVar: string,
   darkHostVar: string | null,
   lightFallback: string,
-  darkFallback: string
+  darkFallback: string,
+  editorialLight?: string,
+  editorialDark?: string
 ];
 
 const WIDGET_TOKEN_SPECS: readonly TokenSpec[] = [
-  ["--background", "--biliscript-reader-surface", null, "#f3f5f7", "#0f1215"],
-  ["--card", "--biliscript-reader-surface-2", null, "#ebedf0", "#181b1f"],
-  ["--card-border", "--biliscript-reader-border", null, "#d7dae0", "#333840"],
-  ["--border", "--biliscript-reader-border", null, "#d7dae0", "#333840"],
-  ["--foreground", "--biliscript-reader-text", null, "#14171c", "#eaecef"],
-  ["--muted-foreground", "--biliscript-reader-muted", null, "#4e5359", "#abb0b6"],
-  ["--primary", "--biliscript-reader-accent", null, "#008cff", "#3d9bff"],
-  ["--primary-foreground", "--biliscript-reader-on-fill", null, "#ffffff", "#0f1215"],
-  ["--success", "--biliscript-reader-success", null, "#27833e", "#60bc71"],
-  ["--warning", "--biliscript-primitive-color-amber-600", "--biliscript-primitive-color-amber-500", "#cc9626", "#f5a014"],
-  ["--error", "--biliscript-reader-danger", null, "#be2a27", "#f16461"],
-  ["--chart-1", "--biliscript-primitive-color-gemini-blue-light", "--biliscript-primitive-color-gemini-blue-dark", "#4285f4", "#669df6"],
-  ["--chart-2", "--biliscript-primitive-color-green-500", "--biliscript-primitive-color-green-400", "#27833e", "#60bc71"],
-  ["--chart-3", "--biliscript-primitive-color-amber-600", "--biliscript-primitive-color-gemini-amber-dark", "#cc9626", "#fdd663"],
-  ["--chart-4", "--biliscript-primitive-color-gemini-purple-light", "--biliscript-primitive-color-gemini-purple-dark", "#9b72cb", "#b388ff"],
-  ["--chart-5", "--biliscript-primitive-color-gemini-coral-light", "--biliscript-primitive-color-gemini-coral-dark", "#d96570", "#f28b82"],
-  ["--chart-6", "--biliscript-primitive-color-rose-500", "--biliscript-primitive-color-red-400", "#e04a75", "#f16461"],
+  ["--background", "--biliscript-reader-surface", null, "oklch(0.968 0.004 255)", "oklch(0.180 0.008 255)", "oklch(0.982 0.005 95)", "oklch(0.268 0.004 107)"],
+  ["--card", "--biliscript-reader-surface-2", null, "oklch(0.946 0.005 255)", "oklch(0.222 0.009 255)", "oklch(0.948 0.011 95)", "oklch(0.308 0.004 107)"],
+  ["--card-border", "--biliscript-reader-border", null, "oklch(0.205 0.010 255 / 0.11)", "oklch(0.942 0.005 255 / 0.12)", "oklch(0.191 0.002 107 / 0.09)", "oklch(0.948 0.011 95 / 0.11)"],
+  ["--border", "--biliscript-reader-border", null, "oklch(0.205 0.010 255 / 0.11)", "oklch(0.942 0.005 255 / 0.12)", "oklch(0.191 0.002 107 / 0.09)", "oklch(0.948 0.011 95 / 0.11)"],
+  ["--foreground", "--biliscript-reader-text", null, "oklch(0.205 0.010 255)", "oklch(0.942 0.005 255)", "oklch(0.191 0.002 107)", "oklch(0.948 0.011 95)"],
+  ["--muted-foreground", "--biliscript-reader-muted", null, "oklch(0.440 0.012 255)", "oklch(0.755 0.010 255)", "oklch(0.405 0.007 95)", "oklch(0.807 0.014 97)"],
+  ["--primary", "--biliscript-reader-accent", null, "oklch(0.544 0.186 256)", "oklch(0.6824 0.1717 252.91)", "oklch(0.564 0.140 38)", "oklch(0.718 0.121 39)"],
+  ["--primary-foreground", "--biliscript-reader-on-fill", null, "oklch(1 0 0)", "oklch(0.180 0.008 255)", "oklch(1 0 0)", "oklch(0.268 0.004 107)"],
+  ["--success", "--biliscript-reader-success", null, "oklch(0.495 0.130 148)", "oklch(0.720 0.140 148)", "oklch(0.495 0.055 150)", "oklch(0.720 0.051 150)"],
+  ["--warning", "--biliscript-reader-warning", null, "oklch(0.528 0.110 68)", "oklch(0.765 0.155 72)"],
+  ["--error", "--biliscript-reader-danger", null, "oklch(0.525 0.185 27)", "oklch(0.680 0.175 24)", "oklch(0.525 0.185 27)", "oklch(0.700 0.170 22)"],
+  ["--chart-1", "--biliscript-primitive-color-gemini-blue-light", "--biliscript-primitive-color-gemini-blue-dark", "oklch(0.625 0.175 258)", "oklch(0.700 0.155 258)"],
+  ["--chart-2", "--biliscript-primitive-color-green-500", "--biliscript-primitive-color-green-400", "oklch(0.495 0.130 148)", "oklch(0.720 0.140 148)"],
+  ["--chart-3", "--biliscript-primitive-color-amber-600", "--biliscript-primitive-color-gemini-amber-dark", "oklch(0.528 0.110 68)", "oklch(0.885 0.130 92)"],
+  ["--chart-4", "--biliscript-primitive-color-gemini-purple-light", "--biliscript-primitive-color-gemini-purple-dark", "oklch(0.610 0.145 302)", "oklch(0.705 0.180 296)"],
+  ["--chart-5", "--biliscript-primitive-color-gemini-coral-light", "--biliscript-primitive-color-gemini-coral-dark", "oklch(0.625 0.145 14)", "oklch(0.725 0.130 22)"],
+  ["--chart-6", "--biliscript-primitive-color-rose-500", "--biliscript-primitive-color-red-400", "oklch(0.605 0.185 8)", "oklch(0.680 0.175 24)"],
   ["--font-sans", "--biliscript-reader-font-sans", null, BILISCRIPT_FONT_SANS, BILISCRIPT_FONT_SANS],
   ["--font-mono", "--biliscript-reader-font-mono", null, BILISCRIPT_FONT_MONO, BILISCRIPT_FONT_MONO]
 ];
@@ -174,6 +173,10 @@ export function readHostWidgetThemeSnapshot(node: Element): WidgetThemeSnapshot 
     doc.getElementById("biliscript-reading-view") ??
     node;
 
+  const hostPalette = styleSource.getAttribute("data-palette") ??
+    doc.documentElement?.getAttribute("data-biliscript-reader-palette") ??
+    state.reader.readingPalette;
+  const palette = hostPalette === "editorial" ? "editorial" : "flyme";
   let computed: CSSStyleDeclaration | null = null;
   if (typeof win?.getComputedStyle === "function") {
     try {
@@ -183,11 +186,12 @@ export function readHostWidgetThemeSnapshot(node: Element): WidgetThemeSnapshot 
     }
   }
 
-  for (const [tokenName, lightVar, darkVar, lightFallback, darkFallback] of WIDGET_TOKEN_SPECS) {
+  for (const [tokenName, lightVar, darkVar, lightFallback, darkFallback, editorialLight, editorialDark] of WIDGET_TOKEN_SPECS) {
     const hostVar = isDark && darkVar ? darkVar : lightVar;
     const value = computed?.getPropertyValue(hostVar).trim();
-    tokens[tokenName] = value || (isDark ? darkFallback : lightFallback);
+    const editorial = palette === "editorial" && (isDark ? editorialDark : editorialLight);
+    tokens[tokenName] = value || editorial || (isDark ? darkFallback : lightFallback);
   }
 
-  return { theme, tokens };
+  return { theme, palette, tokens };
 }

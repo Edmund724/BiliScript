@@ -655,6 +655,7 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
 
     allowBtn.click();
     await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(1));
+    expect(cancelBtn.disabled).toBe(true);
     expect(sendMessageMock).toHaveBeenCalledWith(
       { type: "permission-grant-result", reqId: "req-retry", ok: true, error: undefined },
       expect.any(Function)

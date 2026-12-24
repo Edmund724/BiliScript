@@ -360,6 +360,7 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
         if (granted) {
           settled = true;
           requestInFlight = false;
+          cancelBtn.disabled = true;
           void replyAndClose(true);
           return;
         }

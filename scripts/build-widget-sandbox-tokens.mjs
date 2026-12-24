@@ -43,7 +43,6 @@ const RADIUS_FALLBACK_VARS = [
 const SANDBOX_TO_READER_VAR = [
   ["--background", "--biliscript-reader-surface"],
   ["--card", "--biliscript-reader-surface-2"],
-  ["--card-border", "--biliscript-reader-border"],
   ["--border", "--biliscript-reader-border"],
   ["--foreground", "--biliscript-reader-text"],
   ["--muted-foreground", "--biliscript-reader-muted"],
@@ -172,6 +171,7 @@ function parseCustomProps(blockBody) {
 }
 
 function extractSelectorListProps(blocks, targetSelector, requiredProp) {
+  const props = new Map();
   for (const block of blocks) {
     if (block.prelude.startsWith("@")) {
       continue;
@@ -180,10 +180,12 @@ function extractSelectorListProps(blocks, targetSelector, requiredProp) {
     if (!selectors.includes(targetSelector)) {
       continue;
     }
-    const props = parseCustomProps(block.body);
-    if (!requiredProp || props.has(requiredProp)) {
-      return props;
+    for (const [name, value] of parseCustomProps(block.body)) {
+      props.set(name, value);
     }
+  }
+  if (props.size && (!requiredProp || props.has(requiredProp))) {
+    return props;
   }
   throw new Error(
     `build-widget-sandbox-tokens: missing block for selector "${targetSelector}"` +
@@ -202,25 +204,58 @@ function extractCornerFallbackProps(blocks) {
   throw new Error("build-widget-sandbox-tokens: missing @supports not (corner-shape: superellipse(1.25)) block");
 }
 
+function findVarEnd(input, start, label) {
+  let depth = 1;
+  let quote = "";
+  for (let i = start; i < input.length; i++) {
+    const ch = input[i];
+    if (ch === "\\") {
+      i++;
+    } else if (quote) {
+      if (ch === quote) quote = "";
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === "(") {
+      depth++;
+    } else if (ch === ")") {
+      depth--;
+      if (!depth) return i + 1;
+    }
+  }
+  throw new Error("build-widget-sandbox-tokens: unclosed var() in " + label);
+}
+
 function resolveFromScope(expr, scopeMap, label) {
   const seen = new Set();
   function resolve(input) {
-    return input.replace(/var\(\s*(--[a-zA-Z0-9_-]+)(?:\s*,\s*([^)]+))?\s*\)/g, (_, ref, fallback) => {
+    const refs = /\bvar\(\s*(--[\w-]+)\s*([,)])/g;
+    let result = "";
+    let start = 0;
+    let match;
+    while ((match = refs.exec(input))) {
+      const [, ref, delimiter] = match;
+      const fallbackStart = refs.lastIndex;
+      if (delimiter === ",") {
+        refs.lastIndex = findVarEnd(input, fallbackStart, label);
+      }
+      result += input.slice(start, match.index);
+      start = refs.lastIndex;
       if (seen.has(ref)) {
-        throw new Error(`build-widget-sandbox-tokens: circular token reference "${ref}" in ${label}`);
+        throw new Error("build-widget-sandbox-tokens: circular token reference " + ref + " in " + label);
       }
       const next = scopeMap.get(ref);
       if (next === undefined) {
-        if (fallback !== undefined) {
-          return resolve(fallback.trim());
+        if (delimiter !== ",") {
+          throw new Error("build-widget-sandbox-tokens: unresolved token reference " + ref + " in " + label);
         }
-        throw new Error(`build-widget-sandbox-tokens: unresolved token reference "${ref}" in ${label}`);
+        result += resolve(input.slice(fallbackStart, start - 1).trim());
+        continue;
       }
       seen.add(ref);
-      const out = resolve(next);
+      result += resolve(next);
       seen.delete(ref);
-      return out;
-    });
+    }
+    return result + input.slice(start);
   }
   return resolve(expr);
 }
@@ -237,13 +272,10 @@ function serializeDecls(entries) {
   return entries.map(([k, v]) => `${k}:${v}`).join(";");
 }
 
-function collectQuadrantDiff(baseResolved, targetProps, targetScope, label) {
+function collectQuadrantDiff(baseResolved, targetScope, label) {
   const entries = [];
   for (const [sandboxName, readerVar] of SANDBOX_TO_READER_VAR) {
-    if (!targetProps.has(readerVar)) {
-      continue;
-    }
-    const resolved = resolveFromScope(targetProps.get(readerVar), targetScope, label);
+    const resolved = requireResolved(targetScope, readerVar, label);
     if (resolved !== baseResolved.get(sandboxName)) {
       entries.push([sandboxName, resolved]);
     }
@@ -269,7 +301,7 @@ export function buildWidgetSandboxTokensCssFromSources({ spacingCss, primitiveCs
   const flymeLightScope = new Map([...baseDefs, ...flymeLightProps]);
   const flymeDarkScope = new Map([...flymeLightScope, ...flymeDarkProps]);
   const editorialLightScope = new Map([...flymeLightScope, ...editorialLightProps]);
-  const editorialDarkScope = new Map([...flymeDarkScope, ...editorialDarkProps]);
+  const editorialDarkScope = new Map([...flymeDarkScope, ...editorialLightProps, ...editorialDarkProps]);
   const cornerFallbackScope = new Map([...flymeLightScope, ...cornerFallbackProps]);
 
   const lightResolved = new Map();
@@ -282,31 +314,25 @@ export function buildWidgetSandboxTokensCssFromSources({ spacingCss, primitiveCs
     ...FONT_SIZE_VARS.map((name) => [name, requireResolved(baseDefs, name, "tokens-primitive.css")]),
     ...GAP_ALIAS_VARS.map(([alias, target]) => [alias, requireResolved(baseDefs, target, "tokens/spacing.css")]),
     ...RADIUS_SEMANTIC_VARS.map((name) => [name, requireResolved(flymeLightScope, name, "reader-gate.css (flyme light)")]),
+    ["--card-border", "var(--border)"],
     ...SANDBOX_TO_READER_VAR.map(([sandboxName]) => [sandboxName, lightResolved.get(sandboxName)]),
     ...CHART_LIGHT_VARS.map(([alias, target]) => [alias, requireResolved(baseDefs, target, "tokens-primitive.css")]),
   ];
 
   const darkEntries = [
     ["color-scheme", "dark"],
-    ...collectQuadrantDiff(lightResolved, flymeDarkProps, flymeDarkScope, "reader-gate.css (flyme dark)"),
+    ...collectQuadrantDiff(lightResolved, flymeDarkScope, "reader-gate.css (flyme dark)"),
     ...CHART_DARK_VARS.map(([alias, target]) => [alias, requireResolved(baseDefs, target, "tokens-primitive.css")]),
   ];
 
-  const editorialLightEntries = [
-    ["color-scheme", "light"],
-    ...collectQuadrantDiff(lightResolved, editorialLightProps, editorialLightScope, "reader-gate.css (editorial light)"),
-  ];
+  const editorialLightEntries = collectQuadrantDiff(
+    lightResolved, editorialLightScope, "reader-gate.css (editorial light)"
+  );
 
-  const darkResolved = new Map(lightResolved);
-  for (const [name, value] of darkEntries) {
-    if (name.startsWith("--")) {
-      darkResolved.set(name, value);
-    }
-  }
-  const editorialDarkEntries = [
-    ["color-scheme", "dark"],
-    ...collectQuadrantDiff(darkResolved, editorialDarkProps, editorialDarkScope, "reader-gate.css (editorial dark)"),
-  ];
+  const beforeEditorialDark = new Map([...lightResolved, ...darkEntries, ...editorialLightEntries]);
+  const editorialDarkEntries = collectQuadrantDiff(
+    beforeEditorialDark, editorialDarkScope, "reader-gate.css (editorial dark)"
+  );
 
   const cornerFallbackEntries = RADIUS_FALLBACK_VARS.map((name) => [
     name,
@@ -354,30 +380,18 @@ export function injectWidgetSandboxTokens(templateHtml, repoRoot) {
 
 export function resolveTokenValueFromCss(cssText, tokenName, scopeSelector = ":root") {
   const blocks = extractTopLevelBlocks(stripCssComments(cssText));
-  const rootProps = extractSelectorListProps(blocks, ":root");
-  const merged = new Map(rootProps);
+  const merged = extractSelectorListProps(blocks, ":root");
   if (scopeSelector !== ":root") {
-    const scopeProps = extractSelectorListProps(blocks, scopeSelector);
-    for (const [k, v] of scopeProps) {
-      merged.set(k, v);
+    const modifiers = scopeSelector.match(/\[[^\]]+\]|\.dark/g) ?? [];
+    if (modifiers.length > 1) {
+      const parents = new Set(modifiers.map((modifier) => ":root" + modifier));
+      for (const { prelude, body } of blocks) {
+        if (!prelude.split(",").some((selector) => parents.has(selector.trim()))) continue;
+        for (const [key, value] of parseCustomProps(body)) merged.set(key, value);
+      }
     }
-  }
-  const seen = new Set();
-  function resolve(expr) {
-    return expr.replace(/var\(\s*(--[a-zA-Z0-9_-]+)(?:\s*,\s*([^)]+))?\s*\)/g, (full, ref, fallback) => {
-      if (seen.has(ref)) {
-        return full;
-      }
-      const next = merged.get(ref);
-      if (next === undefined) {
-        return fallback ? resolve(fallback.trim()) : full;
-      }
-      seen.add(ref);
-      const out = resolve(next);
-      seen.delete(ref);
-      return out;
-    });
+    for (const [key, value] of extractSelectorListProps(blocks, scopeSelector)) merged.set(key, value);
   }
   const raw = merged.get(tokenName);
-  return raw === undefined ? undefined : resolve(raw);
+  return raw === undefined ? undefined : resolveFromScope(raw, merged, scopeSelector);
 }

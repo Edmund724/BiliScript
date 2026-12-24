@@ -584,16 +584,28 @@ const settingsCloseGuardHost: typeof globalThis & {
   [SETTINGS_CLOSE_GUARD_KEY]?: SettingsCloseGuard | undefined;
 } = globalThis;
 
-function requestCloseReaderSettings(options?: { restoreFocus?: boolean }): void {
+function withSettingsCloseGuard(close: () => void): void {
   const guard = settingsCloseGuardHost[SETTINGS_CLOSE_GUARD_KEY];
-  if (!guard || !guard.hasDirty()) {
-    closeReaderSettingsMode(options);
+  if (!state.reader.readingSettingsExpanded || !guard?.hasDirty()) {
+    close();
     return;
   }
   void guard.confirmDiscard().then((confirmed) => {
-    if (confirmed && state.reader.readingSettingsExpanded) {
-      closeReaderSettingsMode(options);
+    if (confirmed && state.reader.readingSettingsExpanded && guard === settingsCloseGuardHost[SETTINGS_CLOSE_GUARD_KEY]) {
+      close();
     }
+  });
+}
+
+function requestCloseReaderSettings(options?: { restoreFocus?: boolean }): void {
+  withSettingsCloseGuard(() => closeReaderSettingsMode(options));
+}
+
+function requestExitReader(): void {
+  withSettingsCloseGuard(() => {
+    exitReaderShell({ reason: "manual" }).catch((error) =>
+      logWarn("[BILISCRIPT] close reading view failed", error)
+    );
   });
 }
 
@@ -726,17 +738,13 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
     const browserCommands = isNativeSidePanelHost() || (isFirefoxRuntime() && state.settings.readerSplitLayout && !isReaderDetached());
     if (shortcuts.matches(event, "toggleReader")) {
       if (browserCommands && isDefaultChromeCommandCombo("toggleReader", shortcuts.bindings.toggleReader)) return;
-      if (isNativeSidePanelHost()) {
-        event.preventDefault();
-        event.stopPropagation();
-        window.close();
-        return;
-      }
       event.preventDefault();
       event.stopPropagation();
-      exitReaderShell({ reason: "manual" }).catch((error) =>
-        logWarn("[BILISCRIPT] toggle reader shortcut failed", error)
-      );
+      if (isNativeSidePanelHost()) {
+        withSettingsCloseGuard(() => window.close());
+      } else {
+        requestExitReader();
+      }
       return;
     }
     if (shortcuts.matches(event, "generateOverview")) {
@@ -860,9 +868,7 @@ export function bindUiEvents(): void {
   });
   readingCloseBtn?.addEventListener("click", (event) => {
     if (consumeOverlayClick(event)) return;
-    exitReaderShell({ reason: "manual" }).catch((error) =>
-      logWarn("[BILISCRIPT] close reading view failed", error)
-    );
+    requestExitReader();
   });
   if (readingThemeSelect) {
     readingThemeSelect.addEventListener("click", (event) => {

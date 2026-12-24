@@ -27,6 +27,7 @@ import { activateScriptTab } from "./script-tab-activation.js";
 import { requestUiCommand } from "./event-bus.js";
 import { jumpReadingTarget } from "./sync.js";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { advanceThemeMode, themeButtonView } from "@biliscript/reader/ui/theme-button";
 import {
   animateTriggerEnter,
   animateTriggerExit,
@@ -164,7 +165,7 @@ async function jumpToSubtitleTime(seconds: number): Promise<void> {
 function buildStaticCommands(): CommandPaletteItem[] {
   const shortcuts = resolveShortcuts(state.settings);
   const capabilities = getRuntimeCapabilities();
-  const currentTheme = state.reader.readingTheme === "dark" ? "dark" : "light";
+  const themeView = themeButtonView(state.reader.readingTheme, state.reader.readingThemeMode);
 
   const commands: CommandPaletteItem[] = [
     {
@@ -353,12 +354,12 @@ function buildStaticCommands(): CommandPaletteItem[] {
     {
       id: "toggle-theme",
       group: "界面与设置",
-      title: currentTheme === "dark" ? "切换为浅色主题" : "切换为深色主题",
-      keywords: "theme dark light 主题 深色 浅色 外观",
+      title: `切换为${themeView.nextLabel}主题`,
+      keywords: "theme dark light 主题 深色 浅色 跟随 系统 站点 外观",
       ...shortcutKbdProp(shortcuts, "toggleTheme"),
       run: async () => {
-        const next = currentTheme === "dark" ? "light" : "dark";
         const reader = await ensureReaderDomain();
+        const next = advanceThemeMode(state.reader.readingTheme, state.reader.readingThemeMode);
         reader.updateReaderPreferences({ readerTheme: next }, { persist: true });
       }
     },

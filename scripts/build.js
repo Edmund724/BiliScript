@@ -57,7 +57,7 @@ const copyFiles = [
   "entry/permission-grant.html",
   "entry/credential-transfer.html",
   "side-panel.html",
-  "entry/widget-sandbox.html",
+  ...(targetPlatform === "firefox" ? [] : ["entry/widget-sandbox.html"]),
   "entry/theme-init.js",
 ];
 
@@ -228,6 +228,7 @@ function restJsOptions() {
     bundle: true,
     splitting: false,
     format: "esm",
+    charset: "utf8",
     platform: "browser",
     minify: true,
     sourcemap: true,

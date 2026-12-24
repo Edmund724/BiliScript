@@ -464,13 +464,11 @@ function sendInitToWidget(record: MountedWidgetRecord): boolean {
     markWidgetFallback(record.block, WIDGET_RUNTIME_ERROR_MESSAGE);
     return false;
   }
-  const snapshot = readHostWidgetThemeSnapshot(record.block);
   const payload: HostToWidgetInitMessage = {
     type: "biliscript-widget:init",
     widgetId: record.widgetId,
     html: readWidgetSource(record.block),
-    theme: snapshot.theme,
-    tokens: snapshot.tokens
+    ...readHostWidgetThemeSnapshot(record.block)
   };
   try {
     targetWindow.postMessage(payload, "*");
@@ -502,12 +500,10 @@ function sendThemeToWidget(record: MountedWidgetRecord): boolean {
   if (!targetWindow) {
     return false;
   }
-  const snapshot = readHostWidgetThemeSnapshot(record.block);
   const payload: HostToWidgetThemeMessage = {
     type: "biliscript-widget:theme",
     widgetId: record.widgetId,
-    theme: snapshot.theme,
-    tokens: snapshot.tokens
+    ...readHostWidgetThemeSnapshot(record.block)
   };
   try {
     targetWindow.postMessage(payload, "*");

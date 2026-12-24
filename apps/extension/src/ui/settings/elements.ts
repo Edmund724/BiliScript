@@ -288,7 +288,9 @@ export function clearStatusClearTimer(): void {
 export function setStatus(elements: SettingsElements, text: unknown, isError = false): void {
   clearStatusClearTimer();
   statusVersion += 1;
-  elements.status.textContent = String(text || "");
+  const message = String(text || "");
+  elements.status.textContent = message;
+  elements.status.hidden = message.trim().length === 0;
   elements.status.dataset.error = isError ? "true" : "false";
 }
 

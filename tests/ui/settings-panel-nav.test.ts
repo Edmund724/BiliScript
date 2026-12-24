@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../../apps/extension/src/chat/slash-skills.js";
-import { state } from "@biliscript/reader/state/page-state";
+import { state, transitionReaderShell } from "@biliscript/reader/state/page-state";
+import { resetActiveReaderHost, setActiveReaderHost } from "@biliscript/reader/shared/active-host";
+import { collectElements, setStatus } from "../../apps/extension/src/ui/settings/elements.js";
 import * as siteModule from "@biliscript/reader/shared/site";
 import { installSettingsPanelBus, type BusResponder } from "../helpers/settings-panel-bus.js";
 import { clickSegmentedOption } from "../helpers/settings-segmented.js";
@@ -898,12 +900,91 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
 });
 
 describe("D2 显式保存表单未保存退场拦截与 D4 吸底状态条自动清理", () => {
+  it("未绑定浮动状态条时 setStatus 仍同步显隐", async () => {
+    const host = await mountPanel();
+    const status = document.createElement("div");
+    const elements = { ...collectElements(host), status };
+    status.hidden = true;
+    setStatus(elements, "已保存");
+    expect(status.hidden).toBe(false);
+    setStatus(elements, "   ");
+    expect(status.hidden).toBe(true);
+  });
+
+  it("独立窗口首次挂载设置后归位，更新状态条不再访问子窗口的 setter", async ({ onTestFinished }) => {
+    const frame = document.createElement("iframe");
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument;
+    assert(doc?.defaultView);
+    const win = doc.defaultView;
+    const setter = vi.spyOn(win.Node.prototype, "textContent", "set");
+    onTestFinished(() => {
+      resetActiveReaderHost();
+      setter.mockRestore();
+      frame.remove();
+    });
+    const view = document.createElement("div");
+    view.id = "biliscript-reading-view";
+    view.innerHTML = '<section id="biliscript-reading-settings-panel"><div id="biliscript-reading-settings-host"></div></section>';
+    doc.body.appendChild(doc.adoptNode(view));
+    setActiveReaderHost(doc, win);
+    installSettingsPanelBus({});
+    await renderReaderSettingsPanel();
+    const status = doc.getElementById("biliscriptSettingsStatus");
+    assert(status);
+    document.body.appendChild(document.adoptNode(view));
+    resetActiveReaderHost();
+    frame.remove();
+    setter.mockClear();
+    status.textContent = "已保存";
+    expect(setter).not.toHaveBeenCalled();
+    expect(status.hidden).toBe(false);
+  });
+
+  it("深链打开地址页后重新同步设置保留正在编辑的地址", async () => {
+    const host = await mountPanel();
+    await openAgentAddressSettings();
+    const input = collectElements(host).agentBridgeUrl;
+    input.value = "ws://127.0.0.1:19003";
+    await renderReaderSettingsPanel();
+    expect(input.value).toBe("ws://127.0.0.1:19003");
+  });
+
+  it.each([
+    ["顶栏关闭", () => document.getElementById("biliscript-reading-close-btn")?.click()],
+    ["阅读快捷键", () => document.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "R", code: "KeyR", altKey: true, shiftKey: true, bubbles: true
+    }))]
+  ] as const)("%s 允许取消放弃地址草稿", async (_, close) => {
+    const { ensureUiReady } = await import("../../apps/extension/src/ui/ui-renderer.js");
+    const { openReaderSettingsMode } = await import("../../apps/extension/src/reader/settings-mode.js");
+    installSettingsPanelBus({});
+    ensureUiReady({ forceRecreate: true });
+    transitionReaderShell("open");
+    openReaderSettingsMode();
+    await renderReaderSettingsPanel();
+    await openAgentAddressSettings();
+    const input = document.querySelector<HTMLInputElement>("#agentBridgeUrl");
+    assert(input);
+    input.value = "ws://127.0.0.1:19003";
+    state.setSettings({ ...state.settings, shortcuts: { ...state.settings.shortcuts, toggleReader: "Alt+Shift+R" } });
+    close();
+    const cancel = await waitForFast(() => {
+      const button = document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel");
+      assert(button);
+      return button;
+    });
+    cancel.click();
+    await waitForFast(() => expect(document.querySelector(".confirm-dialog")).toBeNull());
+    expect(state.reader.readingSettingsExpanded).toBe(true);
+    expect(input.value).toBe("ws://127.0.0.1:19003");
+  });
+
   it("全局状态条无文本时 hidden 且带 data-floating=\"1\"，切换子页或关闭设置抽屉时自动清空并隐藏", async () => {
     const host = await mountPanel();
     const { openReaderSettingsMode, closeReaderSettingsMode } = await import(
       "../../apps/extension/src/reader/settings-mode.js"
     );
-    const { collectElements, setStatus } = await import("../../apps/extension/src/ui/settings/elements.js");
     const elements = collectElements(host);
     const status = elements.status;
 

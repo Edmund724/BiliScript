@@ -39,7 +39,7 @@ export function hydrateReaderStateFromSettings(settings: Partial<Settings> = sta
   const palette = normalizeReaderPalette(settings?.readerPalette);
   const mode = resolveReaderThemeMode(settings);
   const resolved = resolveEffectiveTheme(mode, getOpenerDocument());
-  observeThemeMode(mode, { resetCycle: true });
+  observeThemeMode(mode, { resetCycle: mode !== state.reader.readingThemeMode });
   state.reader.setPalette(palette);
   state.reader.setThemeMode(mode);
   state.reader.setTheme(resolved);

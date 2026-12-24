@@ -103,7 +103,7 @@ export interface SettingsNavigatorDeps {
   getMounted: () => { host: HTMLElement; elements: SettingsElements } | null;
   ensureRendered: () => Promise<void>;
   onAgentAddressClosed?: (options: { focusButton: boolean }) => void;
-  onViewEntered?: (view: SettingsViewId) => void;
+  onViewEntered?: (view: SettingsViewId, previousView: SettingsViewId) => void;
   openLinkedCredentialEditor?: (target: AiCredentialLinkTarget) => Promise<void> | void;
 }
 
@@ -128,7 +128,6 @@ export interface SettingsNavigator {
       returnButton?: HTMLButtonElement | null;
       focusOnEnter?: boolean;
       animate?: boolean;
-      onBeforeEnter?: () => void;
       onAfterEnter?: () => void;
     }
   ): void;
@@ -501,7 +500,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       setStatus(elements, "");
     }
 
-    deps.onViewEntered?.(targetView);
+    deps.onViewEntered?.(targetView, previousView);
 
     syncNavigation(elements, caps);
 
@@ -593,7 +592,6 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       returnButton?: HTMLButtonElement | null;
       focusOnEnter?: boolean;
       animate?: boolean;
-      onBeforeEnter?: () => void;
       onAfterEnter?: () => void;
     } = {}
   ): void {
@@ -601,7 +599,6 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     const execute = () => {
       const current = deps.getMounted();
       if (!current) return;
-      options.onBeforeEnter?.();
       navigateView(current.host, current.elements, view, options);
       options.onAfterEnter?.();
     };

@@ -48,6 +48,9 @@ interface SubtitleHostBinding {
 }
 
 function isTouchInteraction(lastPointerType: string): boolean {
+  if (lastPointerType === "mouse") {
+    return false;
+  }
   if (lastPointerType === "touch") {
     return true;
   }

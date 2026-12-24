@@ -435,7 +435,7 @@ body[data-biliscript-reader-mode="1"],
   --chat-input-font-size: var(--biliscript-font-size-base);
   --chat-input-line-height: 1.6;
   --chat-input-focus-border: var(--biliscript-reader-accent);
-  --chat-input-focus-ring: 0 0 0 2px var(--biliscript-reader-accent-soft);
+  --chat-input-focus-ring: var(--biliscript-shadow-focus);
   --chat-input-action-shadow: var(--biliscript-reader-card-highlight);
   --chat-input-send-size: 32px;
   --chat-input-send-radius: var(--biliscript-radius-pill);
@@ -448,7 +448,7 @@ body[data-biliscript-reader-mode="1"],
   --select-trigger-radius: var(--biliscript-radius-panel);
   --select-trigger-font-size: var(--biliscript-font-size-base);
   --select-trigger-focus-border: var(--biliscript-reader-accent);
-  --select-trigger-focus-ring: 0 0 0 2px var(--biliscript-reader-accent-soft);
+  --select-trigger-focus-ring: var(--biliscript-shadow-focus);
   --select-dropdown-bg: var(--biliscript-reader-card);
   --select-dropdown-border: var(--biliscript-reader-border);
   --select-dropdown-radius: var(--biliscript-radius-panel);
@@ -470,7 +470,7 @@ body[data-biliscript-reader-mode="1"],
   --toggle-track-bg-off: var(--biliscript-primitive-color-white);
   --toggle-track-border-off: rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.16);
   --toggle-track-bg-on: var(--biliscript-reader-accent);
-  --toggle-focus-ring: 0 0 0 2px var(--biliscript-reader-accent-soft);
+  --toggle-focus-ring: var(--biliscript-shadow-focus);
   --toggle-thumb-size: 20.8px;
   --toggle-thumb-radius: var(--biliscript-radius-circle);
   --toggle-thumb-bg: var(--biliscript-primitive-color-white);
@@ -1866,7 +1866,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :root[data-biliscript-onboarding="1"],
   .biliscript-screenshot-overlay,
   #biliscript-host-confirm-portal,
-  #biliscript-reading-view#biliscript-reading-view {
+  :is(:root[data-biliscript-side-panel="1"], #biliscript-reading-view#biliscript-reading-view) {
     --biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);
     --biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);
     --biliscript-scroll-exit-scale: 1;
@@ -1948,7 +1948,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :root[data-biliscript-onboarding="1"],
   .biliscript-screenshot-overlay,
   #biliscript-host-confirm-portal,
-  #biliscript-reading-view#biliscript-reading-view {
+  :is(:root[data-biliscript-side-panel="1"], #biliscript-reading-view#biliscript-reading-view) {
     --biliscript-motion-blur-transient: var(--biliscript-primitive-blur-none);
     --biliscript-motion-blur-transient-strong: var(--biliscript-primitive-blur-none);
     --biliscript-scroll-exit-scale: 1;
@@ -1961,6 +1961,9 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     --biliscript-motion-duration-medium: var(--biliscript-primitive-duration-instant);
     --biliscript-motion-duration-slow: var(--biliscript-primitive-duration-instant);
     --biliscript-motion-duration-xl: var(--biliscript-primitive-duration-instant);
+    --biliscript-motion-duration-spring-crisp: 0ms;
+    --biliscript-motion-duration-spring-gentle: 0ms;
+    --biliscript-motion-duration-spring-bouncy: 0ms;
   }
 
   #biliscript-reading-view:not([data-palette="editorial"]) :is(.biliscript-reading-ov-fill, .biliscript-reading-asr-fill) {

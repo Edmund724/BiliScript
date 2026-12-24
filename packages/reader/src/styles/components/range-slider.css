@@ -169,34 +169,26 @@
 
 @media (forced-colors: active) {
   .bs-range {
-    background-image: none;
+    --bs-range-fill: Highlight;
+    box-sizing: border-box;
+    forced-color-adjust: none;
     background-color: Canvas;
     border: 1px solid CanvasText;
   }
 
   .bs-range::-webkit-slider-thumb {
-    border-color: Highlight;
     background: Canvas;
     box-shadow: none;
   }
 
-  .bs-range::-moz-range-progress {
-    background: Highlight;
-  }
-
   .bs-range::-moz-range-thumb {
-    border-color: Highlight;
     background: Canvas;
     box-shadow: none;
   }
 
   .bs-range:disabled {
+    --bs-range-fill: GrayText;
     opacity: 1;
-    border-color: GrayText;
-  }
-
-  .bs-range:disabled::-webkit-slider-thumb,
-  .bs-range:disabled::-moz-range-thumb {
     border-color: GrayText;
   }
 

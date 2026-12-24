@@ -327,7 +327,7 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
     case "error":
       return nativeNoticeStrip + buildErrorStrip(snapshot) + retained();
     case "cancelled":
-      return nativeNoticeStrip + buildCancelledStrip() + retained();
+      return nativeNoticeStrip + buildCancelledStrip(snapshot) + retained();
     case "ready":
       return nativeNoticeStrip + communityNoticeStrips + buildResultSectionsHtml(snapshot);
     case "idle":

@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { WIDGET_SANDBOX_META_CSP } from "../../apps/extension/src/ui/widget-sandbox-doc.js";
+import { buildWidgetSandboxDocument, WIDGET_SANDBOX_CSS, WIDGET_SANDBOX_META_CSP } from "../../apps/extension/src/ui/widget-sandbox-doc.js";
 import { WIDGET_SEMANTIC_TOKEN_NAMES } from "../../apps/extension/src/ui/widget-protocol.js";
 import {
   SANDBOX_TOKEN_SOURCE_PATHS,
@@ -145,16 +145,42 @@ describe("widget-sandbox.html 构建期单源令牌注入", () => {
     expect(style).toContain("@media (forced-colors: active)");
   });
 
-  it("构建产物 dist/ 与 dist-firefox/ 均包含已完成单源令牌注入的 entry/widget-sandbox.html", () => {
-    const template = readFileSync(TEMPLATE_PATH, "utf8");
-    const expected = injectWidgetSandboxTokens(template, ROOT);
-    for (const outDir of ["dist", "dist-firefox"]) {
-      const outPath = resolve(ROOT, outDir, "entry/widget-sandbox.html");
-      expect(existsSync(outPath), `缺少构建产物 ${outDir}/entry/widget-sandbox.html`).toBe(true);
-      const actual = readFileSync(outPath, "utf8");
-      expect(actual).toBe(expected);
-      expect(actual).not.toContain(WIDGET_SANDBOX_TOKENS_PLACEHOLDER);
-      expect(actual).toContain(`<meta http-equiv="Content-Security-Policy" content="${WIDGET_SANDBOX_META_CSP}">`);
-    }
+  it("Firefox srcdoc 与内存注入后的 Chromium 文档逐字一致", () => {
+    const html = injectWidgetSandboxTokens(readFileSync(TEMPLATE_PATH, "utf8"), ROOT).trim();
+    expect(WIDGET_SANDBOX_CSS).toBe(extractInlineStyle(html));
+    expect(buildWidgetSandboxDocument()).toBe(html);
+  });
+
+  it("Editorial 深色恢复与 Flyme 深色相同、但被 Editorial 浅色覆盖的值", () => {
+    const sources = readSources();
+    const css = buildWidgetSandboxTokensCssFromSources({
+      ...sources,
+      gateCss: sources.gateCss.replace(
+        "--biliscript-reader-accent: var(--biliscript-primitive-color-terracotta-400)",
+        "--biliscript-reader-accent: var(--biliscript-primitive-color-blue-400)"
+      )
+    });
+    const dark = resolveTokenValueFromCss(css, "--primary", ":root[data-theme='dark']");
+    expect(resolveTokenValueFromCss(css, "--primary", ":root[data-theme='dark'][data-palette='editorial']")).toBe(dark);
+  });
+
+  it("按顺序合并同选择器的声明，跳过已命中变量的嵌套回退", () => {
+    const sources = readSources();
+    const css = buildWidgetSandboxTokensCssFromSources({
+      ...sources,
+      gateCss: sources.gateCss + `#biliscript-reading-view {
+        --biliscript-reader-accent: var(--missing, var(--tone, rgb(0 0 0)));
+        --tone: var(--biliscript-primitive-color-white, oklch(0 0 0));
+      }`
+    });
+    expect(resolveTokenValueFromCss(css, "--primary")).toBe("oklch(1 0 0)");
+  });
+
+  it("强制颜色下系统色优先于主题消息设置的行内变量", () => {
+    const css = extractInlineStyle(injectWidgetSandboxTokens(readFileSync(TEMPLATE_PATH, "utf8"), ROOT));
+    const overrides = css.match(/@media \(forced-colors: active\)\{:[^{]+\{([^}]+)\}/)?.[1];
+    expect(overrides).toContain("--primary:Highlight!important");
+    expect(overrides).toContain("--muted-foreground:GrayText!important");
+    expect(overrides?.split(";").every((declaration) => declaration.endsWith("!important"))).toBe(true);
   });
 });

@@ -307,6 +307,43 @@ describe("设置变更与 data-attribute", () => {
     }
   });
 
+  it("每次点击后回放存储变更，主题按钮仍能完成三态循环", async () => {
+    const button = document.createElement("button");
+    button.id = ids.readingThemeSelect;
+    document.getElementById(ids.readingView)!.appendChild(button);
+    const ui = await import("../../apps/extension/src/ui/ui-renderer.js");
+    ui.bindUiEvents();
+    presentation.hydrateReaderStateFromSettings({ readerTheme: "bilibili" });
+    presentation.applyReadingViewPresentation();
+
+    const clickAndHydrate = async (expected: string) => {
+      button.click();
+      await vi.waitFor(() => expect(state.settings.readerTheme).toBe(expected));
+      presentation.hydrateReaderStateFromSettings({ ...state.settings });
+      presentation.applyReadingViewPresentation();
+      expect(state.reader.readingThemeMode).toBe(expected);
+    };
+
+    await clickAndHydrate("dark");
+    await clickAndHydrate("light");
+    expect(button.dataset.nextThemeMode).toBe("bilibili");
+    await clickAndHydrate("bilibili");
+    expect(button.dataset.nextThemeMode).toBe("dark");
+  });
+
+  it("命令面板的主题命令显示并执行返回跟随模式的操作", async () => {
+    const { resolveCommandPaletteItems } = await import("../../apps/extension/src/reader/command-palette.js");
+    presentation.hydrateReaderStateFromSettings({ readerTheme: "bilibili" });
+    const themeCommand = () => resolveCommandPaletteItems("").find((item) => item.id === "toggle-theme");
+    await themeCommand()?.run();
+    expect(state.reader.readingThemeMode).toBe("dark");
+    await themeCommand()?.run();
+    expect(state.reader.readingThemeMode).toBe("light");
+    expect(themeCommand()?.title).toContain("跟随当前站点");
+    await themeCommand()?.run();
+    expect(state.reader.readingThemeMode).toBe("bilibili");
+  });
+
   it("header 主题按钮：切换明暗保持当前色板不变（色板与明暗正交）", async () => {
     const readingView = document.getElementById(ids.readingView) as HTMLElement;
     const themeButton = document.createElement("button");

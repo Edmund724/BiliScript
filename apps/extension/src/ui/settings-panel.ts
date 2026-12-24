@@ -179,8 +179,7 @@ interface MountedSettingsHost {
 
 function bindFloatingStatusVisibility(statusEl: HTMLElement): () => void {
   statusEl.dataset.floating = "1";
-  const proto = statusEl.ownerDocument?.defaultView?.Node?.prototype ?? Node.prototype;
-  const desc = Object.getOwnPropertyDescriptor(proto, "textContent");
+  const desc = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
   const sync = (): void => {
     const raw = desc?.get ? String(desc.get.call(statusEl) ?? "") : String(statusEl.textContent ?? "");
     statusEl.hidden = raw.trim().length === 0;
@@ -240,7 +239,7 @@ const navigator = createSettingsNavigator({
   getMounted: () => mounted,
   ensureRendered: () => renderReaderSettingsPanel(),
   onAgentAddressClosed: (options) => mounted?.agentBridge?.onAddressViewClosed(options),
-  onViewEntered: (view) => {
+  onViewEntered: (view, previousView) => {
     const ctx = mounted;
     if (!ctx) return;
     const { elements } = ctx;
@@ -295,6 +294,9 @@ const navigator = createSettingsNavigator({
     }
     if (ctx.capabilities.agentAvailable && (view === "system" || view === "agent" || view === "agent-address")) {
       ensureAgentBridge(ctx);
+      if (view === "agent-address" && previousView !== view) {
+        ctx.agentBridge?.prepareAddressView();
+      }
       if (view === "agent") {
         if (!ctx.agentMcp) {
           ctx.agentMcp = bindAgentMcpSettings(elements, {
@@ -665,7 +667,6 @@ function ensureAgentBridge(ctx: MountedSettingsHost): void {
         if (mounted !== ctx || !ctx.capabilities.agentAvailable) return;
         navigator.requestNavigateSettingsView("agent-address", {
           focusOnEnter: false,
-          onBeforeEnter: () => ctx.agentBridge?.prepareAddressView(),
           onAfterEnter: () => elements.agentBridgeUrl.focus({ preventScroll: true })
         });
       },

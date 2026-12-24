@@ -58,6 +58,9 @@ interface HostBinding {
 }
 
 function isTouchInteraction(lastPointerType: string): boolean {
+  if (lastPointerType === "mouse") {
+    return false;
+  }
   if (lastPointerType === "touch") {
     return true;
   }
@@ -473,7 +476,7 @@ function attachOpenScope(binding: HostBinding): void {
   );
 
   openScope.addListener(document, "mouseleave", () => {
-    if (binding.isDraggingSlider) return;
+    if (binding.isDraggingSlider || isTouchInteraction(binding.lastPointerType)) return;
     binding.isPointerInside = false;
     schedulePopoverClose(binding);
   });
@@ -839,6 +842,7 @@ function bindHost(host: HTMLElement): HostBinding | null {
     if (!binding.isDraggingSlider) return;
     binding.isDraggingSlider = false;
     binding.popover.removeAttribute("data-dragging");
+    if (isTouchInteraction(binding.lastPointerType)) return;
     if (
       e &&
       "clientX" in e &&
