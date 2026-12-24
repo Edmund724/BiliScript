@@ -625,6 +625,15 @@
       }
     },
     {
+      "id": "appearance.tableDisplay",
+      "title": "表格显示",
+      "aliases": ["表格", "宽表", "换行", "自动换行", "横向滚动", "卡片", "table", "wrap", "scroll"],
+      "path": ["外观、朗读与播放器", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance" }
+      }
+    },
+    {
       "id": "appearance.chatInputGlow",
       "title": "AI 对话输入框光晕",
       "aliases": ["输入框光晕", "光晕", "发光"],

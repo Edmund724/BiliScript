@@ -246,6 +246,7 @@ declare namespace chrome {
 
   namespace windows {
     type CreateType = "normal" | "popup" | "panel";
+    type WindowState = "normal" | "minimized" | "maximized" | "fullscreen";
 
     interface Window {
       id?: number;
@@ -255,6 +256,7 @@ declare namespace chrome {
       width?: number;
       height?: number;
       type?: string;
+      state?: WindowState;
     }
 
     interface CreateData {
@@ -263,6 +265,16 @@ declare namespace chrome {
       width?: number;
       height?: number;
       focused?: boolean;
+      state?: WindowState;
+    }
+
+    interface UpdateInfo {
+      focused?: boolean;
+      width?: number;
+      height?: number;
+      left?: number;
+      top?: number;
+      state?: WindowState;
     }
 
     interface OnRemovedEvent {
@@ -270,9 +282,17 @@ declare namespace chrome {
       removeListener(listener: (windowId: number) => void): void;
     }
 
+    interface OnBoundsChangedEvent {
+      addListener(listener: (win: Window) => void): void;
+      removeListener(listener: (win: Window) => void): void;
+    }
+
+    const onBoundsChanged: OnBoundsChangedEvent;
+
+    function get(windowId: number): Promise<Window>;
     function getCurrent(): Promise<Window>;
     function create(createData?: CreateData): Promise<Window>;
-    function update(windowId: number, updateInfo: { focused?: boolean }): Promise<Window>;
+    function update(windowId: number, updateInfo: UpdateInfo): Promise<Window>;
     function remove(windowId: number): Promise<void>;
     const onRemoved: OnRemovedEvent;
   }

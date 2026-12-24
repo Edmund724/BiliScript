@@ -11,6 +11,7 @@ import {
   DOWNLOAD_FORMAT_VALUES,
   OVERVIEW_SUMMARY_MODES,
   READER_CONTENT_WIDTH_OPTIONS,
+  READER_TABLE_DISPLAY_OPTIONS,
   VIDEO_CACHE_MAX_MB_OPTIONS,
   type AsrAutoFallbackMode,
   type ChatHistoryMaxCount,
@@ -21,6 +22,7 @@ import {
   type OverviewSummaryMode,
   type PlayerAiActionMode,
   type ReaderContentWidth,
+  type ReaderTableDisplay,
   type Settings,
   type SubtitleSegmentationStrategy,
   type VideoCacheMaxMb
@@ -427,6 +429,10 @@ export function normalizeDetachedWindowMode(value: unknown): DetachedWindowMode 
 
 export function normalizeReaderContentWidth(value: unknown): ReaderContentWidth {
   return oneOfString(READER_CONTENT_WIDTH_OPTIONS, value, DEFAULT_SETTINGS.readerContentWidth);
+}
+
+export function normalizeReaderTableDisplay(value: unknown): ReaderTableDisplay {
+  return oneOfString(READER_TABLE_DISPLAY_OPTIONS, value, DEFAULT_SETTINGS.readerTableDisplay);
 }
 
 export const normalizeAutoOpenReader = BOOL_FALSE;

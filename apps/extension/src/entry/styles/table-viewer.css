@@ -1,0 +1,62 @@
+html[data-biliscript-table-viewer="1"],
+body.biliscript-table-viewer-page {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--biliscript-reader-surface);
+  color: var(--biliscript-reader-text);
+}
+
+body.biliscript-table-viewer-page {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  font-family: var(--biliscript-reader-font-sans);
+  font-size: var(--biliscript-font-size-base);
+}
+
+.biliscript-table-viewer-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bs-gap-related);
+  padding: var(--biliscript-space-sm) var(--biliscript-space-2xl);
+  border-bottom: 1px solid var(--biliscript-reader-border);
+  background: var(--biliscript-reader-surface-2);
+}
+
+.biliscript-table-viewer-toolbar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.biliscript-table-viewer-body.markdown-body {
+  --base-size-4: var(--biliscript-primitive-space-4);
+  --base-size-8: var(--biliscript-primitive-space-8);
+  --base-size-16: var(--biliscript-primitive-space-16);
+  --base-size-24: var(--biliscript-primitive-space-24);
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-height: 0;
+  padding: var(--biliscript-space-2xl);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--biliscript-reader-text);
+  font-family: var(--biliscript-reader-font-sans);
+  font-size: var(--biliscript-font-size-base);
+  line-height: 1.6;
+  background-color: transparent;
+}
+
+.biliscript-table-viewer-body.markdown-body .biliscript-md-table {
+  margin-bottom: 0;
+}
+
+@media (forced-colors: active) {
+  .biliscript-table-viewer-header {
+    border-bottom-color: CanvasText;
+  }
+}

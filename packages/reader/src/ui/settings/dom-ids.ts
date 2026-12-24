@@ -134,6 +134,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   readerTheme: "readerTheme",
   readerPalette: "readerPalette",
   readerContentWidth: "readerContentWidth",
+  readerTableDisplay: "readerTableDisplay",
   chatInputGlow: "chatInputGlow",
   reduceTransparency: "reduceTransparency",
   readerSplitLayout: "readerSplitLayout",

@@ -24,6 +24,8 @@ export const SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS: ReadonlyArray<{
 export type DetachedWindowMode = "pip" | "popup";
 export const READER_CONTENT_WIDTH_OPTIONS = ["standard", "fill"] as const;
 export type ReaderContentWidth = (typeof READER_CONTENT_WIDTH_OPTIONS)[number];
+export const READER_TABLE_DISPLAY_OPTIONS = ["auto", "wrap", "scroll"] as const;
+export type ReaderTableDisplay = (typeof READER_TABLE_DISPLAY_OPTIONS)[number];
 export type AsrAutoFallbackMode = "always" | "on-demand" | "manual";
 export const ASR_AUTO_FALLBACK_MODES: readonly AsrAutoFallbackMode[] = [
   "always",
@@ -67,6 +69,7 @@ export interface KnownSettings {
   readerThemeUserSet: boolean;
   readerPalette: string;
   readerContentWidth: ReaderContentWidth;
+  readerTableDisplay: ReaderTableDisplay;
   chatInputGlow: boolean;
   reduceTransparency: boolean;
   aiSystemPrompt: string;
@@ -171,6 +174,7 @@ export const DEFAULT_SETTINGS: Settings = {
   readerThemeUserSet: false,
   readerPalette: "flyme",
   readerContentWidth: "standard",
+  readerTableDisplay: "auto",
   chatInputGlow: true,
   reduceTransparency: false,
   aiSystemPrompt: "",

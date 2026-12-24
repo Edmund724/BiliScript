@@ -11,10 +11,12 @@ import {
   triggerSubtitleSessionBoundary
 } from "@biliscript/reader/state/page-state";
 import { resolveSettingsUiTarget } from "@biliscript/reader/ui/settings/sections";
+import { setMarkdownTableWindowOpener } from "@biliscript/reader/ui/table-viewer-opener";
 import { getSettings } from "../core/runtime.js";
 import { bindSettingsWatcher } from "../reader/init-essentials.js";
 import { ensureReaderDomain, type ReaderDomain } from "../reader/lazy-reader.js";
 import { applyPrePaintReaderTheme } from "../reader/lazy-reader-presentation.js";
+import { openSidePanelTableViewer } from "../reader/table-viewer-window.js";
 import { ensureReaderShell } from "../reader/lazy-shell.js";
 import {
   notifyReaderPresenter,
@@ -58,6 +60,8 @@ import {
 } from "./host-bootstrap.js";
 
 const DEFAULT_RETRY_DELAYS_MS = [120, 250, 500, 900, 1400] as const;
+
+setMarkdownTableWindowOpener(openSidePanelTableViewer);
 
 export type SendTabMessageFn = (
   tabId: number,

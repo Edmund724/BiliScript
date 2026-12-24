@@ -1,35 +1,49 @@
 import { onActiveHostChange } from "../shared/active-host.js";
 import { isHtmlElement, isTagElement } from "../shared/cross-doc.js";
+import { renderUiIcon } from "./icon-registry.js";
 import {
   animateTriggerEnter,
   animateTriggerExit,
   cancelTriggerExit
 } from "./trigger-motion.js";
-import { renderUiIcon } from "./icon-registry.js";
+import {
+  TABLE_SHELL_CLASS,
+  cloneTableForViewer,
+  createModeGroup,
+  getEffectiveTableMode,
+  mountMarkdownTableViewer,
+  mountTableShell,
+  setMarkdownTableOverride
+} from "./markdown-table-layout.js";
+import { getMarkdownTableWindowOpener } from "./table-viewer-opener.js";
 
-export const TABLE_SHELL_CLASS = "biliscript-md-table";
+export {
+  TABLE_SHELL_CLASS,
+  mountMarkdownTableViewer,
+  refreshMarkdownTableLayouts,
+  setMarkdownTableOverride
+} from "./markdown-table-layout.js";
+export { setMarkdownTableWindowOpener } from "./table-viewer-opener.js";
+export type { MarkdownTableViewerHandle } from "./markdown-table-layout.js";
+
 const TABLE_SCROLL_CLASS = "biliscript-md-table-scroll";
-const TABLE_CARDS_CLASS = "biliscript-md-table-cards";
-const TABLE_CELL_LABEL_CLASS = "biliscript-md-table-cell-label";
+const TABLE_TOOLS_CLASS = "biliscript-md-table-tools";
+const TABLE_MODE_GROUP_CLASS = "biliscript-md-table-mode-group";
 const TABLE_EXPAND_CLASS = "biliscript-md-table-expand";
 const TABLE_DIALOG_CLASS = "biliscript-md-table-dialog";
-const CARD_LONG_TEXT_CHARS = 40;
-const TABLE_CELL_LABEL_WIDE_CLASS = "biliscript-md-table-cell-label-wide";
-const CELL_WIDE_TEXT_CHARS = 16;
-const CELL_WIDE_LABEL_UNITS = 5.5;
-const TABLE_COL_MAX_WIDTH_VAR = "--biliscript-table-col-max-width";
-const TABLE_COL_MIN_WRAP_EM = 18;
+const TABLE_DIALOG_CARD_CLASS = "biliscript-md-table-dialog-card";
 const EXPAND_ICON = renderUiIcon("expand");
 const CLOSE_ICON = renderUiIcon("close");
-const syncedTables = new WeakMap<HTMLTableElement, { shell: HTMLElement; rows: number; columns: number }>();
-let activeDialog: HTMLDialogElement | null = null;
 
-onActiveHostChange(() => {
-  if (!activeDialog) {
-    return;
+let activeDialog: HTMLDialogElement | null = null;
+let activeDialogHandle: { destroy(): void } | null = null;
+
+function disposeDialogNow(dialog: HTMLDialogElement): void {
+  if (activeDialog === dialog) {
+    activeDialogHandle?.destroy();
+    activeDialog = null;
+    activeDialogHandle = null;
   }
-  const dialog = activeDialog;
-  activeDialog = null;
   cancelTriggerExit(dialog);
   try {
     if (dialog.open && typeof dialog.close === "function") {
@@ -37,151 +51,78 @@ onActiveHostChange(() => {
     }
   } catch {
   }
-  try {
-    dialog.remove();
-  } catch {
+  dialog.remove();
+}
+
+onActiveHostChange(() => {
+  if (activeDialog) {
+    disposeDialogNow(activeDialog);
   }
 });
 
-function cellContentText(cell: HTMLTableCellElement): string {
-  let text = "";
-  for (const node of Array.from(cell.childNodes)) {
-    if (isHtmlElement(node) && node.classList.contains(TABLE_CELL_LABEL_CLASS)) {
-      continue;
-    }
-    text += node.textContent || "";
-  }
-  return text.trim();
+function createExpandButton(doc: Document, table: HTMLTableElement): HTMLButtonElement {
+  const button = doc.createElement("button");
+  button.type = "button";
+  button.className = TABLE_EXPAND_CLASS;
+  button.setAttribute("aria-label", "展开表格");
+  button.setAttribute("title", "展开表格");
+  button.innerHTML = EXPAND_ICON;
+  button.addEventListener("click", () => {
+    void openTableViewerFromSource(table, button);
+  });
+  return button;
 }
 
-function shouldUseCards(table: HTMLTableElement): boolean {
-  const columnCount = table.tHead?.rows[0]?.cells.length || 0;
-  if (columnCount < 2 || columnCount > 4) {
-    return false;
+function buildInlineModeGroup(shell: HTMLElement, scroll: HTMLElement, doc: Document): HTMLElement {
+  let tools = Array.from(shell.children).find(
+    (el): el is HTMLElement => isHtmlElement(el) && el.classList.contains(TABLE_TOOLS_CLASS)
+  ) ?? null;
+  if (!tools) {
+    tools = doc.createElement("div");
+    tools.className = TABLE_TOOLS_CLASS;
+    shell.insertBefore(tools, scroll);
   }
-  return Array.from(table.tBodies).some((tbody) =>
-    Array.from(tbody.rows).some((row) =>
-      Array.from(row.cells).some((cell) => cellContentText(cell).length >= CARD_LONG_TEXT_CHARS)
-    )
-  );
+  let modeGroup = Array.from(tools.children).find(
+    (el): el is HTMLElement => isHtmlElement(el) && el.classList.contains(TABLE_MODE_GROUP_CLASS)
+  ) ?? null;
+  if (!modeGroup) {
+    modeGroup = createModeGroup(doc);
+    tools.insertBefore(modeGroup, tools.firstChild);
+  }
+  if (!tools.querySelector(`.${TABLE_EXPAND_CLASS}`)) {
+    tools.appendChild(createExpandButton(doc, tableOfShell(shell)));
+  }
+  return modeGroup;
 }
 
-function estimateTextUnits(text: string): number {
-  let units = 0;
-  for (const ch of text) {
-    units += ch.charCodeAt(0) > 0x7f ? 1 : 0.55;
+function tableOfShell(shell: HTMLElement): HTMLTableElement {
+  const found = shell.querySelector("table");
+  if (!found) {
+    throw new Error("Missing table inside Markdown table shell");
   }
-  return units;
+  return found;
 }
 
-function dialogBaseColumnCapEm(columnCount: number): number {
-  if (columnCount >= 4) {
-    return 24;
-  }
-  if (columnCount === 3) {
-    return 28;
-  }
-  return 34;
-}
-
-function median(sorted: number[]): number {
-  const mid = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) {
-    return sorted[mid] ?? 0;
-  }
-  return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
-}
-
-function computeOutlierColumnCapEm(units: number[], baseCapEm: number): number | null {
-  if (units.length < 2) {
-    return null;
-  }
-  const sorted = [...units].sort((a, b) => a - b);
-  const maxUnits = sorted[sorted.length - 1] ?? 0;
-  if (maxUnits <= baseCapEm) {
-    return null;
-  }
-  const typicalUnits = median(sorted);
-  if (typicalUnits > baseCapEm * 0.85 || typicalUnits > maxUnits * 0.65) {
-    return null;
-  }
-  const wrapLines = Math.ceil(maxUnits / baseCapEm);
-  const balancedEm = Math.ceil(maxUnits / wrapLines) + 2;
-  const typicalEm = Math.ceil(typicalUnits) + 2;
-  const targetEm = Math.min(baseCapEm, Math.max(TABLE_COL_MIN_WRAP_EM, balancedEm, typicalEm));
-  return targetEm < baseCapEm - 1 ? targetEm : null;
-}
-
-function syncTable(table: HTMLTableElement, shell: HTMLElement): void {
-  const rowCount = table.rows.length;
-  const columnCount = table.tHead?.rows[0]?.cells.length ?? 0;
-  const previous = syncedTables.get(table);
-  if (previous?.shell === shell && previous.rows === rowCount && previous.columns === columnCount) {
-    return;
-  }
-  shell.classList.toggle(TABLE_CARDS_CLASS, shouldUseCards(table));
-  const headerCells = Array.from(table.tHead?.rows[0]?.cells || []);
-  const headers = headerCells.map((cell) => cell.textContent?.trim() || "");
-  const columnUnits: number[][] = Array.from({ length: columnCount }, () => []);
-  const bodyRows = Array.from(table.tBodies).flatMap((tbody) => Array.from(tbody.rows));
-
-  for (const row of bodyRows) {
-    Array.from(row.cells).forEach((cell, index) => {
-      let label = Array.from(cell.children).find((child) => child.classList.contains(TABLE_CELL_LABEL_CLASS));
-      if (!label) {
-        label = cell.ownerDocument.createElement("span");
-        label.className = TABLE_CELL_LABEL_CLASS;
-        cell.insertBefore(label, cell.firstChild);
-      }
-      const labelText = headers[index] || `第 ${index + 1} 列`;
-      label.textContent = labelText;
-      const contentText = cellContentText(cell);
-      const isWide =
-        contentText.length >= CELL_WIDE_TEXT_CHARS ||
-        estimateTextUnits(labelText) > CELL_WIDE_LABEL_UNITS;
-      label.classList.toggle(TABLE_CELL_LABEL_WIDE_CLASS, isWide);
-      const colUnits = columnUnits[index];
-      if (colUnits) {
-        colUnits.push(estimateTextUnits(contentText));
-      }
-    });
-  }
-
-  const baseCapEm = dialogBaseColumnCapEm(columnCount);
-  const columnCaps = columnUnits.map((units) => computeOutlierColumnCapEm(units, baseCapEm));
-  const allRows = [...(table.tHead ? Array.from(table.tHead.rows) : []), ...bodyRows];
-  for (const row of allRows) {
-    Array.from(row.cells).forEach((cell, index) => {
-      const capEm = columnCaps[index] ?? null;
-      if (capEm !== null) {
-        cell.style.setProperty(TABLE_COL_MAX_WIDTH_VAR, `${capEm}em`);
-      } else {
-        cell.style.removeProperty(TABLE_COL_MAX_WIDTH_VAR);
-      }
-    });
-  }
-  syncedTables.set(table, { shell, rows: rowCount, columns: columnCount });
-}
-
-function closeTableDialog(
-  dialog: HTMLDialogElement,
-  trigger?: HTMLElement,
-  restoreFocus = true
-): void {
+function closeTableDialog(dialog: HTMLDialogElement, trigger?: HTMLElement, restoreFocus = true): void {
   if (dialog.hasAttribute("data-biliscript-closing")) {
     return;
   }
   const isCurrent = activeDialog === dialog;
+  const viewerHandle = isCurrent ? activeDialogHandle : null;
   if (isCurrent) {
     activeDialog = null;
+    activeDialogHandle = null;
   }
+  const card = dialog.querySelector<HTMLElement>(`.${TABLE_DIALOG_CARD_CLASS}`);
   animateTriggerExit({
-    target: dialog,
+    target: card ?? dialog,
+    host: dialog,
     ...(trigger !== undefined ? { trigger } : {}),
     fallbackOrigin: "top right",
-    toScale: 0.94,
-    durationMs: 140,
+    toScale: 0.95,
+    durationMs: 130,
     onFinish: () => {
+      viewerHandle?.destroy();
       if (typeof dialog.close === "function") {
         dialog.close();
       }
@@ -193,46 +134,34 @@ function closeTableDialog(
   });
 }
 
-function openTableDialog(table: HTMLTableElement, trigger?: HTMLElement): void {
-  const previousDialog = activeDialog;
-  activeDialog = null;
-  if (previousDialog) {
-    if (previousDialog.open && typeof previousDialog.close === "function") {
-      previousDialog.close();
-    }
-    previousDialog.remove();
+function openInlineTableDialog(table: HTMLTableElement, trigger?: HTMLElement): void {
+  if (activeDialog) {
+    disposeDialogNow(activeDialog);
   }
   const doc = table.ownerDocument;
   const dialog = doc.createElement("dialog");
   dialog.className = TABLE_DIALOG_CLASS;
   dialog.setAttribute("aria-label", "展开表格");
-  const header = doc.createElement("header");
+  const card = doc.createElement("div");
+  card.className = TABLE_DIALOG_CARD_CLASS;
+  const header = doc.createElement("div");
   header.className = "biliscript-md-table-dialog-header";
-  const title = doc.createElement("strong");
-  title.textContent = "表格";
+  const toolbarSlot = doc.createElement("div");
+  toolbarSlot.className = "biliscript-md-table-dialog-toolbar";
   const close = doc.createElement("button");
   close.type = "button";
   close.className = "biliscript-md-table-dialog-close";
   close.setAttribute("aria-label", "关闭表格");
   close.setAttribute("title", "关闭");
   close.innerHTML = CLOSE_ICON;
-  close.autofocus = true;
   close.addEventListener("click", () => closeTableDialog(dialog, trigger, true));
-  header.append(title, close);
+  header.append(toolbarSlot, close);
+
   const body = doc.createElement("div");
   body.className = "biliscript-md-table-dialog-body markdown-body";
-  const scroll = doc.createElement("div");
-  scroll.className = TABLE_SCROLL_CLASS;
-  scroll.tabIndex = 0;
-  scroll.setAttribute("role", "region");
-  scroll.setAttribute("aria-label", "完整表格，可横向滚动");
-  const clone = table.cloneNode(true) as HTMLTableElement;
-  for (const button of Array.from(clone.querySelectorAll("button"))) {
-    button.replaceWith(...Array.from(button.childNodes));
-  }
-  scroll.appendChild(clone);
-  body.appendChild(scroll);
-  dialog.append(header, body);
+  card.append(header, body);
+  dialog.appendChild(card);
+
   dialog.addEventListener("cancel", (event) => {
     event.preventDefault();
     closeTableDialog(dialog, trigger, true);
@@ -246,68 +175,71 @@ function openTableDialog(table: HTMLTableElement, trigger?: HTMLElement): void {
     const isCurrent = activeDialog === dialog;
     if (isCurrent) {
       activeDialog = null;
+      activeDialogHandle?.destroy();
+      activeDialogHandle = null;
     }
     dialog.remove();
     if (isCurrent && trigger?.isConnected) {
       trigger.focus();
     }
   });
+
   activeDialog = dialog;
   const host = table.closest("#biliscript-reading-view") || doc.body;
-  host.querySelectorAll<HTMLElement>(`.${TABLE_DIALOG_CLASS}[data-biliscript-closing="1"]`).forEach((el) => {
-    cancelTriggerExit(el);
-  });
   host.appendChild(dialog);
-  dialog.showModal();
+  activeDialogHandle = mountMarkdownTableViewer(body, table, {
+    mode: getEffectiveTableMode(table),
+    toolbarContainer: toolbarSlot,
+    onModeChange: (mode) => {
+      setMarkdownTableOverride(table, mode);
+    }
+  });
+  if (typeof dialog.showModal === "function") {
+    dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
   animateTriggerEnter({
-    target: dialog,
+    target: card,
     ...(trigger !== undefined ? { trigger } : {}),
     fallbackOrigin: "top right",
-    fromScale: 0.93,
-    durationMs: 190
+    fromScale: 0.96,
+    durationMs: 180
   });
+  close.focus({ preventScroll: true });
 }
 
-function createExpandButton(doc: Document, table: HTMLTableElement): HTMLButtonElement {
-  const button = doc.createElement("button");
-  button.type = "button";
-  button.className = TABLE_EXPAND_CLASS;
-  button.setAttribute("aria-label", "展开表格");
-  button.setAttribute("title", "展开表格");
-  button.innerHTML = EXPAND_ICON;
-  button.addEventListener("click", () => openTableDialog(table, button));
-  return button;
+function isNativeSidePanelDocument(doc: Document): boolean {
+  return doc.documentElement.dataset.biliscriptSidePanel === "1";
+}
+
+async function openTableViewerFromSource(table: HTMLTableElement, trigger: HTMLElement): Promise<void> {
+  const opener = getMarkdownTableWindowOpener();
+  if (isNativeSidePanelDocument(table.ownerDocument) && opener) {
+    try {
+      const tableHtml = cloneTableForViewer(table).outerHTML;
+      const opened = await opener({ tableHtml, mode: getEffectiveTableMode(table) }, (mode) => {
+        setMarkdownTableOverride(table, mode);
+      });
+      if (opened) {
+        return;
+      }
+    } catch {
+    }
+  }
+  if (!table.isConnected) {
+    return;
+  }
+  openInlineTableDialog(table, trigger);
 }
 
 export function enhanceMarkdownTables(root: ParentNode): void {
   const ownerTable = isTagElement(root, "tr") ? root.closest("table") : null;
-  const tables = isTagElement(root, "table") ? [root] : ownerTable ? [ownerTable] : root.querySelectorAll("table");
+  const tables = isTagElement(root, "table") ? [root] : ownerTable ? [ownerTable] : Array.from(root.querySelectorAll("table"));
   for (const table of tables) {
-    if (table.closest(`.${TABLE_DIALOG_CLASS}`)) {
+    if (table.closest(`.${TABLE_DIALOG_CLASS}`) || table.closest(".biliscript-table-viewer-body")) {
       continue;
     }
-    let shell: HTMLElement;
-    const existingShell = table.parentElement?.classList.contains(TABLE_SCROLL_CLASS)
-      ? table.parentElement.parentElement
-      : null;
-    if (existingShell) {
-      shell = existingShell;
-    } else {
-      const doc = table.ownerDocument;
-      shell = doc.createElement("div");
-      shell.className = TABLE_SHELL_CLASS;
-      const tools = doc.createElement("div");
-      tools.className = "biliscript-md-table-tools";
-      tools.appendChild(createExpandButton(doc, table));
-      const scroll = doc.createElement("div");
-      scroll.className = TABLE_SCROLL_CLASS;
-      scroll.tabIndex = 0;
-      scroll.setAttribute("role", "region");
-      scroll.setAttribute("aria-label", "表格，可横向滚动");
-      table.replaceWith(shell);
-      scroll.appendChild(table);
-      shell.append(tools, scroll);
-    }
-    syncTable(table, shell);
+    mountTableShell(table, { buildModeGroup: buildInlineModeGroup });
   }
 }

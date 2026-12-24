@@ -50,6 +50,29 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </div>
           </div>
 
+          ${renderSettingsSegmented({
+            id: ids.readerTableDisplay,
+            label: "表格显示",
+            settingKey: "appearance.tableDisplay",
+            items: [
+              {
+                value: "auto",
+                label: "自动",
+                title: "自动：优先整表不横向滚动，多列短词或数值矩阵保留横向滚动"
+              },
+              {
+                value: "wrap",
+                label: "换行",
+                title: "换行：整表不横向滚动，自动在单元格换行与字段卡片间选择"
+              },
+              {
+                value: "scroll",
+                label: "横滚",
+                title: "横滚：保持平铺表格，超出宽度时在表格内横向滚动"
+              }
+            ]
+          })}
+
           <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="appearance.chatInputGlow">
             <span class="biliscript-toggle-text">AI 对话输入框光晕</span>
             <label class="biliscript-toggle-switch">

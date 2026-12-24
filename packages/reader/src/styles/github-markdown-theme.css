@@ -1,4 +1,5 @@
-#biliscript-reading-view .markdown-body {
+#biliscript-reading-view .markdown-body,
+:root[data-biliscript-table-viewer="1"] .markdown-body {
   --fgColor-default: var(--biliscript-reader-text);
   --fgColor-muted: var(--biliscript-reader-muted);
   --fgColor-accent: var(--biliscript-reader-accent);

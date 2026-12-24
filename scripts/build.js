@@ -57,6 +57,7 @@ const copyFiles = [
   "entry/permission-grant.html",
   "entry/credential-transfer.html",
   "side-panel.html",
+  "table-viewer.html",
   ...(targetPlatform === "firefox" ? [] : ["entry/widget-sandbox.html"]),
   "entry/theme-init.js",
 ];
@@ -569,6 +570,24 @@ function offscreenOptions() {
   };
 }
 
+function tableViewerOptions() {
+  return {
+    entryPoints: [path.join(extensionRoot, "entry/table-viewer-entry.ts")],
+    outfile: path.join(distDir, "entry", "table-viewer-entry.js"),
+    bundle: true,
+    splitting: false,
+    format: "iife",
+    platform: "browser",
+    minify: true,
+    sourcemap: true,
+    target: esbuildTarget,
+    define: targetDefine,
+    metafile: true,
+    logLevel: "warning",
+    plugins: [localImportGuard],
+  };
+}
+
 function cssOptions() {
   return {
     entryPoints: cssEntries,
@@ -1053,7 +1072,7 @@ function printOffscreenSplitReport(result) {
   return { entryRaw, entryMin, chunkRaw, chunkMin, chunkCount };
 }
 
-const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 6950000 : 7280000;
+const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 7000000 : 7330000;
 
 function printDistSummary() {
   const files = [];
@@ -1116,6 +1135,7 @@ async function main() {
     onboardingOptions(),
     ...classicContentScriptsOptions(),
     sidePanelOptions(),
+    tableViewerOptions(),
   ];
   const esbuildContexts = watchMode
     ? await Promise.all(jobOptions.map((opts) => context({ ...opts, plugins: [...opts.plugins, watchRebuildLog] })))

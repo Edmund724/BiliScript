@@ -13,7 +13,8 @@ import {
   normalizeChatParagraphSpacing,
   normalizeChatInputGlow,
   normalizeReduceTransparency,
-  normalizeReaderContentWidth
+  normalizeReaderContentWidth,
+  normalizeReaderTableDisplay
 } from "@biliscript/core/settings/validators";
 import {
   applyPrePaintReaderTheme,
@@ -31,6 +32,7 @@ import {
 } from "@biliscript/reader/ui/theme-button";
 import { syncNoteExportIconButton } from "@biliscript/reader/ui/note-export-visual";
 import { hydrateMermaid } from "@biliscript/reader/ui/lazy-mermaid";
+import { refreshMarkdownTableLayouts } from "@biliscript/reader/ui/markdown-table";
 import { syncMountedWidgetThemes } from "../ui/lazy-widget.js";
 import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import { READER_APPLY_FIELDS } from "./presentation-fields.js";
@@ -115,6 +117,17 @@ export function applyReaderContentWidth(view?: HTMLElement | null): void {
   readingView.dataset.biliscriptContentWidth = normalizeReaderContentWidth(
     state.settings?.readerContentWidth
   );
+}
+
+export function applyReaderTableDisplay(view?: HTMLElement | null): void {
+  const mode = normalizeReaderTableDisplay(state.settings?.readerTableDisplay);
+  const activeDoc = getActiveReaderDocument();
+  const readingView = view ?? activeById(ids.readingView);
+  if (readingView) {
+    readingView.dataset.biliscriptTableDisplay = mode;
+  }
+  activeDoc.documentElement.dataset.biliscriptTableDisplay = mode;
+  refreshMarkdownTableLayouts(readingView ?? activeDoc);
 }
 
 export function applyReduceTransparency(view?: HTMLElement | null): void {
@@ -214,6 +227,7 @@ export function applyReadingViewPresentation() {
   }
   applyReadingViewTypography(readingView);
   applyReaderContentWidth(readingView);
+  applyReaderTableDisplay(readingView);
   applyChatInputGlow(readingView);
   applyReduceTransparency(readingView);
   refreshThemeButton();

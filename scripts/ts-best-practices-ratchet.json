@@ -246,9 +246,6 @@
   "packages/reader/src/ui/focus-scope.ts": {
     "otherAs": 2
   },
-  "packages/reader/src/ui/markdown-table.ts": {
-    "otherAs": 1
-  },
   "packages/reader/src/ui/markdown.ts": {
     "otherAs": 1,
     "nonNull": 1

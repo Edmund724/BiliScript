@@ -128,6 +128,7 @@ export function collectElements(host: HTMLElement) {
     readerTheme: byIdIn<HTMLSelectElement>(dom.readerTheme),
     readerPalette: byIdIn<HTMLElement>(dom.readerPalette),
     readerContentWidth: byIdIn<HTMLElement>(dom.readerContentWidth),
+    readerTableDisplay: byIdIn<HTMLElement>(dom.readerTableDisplay),
     chatInputGlow: byIdIn<HTMLInputElement>(dom.chatInputGlow),
     reduceTransparency: byIdIn<HTMLInputElement>(dom.reduceTransparency),
     readerSplitLayout: byIdIn<HTMLInputElement>(dom.readerSplitLayout),

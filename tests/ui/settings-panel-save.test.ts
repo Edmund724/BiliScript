@@ -217,6 +217,33 @@ describe("设置项即时保存与生效", () => {
     expect(readingView.dataset.biliscriptContentWidth).toBe("standard");
   });
 
+  it("表格显示分段控件：点击换行与横滚即时保存并同步呈现 dataset", async () => {
+    const sent = installMessageBus();
+    const host = await mountPanel();
+    const tablist = host.querySelector<HTMLElement>("#readerTableDisplay")!;
+    const autoBtn = tablist.querySelector<HTMLButtonElement>('[data-value="auto"]')!;
+    const wrapBtn = tablist.querySelector<HTMLButtonElement>('[data-value="wrap"]')!;
+    const scrollBtn = tablist.querySelector<HTMLButtonElement>('[data-value="scroll"]')!;
+    const readingView = document.getElementById("biliscript-reading-view")!;
+
+    expect(autoBtn.getAttribute("aria-selected")).toBe("true");
+
+    fireClick(wrapBtn);
+    expect(wrapBtn.getAttribute("aria-selected")).toBe("true");
+    expect(state.settings.readerTableDisplay).toBe("wrap");
+    expect(readingView.dataset.biliscriptTableDisplay).toBe("wrap");
+
+    fireClick(scrollBtn);
+    expect(scrollBtn.getAttribute("aria-selected")).toBe("true");
+    expect(state.settings.readerTableDisplay).toBe("scroll");
+    expect(readingView.dataset.biliscriptTableDisplay).toBe("scroll");
+
+    await waitForFast(() => {
+      expect(sent.some((m) => m.type === "save-settings" && m.settings?.readerTableDisplay === "wrap")).toBe(true);
+      expect(sent.some((m) => m.type === "save-settings" && m.settings?.readerTableDisplay === "scroll")).toBe(true);
+    });
+  });
+
   it("内容宽度分段控件：落盘失败时回滚内存态、aria 选中态与呈现 dataset", async () => {
     installMessageBus({
       "get-settings": () => ({ ok: true, settings: { readerContentWidth: "standard" } }),

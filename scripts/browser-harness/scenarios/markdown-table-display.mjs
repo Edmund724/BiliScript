@@ -1,0 +1,528 @@
+#!/usr/bin/env node
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { build } from "esbuild";
+import {
+  DEFAULT_DIST, REPO_ROOT, CDP, artifactDir, attachPage, log, readWorkerEntry, screenshot, waitFor, withBrowser, writeEvidence
+} from "../harness.mjs";
+
+const out = artifactDir(path.join("scenarios", "markdown-table-display"));
+const cssNames = [
+  "tokens-primitive",
+  "reader",
+  "reader-gate",
+  "github-markdown",
+  "github-markdown-theme",
+  "reader-chat",
+  "reader-settings-shell",
+  "reader-settings-rows",
+  "table-viewer"
+];
+const css = cssNames
+  .map((name) => readFileSync(path.join(DEFAULT_DIST, "entry", "styles", `${name}.css`), "utf8"))
+  .join("\n");
+
+const checks = [];
+function record(entry) {
+  checks.push(entry);
+  log(`${entry.ok ? "PASS" : "FAIL"} ${entry.name}${entry.detail ? ` ${entry.detail}` : ""}`);
+}
+
+const { outputFiles } = await build({
+  stdin: {
+    resolveDir: REPO_ROOT,
+    contents: `
+      export { renderMarkdown } from "@biliscript/reader/ui/markdown";
+      export { enhanceMarkdownTables, refreshMarkdownTableLayouts, setMarkdownTableWindowOpener } from "@biliscript/reader/ui/markdown-table";
+      export { buildSystemPagesHtml } from "@biliscript/reader/ui/settings/templates/system-pages";
+    `
+  },
+  bundle: true,
+  write: false,
+  globalName: "TableHarness",
+  platform: "browser"
+});
+
+await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
+  const { cdp, target } = await attachPage(ctx.browser);
+  ctx.cdps = [cdp];
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await cdp.send("Page.setDocumentContent", {
+    frameId: target.id,
+    html: `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>${css}</style></head>
+      <body style="margin:0">
+        <div id="biliscript-reading-view" class="open" data-palette="flyme" data-theme="light" data-biliscript-content-width="standard" style="position:relative;width:360px;height:900px;display:block;box-sizing:border-box;padding:0">
+          <div class="biliscript-reading-chat"><div class="chat-messages"><div class="chat-msg-assistant"><div class="chat-msg-assistant-body markdown-body" id="fixture"></div></div></div></div>
+        </div>
+      </body></html>`
+  });
+  await cdp.evaluate(outputFiles[0].text);
+
+  await cdp.evaluate(`(() => {
+    const H = window.TableHarness;
+    window.__renderTableFixture = (md, width) => {
+      const view = document.getElementById("biliscript-reading-view");
+      view.style.width = width + "px";
+      const host = document.getElementById("fixture");
+      host.innerHTML = H.renderMarkdown(md);
+      H.enhanceMarkdownTables(host);
+      H.refreshMarkdownTableLayouts(view);
+      return host.querySelector(".biliscript-md-table");
+    };
+  })()`);
+
+  const wideTextMd = [
+    "| 维度 | 核心机制 | 代表方案 | 适用场景 | 主要限制 |",
+    "| --- | --- | --- | --- | --- |",
+    "| 视频生成 | 基于扩散模型逐帧生成像素序列，保持时空一致性 | Sora、可灵、Vidu 等长视频生成模型 | 影视预演、广告分镜、短视频创意验证 | 长时序一致性与物理规律模拟仍有挑战 |",
+    "| 三维几何 | 高斯泼溅与网格重建恢复场景空间结构 | Marble、Atlas 等三维世界模型 | 空间计算、具身智能训练场、数字孪生 | 对输入视角覆盖度与算力要求较高 |",
+    "| 潜空间交互 | 在压缩潜空间中学习状态转移与动作条件预测 | JEPA、Genie 系列交互世界模型 | 游戏生成、机器人策略预训练与规划 | 抽象表征的可解释性与精细控制难度 |"
+  ].join("\n");
+
+  for (const [width, mode, expectedLayout] of [
+    [360, "auto", "cards"],
+    [390, "wrap", "cards"],
+    [1280, "auto", "wrap"],
+    [1280, "wrap", "wrap"]
+  ]) {
+    const r = await cdp.evaluate(`(() => {
+      const shell = window.__renderTableFixture(${JSON.stringify(wideTextMd)}, ${width});
+      const view = document.getElementById("biliscript-reading-view");
+      view.dataset.biliscriptTableDisplay = "${mode}";
+      window.TableHarness.refreshMarkdownTableLayouts(view);
+      const scroll = shell.querySelector(".biliscript-md-table-scroll");
+      const table = shell.querySelector("table");
+      const thead = shell.querySelector("thead");
+      const label = shell.querySelector(".biliscript-md-table-cell-label");
+      const firstTd = shell.querySelector("tbody td");
+      const firstTh = shell.querySelector("thead th");
+      const shellRect = shell.getBoundingClientRect();
+      const tableRect = table.getBoundingClientRect();
+      return {
+        layout: shell.dataset.tableLayout,
+        expectedLayout: "${expectedLayout}",
+        shellWidth: shell.clientWidth,
+        tableWidth: tableRect.width,
+        scrollClient: scroll.clientWidth,
+        scrollWidth: scroll.scrollWidth,
+        overflowX: getComputedStyle(scroll).overflowX,
+        theadDisplay: getComputedStyle(thead).display,
+        labelDisplay: label ? getComputedStyle(label).display : null,
+        labelFontSize: label ? parseFloat(getComputedStyle(label).fontSize) : null,
+        tdVertical: getComputedStyle(firstTd).verticalAlign,
+        thWrap: firstTh ? getComputedStyle(firstTh).overflowWrap : null,
+        role: scroll.getAttribute("role"),
+        tabindex: scroll.getAttribute("tabindex"),
+        pressedMode: shell.querySelector('[data-table-display-mode="${mode}"]').getAttribute("aria-pressed"),
+        labelText: label?.textContent || ""
+      };
+    })()`);
+    const noHScroll = r.scrollWidth <= r.scrollClient + 1 && r.tableWidth <= r.shellWidth + 1;
+    const ok = r.layout === expectedLayout && noHScroll && r.pressedMode === "true" &&
+      (expectedLayout !== "cards" || (r.theadDisplay === "none" && r.labelDisplay === "block" && r.labelFontSize >= 12 && r.labelText === "维度")) &&
+      (expectedLayout !== "wrap" || (r.tdVertical === "top" && r.thWrap === "anywhere" && r.role === null && r.tabindex === null));
+    record({ name: `文本宽表 width=${width} mode=${mode}`, ok, detail: `layout=${r.layout} table=${r.tableWidth.toFixed(1)} shell=${r.shellWidth} scrollW=${r.scrollWidth}`, ...r });
+    if (width === 360 && mode === "auto") {
+      await screenshot(cdp, path.join(out, "text-table-360-cards.png"));
+    }
+  }
+
+  const matrixMd = (() => {
+    const headers = Array.from({ length: 10 }, (_, i) => `Q${i + 1}`).join(" | ");
+    const row = () => Array.from({ length: 10 }, (_, i) => `${(80 + i * 1.3).toFixed(1)}%`).join(" | ");
+    return `| ${headers} |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| ${row()} |\n| ${row()} |\n| ${row()} |`;
+  })();
+
+  const matrixResult = await cdp.evaluate(`(async () => {
+    const shell = window.__renderTableFixture(${JSON.stringify(matrixMd)}, 360);
+    document.getElementById("biliscript-reading-view").dataset.biliscriptTableDisplay = "auto";
+    window.TableHarness.refreshMarkdownTableLayouts(shell);
+    const scroll = shell.querySelector(".biliscript-md-table-scroll");
+    const autoBefore = {
+      layout: shell.dataset.tableLayout,
+      hasMore: shell.getAttribute("data-table-scroll-more"),
+      fadeBg: getComputedStyle(shell, "::after").backgroundImage,
+      role: scroll.getAttribute("role"),
+      aria: scroll.getAttribute("aria-label"),
+      tabindex: scroll.getAttribute("tabindex"),
+      scrollW: scroll.scrollWidth,
+      clientW: scroll.clientWidth
+    };
+    scroll.scrollLeft = scroll.scrollWidth;
+    scroll.dispatchEvent(new Event("scroll"));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const afterEnd = { hasMore: shell.getAttribute("data-table-scroll-more"), scrollLeft: scroll.scrollLeft };
+    scroll.scrollLeft = 0;
+    scroll.dispatchEvent(new Event("scroll"));
+
+    shell.querySelector('[data-table-display-mode="wrap"]').click();
+    const wrapOverride = {
+      layout: shell.dataset.tableLayout,
+      override: shell.dataset.tableDisplayOverride,
+      scrollW: scroll.scrollWidth,
+      clientW: scroll.clientWidth,
+      role: scroll.getAttribute("role")
+    };
+
+    document.getElementById("biliscript-reading-view").dataset.biliscriptTableDisplay = "scroll";
+    window.TableHarness.refreshMarkdownTableLayouts(document.getElementById("biliscript-reading-view"));
+    const afterGlobalScroll = shell.dataset.tableLayout;
+
+    shell.querySelector('[data-table-display-mode="auto"]').click();
+    const backAuto = { layout: shell.dataset.tableLayout, override: shell.dataset.tableDisplayOverride };
+    return { autoBefore, afterEnd, wrapOverride, afterGlobalScroll, backAuto };
+  })()`);
+  const matrixOk =
+    matrixResult.autoBefore.layout === "scroll" &&
+    matrixResult.autoBefore.scrollW > matrixResult.autoBefore.clientW &&
+    matrixResult.autoBefore.hasMore === "1" &&
+    matrixResult.autoBefore.fadeBg.includes("linear-gradient") &&
+    matrixResult.autoBefore.role === "region" &&
+    matrixResult.autoBefore.aria === "表格，可横向滚动" &&
+    matrixResult.autoBefore.tabindex === "0" &&
+    matrixResult.afterEnd.hasMore === null &&
+    matrixResult.wrapOverride.layout === "cards" &&
+    matrixResult.wrapOverride.scrollW <= matrixResult.wrapOverride.clientW + 1 &&
+    matrixResult.wrapOverride.role === null &&
+    matrixResult.afterGlobalScroll === "cards" &&
+    matrixResult.backAuto.layout === "scroll" &&
+    matrixResult.backAuto.override === "auto";
+  record({ name: "数值矩阵 auto 横滚与渐隐/滚到底消失/单表覆盖与全局优先级", ok: matrixOk });
+  await cdp.evaluate(`(() => {
+    const shell = document.querySelector("#fixture .biliscript-md-table");
+    shell.querySelector('[data-table-display-mode="auto"]').click();
+  })()`);
+  await screenshot(cdp, path.join(out, "matrix-360-auto-scroll.png"));
+
+  const preFixtureMd = [
+    "| 名称 | 示例 |",
+    "| --- | --- |",
+    "| 长串 | https://example.com/a/very/long/unbroken/path/segment/that/should/wrap/inside/a/narrow/table/cell/without/overflowing |",
+    "| 代码 | " + String.fromCharCode(96, 96, 96) + "\nconst answer = computeSomethingWithAVeryLongIdentifierName(42);\n" + String.fromCharCode(96, 96, 96) + " |"
+  ].join("\n");
+  const preResult = await cdp.evaluate(`(() => {
+    const md = ${JSON.stringify(preFixtureMd)};
+    const shell = window.__renderTableFixture(md, 320);
+    shell.querySelector('[data-table-display-mode="wrap"]').click();
+    const table = shell.querySelector("table");
+    const pre = shell.querySelector("pre");
+    const scroll = shell.querySelector(".biliscript-md-table-scroll");
+    return {
+      layout: shell.dataset.tableLayout,
+      tableWidth: table.getBoundingClientRect().width,
+      shellWidth: shell.getBoundingClientRect().width,
+      scrollW: scroll.scrollWidth,
+      clientW: scroll.clientWidth,
+      preWrap: pre ? getComputedStyle(pre).overflowWrap : "no-pre"
+    };
+  })()`);
+  record({
+    name: "窄容器超长 token 强制换行且块级代码例外",
+    ok: preResult.scrollW <= preResult.clientW + 1 && preResult.tableWidth <= preResult.shellWidth + 1 && preResult.preWrap !== "anywhere",
+    ...preResult
+  });
+
+  const contentWidthResult = await cdp.evaluate(`(() => {
+    const view = document.getElementById("biliscript-reading-view");
+    view.style.width = "1280px";
+    view.dataset.biliscriptContentWidth = "standard";
+    const host = document.getElementById("fixture");
+    host.innerHTML = window.TableHarness.renderMarkdown(${JSON.stringify(wideTextMd)});
+    window.TableHarness.enhanceMarkdownTables(host);
+    const stdW = host.querySelector(".biliscript-md-table").clientWidth;
+    view.dataset.biliscriptContentWidth = "fill";
+    const fillW = host.querySelector(".biliscript-md-table").clientWidth;
+    view.dataset.biliscriptContentWidth = "standard";
+    return { stdW, fillW };
+  })()`);
+  record({
+    name: "正文表格服从 readerContentWidth standard/fill",
+    ok: contentWidthResult.fillW > contentWidthResult.stdW + 100,
+    ...contentWidthResult
+  });
+
+  const dialogResult = await cdp.evaluate(`(async () => {
+    const view = document.getElementById("biliscript-reading-view");
+    view.style.width = "360px";
+    const shell = window.__renderTableFixture(${JSON.stringify(wideTextMd)}, 360);
+    const expand = shell.querySelector(".biliscript-md-table-expand");
+    const rectBefore = expand.getBoundingClientRect();
+    expand.click();
+    await new Promise((r) => requestAnimationFrame(r));
+    const dialog = view.querySelector("dialog.biliscript-md-table-dialog");
+    if (!dialog) return { missing: true };
+    const rect = dialog.getBoundingClientRect();
+    const card = dialog.querySelector(".biliscript-md-table-dialog-card").getBoundingClientRect();
+    const opened = dialog.open;
+    dialog.querySelector('.biliscript-md-table-dialog [data-table-display-mode="scroll"]').click();
+    const sourceLayoutAfterViewerSwitch = shell.dataset.tableLayout;
+    const viewerLayoutAfterSwitch = dialog.querySelector(".biliscript-md-table").dataset.tableLayout;
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return {
+      opened,
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      rect: { width: rect.width, height: rect.height },
+      card: { width: card.width, height: card.height },
+      sourceLayoutAfterViewerSwitch,
+      viewerLayoutAfterSwitch,
+      removedAfterClose: !view.querySelector("dialog.biliscript-md-table-dialog"),
+      activeIsExpand: document.activeElement === expand,
+      rectBefore: rectBefore.width
+    };
+  })()`);
+  const dialogOk =
+    dialogResult.opened === true &&
+    Math.abs(dialogResult.rect.width - dialogResult.vw) <= 1 &&
+    Math.abs(dialogResult.rect.height - dialogResult.vh) <= 1 &&
+    dialogResult.card.width > 1100 &&
+    dialogResult.sourceLayoutAfterViewerSwitch === "scroll" &&
+    dialogResult.viewerLayoutAfterSwitch === "scroll" &&
+    dialogResult.removedAfterClose === true &&
+    dialogResult.activeIsExpand === true;
+  record({ name: "页内全视口 dialog 尺寸/模式双向同步/Esc 关闭并归还焦点", ok: dialogOk, ...dialogResult });
+  await cdp.evaluate(`(() => {
+    const view = document.getElementById("biliscript-reading-view");
+    view.style.width = "1280px";
+    const shell = window.__renderTableFixture(${JSON.stringify(wideTextMd)}, 1280);
+    shell.querySelector('[data-table-display-mode="auto"]').click();
+    shell.querySelector(".biliscript-md-table-expand").click();
+  })()`);
+  await screenshot(cdp, path.join(out, "dialog-1280-fullviewport.png"));
+  await cdp.evaluate(`(() => {
+    const d = document.querySelector("dialog.biliscript-md-table-dialog");
+    if (d) { d.close(); d.remove(); }
+  })()`);
+
+  const settingsCheck = await cdp.evaluate(`(() => {
+    const host = document.createElement("div");
+    host.innerHTML = window.TableHarness.buildSystemPagesHtml("2 空格", () => "");
+    const seg = host.querySelector("#readerTableDisplay");
+    const widthSeg = host.querySelector("#readerContentWidth");
+    if (!seg || !widthSeg) return { seg: Boolean(seg), widthSeg: Boolean(widthSeg) };
+    const values = [...seg.querySelectorAll("button")].map((b) => b.dataset.value);
+    const label = seg.closest(".biliscript-set-row")?.querySelector(".biliscript-set-label")?.textContent;
+    const settingKey = seg.closest("[data-setting-key]")?.dataset.settingKey;
+    const allRows = [...host.querySelectorAll(".biliscript-set-row")];
+    return {
+      seg: true,
+      values,
+      label,
+      settingKey,
+      afterContentWidth: allRows.indexOf(seg.closest(".biliscript-set-row")) > allRows.indexOf(widthSeg.closest(".biliscript-set-row"))
+    };
+  })()`);
+  record({
+    name: "设置页外观「表格显示」分段项与位置",
+    ok: settingsCheck.seg && JSON.stringify(settingsCheck.values) === JSON.stringify(["auto", "wrap", "scroll"]) &&
+      settingsCheck.label === "表格显示" && settingsCheck.settingKey === "appearance.tableDisplay" && settingsCheck.afterContentWidth,
+    ...settingsCheck
+  });
+
+  await writeEvidence(out, { part: "reader-layout", checks });
+  if (checks.some((entry) => !entry.ok)) process.exitCode = 1;
+});
+
+if (!process.exitCode) {
+  const viewerBundle = await build({
+    stdin: {
+      resolveDir: REPO_ROOT,
+      contents: `
+        import { openSidePanelTableViewer } from "./apps/extension/src/reader/table-viewer-window";
+        window.__tableViewerWindowHarness = { openSidePanelTableViewer };
+      `
+    },
+    bundle: true,
+    write: false,
+    format: "iife",
+    platform: "browser",
+    define: { __BILISCRIPT_TARGET__: '"chromium"' }
+  });
+
+  await withBrowser({ muted: true, loadExtension: true, headless: false, viewport: { width: 1280, height: 860 } }, async (ctx) => {
+    ctx.cdps = [];
+    const browserCdp = await CDP.connect(ctx.browser.version.webSocketDebuggerUrl);
+    ctx.cdps.push(browserCdp);
+    const { suffix } = readWorkerEntry(DEFAULT_DIST);
+    const version = await waitFor("本扩展 service worker target", async () => {
+      const res = await browserCdp.send("Target.getTargets");
+      return res.targetInfos.find((t) => t.type === "service_worker" && t.url.endsWith(suffix));
+    });
+    const extId = new URL(version.url).hostname;
+    if (!extId) throw new Error("未找到扩展 ID");
+
+    const created = await browserCdp.send("Target.createTarget", { url: `chrome-extension://${extId}/onboarding.html` });
+    const sourceWs = await waitFor("源扩展页 CDP 地址", async () => {
+      const list = await (await fetch(`http://127.0.0.1:${ctx.browser.port}/json/list`)).json();
+      const hit = list.find((t) => t.id === created.targetId && t.webSocketDebuggerUrl);
+      return hit ? hit.webSocketDebuggerUrl : null;
+    });
+    const cdp = await CDP.connect(sourceWs);
+    ctx.cdps.push(cdp);
+    await cdp.send("Page.enable");
+    await cdp.send("Runtime.enable");
+    await waitFor("源扩展页加载", async () => {
+      try {
+        return (await cdp.evaluate("document.readyState !== 'loading' && location.pathname === '/onboarding.html'"));
+      } catch {
+        return false;
+      }
+    });
+    await cdp.evaluate(viewerBundle.outputFiles[0].text);
+
+    const tableHtml = `<table><thead><tr><th>指标</th><th>说明</th></tr></thead><tbody><tr><td>窗口验证</td><td>原生侧边栏独立窗口快照内容</td></tr></tbody></table>`;
+    await cdp.evaluate(`(() => {
+      window.__viewerModes = [];
+      window.__openViewerResult = window.__tableViewerWindowHarness.openSidePanelTableViewer(
+        { tableHtml: ${JSON.stringify(tableHtml)}, mode: "wrap" },
+        (mode) => window.__viewerModes.push(mode)
+      );
+    })()`);
+
+    const viewerTarget = await waitFor("独立查看窗口页面出现", async () => {
+      const list = await (await fetch(`http://127.0.0.1:${ctx.browser.port}/json/list`)).json();
+      return list.find((t) => t.type === "page" && t.url.includes("table-viewer.html"));
+    });
+    const viewerCdp = await CDP.connect(viewerTarget.webSocketDebuggerUrl);
+    ctx.cdps.push(viewerCdp);
+    await viewerCdp.send("Runtime.enable");
+    await viewerCdp.send("Page.enable");
+
+    const openResult = await waitFor("openSidePanelTableViewer 返回 true", async () => {
+      const done = await cdp.evaluate("window.__openViewerDone === true");
+      if (!done) {
+        await cdp.evaluate(`window.__openViewerResult.then((v) => { window.__openViewerResolved = v; window.__openViewerDone = true; })`);
+        return null;
+      }
+      return cdp.evaluate("window.__openViewerResolved");
+    });
+
+    const viewerState = await waitFor("查看窗口进入全屏且表格已渲染", async () => {
+      return viewerCdp.evaluate(`(async () => {
+        const w = await chrome.windows.getCurrent();
+        const table = document.querySelector("#biliscriptTableViewerBody table");
+        return w.state === "fullscreen" && table ? { state: w.state, width: window.innerWidth, height: window.innerHeight, windowId: w.id } : { state: w.state, width: window.innerWidth, hasTable: Boolean(table) };
+      })()`).catch(() => null);
+    }, { timeoutMs: 15000 });
+
+    await screenshot(viewerCdp, path.join(out, "native-viewer-window-fullscreen.png"));
+
+    await viewerCdp.evaluate(`document.querySelector('.biliscript-table-viewer-toolbar [data-table-display-mode="scroll"]').click()`);
+    const modeSynced = await waitFor("查看窗口模式回写源页", async () => {
+      const modes = await cdp.evaluate("window.__viewerModes");
+      return modes.includes("scroll") ? modes : null;
+    });
+    const sourceOverrideApplied = await viewerCdp.evaluate(`document.querySelector('.biliscript-table-viewer-body .biliscript-md-table')?.dataset.tableLayout`);
+    const closeSvgRendered = await viewerCdp.evaluate(`(() => {
+      const el = document.getElementById('biliscriptTableViewerClose')?.querySelector('svg');
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return Math.abs(r.width - 16) < 1 && Math.abs(r.height - 16) < 1;
+    })()`);
+
+    const reuseResult = await cdp.evaluate(`(async () => {
+      await window.__tableViewerWindowHarness.openSidePanelTableViewer(
+        { tableHtml: '<table><thead><tr><th>复用</th></tr></thead><tbody><tr><td>第二次打开</td></tr></tbody></table>', mode: 'auto' },
+        () => {}
+      );
+      const all = await chrome.windows.getAll({ populate: true });
+      return all.filter((w) => (w.tabs || []).some((t) => (t.url || '').includes('table-viewer.html'))).map((w) => w.id);
+    })()`);
+
+    const winBeforeEsc = viewerState.windowId;
+    await cdp.evaluate(`chrome.windows.update(${winBeforeEsc}, { focused: true }).then(() => true)`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await viewerCdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 }).catch(() => {});
+    await viewerCdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 }).catch(() => {});
+
+    const escOutcome = await waitFor("Esc 后查看窗口状态变化", async () => {
+      return cdp.evaluate(`(async () => {
+        try {
+          const w = await chrome.windows.get(${winBeforeEsc});
+          return { exists: true, state: w.state };
+        } catch {
+          return { exists: false };
+        }
+      })()`).then((s) => (s.exists && s.state === "fullscreen" ? null : s));
+    }, { timeoutMs: 5000 }).catch(() => ({ timeout: true }));
+
+    let closedAfterExitFullscreen = null;
+    if (escOutcome.exists && escOutcome.state !== "fullscreen") {
+      closedAfterExitFullscreen = await waitFor("窗口退出全屏后由回落兜底关闭", async () => {
+        try {
+          await cdp.evaluate(`chrome.windows.get(${winBeforeEsc})`);
+          return null;
+        } catch {
+          return true;
+        }
+      }, { timeoutMs: 5000 }).catch(() => false);
+    }
+    viewerCdp.close();
+
+    await cdp.evaluate(viewerBundle.outputFiles[0].text);
+    await cdp.evaluate(`window.__tableViewerWindowHarness.openSidePanelTableViewer(
+      { tableHtml: ${JSON.stringify(tableHtml)}, mode: "wrap" },
+      () => {}
+    ).then((v) => { window.__openSecondDone = v; })`);
+    const viewerWinId2 = await waitFor("第二次查看窗口 ID", async () => {
+      return cdp.evaluate(`(async () => {
+        const all = await chrome.windows.getAll({ populate: true });
+        const hit = all.find((w) => w.state === 'fullscreen' && (w.tabs || []).some((t) => (t.url || '').includes('table-viewer.html')));
+        return hit?.id ?? null;
+      })()`);
+    }, { timeoutMs: 10000 });
+    const sourceTarget = (await browserCdp.send("Target.getTargets")).targetInfos.find((t) => t.targetId === created.targetId);
+    await browserCdp.send("Target.closeTarget", { targetId: sourceTarget.targetId });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const survivesSourceClose = await browserCdp.send("Target.getTargets").then((res) =>
+      res.targetInfos.some((t) => t.type === "page" && t.url.includes("table-viewer.html"))
+    );
+
+    let exitedFullscreenClosedWindow = false;
+    if (survivesSourceClose) {
+      const t2 = (await browserCdp.send("Target.getTargets")).targetInfos.find((t) => t.type === "page" && t.url.includes("table-viewer.html"));
+      const c2 = await CDP.connect((await (await fetch(`http://127.0.0.1:${ctx.browser.port}/json/list`)).json()).find((x) => x.id === t2.targetId).webSocketDebuggerUrl);
+      ctx.cdps.push(c2);
+      await c2.send("Runtime.enable").catch(() => {});
+      await c2.evaluate(`chrome.windows.getCurrent().then((w) => chrome.windows.update(w.id, { state: "normal" })).catch(() => undefined)`).catch(() => {});
+      exitedFullscreenClosedWindow = await waitFor("退出全屏后窗口自动关闭", async () => {
+        const stillThere = (await browserCdp.send("Target.getTargets")).targetInfos.some((t) => t.type === "page" && t.url.includes("table-viewer.html"));
+        return stillThere ? null : true;
+      }, { timeoutMs: 6000 }).catch(() => false);
+    }
+
+    const nativeOk =
+      openResult === true &&
+      viewerState.state === "fullscreen" &&
+      viewerState.width >= 1000 &&
+      reuseResult.length === 1 &&
+      (escOutcome.exists === false || (escOutcome.exists === true && escOutcome.state !== "fullscreen" && closedAfterExitFullscreen === true)) &&
+      survivesSourceClose === true &&
+      closeSvgRendered === true &&
+      exitedFullscreenClosedWindow === true;
+
+    record({
+      name: "原生侧边栏独立窗口：建窗+全屏+BroadcastChannel 回写+单例复用+Esc/退全屏关窗+源关闭独立存活",
+      ok: nativeOk,
+      detail: `open=${openResult} state=${viewerState.state} size=${viewerState.width}x${viewerState.height} reuseCount=${reuseResult.length} esc=${JSON.stringify(escOutcome)} closedAfterExitFs=${closedAfterExitFullscreen} survive=${survivesSourceClose}`,
+      openResult,
+      viewerState,
+      modeSynced,
+      sourceOverrideApplied,
+      reuseResult,
+      escOutcome,
+      closedAfterExitFullscreen,
+      survivesSourceClose,
+      closeSvgRendered,
+      exitedFullscreenClosedWindow,
+      winBeforeEsc,
+      viewerWinId2
+    });
+    await writeEvidence(out, { part: "native-window", checks });
+    browserCdp.close();
+    if (!nativeOk) process.exitCode = 1;
+  });
+}

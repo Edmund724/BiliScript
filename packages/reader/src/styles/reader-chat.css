@@ -105,228 +105,6 @@
     white-space: pre;
   }
 
-  .markdown-body .biliscript-md-table {
-    min-width: 0;
-    margin: 0 0 var(--bs-gap-group);
-    container-type: inline-size;
-  }
-
-  .markdown-body .biliscript-md-table-cell-label {
-    display: none;
-  }
-
-  .markdown-body .biliscript-md-table-scroll {
-    max-width: 100%;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-  }
-
-  .markdown-body .biliscript-md-table-scroll > table {
-    display: table;
-    table-layout: auto;
-    width: max-content;
-    min-width: 100%;
-    max-width: none;
-    margin: 0;
-    overflow: visible;
-  }
-
-  .markdown-body .biliscript-md-table-scroll > table :is(th, td) {
-    max-width: min(var(--biliscript-table-cell-max-width, 22em), var(--biliscript-table-col-max-width, 999em));
-    vertical-align: middle;
-    word-break: normal;
-    overflow-wrap: normal;
-    text-wrap: pretty;
-  }
-
-  .markdown-body .biliscript-md-table-scroll > table :is(th, td) :is(a, code) {
-    overflow-wrap: anywhere;
-  }
-
-  .markdown-body .biliscript-md-table-tools {
-    display: flex;
-    justify-content: flex-end;
-    margin-bottom: var(--bs-gap-detail);
-  }
-
-  .markdown-body .biliscript-md-table-expand,
-  .biliscript-md-table-dialog-close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    color: var(--biliscript-reader-muted);
-    background: transparent;
-    border: 0;
-    cursor: pointer;
-    transition-property: background, transform, color;
-    transition-duration: var(--bs-tr-press-times);
-    transition-timing-function: var(--biliscript-ease-out), var(--biliscript-motion-spring-crisp);
-  }
-
-  .markdown-body .biliscript-md-table-expand {
-    width: 28px;
-    height: 28px;
-    border-radius: var(--biliscript-radius-pill);
-  }
-
-  .biliscript-md-table-dialog-close {
-    width: 32px;
-    height: 32px;
-    border-radius: var(--biliscript-radius-sm, 8px);
-    corner-shape: var(--biliscript-corner-shape);
-  }
-
-  .markdown-body .biliscript-md-table-expand:hover,
-  .biliscript-md-table-dialog-close:hover {
-    color: var(--biliscript-reader-text);
-    background: var(--biliscript-reader-fill-hover, var(--biliscript-reader-surface-2));
-  }
-
-  .markdown-body .biliscript-md-table-expand:active,
-  .biliscript-md-table-dialog-close:active {
-    transform: scale(var(--biliscript-reader-press-scale));
-  }
-
-  .markdown-body .biliscript-md-table-expand:focus-visible,
-  .biliscript-md-table-dialog-close:focus-visible {
-    outline: 2px solid var(--biliscript-reader-accent);
-    outline-offset: 2px;
-  }
-
-  .markdown-body .biliscript-md-table-expand svg,
-  .biliscript-md-table-dialog-close svg {
-    width: 16px;
-    height: 16px;
-  }
-
-  .biliscript-md-table-dialog {
-    box-sizing: border-box;
-    pointer-events: auto;
-    width: fit-content;
-    min-width: min(480px, calc(100vw - 48px));
-    max-width: min(1200px, calc(100vw - 48px));
-    max-height: calc(100dvh - 48px);
-    padding: 0;
-    overflow: hidden;
-    color: var(--biliscript-reader-text);
-    background: var(--biliscript-reader-surface);
-    border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape);
-    box-shadow: var(--biliscript-shadow-modal);
-    font-family: var(--biliscript-reader-font-sans);
-    font-size: var(--biliscript-font-size-base);
-    line-height: 1.6;
-    transform-origin: top right;
-  }
-
-  .biliscript-md-table-dialog::backdrop {
-    background: var(--biliscript-reader-mask-bg, rgba(var(--biliscript-primitive-color-mask-rgb, 20, 16, 12), 0.28));
-    -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(4px));
-    backdrop-filter: var(--biliscript-reader-glass-filter, blur(4px));
-    opacity: 1;
-    transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
-  }
-
-  .biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
-    opacity: 0;
-    transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
-  }
-
-  @starting-style {
-    .biliscript-md-table-dialog[open]::backdrop {
-      opacity: 0;
-    }
-  }
-
-  .biliscript-md-table-dialog-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--biliscript-space-md) var(--biliscript-space-lg) 0;
-  }
-
-  .biliscript-md-table-dialog-body {
-    box-sizing: border-box;
-    max-height: calc(100dvh - 102px);
-    padding: var(--biliscript-space-md) var(--biliscript-space-lg) var(--biliscript-space-lg);
-    overflow: auto;
-  }
-
-  .biliscript-md-table-dialog-body.markdown-body .biliscript-md-table-scroll > table {
-    --biliscript-table-cell-max-width: 34em;
-  }
-
-  .biliscript-md-table-dialog-body.markdown-body .biliscript-md-table-scroll > table:has(tr > :nth-child(3)) {
-    --biliscript-table-cell-max-width: 28em;
-  }
-
-  .biliscript-md-table-dialog-body.markdown-body .biliscript-md-table-scroll > table:has(tr > :nth-child(4)) {
-    --biliscript-table-cell-max-width: 24em;
-  }
-
-  @container (width < 640px) {
-    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards .biliscript-md-table-scroll {
-      overflow-x: visible;
-    }
-
-    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards .biliscript-md-table-scroll > table {
-      display: block;
-      width: 100%;
-      min-width: 0;
-    }
-
-    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table :is(thead, tbody, tr, td) {
-      display: block;
-    }
-
-    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table thead {
-      display: none;
-    }
-
-    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody tr {
-      margin: 0;
-      border-bottom: 1px solid color-mix(in srgb, var(--biliscript-reader-text) 12%, transparent);
-    }
-
-    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody:last-child > tr:last-child {
-      border-bottom: 0;
-    }
-
-    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody td {
-      --table-card-label-width: calc(var(--biliscript-font-size-sm, 12px) * 6);
-      --table-card-label-gap: calc(var(--biliscript-font-size-sm, 12px) * 1);
-      display: flow-root;
-      min-width: 0;
-      max-width: none;
-      padding: var(--biliscript-space-sm) 0 var(--biliscript-space-sm) calc(var(--table-card-label-width) + var(--table-card-label-gap));
-      background-image: none;
-    }
-
-    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody td:has(> .biliscript-md-table-cell-label-wide) {
-      padding-left: 0;
-    }
-
-    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody td .biliscript-md-table-cell-label {
-      display: block;
-      float: left;
-      width: var(--table-card-label-width);
-      margin: 0.15em 0 0 calc(-1 * (var(--table-card-label-width) + var(--table-card-label-gap)));
-      overflow-wrap: anywhere;
-      color: var(--biliscript-reader-muted);
-      font-family: var(--biliscript-reader-font-sans);
-      font-size: var(--biliscript-font-size-sm);
-      font-weight: 500;
-    }
-
-    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody td .biliscript-md-table-cell-label-wide {
-      float: none;
-      width: auto;
-      margin: 0 0 var(--bs-gap-detail);
-    }
-  }
-
   .biliscript-reading-chat .chat-image-open:focus-visible {
     outline: 2px solid var(--biliscript-reader-accent, var(--biliscript-primitive-color-blue-500));
     outline-offset: 2px;
@@ -786,18 +564,6 @@
     color: var(--biliscript-reader-faint);
   }
 
-  :scope[data-biliscript-reduce-transparency="1"] .biliscript-md-table-dialog::backdrop {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  @media (prefers-reduced-transparency: reduce) {
-    .biliscript-md-table-dialog::backdrop {
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
-  }
-
   @media (forced-colors: active) {
     :scope[id] .biliscript-reading-chat-more-menu {
       --chat-more-item-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm) - 1px));
@@ -819,16 +585,11 @@
       transform: none;
     }
 
-    .markdown-body .biliscript-md-code-copy:active,
-    .markdown-body .biliscript-md-table-expand:active,
-    .biliscript-md-table-dialog-close:active {
+    .markdown-body .biliscript-md-code-copy:active {
       transform: none;
     }
 
-    .markdown-body .biliscript-md-code-copy,
-    .markdown-body .biliscript-md-table-expand,
-    .biliscript-md-table-dialog-close,
-    .biliscript-md-table-dialog::backdrop {
+    .markdown-body .biliscript-md-code-copy {
       transition: none;
     }
   }
@@ -2210,10 +1971,14 @@
     contain-intrinsic-size: auto none auto 62px;
   }
 
-  .chat-msg-assistant:not(.chat-msg-streaming) table,
+  .chat-msg-assistant:not(.chat-msg-streaming) table {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 96px;
+  }
+
   .chat-msg-assistant:not(.chat-msg-streaming) .biliscript-md-table {
     content-visibility: auto;
-    contain-intrinsic-size: auto none auto 48px;
+    contain-intrinsic-size: auto none auto 160px;
   }
 
   .chat-msg-assistant:not(.chat-msg-streaming) blockquote {
@@ -7032,5 +6797,349 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
     animation: var(--bs-exit-anim, none) linear both;
     animation-timeline: view(block);
     animation-range: exit-crossing max(0%, calc(100% - var(--biliscript-scroll-exit-band, 36px))) exit-crossing 100%;
+  }
+}
+
+.markdown-body .biliscript-md-table {
+  position: relative;
+  min-width: 0;
+  margin: 0 0 var(--bs-gap-group);
+  container-type: inline-size;
+}
+
+.markdown-body .biliscript-md-table-cell-label {
+  display: none;
+}
+
+.markdown-body .biliscript-md-table-scroll {
+  max-width: 100%;
+  overflow-x: visible;
+  overscroll-behavior-x: contain;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="scroll"] .biliscript-md-table-scroll {
+  overflow-x: auto;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="scroll"] .biliscript-md-table-scroll > table {
+  display: table;
+  table-layout: auto;
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  margin: 0;
+  overflow: visible;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="scroll"] .biliscript-md-table-scroll > table :is(th, td) {
+  max-width: min(var(--biliscript-table-cell-max-width, 22em), var(--biliscript-table-col-max-width, 999em));
+  vertical-align: middle;
+  word-break: normal;
+  overflow-wrap: normal;
+  text-wrap: pretty;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="wrap"] .biliscript-md-table-scroll > table {
+  display: table;
+  table-layout: auto;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  overflow: visible;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="wrap"] .biliscript-md-table-scroll > table :is(th, td),
+.markdown-body .biliscript-md-table[data-table-layout="wrap"] .biliscript-md-table-scroll > table :is(th, td) :is(a, code) {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="wrap"] .biliscript-md-table-scroll > table :is(th, td) {
+  max-width: none;
+  vertical-align: top;
+  text-wrap: pretty;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="wrap"] .biliscript-md-table-scroll > table :is(th, td) pre,
+.markdown-body .biliscript-md-table[data-table-layout="cards"] .biliscript-md-table-scroll > table :is(th, td) pre {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="cards"] .biliscript-md-table-scroll > table,
+.markdown-body .biliscript-md-table[data-table-layout="cards"] table :is(tbody, tr, td) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  overflow: visible;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="cards"] table thead {
+  display: none;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="cards"] table tbody tr {
+  padding: var(--biliscript-space-md) 0;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--biliscript-reader-text) 12%, transparent);
+  background: transparent;
+  background-image: none;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="cards"] table tbody tr:first-child {
+  padding-top: 0;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="cards"] table tbody:last-child > tr:last-child {
+  border-bottom: 0;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="cards"] table tbody td {
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  vertical-align: top;
+  background: transparent;
+  background-image: none;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="cards"] table tbody td + td {
+  margin-top: var(--biliscript-space-sm);
+}
+
+.markdown-body .biliscript-md-table[data-table-layout="cards"] .biliscript-md-table-cell-label {
+  display: block;
+  margin: 0 0 var(--bs-gap-detail);
+  color: var(--biliscript-reader-muted);
+  font-family: var(--biliscript-reader-font-sans);
+  font-size: var(--biliscript-font-size-sm);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.markdown-body .biliscript-md-table[data-table-scroll-more="1"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--biliscript-space-3xl);
+  pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--biliscript-reader-surface));
+}
+
+.markdown-body .biliscript-md-table:has(.biliscript-md-table-tools)[data-table-scroll-more="1"]::after {
+  top: calc(32px + var(--bs-gap-detail));
+}
+
+.markdown-body .biliscript-md-table-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--bs-gap-related);
+  min-height: 32px;
+  margin-bottom: var(--bs-gap-detail);
+}
+
+.biliscript-md-table-mode-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 0;
+  border-radius: var(--biliscript-radius-pill);
+  background: var(--biliscript-reader-surface-2);
+}
+
+.biliscript-md-table-mode-btn,
+.biliscript-md-table-expand,
+.biliscript-md-table-dialog-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  margin: 0;
+  color: var(--biliscript-reader-muted);
+  font-family: var(--biliscript-reader-font-sans);
+  font-size: var(--biliscript-font-size-base);
+  font-weight: 400;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: var(--biliscript-radius-pill);
+  cursor: pointer;
+  transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+}
+
+.biliscript-md-table-mode-btn {
+  min-width: 0;
+  padding: 0 var(--biliscript-space-sm);
+}
+
+.biliscript-md-table-expand,
+.biliscript-md-table-dialog-close {
+  width: 32px;
+  padding: 0;
+  flex: 0 0 auto;
+}
+
+.biliscript-md-table-mode-btn:hover,
+.biliscript-md-table-expand:hover,
+.biliscript-md-table-dialog-close:hover {
+  color: var(--biliscript-reader-text);
+  background: var(--biliscript-reader-fill-hover, var(--biliscript-reader-surface-2));
+}
+
+.biliscript-md-table-mode-btn[aria-pressed="true"],
+.biliscript-md-table-mode-btn[aria-pressed="true"]:hover {
+  color: var(--biliscript-reader-accent);
+  background: var(--pill-indicator-glass-bg, var(--biliscript-reader-accent-soft));
+  font-weight: 600;
+}
+
+.biliscript-md-table-mode-btn:focus-visible,
+.biliscript-md-table-expand:focus-visible,
+.biliscript-md-table-dialog-close:focus-visible {
+  outline: 2px solid var(--biliscript-reader-accent);
+  outline-offset: 2px;
+}
+
+.biliscript-md-table-expand svg,
+.biliscript-md-table-dialog-close svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+dialog.biliscript-md-table-dialog {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--biliscript-space-2xl);
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+  z-index: var(--biliscript-z-host-yield-low);
+}
+
+dialog.biliscript-md-table-dialog[open] {
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+}
+
+dialog.biliscript-md-table-dialog::backdrop {
+  background: rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.56);
+  -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(4px));
+  backdrop-filter: var(--biliscript-reader-glass-filter, blur(4px));
+  opacity: 1;
+  transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+}
+
+dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
+  opacity: 0;
+}
+
+@starting-style {
+  dialog.biliscript-md-table-dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+.biliscript-md-table-dialog-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--biliscript-reader-border);
+  border-radius: var(--biliscript-radius-panel);
+  corner-shape: var(--biliscript-corner-shape);
+  background: var(--biliscript-reader-surface);
+  color: var(--biliscript-reader-text);
+  font-family: var(--biliscript-reader-font-sans);
+  font-size: var(--biliscript-font-size-base);
+  line-height: 1.6;
+  box-shadow: var(--biliscript-shadow-modal);
+  overflow: hidden;
+}
+
+.biliscript-md-table-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bs-gap-related);
+  padding: var(--biliscript-space-sm) var(--biliscript-space-lg);
+  border-bottom: 1px solid var(--biliscript-reader-border);
+  background: var(--biliscript-reader-surface-2);
+}
+
+.biliscript-md-table-dialog-toolbar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.biliscript-md-table-dialog-body {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-height: 0;
+  padding: var(--biliscript-space-lg);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--biliscript-reader-surface);
+  color: var(--biliscript-reader-text);
+}
+
+.biliscript-md-table-dialog-body.markdown-body .biliscript-md-table {
+  margin-bottom: 0;
+}
+
+#biliscript-reading-view[data-biliscript-reduce-transparency="1"] dialog.biliscript-md-table-dialog::backdrop,
+:root[data-biliscript-reduce-transparency="1"] dialog.biliscript-md-table-dialog::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  dialog.biliscript-md-table-dialog::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.biliscript-md-table-dialog::backdrop,
+  .biliscript-md-table-mode-btn,
+  .biliscript-md-table-expand,
+  .biliscript-md-table-dialog-close {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .biliscript-md-table-dialog-card {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .biliscript-md-table-mode-btn[aria-pressed="true"] {
+    color: HighlightText;
+    background: Highlight;
+  }
+
+  .markdown-body .biliscript-md-table[data-table-scroll-more="1"]::after {
+    background: none;
   }
 }

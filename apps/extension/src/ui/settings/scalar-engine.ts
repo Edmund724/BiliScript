@@ -16,7 +16,11 @@ import {
   normalizeSettingField
 } from "@biliscript/core/settings/schema";
 import { getReaderShellState, isReaderViewOpen, state } from "@biliscript/reader/state/page-state";
-import { normalizeReaderContentWidth, normalizeReaderTheme } from "@biliscript/core/settings/validators";
+import {
+  normalizeReaderContentWidth,
+  normalizeReaderTableDisplay,
+  normalizeReaderTheme
+} from "@biliscript/core/settings/validators";
 import {
   applyLiveAudioSettings,
   persistLiveAudioSettings
@@ -32,6 +36,7 @@ import {
 import {
   applyChatInputGlow,
   applyReaderContentWidth,
+  applyReaderTableDisplay,
   applyReaderHeaderButtonsVisibility,
   applyReadingViewPresentation,
   applyReadingViewTypography,
@@ -528,6 +533,15 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     watchSync: true,
     onApply: () => {
       applyReaderContentWidth();
+    }
+  }),
+  defineSegmentedBinding({
+    key: "readerTableDisplay",
+    getElement: (el) => el.readerTableDisplay,
+    normalize: normalizeReaderTableDisplay,
+    watchSync: true,
+    onApply: () => {
+      applyReaderTableDisplay();
     }
   }),
   {

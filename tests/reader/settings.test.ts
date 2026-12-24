@@ -177,6 +177,17 @@ describe("设置变更与 data-attribute", () => {
     expect(readingView.dataset.biliscriptContentWidth).toBe("standard");
   });
 
+  it("applyReadingViewPresentation：按 readerTableDisplay 写 data-biliscript-table-display", () => {
+    state.setSettings({ ...(state.settings || {}), readerTableDisplay: "wrap" } as typeof state.settings);
+    presentation.applyReadingViewPresentation();
+    const readingView = document.getElementById(ids.readingView) as HTMLElement;
+    expect(readingView.dataset.biliscriptTableDisplay).toBe("wrap");
+
+    state.setSettings({ ...(state.settings || {}), readerTableDisplay: "invalid" } as unknown as typeof state.settings);
+    presentation.applyReadingViewPresentation();
+    expect(readingView.dataset.biliscriptTableDisplay).toBe("auto");
+  });
+
   it("applyReadingViewPresentation：header 主题按钮图标/文案随主题刷新", () => {
     const themeButton = document.createElement("button");
     themeButton.id = ids.readingThemeSelect;

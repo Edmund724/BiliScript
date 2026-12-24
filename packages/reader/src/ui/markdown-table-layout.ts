@@ -1,0 +1,629 @@
+import type { ReaderTableDisplay } from "@biliscript/core/settings/defaults";
+import { isHtmlElement, isTagElement } from "../shared/cross-doc.js";
+
+export const TABLE_SHELL_CLASS = "biliscript-md-table";
+const TABLE_SCROLL_CLASS = "biliscript-md-table-scroll";
+const TABLE_CARDS_CLASS = "biliscript-md-table-cards";
+const TABLE_CELL_LABEL_CLASS = "biliscript-md-table-cell-label";
+const TABLE_MODE_GROUP_CLASS = "biliscript-md-table-mode-group";
+const TABLE_MODE_BTN_CLASS = "biliscript-md-table-mode-btn";
+const TABLE_COL_MAX_WIDTH_VAR = "--biliscript-table-col-max-width";
+const TABLE_COL_MIN_WRAP_EM = 18;
+const TABLE_FALLBACK_WIDTH_PX = 360;
+const TABLE_FALLBACK_FONT_SIZE_PX = 14;
+const TABLE_FALLBACK_PADDING_X_PX = 24;
+const MIN_FLAT_WRAP_CHARS = 8;
+const MATRIX_MAX_MEDIAN_UNITS = 6;
+const MATRIX_SHORT_CELL_UNITS = 8;
+const MATRIX_SHORT_CELL_RATIO = 0.8;
+
+export type TableLayoutKind = "scroll" | "wrap" | "cards";
+
+interface TableModeOption {
+  readonly value: ReaderTableDisplay;
+  readonly label: string;
+  readonly title: string;
+  readonly ariaLabel: string;
+}
+
+const TABLE_MODE_OPTIONS: readonly TableModeOption[] = [
+  {
+    value: "auto",
+    label: "自动",
+    title: "自动：优先整表不横向滚动，多列短词或数值矩阵保留横向滚动",
+    ariaLabel: "自动（表格显示方式）"
+  },
+  {
+    value: "wrap",
+    label: "换行",
+    title: "自动换行：整表不横向滚动，自动在单元格换行与字段卡片间选择",
+    ariaLabel: "自动换行（表格显示方式）"
+  },
+  {
+    value: "scroll",
+    label: "横滚",
+    title: "横向滚动：保持平铺表格，超出宽度时在表格内横向滚动",
+    ariaLabel: "横向滚动（表格显示方式）"
+  }
+];
+
+export interface TableShellController {
+  readonly shell: HTMLElement;
+  readonly table: HTMLTableElement;
+  readonly scroll: HTMLElement;
+  readonly modeGroups: HTMLElement[];
+  readonly abort: AbortController;
+  overrideMode: ReaderTableDisplay | null;
+  onLocalModeChange?: (mode: ReaderTableDisplay) => void;
+  layout: TableLayoutKind | null;
+  effectiveMode: ReaderTableDisplay | null;
+  resizeObserver: ResizeObserver | null;
+  destroyed: boolean;
+}
+
+interface TableShellOptions {
+  initialMode?: ReaderTableDisplay | undefined;
+  onLocalModeChange?: ((mode: ReaderTableDisplay) => void) | undefined;
+  buildModeGroup?: ((shell: HTMLElement, scroll: HTMLElement, doc: Document) => HTMLElement) | undefined;
+}
+
+interface TableShapeStats {
+  readonly columnCount: number;
+  readonly medianUnits: number;
+  readonly shortRatio: number;
+  readonly naturalWidthUnits: number;
+}
+
+export interface MarkdownTableViewerHandle {
+  setMode(mode: ReaderTableDisplay): void;
+  getMode(): ReaderTableDisplay;
+  refresh(): void;
+  destroy(): void;
+}
+
+const controllersByShell = new WeakMap<HTMLElement, TableShellController>();
+const controllersByTable = new WeakMap<HTMLTableElement, TableShellController>();
+
+export function normalizeTableDisplay(value: unknown): ReaderTableDisplay {
+  return value === "wrap" || value === "scroll" || value === "auto" ? value : "auto";
+}
+
+function cellContentText(cell: HTMLTableCellElement): string {
+  let text = "";
+  for (const node of Array.from(cell.childNodes)) {
+    if (isHtmlElement(node) && node.classList.contains(TABLE_CELL_LABEL_CLASS)) {
+      continue;
+    }
+    text += node.textContent || "";
+  }
+  return text.trim();
+}
+
+function estimateTextUnits(text: string): number {
+  let units = 0;
+  for (const ch of text) {
+    units += ch.charCodeAt(0) > 0x7f ? 1 : 0.55;
+  }
+  return units;
+}
+
+function median(sorted: number[]): number {
+  if (sorted.length === 0) {
+    return 0;
+  }
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) {
+    return sorted[mid] ?? 0;
+  }
+  return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
+function percentile(sorted: number[], ratio: number): number {
+  if (sorted.length === 0) {
+    return 0;
+  }
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * ratio) - 1));
+  return sorted[index] ?? 0;
+}
+
+function resolveColumnCount(table: HTMLTableElement): number {
+  const headerCount = table.tHead?.rows[0]?.cells.length ?? 0;
+  if (headerCount > 0) {
+    return headerCount;
+  }
+  return table.tBodies[0]?.rows[0]?.cells.length ?? table.rows[0]?.cells.length ?? 0;
+}
+
+function computeTableStats(table: HTMLTableElement, columnCount: number): TableShapeStats {
+  const allUnits: number[] = [];
+  for (const tbody of Array.from(table.tBodies)) {
+    for (const row of Array.from(tbody.rows)) {
+      for (const cell of Array.from(row.cells)) {
+        allUnits.push(estimateTextUnits(cellContentText(cell)));
+      }
+    }
+  }
+  const sortedAll = [...allUnits].sort((a, b) => a - b);
+  const shortCount = allUnits.filter((units) => units <= MATRIX_SHORT_CELL_UNITS).length;
+
+  const headerCells = Array.from(table.tHead?.rows[0]?.cells ?? []);
+  const bodyRows = Array.from(table.tBodies).flatMap((tbody) => Array.from(tbody.rows));
+  let naturalWidthUnits = 0;
+  for (let col = 0; col < columnCount; col += 1) {
+    const colUnits: number[] = [];
+    for (const row of bodyRows) {
+      const cell = row.cells[col];
+      if (cell) {
+        colUnits.push(estimateTextUnits(cellContentText(cell)));
+      }
+    }
+    colUnits.sort((a, b) => a - b);
+    const headerUnits = estimateTextUnits(headerCells[col]?.textContent?.trim() || "");
+    const typicalUnits = Math.max(headerUnits, percentile(colUnits, 0.75));
+    naturalWidthUnits += Math.min(Math.max(typicalUnits + 2, 4), 30);
+  }
+
+  return {
+    columnCount,
+    medianUnits: median(sortedAll),
+    shortRatio: allUnits.length > 0 ? shortCount / allUnits.length : 0,
+    naturalWidthUnits
+  };
+}
+
+function resolveShellMetrics(shell: HTMLElement, table: HTMLTableElement): { width: number; fontSizePx: number; paddingX: number } {
+  const view = table.ownerDocument.defaultView;
+  let fontSizePx = TABLE_FALLBACK_FONT_SIZE_PX;
+  let paddingX = TABLE_FALLBACK_PADDING_X_PX;
+  if (view && typeof view.getComputedStyle === "function") {
+    const tableFont = Number.parseFloat(view.getComputedStyle(table).fontSize);
+    if (Number.isFinite(tableFont) && tableFont > 0) {
+      fontSizePx = tableFont;
+    }
+    const headerCells = Array.from(table.tHead?.rows[0]?.cells ?? []);
+    const sampleCells = headerCells.length > 0 ? headerCells : Array.from(table.tBodies[0]?.rows[0]?.cells ?? []);
+    if (sampleCells.length > 0) {
+      let totalPadding = 0;
+      let counted = 0;
+      for (const cell of sampleCells.slice(0, 6)) {
+        const cellStyle = view.getComputedStyle(cell);
+        const horizontal = (Number.parseFloat(cellStyle.paddingLeft) || 0) + (Number.parseFloat(cellStyle.paddingRight) || 0);
+        if (horizontal > 0) {
+          totalPadding += horizontal;
+          counted += 1;
+        }
+      }
+      if (counted > 0) {
+        paddingX = totalPadding / counted;
+      }
+    }
+  }
+  const width = shell.clientWidth || table.parentElement?.clientWidth || TABLE_FALLBACK_WIDTH_PX;
+  return { width, fontSizePx, paddingX };
+}
+
+function fitsFlatWrap(width: number, fontSizePx: number, paddingX: number, columnCount: number): boolean {
+  const averageContentWidth = (width - columnCount * paddingX) / columnCount;
+  return averageContentWidth >= fontSizePx * MIN_FLAT_WRAP_CHARS;
+}
+
+function chooseTableLayout(table: HTMLTableElement, shell: HTMLElement, mode: ReaderTableDisplay): TableLayoutKind {
+  const columnCount = resolveColumnCount(table);
+  if (mode === "scroll") {
+    return "scroll";
+  }
+  if (columnCount <= 1) {
+    return "wrap";
+  }
+  const { width, fontSizePx, paddingX } = resolveShellMetrics(shell, table);
+  const canFlatWrap = fitsFlatWrap(width, fontSizePx, paddingX, columnCount);
+  if (mode === "wrap") {
+    return canFlatWrap ? "wrap" : "cards";
+  }
+  const stats = computeTableStats(table, columnCount);
+  const isShortMatrix =
+    columnCount >= 4 &&
+    stats.medianUnits <= MATRIX_MAX_MEDIAN_UNITS &&
+    stats.shortRatio >= MATRIX_SHORT_CELL_RATIO;
+  if (isShortMatrix && stats.naturalWidthUnits * fontSizePx > width * 1.08) {
+    return "scroll";
+  }
+  return canFlatWrap ? "wrap" : "cards";
+}
+
+function syncLabels(table: HTMLTableElement): void {
+  const doc = table.ownerDocument;
+  const headerCells = Array.from(table.tHead?.rows[0]?.cells ?? []);
+  const headers = headerCells.map((cell) => cell.textContent?.trim() || "");
+  const bodyRows = Array.from(table.tBodies).flatMap((tbody) => Array.from(tbody.rows));
+  for (const row of bodyRows) {
+    Array.from(row.cells).forEach((cell, index) => {
+      let label = Array.from(cell.children).find((child) => child.classList.contains(TABLE_CELL_LABEL_CLASS)) ?? null;
+      if (!label) {
+        label = doc.createElement("span");
+        label.className = TABLE_CELL_LABEL_CLASS;
+        cell.insertBefore(label, cell.firstChild);
+      }
+      const labelText = headers[index] || `第 ${index + 1} 列`;
+      if (label.textContent !== labelText) {
+        label.textContent = labelText;
+      }
+    });
+  }
+}
+
+function scrollBaseColumnCapEm(columnCount: number): number {
+  if (columnCount >= 4) {
+    return 24;
+  }
+  if (columnCount === 3) {
+    return 28;
+  }
+  return 34;
+}
+
+function computeOutlierColumnCapEm(units: number[], baseCapEm: number): number | null {
+  if (units.length < 2) {
+    return null;
+  }
+  const sorted = [...units].sort((a, b) => a - b);
+  const maxUnits = sorted[sorted.length - 1] ?? 0;
+  if (maxUnits <= baseCapEm) {
+    return null;
+  }
+  const typicalUnits = median(sorted);
+  if (typicalUnits > baseCapEm * 0.85 || typicalUnits > maxUnits * 0.65) {
+    return null;
+  }
+  const wrapLines = Math.ceil(maxUnits / baseCapEm);
+  const balancedEm = Math.ceil(maxUnits / wrapLines) + 2;
+  const typicalEm = Math.ceil(typicalUnits) + 2;
+  const targetEm = Math.min(baseCapEm, Math.max(TABLE_COL_MIN_WRAP_EM, balancedEm, typicalEm));
+  return targetEm < baseCapEm - 1 ? targetEm : null;
+}
+
+function syncColumnCaps(table: HTMLTableElement, columnCount: number, layout: TableLayoutKind): void {
+  const caps: Array<number | null> = Array.from({ length: columnCount }, () => null);
+  if (layout === "scroll") {
+    const columnUnits: number[][] = Array.from({ length: columnCount }, () => []);
+    for (const tbody of Array.from(table.tBodies)) {
+      for (const row of Array.from(tbody.rows)) {
+        Array.from(row.cells).forEach((cell, index) => {
+          columnUnits[index]?.push(estimateTextUnits(cellContentText(cell)));
+        });
+      }
+    }
+    const baseCapEm = scrollBaseColumnCapEm(columnCount);
+    for (let col = 0; col < columnCount; col += 1) {
+      caps[col] = computeOutlierColumnCapEm(columnUnits[col] ?? [], baseCapEm);
+    }
+  }
+  for (const row of Array.from(table.rows)) {
+    Array.from(row.cells).forEach((cell, index) => {
+      const capEm = caps[index] ?? null;
+      if (capEm !== null) {
+        cell.style.setProperty(TABLE_COL_MAX_WIDTH_VAR, `${capEm}em`);
+      } else {
+        cell.style.removeProperty(TABLE_COL_MAX_WIDTH_VAR);
+      }
+    });
+  }
+}
+
+function resolveGlobalDisplayForElement(el: HTMLElement): ReaderTableDisplay {
+  const viewRoot = el.closest<HTMLElement>("#biliscript-reading-view");
+  const raw = viewRoot?.dataset.biliscriptTableDisplay ?? el.ownerDocument.documentElement.dataset.biliscriptTableDisplay;
+  return normalizeTableDisplay(raw);
+}
+
+export function resolveGlobalDisplayForTable(table: HTMLTableElement): ReaderTableDisplay {
+  return resolveGlobalDisplayForElement(table);
+}
+
+function effectiveDisplay(controller: TableShellController): ReaderTableDisplay {
+  return controller.overrideMode ?? resolveGlobalDisplayForElement(controller.shell);
+}
+
+export function createModeGroup(doc: Document): HTMLElement {
+  const group = doc.createElement("div");
+  group.className = TABLE_MODE_GROUP_CLASS;
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", "表格显示方式");
+  for (const option of TABLE_MODE_OPTIONS) {
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.className = TABLE_MODE_BTN_CLASS;
+    button.dataset.tableDisplayMode = option.value;
+    button.textContent = option.label;
+    button.title = option.title;
+    button.setAttribute("aria-label", option.ariaLabel);
+    button.setAttribute("aria-pressed", "false");
+    group.appendChild(button);
+  }
+  return group;
+}
+
+function syncModeGroup(group: HTMLElement, activeMode: ReaderTableDisplay): void {
+  for (const button of Array.from(group.querySelectorAll("button"))) {
+    const pressed = button.dataset.tableDisplayMode === activeMode;
+    const next = pressed ? "true" : "false";
+    if (button.getAttribute("aria-pressed") !== next) {
+      button.setAttribute("aria-pressed", next);
+    }
+  }
+}
+
+function bindModeGroup(controller: TableShellController, group: HTMLElement): void {
+  controller.modeGroups.push(group);
+  for (const button of Array.from(group.querySelectorAll("button"))) {
+    button.addEventListener("click", () => {
+      const mode = normalizeTableDisplay(button.dataset.tableDisplayMode);
+      setControllerOverride(controller, mode, true);
+    }, { signal: controller.abort.signal });
+  }
+  syncModeGroup(group, effectiveDisplay(controller));
+}
+
+function updateScrollState(controller: TableShellController, layout: TableLayoutKind): void {
+  const { scroll, shell } = controller;
+  if (layout === "scroll") {
+    if (scroll.tabIndex !== 0) {
+      scroll.tabIndex = 0;
+    }
+    if (scroll.getAttribute("role") !== "region") {
+      scroll.setAttribute("role", "region");
+    }
+    scroll.setAttribute("aria-label", "表格，可横向滚动");
+    const remaining = scroll.scrollWidth - scroll.clientWidth - Math.abs(scroll.scrollLeft);
+    const hasMore = scroll.scrollWidth > scroll.clientWidth + 1 && remaining > 2;
+    if (hasMore !== (shell.getAttribute("data-table-scroll-more") === "1")) {
+      if (hasMore) {
+        shell.setAttribute("data-table-scroll-more", "1");
+      } else {
+        shell.removeAttribute("data-table-scroll-more");
+      }
+    }
+    return;
+  }
+  if (scroll.hasAttribute("tabindex")) {
+    scroll.removeAttribute("tabindex");
+  }
+  if (scroll.hasAttribute("role")) {
+    scroll.removeAttribute("role");
+  }
+  if (scroll.hasAttribute("aria-label")) {
+    scroll.removeAttribute("aria-label");
+  }
+  if (shell.hasAttribute("data-table-scroll-more")) {
+    shell.removeAttribute("data-table-scroll-more");
+  }
+}
+
+function applyController(controller: TableShellController): void {
+  if (controller.destroyed) {
+    return;
+  }
+  const effectiveMode = effectiveDisplay(controller);
+  const nextLayout = chooseTableLayout(controller.table, controller.shell, effectiveMode);
+  for (const group of controller.modeGroups) {
+    syncModeGroup(group, effectiveMode);
+  }
+  if (controller.layout !== nextLayout || controller.effectiveMode !== effectiveMode) {
+    controller.layout = nextLayout;
+    controller.effectiveMode = effectiveMode;
+    if (controller.shell.dataset.tableLayout !== nextLayout) {
+      controller.shell.dataset.tableLayout = nextLayout;
+    }
+    controller.shell.classList.toggle(TABLE_CARDS_CLASS, nextLayout === "cards");
+  }
+  syncLabels(controller.table);
+  syncColumnCaps(controller.table, resolveColumnCount(controller.table), nextLayout);
+  updateScrollState(controller, nextLayout);
+}
+
+function setControllerOverride(controller: TableShellController, mode: ReaderTableDisplay, notifyLocal: boolean): void {
+  controller.overrideMode = mode;
+  controller.shell.dataset.tableDisplayOverride = mode;
+  applyController(controller);
+  if (notifyLocal) {
+    controller.onLocalModeChange?.(mode);
+  }
+}
+
+export function destroyTableController(controller: TableShellController): void {
+  if (controller.destroyed) {
+    return;
+  }
+  controller.destroyed = true;
+  controller.resizeObserver?.disconnect();
+  controller.resizeObserver = null;
+  controller.abort.abort();
+  controllersByShell.delete(controller.shell);
+  if (controllersByTable.get(controller.table) === controller) {
+    controllersByTable.delete(controller.table);
+  }
+}
+
+function observeShellWidth(controller: TableShellController): void {
+  if (typeof ResizeObserver === "undefined") {
+    return;
+  }
+  try {
+    const observer = new ResizeObserver(() => {
+      if (!controller.shell.isConnected) {
+        destroyTableController(controller);
+        return;
+      }
+      applyController(controller);
+    });
+    observer.observe(controller.shell);
+    controller.resizeObserver = observer;
+  } catch {
+    controller.resizeObserver = null;
+  }
+}
+
+export function mountTableShell(table: HTMLTableElement, options: TableShellOptions): TableShellController {
+  const existingController = controllersByTable.get(table);
+  if (existingController && !existingController.destroyed && existingController.table === table) {
+    if (options.onLocalModeChange !== undefined) {
+      existingController.onLocalModeChange = options.onLocalModeChange;
+    }
+    if (options.initialMode !== undefined) {
+      setControllerOverride(existingController, options.initialMode, false);
+    } else {
+      applyController(existingController);
+    }
+    return existingController;
+  }
+
+  const doc = table.ownerDocument;
+  let shell: HTMLElement | null = null;
+  let scroll: HTMLElement | null = null;
+  const parent = table.parentElement;
+  if (parent?.classList.contains(TABLE_SCROLL_CLASS) && parent.parentElement?.classList.contains(TABLE_SHELL_CLASS)) {
+    scroll = parent;
+    shell = parent.parentElement;
+  }
+  if (!shell || !scroll) {
+    shell = doc.createElement("div");
+    shell.className = TABLE_SHELL_CLASS;
+    scroll = doc.createElement("div");
+    scroll.className = TABLE_SCROLL_CLASS;
+    table.replaceWith(shell);
+    scroll.appendChild(table);
+    shell.appendChild(scroll);
+  }
+
+  const existingShellController = controllersByShell.get(shell);
+  if (existingShellController) {
+    return existingShellController;
+  }
+
+  const view = doc.defaultView;
+  const AbortCtor = view?.AbortController ?? AbortController;
+  const controller: TableShellController = {
+    shell,
+    table,
+    scroll,
+    modeGroups: [],
+    abort: new AbortCtor(),
+    overrideMode: options.initialMode ?? null,
+    layout: null,
+    effectiveMode: null,
+    resizeObserver: null,
+    destroyed: false
+  };
+  if (options.initialMode !== undefined) {
+    controller.overrideMode = options.initialMode;
+    shell.dataset.tableDisplayOverride = options.initialMode;
+  } else {
+    delete shell.dataset.tableDisplayOverride;
+  }
+  if (options.onLocalModeChange !== undefined) {
+    controller.onLocalModeChange = options.onLocalModeChange;
+  }
+
+  if (options.buildModeGroup) {
+    const modeGroup = options.buildModeGroup(shell, scroll, doc);
+    bindModeGroup(controller, modeGroup);
+  }
+  scroll.addEventListener("scroll", () => {
+    if (controller.layout !== null) {
+      updateScrollState(controller, controller.layout);
+    }
+  }, { passive: true, signal: controller.abort.signal });
+
+  controllersByShell.set(shell, controller);
+  controllersByTable.set(table, controller);
+  applyController(controller);
+  observeShellWidth(controller);
+  return controller;
+}
+
+export function getTableController(table: HTMLTableElement): TableShellController | undefined {
+  return controllersByTable.get(table);
+}
+
+export function getEffectiveTableMode(table: HTMLTableElement): ReaderTableDisplay {
+  const controller = controllersByTable.get(table);
+  return controller ? effectiveDisplay(controller) : resolveGlobalDisplayForTable(table);
+}
+
+export function refreshMarkdownTableLayouts(root: ParentNode): void {
+  const shells: HTMLElement[] = [];
+  if (isHtmlElement(root) && root.classList.contains(TABLE_SHELL_CLASS)) {
+    shells.push(root);
+  }
+  shells.push(...Array.from(root.querySelectorAll<HTMLElement>(`.${TABLE_SHELL_CLASS}`)));
+  for (const shell of shells) {
+    const controller = controllersByShell.get(shell);
+    if (controller) {
+      applyController(controller);
+    }
+  }
+}
+
+export function setMarkdownTableOverride(table: HTMLTableElement, mode: ReaderTableDisplay): void {
+  const controller = controllersByTable.get(table);
+  if (controller) {
+    setControllerOverride(controller, mode, false);
+  }
+}
+
+export function cloneTableForViewer(table: HTMLTableElement): HTMLTableElement {
+  const cloned = table.cloneNode(true);
+  if (!isTagElement(cloned, "table")) {
+    throw new Error("Failed to clone Markdown table");
+  }
+  for (const label of Array.from(cloned.querySelectorAll(`.${TABLE_CELL_LABEL_CLASS}`))) {
+    label.remove();
+  }
+  for (const cell of Array.from(cloned.querySelectorAll("th, td"))) {
+    if (isHtmlElement(cell)) {
+      cell.style.removeProperty(TABLE_COL_MAX_WIDTH_VAR);
+    }
+  }
+  for (const button of Array.from(cloned.querySelectorAll("button"))) {
+    button.replaceWith(...Array.from(button.childNodes));
+  }
+  return cloned;
+}
+
+export function mountMarkdownTableViewer(
+  container: HTMLElement,
+  sourceTable: HTMLTableElement,
+  options: {
+    mode: ReaderTableDisplay;
+    toolbarContainer?: HTMLElement;
+    onModeChange?: (mode: ReaderTableDisplay) => void;
+  }
+): MarkdownTableViewerHandle {
+  const doc = container.ownerDocument;
+  const clone = cloneTableForViewer(sourceTable);
+  container.replaceChildren(clone);
+  const controller = mountTableShell(clone, {
+    initialMode: options.mode,
+    onLocalModeChange: options.onModeChange
+  });
+  if (options.toolbarContainer) {
+    const group = createModeGroup(doc);
+    options.toolbarContainer.replaceChildren(group);
+    bindModeGroup(controller, group);
+    syncModeGroup(group, effectiveDisplay(controller));
+  }
+  return {
+    setMode(mode) {
+      setControllerOverride(controller, normalizeTableDisplay(mode), false);
+    },
+    getMode() {
+      return effectiveDisplay(controller);
+    },
+    refresh() {
+      applyController(controller);
+    },
+    destroy() {
+      destroyTableController(controller);
+    }
+  };
+}

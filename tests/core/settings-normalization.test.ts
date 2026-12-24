@@ -180,6 +180,22 @@ describe("normalizeReaderContentWidth", () => {
   });
 });
 
+describe("normalizeReaderTableDisplay", () => {
+  it("auto / wrap / scroll 放行，非法值回落 auto，且纳入恢复默认载荷", async () => {
+    const { normalizeReaderTableDisplay } = await import("@biliscript/core/settings/validators");
+    const { buildDefaultPreferencePatch, normalizeSettingsPatch } = await import("@biliscript/core/settings/schema");
+
+    expect(DEFAULT_SETTINGS.readerTableDisplay).toBe("auto");
+    expect(normalizeReaderTableDisplay("wrap")).toBe("wrap");
+    expect(normalizeReaderTableDisplay("scroll")).toBe("scroll");
+    expect(normalizeReaderTableDisplay("wide")).toBe("auto");
+    expect(normalizeReaderTableDisplay(null)).toBe("auto");
+    expect(normalizeSettingsPatch({ readerTableDisplay: "wrap" })).toEqual({ readerTableDisplay: "wrap" });
+    expect(normalizeSettingsPatch({ readerTableDisplay: "bogus" })).toEqual({ readerTableDisplay: "auto" });
+    expect(buildDefaultPreferencePatch().readerTableDisplay).toBe("auto");
+  });
+});
+
 describe("normalizeReaderTheme", () => {
   it("bilibili/system/light/dark 原样放行；退役值 flyme 收敛为 bilibili", async () => {
     const { normalizeReaderTheme } = await import("@biliscript/core/settings/validators");
