@@ -2,7 +2,7 @@
   "name": "@edmund724/dsh-biliscript",
   "version": "1.0.0",
   "description": "Read Bilibili and YouTube video subtitles, top comments, and keyframes via the local BiliScript browser extension.",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "publishConfig": {
     "access": "public"

@@ -154,7 +154,7 @@ function renderFooter({ page, version, siteUrl }) {
 
   return `<footer class="site-footer">
     <div class="site-footer-inner">
-      <span>BiliScript v${escapeHtml(version)} · 浏览器扩展与安卓端 · MIT License</span>
+      <span>BiliScript v${escapeHtml(version)} · 浏览器扩展与安卓端 · MITNC-1.0</span>
       <div class="site-footer-links">
         <a href="${escapeAttr(siteUrl("docs/android.html"))}">安卓端</a>
         <a href="${escapeAttr(siteUrl("docs/guide.html"))}">配置与排障</a>

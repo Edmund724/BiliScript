@@ -20,7 +20,7 @@ import {
 } from "@biliscript/core/shared/release-check";
 
 describe("about 共享元数据", () => {
-  it("提供固定 5 个外链与 MIT 许可信息", () => {
+  it("提供固定 5 个外链与 MITNC-1.0 许可信息", () => {
     expect(ABOUT_EXTERNAL_LINKS.map((item) => item.id)).toEqual([
       "website",
       "github",
@@ -29,8 +29,9 @@ describe("about 共享元数据", () => {
       "privacy"
     ]);
     expect(ABOUT_EXTERNAL_LINKS[0]?.url).toBe("https://edmund724.github.io/BiliScript/");
-    expect(BILISCRIPT_LICENSE_NAME).toBe("MIT License");
-    expect(BILISCRIPT_LICENSE_TEXT).toContain("Permission is hereby granted, free of charge");
+    expect(BILISCRIPT_LICENSE_NAME).toBe("MIT + NO CLAUDE License (MITNC-1.0)");
+    expect(BILISCRIPT_LICENSE_TEXT).toContain("SPDX-License-Identifier: LicenseRef-MITNC-1.0");
+    expect(BILISCRIPT_LICENSE_TEXT).toContain("NO CLAUDE EXCLUSION");
     expect(ABOUT_ATTRIBUTIONS.length).toBeGreaterThanOrEqual(5);
   });
 

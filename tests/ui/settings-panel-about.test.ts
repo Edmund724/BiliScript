@@ -64,7 +64,7 @@ describe("扩展设置页「关于」子页与更新检查", () => {
     expect(licenseBody.getAttribute("data-expanded")).toBe("false");
     licenseToggle.click();
     expect(licenseToggle.getAttribute("aria-expanded")).toBe("true");
-    expect(licenseBody.textContent).toContain("MIT License");
+    expect(licenseBody.textContent).toContain("MITNC-1.0");
     expect(licenseBody.textContent).toContain("Bilibili-Obsidian-Clipper");
 
     const sections = Array.from(aboutView.querySelectorAll<HTMLElement>("[data-settings-section]"));

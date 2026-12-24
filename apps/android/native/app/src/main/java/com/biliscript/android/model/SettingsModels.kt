@@ -466,7 +466,7 @@ internal data class AboutDisclaimerModel(
 internal data class AboutInfoModel(
     val appName: String = "BiliScript",
     val tagline: String = "Android 原生视频伴读工作台",
-    val licenseName: String = "MIT License",
+    val licenseName: String = "MIT + NO CLAUDE License (MITNC-1.0)",
     val licenseUrl: String = "https://github.com/Edmund724/BiliScript/blob/main/LICENSE",
     val licenseText: String = "",
     val links: List<AboutLinkModel> = emptyList(),

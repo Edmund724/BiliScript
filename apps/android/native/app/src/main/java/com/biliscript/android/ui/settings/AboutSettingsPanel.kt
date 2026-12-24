@@ -297,7 +297,7 @@ internal fun AboutSettingsPanel(
         if (info != null) {
             SettingsCollapsibleCard(
                 title = "开源协议与致谢",
-                statusText = "MIT",
+                statusText = "MITNC-1.0",
                 triggerTestTag = "settings_about_license_collapsible",
                 searchKey = "about.license"
             ) {

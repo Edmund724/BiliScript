@@ -139,7 +139,7 @@ export function bindSettingsCollapsibles(
       elements.aboutLicenseToggle,
       elements.aboutLicenseStatus,
       elements.aboutLicenseBody,
-      () => ({ text: "MIT", modified: false })
+      () => ({ text: "MITNC-1.0", modified: false })
     )
   ];
 

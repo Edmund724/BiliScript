@@ -14,7 +14,7 @@ MANIFEST = {
     "description": "按 BV 号、av 号或视频链接读取 B 站公开字幕，提供带时间戳的摘要和问答。",
     "author": {"name": "Edmund724"},
     "repository": "https://github.com/Edmund724/BiliScript",
-    "license": "MIT",
+    "license": "LicenseRef-MITNC-1.0",
     "extensions": {
         "com.openai": {
             "interface": {

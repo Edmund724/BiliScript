@@ -688,7 +688,7 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_about_license_text")
                 .performScrollTo()
                 .assertIsDisplayed()
-                .assertTextContains("MIT License", substring = true)
+                .assertTextContains("MITNC-1.0", substring = true)
             composeRule.onNodeWithTag("settings_about_disclaimer")
                 .performScrollTo()
                 .assertIsDisplayed()

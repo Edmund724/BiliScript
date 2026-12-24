@@ -119,7 +119,7 @@ ${linksHtml}
           >
             <span class="biliscript-set-label">开源协议与致谢</span>
             <span class="biliscript-entry-summary">
-              <span id="${ids.aboutLicenseStatus}" class="biliscript-entry-summary-text biliscript-collapsible-status" data-modified="false">MIT</span>
+              <span id="${ids.aboutLicenseStatus}" class="biliscript-entry-summary-text biliscript-collapsible-status" data-modified="false">MITNC-1.0</span>
               ${CHEVRON_DOWN_SVG}
             </span>
           </button>

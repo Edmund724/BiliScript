@@ -1092,7 +1092,7 @@
     {
       "id": "about.license",
       "title": "开源协议与致谢",
-      "aliases": ["MIT", "许可证", "致谢", "开源协议", "license"],
+      "aliases": ["MIT", "MITNC", "MITNC-1.0", "许可证", "致谢", "开源协议", "license"],
       "path": ["设置", "关于"],
       "platforms": {
         "extension": { "view": "about" },

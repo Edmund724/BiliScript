@@ -137,7 +137,7 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 
 感谢 [Kubai Icons](https://github.com/kubai087/kubai-icons) 为扩展界面提供 Line 系列图标（[MIT 许可](apps/extension/public/icons/kubai-icons.LICENSE.txt)）。
 
-遵循 [MIT License](LICENSE)。
+遵循 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)。
 
 ## 免责声明
 
