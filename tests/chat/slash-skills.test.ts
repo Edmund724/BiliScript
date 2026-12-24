@@ -134,7 +134,7 @@ describe("视频专用 /slash 技能核心、模板复用与本地存储", () =>
     expect(expanded.outgoingPrompt).toContain("重点查证 05:20 的性能基准数据");
   });
 
-  it("/generative_ui 展开为交互图解模板并支持补充限定词", () => {
+  it("/generative_ui 根据视频或通用任务生成交互工具，保留用户要求与原始历史", () => {
     const skill = BUILTIN_SLASH_SKILLS.find((s) => s.command === "generative_ui")!;
     const expanded = expandSlashSkillTurn(skill, "把梯度下降学习率做成滑块模拟", {
       site: "youtube"
@@ -143,15 +143,12 @@ describe("视频专用 /slash 技能核心、模板复用与本地存储", () =>
     expect(expanded.turnKind).toBe("user");
     expect(expanded.historyContent).toBe("/generative_ui 把梯度下降学习率做成滑块模拟");
     expect(expanded.outgoingPrompt).toContain("YouTube 视频");
-    expect(expanded.outgoingPrompt).toContain("biliscript-chart");
-    expect(expanded.outgoingPrompt).toContain("biliscript-flow");
     expect(expanded.outgoingPrompt).toContain("`widget`");
-    expect(expanded.outgoingPrompt).toContain("`svg`");
-    expect(expanded.outgoingPrompt).toContain("themechange");
-    expect(expanded.outgoingPrompt).toContain("biliscriptSeek(seconds)");
     expect(expanded.outgoingPrompt).toContain("把梯度下降学习率做成滑块模拟");
-    const general = expandSlashSkillTurn(skill, "绘制函数", { isVideoContext: false });
-    expect(general.outgoingPrompt).not.toMatch(/视频|biliscriptSeek/);
+    const general = expandSlashSkillTurn(skill, "做一份可勾选的训练计划", { isVideoContext: false });
+    expect(general.outgoingPrompt).toContain("交互工具");
+    expect(general.outgoingPrompt).toContain("做一份可勾选的训练计划");
+    expect(general.outgoingPrompt).not.toMatch(/视频|原片|biliscriptSeek/);
   });
 
   it("前导 / 检测、过滤排序与 token 剥离符合预期", () => {

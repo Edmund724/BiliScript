@@ -61,12 +61,26 @@ describe("对话图解跨端协议", () => {
     expect(result).toMatchObject({ ok: false, lines: expect.arrayContaining(["发送 · 尝试连接"]) });
   });
 
+  it("桌面工具可恢复参数，仅视频问答提供播放同步与跳转，笔记不引入脚本工具", () => {
+    const userPrompt = "做一份可调整组数的训练计划";
+    const general = buildMessages({ context: { isVideoContext: false }, userPrompt })[0]?.content;
+    const video = buildMessages({ context: { isVideoContext: true }, userPrompt })[0]?.content;
+    const note = buildMessages({ turnKind: "video-note", userPrompt })[0]?.content;
+    expect(general).toContain("window.biliscript.state");
+    expect(general).toContain("window.biliscript.setState");
+    expect(general).not.toMatch(/onTimeChange|biliscriptSeek/);
+    expect(video).toContain("window.biliscript.setState");
+    expect(video).toContain("window.biliscript.onTimeChange");
+    expect(video).toContain("window.biliscriptSeek");
+    expect(note).not.toMatch(/window\.biliscript|`widget`/);
+  });
+
   it("视频问答按宿主能力提供原生图解，受限宿主的自定义偏好不会引入 HTML 微件", () => {
     const context = { supportsHtmlWidgets: false, aiSystemPrompt: "简明回答" };
     const system = buildMessages({ context, userPrompt: "展示请求路径" })[0]?.content;
     expect(system).toContain("biliscript-chart");
     expect(system).toContain("biliscript-flow");
-    expect(system).not.toMatch(/widget|biliscriptSeek/);
+    expect(system).not.toMatch(/widget|window\.biliscript/);
     expect(buildMessages({ context, userPrompt: "换成表格" })[0]?.content).toBe(system);
   });
 });

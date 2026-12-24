@@ -240,9 +240,9 @@ export function buildBuiltinSlashSkillTemplate(
       ].join("\n");
     case "generative_ui":
       return [
-        `请围绕${ctx.isVideoContext === false ? "当前问题" : "当前" + platformVideo}，先点明结论，再按对话图解规范制作一幅紧凑的图解。`,
-        "数据分析优先用 `biliscript-chart`，原理、架构或流程推演优先用 `biliscript-flow`。纯静态关系用 `svg`，连续模拟或特殊交互才用 `widget` 并监听 themechange 保留选择。",
-        ...(ctx.isVideoContext === false ? [] : ["只有用户点击可靠的视频时间戳时才跳转。自由微件用 biliscriptSeek(seconds)。"])
+        `请围绕${ctx.isVideoContext === false ? "当前问题" : "当前" + platformVideo}，设计一个能在对话中直接使用的交互工具。`,
+        "先确定用户想完成的操作，再自由选择界面、画面和交互方式。可用 `widget` 实现完整功能，也可选用符合需求的原生组件。操作后直接展示结果。",
+        ...(ctx.isVideoContext === false ? [] : ["尽量沿用原片数据，并区分原片条件和用户修改后的结果。"])
       ].join("\n");
     default: {
       const _exhaustive: never = command;

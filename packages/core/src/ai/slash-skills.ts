@@ -91,8 +91,8 @@ export const BUILTIN_SLASH_SKILLS = Object.freeze([
   {
     id: "builtin:generative_ui",
     command: "generative_ui",
-    name: "交互图解",
-    description: "用交互图表、分步图解或模拟演示讲解数据和原理",
+    name: "交互工具",
+    description: "按需生成计算器、计划表、交互图解或模拟实验",
     source: "builtin"
   }
 ] as const satisfies readonly SlashSkillDefinition[]);
