@@ -561,10 +561,103 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
 
     expect(allowBtn.disabled).toBe(true);
     expect(allowBtn.getAttribute("aria-busy")).toBe("true");
-    expect(cancelBtn.disabled).toBe(true);
+    expect(cancelBtn.disabled).toBe(false);
     expect(cancelBtn.hasAttribute("aria-busy")).toBe(false);
 
     resolveGrant(true);
     await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(1));
+  });
+
+  it("等待浏览器确认期间点击取消立即结算关闭，并忽略晚到的授权回包", async () => {
+    installPermissionGrantDom(PERMISSION_GRANT_HTML);
+    let resolveGrant!: (granted: boolean) => void;
+    const requestMock = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveGrant = resolve;
+        })
+    );
+    const sendMessageMock = vi.fn((_msg: unknown, cb?: (resp: unknown) => void) => {
+      cb?.({ ok: true });
+      return undefined;
+    });
+    vi.stubGlobal("chrome", {
+      permissions: { request: requestMock },
+      runtime: { sendMessage: sendMessageMock, lastError: null }
+    });
+    const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
+
+    const { initPermissionGrantPage } = await import("../../apps/extension/src/entry/permission-grant.js");
+    initPermissionGrantPage(`?reqId=req-cancel-race&origins=${encodeURIComponent(JSON.stringify(["https://example.com/*"]))}`);
+
+    const allowBtn = document.getElementById("permissionGrantAllowBtn") as HTMLButtonElement;
+    const cancelBtn = document.getElementById("permissionGrantCancelBtn") as HTMLButtonElement;
+    allowBtn.click();
+    expect(cancelBtn.disabled).toBe(false);
+
+    cancelBtn.click();
+    await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(1));
+    expect(sendMessageMock).toHaveBeenCalledTimes(1);
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "permission-grant-result", reqId: "req-cancel-race", ok: false }),
+      expect.any(Function)
+    );
+
+    resolveGrant(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sendMessageMock).toHaveBeenCalledTimes(1);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("权限被拒绝或调用失败时不关闭窗口，就地展示失败提示并恢复重试授权与取消", async () => {
+    installPermissionGrantDom(PERMISSION_GRANT_HTML);
+    const requestMock = vi
+      .fn<() => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error("permission dialog failed"))
+      .mockResolvedValueOnce(true);
+    const sendMessageMock = vi.fn((_msg: unknown, cb?: (resp: unknown) => void) => {
+      cb?.({ ok: true });
+      return undefined;
+    });
+    vi.stubGlobal("chrome", {
+      permissions: { request: requestMock },
+      runtime: { sendMessage: sendMessageMock, lastError: null }
+    });
+    const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
+
+    const { initPermissionGrantPage, PERMISSION_GRANT_RETRY_BUTTON_TEXT } = await import(
+      "../../apps/extension/src/entry/permission-grant.js"
+    );
+    initPermissionGrantPage(`?reqId=req-retry&origins=${encodeURIComponent(JSON.stringify(["https://example.com/*"]))}`);
+
+    const allowBtn = document.getElementById("permissionGrantAllowBtn") as HTMLButtonElement;
+    const cancelBtn = document.getElementById("permissionGrantCancelBtn") as HTMLButtonElement;
+    const statusEl = document.getElementById("permissionGrantStatus") as HTMLElement;
+
+    allowBtn.click();
+    await vi.waitFor(() => expect(allowBtn.disabled).toBe(false));
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(sendMessageMock).not.toHaveBeenCalled();
+    expect(allowBtn.textContent).toBe(PERMISSION_GRANT_RETRY_BUTTON_TEXT);
+    expect(allowBtn.hasAttribute("aria-busy")).toBe(false);
+    expect(cancelBtn.disabled).toBe(false);
+    expect(statusEl.hidden).toBe(false);
+    expect(statusEl.getAttribute("role")).toBe("alert");
+
+    allowBtn.click();
+    await vi.waitFor(() => expect(allowBtn.disabled).toBe(false));
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(statusEl.textContent).toContain("permission dialog failed");
+    expect(allowBtn.textContent).toBe(PERMISSION_GRANT_RETRY_BUTTON_TEXT);
+    expect(cancelBtn.disabled).toBe(false);
+
+    allowBtn.click();
+    await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(1));
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      { type: "permission-grant-result", reqId: "req-retry", ok: true, error: undefined },
+      expect.any(Function)
+    );
   });
 });

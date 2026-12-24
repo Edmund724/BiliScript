@@ -1090,4 +1090,39 @@ describe("转写预览期已到达字幕划词解释 (#116)", () => {
       clipState.setAsrPreviewSession(null);
     }
   });
+
+  it("打开解释卡隔离底层兄弟节点（inert），打开设置时解除隔离、关闭设置恢复隔离，点视频区不关闭", async () => {
+    const scriptPanel = explainCard().parentElement as HTMLElement;
+    const settingsPanel = document.getElementById(ids.readingSettingsPanel) as HTMLElement;
+    const subtitleBody = tabBody("Subtitle");
+    const videoArea = document.createElement("div");
+    document.body.appendChild(videoArea);
+
+    selectInItem(1, "工具");
+    explainBtn().click();
+    await vi.waitFor(() => expect(reader.isReaderExplainCardOpen()).toBe(true));
+
+    expect(scriptPanel.contains(explainCard())).toBe(true);
+    expect(subtitleBody.inert).toBe(true);
+    expect(settingsPanel.inert).toBe(true);
+
+    videoArea.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(reader.isReaderExplainCardOpen()).toBe(true);
+
+    const { openReaderSettingsMode, closeReaderSettingsMode } = await import(
+      "../../apps/extension/src/reader/settings-mode.js"
+    );
+    openReaderSettingsMode();
+    expect(settingsPanel.inert).toBe(false);
+    expect(subtitleBody.inert).toBe(false);
+
+    closeReaderSettingsMode({ restoreFocus: false });
+    expect(reader.isReaderExplainCardOpen()).toBe(true);
+    expect(subtitleBody.inert).toBe(true);
+
+    dispatchActionClick("close");
+    await vi.waitFor(() => expect(reader.isReaderExplainCardOpen()).toBe(false));
+    expect(subtitleBody.inert).toBe(false);
+    expect(settingsPanel.inert).toBe(false);
+  });
 });

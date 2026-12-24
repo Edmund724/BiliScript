@@ -594,4 +594,64 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
       document.documentElement.removeAttribute("data-biliscript-panel-resizing");
     }
   });
+
+  it("触控/粗指针下忽略悬停开浮层，改为点击切换浮层开闭且不触发倍速快切", () => {
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("pointer: coarse") || query.includes("hover: none"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      onchange: null,
+      dispatchEvent: () => false
+    })) as unknown as typeof window.matchMedia;
+
+    try {
+      startPlaybackRateButtons();
+      const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover")!;
+
+      nativeRateBtn.dispatchEvent(new Event("pointerenter"));
+      expect(popover.getAttribute("data-open")).toBe("false");
+
+      nativeRateBtn.click();
+      expect(popover.getAttribute("data-open")).toBe("true");
+      expect(video.playbackRate).toBe(1);
+
+      nativeRateBtn.click();
+      expect(popover.getAttribute("data-open")).toBe("false");
+      expect(video.playbackRate).toBe(1);
+    } finally {
+      window.matchMedia = origMatchMedia;
+      stopPlaybackRateButtons();
+    }
+  });
+
+  it("混合设备收到 pointerType=touch 的点击切换浮层，随后 mouse 悬停恢复原有行为", () => {
+    startPlaybackRateButtons();
+    const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover")!;
+
+    const touchDown = new Event("pointerdown", { bubbles: true });
+    Object.defineProperty(touchDown, "pointerType", { value: "touch" });
+    nativeRateBtn.dispatchEvent(touchDown);
+
+    const touchEnter = new Event("pointerenter");
+    Object.defineProperty(touchEnter, "pointerType", { value: "touch" });
+    nativeRateBtn.dispatchEvent(touchEnter);
+    expect(popover.getAttribute("data-open")).toBe("false");
+
+    nativeRateBtn.dispatchEvent(new FocusEvent("focusin"));
+    expect(popover.getAttribute("data-open")).toBe("false");
+
+    nativeRateBtn.click();
+    expect(popover.getAttribute("data-open")).toBe("true");
+    expect(video.playbackRate).toBe(1);
+
+    const mouseEnter = new Event("pointerenter");
+    Object.defineProperty(mouseEnter, "pointerType", { value: "mouse" });
+    nativeRateBtn.dispatchEvent(mouseEnter);
+    nativeRateBtn.click();
+    expect(video.playbackRate).toBe(2);
+  });
 });

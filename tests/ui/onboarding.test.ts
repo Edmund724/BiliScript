@@ -1356,4 +1356,37 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect(keyGuideBodyBlock).toContain("scroll-padding-top:");
     expect(onboardingCss).toContain("scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px);");
   });
+
+  it("单一主强调色按钮收束：未配置 AI 仅 AI 保存为主按钮，AI 就绪后仅底部前往实测升格为主按钮", async () => {
+    installOnboardingRuntimeMock({
+      aiProbeResult: { ok: true }
+    });
+    const ctrl = await mountOnboardingPage(document);
+    const aiSaveBtn = document.getElementById("aiSaveBtn") as HTMLButtonElement;
+    const asrSaveBtn = document.getElementById("asrSaveBtn") as HTMLButtonElement;
+    const tryBilibiliBtn = document.getElementById("tryBilibiliBtn") as HTMLAnchorElement;
+    const primaryCount = () => document.querySelectorAll(".btn-primary").length;
+
+    expect(primaryCount()).toBe(1);
+    expect(aiSaveBtn.classList.contains("btn-primary")).toBe(true);
+    expect(asrSaveBtn.classList.contains("btn-secondary")).toBe(true);
+    expect(tryBilibiliBtn.classList.contains("btn-secondary")).toBe(true);
+
+    const aiKey = document.getElementById("aiApiKeyInput") as HTMLInputElement;
+    aiKey.value = "ms-valid-key";
+    (document.getElementById("onboardingAiForm") as HTMLFormElement).dispatchEvent(
+      new Event("submit", { cancelable: true, bubbles: true })
+    );
+
+    await waitForFast(() => {
+      expect(document.getElementById("aiReadyBadge")?.getAttribute("data-ready")).toBe("true");
+    });
+
+    expect(primaryCount()).toBe(1);
+    expect(aiSaveBtn.classList.contains("btn-secondary")).toBe(true);
+    expect(asrSaveBtn.classList.contains("btn-secondary")).toBe(true);
+    expect(tryBilibiliBtn.classList.contains("btn-primary")).toBe(true);
+
+    ctrl.dispose();
+  });
 });

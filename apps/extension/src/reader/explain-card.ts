@@ -18,7 +18,7 @@ import { getErrorMessage, isAbortedMarkerError } from "@biliscript/core/shared/e
 import { ensureReaderChatStyles } from "../shared/style-injector.js";
 import { hydrateMarkdownContent, renderMarkdown } from "@biliscript/reader/ui/markdown";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
-import { createFocusScope, type FocusScope } from "@biliscript/reader/ui/focus-scope";
+import { createFocusScope, isolateHostSiblings, type FocusScope } from "@biliscript/reader/ui/focus-scope";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { resolveWebSearchRuntime } from "../search/search-runtime.js";
 import { logWarn } from "@biliscript/core/shared/logging";
@@ -30,7 +30,8 @@ import { beginReaderAiSetupFlow, invalidateReaderSetupFlows } from "./setup-resu
 import {
   closeReaderSettingsMode,
   hasReaderSettingsOverlayOpen,
-  onReaderSettingsClosed
+  onReaderSettingsClosed,
+  onReaderSettingsOpened
 } from "./settings-mode.js";
 import { findSubtitleItem } from "@biliscript/reader/views/subtitle-item-dom";
 import { activateScriptTab } from "./script-tab-activation.js";
@@ -87,9 +88,48 @@ export interface ReaderExplainCardPayload {
 
 let pendingReturnFocus: HTMLElement | null = null;
 let cardFocusScope: FocusScope | null = null;
+let releaseHostSiblings: (() => void) | null = null;
+let stopSettingsOpenedWatch: (() => void) | null = null;
+let stopSettingsClosedWatch: (() => void) | null = null;
 let pendingInitialFocus = false;
 let pendingCardEnterAnimation = false;
 let cardTriggerRect: DOMRect | null = null;
+
+function releaseHostSiblingIsolation(): void {
+  releaseHostSiblings?.();
+  releaseHostSiblings = null;
+}
+
+function syncHostSiblingIsolation(): void {
+  const root = getCardRoot();
+  if (!card.open || !root || !isCardFocusActive()) {
+    releaseHostSiblingIsolation();
+    return;
+  }
+  if (!releaseHostSiblings) {
+    releaseHostSiblings = isolateHostSiblings(root);
+  }
+}
+
+function ensureSettingsWatchers(): void {
+  if (!stopSettingsOpenedWatch) {
+    stopSettingsOpenedWatch = onReaderSettingsOpened(() => {
+      releaseHostSiblingIsolation();
+    });
+  }
+  if (!stopSettingsClosedWatch) {
+    stopSettingsClosedWatch = onReaderSettingsClosed(() => {
+      syncHostSiblingIsolation();
+    });
+  }
+}
+
+function disposeSettingsWatchers(): void {
+  stopSettingsOpenedWatch?.();
+  stopSettingsOpenedWatch = null;
+  stopSettingsClosedWatch?.();
+  stopSettingsClosedWatch = null;
+}
 
 interface ExplainPermissionToken {
   runId: number;
@@ -196,12 +236,16 @@ function renderCard(): void {
     return;
   }
   if (!card.open) {
+    releaseHostSiblingIsolation();
+    disposeSettingsWatchers();
     cardFocusScope?.dispose(false);
     cardFocusScope = null;
     root.hidden = true;
     root.innerHTML = "";
     return;
   }
+  ensureSettingsWatchers();
+  syncHostSiblingIsolation();
   if (typeof chrome !== "undefined" && typeof chrome.runtime?.getURL === "function") {
     ensureReaderChatStyles();
   }
@@ -547,6 +591,8 @@ export function closeReaderExplainCard(options?: { restoreFocus?: boolean }): vo
   pendingReturnFocus = null;
   pendingInitialFocus = false;
   invalidateReaderSetupFlows("explain");
+  releaseHostSiblingIsolation();
+  disposeSettingsWatchers();
   const scope = cardFocusScope;
   cardFocusScope = null;
   card.controller?.abort();

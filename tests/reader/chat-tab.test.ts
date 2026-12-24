@@ -1096,7 +1096,7 @@ describe("联网搜索回放重建（spec §4：tool 消息 → 时间线卡 + �
 });
 
 describe("外点关闭单委托（reader-bus 转发槽并入 ui-renderer 文档级委托）", () => {
-  it("点外关闭、点内不关；退出后焦点回 ⋮ 触发键，重复激活不双挂监听", async () => {
+  it("历史抽屉点外不误关（Esc 关闭并聚焦 ⋮），浮层菜单点外关闭、点内不关且重复激活不双挂监听", async () => {
     seedReadyContext();
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
@@ -1104,6 +1104,8 @@ describe("外点关闭单委托（reader-bus 转发槽并入 ui-renderer 文档�
 
     const historyBtn = document.getElementById(ids.readingChatHistoryBtn) as HTMLButtonElement;
     const historyPopover = document.getElementById(ids.readingChatHistoryPopover) as HTMLElement;
+    const moreBtn = document.getElementById(ids.readingChatMoreBtn) as HTMLButtonElement;
+    const moreMenu = document.getElementById(ids.readingChatMoreMenu) as HTMLElement;
     historyBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(historyPopover.hidden).toBe(false);
 
@@ -1114,8 +1116,18 @@ describe("外点关闭单委托（reader-bus 转发槽并入 ui-renderer 文档�
     const outside = document.createElement("div");
     document.body.appendChild(outside);
     outside.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(historyPopover.hidden).toBe(false);
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     expect(historyPopover.hidden).toBe(true);
-    expect(document.activeElement).toBe(document.getElementById(ids.readingChatMoreBtn));
+    expect(document.activeElement).toBe(moreBtn);
+
+    moreBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(moreMenu.hidden).toBe(false);
+    moreMenu.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(moreMenu.hidden).toBe(false);
+    outside.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(moreMenu.hidden).toBe(true);
   });
 });
 

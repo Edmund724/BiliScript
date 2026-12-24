@@ -260,10 +260,11 @@ export function buildGeneratingPlaceholderHtml(
   return summary + `<div class="biliscript-reading-placeholder is-generating" aria-hidden="true">${placeholderLines()}</div>`;
 }
 
-export function buildCancelledStrip(): string {
+export function buildCancelledStrip(snapshot?: { errorText?: string }): string {
+  const reason = String(snapshot?.errorText ?? "").trim() || "已取消概览生成。";
   return `
     <div class="biliscript-reading-ov-strip">
-      <span class="biliscript-reading-ov-strip-text">已取消概览生成。</span>
+      <span class="biliscript-reading-ov-strip-text">${escapeHtml(reason)}</span>
       <button type="button" class="biliscript-reading-mini-btn" data-overview-action="retry">重新生成</button>
     </div>
   `;

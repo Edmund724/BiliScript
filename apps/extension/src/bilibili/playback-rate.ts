@@ -52,8 +52,19 @@ interface HostBinding {
   isDraggingSlider: boolean;
   isKeyboardFocus: boolean;
   pointerFocusPending: boolean;
+  lastPointerType: string;
   originalTitle: string | null;
   originalResultText: string;
+}
+
+function isTouchInteraction(lastPointerType: string): boolean {
+  if (lastPointerType === "touch") {
+    return true;
+  }
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return Boolean(window.matchMedia("(hover: none), (pointer: coarse)")?.matches);
 }
 
 let isRunning = false;
@@ -442,6 +453,8 @@ function attachOpenScope(binding: HostBinding): void {
 
   openScope.addListener(document, "pointerover", (e: Event) => {
     if (binding.isDraggingSlider) return;
+    const pointerType = "pointerType" in e && typeof e.pointerType === "string" ? e.pointerType : "";
+    if (isTouchInteraction(pointerType || binding.lastPointerType)) return;
     const target = e.target;
     if (target instanceof Node && binding.host.contains(target)) return;
     binding.isPointerInside = false;
@@ -701,6 +714,7 @@ function bindHost(host: HTMLElement): HostBinding | null {
     isDraggingSlider: false,
     isKeyboardFocus: false,
     pointerFocusPending: false,
+    lastPointerType: "",
     originalTitle,
     originalResultText
   };
@@ -716,9 +730,12 @@ function bindHost(host: HTMLElement): HostBinding | null {
   scope.addListener(
     host,
     "pointerdown",
-    () => {
+    (e: Event) => {
       binding.pointerFocusPending = true;
       binding.isKeyboardFocus = false;
+      if ("pointerType" in e && typeof e.pointerType === "string") {
+        binding.lastPointerType = e.pointerType;
+      }
     },
     { capture: true }
   );
@@ -762,12 +779,23 @@ function bindHost(host: HTMLElement): HostBinding | null {
     }
   });
 
-  scope.addListener(host, "pointerenter", () => {
+  scope.addListener(host, "pointerenter", (e: Event) => {
+    const pointerType = "pointerType" in e && typeof e.pointerType === "string" ? e.pointerType : "";
+    if (pointerType) {
+      binding.lastPointerType = pointerType;
+    }
+    if (isTouchInteraction(binding.lastPointerType)) {
+      return;
+    }
     binding.isPointerInside = true;
     setPopoverOpen(binding, true);
   });
 
-  scope.addListener(host, "pointerleave", () => {
+  scope.addListener(host, "pointerleave", (e: Event) => {
+    const pointerType = "pointerType" in e && typeof e.pointerType === "string" ? e.pointerType : "";
+    if (isTouchInteraction(pointerType || binding.lastPointerType)) {
+      return;
+    }
     binding.isPointerInside = false;
     schedulePopoverClose(binding);
   });
@@ -776,6 +804,9 @@ function bindHost(host: HTMLElement): HostBinding | null {
     if (binding.pointerFocusPending) {
       binding.pointerFocusPending = false;
       binding.isKeyboardFocus = false;
+      if (isTouchInteraction(binding.lastPointerType)) {
+        return;
+      }
     } else {
       binding.isKeyboardFocus = true;
     }
@@ -795,6 +826,11 @@ function bindHost(host: HTMLElement): HostBinding | null {
     const target = e.target;
     if (target instanceof Node && popover.contains(target)) return;
     e.stopPropagation();
+    const pointerType = "pointerType" in e && typeof e.pointerType === "string" ? e.pointerType : "";
+    if (isTouchInteraction(pointerType || binding.lastPointerType)) {
+      setPopoverOpen(binding, !binding.isOpen);
+      return;
+    }
     toggleQuickRate();
   });
 

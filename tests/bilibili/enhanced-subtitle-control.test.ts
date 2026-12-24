@@ -334,4 +334,57 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
     expect(state.settings.bilingualSubtitles).toBe(true);
     expect(state.settings.secondarySubtitleLang).toBe("en");
   });
+
+  it("触控/粗指针下忽略 mouseenter 开菜单，改为点击切换字幕菜单开闭", async () => {
+    vi.useRealTimers();
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("pointer: coarse") || query.includes("hover: none"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      onchange: null,
+      dispatchEvent: () => false
+    })) as unknown as typeof window.matchMedia;
+
+    try {
+      const { state, clipState } = await import("@biliscript/reader/state/page-state");
+      state.setSettings({ ...DEFAULT_SETTINGS, enableEnhancedPlayerSubtitles: true });
+      clipState.setBvid("BV1touchSub");
+      clipState.setCid("2009");
+      clipState.setSubtitles([
+        {
+          id: "cc-zh",
+          lan: "zh-CN",
+          lanDoc: "中文（简体）",
+          subtitleUrl: "https://sub.test/zh.json",
+          source: "player"
+        }
+      ] as never);
+      clipState.setSubtitleFetchState("ready");
+
+      const { nativeSubtitle } = createBiliControlBarDom({ withNativeSubtitle: true });
+      const mod = await import("../../apps/extension/src/bilibili/enhanced-subtitle-control.js");
+      mod.startEnhancedSubtitleControl();
+
+      nativeSubtitle!.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+      await vi.dynamicImportSettled();
+      await Promise.resolve();
+      expect(document.getElementById("biliscript-interpret-menu")).toBeNull();
+
+      nativeSubtitle!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      await vi.waitFor(() => {
+        expect(document.getElementById("biliscript-interpret-menu")).not.toBeNull();
+      });
+
+      nativeSubtitle!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      await vi.waitFor(() => {
+        expect(document.getElementById("biliscript-interpret-menu")).toBeNull();
+      });
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
+  });
 });

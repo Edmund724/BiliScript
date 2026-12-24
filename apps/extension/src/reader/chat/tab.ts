@@ -1191,10 +1191,10 @@ surfaceStack.register({
   trigger: els.historyBtn,
   escPriority: 30,
   sheetTitleSelector: ".chat-history-popover-title",
+  dismissOnOutsideClick: false,
   openFocusTarget: els.historyBackBtn,
   exitFocusTarget: els.moreBtn ?? els.historyBtn,
   inputFocusTarget: els.input,
-  outsideClickFocus: "trigger",
   onOpen: () => {
     chatQuoteUi.hidePop({ immediate: true });
     lists.resetScrollState({ resetScrollTop: true });

@@ -40,10 +40,21 @@ interface SubtitleHostBinding {
   scope: DisposableContext;
   closeTimer: number;
   isPointerInside: boolean;
+  lastPointerType: string;
   originalTitle: string | null;
   originalRole: string | null;
   originalTabIndex: string | null;
   originalResultText: string;
+}
+
+function isTouchInteraction(lastPointerType: string): boolean {
+  if (lastPointerType === "touch") {
+    return true;
+  }
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return Boolean(window.matchMedia("(hover: none), (pointer: coarse)")?.matches);
 }
 
 let isRunning = false;
@@ -192,13 +203,34 @@ function bindHost(host: HTMLElement, isFallback: boolean): SubtitleHostBinding |
     scope,
     closeTimer: 0,
     isPointerInside: false,
+    lastPointerType: "",
     originalTitle,
     originalRole,
     originalTabIndex,
     originalResultText
   };
 
+  scope.addListener(
+    host,
+    "pointerdown",
+    (event: Event) => {
+      if ("pointerType" in event && typeof event.pointerType === "string") {
+        binding.lastPointerType = event.pointerType;
+      }
+    },
+    true
+  );
+
+  scope.addListener(host, "pointerenter", (event: Event) => {
+    if ("pointerType" in event && typeof event.pointerType === "string") {
+      binding.lastPointerType = event.pointerType;
+    }
+  });
+
   scope.addListener(host, "mouseenter", () => {
+    if (isTouchInteraction(binding.lastPointerType)) {
+      return;
+    }
     binding.isPointerInside = true;
     clearCloseTimer(binding);
     void loadPlayerInterpret()
@@ -212,6 +244,9 @@ function bindHost(host: HTMLElement, isFallback: boolean): SubtitleHostBinding |
   });
 
   scope.addListener(host, "mouseleave", () => {
+    if (isTouchInteraction(binding.lastPointerType)) {
+      return;
+    }
     binding.isPointerInside = false;
     scheduleClose(binding);
   });
@@ -225,6 +260,11 @@ function bindHost(host: HTMLElement, isFallback: boolean): SubtitleHostBinding |
       if (target && menu?.contains(target)) {
         return;
       }
+      const pointerType =
+        "pointerType" in event && typeof event.pointerType === "string" && event.pointerType
+          ? event.pointerType
+          : binding.lastPointerType;
+      const useTouchMenu = isTouchInteraction(pointerType);
       event.preventDefault();
       event.stopPropagation();
       void loadPlayerInterpret()
@@ -239,6 +279,9 @@ function bindHost(host: HTMLElement, isFallback: boolean): SubtitleHostBinding |
             if (target.classList.contains("bpx-player-ctrl-subtitle-language-item")) {
               return mod.applyInterpretMenuChoice({ kind: "asr-single" });
             }
+          }
+          if (useTouchMenu) {
+            return mod.togglePlayerInterpretMenu(host);
           }
           return mod.quickTogglePlayerSubtitle(host);
         })

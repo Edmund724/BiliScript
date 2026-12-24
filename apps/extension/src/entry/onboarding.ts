@@ -576,8 +576,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     }
   }
 
+  const tryBilibiliBtn = byId("tryBilibiliBtn", "a");
   const ctaNavLinks = [
-    byId("tryBilibiliBtn", "a"),
+    tryBilibiliBtn,
     byId("skipToBilibiliBtn", "a"),
     byId("tryYoutubeBtn", "a")
   ].filter((el): el is HTMLAnchorElement => Boolean(el));
@@ -1391,6 +1392,14 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           ? "待补充 Key"
           : "未配置";
     }
+    const syncPrimaryCta = (el: HTMLElement | null, isPrimary: boolean): void => {
+      if (!el) return;
+      el.classList.toggle("btn-primary", isPrimary);
+      el.classList.toggle("btn-secondary", !isPrimary);
+    };
+    syncPrimaryCta(aiSaveBtn, !aiReady);
+    syncPrimaryCta(asrSaveBtn, false);
+    syncPrimaryCta(tryBilibiliBtn, aiReady);
 
     const activeAsrId = resolveActiveAsrProviderId(asrList, settings.activeAsrProviderId);
     const activeAsr = asrList.find((p) => p.id === activeAsrId) ?? asrList[0] ?? null;

@@ -1657,5 +1657,15 @@ describe("概览空态手动语音转写（manual-asr）", () => {
     expect(overviewBody().querySelector("button[data-overview-action='manual-asr']")?.textContent).toBe("使用语音转写");
     expect(overviewBody().querySelector("button[data-overview-action='open-transcribe-settings']")?.textContent).toBe("前往设置");
   });
+
+  it("buildCancelledStrip 优先展示 errorText 取消原因并转义 HTML，为空时回退通用文案", async () => {
+    const { buildCancelledStrip } = await import("@biliscript/reader/views/overview-ui");
+    const withReason = buildCancelledStrip({ errorText: "费用护栏已取消 <script>x</script>" });
+    expect(withReason).toContain("费用护栏已取消 &lt;script&gt;x&lt;/script&gt;");
+    expect(withReason).not.toContain("<script>");
+
+    const fallback = buildCancelledStrip({ errorText: "   " });
+    expect(fallback).toContain("已取消概览生成。");
+  });
 });
 

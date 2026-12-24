@@ -27,6 +27,7 @@ export { parsePermissionGrantParams, PERMISSION_GRANT_KEEPALIVE_PORT_NAME, type 
 
 export const PERMISSION_GRANT_WAITING_BUTTON_TEXT = "等待浏览器确认…";
 export const PERMISSION_GRANT_WAITING_STATUS_TEXT = "请在浏览器弹出的权限提示中点击允许…";
+export const PERMISSION_GRANT_RETRY_BUTTON_TEXT = "重试授权";
 export const PERMISSION_GRANT_INVALID_PARAMS_TEXT = "授权参数无效或已失效，请关闭此窗口后重试。";
 const PERMISSION_GRANT_KEEPALIVE_INTERVAL_MS = 18_000;
 
@@ -227,6 +228,23 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
 
   const keepalivePort = reqId ? openPermissionGrantKeepalivePort() : null;
   let settled = false;
+  let requestInFlight = false;
+  let requestSeq = 0;
+
+  const showFailureState = (message: string): void => {
+    requestInFlight = false;
+    allowBtn.disabled = false;
+    allowBtn.removeAttribute("aria-busy");
+    allowBtn.textContent = PERMISSION_GRANT_RETRY_BUTTON_TEXT;
+    cancelBtn.disabled = false;
+    cancelBtn.removeAttribute("aria-busy");
+    if (statusEl) {
+      statusEl.setAttribute("role", "alert");
+      statusEl.dataset.error = "true";
+      statusEl.textContent = message;
+      statusEl.hidden = false;
+    }
+  };
 
   const onWindowKeyDown = (event: KeyboardEvent): void => {
     if (settled || event.key !== "Escape") {
@@ -285,7 +303,10 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
       return;
     }
     settled = true;
+    requestInFlight = false;
+    requestSeq += 1;
     allowBtn.disabled = true;
+    allowBtn.removeAttribute("aria-busy");
     cancelBtn.disabled = true;
     cancelBtn.setAttribute("aria-busy", "true");
     const error = hasOrigins || hasPermissions ? resolveDeniedError() : "已取消域名权限申请";
@@ -293,21 +314,25 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
   };
 
   allowBtn.addEventListener("click", () => {
-    if (settled || !reqId || (!hasOrigins && !hasPermissions)) {
+    if (settled || requestInFlight || !reqId || (!hasOrigins && !hasPermissions)) {
       return;
     }
-    settled = true;
+    requestInFlight = true;
+    const currentSeq = ++requestSeq;
     allowBtn.disabled = true;
     allowBtn.setAttribute("aria-busy", "true");
-    cancelBtn.disabled = true;
+    cancelBtn.disabled = false;
+    cancelBtn.removeAttribute("aria-busy");
     allowBtn.textContent = PERMISSION_GRANT_WAITING_BUTTON_TEXT;
     if (statusEl) {
+      statusEl.setAttribute("role", "status");
+      statusEl.dataset.error = "false";
       statusEl.textContent = PERMISSION_GRANT_WAITING_STATUS_TEXT;
       statusEl.hidden = false;
     }
 
     if (typeof globalThis.chrome?.permissions?.request !== "function") {
-      void replyAndClose(false, "当前环境不支持申请权限");
+      showFailureState("当前环境不支持申请权限");
       return;
     }
 
@@ -323,14 +348,29 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
     try {
       requestTask = globalThis.chrome.permissions.request(requestPayload);
     } catch (error) {
-      void replyAndClose(false, formatError(error));
+      showFailureState(formatError(error));
       return;
     }
 
     void Promise.resolve(requestTask).then(
-      (granted) =>
-        replyAndClose(Boolean(granted), granted ? undefined : resolveDeniedError()),
-      (error) => replyAndClose(false, formatError(error))
+      (granted) => {
+        if (settled || currentSeq !== requestSeq) {
+          return;
+        }
+        if (granted) {
+          settled = true;
+          requestInFlight = false;
+          void replyAndClose(true);
+          return;
+        }
+        showFailureState(resolveDeniedError());
+      },
+      (error) => {
+        if (settled || currentSeq !== requestSeq) {
+          return;
+        }
+        showFailureState(formatError(error));
+      }
     );
   });
 
