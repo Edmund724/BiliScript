@@ -11,6 +11,7 @@ interface Rail {
   travel: number;
   length: number;
   rtl: boolean;
+  lastOffset?: number;
 }
 
 interface Area {
@@ -23,16 +24,23 @@ interface Area {
 const EDGE = 12;
 const MIN_LENGTH = 24;
 
+function layoutClasses(value: string): string {
+  return value.split(/\s+/).filter(name => name !== "is-active" && name !== "hover" && name !== "is-hover").join(" ");
+}
+
 function offset(rail: Rail): number {
   return rail.axis === "y" ? rail.owner.scrollTop : Math.abs(rail.owner.scrollLeft);
 }
 
-function moveThumb(rail: Rail): void {
-  const progress = Math.min(1, Math.max(0, offset(rail) / rail.range));
-  rail.element.style.setProperty("--bs-scroll-offset", `${(rail.rtl ? 1 - progress : progress) * rail.travel}px`);
+function moveThumb(rail: Rail, position: number): void {
+  const progress = Math.min(1, Math.max(0, position / rail.range));
+  const next = Math.round((rail.rtl ? 1 - progress : progress) * rail.travel);
+  if (next === rail.lastOffset) return;
+  rail.lastOffset = next;
+  rail.element.style.setProperty("--bs-scroll-offset", `${next}px`);
 }
 
-function pinHorizontal({ owner, element }: Rail): void {
+function horizontalTranslation(owner: HTMLElement): string {
   const rect = owner.getBoundingClientRect();
   const top = rect.top + owner.clientTop;
   const bottom = top + owner.clientHeight;
@@ -42,12 +50,14 @@ function pinHorizontal({ owner, element }: Rail): void {
     edge = Math.min(edge, parent.getBoundingClientRect().top + parent.clientTop + parent.clientHeight);
     if (parent.hasAttribute("popover")) break;
   }
-  element.style.translate = `0 ${Math.min(0, Math.max(top + EDGE, edge) - bottom)}px`;
+  return `0 ${Math.min(0, Math.max(top + EDGE, edge) - bottom)}px`;
 }
 
 function bindPointer(root: HTMLElement, areas: Map<HTMLElement, Area>, signal: AbortSignal): () => void {
   let hot: Rail | null = null;
   let drag: { rail: Rail; id: number; grab: number } | null = null;
+  const rects = new Map<Rail, DOMRect>();
+  const invalidate = () => rects.clear();
 
   function highlight(next: Rail | null): void {
     if (next === hot) return;
@@ -57,6 +67,7 @@ function bindPointer(root: HTMLElement, areas: Map<HTMLElement, Area>, signal: A
   }
 
   function hit(event: PointerEvent, margin: number): Rail | null {
+    if (!areas.size) return null;
     for (const node of event.composedPath()) {
       if (node === root) break;
       if (!isHtmlElement(node)) continue;
@@ -64,7 +75,11 @@ function bindPointer(root: HTMLElement, areas: Map<HTMLElement, Area>, signal: A
       if (!area) continue;
       for (const rail of [area.y, area.x]) {
         if (!rail) continue;
-        const r = rail.element.getBoundingClientRect();
+        let r = rects.get(rail);
+        if (!r) {
+          r = rail.element.getBoundingClientRect();
+          rects.set(rail, r);
+        }
         if (event.clientX >= r.left - margin && event.clientX <= r.right + margin &&
             event.clientY >= r.top - margin && event.clientY <= r.bottom + margin) return rail;
       }
@@ -96,6 +111,9 @@ function bindPointer(root: HTMLElement, areas: Map<HTMLElement, Area>, signal: A
   }
 
   const options = { capture: true, signal };
+  root.addEventListener("scroll", invalidate, { ...options, passive: true });
+  root.ownerDocument.defaultView?.addEventListener("scroll", invalidate, { signal, passive: true });
+  root.ownerDocument.defaultView?.addEventListener("resize", invalidate, { signal });
   root.addEventListener("pointermove", (event) => {
     if (drag) {
       if (drag.id === event.pointerId) seek(drag.rail, coordinate(event, drag.rail) - drag.grab);
@@ -136,6 +154,7 @@ function bindPointer(root: HTMLElement, areas: Map<HTMLElement, Area>, signal: A
   root.ownerDocument.defaultView?.addEventListener("blur", release, { signal });
   signal.addEventListener("abort", release, { once: true });
   return () => {
+    invalidate();
     if (hot && !hot.element.isConnected) release();
   };
 }
@@ -150,7 +169,7 @@ function createRail(owner: HTMLElement, axis: Axis, floating: boolean): Rail {
   return { element, axis, owner, range: 0, travel: 0, length: 0, rtl: false };
 }
 
-function syncArea(owner: HTMLElement, area: Area): void {
+function measureArea(owner: HTMLElement, area: Area, horizontal: Set<Rail>): () => void {
   const width = owner.clientWidth;
   const height = owner.clientHeight;
   const style = owner.ownerDocument.defaultView?.getComputedStyle(owner);
@@ -159,6 +178,15 @@ function syncArea(owner: HTMLElement, area: Area): void {
   const y = visible && /^(auto|scroll)$/.test(style.overflowY) ? owner.scrollHeight - height : 0;
   const floating = owner.hasAttribute("popover") && owner.matches(":popover-open");
   const rtl = style?.direction === "rtl";
+  const rect = floating ? owner.getBoundingClientRect() : null;
+  const left = (rect?.left ?? owner.offsetLeft) + owner.clientLeft;
+  const top = (rect?.top ?? owner.offsetTop) + owner.clientTop;
+  const scrollTop = owner.scrollTop;
+  const scrollLeft = Math.abs(owner.scrollLeft);
+  const transform = floating ? "none" : style?.transform ?? "none";
+  const zIndex = style?.zIndex === "auto" ? "1" : style?.zIndex ?? "1";
+  const translate = x > 0 && owner.matches("pre,table,.biliscript-md-table-scroll")
+    ? horizontalTranslation(owner) : "";
 
   function sync(axis: Axis, range: number, crossRange: number): void {
     const vertical = axis === "y";
@@ -173,9 +201,6 @@ function syncArea(owner: HTMLElement, area: Area): void {
       if (range <= 0 || track < 2) return;
       rail = area[axis] = createRail(owner, axis, floating);
     }
-    const rect = floating ? owner.getBoundingClientRect() : null;
-    const left = (rect?.left ?? owner.offsetLeft) + owner.clientLeft;
-    const top = (rect?.top ?? owner.offsetTop) + owner.clientTop;
     const limit = area.compact ? track / 2 : track - Math.min(MIN_LENGTH, track / 2);
     const length = Math.min(limit, Math.max(MIN_LENGTH, track * size / (range + size)));
     rail.range = range;
@@ -187,13 +212,19 @@ function syncArea(owner: HTMLElement, area: Area): void {
     css.top = `${top + (vertical ? inset : height - EDGE)}px`;
     css.width = `${vertical ? EDGE : track}px`;
     css.height = `${vertical ? track : EDGE}px`;
-    css.transform = floating ? "none" : style?.transform ?? "none";
-    css.zIndex = style?.zIndex === "auto" ? "1" : style?.zIndex ?? "1";
+    css.transform = transform;
+    css.zIndex = zIndex;
+    if (!vertical) {
+      css.translate = translate;
+      if (translate) horizontal.add(rail);
+    }
     css.setProperty("--bs-scroll-length", `${length}px`);
-    moveThumb(rail);
+    moveThumb(rail, vertical ? scrollTop : scrollLeft);
   }
-  sync("y", y, x);
-  sync("x", x, y);
+  return () => {
+    sync("y", y, x);
+    sync("x", x, y);
+  };
 }
 
 export function bindOverlayScrollbars(root: HTMLElement, selector: string, compact?: string): () => void {
@@ -221,6 +252,7 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
     if (areas.has(node)) return;
     areas.set(node, { compact: !!compact && node.matches(compact), visible: false });
     node.setAttribute("data-biliscript-scrollarea", "");
+    mutations.observe(node, { attributeFilter: ["style"] });
     resize.observe(node);
     intersection.observe(node);
   }
@@ -244,14 +276,12 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
   function sync(): void {
     frame = 0;
     horizontal.clear();
+    const updates: Array<() => void> = [];
     for (const [node, area] of areas) {
-      if (!root.contains(node)) remove(node, area);
-      else if (area.visible) {
-        syncArea(node, area);
-        if (area.x && node.matches("pre,table,.biliscript-md-table-scroll")) horizontal.add(area.x);
-      }
+      if (!root.contains(node)) updates.push(() => remove(node, area));
+      else if (area.visible) updates.push(measureArea(node, area, horizontal));
     }
-    horizontal.forEach(pinHorizontal);
+    for (const update of updates) update();
     releaseDetached();
   }
 
@@ -259,11 +289,27 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
     if (!frame && !signal.aborted) frame = requestFrame(sync);
   }
 
+  function insideArea(target: Node): boolean {
+    const element = isHtmlElement(target) ? target : target.parentElement;
+    const owner = element?.closest<HTMLElement>("[data-biliscript-scrollarea]");
+    return !!owner && areas.has(owner);
+  }
+
   const mutations = new win.MutationObserver(records => {
     for (const record of records) {
-      if (record.attributeName === "style" && (!isHtmlElement(record.target) || !areas.has(record.target))) continue;
-      if (record.attributeName === "class" && isHtmlElement(record.target) && record.target.matches(selector)) {
-        register(record.target);
+      const { target, attributeName } = record;
+      if (attributeName === "style" && (!isHtmlElement(target) || !areas.has(target))) continue;
+      if (record.type === "characterData" && !insideArea(target)) continue;
+      if (attributeName === "class" && isHtmlElement(target)) {
+        if (target.classList.contains("biliscript-reading-item") &&
+            layoutClasses(record.oldValue ?? "") === layoutClasses(target.className)) continue;
+        if (target.matches(selector)) register(target);
+        else if (!insideArea(target)) continue;
+      }
+      if (record.type === "childList") {
+        const nodes = [...record.addedNodes, ...record.removedNodes];
+        if (nodes.every(node => isHtmlElement(node) && node.hasAttribute("data-biliscript-rail"))) continue;
+        if (nodes.every(node => node.nodeType === Node.TEXT_NODE) && !insideArea(target)) continue;
       }
       for (const node of record.addedNodes) {
         if (!isHtmlElement(node) || node.hasAttribute("data-biliscript-rail")) continue;
@@ -275,7 +321,7 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
   });
   mutations.observe(root, {
     subtree: true, childList: true, characterData: true,
-    attributes: true, attributeFilter: ["hidden", "class", "open", "style"]
+    attributeOldValue: true, attributeFilter: ["hidden", "class", "open"]
   });
   root.querySelectorAll<HTMLElement>(selector).forEach(register);
   resize.observe(root);
@@ -284,15 +330,26 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
   root.addEventListener("scroll", (event) => {
     if (!isHtmlElement(event.target)) return;
     const area = areas.get(event.target);
-    if (area?.x) moveThumb(area.x);
-    if (area?.y) moveThumb(area.y);
+    if (area?.x) moveThumb(area.x, offset(area.x));
+    if (area?.y) moveThumb(area.y, offset(area.y));
     for (const rail of horizontal) {
-      if (event.target !== rail.owner && event.target.contains(rail.owner)) pinHorizontal(rail);
+      if (event.target !== rail.owner && event.target.contains(rail.owner)) {
+        rail.element.style.translate = horizontalTranslation(rail.owner);
+      }
     }
   }, options);
-  for (const type of ["input", "toggle", "load", "transitionend", "animationend"]) {
+  for (const type of ["input", "toggle", "load"]) {
     root.addEventListener(type, schedule, options);
   }
+  root.addEventListener("transitionend", event => {
+    if (!isHtmlElement(event.target)) return;
+    if (/^(?:min-|max-)?(?:height|width)$|^(?:padding|margin|grid-template-|visibility)/.test(event.propertyName) ||
+        (["transform", "translate"].includes(event.propertyName) &&
+          (areas.has(event.target) || event.target.querySelector("[data-biliscript-scrollarea]")))) schedule();
+  }, options);
+  root.addEventListener("animationend", event => {
+    if (isHtmlElement(event.target) && areas.has(event.target)) schedule();
+  }, options);
   win.addEventListener("resize", schedule, { signal });
   return () => {
     controller.abort();

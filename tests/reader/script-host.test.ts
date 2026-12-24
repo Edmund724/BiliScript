@@ -265,6 +265,19 @@ describe("script-host 锚点命中", () => {
     });
   });
 
+  it("页面已滚过播放器时，首次发现的下沉右栏仍停靠在播放器下方", async () => {
+    await loadModules();
+    window.innerWidth = 1280;
+    window.innerHeight = 900;
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(640);
+    mountPlayerChain(makeRect(16, -560, 1200, 480));
+    mountAnchor(".right-container", makeRect(860, -60, 350, 1200));
+
+    scriptHost.openScriptHost();
+
+    expect(dockMode(readingView())).toBe("below");
+  });
+
   it("宽屏下沉至播放器下方的右栏锚点被跳过，进入组合降级", async () => {
     await loadModules();
     window.innerWidth = 1280;
@@ -597,6 +610,42 @@ describe("script-host 宽度偏好（05 号票：三种壳层形态）", () => {
 });
 
 describe("script-host 重算时机", () => {
+  it("面板内滚动只降级滤镜，关闭时清除宿主让位状态", async () => {
+    await loadModules();
+    runRafSynchronously();
+    document.body.insertAdjacentHTML("beforeend", '<div class="top-bar"><div class="logo activated"></div></div>');
+    const anchor = mountAnchor(".right-container-inner", makeRect(1520, 80, 360, 2000));
+    scriptHost.openScriptHost();
+    await Promise.resolve();
+    expect(document.body.dataset.biliscriptHostYield).toBe("topbar");
+    const measure = vi.spyOn(anchor, "getBoundingClientRect");
+    const scroller = document.createElement("div");
+    readingView().append(scroller);
+    scroller.dispatchEvent(new Event("scroll"));
+    expect(readingView().dataset.biliscriptScriptScrolling).toBe("1");
+    expect(measure).not.toHaveBeenCalled();
+    scriptHost.closeScriptHost();
+    expect(document.body.dataset.biliscriptHostYield).toBeUndefined();
+  });
+
+  it("贴栏吸顶后连续滚动跳过播放器测量和样式写入，回滚时恢复跟随", async () => {
+    await loadModules();
+    runRafSynchronously();
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(300);
+    const { host } = mountPlayerChain(makeRect(0, -220, 1480, 800));
+    const anchor = mountAnchor(".right-container-inner", makeRect(1540, -220, 360, 2000));
+    scriptHost.openScriptHost();
+    const measure = vi.spyOn(host, "getBoundingClientRect");
+    const write = vi.spyOn(readingView().style, "setProperty");
+    window.dispatchEvent(new Event("scroll"));
+    window.dispatchEvent(new Event("scroll"));
+    expect(measure).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    anchor.getBoundingClientRect = () => makeRect(1540, 30, 360, 2000);
+    window.dispatchEvent(new Event("scroll"));
+    expect(vars(readingView()).top).toBe("30px");
+  });
+
   it("resize/scroll 触发 rAF 合帧重算，rect 变化后变量更新", async () => {
     await loadModules();
     const anchor = mountAnchor(".right-container-inner", makeRect(1520, 80, 360, 2000));
@@ -707,7 +756,7 @@ describe("script-host 重算时机", () => {
     vi.restoreAllMocks();
   });
 
-  it("2s 自查一拍一搜：自查拍内 findScriptAnchor 恰一次（锚点 rect 只量一次）", async () => {
+  it("2s 自查只量一次稳定锚点，不重新查询右栏或播放器", async () => {
     vi.useFakeTimers();
     await loadModules();
     const anchor = mountAnchor(".right-container-inner", makeRect(1520, 80, 360, 2000));
@@ -719,7 +768,8 @@ describe("script-host 重算时机", () => {
     runRafSynchronously();
     vi.advanceTimersByTime(2001);
 
-    expect(querySpy).toHaveBeenCalledTimes(1);
+    expect(querySpy).not.toHaveBeenCalledWith("video");
+    expect(querySpy).not.toHaveBeenCalledWith(".right-container-inner");
     expect(rectSpy).toHaveBeenCalledTimes(1);
     expect(vars(readingView())).toEqual({
       left: "1520px",

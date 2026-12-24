@@ -20,6 +20,7 @@
 
 body[data-biliscript-reader-mode="1"] #biliscript-reading-view {
   position: fixed;
+  contain: layout style;
   left: var(--biliscript-script-left, 16px);
   top: var(--biliscript-script-top, 16px);
   width: var(--biliscript-script-width, auto);
@@ -45,14 +46,7 @@ body.player-full-win #biliscript-reading-view:not([data-biliscript-detached="1"]
   pointer-events: none !important;
 }
 
-body[data-biliscript-reader-mode="1"]:has(
-  .bili-header__bar .v-popover-wrap:hover,
-  .bili-header__bar .v-popover-wrap:focus-within,
-  .bili-header__bar .center-search__bar:focus-within,
-  .top-bar :is(.right-side-item.active, .right-side-item.hover, .logo.activated),
-  .top-bar .bew-popover:not([style*="display: none"]):not([style*="display:none"]),
-  .top-bar :is(#search-dropdown, #search-suggestion, #search-wrap:focus-within)
-) #biliscript-reading-view {
+body[data-biliscript-reader-mode="1"][data-biliscript-host-yield="topbar"] #biliscript-reading-view {
   z-index: var(--biliscript-z-host-yield);
 }
 
@@ -60,30 +54,13 @@ body[data-biliscript-reader-mode="1"]:has(.pswp.pswp--open) #biliscript-reading-
   z-index: var(--biliscript-z-host-yield-high);
 }
 
-body[data-biliscript-reader-mode="1"] .video-note-sidebar-panel:has(.video-note-sidebar-content:not([style*="display: none"]):not([style*="display:none"])),
-body[data-biliscript-reader-mode="1"] .note-pc:not([style*="display: none"]):not([style*="display:none"]) {
+body[data-biliscript-reader-mode="1"][data-biliscript-host-yield="note"] :is(.video-note-sidebar-panel, .note-pc),
+html:not([data-biliscript-bili-wide-dock="1"]) body[data-biliscript-reader-mode="1"][data-biliscript-host-yield="toolbar"] .left-container {
   z-index: var(--biliscript-z-host-yield) !important;
 }
 
-body[data-biliscript-reader-mode="1"]:has(
-  .video-note-sidebar-panel .video-note-sidebar-content:not([style*="display: none"]):not([style*="display:none"]),
-  .note-pc:not([style*="display: none"]):not([style*="display:none"])
-) #biliscript-reading-view {
+body[data-biliscript-reader-mode="1"]:is([data-biliscript-host-yield="note"], [data-biliscript-host-yield="toolbar"]) #biliscript-reading-view {
   z-index: var(--biliscript-z-host-yield-low);
-}
-
-html:not([data-biliscript-bili-wide-dock="1"]) body[data-biliscript-reader-mode="1"]:has(
-  :is(.video-toolbar-right, .bpx-player-control-bottom-right):hover,
-  :is(.video-toolbar-right, .bpx-player-control-bottom-right) :focus-visible,
-  .video-tool-more-popover[aria-hidden="false"]
-) {
-  & .left-container {
-    z-index: var(--biliscript-z-host-yield) !important;
-  }
-
-  & #biliscript-reading-view {
-    z-index: var(--biliscript-z-host-yield-low);
-  }
 }
 
 body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-dock="below"] {
@@ -895,7 +872,13 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   -webkit-backdrop-filter: var(--biliscript-reader-mist-filter);
 }
 
+html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"] #biliscript-reading-view:not([data-biliscript-detached="1"]) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 #biliscript-reading-view .biliscript-reading-script-panel {
+  contain: layout paint;
   background: transparent;
   border-color: transparent;
   box-shadow: none;
@@ -1832,6 +1815,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 }
 
 @scope (#biliscript-reading-view[data-biliscript-script-scrolling="1"]) {
+  :scope#biliscript-reading-view,
   :scope#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-search-preview, .chat-selection-quote-pop, .custom-select-dropdown, .provider-editor-dialog, .provider-editor-fetch-dialog, .biliscript-reading-explain-card-dialog, .biliscript-reading-chat-more-menu, .biliscript-reading-chat-batch-popover, .confirm-dialog, .agent-bridge-install-dialog, .biliscript-md-table-dialog, .biliscript-md-svg-dialog),
   :scope#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown,
   :scope#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-follow-btn,

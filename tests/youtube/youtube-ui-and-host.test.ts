@@ -291,6 +291,7 @@ describe("宿主主题 <html dark> 与主题文案通用化", () => {
     document.documentElement.setAttribute("dark", "");
     expect(hostTheme.detectBilibiliHostTheme(document)).toBe("dark");
     await flushMicrotasks();
+    await new Promise(requestAnimationFrame);
     expect(onChange).toHaveBeenCalledTimes(1);
 
     document.documentElement.setAttribute("dark", "false");

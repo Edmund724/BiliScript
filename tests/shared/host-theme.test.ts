@@ -125,6 +125,22 @@ describe("四模式主题解析与存量兼容", () => {
 });
 
 describe("实时外部监听与首屏防闪烁快照", () => {
+  it("忽略布局变量与溢出样式，同帧主题变化只通知一次", async () => {
+    const onChange = vi.fn();
+    const dispose = watchExternalThemeChanges(onChange);
+    document.documentElement.style.setProperty("--biliscript-bili-wide-area-width", "800px");
+    document.body.style.overflow = "hidden";
+    await new Promise(requestAnimationFrame);
+    expect(onChange).not.toHaveBeenCalled();
+    document.body.style.backgroundColor = "black";
+    await Promise.resolve();
+    document.documentElement.style.colorScheme = "dark";
+    await Promise.resolve();
+    await new Promise(requestAnimationFrame);
+    dispose();
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
   beforeEach(() => {
     clearHostThemeDom();
   });

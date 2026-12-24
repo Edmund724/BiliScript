@@ -514,6 +514,7 @@
 
   .biliscript-reading-script-panel:not([data-biliscript-settings-open="1"]) > #biliscript-reading-tabbody-subtitle[hidden]:not([data-biliscript-closing="1"]) {
     display: flex;
+    content-visibility: hidden;
     opacity: 0;
     pointer-events: none;
     z-index: var(--biliscript-z-behind);
@@ -589,8 +590,6 @@
     overflow-x: hidden;
     overflow-y: auto;
     pointer-events: auto;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--bs-top-mask, 10px), #000 calc(100% - 10px), transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--bs-top-mask, 10px), #000 calc(100% - 10px), transparent 100%);
   }
 
   .biliscript-ocr-line,
@@ -3246,8 +3245,6 @@
     overflow-x: hidden;
     overflow-y: auto;
     pointer-events: auto;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--bs-top-mask, 10px), #000 calc(100% - 10px), transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--bs-top-mask, 10px), #000 calc(100% - 10px), transparent 100%);
   }
 
   .biliscript-reading-ov-toolbar {
@@ -5930,13 +5927,19 @@ body:has(#movie_player.ytp-fullscreen) #biliscript-reading-view:not([data-bilisc
   --bs-exit-blur: var(--biliscript-scroll-exit-blur-compact, 0px);
 }
 
+#biliscript-reading-view :is(.biliscript-reading-subtitle, .biliscript-reading-overview) {
+  --bs-scroll-gradient: linear-gradient(to bottom, transparent 0, currentColor var(--biliscript-scroll-exit-mask, 32px), currentColor calc(100% - 10px), transparent 100%);
+  -webkit-mask-image: var(--bs-edge-mask, none);
+  mask-image: var(--bs-edge-mask, none);
+}
+
 #biliscript-reading-view .biliscript-reading-subtitle[data-scroll-exit-lite="1"][data-scroll-top="1"] {
-  --bs-top-mask: var(--biliscript-scroll-exit-mask, 32px);
+  --bs-edge-mask: var(--bs-scroll-gradient);
 }
 
 @supports not ((animation-timeline: view()) and (animation-range: exit-crossing 0% exit-crossing 100%)) {
   #biliscript-reading-view :is(.biliscript-reading-subtitle, .biliscript-reading-overview)[data-scroll-top="1"] {
-    --bs-top-mask: var(--biliscript-scroll-exit-mask, 32px);
+    --bs-edge-mask: var(--bs-scroll-gradient);
   }
 
   #biliscript-reading-view .biliscript-reading-explain-card-content[data-scroll-top="1"] {

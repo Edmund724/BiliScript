@@ -352,16 +352,14 @@ export function watchExternalThemeChanges(
   }
 
   let disposed = false;
-  let scheduled = false;
+  const win = doc.defaultView;
+  let frame: number | undefined;
   const notify = () => {
-    if (disposed) return;
-    if (scheduled) return;
-    scheduled = true;
-    queueMicrotask(() => {
-      scheduled = false;
-      if (!disposed) {
-        onChange();
-      }
+    if (disposed || frame !== undefined) return;
+    if (!win?.requestAnimationFrame) return onChange();
+    frame = win.requestAnimationFrame(() => {
+      frame = undefined;
+      if (!disposed) onChange();
     });
   };
 
@@ -384,20 +382,40 @@ export function watchExternalThemeChanges(
     doc?.documentElement?.getAttribute("data-biliscript-onboarding") === "1" ||
     doc?.documentElement?.getAttribute("data-biliscript-side-panel") === "1";
   if (!isStandaloneExtensionPage && typeof MutationObserver === "function" && doc?.documentElement) {
-    observer = new MutationObserver(notify);
+    const inlineTheme = ({ style }: HTMLElement) => [
+      style.backgroundColor, style.color, style.colorScheme,
+      style.getPropertyValue("--bew-bg"), style.getPropertyValue("--bg1")
+    ].join("|");
+    const surfaces = new Map<Node, string>();
+    observer = new MutationObserver(records => {
+      let changed = false;
+      for (const { target, attributeName } of records) {
+        if (attributeName !== "style") {
+          changed = true;
+          continue;
+        }
+        const next = inlineTheme(target === doc.body ? doc.body : doc.documentElement);
+        if (surfaces.get(target) === next) continue;
+        surfaces.set(target, next);
+        changed = true;
+      }
+      if (changed) notify();
+    });
     const observeOpts: MutationObserverInit = {
       attributes: true,
       attributeFilter: HOST_THEME_OBSERVED_ATTRS
     };
-    observer.observe(doc.documentElement, observeOpts);
-    if (doc.body) {
-      observer.observe(doc.body, observeOpts);
+    for (const node of [doc.documentElement, doc.body]) {
+      if (!node) continue;
+      surfaces.set(node, inlineTheme(node));
+      observer.observe(node, observeOpts);
     }
   }
 
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    if (frame !== undefined) win?.cancelAnimationFrame(frame);
     if (observer) {
       observer.disconnect();
       observer = null;

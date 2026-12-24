@@ -19,6 +19,7 @@ import {
 } from "../youtube/host-adapter.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { ensureReaderShell } from "./lazy-shell.js";
+import { bindHostYieldController } from "./host-yield.js";
 import {
   bindPanelResizeHandle,
   clearPanelResizeVisualState
@@ -121,6 +122,8 @@ let rootResizeObserver: ResizeObserver | null = null;
 let lastObservedViewportWidth = 0;
 let lastObservedInnerWidth = 0;
 let observedAnchor: Element | null = null;
+let pinnedAnchor: { left: number; width: number; rightBound: number; custom: number | null } | null = null;
+let recheckHostYield: (() => void) | null = null;
 let observedYoutubePlayer: Element | null = null;
 let observedYoutubeFlexy: Element | null = null;
 let youtubeFlexyObserver: MutationObserver | null = null;
@@ -353,6 +356,8 @@ export function closeScriptHost(): void {
   lastObservedViewportWidth = 0;
   lastObservedInnerWidth = 0;
   observedAnchor = null;
+  pinnedAnchor = null;
+  recheckHostYield = null;
   observedYoutubePlayer = null;
   observedYoutubeFlexy = null;
   youtubeFlexyObserver = null;
@@ -493,6 +498,8 @@ function bindScriptHostListeners(scope: DisposableContext): void {
     bindYoutubeWatchFlexyObserver(scope);
   } else {
     bindBiliPlayerObserver(scope);
+    recheckHostYield = bindHostYieldController(scope);
+    scope.addListener(document.getElementById(ids.readingView), "scroll", markScriptScrolling, { capture: true, passive: true });
   }
   scope.addListener(document, "fullscreenchange", onFullscreenChange);
   scope.addListener(document, "webkitfullscreenchange", onFullscreenChange);
@@ -508,9 +515,22 @@ function requestScriptLayout(): void {
   scheduleScriptLayout();
 }
 
-function onScriptScroll(): void {
+function onScriptScroll(event: Event): void {
+  if (event.target instanceof Element) return;
+  const stable = layoutRafId || (lastSnapshot?.values[1] === "0px" && stablePinnedAnchor());
   markScriptScrolling();
-  requestScriptLayout();
+  if (!stable) requestScriptLayout();
+}
+
+function stablePinnedAnchor(): boolean {
+  if (!pinnedAnchor || !observedAnchor?.isConnected || lastSnapshot?.mode !== "pinned" ||
+      !canPinInViewport() || isBiliWidescreenMode() || isFestivalPage()) return false;
+  const rect = observedAnchor.getBoundingClientRect();
+  const top = clampTopIntoViewport(rect.top);
+  return rect.left === pinnedAnchor.left && rect.width === pinnedAnchor.width &&
+    getViewportRightBound() === pinnedAnchor.rightBound && getCustomPanelWidth() === pinnedAnchor.custom &&
+    lastSnapshot.values[1] === `${Math.round(top)}px` &&
+    lastSnapshot.values[3] === `${Math.round(window.innerHeight - top)}px`;
 }
 
 function markScriptScrolling(): void {
@@ -547,7 +567,7 @@ function endScriptScroll(): void {
   );
 }
 
-function scheduleScriptLayout(finding?: AnchorFinding): void {
+function scheduleScriptLayout(): void {
   if (isReaderDetached()) {
     return;
   }
@@ -557,7 +577,7 @@ function scheduleScriptLayout(finding?: AnchorFinding): void {
   let finished = false;
   const run = () => {
     finished = true;
-    runScriptLayout(finding);
+    runScriptLayout();
   };
   const rafId = hostScope
     ? hostScope.requestAnimationFrame(run)
@@ -565,12 +585,12 @@ function scheduleScriptLayout(finding?: AnchorFinding): void {
   layoutRafId = finished ? 0 : rafId;
 }
 
-function runScriptLayout(finding?: AnchorFinding): void {
+function runScriptLayout(): void {
   layoutRafId = 0;
   if (isReaderDetached() || !document.getElementById(ids.readingView)) {
     return;
   }
-  applyScriptRect(finding);
+  applyScriptRect();
 }
 
 function checkReanchor(): void {
@@ -580,9 +600,13 @@ function checkReanchor(): void {
   if (isYoutubeSite()) {
     bindYoutubeWatchFlexyObserver(hostScope);
   } else {
+    recheckHostYield?.();
+    const previous = observedBiliPlayer;
     bindBiliPlayerObserver(hostScope);
+    if (previous === observedBiliPlayer && (stablePinnedAnchor() ||
+        (isBiliWidescreenMode() && document.documentElement.hasAttribute(BILI_WIDE_DOCK_ROOT_ATTR)))) return;
   }
-  scheduleScriptLayout(findScriptAnchor() ?? undefined);
+  scheduleScriptLayout();
 }
 
 type AnchorFinding = { anchor: Element; rect: DOMRect; playerRect?: DOMRect | null } | null;
@@ -606,26 +630,22 @@ function findScriptAnchor(): AnchorFinding {
     return playerRect;
   };
   const scrollY = Math.max(0, Number(window.scrollY) || 0);
-  for (const selector of ANCHOR_SELECTORS) {
-    const candidate = document.querySelector(selector);
-    if (!candidate) {
-      continue;
-    }
+  function inspect(candidate: Element): AnchorFinding {
     const rect = candidate.getBoundingClientRect();
     if (rect.width < ANCHOR_MIN_WIDTH) {
-      continue;
+      return null;
     }
     if (rect.left < 0 || viewportRight - rect.left < ANCHOR_MIN_VISIBLE_WIDTH) {
-      continue;
+      return null;
     }
     const needsPlayerCheck =
       rect.right > viewportRight ||
       rect.top >= ANCHOR_BELOW_PLAYER_CHECK_MIN_TOP ||
-      scrollY > 0;
+      (scrollY > 0 && (candidate !== observedAnchor || rect.top > 0));
     if (needsPlayerCheck) {
       const activePlayer = resolvePlayerRect();
       if (activePlayer && rect.top >= activePlayer.bottom - ANCHOR_BELOW_PLAYER_TOLERANCE) {
-        continue;
+        return null;
       }
     }
     return {
@@ -633,6 +653,16 @@ function findScriptAnchor(): AnchorFinding {
       rect,
       ...(playerRect !== undefined ? { playerRect } : {})
     };
+  }
+  if (observedAnchor?.isConnected) {
+    const cached = inspect(observedAnchor);
+    if (cached) return cached;
+  }
+  for (const selector of ANCHOR_SELECTORS) {
+    const candidate = document.querySelector(selector);
+    if (!candidate || candidate === observedAnchor) continue;
+    const found = inspect(candidate);
+    if (found) return found;
   }
   return null;
 }
@@ -660,7 +690,7 @@ function observeScriptAnchor(anchor: Element | null): void {
   }
 }
 
-function applyScriptRect(finding?: AnchorFinding): void {
+function applyScriptRect(): void {
   if (isReaderDetached()) {
     return;
   }
@@ -670,6 +700,7 @@ function applyScriptRect(finding?: AnchorFinding): void {
   }
   lastObservedViewportWidth = getViewportRightBound();
   lastObservedInnerWidth = typeof window !== "undefined" ? window.innerWidth : 0;
+  pinnedAnchor = null;
 
   const youtubeSite = isYoutubeSite();
   if (youtubeSite) {
@@ -722,7 +753,7 @@ function applyScriptRect(finding?: AnchorFinding): void {
   }
   clearBiliWideDockLayout(document);
 
-  const found = finding ?? findScriptAnchor();
+  const found = findScriptAnchor();
   const anchor = found?.anchor ?? null;
   if (anchor !== observedAnchor) {
     observeScriptAnchor(anchor);
@@ -732,6 +763,11 @@ function applyScriptRect(finding?: AnchorFinding): void {
   const canPin = canPinInViewport();
   if (anchorRect && canPin) {
     const rect = clampAnchorRect(anchorRect, found?.playerRect);
+    if (!youtubeSite) {
+      pinnedAnchor = {
+        left: anchorRect.left, width: anchorRect.width, rightBound: lastObservedViewportWidth, custom: getCustomPanelWidth()
+      };
+    }
     applyDockedRect(readingView, rect, "pinned");
     return;
   }
@@ -1023,15 +1059,15 @@ function applyDockedRect(
   if (lastSnapshot?.mode === mode && lastSnapshot.values.join() === values.join()) {
     return;
   }
+  const previous = lastSnapshot;
   lastSnapshot = { mode, values };
-  if (mode === "pinned") {
-    readingView.removeAttribute(SCRIPT_DOCK_ATTR);
-  } else {
-    readingView.setAttribute(SCRIPT_DOCK_ATTR, mode);
+  if (previous?.mode !== mode) {
+    if (mode === "pinned") readingView.removeAttribute(SCRIPT_DOCK_ATTR);
+    else readingView.setAttribute(SCRIPT_DOCK_ATTR, mode);
   }
   SCRIPT_VARS.forEach((name, index) => {
     const value = values[index];
-    if (value !== undefined) {
+    if (value !== undefined && previous?.values[index] !== value) {
       readingView.style.setProperty(SCRIPT_VAR_PREFIX + name, value);
     }
   });
