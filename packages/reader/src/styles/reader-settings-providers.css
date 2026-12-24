@@ -1,8 +1,40 @@
 @scope (#biliscript-reading-view) {
+  .provider-editor-linked-credential-btn,
+  .provider-editor-fetch-retry {
+    transition-property: background, transform, border-color;
+    transition-duration: var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-instant);
+    transition-timing-function: var(--biliscript-ease-out);
+  }
+
+  .provider-editor-save,
+  .provider-editor-fetch-confirm {
+    transition: transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+  }
+
+  .provider-editor-model-result[data-state="loading"],
+  .provider-editor-fetch-spinner {
+    animation: biliscript-model-test-spin calc(var(--biliscript-motion-duration-pulse) / 2) linear infinite;
+  }
+
+  .provider-editor-close,
+  .provider-editor-delete,
+  .provider-editor-test,
+  .provider-editor-cancel,
+  .provider-editor-fetch,
+  .provider-editor-model-test,
+  .provider-editor-model-remove,
+  .provider-editor-model-add,
+  .provider-editor-fetch-cancel,
+  .biliscript-reading-settings-host .provider-row-edit {
+    transition-property: background, transform, color;
+    transition-duration: var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-instant);
+    transition-timing-function: var(--biliscript-ease-out);
+  }
+
   .provider-editor-host {
     position: absolute;
     inset: 0;
-    z-index: 40;
+    z-index: var(--biliscript-z-dropdown);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -28,7 +60,7 @@
     corner-shape: var(--biliscript-corner-shape);
     border: 1px solid var(--biliscript-reader-border);
     background: var(--biliscript-reader-surface);
-    box-shadow: var(--biliscript-reader-shadow);
+    box-shadow: var(--biliscript-shadow-modal);
   }
 
   .provider-editor-form {
@@ -49,7 +81,7 @@
 
   .provider-editor-head {
     position: relative;
-    z-index: 2;
+    z-index: var(--biliscript-z-raised-2);
     isolation: isolate;
     flex: 0 0 auto;
     display: flex;
@@ -71,7 +103,7 @@
     pointer-events: none;
     opacity: 0;
     background: var(--biliscript-subpage-scrim-gradient);
-    transition: opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
+    transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .provider-editor-head[data-biliscript-scrolled="1"]::after {
@@ -101,7 +133,6 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
   }
 
   .provider-editor-close svg {
@@ -130,7 +161,6 @@
     align-items: center;
     gap: var(--bs-gap-detail);
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
   }
 
   .provider-editor-delete svg {
@@ -149,7 +179,7 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scroll-padding-top: calc(var(--biliscript-subpage-nav-fade, 20px) + var(--biliscript-space-sm, 8px));
+    scroll-padding-top: calc(var(--biliscript-subpage-nav-fade, var(--biliscript-space-xl)) + var(--biliscript-space-sm));
     display: flex;
     flex-direction: column;
     gap: var(--bs-gap-item);
@@ -310,7 +340,6 @@
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
   }
 
   :is(.provider-editor-test, .provider-editor-fetch, .provider-editor-model-test):hover:not(:disabled) {
@@ -415,7 +444,6 @@
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, border-color 0.15s;
   }
 
   .provider-editor-foot {
@@ -449,7 +477,6 @@
     font: inherit;
     font-size: var(--btn-font-size);
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
   }
 
   .provider-editor-cancel:hover:not(:disabled) {
@@ -469,7 +496,6 @@
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     cursor: pointer;
-    transition: transform 100ms ease-out;
   }
 
   .provider-editor-save:hover:not(:disabled) {
@@ -502,7 +528,6 @@
     justify-content: center;
     gap: var(--bs-gap-detail);
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
   }
 
   .provider-editor-fetch svg {
@@ -538,7 +563,9 @@
     corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-card);
     color: var(--biliscript-reader-text);
-    transition: border-color 0.15s, box-shadow 0.15s;
+    transition-property: border-color, box-shadow;
+    transition-duration: var(--biliscript-motion-duration-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   :scope#biliscript-reading-view .provider-editor-model-box:focus-within {
@@ -546,7 +573,7 @@
   }
 
   :scope:not([data-palette="editorial"]) .provider-editor-model-box:focus-within {
-    box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft);
+    box-shadow: var(--biliscript-shadow-focus);
   }
 
   :scope#biliscript-reading-view .provider-editor-model-box .provider-editor-model-value {
@@ -663,7 +690,6 @@
     border: 2px solid var(--biliscript-reader-accent);
     border-top-color: transparent;
     border-radius: var(--biliscript-radius-circle);
-    animation: biliscript-model-test-spin 0.8s linear infinite;
   }
 
   .provider-editor-model-result[data-state="ok"] {
@@ -702,7 +728,6 @@
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
   }
 
   .provider-editor-model-remove {
@@ -720,7 +745,6 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: transform 100ms ease-out, color 150ms ease-out, background 150ms ease-out;
   }
 
   .provider-editor-model-remove:hover:not(:disabled) {
@@ -782,7 +806,6 @@
     font: inherit;
     font-size: var(--btn-font-size);
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
   }
 
   .provider-editor-model-add:hover:not(:disabled) {
@@ -851,7 +874,6 @@
     border: 2px solid var(--biliscript-reader-accent);
     border-top-color: transparent;
     border-radius: var(--biliscript-radius-circle);
-    animation: biliscript-model-test-spin 0.8s linear infinite;
   }
 
   .provider-editor-fetch-dialog input[type="text"] {
@@ -1002,7 +1024,6 @@
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, border-color 0.15s;
   }
 
   .provider-editor-fetch-foot {
@@ -1024,7 +1045,6 @@
     font: inherit;
     font-size: var(--btn-font-size);
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
   }
 
   :is(
@@ -1054,7 +1074,6 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
-    transition: transform 100ms ease-out;
   }
 
   .provider-editor-fetch-confirm:hover:not(:disabled) {
@@ -1074,7 +1093,6 @@
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
   }
 
   :is(
@@ -1181,7 +1199,7 @@
 
     .provider-editor-model-result[data-state="loading"],
     .provider-editor-fetch-spinner {
-      animation-duration: 6s;
+      animation-duration: calc(var(--biliscript-motion-duration-pulse) * 3.75);
     }
   }
 }

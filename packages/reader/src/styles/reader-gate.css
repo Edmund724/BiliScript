@@ -1124,10 +1124,15 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 
   :scope#biliscript-reading-view :is(.provider-editor-dialog input[type="text"], .provider-editor-dialog input[type="password"], .provider-editor-fetch-dialog input[type="text"]),
   :scope#biliscript-reading-view .provider-editor-dialog select,
-  :scope#biliscript-reading-view .provider-editor-dialog .custom-select-trigger:where(:not(:disabled, [aria-busy="true"])) {
-    border: 1px solid var(--biliscript-reader-border);
+  :scope#biliscript-reading-view .provider-editor-dialog .custom-select-trigger {
     border-radius: var(--biliscript-radius-md);
     corner-shape: var(--biliscript-corner-shape);
+  }
+
+  :scope#biliscript-reading-view :is(.provider-editor-dialog input[type="text"], .provider-editor-dialog input[type="password"], .provider-editor-fetch-dialog input[type="text"]),
+  :scope#biliscript-reading-view .provider-editor-dialog select,
+  :scope#biliscript-reading-view .provider-editor-dialog .custom-select-trigger:where(:not(:disabled, [aria-busy="true"])) {
+    border: 1px solid var(--biliscript-reader-border);
     background: var(--biliscript-reader-card);
     box-shadow: none;
   }
