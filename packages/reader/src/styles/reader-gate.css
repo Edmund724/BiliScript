@@ -160,6 +160,7 @@ html[data-biliscript-panel-resizing="1"] * {
 html[data-biliscript-reader-mode="1"],
 body[data-biliscript-reader-mode="1"],
 :root[data-biliscript-onboarding="1"],
+:root[data-biliscript-side-panel="1"],
 .biliscript-screenshot-overlay,
 #biliscript-host-confirm-portal,
 #biliscript-reading-view {
@@ -429,6 +430,7 @@ body[data-biliscript-reader-mode="1"],
 }
 
 :root[data-biliscript-onboarding="1"][data-theme="dark"],
+:root[data-biliscript-side-panel="1"][data-theme="dark"],
 html[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
 body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
 .biliscript-screenshot-overlay[data-theme="dark"],
@@ -522,6 +524,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
 }
 
 :root[data-biliscript-onboarding="1"][data-palette="editorial"],
+:root[data-biliscript-side-panel="1"][data-palette="editorial"],
 html[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"],
 body[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"],
 .biliscript-screenshot-overlay[data-palette="editorial"],
@@ -583,6 +586,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"
 }
 
 :root[data-biliscript-onboarding="1"][data-theme="dark"][data-palette="editorial"],
+:root[data-biliscript-side-panel="1"][data-theme="dark"][data-palette="editorial"],
 html[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-biliscript-reader-palette="editorial"],
 body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-biliscript-reader-palette="editorial"],
 .biliscript-screenshot-overlay[data-theme="dark"][data-palette="editorial"],
@@ -647,7 +651,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-biliscript-onboarding="1"]:not([data-theme]) {
+  :root[data-biliscript-onboarding="1"]:not([data-theme]),
+  :root[data-biliscript-side-panel="1"]:not([data-theme]) {
     color-scheme: dark;
     --biliscript-reader-surface: var(--biliscript-primitive-color-dark-gray-950);
     --biliscript-reader-surface-2: var(--biliscript-primitive-color-dark-gray-900);
@@ -1584,6 +1589,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   html[data-biliscript-reader-mode="1"],
   body[data-biliscript-reader-mode="1"],
   :root[data-biliscript-onboarding="1"],
+  :root[data-biliscript-side-panel="1"],
   #biliscript-host-confirm-portal#biliscript-host-confirm-portal,
   #biliscript-reading-view#biliscript-reading-view {
     --biliscript-reader-overlay-bg: var(--biliscript-reader-surface);
@@ -1601,6 +1607,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   html[data-biliscript-reader-mode="1"]:not([data-biliscript-reader-theme="dark"]):not([data-biliscript-reader-palette="editorial"]),
   body[data-biliscript-reader-mode="1"]:not([data-biliscript-reader-theme="dark"]):not([data-biliscript-reader-palette="editorial"]),
   :root[data-biliscript-onboarding="1"]:not([data-theme="dark"]):not([data-palette="editorial"]),
+  :root[data-biliscript-side-panel="1"]:not([data-theme="dark"]):not([data-palette="editorial"]),
   #biliscript-host-confirm-portal#biliscript-host-confirm-portal:not([data-theme="dark"]):not([data-palette="editorial"]),
   #biliscript-reading-view#biliscript-reading-view:not([data-theme="dark"]):not([data-palette="editorial"]) {
     --biliscript-reader-mist-surface: var(--biliscript-reader-surface-2);
@@ -1625,6 +1632,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   html[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"]:not([data-biliscript-reader-palette="editorial"]),
   body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"]:not([data-biliscript-reader-palette="editorial"]),
   :root[data-biliscript-onboarding="1"][data-theme="dark"]:not([data-palette="editorial"]),
+  :root[data-biliscript-side-panel="1"][data-theme="dark"]:not([data-palette="editorial"]),
   #biliscript-host-confirm-portal#biliscript-host-confirm-portal[data-theme="dark"]:not([data-palette="editorial"]),
   #biliscript-reading-view#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) {
     --biliscript-reader-mist-surface: var(--biliscript-reader-surface);

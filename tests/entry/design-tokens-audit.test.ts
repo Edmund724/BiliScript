@@ -76,7 +76,11 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       "interpret-subtitles.css",
       "offline-asr.css",
       "onboarding.css",
-      "permission-grant.css"
+      "permission-grant.css",
+      "credential-transfer.css",
+      "side-panel.css",
+      "components/chat-turns.css",
+      "components/overlay-scrollbar.css"
     ];
 
     it("业务布局的同级间距通过令牌赋值", () => {
@@ -298,6 +302,34 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       }
 
       expect(violations, `业务样式中发现未收敛的裸数字 RGBA：\n${violations.join("\n")}`).toEqual([]);
+    });
+
+    it("业务样式中 var(--biliscript-primitive-*-rgb, <fallback>) 回退值与 tokens-primitive.css 保持一致", () => {
+      const primitiveCss = stripCssComments(readStyleFile("packages/reader/src/styles/tokens-primitive.css"));
+      const expectedRgb = new Map<string, string>();
+      for (const match of primitiveCss.matchAll(/(--biliscript-primitive-[\w-]+-rgb):\s*([^;]+);/g)) {
+        expectedRgb.set(match[1], match[2].trim().replace(/\s+/g, " "));
+      }
+
+      const mismatches: string[] = [];
+      for (const fileName of AUDITED_STYLES) {
+        const content = stripCssCommentsKeepLines(readStyleFile(stylePath(fileName)));
+        const lines = content.split("\n");
+        lines.forEach((line, idx) => {
+          for (const match of line.matchAll(/var\((--biliscript-primitive-[\w-]+-rgb)\s*,\s*([^)]+)\)/g)) {
+            const token = match[1];
+            const fallback = match[2].trim().replace(/\s+/g, " ");
+            const expected = expectedRgb.get(token);
+            if (!expected) {
+              mismatches.push(`${fileName}:${idx + 1}: 未在 tokens-primitive.css 定义的通道变量 ${token}`);
+            } else if (fallback !== expected) {
+              mismatches.push(`${fileName}:${idx + 1}: ${token} 回退值为 ${fallback}，应为 ${expected}`);
+            }
+          }
+        });
+      }
+
+      expect(mismatches, `发现与 tokens-primitive.css 不一致的 RGB 回退值：\n${mismatches.join("\n")}`).toEqual([]);
     });
   });
 

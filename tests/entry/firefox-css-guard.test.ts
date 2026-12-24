@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { listStyleFiles, normalizeCss, readStyleFile, stylePath, stripCssComments } from "./css-token-test-utils.js";
 
 const MOZ_SUPPORTS_HEADER = "@supports (-moz-appearance: none)";
-const OVERLAY = "packages/reader/src/styles/components/overlay-scrollbar.css";
+const OVERLAY = "components/overlay-scrollbar.css";
 
 function readStyle(fileName: string): string {
-  return stripCssComments(readStyleFile(fileName === OVERLAY ? OVERLAY : stylePath(fileName)));
+  return stripCssComments(readStyleFile(stylePath(fileName)));
 }
 
 function findCrossBrowserScrollbarProps(fileName: string) {
@@ -39,7 +39,7 @@ function findCrossBrowserScrollbarProps(fileName: string) {
 
 describe("Firefox CSS 渐进适配守卫", () => {
   it("Firefox 特性查询外仅允许悬浮滚动条组件隐藏已接管区域和输入背景层的原生条", () => {
-    expect([...listStyleFiles(), OVERLAY].flatMap(findCrossBrowserScrollbarProps)).toEqual([{
+    expect(listStyleFiles().flatMap(findCrossBrowserScrollbarProps)).toEqual([{
       fileName: OVERLAY,
       selector: "[data-biliscript-scrollarea], #biliscript-reading-view .chat-input-backdrop",
       declaration: "scrollbar-width: none !important"

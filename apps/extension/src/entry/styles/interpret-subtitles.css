@@ -207,6 +207,17 @@
   }
 }
 
+@media (forced-colors: active) {
+  .biliscript-interpret-subtitle-original,
+  .biliscript-interpret-subtitle-translation,
+  .biliscript-interpret-notice {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+    text-shadow: none;
+  }
+}
+
 [data-biliscript-subtitle-takeover="true"] .bpx-player-subtitle-wrap,
 [data-biliscript-subtitle-takeover="true"] .bpx-player-subtitle-panel-wrap,
 [data-biliscript-subtitle-takeover="true"] .bilibili-player-video-subtitle,

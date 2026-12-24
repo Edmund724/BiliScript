@@ -247,24 +247,31 @@
   text-align: start;
 }
 
-#biliscript-reading-view .custom-select-trigger:disabled {
-  cursor: default;
-}
-
-#biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-row.is-disabled .custom-select-trigger {
+#biliscript-reading-view .custom-select-trigger:disabled:not([aria-busy="true"]) {
+  border-color: var(--btn-disabled-border, transparent);
+  background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg));
+  color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text));
+  box-shadow: var(--btn-disabled-shadow, none);
+  opacity: 1;
   cursor: not-allowed;
 }
 
-#biliscript-reading-view .custom-select-trigger:disabled .custom-select-value,
-#biliscript-reading-view .custom-select-trigger:disabled .custom-select-arrow {
-  opacity: 0.45;
+#biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-row.is-disabled .custom-select-trigger:not([aria-busy="true"]) {
+  cursor: not-allowed;
 }
 
-#biliscript-reading-view .custom-select-trigger:disabled:active {
+#biliscript-reading-view .custom-select-trigger:disabled:not([aria-busy="true"]) .custom-select-value,
+#biliscript-reading-view .custom-select-trigger:disabled:not([aria-busy="true"]) .custom-select-arrow {
+  color: inherit;
+  opacity: 1;
+}
+
+#biliscript-reading-view .custom-select-trigger:is(:disabled, [aria-busy="true"]):active {
   transform: none;
 }
 
 #biliscript-reading-view .custom-select-trigger[aria-busy="true"] {
+  opacity: 1;
   cursor: wait;
 }
 
@@ -337,6 +344,18 @@
 #biliscript-reading-view .custom-select-option:active:is(#biliscript-reading-view[data-biliscript-script-resizing="1"] *, html[data-biliscript-panel-resizing="1"] *),
 #biliscript-reading-view .custom-select-trigger:active:is(#biliscript-reading-view[data-biliscript-script-resizing="1"] *, html[data-biliscript-panel-resizing="1"] *) {
   transform: none;
+}
+
+@media (forced-colors: active) {
+  #biliscript-reading-view .custom-select-trigger:disabled:not([aria-busy="true"]) {
+    border-color: GrayText;
+    background: Canvas;
+    color: GrayText;
+  }
+
+  #biliscript-reading-view .custom-select-trigger[aria-busy="true"] {
+    border-color: CanvasText;
+  }
 }
 
 

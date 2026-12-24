@@ -425,7 +425,7 @@
     gap: var(--bs-gap-related);
     padding: var(--biliscript-space-xs) var(--biliscript-space-xs) var(--biliscript-space-xs) var(--biliscript-space-md);
     border: 0;
-    border-radius: var(--biliscript-radius-panel-inner);
+    border-radius: max(4px, calc(var(--biliscript-radius-panel) - var(--biliscript-space-lg) - 1px));
     corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-surface-2);
   }
@@ -646,7 +646,7 @@
   }
 
   .biliscript-config-backup-mode-option input[type="radio"] {
-    margin: 2px 0 0;
+    margin: var(--biliscript-space-xs) 0 0;
     accent-color: var(--biliscript-reader-accent);
   }
 
@@ -1982,6 +1982,11 @@
   }
 
   .biliscript-shortcut-key-btn[data-empty="0"]:active:not(:disabled) {
+    box-shadow: none;
+  }
+
+  .provider-editor-host .ai-provider-model-search-input:focus,
+  .biliscript-shortcut-key-btn[data-recording="1"] {
     box-shadow: none;
   }
 }

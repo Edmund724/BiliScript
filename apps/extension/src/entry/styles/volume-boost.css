@@ -6,24 +6,24 @@
   --volume-panel-bottom: 41px;
   --volume-panel-width: 32px;
   --volume-panel-padding: 0;
-  --volume-panel-bg: rgba(var(--biliscript-primitive-color-gray-950-rgb, 20, 20, 20), 0.9);
-  --volume-panel-color: rgb(var(--biliscript-primitive-color-dark-gray-100-rgb, 229, 233, 239));
+  --volume-panel-bg: rgba(var(--biliscript-primitive-color-gray-950-rgb, 20, 23, 28), 0.9);
+  --volume-panel-color: rgb(var(--biliscript-primitive-color-dark-gray-100-rgb, 234, 236, 239));
   --volume-panel-radius-factor: 0.5;
   --volume-panel-opacity: 1;
-  --volume-value-color: rgb(var(--biliscript-primitive-color-dark-gray-100-rgb, 229, 233, 239));
+  --volume-value-color: rgb(var(--biliscript-primitive-color-dark-gray-100-rgb, 234, 236, 239));
   --volume-value-height: 28px;
   --volume-value-margin: 2px;
   --volume-slider-height: 60px;
   --volume-slider-width: 32px;
   --volume-track-size: 2px;
-  --volume-track-color: rgb(var(--biliscript-primitive-color-gray-100-rgb, 231, 231, 231));
+  --volume-track-color: rgb(var(--biliscript-primitive-color-gray-100-rgb, 235, 237, 240));
   --volume-fill-color: var(
     --bpx-fn-color,
-    var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236)))
+    var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255)))
   );
   --volume-thumb-color: var(
     --bpx-fn-color,
-    var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236)))
+    var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255)))
   );
   --volume-bridge-height: 19px;
 }
@@ -40,7 +40,7 @@
   --volume-panel-bottom: calc(100% + 2px);
   --volume-panel-width: 32px;
   --volume-panel-padding: var(--biliscript-space-sm) 6px;
-  --volume-panel-bg: rgba(var(--biliscript-primitive-color-dark-gray-800-rgb, 33, 33, 33), 0.9);
+  --volume-panel-bg: rgba(var(--biliscript-primitive-color-dark-gray-800-rgb, 35, 38, 43), 0.9);
   --volume-panel-color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.9);
   --volume-panel-radius-factor: 1.5;
   --volume-panel-opacity: 0.9;
@@ -150,9 +150,9 @@
 .biliscript-volume-slider {
   --slider-track-size: var(--volume-track-size, 2px);
   --slider-thumb-size: 12px;
-  --slider-track-color: var(--volume-track-color, rgb(var(--biliscript-primitive-color-gray-100-rgb, 231, 231, 231)));
-  --slider-fill-color: var(--volume-fill-color, var(--bpx-fn-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236))));
-  --slider-thumb-color: var(--volume-thumb-color, var(--bpx-fn-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236))));
+  --slider-track-color: var(--volume-track-color, rgb(var(--biliscript-primitive-color-gray-100-rgb, 235, 237, 240)));
+  --slider-fill-color: var(--volume-fill-color, var(--bpx-fn-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255))));
+  --slider-thumb-color: var(--volume-thumb-color, var(--bpx-fn-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255))));
   --slider-direction: to right;
   --slider-progress: calc(progress(var(--control-value, 100), 0, 200) * 100%);
 
@@ -232,13 +232,28 @@
   background: var(--slider-thumb-color);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .bpx-player-ctrl-volume[data-biliscript-volume-enhanced="true"] > .biliscript-volume-popover,
+  #live-player .control-area .volume[data-biliscript-volume-enhanced="true"] > .biliscript-volume-popover {
+    transition: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .bpx-player-ctrl-volume[data-biliscript-volume-enhanced="true"],
+  #live-player .control-area .volume[data-biliscript-volume-enhanced="true"] {
+    --volume-panel-width: 44px;
+    --volume-slider-width: 44px;
+  }
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .bpx-player-ctrl-volume[data-biliscript-volume-enhanced="true"] {
-    --volume-panel-bg: rgb(var(--biliscript-primitive-color-gray-950-rgb, 20, 20, 20));
+    --volume-panel-bg: rgb(var(--biliscript-primitive-color-gray-950-rgb, 20, 23, 28));
   }
 
   #live-player .control-area .volume[data-biliscript-volume-enhanced="true"] {
-    --volume-panel-bg: rgb(var(--biliscript-primitive-color-dark-gray-800-rgb, 33, 33, 33));
+    --volume-panel-bg: rgb(var(--biliscript-primitive-color-dark-gray-800-rgb, 35, 38, 43));
     --volume-panel-opacity: 1;
   }
 }

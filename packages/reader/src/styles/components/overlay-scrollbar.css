@@ -37,6 +37,7 @@ span[data-biliscript-rail]::before {
   display: block;
   position: absolute;
   border-radius: inherit;
+  corner-shape: inherit;
   background-color: currentColor;
   opacity: 0.32;
   transition: scale 120ms ease, opacity 120ms ease;

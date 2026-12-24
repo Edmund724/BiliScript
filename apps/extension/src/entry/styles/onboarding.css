@@ -567,17 +567,31 @@ body.onboarding-page {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--bs-gap-group);
-  align-items: start;
+  align-items: stretch;
 }
 
 .setup-side-column {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--bs-gap-group);
 }
 
 .setup-card {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
   gap: var(--bs-gap-item);
+}
+
+.setup-card > .setup-cluster:has(.card-actions) {
+  margin-top: auto;
+  align-content: start;
+}
+
+@media (min-width: 861px) {
+  .setup-grid:has(.permission-hint:not([hidden])) .setup-card > .setup-cluster:has(.card-actions) {
+    min-height: calc(40px + var(--bs-gap-detail) + var(--biliscript-font-size-base) * 1.45 * 2);
+  }
 }
 
 .setup-cluster {
@@ -660,7 +674,14 @@ body.onboarding-page {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--bs-gap-related);
+  flex-wrap: wrap;
+  gap: var(--bs-gap-detail) var(--bs-gap-related);
+}
+
+.label-row label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  text-wrap: balance;
 }
 
 .label-row-actions {
@@ -676,7 +697,7 @@ body.onboarding-page {
   align-items: center;
   min-height: 32px;
   padding: 0 var(--biliscript-space-xs);
-  margin: -6px calc(var(--biliscript-space-xs) * -1);
+  margin: calc(var(--biliscript-space-xs) * -1);
   border-radius: var(--biliscript-radius-xs);
   corner-shape: var(--biliscript-corner-shape);
   color: var(--biliscript-reader-time-color);
@@ -806,6 +827,21 @@ body.onboarding-page {
   border-color: var(--biliscript-reader-warning);
   box-shadow: 0 0 0 1px var(--biliscript-reader-warning),
     0 0 0 3px color-mix(in srgb, var(--biliscript-reader-warning) 16%, transparent);
+}
+
+:root[data-biliscript-onboarding="1"][data-palette="editorial"] :is(
+  input[type="text"],
+  input[type="url"],
+  input[type="password"]
+):focus {
+  box-shadow: none;
+}
+
+:root[data-biliscript-onboarding="1"][data-palette="editorial"] :is(
+  .model-picker-dropdown .model-picker-search-input,
+  .custom-select-dropdown .custom-select-search-input
+):focus {
+  box-shadow: none;
 }
 
 .field-error {

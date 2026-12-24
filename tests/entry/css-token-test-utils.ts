@@ -5,11 +5,21 @@ import { expect } from "vitest";
 const ROOT = process.cwd();
 
 const stylePaths = new Map<string, string>();
-for (const dir of ["apps/extension/src/entry/styles", "packages/reader/src/styles"]) {
-  for (const name of readdirSync(join(ROOT, dir)).filter((name) => name.endsWith(".css"))) {
-    if (stylePaths.has(name)) throw new Error("Duplicate style: " + name);
-    stylePaths.set(name, join(dir, name));
+function collectStyleFiles(baseDir: string, currentDir = baseDir): void {
+  for (const entry of readdirSync(join(ROOT, currentDir), { withFileTypes: true })) {
+    const relFromRoot = join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      collectStyleFiles(baseDir, relFromRoot);
+      continue;
+    }
+    if (!entry.name.endsWith(".css")) continue;
+    const key = relFromRoot.slice(baseDir.length + 1).replace(/\\/g, "/");
+    if (stylePaths.has(key)) throw new Error("Duplicate style: " + key);
+    stylePaths.set(key, relFromRoot);
   }
+}
+for (const dir of ["apps/extension/src/entry/styles", "packages/reader/src/styles"]) {
+  collectStyleFiles(dir);
 }
 
 export function listStyleFiles(): string[] {

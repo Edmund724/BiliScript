@@ -3019,7 +3019,7 @@
     display: grid;
     grid-auto-rows: minmax(36px, 1fr);
     grid-template-columns: minmax(0, 1fr);
-    padding-left: 56px;
+    padding-left: calc(var(--biliscript-space-4xl) + var(--biliscript-space-2xl));
   }
 
   .biliscript-nw-flow > svg {
@@ -4536,6 +4536,11 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+}
+
+#biliscript-reading-view:is([data-biliscript-reduce-transparency="1"], [data-palette="editorial"]) dialog.biliscript-cmd-palette::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 dialog.biliscript-md-svg-dialog {

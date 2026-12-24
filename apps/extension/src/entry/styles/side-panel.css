@@ -5,8 +5,8 @@ body.biliscript-side-panel-body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--biliscript-reader-surface, var(--biliscript-primitive-color-white, #ffffff));
-  color: var(--biliscript-reader-text, var(--biliscript-primitive-color-gray-950, #18191c));
+  background: var(--biliscript-reader-surface, var(--biliscript-primitive-color-white));
+  color: var(--biliscript-reader-text, var(--biliscript-primitive-color-gray-950));
 }
 
 .biliscript-side-panel-root {
@@ -20,7 +20,7 @@ body.biliscript-side-panel-body {
 }
 
 .biliscript-side-panel-root[data-side-panel-state="unbound"] {
-  padding: 20px;
+  padding: var(--biliscript-space-xl);
   box-sizing: border-box;
   font: 14px/1.6 system-ui, sans-serif;
 }
@@ -81,4 +81,19 @@ html[data-biliscript-side-panel="1"] #biliscript-reading-view:not([data-theme="d
     rgb(var(--biliscript-primitive-color-white-rgb)) 0px,
     var(--biliscript-primitive-color-blue-mist-bot-light) 56px
   );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-biliscript-side-panel="1"] #biliscript-reading-view,
+  html[data-biliscript-side-panel="1"] #biliscript-reading-view .biliscript-reading-script-panel {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  html[data-biliscript-side-panel="1"],
+  body.biliscript-side-panel-body {
+    background: Canvas;
+    color: CanvasText;
+  }
 }

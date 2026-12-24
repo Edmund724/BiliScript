@@ -313,7 +313,9 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 }
 
 .biliscript-screenshot-undo-btn:disabled {
-  opacity: 0.38;
+  background: transparent;
+  color: var(--btn-ghost-disabled-text, var(--biliscript-reader-disabled-text));
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -495,5 +497,26 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   .biliscript-screenshot-action-btn:active,
   .biliscript-screenshot-color-option:active {
     transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .biliscript-screenshot-toolbar,
+  .biliscript-screenshot-color-popover {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .biliscript-screenshot-action-btn:disabled {
+    color: GrayText;
+  }
+
+  .biliscript-screenshot-action-btn:focus-visible,
+  .biliscript-screenshot-color-option:focus-visible {
+    outline: 2px solid Highlight;
   }
 }

@@ -2893,7 +2893,7 @@
   }
 
   .chat-batch-summary-item .chat-batch-dot {
-    margin-top: 6px;
+    margin-top: var(--biliscript-space-sm);
   }
 
   .chat-batch-summary-badge {
@@ -5948,7 +5948,7 @@
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
-    margin-top: 2px;
+    margin-top: var(--biliscript-space-xs);
     color: var(--biliscript-reader-faint);
   }
 

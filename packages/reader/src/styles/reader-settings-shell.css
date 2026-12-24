@@ -22,7 +22,7 @@
     background: var(--biliscript-reader-overlay-bg, var(--biliscript-reader-surface));
     -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(180%));
     backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(180%));
-    padding: var(--biliscript-space-md) var(--bs-gutter) var(--biliscript-space-lg);
+    padding: var(--biliscript-space-lg);
   }
 
   .biliscript-reading-settings-panel[hidden] {
@@ -86,6 +86,17 @@
     outline: none;
     border-color: var(--biliscript-reader-accent);
     box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft);
+  }
+
+  :scope[data-palette="editorial"] :is(
+    .biliscript-reading-settings-host .biliscript-set-input,
+    .biliscript-reading-settings-host .biliscript-set-select,
+    .biliscript-reading-settings-host .biliscript-set-textarea,
+    .provider-editor-dialog input[type="text"],
+    .provider-editor-dialog input[type="password"],
+    .provider-editor-dialog select
+  ):focus {
+    box-shadow: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -249,7 +260,7 @@
     justify-content: center;
     gap: var(--bs-gap-detail);
     min-height: 32px;
-    padding: 0 18px;
+    padding: 0 var(--biliscript-space-lg);
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-pill);
     font-size: var(--biliscript-font-size-base);
@@ -263,7 +274,7 @@
   }
 
   .biliscript-setting-chip:has(:checked) {
-    padding-inline: 9px;
+    padding-inline: var(--biliscript-space-sm);
     color: var(--biliscript-reader-accent);
     background: var(--biliscript-reader-accent-soft);
     border-color: transparent;
@@ -1461,6 +1472,10 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-co
   .biliscript-settings-search-bar:focus-within {
     border-color: var(--biliscript-reader-accent);
     box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft);
+  }
+
+  :scope[data-palette="editorial"] .biliscript-settings-search-bar:focus-within {
+    box-shadow: none;
   }
 
   .biliscript-settings-search-icon {
