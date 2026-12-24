@@ -3,6 +3,7 @@ import { isHtmlElement, isTagElement } from "../shared/cross-doc.js";
 
 export const TABLE_SHELL_CLASS = "biliscript-md-table";
 const TABLE_SCROLL_CLASS = "biliscript-md-table-scroll";
+const TABLE_DIALOG_CARD_SELECTOR = ".biliscript-md-table-dialog-card";
 const TABLE_CARDS_CLASS = "biliscript-md-table-cards";
 const TABLE_CELL_LABEL_CLASS = "biliscript-md-table-cell-label";
 const TABLE_MODE_GROUP_CLASS = "biliscript-md-table-mode-group";
@@ -197,6 +198,16 @@ function resolveShellMetrics(shell: HTMLElement, table: HTMLTableElement): { wid
         paddingX = totalPadding / counted;
       }
     }
+  }
+  // 弹窗随内容收窄，用可展开的宽度判断是否需要卡片，避免短表因自身宽度小而切换布局。
+  const card = shell.closest<HTMLElement>(TABLE_DIALOG_CARD_SELECTOR);
+  const dialog = card?.parentElement;
+  if (view && card && dialog?.clientWidth) {
+    const style = view.getComputedStyle(dialog);
+    const available = dialog.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const limit = parseFloat(view.getComputedStyle(card).maxWidth);
+    const width = Math.min(available, limit) - (card.offsetWidth - shell.clientWidth);
+    return { width, fontSizePx, paddingX };
   }
   const width = shell.clientWidth || table.parentElement?.clientWidth || TABLE_FALLBACK_WIDTH_PX;
   return { width, fontSizePx, paddingX };
@@ -457,6 +468,8 @@ function observeShellWidth(controller: TableShellController): void {
       applyController(controller);
     });
     observer.observe(controller.shell);
+    const dialog = controller.shell.closest(TABLE_DIALOG_CARD_SELECTOR)?.parentElement;
+    if (dialog) observer.observe(dialog);
     controller.resizeObserver = observer;
   } catch {
     controller.resizeObserver = null;

@@ -7063,11 +7063,12 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
 
 .biliscript-md-table-dialog-card {
   position: relative;
+  box-sizing: border-box;
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  width: min(1280px, 100%);
-  max-width: 100%;
+  width: fit-content;
+  max-width: 1280px;
   max-height: 100%;
   min-width: 0;
   min-height: 0;
@@ -7112,6 +7113,7 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
 }
 
 .biliscript-md-table-dialog-body.markdown-body .biliscript-md-table {
+  container-type: normal;
   margin-bottom: 0;
 }
 

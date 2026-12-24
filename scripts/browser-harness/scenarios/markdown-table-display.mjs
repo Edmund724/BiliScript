@@ -316,12 +316,29 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     };
   })()`);
 
-  await dispatchRealClick(cdp, dialogOpenInfo.expandCenter.x, dialogOpenInfo.expandCenter.y);
+  const shortMd = "| 级别 | 做法 | 判定标志 |\n| --- | --- | --- |\n| L1 | 搜索 | 完成 |";
+  const shortExpand = await cdp.evaluate(`(() => {
+    document.getElementById("biliscript-reading-view").dataset.biliscriptTableDisplay = "auto";
+    const shell = window.__renderTableFixture(${JSON.stringify(shortMd)}, 360);
+    const r = shell.querySelector(".biliscript-md-table-expand").getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  await dispatchRealClick(cdp, shortExpand.x, shortExpand.y);
   await cdp.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
   const backdropPoint = await cdp.evaluate(`(() => {
     const card = document.querySelector("dialog.biliscript-md-table-dialog .biliscript-md-table-dialog-card").getBoundingClientRect();
-    return { x: window.innerWidth / 2, y: Math.max(8, card.top / 2) };
+    const shell = document.querySelector("dialog.biliscript-md-table-dialog .biliscript-md-table");
+    const x = card.left / 2;
+    const y = window.innerHeight / 2;
+    return { x, y, width: card.width, layout: shell.dataset.tableLayout,
+      centered: Math.abs(card.left + card.right - window.innerWidth) <= 2,
+      hit: document.elementFromPoint(x, y) === shell.closest("dialog") };
   })()`);
+  record({
+    name: "短表弹窗按内容收窄、居中并保留平铺布局",
+    ok: backdropPoint.width < dialogMetrics.vw / 2 && backdropPoint.layout === "wrap" && backdropPoint.centered && backdropPoint.hit,
+    ...backdropPoint
+  });
   await dispatchRealClick(cdp, backdropPoint.x, backdropPoint.y);
   await cdp.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
   const closedByBackdrop = await cdp.evaluate(`!document.querySelector("dialog.biliscript-md-table-dialog")`);
