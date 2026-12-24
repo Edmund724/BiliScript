@@ -759,4 +759,88 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
 
     controller.dispose();
   });
+
+  it("compact 模式渲染同行选源与「下载并识别」，下载完成后自动触发 onDownloadReady 且不暴露删除按钮", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const fakePort = createFakePort();
+    const onDownloadReady = vi.fn();
+    const onReadyAction = vi.fn();
+    const requestOrigins = vi.fn(async () => ({ ok: true }));
+    let currentPhase: OfflineModelStatusSnapshot["phase"] = "not-installed";
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
+      if (msg.op === "download") {
+        currentPhase = "downloading";
+        return {
+          ok: true,
+          status: makeSnapshot({
+            modelId: OCR_MODEL_ID,
+            phase: currentPhase,
+            sourceId: msg.sourceId ?? "modelscope",
+            totalBytes: OCR_MODEL_SPEC.totalBytes,
+            downloadedBytes: 0,
+            progress: 0
+          })
+        };
+      }
+      return {
+        ok: true,
+        status: makeSnapshot({
+          modelId: OCR_MODEL_ID,
+          phase: currentPhase,
+          totalBytes: OCR_MODEL_SPEC.totalBytes
+        })
+      };
+    });
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      modelId: OCR_MODEL_ID,
+      layout: "compact",
+      primaryActionLabel: "下载并识别",
+      readyActionLabel: "开始识别",
+      onReadyAction,
+      onDownloadReady,
+      requestOrigins,
+      sendModelOp,
+      connectProgressPort: () => fakePort.port
+    });
+
+    expect(controller.element.dataset.layout).toBe("compact");
+    expect(controller.element.querySelector(".biliscript-set-row")).toBeNull();
+    expect(controller.element.querySelector(".offline-asr-backend")).toBeNull();
+    const sourceHost = controller.element.querySelector<HTMLElement>(".offline-model-compact-source")!;
+    const primaryBtn = controller.element.querySelector<HTMLButtonElement>(".offline-model-compact-primary")!;
+    expect(sourceHost.hidden).toBe(false);
+    expect(primaryBtn.textContent).toBe("下载并识别");
+    expect(primaryBtn.classList.contains("is-primary")).toBe(true);
+
+    primaryBtn.click();
+    await vi.waitFor(() => {
+      expect(controller.element.dataset.phase).toBe("downloading");
+    });
+    expect(sourceHost.hidden).toBe(true);
+    expect(primaryBtn.textContent).toBe("取消下载");
+    expect(primaryBtn.classList.contains("is-primary")).toBe(false);
+
+    fakePort.emit(
+      makeSnapshot({
+        modelId: OCR_MODEL_ID,
+        phase: "ready",
+        installedBytes: OCR_MODEL_SPEC.totalBytes,
+        totalBytes: OCR_MODEL_SPEC.totalBytes,
+        downloadedBytes: OCR_MODEL_SPEC.totalBytes,
+        progress: 1
+      })
+    );
+
+    expect(onDownloadReady).toHaveBeenCalledTimes(1);
+    expect(primaryBtn.textContent).toBe("开始识别");
+    expect(primaryBtn.dataset.tone).toBeUndefined();
+
+    primaryBtn.click();
+    expect(onReadyAction).toHaveBeenCalledTimes(1);
+
+    controller.dispose();
+  });
 });

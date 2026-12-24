@@ -36,6 +36,11 @@ export interface OfflineAsrModelPanelOptions {
   readonly container: HTMLElement;
   readonly insertBefore?: Element | null;
   readonly modelId?: string;
+  readonly layout?: "settings" | "compact";
+  readonly primaryActionLabel?: string;
+  readonly readyActionLabel?: string;
+  readonly onReadyAction?: () => void;
+  readonly onDownloadReady?: () => void;
   readonly onStatus?: (message: string, isError?: boolean) => void;
   readonly requestOrigins?: (origins: string[]) => Promise<{ ok: boolean; error?: string }>;
   readonly sendModelOp?: (
@@ -104,6 +109,7 @@ export function mountOfflineAsrModelPanel(
   }
   const spec: OfflineModelSpec = maybeSpec;
   const isOcr = spec.id === OCR_MODEL_ID;
+  const isCompact = options.layout === "compact";
   const readyMessage = isOcr ? "画面字幕模型已就绪" : "离线语音模型已下载就绪";
   const formatSize = isOcr ? (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB` : formatMb;
   const requestOrigins = options.requestOrigins ?? requestProviderOriginsViaBackground;
@@ -131,9 +137,20 @@ export function mountOfflineAsrModelPanel(
   ensureOfflineAsrStyles();
   ensureCustomSelectStyles();
 
-  const section = mk("section", isOcr ? "offline-ocr-model biliscript-set-card" : "biliscript-set-group");
+  const section = mk(
+    "section",
+    isCompact
+      ? isOcr
+        ? "offline-ocr-model offline-model-compact"
+        : "offline-asr-model offline-model-compact"
+      : isOcr
+        ? "offline-ocr-model biliscript-set-card"
+        : "biliscript-set-group"
+  );
   section.dataset.settingsSection = isOcr ? "offline-ocr-model" : "offline-asr-model";
-  if (isOcr) {
+  if (isCompact) {
+    section.dataset.layout = "compact";
+  } else if (isOcr) {
     section.dataset.searchIgnore = "true";
   } else {
     section.dataset.settingKey = "asr.offlineModel";
@@ -156,8 +173,12 @@ export function mountOfflineAsrModelPanel(
     sourceSelect.appendChild(opt);
   }
   sourceSelect.value = spec.defaultSource;
-  const sourceRow = mk("div", "biliscript-set-row");
-  sourceRow.append(mk("span", "biliscript-set-label", "下载源"), sourceSelect);
+  const sourceRow = mk("div", isCompact ? "offline-model-compact-source" : "biliscript-set-row");
+  if (isCompact) {
+    sourceRow.append(sourceSelect);
+  } else {
+    sourceRow.append(mk("span", "biliscript-set-label", "下载源"), sourceSelect);
+  }
   initCustomSelect(sourceSelect, "custom-select-wrapper");
 
   const progressLabel = mk("span");
@@ -172,7 +193,7 @@ export function mountOfflineAsrModelPanel(
   progressTrack.setAttribute("aria-valuemax", "100");
   progressTrack.setAttribute("aria-valuenow", "0");
   progressTrack.appendChild(progressFill);
-  const progressRow = mk("div", "biliscript-set-row biliscript-set-row-stack");
+  const progressRow = mk("div", isCompact ? "offline-model-compact-progress" : "biliscript-set-row biliscript-set-row-stack");
   progressRow.hidden = true;
   progressRow.append(progressMeta, progressTrack);
 
@@ -180,24 +201,33 @@ export function mountOfflineAsrModelPanel(
   noticeText.setAttribute("role", "status");
   noticeText.hidden = true;
 
-  const errorText = mk("span", "biliscript-set-row-sub offline-asr-err");
+  const errorText = mk("span", isCompact ? "offline-model-compact-error offline-asr-err" : "biliscript-set-row-sub offline-asr-err");
   errorText.setAttribute("role", "alert");
-  const errorRow = mk("div", "biliscript-set-row biliscript-set-row-stack");
+  const errorRow = isCompact ? errorText : mk("div", "biliscript-set-row biliscript-set-row-stack");
   errorRow.hidden = true;
-  errorRow.appendChild(errorText);
+  if (!isCompact) {
+    errorRow.appendChild(errorText);
+  }
 
-  const primaryBtn = mk("button", "add-property-btn");
+  const primaryBtn = mk(
+    "button",
+    isCompact ? "biliscript-reading-mini-btn is-primary offline-model-compact-primary" : "add-property-btn"
+  );
   primaryBtn.type = "button";
   const secondaryBtn = mk("button", "add-property-btn");
   secondaryBtn.type = "button";
   secondaryBtn.hidden = true;
-  const actionRow = mk("div", "biliscript-set-row offline-asr-act");
-  actionRow.append(noticeText, primaryBtn, secondaryBtn);
-
-  const rowHost = isOcr ? section : mk("div", "biliscript-set-card");
-  rowHost.append(statusRow, backendRow, sourceRow, progressRow, errorRow, actionRow);
-  if (!isOcr) {
-    section.append(mk("div", "biliscript-set-h", "离线语音模型"), rowHost);
+  const actionRow = mk("div", isCompact ? "offline-model-compact-controls" : "biliscript-set-row offline-asr-act");
+  if (isCompact) {
+    actionRow.append(sourceRow, primaryBtn);
+    section.append(errorRow, progressRow, actionRow);
+  } else {
+    actionRow.append(noticeText, primaryBtn, secondaryBtn);
+    const rowHost = isOcr ? section : mk("div", "biliscript-set-card");
+    rowHost.append(statusRow, backendRow, sourceRow, progressRow, errorRow, actionRow);
+    if (!isOcr) {
+      section.append(mk("div", "biliscript-set-h", "离线语音模型"), rowHost);
+    }
   }
 
   if (options.insertBefore && options.insertBefore.parentNode === options.container) {
@@ -209,12 +239,20 @@ export function mountOfflineAsrModelPanel(
   let disposed = false;
   let busyOp: "download" | "download-alt" | "cancel" | "delete" | "probe" | null = null;
   let confirmingDelete = false;
+  let autoStartOnReady = false;
+  let emittingSelfStatus = false;
   let selectedSource: OfflineModelSourceId = spec.defaultSource;
   let snapshot: OfflineModelStatusSnapshot = defaultSnapshot(spec);
   let localNotice = "";
   let localError = "";
   let progressPort: chrome.runtime.Port | null = null;
   let refreshSeq = 0;
+
+  function triggerDownloadReadyIfPending(): void {
+    if (!autoStartOnReady || disposed) return;
+    autoStartOnReady = false;
+    options.onDownloadReady?.();
+  }
 
   function disconnectPort(): void {
     const port = progressPort;
@@ -228,10 +266,15 @@ export function mountOfflineAsrModelPanel(
   }
 
   function emitStatusChanged(): void {
-    contentEventBus.emit("offline-asr:status-changed", {
-      modelId: spec.id,
-      source: "panel"
-    });
+    emittingSelfStatus = true;
+    try {
+      contentEventBus.emit("offline-asr:status-changed", {
+        modelId: spec.id,
+        source: "panel"
+      });
+    } finally {
+      emittingSelfStatus = false;
+    }
   }
 
   async function recoverAfterPortDisconnect(): Promise<void> {
@@ -252,7 +295,11 @@ export function mountOfflineAsrModelPanel(
           localError = "";
           options.onStatus?.(readyMessage);
           emitStatusChanged();
+          render();
+          triggerDownloadReadyIfPending();
+          return;
         } else {
+          autoStartOnReady = false;
           localError =
             snapshot.phase === "error"
               ? snapshot.error || "下载连接已中断，请重试"
@@ -293,10 +340,13 @@ export function mountOfflineAsrModelPanel(
         options.onStatus?.(readyMessage);
         disconnectPort();
         emitStatusChanged();
+        triggerDownloadReadyIfPending();
       } else if (snapshot.phase === "error") {
+        autoStartOnReady = false;
         if (snapshot.error) options.onStatus?.(snapshot.error, true);
         disconnectPort();
       } else if (snapshot.phase === "not-installed") {
+        autoStartOnReady = false;
         disconnectPort();
       }
     });
@@ -356,26 +406,44 @@ export function mountOfflineAsrModelPanel(
         sourceRow.hidden = false;
         setCustomSelectState(sourceSelect, { disabled: busy, busy: false });
         progressRow.hidden = true;
-        primaryBtn.textContent = busyOp === "download" ? "请求权限…" : "下载模型";
+        if (isCompact) {
+          actionRow.classList.remove("is-end");
+          primaryBtn.classList.add("is-primary");
+          primaryBtn.classList.remove("biliscript-ocr-start");
+          primaryBtn.hidden = false;
+          primaryBtn.textContent = busyOp === "download" ? "请求权限…" : (options.primaryActionLabel ?? "下载模型");
+        } else {
+          primaryBtn.textContent = busyOp === "download" ? "请求权限…" : "下载模型";
+        }
         break;
       }
       case "downloading": {
         statusBadge.textContent = "下载中";
-        sourceRow.hidden = false;
+        sourceRow.hidden = isCompact;
         setCustomSelectState(sourceSelect, { disabled: true, busy: false });
         progressRow.hidden = false;
         const speedText = formatSpeed(snapshot.speedBytesPerSec);
         const bytesText = `${formatSize(snapshot.downloadedBytes)} / ${formatSize(snapshot.totalBytes)}`;
         progressLabel.textContent = speedText ? `${bytesText} · ${speedText}` : bytesText;
+        if (isCompact) {
+          actionRow.classList.add("is-end");
+          primaryBtn.classList.remove("is-primary", "biliscript-ocr-start");
+          primaryBtn.hidden = false;
+        }
         primaryBtn.textContent = busyOp === "cancel" ? "取消中…" : "取消下载";
         break;
       }
       case "verifying":
         statusBadge.textContent = "校验中";
-        sourceRow.hidden = false;
+        sourceRow.hidden = isCompact;
         setCustomSelectState(sourceSelect, { disabled: true, busy: false });
         progressRow.hidden = false;
         progressLabel.textContent = "校验文件完整性…";
+        if (isCompact) {
+          actionRow.classList.add("is-end");
+          primaryBtn.classList.remove("is-primary", "biliscript-ocr-start");
+          primaryBtn.hidden = false;
+        }
         primaryBtn.textContent = "校验中…";
         primaryBtn.disabled = true;
         break;
@@ -384,22 +452,37 @@ export function mountOfflineAsrModelPanel(
         sourceRow.hidden = true;
         setCustomSelectState(sourceSelect, { disabled: false, busy: false });
         progressRow.hidden = true;
-        primaryBtn.textContent = busyOp === "delete" ? "删除中…" : "删除本地模型";
-        primaryBtn.dataset.tone = "danger";
-        secondaryBtn.hidden = isOcr;
-        secondaryBtn.textContent = busyOp === "probe" ? "检测中…" : "检测运行";
+        if (isCompact) {
+          actionRow.classList.add("is-end");
+          primaryBtn.classList.add("is-primary", "biliscript-ocr-start");
+          primaryBtn.hidden = !options.onReadyAction;
+          primaryBtn.textContent = options.readyActionLabel ?? "开始识别";
+        } else {
+          primaryBtn.textContent = busyOp === "delete" ? "删除中…" : "删除本地模型";
+          primaryBtn.dataset.tone = "danger";
+          secondaryBtn.hidden = isOcr;
+          secondaryBtn.textContent = busyOp === "probe" ? "检测中…" : "检测运行";
+        }
         break;
       case "error": {
         statusBadge.textContent = "下载失败";
         sourceRow.hidden = false;
         setCustomSelectState(sourceSelect, { disabled: busy, busy: false });
         progressRow.hidden = true;
-        primaryBtn.textContent = busyOp === "download" ? "重试中…" : "重试下载";
-        const alt = getAlternateOfflineModelSource(spec, selectedSource);
-        if (alt) {
-          secondaryBtn.hidden = false;
-          secondaryBtn.textContent =
-            busyOp === "download-alt" ? "切换中…" : `切换至 ${getOfflineModelSource(spec, alt).label}`;
+        if (isCompact) {
+          actionRow.classList.remove("is-end");
+          primaryBtn.classList.add("is-primary");
+          primaryBtn.classList.remove("biliscript-ocr-start");
+          primaryBtn.hidden = false;
+          primaryBtn.textContent = busyOp === "download" ? "重试中…" : "重试下载";
+        } else {
+          primaryBtn.textContent = busyOp === "download" ? "重试中…" : "重试下载";
+          const alt = getAlternateOfflineModelSource(spec, selectedSource);
+          if (alt) {
+            secondaryBtn.hidden = false;
+            secondaryBtn.textContent =
+              busyOp === "download-alt" ? "切换中…" : `切换至 ${getOfflineModelSource(spec, alt).label}`;
+          }
         }
         break;
       }
@@ -440,10 +523,12 @@ export function mountOfflineAsrModelPanel(
     op: "download" | "download-alt" = "download"
   ): Promise<void> {
     selectedSource = sourceId;
+    if (options.onDownloadReady) autoStartOnReady = true;
     return runOp(op, async () => {
       const perm = await requestOrigins([...getOfflineModelSourcePermissionOrigins(spec, sourceId)]);
       if (disposed) return;
       if (!perm.ok) {
+        autoStartOnReady = false;
         localError = perm.error || "未授予模型下载域名权限，已中止下载";
         render();
         options.onStatus?.(localError, true);
@@ -458,6 +543,7 @@ export function mountOfflineAsrModelPanel(
       });
       if (disposed) return;
       if (!res?.ok || !isOfflineModelStatusSnapshot(res.status)) {
+        autoStartOnReady = false;
         localError = (!res?.ok ? res?.error : undefined) || "启动离线模型下载失败";
         options.onStatus?.(localError, true);
         return;
@@ -466,9 +552,17 @@ export function mountOfflineAsrModelPanel(
       selectedSource = snapshot.sourceId;
       if (snapshot.phase === "downloading" || snapshot.phase === "verifying") {
         ensureProgressPort();
+      } else if (snapshot.phase !== "ready") {
+        autoStartOnReady = false;
       }
       emitStatusChanged();
-    }, "启动离线模型下载失败");
+      if (snapshot.phase === "ready") {
+        render();
+        triggerDownloadReadyIfPending();
+      }
+    }, "启动离线模型下载失败").catch(() => {
+      autoStartOnReady = false;
+    });
   }
 
   function sendSimpleOp(
@@ -586,9 +680,14 @@ export function mountOfflineAsrModelPanel(
 
   primaryBtn.addEventListener("click", () => {
     if (snapshot.phase === "downloading") {
+      autoStartOnReady = false;
       void sendSimpleOp("cancel", "已取消离线模型下载", "取消下载失败");
     } else if (snapshot.phase === "ready") {
-      void confirmAndDeleteModel();
+      if (isCompact) {
+        options.onReadyAction?.();
+      } else {
+        void confirmAndDeleteModel();
+      }
     } else if (snapshot.phase === "not-installed" || snapshot.phase === "error") {
       void startDownloadFromSource(selectedSource);
     }
@@ -604,7 +703,7 @@ export function mountOfflineAsrModelPanel(
   });
 
   const unsubStatusChanged = contentEventBus.on("offline-asr:status-changed", (event) => {
-    if (disposed) return;
+    if (disposed || emittingSelfStatus) return;
     if (!isOcr && event?.source === "panel") return;
     if (event?.modelId && event.modelId !== spec.id) return;
     void refresh();

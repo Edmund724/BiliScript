@@ -27,24 +27,28 @@ async function installModel(cdp, worker) {
   const panel = task + " .offline-ocr-model";
   check("授权前没有下载权限", !await worker.evaluate(modelAccess));
   await screenshot(cdp,path.join(out,"before-download.png"));
-  await click(cdp, panel + " button","下载模型");
+  await click(cdp, panel + " button", "下载并识别");
   console.log("请在测试 Edge 中确认 BiliScript 的模型下载权限");
   const started = Date.now();
   evidence.download = { phases:[] };
   const result = await waitFor("下载并校验模型", async () => {
     const status = await cdp.evaluate(`(() => {
       const panel = document.querySelector("${panel}");
-      return {phase:panel?.dataset.phase, error:!!panel?.querySelector(".offline-asr-err")?.textContent};
+      const stage = document.querySelector("${task} [role=status]")?.textContent || "";
+      return {
+        phase: panel?.dataset.phase ?? (stage && stage !== "下载画面字幕模型" ? "started" : null),
+        error: !!panel?.querySelector(".offline-asr-err")?.textContent
+      };
     })()`);
     if (evidence.download.phases.at(-1)?.phase !== status.phase) {
       console.log("本机模型",status);
       evidence.download.phases.push({phase:status.phase,ms:Date.now()-started});
     }
-    return (status.error || status.phase === "ready") && status;
+    return (status.error || status.phase === "ready" || status.phase === "started") && status;
   }, {timeoutMs:180000});
   await screenshot(cdp,path.join(out,"download-result.png"));
   check("已授予模型下载权限", await worker.evaluate(modelAccess));
-  check("下载与校验已完成", result.phase === "ready" && !result.error);
+  check("下载与校验已完成", (result.phase === "ready" || result.phase === "started") && !result.error);
   const installed = await worker.evaluate(`(async()=>{
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("biliscript-offline-models");
     const model = await dir.getDirectoryHandle("pp-ocrv6-tiny");
@@ -62,7 +66,6 @@ async function installModel(cdp, worker) {
   check("首次默认从魔搭下载", installed.source === "modelscope");
   check("独立复核模型和字典的长度与 SHA-256", installed.files.length === 3 && installed.files.every(file=>file.valid));
   check("开关已同步", await worker.evaluate('chrome.storage.sync.get("ocrEnabled").then(s=>s.ocrEnabled === true)'));
-  await click(cdp,task + " button","开始识别");
 }
 
 async function click(cdp, selector, label = "") {
@@ -327,7 +330,7 @@ async function run(ctx) {
     }
     if (missingModel || download) {
       await waitFor("模型下载提示", () => cdp.evaluate('!!document.querySelector("#biliscript-reading-ocr-task .offline-ocr-model[data-phase=not-installed]")'));
-      check("缺少模型时等待手动下载", (await status()).stage === "本机画面字幕模型");
+      check("缺少模型时等待手动下载", (await status()).stage === "下载画面字幕模型");
       check("本机未自动安装", await worker.evaluate(`(async()=>{
         const root = await navigator.storage.getDirectory();
         const models = await root.getDirectoryHandle("biliscript-offline-models").catch(()=>null);

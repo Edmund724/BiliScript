@@ -8,6 +8,8 @@ import { isReadingSubtitleBodyVisible } from "@biliscript/reader/state/tab-state
 import { isReaderTranscribing } from "@biliscript/reader/state/transcribing";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { closeAllCustomSelects } from "@biliscript/reader/ui/custom-select";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { getOfflineModelSpec, OCR_MODEL_ID } from "../asr/offline-model-registry.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { jumpReadingTarget } from "../reader/sync.js";
 import { showSubtitleNotice } from "../reader/subtitle/notice.js";
@@ -29,6 +31,26 @@ function button(host: HTMLElement, text: string, click: () => void) {
   node.onclick = click;
   host.append(node);
   return node;
+}
+
+function dismissButton(host: HTMLElement) {
+  const node = host.ownerDocument.createElement("button");
+  node.type = "button";
+  node.className = "biliscript-ocr-dismiss";
+  node.title = "关闭";
+  node.setAttribute("aria-label", "关闭");
+  node.innerHTML = renderUiIcon("close", { size: 15 });
+  node.onclick = clearOcrNotice;
+  host.append(node);
+  return node;
+}
+
+function formatModelEstimate(modelId: string): string {
+  const spec = getOfflineModelSpec(modelId);
+  if (!spec) return "";
+  return modelId === OCR_MODEL_ID
+    ? `约 ${(spec.totalBytes / 1_000_000).toFixed(1)} MB`
+    : `约 ${Math.round(spec.totalBytes / (1024 * 1024))} MB`;
 }
 
 async function requestScan(target: OcrTarget) {
@@ -210,8 +232,12 @@ export function renderOcrTask(container: HTMLElement) {
   const { phase, active, preview, mode } = ocrState();
   const doc = container.ownerDocument;
   container.classList.toggle("biliscript-ocr-pending", active && !state.clip.subtitleBody.length);
-  if ((phase.kind === "missing" || (phase.kind === "speech" && phase.status === "missing")) &&
-    modelHost?.parentElement === container) return;
+  const missingKey = phase.kind === "missing"
+    ? "ocr"
+    : phase.kind === "speech" && phase.status === "missing"
+      ? `speech:${phase.mode}`
+      : null;
+  if (missingKey && modelHost?.parentElement === container && modelHost.dataset.missingKey === missingKey) return;
   if (phase.kind === "progress" && updateProgress(container, phase)) {
     if (preview) appendPreview(container, preview);
     return;
@@ -233,11 +259,45 @@ export function renderOcrTask(container: HTMLElement) {
     case "speech": {
       const action = actions[phase.mode];
       if (phase.status === "missing") {
-        title.textContent = "请先下载本机语音模型，再开始" + action;
+        const reviewMode = phase.mode;
+        const { bvid, cid, selectedSubtitleId, rawSubtitleBody } = state.clip;
+        const startReviewAfterReady = () => {
+          if (
+            state.clip.bvid === bvid &&
+            state.clip.cid === cid &&
+            state.clip.selectedSubtitleId === selectedSubtitleId &&
+            state.clip.rawSubtitleBody === rawSubtitleBody &&
+            canReviewSpeech()
+          ) {
+            void startOcr(true, reviewMode).catch(() => showSubtitleNotice(action + "未能启动，请刷新视频页后重试。"));
+          }
+        };
+        row.classList.add("biliscript-ocr-missing-head");
+        const titleGroup = doc.createElement("div");
+        titleGroup.className = "biliscript-ocr-title-group";
+        title.className = "biliscript-ocr-title";
+        title.textContent = "下载本机语音模型";
+        titleGroup.append(title);
+        const estimate = formatModelEstimate(BUILTIN_OFFLINE_ASR_MODEL_ID);
+        if (estimate) {
+          const size = doc.createElement("span");
+          size.className = "biliscript-ocr-size";
+          size.textContent = estimate;
+          titleGroup.append(size);
+        }
+        row.replaceChildren(titleGroup);
+        dismissButton(row);
         modelHost = doc.createElement("div");
+        modelHost.dataset.missingKey = `speech:${reviewMode}`;
         container.append(modelHost);
-        modelPanel = mountOcrModelPanel(modelHost, BUILTIN_OFFLINE_ASR_MODEL_ID);
-        button(row, "开始" + action, () => { void requestReview(phase.mode); }).classList.add("biliscript-ocr-start");
+        modelPanel = mountOcrModelPanel(modelHost, BUILTIN_OFFLINE_ASR_MODEL_ID, {
+          layout: "compact",
+          primaryActionLabel: "下载并" + action,
+          readyActionLabel: "开始" + action,
+          onReadyAction: startReviewAfterReady,
+          onDownloadReady: startReviewAfterReady
+        });
+        return;
       } else if (phase.status === "saved") {
         title.textContent = "已生成“画面＋语音”，点标记查看原文。";
       } else if (phase.status === "unchanged") {
@@ -280,14 +340,41 @@ export function renderOcrTask(container: HTMLElement) {
       showChoice(container, phase);
       return;
     }
-    case "missing":
-      title.textContent = "本机画面字幕模型";
-      button(row, "开始识别", () => launch(phase.target)).classList.add("biliscript-ocr-start");
-      button(row, "关闭", clearOcrNotice);
+    case "missing": {
+      const target = phase.target;
+      const { bvid, cid, fetchRunId } = state.clip;
+      const startAfterReady = () => {
+        if (state.clip.bvid === bvid && state.clip.cid === cid && state.clip.fetchRunId === fetchRunId) {
+          launch(target);
+        }
+      };
+      row.classList.add("biliscript-ocr-missing-head");
+      const titleGroup = doc.createElement("div");
+      titleGroup.className = "biliscript-ocr-title-group";
+      title.className = "biliscript-ocr-title";
+      title.textContent = "下载画面字幕模型";
+      titleGroup.append(title);
+      const estimate = formatModelEstimate(OCR_MODEL_ID);
+      if (estimate) {
+        const size = doc.createElement("span");
+        size.className = "biliscript-ocr-size";
+        size.textContent = estimate;
+        titleGroup.append(size);
+      }
+      row.replaceChildren(titleGroup);
+      dismissButton(row);
       modelHost = doc.createElement("div");
+      modelHost.dataset.missingKey = "ocr";
       container.append(modelHost);
-      modelPanel = mountOcrModelPanel(modelHost);
+      modelPanel = mountOcrModelPanel(modelHost, OCR_MODEL_ID, {
+        layout: "compact",
+        primaryActionLabel: "下载并识别",
+        readyActionLabel: "开始识别",
+        onReadyAction: startAfterReady,
+        onDownloadReady: startAfterReady
+      });
       return;
+    }
     case "miss":
       title.textContent = "未检测到固定的中文字幕";
       button(row, "手动框选", () => launch("choose"));

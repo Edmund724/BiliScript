@@ -88,17 +88,20 @@ export async function checkOcr(client, policy, browser, log, speech) {
     await click("#biliscript-reading-ocr-menu button:first-child", "识别画面字幕");
     await click(".confirm-dialog-confirm", "开启识别");
     if (!speech) {
-      await click(model + "[data-phase=not-installed] button:not([hidden])", "下载画面字幕模型");
+      await click(model + "[data-phase=not-installed] .offline-model-compact-primary", "下载并识别");
       const download = await waitFor("下载并校验模型", async () => {
         const value = await client.executeSync(`
           const panel = document.querySelector(arguments[0]);
-          return { phase: panel?.dataset.phase, error: panel?.querySelector(".offline-asr-err")?.textContent };
-        `, [model]);
-        return (value.phase === "ready" || value.phase === "error" || value.error) && value;
+          const title = document.querySelector(arguments[1] + " [role=status]")?.textContent || "";
+          return {
+            phase: panel?.dataset.phase ?? (title && title !== "下载画面字幕模型" ? "started" : null),
+            error: panel?.querySelector(".offline-asr-err")?.textContent
+          };
+        `, [model, task]);
+        return (value.phase === "ready" || value.phase === "started" || value.phase === "error" || value.error) && value;
       }, { timeoutMs: 150000 });
-      assert.equal(download.phase, "ready", download.error);
+      assert.ok(download.phase === "ready" || download.phase === "started", download.error);
       log("Firefox OCR 模型就绪");
-      await click(task + " .biliscript-ocr-start", "开始识别");
     }
     await waitFor("开始扫描", async () => (await status(client)).title === "识别画面字幕", { timeoutMs: 45000 });
     await click(task + " .biliscript-ocr-cancel", "取消");

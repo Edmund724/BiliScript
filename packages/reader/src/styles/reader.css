@@ -987,8 +987,12 @@
     font-variant-numeric: tabular-nums;
   }
 
-  #biliscript-reading-ocr-task:not(:has([data-settings-section][data-phase="ready"])) .biliscript-ocr-start {
-    display: none;
+  #biliscript-reading-ocr-task:not([hidden]) + .biliscript-reading-main .biliscript-reading-subtitle[data-surface-mode="empty"] {
+    padding-top: 0;
+  }
+
+  #biliscript-reading-ocr-task:not([hidden]) + .biliscript-reading-main .biliscript-reading-empty {
+    margin-top: 0;
   }
 
   #biliscript-reading-ocr-task .biliscript-reading-asr-track {
@@ -1038,6 +1042,70 @@
 
   .biliscript-ocr-row > span {
     flex: 1;
+  }
+
+  .biliscript-ocr-missing-head {
+    justify-content: space-between;
+    flex-wrap: nowrap;
+  }
+
+  .biliscript-ocr-title-group {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--bs-gap-related);
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .biliscript-ocr-title {
+    font-size: var(--biliscript-font-size-md);
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.015em;
+    color: var(--biliscript-reader-text);
+  }
+
+  .biliscript-ocr-size {
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .biliscript-ocr-dismiss {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    margin: calc(-1 * var(--biliscript-space-xs)) calc(-1 * var(--biliscript-space-sm)) calc(-1 * var(--biliscript-space-xs)) 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--biliscript-radius-circle);
+    background: transparent;
+    color: var(--biliscript-reader-muted);
+    cursor: pointer;
+    transition-property: background-color, color, transform;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-fast), var(--bs-tr-instant);
+    transition-timing-function: var(--bs-tr-out);
+  }
+
+  .biliscript-ocr-dismiss:is(:hover, :focus-visible):not(:disabled) {
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+  }
+
+  .biliscript-ocr-dismiss:active:not(:disabled) {
+    transform: scale(var(--biliscript-reader-press-scale));
+  }
+
+  @media (pointer: coarse) {
+    .biliscript-ocr-dismiss {
+      width: 44px;
+      height: 44px;
+    }
   }
 
   .biliscript-ocr-frame {
@@ -2248,10 +2316,39 @@
   .biliscript-md-widget-frame {
     display: block;
     width: 100%;
-    min-height: 48px;
-    max-height: 450px;
     border: 0;
     background: transparent;
+  }
+
+  .biliscript-widget-dialog .biliscript-md-svg-dialog-body {
+    padding: var(--bs-gap-related);
+    overscroll-behavior: contain;
+  }
+
+  .biliscript-widget-layout {
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+  }
+
+  .biliscript-widget-quote,
+  .biliscript-widget-repair {
+    padding: 0 var(--bs-gap-related);
+    min-height: 32px;
+    border: 0;
+    border-radius: var(--btn-radius);
+    background: transparent;
+    font: inherit;
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-accent);
+    cursor: pointer;
+  }
+
+  .biliscript-widget-quote {
+    margin-inline-end: auto;
+  }
+
+  :is(.biliscript-widget-quote, .biliscript-widget-repair):is(:hover, :focus-visible) {
+    background: var(--biliscript-reader-fill-hover);
   }
 
   .biliscript-md-widget-hibernated {
@@ -2851,15 +2948,17 @@
     overflow-wrap: anywhere;
   }
 
+  .biliscript-md-widget :is(.biliscript-md-graphic-expand, .biliscript-md-graphic-copy),
   .biliscript-nw-diagram .biliscript-md-graphic-expand,
-  .biliscript-nw-dialog .biliscript-md-svg-dialog-close {
+  :is(.biliscript-nw-dialog, .biliscript-widget-dialog) .biliscript-md-svg-dialog-close {
     flex: 0 0 auto;
     width: 32px;
     height: 32px;
   }
 
+  .biliscript-md-widget :is(.biliscript-md-graphic-expand, .biliscript-md-graphic-copy) svg,
   .biliscript-nw-diagram .biliscript-md-graphic-expand svg,
-  .biliscript-nw-dialog .biliscript-md-svg-dialog-close svg {
+  :is(.biliscript-nw-dialog, .biliscript-widget-dialog) .biliscript-md-svg-dialog-close svg {
     width: 24px;
     height: 24px;
   }
@@ -3143,9 +3242,10 @@
   }
 
   @media (pointer: coarse) {
+    .biliscript-md-widget button,
     .biliscript-nw-content :is(button, input),
     .biliscript-nw-diagram .biliscript-md-graphic-expand,
-    .biliscript-nw-dialog .biliscript-md-svg-dialog-close {
+    :is(.biliscript-nw-dialog, .biliscript-widget-dialog) .biliscript-md-svg-dialog-close {
       min-width: 44px;
       min-height: 44px;
     }
