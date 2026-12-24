@@ -50,6 +50,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build static docs site
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm run build:docs
 
       - name: Configure Pages

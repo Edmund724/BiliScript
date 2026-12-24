@@ -7,6 +7,8 @@ export const EDGE_STORE_URL =
 export const FIREFOX_AMO_URL =
   "https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/";
 export const RELEASES_URL = `${REPO_URL}/releases`;
+export const CNB_REPO_URL = "https://cnb.cool/Edmund724/BiliScript";
+export const CNB_RELEASES_URL = `${CNB_REPO_URL}/-/releases`;
 export const DEMO_VIDEO_URL = "https://www.bilibili.com/video/BV1zwWh61E8D";
 
 export const HOME_REFERENCED_ASSETS = [
@@ -71,6 +73,44 @@ export function renderCopyControl(targetId, label) {
 
 export function renderCalloutIcon() {
   return ICONS.info;
+}
+
+export function androidDownloadUrls(release) {
+  const tag = encodeURIComponent(release.tag);
+  const asset = encodeURIComponent(release.assetName);
+  return {
+    cnb: `${CNB_REPO_URL}/-/releases/download/${tag}/${asset}`,
+    github: `${RELEASES_URL}/download/${tag}/${asset}`,
+    notes: `${CNB_REPO_URL}/-/releases/tag/${tag}`
+  };
+}
+
+export function renderAndroidHeroLinks(release) {
+  const urls = release
+    ? androidDownloadUrls(release)
+    : { cnb: CNB_RELEASES_URL, github: RELEASES_URL };
+  return `<a id="hero-android-cnb" class="text-link" href="${escapeAttr(urls.cnb)}" target="_blank" rel="noopener noreferrer">安卓 APK（大陆线路）</a>
+            <a id="hero-android-github" class="text-link" href="${escapeAttr(urls.github)}" target="_blank" rel="noopener noreferrer">安卓 APK（GitHub）</a>`;
+}
+
+export function renderAndroidDownloadBlock(release) {
+  if (!release) {
+    return `<div class="android-download">
+  <div class="android-download-actions">
+    <a class="btn-primary" href="${escapeAttr(CNB_RELEASES_URL)}" target="_blank" rel="noopener noreferrer">安卓 APK（大陆线路）</a>
+    <a class="text-link" href="${escapeAttr(RELEASES_URL)}" target="_blank" rel="noopener noreferrer">安卓 APK（GitHub） ${ICONS.arrowRight}</a>
+  </div>
+  <p class="android-download-meta">arm64-v8a · Android 10 及以上 · 在 Releases 下载 -Android.apk 附件</p>
+</div>`;
+  }
+  const urls = androidDownloadUrls(release);
+  return `<div class="android-download">
+  <div class="android-download-actions">
+    <a class="btn-primary" href="${escapeAttr(urls.cnb)}" target="_blank" rel="noopener noreferrer">下载安卓 APK（大陆线路）</a>
+    <a class="text-link" href="${escapeAttr(urls.github)}" target="_blank" rel="noopener noreferrer">GitHub 下载 ${ICONS.arrowRight}</a>
+  </div>
+  <p class="android-download-meta">${escapeHtml(release.tag)} · arm64-v8a · Android 10 及以上 · <a href="${escapeAttr(urls.notes)}" target="_blank" rel="noopener noreferrer">SHA-256 校验值</a></p>
+</div>`;
 }
 
 function renderPaletteSwitch(extraClass = "") {
@@ -569,7 +609,7 @@ function renderInteractiveWorkbench(img) {
   </div>`;
 }
 
-export function renderLandingBody({ siteUrl, basePath }) {
+export function renderLandingBody({ siteUrl, basePath, androidRelease }) {
   const img = (name) => `${basePath}assets/${name}`;
   const unixCmd = "curl -fsSL https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts/install-agent.sh | sh";
   const winCmd = "irm https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts/install-agent.ps1 | iex";
@@ -591,13 +631,13 @@ export function renderLandingBody({ siteUrl, basePath }) {
               data-edge-url="${escapeAttr(EDGE_STORE_URL)}"
               data-firefox-url="${escapeAttr(FIREFOX_AMO_URL)}"
             >安装桌面扩展</a>
-            <a id="hero-android-cta" class="text-link" href="${escapeAttr(siteUrl("docs/android.html"))}">安装安卓端</a>
+            ${renderAndroidHeroLinks(androidRelease)}
           </div>
           <p class="hero-channels">
             <a href="${escapeAttr(CHROME_STORE_URL)}" target="_blank" rel="noopener noreferrer">Chrome</a>
             <a href="${escapeAttr(EDGE_STORE_URL)}" target="_blank" rel="noopener noreferrer">Edge</a>
             <a href="${escapeAttr(FIREFOX_AMO_URL)}" target="_blank" rel="noopener noreferrer">Firefox 桌面端</a>
-            <a href="${escapeAttr(RELEASES_URL)}" target="_blank" rel="noopener noreferrer">APK 与扩展离线包</a>
+            <a href="${escapeAttr(RELEASES_URL)}" target="_blank" rel="noopener noreferrer">全部版本与离线包</a>
             <a href="${escapeAttr(DEMO_VIDEO_URL)}" target="_blank" rel="noopener noreferrer">观看演示视频</a>
           </p>
         </div>
@@ -611,6 +651,7 @@ export function renderLandingBody({ siteUrl, basePath }) {
         <h2 id="android-heading" class="section-title">在安卓上，把 B 站字幕发给常用 AI</h2>
         <p class="workflow-text">从 B 站分享视频到 BiliScript，选择 AI 应用，就能转发带时间戳的字幕和摘要提示词。复制或转发都无需配置 API Key，回答留在接收应用里。</p>
         <p class="workflow-text">在 BiliScript 里可以按时间戳对照原文。配置 AI 平台后，还能生成视频总结，接着问感兴趣的细节。</p>
+        ${renderAndroidDownloadBlock(androidRelease)}
         <a class="text-link" href="${escapeAttr(siteUrl("docs/android.html"))}">查看安卓端上手指南与截图 ${ICONS.arrowRight}</a>
       </div>
       <div class="workflow-media">
@@ -821,6 +862,7 @@ export function renderPageHtml({
   title,
   bodyHtml,
   headings,
+  androidRelease,
   siteUrl,
   basePath
 }) {
@@ -832,7 +874,7 @@ export function renderPageHtml({
   const jsUrl = `${basePath}assets/docs.js`;
 
   const mainHtml = isHome
-    ? renderLandingBody({ siteUrl, basePath })
+    ? renderLandingBody({ siteUrl, basePath, androidRelease })
     : `<div class="doc-shell${headings.length === 0 ? " no-toc" : ""}">
         <main id="main-content" class="doc-main">
           <article class="markdown-body">${bodyHtml}</article>

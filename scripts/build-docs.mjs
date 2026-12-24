@@ -10,6 +10,7 @@ import {
   REPO_BLOB_BASE,
   escapeAttr,
   escapeHtml,
+  renderAndroidDownloadBlock,
   renderCalloutIcon,
   renderCopyControl,
   renderPageHtml
@@ -20,6 +21,43 @@ const ROOT = path.resolve(__dirname, "..");
 const OUT_DIR = path.join(ROOT, ".pages-dist");
 const SITE_CSS_PATH = path.join(__dirname, "docs-site/docs.css");
 const SITE_JS_PATH = path.join(__dirname, "docs-site/docs.js");
+const GITHUB_RELEASES_API = "https://api.github.com/repos/Edmund724/BiliScript/releases?per_page=100";
+const ANDROID_DOC_BLOCK_RE = /<div class="android-download" data-android-download>[\s\S]*?<\/div>/;
+
+function matchAndroidRelease(release) {
+  if (!release || release.draft || release.prerelease) return null;
+  const tag = typeof release.tag_name === "string" ? release.tag_name : "";
+  if (!tag) return null;
+  const assetName = `BiliScript-${tag}-Android.apk`;
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  if (!assets.some((asset) => asset?.name === assetName)) return null;
+  return { tag, assetName };
+}
+
+async function resolveAndroidRelease() {
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "biliscript-docs-build",
+    "X-GitHub-Api-Version": "2022-11-28"
+  };
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  try {
+    const res = await fetch(GITHUB_RELEASES_API, {
+      headers,
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!res.ok) throw new Error(`GitHub API 返回 ${res.status}`);
+    const releases = await res.json();
+    if (!Array.isArray(releases)) throw new Error("GitHub API 响应不是列表");
+    const release = releases.map(matchAndroidRelease).find(Boolean);
+    if (!release) throw new Error("未找到附带 -Android.apk 附件的正式发布");
+    return release;
+  } catch (error) {
+    console.warn(`未能解析最新 Android 正式版，下载入口回退到 Releases 页面：${error.message}`);
+    return null;
+  }
+}
 
 const PAGES = [
   {
@@ -759,6 +797,7 @@ async function bundleSiteScript() {
 async function buildDocs() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   const version = String(pkg.version || "0.0.0");
+  const androidRelease = await resolveAndroidRelease();
 
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
   fs.mkdirSync(path.join(OUT_DIR, "assets"), { recursive: true });
@@ -787,6 +826,12 @@ async function buildDocs() {
         codeIndex: 0
       };
       bodyHtml = renderMarkdownBlocks(markdown, ctx);
+      if (page.src === "docs/android.md" && androidRelease) {
+        if (!ANDROID_DOC_BLOCK_RE.test(bodyHtml)) {
+          throw new Error("docs/android.md 缺少 data-android-download 下载占位块");
+        }
+        bodyHtml = bodyHtml.replace(ANDROID_DOC_BLOCK_RE, renderAndroidDownloadBlock(androidRelease));
+      }
       title = ctx.pageTitle || page.navTitle;
       headings = ctx.headings;
     }
@@ -799,6 +844,7 @@ async function buildDocs() {
       title,
       bodyHtml,
       headings,
+      androidRelease,
       siteUrl,
       basePath: BASE_PATH
     });

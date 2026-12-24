@@ -869,6 +869,47 @@ body {
   min-height: 44px;
 }
 
+.android-download {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  margin: 4px 0 14px;
+}
+
+.android-download-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+}
+
+.android-download .android-download-meta {
+  margin: 0;
+  font-size: var(--bs-text-sm);
+  color: var(--bs-faint);
+}
+
+.android-download .android-download-meta a {
+  color: var(--bs-muted);
+  text-decoration: none;
+}
+
+.android-download .android-download-meta a:hover {
+  color: var(--bs-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.android-download a.btn-primary {
+  color: var(--bs-accent-ink);
+  text-decoration: none;
+}
+
+.android-download a.text-link {
+  color: var(--bs-accent);
+  text-decoration: none;
+}
+
 .hero-channels {
   margin: 0;
   display: flex;

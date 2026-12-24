@@ -148,13 +148,15 @@ import { attachSegmentedControl } from "@biliscript/reader/ui/segmented-control"
   }
 
   const installCta = document.getElementById("hero-install-cta");
-  const androidCta = document.getElementById("hero-android-cta");
+  const androidCta = document.getElementById("hero-android-cnb");
+  const androidGithubCta = document.getElementById("hero-android-github");
   if (installCta instanceof HTMLAnchorElement && androidCta instanceof HTMLAnchorElement) {
     const ua = navigator.userAgent || "";
     if (/\bAndroid\b/i.test(ua) || navigator.userAgentData?.platform === "Android") {
       androidCta.className = "btn-primary";
       installCta.className = "text-link";
       installCta.before(androidCta);
+      if (androidGithubCta instanceof HTMLAnchorElement) androidCta.after(androidGithubCta);
       const androidSection = document.getElementById("android");
       if (androidSection) document.querySelector(".workbench-wrap")?.before(androidSection);
     } else {

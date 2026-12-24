@@ -536,6 +536,21 @@ async function main() {
   console.log(`[publish:cnb] 页面: ${releaseUrl}`);
   console.log(`[publish:cnb] 直链: ${downloadUrl}`);
   console.log(`[publish:cnb] SHA-256: ${sha}`);
+  triggerDocsDeploy(tag);
+}
+
+function triggerDocsDeploy(tag) {
+  const result = spawnSync("gh", ["workflow", "run", "pages.yml", "--ref", "main"], {
+    encoding: "utf8",
+    windowsHide: true
+  });
+  if (result.error || result.status !== 0) {
+    const detail = result.error?.message || String(result.stderr || result.stdout || "").trim();
+    console.warn(`[publish:cnb] CNB Release ${tag} 已发布，但触发官网重建失败：${detail}`);
+    console.warn("[publish:cnb] 请手动执行 gh workflow run pages.yml --ref main 更新安卓下载直链。");
+    return;
+  }
+  console.log("[publish:cnb] 已触发官网重建（pages.yml），完成后下载页将指向本版本。");
 }
 
 main().catch((err) => {
