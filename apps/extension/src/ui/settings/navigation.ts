@@ -8,12 +8,14 @@ import {
   type SettingsViewId
 } from "@biliscript/reader/ui/settings/sections";
 import {
+  closeReaderSettingsMode,
   registerReaderSettingsBackInterceptor,
   registerReaderSettingsCloseListener
 } from "../../reader/settings-mode.js";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { activeById, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { resolveNodeDocument, resolveNodeWindow } from "@biliscript/reader/shared/cross-doc";
+import { confirmDialog, isConfirmDialogOpen } from "@biliscript/reader/ui/confirm-dialog";
 import type { AiCredentialLinkTarget } from "../ai-credential-link.js";
 import {
   cancelNavTransition,
@@ -21,7 +23,7 @@ import {
   supportsWebAnimations,
   type NavDirection
 } from "@biliscript/reader/ui/nav-motion";
-import { resolveSettingsCapabilities, type SettingsCapabilities, type SettingsElements } from "./elements.js";
+import { resolveSettingsCapabilities, setStatus, type SettingsCapabilities, type SettingsElements } from "./elements.js";
 import { bindSubpageScrollState, type SubpageScrollStateController } from "@biliscript/reader/ui/subpage-scroll-state";
 import type { ResolvedSettingsSearchEntry } from "@biliscript/core/settings/search";
 import { createSettingsSearchController, type SettingsSearchController } from "./search.js";
@@ -105,6 +107,12 @@ export interface SettingsNavigatorDeps {
   openLinkedCredentialEditor?: (target: AiCredentialLinkTarget) => Promise<void> | void;
 }
 
+export interface SettingsDirtyFormGuard {
+  readonly view: SettingsViewId;
+  isDirty(): boolean;
+  discard(): void;
+}
+
 export interface SettingsNavigator {
   navigateSettingsView(
     view: SettingsViewId,
@@ -114,6 +122,17 @@ export interface SettingsNavigator {
       animate?: boolean;
     }
   ): void;
+  requestNavigateSettingsView(
+    view: SettingsViewId,
+    options?: {
+      returnButton?: HTMLButtonElement | null;
+      focusOnEnter?: boolean;
+      animate?: boolean;
+      onBeforeEnter?: () => void;
+      onAfterEnter?: () => void;
+    }
+  ): void;
+  registerDirtyGuard(guard: SettingsDirtyFormGuard): () => void;
   bindSettingsNavigation(host: HTMLElement, elements: SettingsElements): void;
   openSettingsTarget(target: SettingsOpenTarget): Promise<void>;
   focusSettingsView(view: SettingsSubpageId): void;
@@ -122,6 +141,15 @@ export interface SettingsNavigator {
   flushPendingTarget(): void;
   dispose(): void;
 }
+
+const SETTINGS_CLOSE_GUARD_KEY = Symbol.for("biliscript.settingsCloseGuard");
+interface SettingsCloseGuard {
+  hasDirty(): boolean;
+  confirmDiscard(): Promise<boolean>;
+}
+const settingsCloseGuardHost: typeof globalThis & {
+  [SETTINGS_CLOSE_GUARD_KEY]?: SettingsCloseGuard | undefined;
+} = globalThis;
 
 interface NavStackFrame {
   readonly view: SettingsViewId;
@@ -266,6 +294,70 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
   let searchHighlightTimer: ReturnType<typeof setTimeout> | null = null;
   let searchHighlighted: HTMLElement | null = null;
   let searchScrollTimer: ReturnType<typeof setTimeout> | null = null;
+  const dirtyGuards = new Set<SettingsDirtyFormGuard>();
+  let discardConfirmPending = false;
+  let registeredCloseGuard: SettingsCloseGuard | null = null;
+
+  function collectDirtyGuards(scope: "current-view" | "all"): SettingsDirtyFormGuard[] {
+    const out: SettingsDirtyFormGuard[] = [];
+    for (const guard of dirtyGuards) {
+      if (scope === "current-view" && guard.view !== activeSettingsView) continue;
+      if (guard.isDirty()) out.push(guard);
+    }
+    return out;
+  }
+
+  function hasDirtyChanges(scope: "current-view" | "all"): boolean {
+    return collectDirtyGuards(scope).length > 0;
+  }
+
+  async function confirmDiscardDirty(scope: "current-view" | "all"): Promise<boolean> {
+    if (!hasDirtyChanges(scope)) return true;
+    if (discardConfirmPending || isConfirmDialogOpen()) return false;
+    discardConfirmPending = true;
+    try {
+      const current = deps.getMounted();
+      const doc = current ? resolveNodeDocument(current.host) : document;
+      const mountHost =
+        activeById(ids.readingView) ?? doc.getElementById(ids.readingView) ?? doc.body ?? undefined;
+      const confirmed = await confirmDialog({
+        title: "放弃未保存修改",
+        message: "当前表单有未保存的修改，离开后将丢失。确定放弃吗？",
+        confirmText: "放弃修改",
+        cancelText: "继续编辑",
+        danger: true,
+        ...(mountHost ? { mountHost } : {})
+      });
+      if (!confirmed) return false;
+      for (const guard of collectDirtyGuards(scope)) {
+        guard.discard();
+      }
+      return true;
+    } finally {
+      discardConfirmPending = false;
+    }
+  }
+
+  function runWithDirtyGuard(scope: "current-view" | "all", action: () => void): void {
+    if (discardConfirmPending || isConfirmDialogOpen()) return;
+    if (!hasDirtyChanges(scope)) {
+      action();
+      return;
+    }
+    void confirmDiscardDirty(scope).then((confirmed) => {
+      if (confirmed) {
+        action();
+      }
+    });
+  }
+
+  function unregisterCloseGuard(): void {
+    if (!registeredCloseGuard) return;
+    if (settingsCloseGuardHost[SETTINGS_CLOSE_GUARD_KEY] === registeredCloseGuard) {
+      settingsCloseGuardHost[SETTINGS_CLOSE_GUARD_KEY] = undefined;
+    }
+    registeredCloseGuard = null;
+  }
 
   function applySearchViewVisibility(elements: SettingsElements): void {
     for (const key of SETTINGS_NAV_VIEWS) {
@@ -405,6 +497,10 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     activeSettingsView = targetView;
     applySearchViewVisibility(elements);
 
+    if (previousView !== targetView) {
+      setStatus(elements, "");
+    }
+
     deps.onViewEntered?.(targetView);
 
     syncNavigation(elements, caps);
@@ -491,6 +587,38 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     navigateView(current.host, current.elements, view, options);
   }
 
+  function requestNavigateSettingsView(
+    view: SettingsViewId,
+    options: {
+      returnButton?: HTMLButtonElement | null;
+      focusOnEnter?: boolean;
+      animate?: boolean;
+      onBeforeEnter?: () => void;
+      onAfterEnter?: () => void;
+    } = {}
+  ): void {
+    if (!isSettingsViewAllowed(view)) return;
+    const execute = () => {
+      const current = deps.getMounted();
+      if (!current) return;
+      options.onBeforeEnter?.();
+      navigateView(current.host, current.elements, view, options);
+      options.onAfterEnter?.();
+    };
+    if (view === activeSettingsView && !searchOpen) {
+      execute();
+      return;
+    }
+    runWithDirtyGuard("current-view", execute);
+  }
+
+  function registerDirtyGuard(guard: SettingsDirtyFormGuard): () => void {
+    dirtyGuards.add(guard);
+    return () => {
+      dirtyGuards.delete(guard);
+    };
+  }
+
   function openSearch(): void {
     const current = deps.getMounted();
     if (!current) return;
@@ -499,6 +627,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       searchController?.focus();
       return;
     }
+    setStatus(elements, "");
     searchOpen = true;
     const scrollContainer = getScrollContainer(host);
     searchReturnScrollTop = scrollContainer.scrollTop;
@@ -514,6 +643,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     const current = deps.getMounted();
     if (!current || !searchOpen) return;
     const { host, elements } = current;
+    setStatus(elements, "");
     searchOpen = false;
     searchController?.reset();
     applySearchViewVisibility(elements);
@@ -625,6 +755,9 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     layoutObserver = null;
     stopHostWatch?.();
     stopHostWatch = null;
+    unregisterCloseGuard();
+    dirtyGuards.clear();
+    discardConfirmPending = false;
     split = false;
     activeSettingsView = "root";
     navStack = [];
@@ -650,7 +783,16 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       onExit: () => closeSearch()
     });
     navigateView(host, elements, "root", { focusOnEnter: false, animate: false });
-    elements.settingsSearchBtn.addEventListener("click", openSearch);
+    elements.settingsSearchBtn.addEventListener("click", () => {
+      runWithDirtyGuard("current-view", openSearch);
+    });
+
+    const closeGuard: SettingsCloseGuard = {
+      hasDirty: () => hasDirtyChanges("all"),
+      confirmDiscard: () => confirmDiscardDirty("all")
+    };
+    registeredCloseGuard = closeGuard;
+    settingsCloseGuardHost[SETTINGS_CLOSE_GUARD_KEY] = closeGuard;
 
     bindLayoutObserver(host, elements);
     stopHostWatch = onActiveHostChange(() => {
@@ -667,22 +809,50 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       const button = elements[SETTINGS_ROUTES[view].entry];
       button.addEventListener("click", () => {
         if (!isSettingsViewAllowed(view)) return;
+        if (view === activeSettingsView && !searchOpen) return;
         const fromRail = split && elements.settingsRootView.contains(button);
-        navigateView(host, elements, view, {
-          returnButton: button,
-          focusOnEnter: true,
-          ...(fromRail ? { stackOverride: buildCanonicalParentStack(elements, view) } : {})
+        runWithDirtyGuard("current-view", () => {
+          navigateView(host, elements, view, {
+            returnButton: button,
+            focusOnEnter: true,
+            ...(fromRail ? { stackOverride: buildCanonicalParentStack(elements, view) } : {})
+          });
         });
       });
     }
 
     unregisterBackInterceptor?.();
     unregisterBackInterceptor = registerReaderSettingsBackInterceptor(() => {
+      if (discardConfirmPending || isConfirmDialogOpen()) {
+        return true;
+      }
       if (searchOpen) {
         closeSearch();
         return true;
       }
-      if (activeSettingsView === "root" || (split && SETTINGS_ROUTES[activeSettingsView].parent === "root")) return false;
+      const willCloseSettings =
+        activeSettingsView === "root" || (split && SETTINGS_ROUTES[activeSettingsView].parent === "root");
+      const guardScope = willCloseSettings ? "all" : "current-view";
+      if (hasDirtyChanges(guardScope)) {
+        void confirmDiscardDirty(guardScope).then((confirmed) => {
+          if (!confirmed) return;
+          if (willCloseSettings) {
+            closeReaderSettingsMode();
+            return;
+          }
+          const frame: NavStackFrame = navStack.pop() ?? {
+            view: "root",
+            scrollTop: 0,
+            returnButton: getDefaultReturnButton(elements, "root", activeSettingsView)
+          };
+          navigateView(host, elements, frame.view, {
+            focusOnEnter: true,
+            popFrame: frame
+          });
+        });
+        return true;
+      }
+      if (willCloseSettings) return false;
       const frame: NavStackFrame = navStack.pop() ?? {
         view: "root",
         scrollTop: 0,
@@ -698,6 +868,10 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     unregisterCloseListener?.();
     unregisterCloseListener = registerReaderSettingsCloseListener(() => {
       const shouldResetView = activeSettingsView !== "root" || searchOpen;
+      setStatus(elements, "");
+      for (const guard of dirtyGuards) {
+        if (guard.isDirty()) guard.discard();
+      }
       navStack = [];
       searchOpen = false;
       searchController?.reset();
@@ -922,6 +1096,9 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     unregisterBackInterceptor = null;
     unregisterCloseListener?.();
     unregisterCloseListener = null;
+    unregisterCloseGuard();
+    dirtyGuards.clear();
+    discardConfirmPending = false;
     scrollStateController?.destroy();
     scrollStateController = null;
     boundScrollContainer = null;
@@ -929,6 +1106,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
 
   return {
     navigateSettingsView,
+    requestNavigateSettingsView,
+    registerDirtyGuard,
     bindSettingsNavigation,
     openSettingsTarget,
     focusSettingsView,

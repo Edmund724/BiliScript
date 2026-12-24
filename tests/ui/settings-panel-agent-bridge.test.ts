@@ -182,10 +182,29 @@ describe("本地 Agent 设置", () => {
     expect(sent.filter((message) => message.type === "agent-bridge-test")).toHaveLength(1);
 
     host.querySelector<HTMLButtonElement>("#biliscript-reading-settings-back-btn")!.click();
-    expect(view.hidden).toBe(true);
+    const cancelBtn = await waitForFast(() => {
+      const el = document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel");
+      if (!el) throw new Error("未弹出未保存确认弹窗");
+      return el;
+    });
+    expect(view.hidden).toBe(false);
+    cancelBtn.click();
+    await waitForFast(() => expect(document.querySelector(".confirm-dialog")).toBeNull());
+    expect(view.hidden).toBe(false);
+    expect(input.value).toBe("https://example.com/agent");
+
+    host.querySelector<HTMLButtonElement>("#biliscript-reading-settings-back-btn")!.click();
+    const confirmBtn = await waitForFast(() => {
+      const el = document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm-danger");
+      if (!el) throw new Error("未弹出未保存确认弹窗");
+      return el;
+    });
+    confirmBtn.click();
+    await waitForFast(() => expect(view.hidden).toBe(true));
     expect(agentView.hidden).toBe(false);
     expect(navBar.hidden).toBe(false);
     expect(title.textContent?.trim()).toBe("外部 Agent 与 MCP 连接");
+    expect(input.value).toBe("ws://127.0.0.1:19000");
   });
 
   it("输入 localhost 与 [::1] 测试和保存时归一为 127.0.0.1，并拒绝非法协议、非回环与缺失端口", async () => {

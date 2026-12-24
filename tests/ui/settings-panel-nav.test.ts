@@ -131,7 +131,8 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
       expect(title.textContent?.trim()).toBe(item.title);
       expect(resetBtn.hidden).toBe(true);
       expect(status.closest(".biliscript-set-actions")).not.toBeNull();
-      expect(status.hidden).toBe(false);
+      expect(status.dataset.floating).toBe("1");
+      expect(status.hidden).toBe(true);
       expect(panelEl.scrollTop).toBe(0);
 
       backBtn.click();
@@ -893,5 +894,117 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
     });
     expect(host.querySelector("#openSystemHubBtn .biliscript-entry-summary-text")).toBeNull();
     expect(host.querySelector("#systemHubSubtitle")?.textContent).toBe("快捷键 · 缓存备份 · 外部连接");
+  });
+});
+
+describe("D2 显式保存表单未保存退场拦截与 D4 吸底状态条自动清理", () => {
+  it("全局状态条无文本时 hidden 且带 data-floating=\"1\"，切换子页或关闭设置抽屉时自动清空并隐藏", async () => {
+    const host = await mountPanel();
+    const { openReaderSettingsMode, closeReaderSettingsMode } = await import(
+      "../../apps/extension/src/reader/settings-mode.js"
+    );
+    const { collectElements, setStatus } = await import("../../apps/extension/src/ui/settings/elements.js");
+    const elements = collectElements(host);
+    const status = elements.status;
+
+    openReaderSettingsMode();
+    expect(status.dataset.floating).toBe("1");
+    expect(status.classList.contains("biliscript-set-status-floating")).toBe(true);
+    expect(status.hidden).toBe(true);
+
+    host.querySelector<HTMLButtonElement>("#openAboutSettingsBtn")!.click();
+    setStatus(elements, "检查更新失败", true);
+    expect(status.textContent).toBe("检查更新失败");
+    expect(status.dataset.error).toBe("true");
+    expect(status.hidden).toBe(false);
+
+    host.querySelector<HTMLButtonElement>("#biliscript-reading-settings-back-btn")!.click();
+    expect(status.textContent).toBe("");
+    expect(status.dataset.error).toBe("false");
+    expect(status.hidden).toBe(true);
+
+    setStatus(elements, "已保存");
+    expect(status.hidden).toBe(false);
+    closeReaderSettingsMode();
+    expect(status.textContent).toBe("");
+    expect(status.hidden).toBe(true);
+  });
+
+  it("硅基流动独立 Key 与自定义斜杠指令未保存时拦截返回、宽栏切页与外部关闭；放弃后清空 Key 并放行", async ({ onTestFinished }) => {
+    const resize = new Map<Element, () => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private readonly notify: () => void) {}
+      observe(target: Element) { resize.set(target, this.notify); }
+      unobserve(target: Element) { resize.delete(target); }
+      disconnect() {}
+    });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+
+    const host = await mountPanel({
+      "get-settings": () => ({
+        ok: true,
+        settings: {
+          subtitleTranslateProviderId: "siliconflow-translate",
+          subtitleTranslateModel: "tencent/Hunyuan-MT-7B"
+        }
+      }),
+      "subtitle-translate-siliconflow-key-status": () => ({
+        ok: true,
+        hasOwnKey: false,
+        hasAsrKey: false
+      })
+    });
+    host.style.setProperty("--bs-settings-split", "1");
+    Object.defineProperty(host, "clientWidth", { value: 900 });
+    resize.get(host)?.();
+
+    host.querySelector<HTMLButtonElement>("#openSubtitleSettingsBtn")!.click();
+    const keyInput = host.querySelector<HTMLInputElement>("#subtitleTranslateSiliconFlowKey")!;
+    const subtitleView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageSubtitle")!;
+    const aiPromptView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAiPrompt")!;
+    const aboutView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAbout")!;
+
+    keyInput.value = "sk-unsaved-secret";
+    keyInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+    host.querySelector<HTMLButtonElement>("#openAboutSettingsBtn")!.click();
+    host.querySelector<HTMLButtonElement>("#openAboutSettingsBtn")!.click();
+    await waitForFast(() => {
+      expect(document.querySelectorAll(".confirm-dialog")).toHaveLength(1);
+    });
+    expect(subtitleView.hidden).toBe(false);
+    expect(aboutView.hidden).toBe(true);
+
+    document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!.click();
+    await waitForFast(() => expect(document.querySelector(".confirm-dialog")).toBeNull());
+    expect(subtitleView.hidden).toBe(false);
+    expect(keyInput.value).toBe("sk-unsaved-secret");
+
+    host.querySelector<HTMLButtonElement>("#openAiPromptBtn")!.click();
+    const confirmBtn = await waitForFast(() => {
+      const btn = document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm-danger");
+      if (!btn) throw new Error("未弹出未保存确认弹窗");
+      return btn;
+    });
+    confirmBtn.click();
+    await waitForFast(() => expect(aiPromptView.hidden).toBe(false));
+    expect(subtitleView.hidden).toBe(true);
+    expect(keyInput.value).toBe("");
+
+    host.querySelector<HTMLButtonElement>("#addSlashSkillBtn")!.click();
+    const cmdInput = host.querySelector<HTMLInputElement>(".biliscript-slash-skill-cmd-input")!;
+    cmdInput.value = "draft";
+    cmdInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+    const closeGuard = (globalThis as Record<symbol, { hasDirty(): boolean; confirmDiscard(): Promise<boolean> } | undefined>)[
+      Symbol.for("biliscript.settingsCloseGuard")
+    ];
+    expect(closeGuard?.hasDirty()).toBe(true);
+    const pendingClose = closeGuard!.confirmDiscard();
+    await waitForFast(() => expect(document.querySelector(".confirm-dialog-confirm-danger")).not.toBeNull());
+    document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm-danger")!.click();
+    expect(await pendingClose).toBe(true);
+    expect(closeGuard?.hasDirty()).toBe(false);
+    expect(host.querySelector(".biliscript-slash-skill-editor")).toBeNull();
   });
 });

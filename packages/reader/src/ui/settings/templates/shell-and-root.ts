@@ -175,7 +175,7 @@ export function buildSettingsRootViewHtml(): string {
 export function buildSettingsActionsHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
   return `    <div class="biliscript-set-actions">
-      <p id="${ids.status}" class="biliscript-set-status" role="status" aria-live="polite"></p>
+      <p id="${ids.status}" class="biliscript-set-status biliscript-set-status-floating" data-floating="1" role="status" aria-live="polite" hidden></p>
       <button id="${ids.resetBtn}" type="button" class="biliscript-set-reset-btn">恢复默认偏好</button>
     </div>`;
 }

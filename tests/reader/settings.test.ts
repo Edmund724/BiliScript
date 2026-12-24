@@ -184,14 +184,18 @@ describe("设置变更与 data-attribute", () => {
 
     presentation.hydrateReaderStateFromSettings({ readerTheme: "dark", readerThemeUserSet: true });
     presentation.applyReadingViewPresentation();
-    expect(themeButton.title).toBe("主题：深色");
-    expect(themeButton.getAttribute("aria-label")).toBe("主题：深色");
+    expect(themeButton.title).toBe("主题：深色，点击切换浅色");
+    expect(themeButton.getAttribute("aria-label")).toBe("主题：深色，点击切换浅色");
+    expect(themeButton.dataset.themeMode).toBe("dark");
+    expect(themeButton.dataset.nextThemeMode).toBe("light");
     const darkIconHtml = themeButton.innerHTML;
 
     presentation.hydrateReaderStateFromSettings({ readerTheme: "light", readerThemeUserSet: true });
     presentation.applyReadingViewPresentation();
-    expect(themeButton.title).toBe("主题：浅色");
-    expect(themeButton.getAttribute("aria-label")).toBe("主题：浅色");
+    expect(themeButton.title).toBe("主题：浅色，点击切换深色");
+    expect(themeButton.getAttribute("aria-label")).toBe("主题：浅色，点击切换深色");
+    expect(themeButton.dataset.themeMode).toBe("light");
+    expect(themeButton.dataset.nextThemeMode).toBe("dark");
     expect(themeButton.innerHTML).not.toBe(darkIconHtml);
   });
 
@@ -234,7 +238,7 @@ describe("设置变更与 data-attribute", () => {
     expect(chromeStub.storage.onChanged.addListener).toHaveBeenCalled();
   });
 
-  it("header 主题按钮：点击按 light ↔ dark 两态切换，文案随档更新", async () => {
+  it("header 主题按钮：点击按 跟随 -> 反色 -> 同色 -> 跟随 三态循环并保留原跟随模式", async () => {
     const readingView = document.getElementById(ids.readingView) as HTMLElement;
     const themeButton = document.createElement("button");
     themeButton.id = ids.readingThemeSelect;
@@ -246,24 +250,61 @@ describe("设置变更与 data-attribute", () => {
     const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     uiRenderer.bindUiEvents();
 
+    presentation.hydrateReaderStateFromSettings({ readerTheme: "bilibili" });
+    presentation.applyReadingViewPresentation();
     expect(state.reader.readingTheme).toBe("light");
+    expect(state.reader.readingThemeMode).toBe("bilibili");
+    expect(themeButton.title).toBe("主题：跟随当前站点（浅色），点击切换深色");
 
     themeButton.click();
     await vi.waitFor(() => {
-      expect(state.reader.readingTheme).toBe("dark");
+      expect(state.reader.readingThemeMode).toBe("dark");
     });
-    expect(themeButton.title).toBe("主题：深色");
-    expect(themeButton.getAttribute("aria-label")).toBe("主题：深色");
+    expect(state.reader.readingTheme).toBe("dark");
+    expect(themeButton.title).toBe("主题：深色，点击切换浅色");
+    expect(themeButton.getAttribute("aria-label")).toBe("主题：深色，点击切换浅色");
     const darkIcon = themeButton.innerHTML;
 
     themeButton.click();
     await vi.waitFor(() => {
-      expect(state.reader.readingTheme).toBe("light");
+      expect(state.reader.readingThemeMode).toBe("light");
     });
-    expect(themeButton.title).toBe("主题：浅色");
-    expect(themeButton.getAttribute("aria-label")).toBe("主题：浅色");
-
+    expect(state.reader.readingTheme).toBe("light");
+    expect(themeButton.title).toBe("主题：浅色，点击切换跟随当前站点");
+    expect(themeButton.getAttribute("aria-label")).toBe("主题：浅色，点击切换跟随当前站点");
     expect(themeButton.innerHTML).not.toBe(darkIcon);
+
+    themeButton.click();
+    await vi.waitFor(() => {
+      expect(state.reader.readingThemeMode).toBe("bilibili");
+    });
+    expect(state.reader.readingTheme).toBe("light");
+    expect(themeButton.title).toBe("主题：跟随当前站点（浅色），点击切换深色");
+
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
+    try {
+      presentation.hydrateReaderStateFromSettings({ readerTheme: "system" });
+      presentation.applyReadingViewPresentation();
+      expect(state.reader.readingThemeMode).toBe("system");
+      expect(state.reader.readingTheme).toBe("dark");
+      expect(themeButton.title).toBe("主题：跟随系统（深色），点击切换浅色");
+
+      themeButton.click();
+      await vi.waitFor(() => expect(state.reader.readingThemeMode).toBe("light"));
+      expect(themeButton.title).toBe("主题：浅色，点击切换深色");
+
+      themeButton.click();
+      await vi.waitFor(() => expect(state.reader.readingThemeMode).toBe("dark"));
+      expect(themeButton.title).toBe("主题：深色，点击切换跟随系统");
+
+      themeButton.click();
+      await vi.waitFor(() => expect(state.reader.readingThemeMode).toBe("system"));
+      expect(state.reader.readingTheme).toBe("dark");
+      expect(themeButton.title).toBe("主题：跟随系统（深色），点击切换浅色");
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 
   it("header 主题按钮：切换明暗保持当前色板不变（色板与明暗正交）", async () => {

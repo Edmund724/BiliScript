@@ -25,6 +25,9 @@ import {
 } from "@biliscript/reader/ui/form-error-feedback";
 import { syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
 import { initCustomSelect, setCustomSelectState } from "@biliscript/reader/ui/custom-select";
+import { activeById } from "@biliscript/reader/shared/active-host";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { confirmDialog, isConfirmDialogOpen } from "@biliscript/reader/ui/confirm-dialog";
 
 export interface AgentMcpSettingsElements {
   agentMcpSection: HTMLElement;
@@ -48,6 +51,8 @@ export interface AgentMcpSettingsController {
   setBridgeConnected(connected: boolean): void;
   refresh(options?: { probeHealth?: boolean }): Promise<void>;
   getSnapshot(): McpConfigSnapshot | null;
+  hasUnsavedChanges(): boolean;
+  discardUnsavedChanges(): void;
   dispose(): void;
 }
 
@@ -212,6 +217,8 @@ export function bindAgentMcpSettings(
   let lastAppliedSnapshotSeq = 0;
   let snapshot: McpConfigSnapshot | null = null;
   let editor: EditorState | null = null;
+  let editorBaseline: EditorState | null = null;
+  let confirmingAction = false;
   const expandedServers = new Set<string>();
   const pendingToggles = new Map<string, boolean>();
   const toolsByServer = new Map<string, AggregatedMcpTool[]>();
@@ -233,6 +240,69 @@ export function bindAgentMcpSettings(
       slot.destroy();
     }
     rowErrorSlots.clear();
+  }
+
+  function cloneEditorState(state: EditorState): EditorState {
+    return { ...state };
+  }
+
+  function hasUnsavedChanges(): boolean {
+    if (disposed || !editor || !editorBaseline) return false;
+    if (editor.kind !== editorBaseline.kind) return true;
+    if (editor.kind === "json" && editorBaseline.kind === "json") {
+      return editor.rawJson !== editorBaseline.rawJson || editor.mode !== editorBaseline.mode;
+    }
+    if (editor.kind === "server" && editorBaseline.kind === "server") {
+      return (
+        editor.name !== editorBaseline.name ||
+        editor.transport !== editorBaseline.transport ||
+        editor.command !== editorBaseline.command ||
+        editor.argsText !== editorBaseline.argsText ||
+        editor.cwd !== editorBaseline.cwd ||
+        editor.envText !== editorBaseline.envText ||
+        editor.url !== editorBaseline.url ||
+        editor.headersText !== editorBaseline.headersText ||
+        editor.enabled !== editorBaseline.enabled
+      );
+    }
+    return false;
+  }
+
+  function closeEditorImmediate(): void {
+    editor = null;
+    editorBaseline = null;
+    render();
+  }
+
+  function resolveConfirmMountHost(): HTMLElement | undefined {
+    const doc = resolveNodeDocument(elements.agentMcpList);
+    return activeById(ids.readingView) ?? doc.getElementById(ids.readingView) ?? doc.body ?? undefined;
+  }
+
+  async function requestCloseEditor(): Promise<void> {
+    if (disposed || busy || confirmingAction || isConfirmDialogOpen()) return;
+    if (!hasUnsavedChanges()) {
+      closeEditorImmediate();
+      return;
+    }
+    confirmingAction = true;
+    let confirmed = false;
+    try {
+      const mountHost = resolveConfirmMountHost();
+      confirmed = await confirmDialog({
+        title: "放弃未保存修改",
+        message: "当前表单有未保存的修改，离开后将丢失。确定放弃吗？",
+        confirmText: "放弃修改",
+        cancelText: "继续编辑",
+        danger: true,
+        ...(mountHost ? { mountHost } : {})
+      });
+    } finally {
+      confirmingAction = false;
+    }
+    if (confirmed && !disposed && !busy) {
+      closeEditorImmediate();
+    }
   }
 
   function computeEditorKey(state: EditorState | null): string | null {
@@ -857,8 +927,7 @@ export function bindAgentMcpSettings(
     cancelBtn.textContent = "取消";
     cancelBtn.disabled = busy;
     cancelBtn.addEventListener("click", () => {
-      editor = null;
-      render();
+      closeEditorImmediate();
     });
 
     const saveBtn = doc.createElement("button");
@@ -880,8 +949,7 @@ export function bindAgentMcpSettings(
         event.preventDefault();
         event.stopPropagation();
         if (!busy) {
-          editor = null;
-          render();
+          void requestCloseEditor();
         }
       }
     });
@@ -954,8 +1022,7 @@ export function bindAgentMcpSettings(
     cancelBtn.textContent = "取消";
     cancelBtn.disabled = busy;
     cancelBtn.addEventListener("click", () => {
-      editor = null;
-      render();
+      closeEditorImmediate();
     });
 
     const saveBtn = doc.createElement("button");
@@ -980,8 +1047,7 @@ export function bindAgentMcpSettings(
         event.preventDefault();
         event.stopPropagation();
         if (!busy) {
-          editor = null;
-          render();
+          void requestCloseEditor();
         }
       }
     });
@@ -1038,6 +1104,7 @@ export function bindAgentMcpSettings(
         enabled: existing.enabled
       };
     }
+    editorBaseline = cloneEditorState(editor);
     render();
     elements.agentMcpEditorHost
       .querySelector<HTMLInputElement>(".biliscript-agent-mcp-name-input")
@@ -1053,6 +1120,7 @@ export function bindAgentMcpSettings(
       rawJson: formatRedactedMcpServersJson(snapshot),
       mode: "replace"
     };
+    editorBaseline = cloneEditorState(editor);
     render();
     elements.agentMcpEditorHost
       .querySelector<HTMLTextAreaElement>(".biliscript-agent-mcp-json-input")
@@ -1205,7 +1273,24 @@ export function bindAgentMcpSettings(
   }
 
   async function handleDeleteServer(name: string): Promise<void> {
-    if (busy || !bridgeConnected || pendingToggles.has(name)) {
+    if (busy || !bridgeConnected || pendingToggles.has(name) || confirmingAction || isConfirmDialogOpen()) {
+      return;
+    }
+    confirmingAction = true;
+    let confirmed = false;
+    try {
+      const mountHost = resolveConfirmMountHost();
+      confirmed = await confirmDialog({
+        title: "删除外部 MCP 服务",
+        message: `确定要永久删除外部 MCP 服务「${name}」吗？将同时移除该服务的宿主机配置与环境变量/请求头凭据，删除后需重新配置。`,
+        confirmText: "删除",
+        danger: true,
+        ...(mountHost ? { mountHost } : {})
+      });
+    } finally {
+      confirmingAction = false;
+    }
+    if (!confirmed || disposed || busy || !bridgeConnected || pendingToggles.has(name)) {
       return;
     }
     setBusy(true, { action: "delete", serverName: name });
@@ -1217,6 +1302,7 @@ export function bindAgentMcpSettings(
       expandedServers.delete(name);
       if (editor?.kind === "server" && editor.previousName === name) {
         editor = null;
+        editorBaseline = null;
       }
       await notifyConfigMutated(nextSnapshot);
       options.onStatus(`已删除 MCP 服务 ${name}`);
@@ -1327,6 +1413,7 @@ export function bindAgentMcpSettings(
       healthByServer.delete(name);
       toolsByServer.delete(name);
       editor = null;
+      editorBaseline = null;
       await notifyConfigMutated(nextSnapshot);
       options.onStatus(`已保存 MCP 服务 ${name}`);
     } catch (error) {
@@ -1374,6 +1461,7 @@ export function bindAgentMcpSettings(
       healthByServer.clear();
       toolsByServer.clear();
       editor = null;
+      editorBaseline = null;
       await notifyConfigMutated(nextSnapshot);
       options.onStatus(
         state.mode === "replace"
@@ -1423,6 +1511,7 @@ export function bindAgentMcpSettings(
         sessionGeneration += 1;
         pendingToggles.clear();
         editor = null;
+        editorBaseline = null;
         render();
         return;
       }
@@ -1434,6 +1523,11 @@ export function bindAgentMcpSettings(
     },
     refresh,
     getSnapshot: () => snapshot,
+    hasUnsavedChanges,
+    discardUnsavedChanges: () => {
+      if (disposed || !editor) return;
+      closeEditorImmediate();
+    },
     dispose(): void {
       if (disposed) return;
       disposed = true;

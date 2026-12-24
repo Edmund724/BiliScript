@@ -28,6 +28,9 @@ import {
   setCustomSelectState,
   setCustomSelectValue
 } from "@biliscript/reader/ui/custom-select";
+import { activeById } from "@biliscript/reader/shared/active-host";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { confirmDialog, isConfirmDialogOpen } from "@biliscript/reader/ui/confirm-dialog";
 
 export interface OfflineAsrModelPanelOptions {
   readonly container: HTMLElement;
@@ -205,6 +208,7 @@ export function mountOfflineAsrModelPanel(
 
   let disposed = false;
   let busyOp: "download" | "download-alt" | "cancel" | "delete" | "probe" | null = null;
+  let confirmingDelete = false;
   let selectedSource: OfflineModelSourceId = spec.defaultSource;
   let snapshot: OfflineModelStatusSnapshot = defaultSnapshot(spec);
   let localNotice = "";
@@ -548,11 +552,43 @@ export function mountOfflineAsrModelPanel(
     }
   });
 
+  async function confirmAndDeleteModel(): Promise<void> {
+    if (disposed || busyOp !== null || snapshot.phase !== "ready" || confirmingDelete || isConfirmDialogOpen()) {
+      return;
+    }
+    confirmingDelete = true;
+    const sizeText = formatSize(snapshot.installedBytes || spec.totalBytes);
+    const mountHost =
+      activeById(ids.readingView) ?? doc.getElementById(ids.readingView) ?? doc.body ?? undefined;
+    let confirmed = false;
+    try {
+      confirmed = await confirmDialog({
+        title: isOcr ? "删除画面字幕模型" : "删除离线语音模型",
+        message: isOcr
+          ? `确定要删除本机画面字幕模型（约 ${sizeText}）吗？将删除本地模型文件，重新启用需重新下载。`
+          : `确定要删除本机离线语音模型（约 ${sizeText}）吗？将删除本地模型文件，重新启用需重新下载。`,
+        confirmText: "删除模型",
+        danger: true,
+        ...(mountHost ? { mountHost } : {})
+      });
+    } finally {
+      confirmingDelete = false;
+    }
+    if (!confirmed || disposed || busyOp !== null || snapshot.phase !== "ready") {
+      return;
+    }
+    await sendSimpleOp(
+      "delete",
+      isOcr ? "已删除画面字幕模型" : "已删除本地离线语音模型",
+      "删除本地模型失败"
+    );
+  }
+
   primaryBtn.addEventListener("click", () => {
     if (snapshot.phase === "downloading") {
       void sendSimpleOp("cancel", "已取消离线模型下载", "取消下载失败");
     } else if (snapshot.phase === "ready") {
-      void sendSimpleOp("delete", isOcr ? "已删除画面字幕模型" : "已删除本地离线语音模型", "删除本地模型失败");
+      void confirmAndDeleteModel();
     } else if (snapshot.phase === "not-installed" || snapshot.phase === "error") {
       void startDownloadFromSource(selectedSource);
     }

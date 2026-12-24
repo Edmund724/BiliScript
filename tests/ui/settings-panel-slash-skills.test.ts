@@ -127,4 +127,60 @@ describe("设置界面自定义视频 /指令 CRUD（仅写本地扩展存储）
       (globalThis as unknown as { chrome: unknown }).chrome = prevChrome;
     }
   });
+
+  it("斜杠指令内联编辑器未改动按 Esc 直接关闭，有未保存输入按 Esc 弹确认弹窗", async () => {
+    document.body.innerHTML = `
+      <button id="addSlashSkillBtn" type="button">+ 添加</button>
+      <div id="slashSkillsEmpty" hidden></div>
+      <div id="slashSkillsList"></div>
+    `;
+    const addSlashSkillBtn = document.getElementById("addSlashSkillBtn") as HTMLButtonElement;
+    const slashSkillsEmpty = document.getElementById("slashSkillsEmpty") as HTMLElement;
+    const slashSkillsList = document.getElementById("slashSkillsList") as HTMLElement;
+    const local = createTrackedStorage();
+
+    const controller = bindSlashSkillsSettings(
+      { slashSkillsList, slashSkillsEmpty, addSlashSkillBtn },
+      { storage: local.area, onStatus: () => {} }
+    );
+    try {
+      await controller.load();
+      addSlashSkillBtn.click();
+      expect(controller.hasUnsavedChanges()).toBe(false);
+      slashSkillsList.querySelector<HTMLElement>(".biliscript-slash-skill-editor")!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+      );
+      expect(slashSkillsList.querySelector(".biliscript-slash-skill-editor")).toBeNull();
+
+      addSlashSkillBtn.click();
+      const cmdInput = slashSkillsList.querySelector<HTMLInputElement>(".biliscript-slash-skill-cmd-input")!;
+      cmdInput.value = "unsaved";
+      cmdInput.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(controller.hasUnsavedChanges()).toBe(true);
+
+      slashSkillsList.querySelector<HTMLElement>(".biliscript-slash-skill-editor")!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+      );
+      await vi.waitFor(() => {
+        expect(document.querySelector(".confirm-dialog-confirm-danger")).not.toBeNull();
+      });
+      document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(slashSkillsList.querySelector(".biliscript-slash-skill-editor")).not.toBeNull();
+
+      slashSkillsList.querySelector<HTMLElement>(".biliscript-slash-skill-editor")!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+      );
+      await vi.waitFor(() => {
+        expect(document.querySelector(".confirm-dialog-confirm-danger")).not.toBeNull();
+      });
+      document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm-danger")!.click();
+      await vi.waitFor(() => {
+        expect(slashSkillsList.querySelector(".biliscript-slash-skill-editor")).toBeNull();
+      });
+      expect(controller.hasUnsavedChanges()).toBe(false);
+    } finally {
+      controller.dispose();
+    }
+  });
 });

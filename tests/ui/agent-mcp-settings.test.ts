@@ -930,4 +930,121 @@ describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
 
     menu.dispose();
   });
+
+  it("删除外部 MCP 服务前弹出危险二次确认，取消不删除、确认才调用 deleteMcpServer", async () => {
+    const els = mountSettingsDom();
+    const { storage } = createMemoryStorage();
+    const initial = makeSnapshot();
+    const afterDelete = makeSnapshot({ servers: [], mcpServers: {}, statuses: [] });
+    const deleteMcpServer = vi.fn(async () => ({ ...afterDelete, deleted: true }));
+    const hostClient: AgentBridgeHostClient = {
+      getCapabilities: vi.fn(),
+      getMcpConfig: vi.fn(async () => initial),
+      importMcpConfig: vi.fn(),
+      upsertMcpServer: vi.fn(),
+      deleteMcpServer,
+      toggleMcpServer: vi.fn(),
+      checkMcpHealth: vi.fn(),
+      listMcpTools: vi.fn(),
+      callMcpTool: vi.fn(),
+      fetchExternalWebPage: vi.fn(),
+      fetchPublicVideoSubtitles: vi.fn()
+    };
+
+    const controller = bindAgentMcpSettings(els, {
+      hostClient,
+      localStorage: storage,
+      onStatus: () => {}
+    });
+    controller.setBridgeConnected(true);
+    await flushMicrotasks();
+
+    const deleteBtn = els.agentMcpList.querySelector<HTMLButtonElement>('[data-mcp-action="delete"]')!;
+    deleteBtn.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector(".confirm-dialog-confirm-danger")).not.toBeNull();
+    });
+    expect(document.querySelector(".confirm-dialog-message")?.textContent).toContain("obsidian");
+    expect(document.querySelector(".confirm-dialog-message")?.textContent).toContain("宿主机配置");
+
+    document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!.click();
+    await flushMicrotasks();
+    expect(deleteMcpServer).not.toHaveBeenCalled();
+    expect(els.agentMcpList.textContent).toContain("obsidian");
+
+    deleteBtn.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector(".confirm-dialog-confirm-danger")).not.toBeNull();
+    });
+    document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm-danger")!.click();
+    await vi.waitFor(() => {
+      expect(deleteMcpServer).toHaveBeenCalledWith("obsidian");
+    });
+
+    controller.dispose();
+  });
+
+  it("MCP 表单与 JSON 编辑器脏态按 Esc 弹出未保存确认，无改动按 Esc 直接关闭", async () => {
+    const els = mountSettingsDom();
+    const { storage } = createMemoryStorage();
+    const hostClient: AgentBridgeHostClient = {
+      getCapabilities: vi.fn(),
+      getMcpConfig: vi.fn(async () => makeSnapshot({ servers: [], mcpServers: {}, statuses: [] })),
+      importMcpConfig: vi.fn(),
+      upsertMcpServer: vi.fn(),
+      deleteMcpServer: vi.fn(),
+      toggleMcpServer: vi.fn(),
+      checkMcpHealth: vi.fn(),
+      listMcpTools: vi.fn(),
+      callMcpTool: vi.fn(),
+      fetchExternalWebPage: vi.fn(),
+      fetchPublicVideoSubtitles: vi.fn()
+    };
+
+    const controller = bindAgentMcpSettings(els, {
+      hostClient,
+      localStorage: storage,
+      onStatus: () => {}
+    });
+    controller.setBridgeConnected(true);
+    await flushMicrotasks();
+
+    els.agentMcpAddBtn.click();
+    expect(controller.hasUnsavedChanges()).toBe(false);
+    els.agentMcpEditorHost.firstElementChild!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    );
+    expect(els.agentMcpEditorHost.hidden).toBe(true);
+
+    els.agentMcpAddBtn.click();
+    const nameInput = els.agentMcpEditorHost.querySelector<HTMLInputElement>(".biliscript-agent-mcp-name-input")!;
+    nameInput.value = "draft-mcp";
+    nameInput.dispatchEvent(new Event("input"));
+    expect(controller.hasUnsavedChanges()).toBe(true);
+
+    els.agentMcpEditorHost.firstElementChild!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    );
+    await vi.waitFor(() => {
+      expect(document.querySelector(".confirm-dialog-confirm-danger")).not.toBeNull();
+    });
+    document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!.click();
+    await flushMicrotasks();
+    expect(els.agentMcpEditorHost.hidden).toBe(false);
+    expect(controller.hasUnsavedChanges()).toBe(true);
+
+    els.agentMcpEditorHost.firstElementChild!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    );
+    await vi.waitFor(() => {
+      expect(document.querySelector(".confirm-dialog-confirm-danger")).not.toBeNull();
+    });
+    document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm-danger")!.click();
+    await vi.waitFor(() => {
+      expect(els.agentMcpEditorHost.hidden).toBe(true);
+    });
+    expect(controller.hasUnsavedChanges()).toBe(false);
+
+    controller.dispose();
+  });
 });

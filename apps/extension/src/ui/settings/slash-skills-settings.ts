@@ -12,9 +12,11 @@ import {
   type CustomSlashSkill,
   type CustomSlashSkillErrorField
 } from "../../chat/slash-skills.js";
-import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { activeById, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
+import { confirmDialog, isConfirmDialogOpen } from "@biliscript/reader/ui/confirm-dialog";
 import {
   animateFlipEnter,
   animateFlipExit,
@@ -47,6 +49,8 @@ export interface SlashSkillsSettingsController {
   load: () => Promise<void>;
   applyStorageChanges: (changes: Record<string, chrome.storage.StorageChange>) => void;
   getSkills: () => CustomSlashSkill[];
+  hasUnsavedChanges: () => boolean;
+  discardUnsavedChanges: () => void;
   dispose: () => void;
 }
 
@@ -66,6 +70,8 @@ export function bindSlashSkillsSettings(
   const { slashSkillsList, slashSkillsEmpty, addSlashSkillBtn } = elements;
   let skills: CustomSlashSkill[] = [];
   let editor: EditorState | null = null;
+  let editorBaseline: EditorState | null = null;
+  let confirmingDiscard = false;
   let busy = false;
   let busyTarget: { action: "save" } | { action: "delete"; skillId: string } | null = null;
   let disposed = false;
@@ -113,6 +119,53 @@ export function bindSlashSkillsSettings(
     editorErrorSlot?.destroy();
     editorErrorSlot = null;
     mountedEditorKey = null;
+  }
+
+  function hasUnsavedChanges(): boolean {
+    if (disposed || !editor || !editorBaseline) return false;
+    return (
+      editor.command !== editorBaseline.command ||
+      editor.name !== editorBaseline.name ||
+      editor.description !== editorBaseline.description ||
+      editor.template !== editorBaseline.template
+    );
+  }
+
+  function closeEditorImmediate(options?: { focusAddButton?: boolean }): void {
+    editor = null;
+    editorBaseline = null;
+    render();
+    if (options?.focusAddButton) {
+      addSlashSkillBtn.focus({ preventScroll: true });
+    }
+  }
+
+  async function requestCloseEditor(): Promise<void> {
+    if (disposed || busy || confirmingDiscard || isConfirmDialogOpen()) return;
+    if (!hasUnsavedChanges()) {
+      closeEditorImmediate({ focusAddButton: true });
+      return;
+    }
+    confirmingDiscard = true;
+    let confirmed = false;
+    try {
+      const doc = resolveNodeDocument(slashSkillsList);
+      const mountHost =
+        activeById(ids.readingView) ?? doc.getElementById(ids.readingView) ?? doc.body ?? undefined;
+      confirmed = await confirmDialog({
+        title: "放弃未保存修改",
+        message: "当前表单有未保存的修改，离开后将丢失。确定放弃吗？",
+        confirmText: "放弃修改",
+        cancelText: "继续编辑",
+        danger: true,
+        ...(mountHost ? { mountHost } : {})
+      });
+    } finally {
+      confirmingDiscard = false;
+    }
+    if (confirmed && !disposed && !busy) {
+      closeEditorImmediate({ focusAddButton: true });
+    }
   }
 
   function computeEditorKey(state: EditorState | null): string | null {
@@ -299,6 +352,7 @@ export function bindSlashSkillsSettings(
         description: skill.description,
         template: skill.template
       };
+      editorBaseline = { ...editor };
       render();
       focusEditorCommandInput();
     });
@@ -424,9 +478,7 @@ export function bindSlashSkillsSettings(
     cancelBtn.disabled = busy;
     cancelBtn.addEventListener("click", () => {
       if (busy) return;
-      editor = null;
-      render();
-      addSlashSkillBtn.focus({ preventScroll: true });
+      closeEditorImmediate({ focusAddButton: true });
     });
 
     const saveBtn = doc.createElement("button");
@@ -448,9 +500,7 @@ export function bindSlashSkillsSettings(
         event.preventDefault();
         event.stopPropagation();
         if (!busy) {
-          editor = null;
-          render();
-          addSlashSkillBtn.focus({ preventScroll: true });
+          void requestCloseEditor();
         }
       }
     });
@@ -542,6 +592,7 @@ export function bindSlashSkillsSettings(
       }
       skills = result.skills;
       editor = null;
+      editorBaseline = null;
       writeSeq += 1;
       invalidatePanelUndoAction(
         (action) =>
@@ -603,6 +654,7 @@ export function bindSlashSkillsSettings(
       deleted = true;
       if (editor?.editingId === snapshotSkill.id) {
         editor = null;
+        editorBaseline = null;
       }
       deps.onStatus(`已删除 /${snapshotSkill.command}`);
       deps.onChange?.();
@@ -669,6 +721,7 @@ export function bindSlashSkillsSettings(
       description: "",
       template: ""
     };
+    editorBaseline = { ...editor };
     render();
     focusEditorCommandInput();
   };
@@ -702,6 +755,7 @@ export function bindSlashSkillsSettings(
       skills = nextSkills;
       if (editor?.mode === "edit" && editor.editingId && !skills.some((item) => item.id === editor?.editingId)) {
         editor = null;
+        editorBaseline = null;
       }
       if (!editor) {
         render();
@@ -709,6 +763,11 @@ export function bindSlashSkillsSettings(
       deps.onChange?.();
     },
     getSkills: () => skills.map((item) => ({ ...item })),
+    hasUnsavedChanges,
+    discardUnsavedChanges(): void {
+      if (disposed || !editor) return;
+      closeEditorImmediate();
+    },
     dispose(): void {
       disposed = true;
       stopHostWatch();

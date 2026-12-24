@@ -27,7 +27,7 @@ import {
 import { READING_HEADER_ICONS } from "@biliscript/reader/ui/reading-header-icons";
 import { READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
-import { themeButtonView } from "@biliscript/reader/ui/theme-button";
+import { advanceThemeMode, themeButtonView } from "@biliscript/reader/ui/theme-button";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,
   isChatDisplaySliderAvailable,
@@ -121,7 +121,7 @@ export function buildUiHtml(): string {
                 ${capabilities.supportsDetachedWindow ? `<button id="${DETACH_BTN_ID}" type="button" class="biliscript-reading-icon-btn" title="弹出独立窗口" aria-label="弹出独立窗口" aria-pressed="false"${detachHiddenAttr}>
                   ${READING_HEADER_ICONS.detach}
                 </button>` : ""}
-                <button id="${ids.readingThemeSelect}" type="button" class="biliscript-reading-icon-btn" title="主题：${themeView.title}" aria-label="主题：${themeView.title}"${themeHiddenAttr}>
+                <button id="${ids.readingThemeSelect}" type="button" class="biliscript-reading-icon-btn" title="${themeView.ariaLabel}" aria-label="${themeView.ariaLabel}" data-theme-mode="${escapeHtml(state.reader.readingThemeMode || "bilibili")}" data-next-theme-mode="${themeView.nextMode}"${themeHiddenAttr}>
                   ${themeView.icon}
                 </button>
                 <button id="${ids.readingSettingsBtn}" type="button" class="biliscript-reading-icon-btn" title="设置" aria-label="设置" aria-pressed="false">
@@ -575,6 +575,28 @@ subscribeUiCommand((...args) => {
 const ACTIVE_HOST_DOC_CLEANUP_KEY = Symbol.for("biliscript.uiActiveHostDocCleanup");
 type ActiveHostDocCleanupHost = typeof globalThis & Record<symbol, (() => void) | undefined>;
 
+const SETTINGS_CLOSE_GUARD_KEY = Symbol.for("biliscript.settingsCloseGuard");
+interface SettingsCloseGuard {
+  hasDirty(): boolean;
+  confirmDiscard(): Promise<boolean>;
+}
+const settingsCloseGuardHost: typeof globalThis & {
+  [SETTINGS_CLOSE_GUARD_KEY]?: SettingsCloseGuard | undefined;
+} = globalThis;
+
+function requestCloseReaderSettings(options?: { restoreFocus?: boolean }): void {
+  const guard = settingsCloseGuardHost[SETTINGS_CLOSE_GUARD_KEY];
+  if (!guard || !guard.hasDirty()) {
+    closeReaderSettingsMode(options);
+    return;
+  }
+  void guard.confirmDiscard().then((confirmed) => {
+    if (confirmed && state.reader.readingSettingsExpanded) {
+      closeReaderSettingsMode(options);
+    }
+  });
+}
+
 let activeHostUnsubscribe: (() => void) | null = null;
 let disposeScrollbars: (() => void) | undefined;
 
@@ -672,7 +694,7 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
     if (hitResizeHandle) return;
     const hitPanel = path.includes(scriptPanel) || scriptPanel.contains(targetNode);
     if (!hitPanel) {
-      closeReaderSettingsMode({ restoreFocus: false });
+      requestCloseReaderSettings({ restoreFocus: false });
     }
   };
   let shortcuts: ReturnType<typeof compileReaderShortcuts> | undefined;
@@ -681,6 +703,7 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       return;
     }
     if (event.key === "Escape" && state.reader.readingSettingsExpanded) {
+      if (hasReaderSettingsOverlayOpen()) return;
       event.preventDefault();
       event.stopPropagation();
       stepBackReaderSettings();
@@ -738,7 +761,7 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       event.preventDefault();
       event.stopPropagation();
       if (state.reader.readingSettingsExpanded) {
-        closeReaderSettingsMode();
+        requestCloseReaderSettings();
       } else {
         openReaderSettingsPanel();
       }
@@ -747,7 +770,7 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
     if (shortcuts.matches(event, "toggleTheme")) {
       event.preventDefault();
       event.stopPropagation();
-      const next = state.reader.readingTheme === "dark" ? "light" : "dark";
+      const next = advanceThemeMode(state.reader.readingTheme, state.reader.readingThemeMode);
       withReader("reader theme shortcut", (reader) => {
         reader.updateReaderPreferences({ readerTheme: next }, { persist: true });
       });
@@ -844,7 +867,7 @@ export function bindUiEvents(): void {
   if (readingThemeSelect) {
     readingThemeSelect.addEventListener("click", (event) => {
       if (consumeOverlayClick(event)) return;
-      const next = state.reader.readingTheme === "dark" ? "light" : "dark";
+      const next = advanceThemeMode(state.reader.readingTheme, state.reader.readingThemeMode);
       withReader("reader theme switch", (reader) => {
         reader.updateReaderPreferences({ readerTheme: next }, { persist: true });
         readingThemeSelect.classList.add("is-active");
@@ -866,7 +889,7 @@ export function bindUiEvents(): void {
     event.stopPropagation();
     if (consumeOverlayClick(event)) return;
     if (state.reader.readingSettingsExpanded) {
-      closeReaderSettingsMode();
+      requestCloseReaderSettings();
     } else {
       openReaderSettingsPanel();
     }
@@ -877,7 +900,7 @@ export function bindUiEvents(): void {
     const target = isElementNode(event.target) ? event.target : null;
     if (target?.closest("button")) return;
     event.stopPropagation();
-    closeReaderSettingsMode();
+    requestCloseReaderSettings();
   });
 
   activeHostUnsubscribe?.();

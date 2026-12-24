@@ -25,9 +25,9 @@ export { applyPrePaintReaderTheme };
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { applyDetachedHostDocumentAttrs } from "./window/detached.js";
 import {
+  observeThemeMode,
   refreshThemeButton,
-  syncReaderHeaderActionButtons,
-  themeButtonView
+  syncReaderHeaderActionButtons
 } from "@biliscript/reader/ui/theme-button";
 import { syncNoteExportIconButton } from "@biliscript/reader/ui/note-export-visual";
 import { hydrateMermaid } from "@biliscript/reader/ui/lazy-mermaid";
@@ -39,6 +39,7 @@ export function hydrateReaderStateFromSettings(settings: Partial<Settings> = sta
   const palette = normalizeReaderPalette(settings?.readerPalette);
   const mode = resolveReaderThemeMode(settings);
   const resolved = resolveEffectiveTheme(mode, getOpenerDocument());
+  observeThemeMode(mode, { resetCycle: true });
   state.reader.setPalette(palette);
   state.reader.setThemeMode(mode);
   state.reader.setTheme(resolved);
@@ -176,14 +177,7 @@ export function mirrorPresentationToDocument(targetDoc: Document): void {
 }
 
 function syncDetachedThemeButton(): void {
-  const button = activeById(ids.readingThemeSelect);
-  if (!button) {
-    return;
-  }
-  const view = themeButtonView(state.reader.readingTheme, state.reader.readingThemeMode);
-  button.innerHTML = view.icon;
-  button.title = `主题：${view.title}`;
-  button.setAttribute("aria-label", `主题：${view.title}`);
+  refreshThemeButton({ force: true });
 }
 
 export function applyReaderHeaderButtonsVisibility(): void {

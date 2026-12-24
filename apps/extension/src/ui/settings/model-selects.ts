@@ -32,6 +32,14 @@ import {
   setCustomSelectState,
   setCustomSelectValue
 } from "@biliscript/reader/ui/custom-select";
+import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import {
+  cancelFormShake,
+  createFormErrorSlot,
+  setControlInvalidState,
+  shakeFormTarget,
+  type FormErrorSlotController
+} from "@biliscript/reader/ui/form-error-feedback";
 import type { ProviderRowItem } from "@biliscript/reader/ui/provider-row";
 import type { SettingsElements } from "./elements.js";
 import {
@@ -84,6 +92,12 @@ export interface ModelSelectBindDeps {
   loadAiProviders: () => Promise<ProviderRowItem[]>;
   syncSummaries: (elements: SettingsElements) => void;
   setStatus?: (elements: SettingsElements, text: string, isError?: boolean) => void;
+}
+
+export interface ModelSelectsController {
+  hasUnsavedChanges(): boolean;
+  discardUnsavedChanges(): void;
+  dispose(): void;
 }
 
 function renderIndexTranslateModelSelect(selectEl: HTMLSelectElement | null, currentModel?: unknown): void {
@@ -296,10 +310,16 @@ export function renderAiModelSelects({
   syncSummaries?.(elements);
 }
 
+interface SiliconFlowKeyFeedback {
+  showError(message: string): void;
+  clearError(): void;
+}
+
 function bindProviderModelSelect(
   target: ModelSelect,
   elements: SettingsElements,
-  deps: ModelSelectBindDeps
+  deps: ModelSelectBindDeps,
+  siliconFlowFeedback?: SiliconFlowKeyFeedback
 ): void {
   const selectEl = elements[target];
   if (!selectEl) return;
@@ -346,6 +366,7 @@ function bindProviderModelSelect(
   if (target !== "subtitleTranslateModel") return;
   elements.subtitleTranslateSource.addEventListener("change", () => {
     const source = elements.subtitleTranslateSource.value;
+    siliconFlowFeedback?.clearError();
 
     if (source === INDEX_TRANSLATE_PROVIDER_ID) {
       commitSelection(
@@ -391,7 +412,11 @@ function bindProviderModelSelect(
           () => ({ ok: false, error: "申请硅基流动域名权限失败" })
         );
         if (!perm.ok && perm.error) {
-          deps.setStatus?.(elements, perm.error, true);
+          if (siliconFlowFeedback) {
+            siliconFlowFeedback.showError(perm.error);
+          } else {
+            deps.setStatus?.(elements, perm.error, true);
+          }
         }
       });
       return;
@@ -430,13 +455,53 @@ function bindProviderModelSelect(
 function bindSiliconFlowTranslateKeySave(
   elements: SettingsElements,
   deps: ModelSelectBindDeps
-): void {
+): ModelSelectsController & SiliconFlowKeyFeedback {
   const inputEl = elements.subtitleTranslateSiliconFlowKey;
   const saveBtn = elements.subtitleTranslateSiliconFlowKeySaveBtn;
-  if (!inputEl || !saveBtn) return;
+  const rowEl = elements.subtitleTranslateSiliconFlowKeyRow;
+
+  const doc = resolveNodeDocument(rowEl ?? inputEl);
+  let errorSlot: FormErrorSlotController | null = null;
+  if (rowEl) {
+    errorSlot = createFormErrorSlot(doc, {
+      className: "biliscript-siliconflow-key-error",
+      role: "alert",
+      ariaLive: "assertive"
+    });
+    errorSlot.slot.dataset.siliconflowKeyError = "1";
+    rowEl.appendChild(errorSlot.slot);
+  }
+
+  function clearError(): void {
+    setControlInvalidState(inputEl, false);
+    errorSlot?.clear();
+  }
+
+  function showError(message: string): void {
+    setControlInvalidState(inputEl, true);
+    errorSlot?.show(message, { isError: true });
+    shakeFormTarget(inputEl);
+  }
+
+  if (!inputEl || !saveBtn) {
+    return {
+      showError,
+      clearError,
+      hasUnsavedChanges: () => false,
+      discardUnsavedChanges: () => {
+        clearError();
+      },
+      dispose: () => {
+        errorSlot?.destroy();
+        errorSlot?.slot.remove();
+        errorSlot = null;
+      }
+    };
+  }
 
   const handleSave = async (): Promise<void> => {
     const trimmed = String(inputEl.value || "").trim();
+    clearError();
     saveBtn.disabled = true;
     saveBtn.setAttribute("aria-busy", "true");
     try {
@@ -445,7 +510,7 @@ function bindSiliconFlowTranslateKeySave(
           () => ({ ok: false, error: "申请硅基流动域名权限失败" })
         );
         if (!perm.ok) {
-          deps.setStatus?.(elements, perm.error || "未授权 api.siliconflow.cn 域名权限", true);
+          showError(perm.error || "未授权 api.siliconflow.cn 域名权限");
           return;
         }
       }
@@ -454,10 +519,11 @@ function bindSiliconFlowTranslateKeySave(
         apiKey: trimmed
       });
       if (!resp?.ok) {
-        deps.setStatus?.(elements, resp?.error || "保存硅基流动 Key 失败", true);
+        showError(resp?.error || "保存硅基流动 Key 失败");
         return;
       }
       inputEl.value = "";
+      clearError();
       const nextStatus = {
         hasOwnKey: resp.hasOwnKey === true,
         hasAsrKey: resp.hasAsrKey === true
@@ -470,26 +536,62 @@ function bindSiliconFlowTranslateKeySave(
       } else {
         deps.setStatus?.(elements, "已清除硅基流动翻译 Key");
       }
+    } catch {
+      showError("保存硅基流动 Key 失败");
     } finally {
       saveBtn.disabled = false;
       saveBtn.removeAttribute("aria-busy");
     }
   };
 
-  saveBtn.addEventListener("click", () => {
+  const onSaveClick = (): void => {
     void handleSave();
-  });
-  inputEl.addEventListener("keydown", (event) => {
+  };
+  const onInput = (): void => {
+    clearError();
+  };
+  const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== "Enter") return;
     event.preventDefault();
     void handleSave();
-  });
+  };
+
+  saveBtn.addEventListener("click", onSaveClick);
+  inputEl.addEventListener("input", onInput);
+  inputEl.addEventListener("keydown", onKeyDown);
+
+  return {
+    showError,
+    clearError,
+    hasUnsavedChanges(): boolean {
+      if (rowEl?.hidden) return false;
+      return String(inputEl.value || "").trim().length > 0;
+    },
+    discardUnsavedChanges(): void {
+      inputEl.value = "";
+      clearError();
+    },
+    dispose(): void {
+      cancelFormShake(inputEl);
+      saveBtn.removeEventListener("click", onSaveClick);
+      inputEl.removeEventListener("input", onInput);
+      inputEl.removeEventListener("keydown", onKeyDown);
+      errorSlot?.destroy();
+      errorSlot?.slot.remove();
+      errorSlot = null;
+    }
+  };
 }
 
 export function bindModelSelectEvents(
   elements: SettingsElements,
   deps: ModelSelectBindDeps
-): void {
-  bindProviderModelSelect("subtitleTranslateModel", elements, deps);
-  bindSiliconFlowTranslateKeySave(elements, deps);
+): ModelSelectsController {
+  const siliconFlowKey = bindSiliconFlowTranslateKeySave(elements, deps);
+  bindProviderModelSelect("subtitleTranslateModel", elements, deps, siliconFlowKey);
+  return {
+    hasUnsavedChanges: () => siliconFlowKey.hasUnsavedChanges(),
+    discardUnsavedChanges: () => siliconFlowKey.discardUnsavedChanges(),
+    dispose: () => siliconFlowKey.dispose()
+  };
 }

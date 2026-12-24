@@ -74,7 +74,8 @@ import {
 import {
   bindModelSelectEvents,
   refreshSiliconFlowTranslateKeyStatus,
-  renderAiModelSelects
+  renderAiModelSelects,
+  type ModelSelectsController
 } from "./settings/model-selects.js";
 import {
   SILICONFLOW_TRANSLATE_PROVIDER_ID,
@@ -164,14 +165,47 @@ interface MountedSettingsHost {
   configBackup?: ConfigBackupSettingsController;
   shortcuts?: ShortcutsSettingsController;
   slashSkills?: SlashSkillsSettingsController;
+  modelSelects?: ModelSelectsController;
   collapsibles?: SettingsCollapsiblesController;
   aboutSettings?: AboutSettingsController;
   providerHost?: ProviderSettingsHost;
   lastProviderSnapshot?: ProviderSummarySnapshot;
   lastAgentBridgeState?: AgentBridgeSettingsState;
+  unbindFloatingStatus?: (() => void);
   unwatchStorageSync?: (() => void);
   unwatchChatDisplay?: (() => void);
   unwatchLiveCredentialReady?: (() => void);
+}
+
+function bindFloatingStatusVisibility(statusEl: HTMLElement): () => void {
+  statusEl.dataset.floating = "1";
+  const proto = statusEl.ownerDocument?.defaultView?.Node?.prototype ?? Node.prototype;
+  const desc = Object.getOwnPropertyDescriptor(proto, "textContent");
+  const sync = (): void => {
+    const raw = desc?.get ? String(desc.get.call(statusEl) ?? "") : String(statusEl.textContent ?? "");
+    statusEl.hidden = raw.trim().length === 0;
+  };
+  sync();
+  const get = desc?.get;
+  const set = desc?.set;
+  if (!get || !set) {
+    return () => {};
+  }
+  Object.defineProperty(statusEl, "textContent", {
+    configurable: true,
+    get() {
+      return get.call(this);
+    },
+    set(value: string | null) {
+      set.call(this, value);
+      sync();
+    }
+  });
+  return () => {
+    try {
+      Reflect.deleteProperty(statusEl, "textContent");
+    } catch {}
+  };
 }
 
 let mounted: MountedSettingsHost | null = null;
@@ -604,12 +638,13 @@ function teardownMountedHost(): void {
   mounted = null;
   if (!prev) return;
   delete prev.host.dataset.biliscriptSettingsRendered;
+  prev.unbindFloatingStatus?.();
   prev.unwatchChatDisplay?.();
   prev.unwatchStorageSync?.();
   prev.unwatchLiveCredentialReady?.();
   for (const controller of [
     prev.tts, prev.agentBridge, prev.agentMcp, prev.liveRoomPermission, prev.offlineAsrModel, prev.ocrModel,
-    prev.dataRetention, prev.configBackup, prev.shortcuts, prev.slashSkills,
+    prev.dataRetention, prev.configBackup, prev.shortcuts, prev.slashSkills, prev.modelSelects,
     prev.collapsibles, prev.aboutSettings, prev.providerHost
   ]) {
     controller?.dispose();
@@ -628,7 +663,11 @@ function ensureAgentBridge(ctx: MountedSettingsHost): void {
     {
       onOpenAddress: () => {
         if (mounted !== ctx || !ctx.capabilities.agentAvailable) return;
-        navigator.navigateSettingsView("agent-address", { focusOnEnter: false });
+        navigator.requestNavigateSettingsView("agent-address", {
+          focusOnEnter: false,
+          onBeforeEnter: () => ctx.agentBridge?.prepareAddressView(),
+          onAfterEnter: () => elements.agentBridgeUrl.focus({ preventScroll: true })
+        });
       },
       onStateChange: (bridgeState) => {
         if (mounted !== ctx) return;
@@ -680,9 +719,30 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   const ctx: MountedSettingsHost = { host, elements, capabilities, settings: null };
   mounted = ctx;
 
+  ctx.unbindFloatingStatus = bindFloatingStatusVisibility(elements.status);
   ctx.collapsibles = bindSettingsCollapsibles(elements);
 
   navigator.bindSettingsNavigation(host, elements);
+  navigator.registerDirtyGuard({
+    view: "agent-address",
+    isDirty: () => ctx.agentBridge?.hasUnsavedChanges() ?? false,
+    discard: () => ctx.agentBridge?.discardUnsavedChanges()
+  });
+  navigator.registerDirtyGuard({
+    view: "subtitle",
+    isDirty: () => ctx.modelSelects?.hasUnsavedChanges() ?? false,
+    discard: () => ctx.modelSelects?.discardUnsavedChanges()
+  });
+  navigator.registerDirtyGuard({
+    view: "agent",
+    isDirty: () => ctx.agentMcp?.hasUnsavedChanges() ?? false,
+    discard: () => ctx.agentMcp?.discardUnsavedChanges()
+  });
+  navigator.registerDirtyGuard({
+    view: "ai-prompt",
+    isDirty: () => ctx.slashSkills?.hasUnsavedChanges() ?? false,
+    discard: () => ctx.slashSkills?.discardUnsavedChanges()
+  });
   applySiteSettingsGating(elements, capabilities);
   if (capabilities.ttsAvailable) {
     ctx.tts = mountTtsPanel(elements.ttsSettingsHost);
@@ -752,7 +812,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     }
   });
 
-  bindModelSelectEvents(elements, {
+  ctx.modelSelects = bindModelSelectEvents(elements, {
     savePatch: saveSettingField,
     loadAiProviders: () => loadAiProviders(ctx.providerHost),
     syncSummaries: () => syncSummaries(ctx),

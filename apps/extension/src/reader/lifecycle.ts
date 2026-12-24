@@ -809,7 +809,7 @@ async function closeChatSessionQuietly(): Promise<void> {
 
 export function updateReaderPreferences(next: Partial<Settings>, { persist = true } = {}) {
   const mode = normalizeReaderTheme(next.readerTheme ?? state.reader.readingThemeMode);
-  const resolved = resolveEffectiveTheme(mode);
+  const resolved = resolveEffectiveTheme(mode, getOpenerDocument());
   state.reader.setThemeMode(mode);
   state.reader.setTheme(resolved);
   const patch: Partial<KnownSettings> = {

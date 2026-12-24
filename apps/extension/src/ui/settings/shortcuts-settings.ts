@@ -14,8 +14,15 @@ import {
   type ShortcutActionId,
   type ShortcutBindings
 } from "../../shared/shortcuts.js";
-import { isElementNode, isNode } from "@biliscript/reader/shared/cross-doc";
+import { isElementNode, isNode, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
+import {
+  cancelFormShake,
+  createFormErrorSlot,
+  setControlInvalidState,
+  shakeFormTarget,
+  type FormErrorSlotController
+} from "@biliscript/reader/ui/form-error-feedback";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
 import { SETTINGS_PANEL_DOM_IDS } from "@biliscript/reader/ui/settings/dom-ids";
@@ -203,14 +210,47 @@ export function bindShortcutsSettings(
   const keyButtons = new Map<ShortcutActionId, HTMLButtonElement>();
   const clearButtons = new Map<ShortcutActionId, HTMLButtonElement>();
   const resetButtons = new Map<ShortcutActionId, HTMLButtonElement>();
+  const rowErrorSlots = new Map<ShortcutActionId, FormErrorSlotController>();
+  const doc = resolveNodeDocument(elements.subpageShortcuts);
 
   for (const id of SHORTCUT_ACTION_IDS) {
+    const row = elements.subpageShortcuts.querySelector<HTMLElement>(`[data-shortcut-action="${id}"]`);
     const keyBtn = elements.subpageShortcuts.querySelector<HTMLButtonElement>(`[data-shortcut-record="${id}"]`);
     const clearBtn = elements.subpageShortcuts.querySelector<HTMLButtonElement>(`[data-shortcut-clear="${id}"]`);
     const resetBtn = elements.subpageShortcuts.querySelector<HTMLButtonElement>(`[data-shortcut-reset="${id}"]`);
     if (keyBtn) keyButtons.set(id, keyBtn);
     if (clearBtn) clearButtons.set(id, clearBtn);
     if (resetBtn) resetButtons.set(id, resetBtn);
+    if (row) {
+      const slot = createFormErrorSlot(doc, {
+        className: "biliscript-shortcut-row-error",
+        role: "alert",
+        ariaLive: "assertive"
+      });
+      slot.slot.dataset.shortcutError = id;
+      row.insertAdjacentElement("afterend", slot.slot);
+      rowErrorSlots.set(id, slot);
+    }
+  }
+
+  function clearRowErrors(targetActionId?: ShortcutActionId): void {
+    if (targetActionId) {
+      setControlInvalidState(keyButtons.get(targetActionId), false);
+      rowErrorSlots.get(targetActionId)?.clear();
+      return;
+    }
+    for (const id of SHORTCUT_ACTION_IDS) {
+      setControlInvalidState(keyButtons.get(id), false);
+      rowErrorSlots.get(id)?.clear();
+    }
+  }
+
+  function showRowError(actionId: ShortcutActionId, message: string): void {
+    clearRowErrors();
+    const keyBtn = keyButtons.get(actionId);
+    setControlInvalidState(keyBtn, true);
+    rowErrorSlots.get(actionId)?.show(message, { isError: true });
+    shakeFormTarget(keyBtn);
   }
 
   function renderAllRows(): void {
@@ -256,13 +296,18 @@ export function bindShortcutsSettings(
     recordingAction = null;
     setShortcutRecordingActive(false);
     detachRecordingListeners();
+    clearRowErrors(prevAction);
     renderAllRows();
     if (options.restoreFocus) {
       keyButtons.get(prevAction)?.focus({ preventScroll: true });
     }
   }
 
-  async function commitBindings(next: ShortcutBindings): Promise<boolean> {
+  async function commitBindings(
+    next: ShortcutBindings,
+    targetActionId?: ShortcutActionId
+  ): Promise<boolean> {
+    clearRowErrors();
     const normalized = normalizeShortcuts(next);
     const overrides = toShortcutOverrides(normalized);
     const prev = bindings;
@@ -272,10 +317,16 @@ export function bindShortcutsSettings(
     deps.syncSummaries();
     const ok = await deps.savePatch(elements, { shortcuts: { ...overrides } });
     if (!ok) {
+      const errorText = elements.status.textContent?.trim() || "保存快捷键失败";
+      setStatus(elements, "");
       bindings = prev;
       state.patchSettings({ shortcuts: { ...toShortcutOverrides(prev) } });
       renderAllRows();
       deps.syncSummaries();
+      const errorTarget = targetActionId ?? SHORTCUT_ACTION_IDS[0];
+      if (errorTarget) {
+        showRowError(errorTarget, errorText);
+      }
     }
     return ok;
   }
@@ -300,22 +351,22 @@ export function bindShortcutsSettings(
     if (captured.status === "clear") {
       stopRecording({ restoreFocus: true });
       if (bindings[actionId] !== "") {
-        void commitBindings({ ...bindings, [actionId]: "" });
+        void commitBindings({ ...bindings, [actionId]: "" }, actionId);
       }
       return;
     }
     if (captured.status === "invalid") {
-      setStatus(elements, captured.reason, true);
+      showRowError(actionId, captured.reason);
       return;
     }
     const conflictId = findShortcutConflict(bindings, actionId, captured.combo);
     if (conflictId) {
-      setStatus(elements, `与「${ACTION_LABEL_MAP[conflictId]}」冲突，请更换按键`, true);
+      showRowError(actionId, `与「${ACTION_LABEL_MAP[conflictId]}」冲突，请更换按键`);
       return;
     }
     stopRecording({ restoreFocus: true });
     if (bindings[actionId] !== captured.combo) {
-      void commitBindings({ ...bindings, [actionId]: captured.combo });
+      void commitBindings({ ...bindings, [actionId]: captured.combo }, actionId);
     }
   }
 
@@ -341,6 +392,7 @@ export function bindShortcutsSettings(
       return;
     }
     stopRecording({ restoreFocus: false });
+    clearRowErrors();
     recordingAction = actionId;
     setShortcutRecordingActive(true);
     boundDoc = host.ownerDocument;
@@ -370,8 +422,9 @@ export function bindShortcutsSettings(
       const actionId = clearBtn.dataset.shortcutClear;
       if (isShortcutActionId(actionId)) {
         stopRecording({ restoreFocus: false });
+        clearRowErrors();
         if (bindings[actionId] !== "") {
-          void commitBindings({ ...bindings, [actionId]: "" });
+          void commitBindings({ ...bindings, [actionId]: "" }, actionId);
         }
         keyButtons.get(actionId)?.focus({ preventScroll: true });
       }
@@ -385,11 +438,12 @@ export function bindShortcutsSettings(
         const defaultCombo = DEFAULT_SHORTCUTS[actionId];
         const conflictId = findShortcutConflict(bindings, actionId, defaultCombo);
         if (conflictId) {
-          setStatus(elements, `默认按键与「${ACTION_LABEL_MAP[conflictId]}」冲突，请先修改该项`, true);
+          showRowError(actionId, `默认按键与「${ACTION_LABEL_MAP[conflictId]}」冲突，请先修改该项`);
           return;
         }
+        clearRowErrors();
         if (bindings[actionId] !== defaultCombo) {
-          void commitBindings({ ...bindings, [actionId]: defaultCombo });
+          void commitBindings({ ...bindings, [actionId]: defaultCombo }, actionId);
         }
         keyButtons.get(actionId)?.focus({ preventScroll: true });
       }
@@ -398,10 +452,11 @@ export function bindShortcutsSettings(
 
   const onResetAllClick = (): void => {
     stopRecording({ restoreFocus: false });
+    clearRowErrors();
     if (countCustomizedShortcuts(bindings) === 0) {
       return;
     }
-    void commitBindings({ ...DEFAULT_SHORTCUTS });
+    void commitBindings({ ...DEFAULT_SHORTCUTS }, SHORTCUT_ACTION_IDS[0]);
     const firstActionId = SHORTCUT_ACTION_IDS[0];
     if (firstActionId) {
       keyButtons.get(firstActionId)?.focus({ preventScroll: true });
@@ -429,9 +484,18 @@ export function bindShortcutsSettings(
     },
     cancelRecording(options?: { restoreFocus?: boolean }): void {
       stopRecording(options);
+      clearRowErrors();
     },
     dispose(): void {
       stopRecording({ restoreFocus: false });
+      for (const btn of keyButtons.values()) {
+        cancelFormShake(btn);
+      }
+      for (const slot of rowErrorSlots.values()) {
+        slot.destroy();
+        slot.slot.remove();
+      }
+      rowErrorSlots.clear();
       elements.subpageShortcuts.removeEventListener("click", onSubpageClick);
       elements.shortcutsResetAllBtn.removeEventListener("click", onResetAllClick);
     }

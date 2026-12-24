@@ -35,7 +35,10 @@ export interface AgentBridgeSettingsController {
   sync(settings: Settings): void;
   updateUrl(value: unknown): void;
   refresh(): Promise<void>;
+  prepareAddressView(): void;
   onAddressViewClosed(options?: { focusButton?: boolean }): void;
+  hasUnsavedChanges(): boolean;
+  discardUnsavedChanges(): void;
   getSummaryState(): AgentBridgeSettingsState;
   dispose(): void;
 }
@@ -124,12 +127,30 @@ export function bindAgentBridgeSettings(
     }
   }
 
-  function openAddress(): void {
+  function prepareAddressView(): void {
     addressOpen = true;
     elements.agentBridgeUrl.value = savedUrl;
     setAddressStatus("");
-    options?.onOpenAddress?.();
+  }
+
+  function openAddress(): void {
+    if (options?.onOpenAddress) {
+      options.onOpenAddress();
+      return;
+    }
+    prepareAddressView();
     elements.agentBridgeUrl.focus({ preventScroll: true });
+  }
+
+  function hasUnsavedChanges(): boolean {
+    if (disposed) return false;
+    return elements.agentBridgeUrl.value.trim() !== savedUrl;
+  }
+
+  function discardUnsavedChanges(): void {
+    if (disposed) return;
+    elements.agentBridgeUrl.value = savedUrl;
+    setAddressStatus("");
   }
 
   function onAddressViewClosed({ focusButton = true }: { focusButton?: boolean } = {}): void {
@@ -355,7 +376,10 @@ export function bindAgentBridgeSettings(
       emitStateChange();
     },
     refresh,
+    prepareAddressView,
     onAddressViewClosed,
+    hasUnsavedChanges,
+    discardUnsavedChanges,
     getSummaryState,
     dispose() {
       if (disposed) return;

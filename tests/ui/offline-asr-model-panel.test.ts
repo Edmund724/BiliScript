@@ -256,6 +256,20 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
 
     primaryBtn.click();
     await vi.waitFor(() => {
+      expect(document.querySelector(".confirm-dialog-confirm-danger")).not.toBeNull();
+    });
+    expect(document.querySelector(".confirm-dialog-message")?.textContent).toContain("重新下载");
+    document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sentOps.some((m) => m.op === "delete")).toBe(false);
+    expect(statusBadge.textContent).toContain("已就绪");
+
+    primaryBtn.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector(".confirm-dialog-confirm-danger")).not.toBeNull();
+    });
+    document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm-danger")!.click();
+    await vi.waitFor(() => {
       expect(statusBadge.textContent).toContain("未下载");
     });
     expect(sentOps.some((m) => m.op === "delete")).toBe(true);
@@ -681,6 +695,67 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     await vi.waitFor(() => {
       expect(secondaryBtn!.getAttribute("aria-busy")).toBeNull();
     });
+    controller.dispose();
+  });
+
+  it("删除 OCR 画面字幕本地模型前弹出危险二次确认，取消不删除、确认才执行", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
+      if (msg.op === "delete") {
+        return {
+          ok: true,
+          status: makeSnapshot({
+            modelId: OCR_MODEL_ID,
+            phase: "not-installed",
+            totalBytes: OCR_MODEL_SPEC.totalBytes
+          })
+        };
+      }
+      return {
+        ok: true,
+        status: makeSnapshot({
+          modelId: OCR_MODEL_ID,
+          phase: "ready",
+          installedBytes: OCR_MODEL_SPEC.totalBytes,
+          totalBytes: OCR_MODEL_SPEC.totalBytes
+        })
+      };
+    });
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      modelId: OCR_MODEL_ID,
+      sendModelOp,
+      connectProgressPort: () => null
+    });
+    await controller.refresh();
+
+    const primaryBtn = controller.element.querySelector<HTMLButtonElement>("button.add-property-btn")!;
+    expect(primaryBtn.textContent).toBe("删除本地模型");
+
+    primaryBtn.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector(".confirm-dialog-confirm-danger")).not.toBeNull();
+    });
+    expect(document.querySelector(".confirm-dialog-message")?.textContent).toContain("6.3 MB");
+    expect(document.querySelector(".confirm-dialog-message")?.textContent).toContain("重新下载");
+
+    document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sendModelOp).not.toHaveBeenCalledWith(expect.objectContaining({ op: "delete" }));
+
+    primaryBtn.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector(".confirm-dialog-confirm-danger")).not.toBeNull();
+    });
+    document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm-danger")!.click();
+    await vi.waitFor(() => {
+      expect(sendModelOp).toHaveBeenCalledWith(
+        expect.objectContaining({ op: "delete", modelId: OCR_MODEL_ID })
+      );
+    });
+
     controller.dispose();
   });
 });

@@ -92,16 +92,24 @@ describe("设置页快捷键子页与录制交互", () => {
     expect(openSettingsBtn.dataset.recording).toBe("1");
     expect(isShortcutRecordingActive()).toBe(true);
 
+    const openSettingsError = subpage.querySelector<HTMLElement>('[data-shortcut-error="openSettings"]')!;
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "o", code: "KeyO", bubbles: true, cancelable: true }));
-    expect(status.textContent).toContain("Ctrl / Alt / ⌘");
+    expect(openSettingsError.textContent).toContain("Ctrl / Alt / ⌘");
+    expect(openSettingsError.hidden).toBe(false);
+    expect(openSettingsBtn.getAttribute("aria-invalid")).toBe("true");
+    expect(status.textContent).toBe("");
     expect(isShortcutRecordingActive()).toBe(true);
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "g", code: "KeyG", altKey: true, bubbles: true, cancelable: true }));
-    expect(status.textContent).toContain("展开并生成视频概览");
+    expect(openSettingsError.textContent).toContain("展开并生成视频概览");
+    expect(status.textContent).toBe("");
     expect(isShortcutRecordingActive()).toBe(true);
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
     expect(isShortcutRecordingActive()).toBe(false);
+    expect(openSettingsError.textContent).toBe("");
+    expect(openSettingsError.hidden).toBe(true);
+    expect(openSettingsBtn.getAttribute("aria-invalid")).toBeNull();
     expect(subpage.hidden).toBe(false);
     expect(savedPayloads).toHaveLength(0);
 
@@ -164,13 +172,17 @@ describe("设置页快捷键子页与录制交互", () => {
 
     const subpage = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageShortcuts")!;
     const toggleResetBtn = subpage.querySelector<HTMLButtonElement>('[data-shortcut-reset="toggleReader"]')!;
+    const toggleError = subpage.querySelector<HTMLElement>('[data-shortcut-error="toggleReader"]')!;
     toggleResetBtn.click();
-    expect(status.textContent).toContain("打开或关闭设置");
+    expect(toggleError.textContent).toContain("打开或关闭设置");
+    expect(toggleError.hidden).toBe(false);
+    expect(status.textContent).toBe("");
     expect(savedPayloads).toHaveLength(0);
 
     resetAllBtn.focus();
     resetAllBtn.click();
     await vi.waitFor(() => expect(savedPayloads).toHaveLength(1));
+    expect(toggleError.hidden).toBe(true);
     expect(savedPayloads[0]).toEqual({ shortcuts: {} });
     expect(resetAllBtn.hidden).toBe(true);
     expect(document.activeElement).toBe(subpage.querySelector('[data-shortcut-record="toggleReader"]'));

@@ -307,6 +307,53 @@ describe("设置面板字幕翻译", () => {
     }
   });
 
+  it("硅基流动独立 Key 保存失败时就地展示 FormErrorSlot，修改输入自动清理且不污染全局状态条", async () => {
+    document.body.innerHTML = `
+      <div id="biliscript-reading-view">
+        <section id="biliscript-reading-settings-panel">
+          <div id="biliscript-reading-settings-host"></div>
+        </section>
+      </div>`;
+    installSettingsPanelBus<BusMessage & { settings?: Record<string, unknown>; apiKey?: string }>({
+      "get-settings": () => ({
+        ok: true,
+        settings: {
+          subtitleTranslateProviderId: "siliconflow-translate",
+          subtitleTranslateModel: "tencent/Hunyuan-MT-7B"
+        }
+      }),
+      "ai-providers-list": () => ({ ok: true, providers: [] }),
+      "subtitle-translate-siliconflow-key-status": () => ({ ok: true, hasOwnKey: false, hasAsrKey: false }),
+      "subtitle-translate-siliconflow-key-save": () => ({ ok: false, error: "密钥格式无效" })
+    });
+    await renderReaderSettingsPanel();
+    const host = document.getElementById("biliscript-reading-settings-host")!;
+    const keyRow = host.querySelector<HTMLElement>("#subtitleTranslateSiliconFlowKeyRow")!;
+    const keyInput = host.querySelector<HTMLInputElement>("#subtitleTranslateSiliconFlowKey")!;
+    const keySaveBtn = host.querySelector<HTMLButtonElement>("#subtitleTranslateSiliconFlowKeySaveBtn")!;
+    const globalStatus = host.querySelector<HTMLElement>("#biliscriptSettingsStatus")!;
+    const inlineError = keyRow.querySelector<HTMLElement>('[data-siliconflow-key-error="1"]')!;
+
+    expect(inlineError).not.toBeNull();
+    expect(inlineError.hidden).toBe(true);
+
+    keyInput.value = "bad-key";
+    keySaveBtn.click();
+    await waitForFast(() => {
+      expect(inlineError.textContent).toBe("密钥格式无效");
+    });
+    expect(inlineError.hidden).toBe(false);
+    expect(keyInput.getAttribute("aria-invalid")).toBe("true");
+    expect(globalStatus.textContent).toBe("");
+    expect(globalStatus.hidden).toBe(true);
+
+    keyInput.value = "sk-fixed";
+    keyInput.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(inlineError.textContent).toBe("");
+    expect(inlineError.hidden).toBe(true);
+    expect(keyInput.getAttribute("aria-invalid")).toBeNull();
+  });
+
   it("浏览器支持 Chrome 内置翻译时显示选项，选中后隐藏并禁用模型行、不申请权限并更新摘要", async () => {
     const prevTranslator = (globalThis as Record<string, unknown>).Translator;
     (globalThis as Record<string, unknown>).Translator = {
