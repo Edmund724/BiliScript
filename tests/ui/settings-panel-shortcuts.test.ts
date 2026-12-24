@@ -168,10 +168,12 @@ describe("设置页快捷键子页与录制交互", () => {
     expect(status.textContent).toContain("打开或关闭设置");
     expect(savedPayloads).toHaveLength(0);
 
+    resetAllBtn.focus();
     resetAllBtn.click();
     await vi.waitFor(() => expect(savedPayloads).toHaveLength(1));
     expect(savedPayloads[0]).toEqual({ shortcuts: {} });
     expect(resetAllBtn.hidden).toBe(true);
+    expect(document.activeElement).toBe(subpage.querySelector('[data-shortcut-record="toggleReader"]'));
   });
 });
 

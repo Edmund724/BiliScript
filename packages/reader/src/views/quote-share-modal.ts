@@ -50,6 +50,8 @@ export interface OpenQuoteShareModalOptions {
   preset?: string;
   pattern?: QuotePatternId;
   triggerEl?: HTMLElement | null;
+  triggerRect?: DOMRect | null;
+  fallbackReturnFocus?: HTMLElement | null;
 }
 
 interface SpringPoint2D {
@@ -79,6 +81,7 @@ interface QuoteShareModalState {
   stopDocCleanup: (() => void) | null;
   sessionEpoch: number;
   feedbackTimers: Set<ReturnType<typeof setTimeout>>;
+  buttonFeedbackTimers: Partial<Record<"copying" | "downloading", ReturnType<typeof setTimeout>>>;
 }
 
 const state: QuoteShareModalState = {
@@ -97,7 +100,8 @@ const state: QuoteShareModalState = {
   downloading: false,
   stopDocCleanup: null,
   sessionEpoch: 0,
-  feedbackTimers: new Set()
+  feedbackTimers: new Set(),
+  buttonFeedbackTimers: {}
 };
 
 function createSpring2D(options: {
@@ -294,13 +298,29 @@ export function openQuoteShareModal(options: OpenQuoteShareModalOptions): void {
   }
 
   const container = activeById(ids.readingView) || activeDoc.body;
+  const fallbackReturnEl = options.fallbackReturnFocus ?? null;
   const shell = mountPanelModalShell({
     hostClassName: "biliscript-quote-share-host",
     html: buildModalHtml(),
     dialogSelector: ".biliscript-quote-share-dialog",
     maskSelector: ".biliscript-quote-share-mask",
     mountHost: container,
+    trigger: options.triggerRect ?? triggerEl,
     returnFocus: triggerEl,
+    ...(fallbackReturnEl
+      ? {
+          fallbackReturnFocus: () => {
+            if (
+              fallbackReturnEl.isConnected &&
+              !fallbackReturnEl.hasAttribute("tabindex") &&
+              !fallbackReturnEl.matches("button, a[href], input, select, textarea")
+            ) {
+              fallbackReturnEl.setAttribute("tabindex", "-1");
+            }
+            return fallbackReturnEl;
+          }
+        }
+      : {}),
     isolateSiblings: container.id === ids.readingView,
     closeOnOutsideClick: false,
     closeOnSettingsHidden: false,
@@ -357,6 +377,7 @@ export function closeQuoteShareModal(options?: { restoreFocus?: boolean }): void
     clearTimeout(timer);
   }
   state.feedbackTimers.clear();
+  state.buttonFeedbackTimers = {};
 
   if (state.scrollState) {
     state.scrollState.destroy();
@@ -691,11 +712,20 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
   if (state[busyKey]) {
     return;
   }
+  const existingTimer = state.buttonFeedbackTimers[busyKey];
+  if (existingTimer !== undefined) {
+    clearTimeout(existingTimer);
+    state.feedbackTimers.delete(existingTimer);
+    delete state.buttonFeedbackTimers[busyKey];
+  }
   const epoch = state.sessionEpoch;
   state[busyKey] = true;
 
   const textEl = btn.querySelector<HTMLElement>(".biliscript-quote-action-text");
-  const origText = textEl?.textContent || "";
+  const origText = btn.dataset.origLabel || textEl?.textContent || "";
+  if (!btn.dataset.origLabel && origText) {
+    btn.dataset.origLabel = origText;
+  }
 
   btn.classList.remove("is-success", "is-copied");
   if (textEl) {
@@ -704,9 +734,12 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
   btn.disabled = true;
   btn.setAttribute("aria-busy", "true");
 
-  const resetState = (delay: number) => {
+  const scheduleFeedbackReset = (delay: number, unlockOnFinish: boolean) => {
     const timer = setTimeout(() => {
       state.feedbackTimers.delete(timer);
+      if (state.buttonFeedbackTimers[busyKey] === timer) {
+        delete state.buttonFeedbackTimers[busyKey];
+      }
       if (!state.open || state.sessionEpoch !== epoch) {
         return;
       }
@@ -714,11 +747,14 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
       if (textEl) {
         textEl.textContent = origText;
       }
-      btn.disabled = false;
-      btn.removeAttribute("aria-busy");
-      state[busyKey] = false;
+      if (unlockOnFinish) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        state[busyKey] = false;
+      }
     }, delay);
     state.feedbackTimers.add(timer);
+    state.buttonFeedbackTimers[busyKey] = timer;
   };
 
   try {
@@ -732,22 +768,26 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
       if (textEl) {
         textEl.textContent = successText;
       }
-      resetState(successDuration);
+      scheduleFeedbackReset(successDuration, true);
     } else {
+      btn.disabled = false;
+      state[busyKey] = false;
       if (textEl && failureText) {
         textEl.textContent = failureText;
       }
-      resetState(failureDuration);
+      scheduleFeedbackReset(failureDuration, false);
     }
   } catch {
     btn.removeAttribute("aria-busy");
     if (!state.open || state.sessionEpoch !== epoch) {
       return;
     }
+    btn.disabled = false;
+    state[busyKey] = false;
     if (textEl) {
       textEl.textContent = errorText;
     }
-    resetState(failureDuration);
+    scheduleFeedbackReset(failureDuration, false);
   }
 }
 

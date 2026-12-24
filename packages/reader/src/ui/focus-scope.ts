@@ -207,10 +207,11 @@ export interface PanelModalShellOptions {
   dialogSelector: string;
   maskSelector?: string;
   mountHost?: HTMLElement | null;
-  trigger?: Element | null;
+  trigger?: Element | DOMRect | null;
   initialFocusSelector?: string;
   resolveInitialFocus?: (host: HTMLElement, dialog: HTMLElement) => HTMLElement | null;
   returnFocus?: HTMLElement | null;
+  fallbackReturnFocus?: HTMLElement | null | (() => HTMLElement | null);
   isTopLayer?: () => boolean;
   isFocusActive?: () => boolean;
   closeOnOutsideClick?: boolean;
@@ -314,10 +315,18 @@ export function mountPanelModalShell(options: PanelModalShellOptions): PanelModa
     (dialog && options.resolveInitialFocus ? options.resolveInitialFocus(host, dialog) : null) ??
     (options.initialFocusSelector ? host.querySelector<HTMLElement>(options.initialFocusSelector) : null) ??
     dialog;
+  const rawFallback = options.fallbackReturnFocus;
+  const fallbackReturnFocus: (() => HTMLElement | null) | undefined =
+    typeof rawFallback === "function"
+      ? rawFallback
+      : rawFallback !== undefined
+        ? () => rawFallback
+        : undefined;
   const focusScope = dialog
     ? createFocusScope(dialog, {
         initialFocus,
         ...(options.returnFocus !== undefined ? { returnFocus: options.returnFocus } : {}),
+        ...(fallbackReturnFocus ? { fallbackReturnFocus } : {}),
         isActive: isFocusActive
       })
     : null;

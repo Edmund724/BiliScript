@@ -443,7 +443,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
   });
 
   if (family.editor.modelSource === "input" && session.hasInputModelFetcher()) {
-    wireModelPicker(dialog, {
+    const disposeModelPicker = wireModelPicker(dialog, {
       inputClass: "provider-editor-model",
       requestOrigins: session.options.services.permissions?.request,
       baseUrlClass: "provider-editor-baseurl",
@@ -477,6 +477,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
         return annotation?.label ? `${modelId}（${annotation.label}）` : modelId;
       }
     });
+    session.registerCleanup(disposeModelPicker);
   }
 }
 
@@ -499,8 +500,8 @@ function mountSession(
     isFocusActive: () => !isConfirmDialogOpen() && (!session.isMounted() || !fetchDialog.isOpen()),
     enterMotion: { scale: 0.94, durationMs: 200 },
     exitMotion: { scale: 0.94, durationMs: 140 },
-    onRequestDismiss: (reason) => {
-      if (reason === "escape" && fetchDialog.isOpen()) {
+    onRequestDismiss: () => {
+      if (fetchDialog.isOpen()) {
         fetchDialog.close();
         return;
       }

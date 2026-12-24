@@ -233,7 +233,11 @@ describe("2. 异步防重入锁与 setBusy 禁用覆盖", () => {
     expect(dialog.querySelector<HTMLButtonElement>(".provider-editor-model-test")!.disabled).toBe(true);
     expect(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!.disabled).toBe(true);
     expect(dialog.querySelector<HTMLButtonElement>(".provider-editor-save")!.disabled).toBe(true);
-    expect(dialog.querySelector<HTMLButtonElement>(".provider-editor-cancel")!.disabled).toBe(false);
+    expect(dialog.querySelector<HTMLButtonElement>(".provider-editor-cancel")!.disabled).toBe(true);
+    expect(dialog.querySelector<HTMLButtonElement>(".provider-editor-close")!.disabled).toBe(true);
+
+    fireClick(dialog.querySelector(".provider-editor-cancel"));
+    expect(document.querySelector(".provider-editor-dialog")).not.toBeNull();
 
     dialog.querySelector<HTMLFormElement>(".provider-editor-form")!.dispatchEvent(
       new Event("submit", { cancelable: true, bubbles: true })
@@ -246,6 +250,8 @@ describe("2. 异步防重入锁与 setBusy 禁用覆盖", () => {
     resolveDelete!({ ok: false });
     await flushMicrotasks();
     expect(dialog.querySelector<HTMLButtonElement>(".provider-editor-delete")!.disabled).toBe(false);
+    expect(dialog.querySelector<HTMLButtonElement>(".provider-editor-cancel")!.disabled).toBe(false);
+    expect(dialog.querySelector<HTMLButtonElement>(".provider-editor-close")!.disabled).toBe(false);
 
     closeProviderEditor(true);
     let resolveSearchDelete: ((res: { ok: boolean }) => void) | undefined;
@@ -625,5 +631,47 @@ describe("6. 模型拉取子视图四态 UX + 快捷键 + 前置定位", () => {
     } finally {
       warnSpy.mockRestore();
     }
+  });
+
+  it("fetchDialog 打开时外部点击先关闭子视图而不关闭外层编辑器，dispose 同步关闭未保存确认窗", async () => {
+    const { openProviderEditor, closeProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
+    const { isConfirmDialogOpen } = await import("@biliscript/reader/ui/confirm-dialog");
+    mocks.fetchProviderModels.mockResolvedValueOnce({ ok: true, models: ["gpt-4o-mini"] });
+
+    openProviderEditor({
+      kind: "ai",
+      presets: PRESETS,
+      item: {
+        id: "p1",
+        presetId: "custom",
+        name: "自定义",
+        baseUrl: "https://api.example.com/v1",
+        models: ["gpt-4o-mini"],
+        hasSavedKey: true
+      },
+      onSave: async () => ({ ok: true })
+    });
+
+    const dialog = document.querySelector<HTMLElement>(".provider-editor-dialog")!;
+    fireClick(dialog.querySelector(".provider-editor-fetch"));
+    await vi.waitFor(() => {
+      expect(document.querySelector(".provider-editor-fetch-dialog")).not.toBeNull();
+    });
+
+    const outsideBtn = document.createElement("button");
+    document.body.appendChild(outsideBtn);
+    outsideBtn.click();
+    expect(document.querySelector('.provider-editor-fetch-dialog:not([data-biliscript-closing="1"])')).toBeNull();
+    expect(document.querySelector(".provider-editor-dialog")).not.toBeNull();
+
+    const nameInput = dialog.querySelector<HTMLInputElement>(".provider-editor-name")!;
+    nameInput.value = "已修改名称";
+    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    fireClick(dialog.querySelector(".provider-editor-close"));
+    expect(isConfirmDialogOpen()).toBe(true);
+
+    closeProviderEditor(true);
+    expect(isConfirmDialogOpen()).toBe(false);
+    expect(document.querySelector(".provider-editor-dialog")).toBeNull();
   });
 });

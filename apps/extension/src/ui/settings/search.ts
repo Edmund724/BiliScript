@@ -6,6 +6,7 @@ import {
   type ResolvedSettingsSearchEntry,
   type SettingsSearchCapability
 } from "@biliscript/core/settings/search";
+import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import type { SettingsCapabilities, SettingsElements } from "./elements.js";
 
 export interface SettingsSearchController {
@@ -44,11 +45,11 @@ export function createSettingsSearchController(
 ): SettingsSearchController {
   const { elements } = options;
   const { settingsSearchInput: input, settingsSearchResults: results, settingsSearchEmpty: empty } = elements;
-  const doc = input.ownerDocument;
   let hits: ReturnType<typeof searchSettingsEntries> = [];
   let activeIndex = -1;
 
   function appendHighlighted(parent: HTMLElement, text: string, query: string): void {
+    const doc = resolveNodeDocument(parent);
     for (const segment of highlightSettingsSearchText(text, query)) {
       if (segment.highlighted) {
         const mark = doc.createElement("mark");
@@ -71,12 +72,14 @@ export function createSettingsSearchController(
     const activeButton = buttons.find((button) => Number(button.dataset.searchResultIndex) === activeIndex);
     if (activeButton) {
       input.setAttribute("aria-activedescendant", activeButton.id);
+      activeButton.scrollIntoView?.({ block: "nearest" });
     } else {
       input.removeAttribute("aria-activedescendant");
     }
   }
 
   function renderResults(query: string): void {
+    const doc = resolveNodeDocument(results);
     results.replaceChildren();
     const tokens = splitSettingsSearchTokens(query);
     if (tokens.length === 0) {
@@ -85,6 +88,8 @@ export function createSettingsSearchController(
       results.hidden = true;
       empty.hidden = true;
       empty.textContent = "";
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
       return;
     }
     const availableIds = options.resolveAvailableIds();
@@ -94,13 +99,17 @@ export function createSettingsSearchController(
     ).filter((entry) => availableIds.has(entry.item.id));
     hits = searchSettingsEntries(entries, query);
     if (hits.length === 0) {
+      activeIndex = -1;
       results.hidden = true;
       empty.hidden = false;
       empty.textContent = `没有找到与“${query.trim()}”相关的设置。试试缩短关键词。`;
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
       return;
     }
     empty.hidden = true;
     results.hidden = false;
+    input.setAttribute("aria-expanded", "true");
     activeIndex = 0;
     hits.forEach((hit, index) => {
       const button = doc.createElement("button");
@@ -109,6 +118,7 @@ export function createSettingsSearchController(
       button.className = "biliscript-settings-search-result";
       button.setAttribute("role", "option");
       button.setAttribute("aria-selected", "false");
+      button.tabIndex = -1;
       button.dataset.searchResultIndex = String(index);
       button.dataset.searchResultId = hit.entry.item.id;
 
@@ -141,6 +151,7 @@ export function createSettingsSearchController(
     results.hidden = true;
     empty.hidden = true;
     empty.textContent = "";
+    input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
   }
 

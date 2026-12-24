@@ -1240,7 +1240,7 @@ export function initCustomSelect(
     onClose: closeList,
     onTab: () => closeList(true),
     onFilter: () => syncGroupHeaderVisibility(),
-    isDisabled: () => trigger.disabled,
+    isDisabled: () => trigger.disabled || trigger.getAttribute("aria-busy") === "true",
     preferSelectedOnSearchEnter: true,
     fallbackToSelectedOnRove: true,
     enableHomeEnd: true,
@@ -1298,6 +1298,8 @@ export function initCustomSelect(
 
   refreshOptionNodes();
 
+  const isBusy = (): boolean => trigger.getAttribute("aria-busy") === "true";
+
   const applyState = (next: CustomSelectState): void => {
     if (next.disabled !== undefined) {
       trigger.disabled = next.disabled;
@@ -1321,7 +1323,7 @@ export function initCustomSelect(
   });
 
   const openList = (): void => {
-    if (inline || trigger.disabled) return;
+    if (inline || trigger.disabled || isBusy()) return;
     const wasOpen = !dropdown.hidden;
     closeAllCustomSelects(dropdown, { animate: true, durationMs: 120 });
     dropdown.hidden = false;
@@ -1350,7 +1352,7 @@ export function initCustomSelect(
 
   trigger.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (inline || trigger.disabled) return;
+    if (inline || trigger.disabled || isBusy()) return;
     if (dropdown.hidden) {
       openList();
     } else {
@@ -1359,7 +1361,7 @@ export function initCustomSelect(
   });
 
   trigger.addEventListener("keydown", (e) => {
-    if (inline || trigger.disabled) return;
+    if (inline || trigger.disabled || isBusy()) return;
     if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       openList();
@@ -1370,7 +1372,7 @@ export function initCustomSelect(
     const option = isElementNode(e.target) ? e.target.closest<HTMLElement>(".custom-select-option") : null;
     if (!option) return;
     e.stopPropagation();
-    if (trigger.disabled) return;
+    if (trigger.disabled || isBusy()) return;
     chooseOption(option);
   });
 }

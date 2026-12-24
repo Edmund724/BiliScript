@@ -394,7 +394,10 @@ export function createProviderRow({
           }))) {
             return;
           }
-          if (removeBtn) removeBtn.disabled = true;
+          if (removeBtn) {
+            removeBtn.disabled = true;
+            removeBtn.setAttribute("aria-busy", "true");
+          }
           if (editBtn) editBtn.disabled = true;
           const providerId = row.dataset.providerId || "";
           const baseUrl = row.dataset.baseUrl || "";
@@ -421,7 +424,10 @@ export function createProviderRow({
         } finally {
           deleting = false;
           if (row.isConnected) {
-            if (removeBtn) removeBtn.disabled = false;
+            if (removeBtn) {
+              removeBtn.disabled = false;
+              removeBtn.removeAttribute("aria-busy");
+            }
             if (editBtn) editBtn.disabled = false;
           }
         }

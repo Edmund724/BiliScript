@@ -477,12 +477,12 @@ export function wireModelPicker(
     hasSavedKey,
     formatOptionLabel
   }: WireModelPickerOptions
-): void {
+): () => void {
   const modelInput = row.querySelector<HTMLInputElement>(`.${inputClass}`);
   const toggle = row.querySelector<HTMLButtonElement>(".ai-provider-model-toggle");
   const dropdown = row.querySelector<HTMLElement>(".ai-provider-model-dropdown");
   if (!modelInput || !toggle || !dropdown) {
-    return;
+    return () => {};
   }
 
   let fetchGeneration = 0;
@@ -509,7 +509,7 @@ export function wireModelPicker(
     ...(formatOptionLabel ? { formatOptionLabel } : {})
   });
 
-  toggle.addEventListener("click", async (e) => {
+  const onToggleClick = async (e: MouseEvent): Promise<void> => {
     e.stopPropagation();
     const statusNode = row.querySelector<HTMLElement>(`.${statusClass}`);
     const baseUrl = (row.querySelector<HTMLInputElement>(`.${baseUrlClass}`)?.value ?? "").trim();
@@ -586,7 +586,14 @@ export function wireModelPicker(
         toggle.removeAttribute("aria-busy");
       }
     }
-  });
+  };
+  toggle.addEventListener("click", onToggleClick);
+
+  return () => {
+    cancelInFlight();
+    safeRemoveListener(toggle, "click", onToggleClick);
+    combobox.dispose();
+  };
 }
 
 export function closeAllModelDropdowns(

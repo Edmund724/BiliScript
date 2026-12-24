@@ -76,7 +76,8 @@ function defaultDownloadJsonFile(filename: string, content: string): void {
 
 function openConfigBackupImportDialog(
   ctx: ConfigBackupImportDialogContext,
-  mountHostOverride?: HTMLElement
+  mountHostOverride?: HTMLElement,
+  returnFocus?: HTMLElement | null
 ): { promise: Promise<ConfigBackupImportMode | null>; close: () => void } {
   const mountHost = mountHostOverride || activeById(sharedIds.readingView) || document.body;
   const { summary } = ctx.validated;
@@ -107,6 +108,7 @@ function openConfigBackupImportDialog(
     hostClassName: "confirm-dialog-host biliscript-config-backup-dialog-host",
     dialogSelector: ".confirm-dialog",
     initialFocusSelector: ".confirm-dialog-cancel",
+    ...(returnFocus !== undefined ? { returnFocus } : {}),
     html: `
     <div class="confirm-dialog-mask" data-backup-dialog-action="cancel"></div>
     <section class="confirm-dialog biliscript-config-backup-dialog" role="dialog" aria-modal="true" aria-labelledby="${dialogId}-title" tabindex="-1">
@@ -192,6 +194,7 @@ export function bindConfigBackupSettings(
 ): ConfigBackupSettingsController {
   let disposed = false;
   let busy = false;
+  let importDialogOpen = false;
   let grantingOrigins = false;
   let grantSeq = 0;
   let pendingMissingOrigins: string[] = [];
@@ -270,6 +273,8 @@ export function bindConfigBackupSettings(
 
   function showStatus(text: string, isError = false): void {
     if (disposed) return;
+    statusEl.setAttribute("role", isError ? "alert" : "status");
+    statusEl.setAttribute("aria-live", isError ? "assertive" : "polite");
     statusEl.textContent = text;
     statusEl.dataset.error = isError ? "true" : "false";
     statusEl.hidden = !text;
@@ -277,7 +282,7 @@ export function bindConfigBackupSettings(
   }
 
   const onExportClick = async (): Promise<void> => {
-    if (disposed || busy) return;
+    if (disposed || busy || importDialogOpen) return;
     clearPendingMissingOrigins();
     setBusyState(true, "export");
     try {
@@ -305,13 +310,13 @@ export function bindConfigBackupSettings(
   };
 
   const onImportBtnClick = (): void => {
-    if (disposed || busy) return;
+    if (disposed || busy || importDialogOpen) return;
     fileInput.value = "";
     fileInput.click();
   };
 
   const onFileSelected = async (): Promise<void> => {
-    if (disposed || busy) return;
+    if (disposed || busy || importDialogOpen) return;
     const file = fileInput.files?.[0];
     fileInput.value = "";
     if (!file) return;
@@ -338,29 +343,38 @@ export function bindConfigBackupSettings(
       if (disposed) return;
 
       let chosenMode: ConfigBackupImportMode | null = null;
-      if (deps.confirmImport) {
-        chosenMode = await deps.confirmImport({
-          validated: parsed,
-          hasLocalSecrets: localHasSecrets
-        });
-      } else {
-        const dialog = openConfigBackupImportDialog(
-          { validated: parsed, hasLocalSecrets: localHasSecrets },
-          deps.mountHost
-        );
-        activeDialogClose = dialog.close;
-        try {
-          chosenMode = await dialog.promise;
-        } finally {
-          if (activeDialogClose === dialog.close) {
-            activeDialogClose = null;
+      importDialogOpen = true;
+      setBusyState(false);
+      try {
+        if (deps.confirmImport) {
+          chosenMode = await deps.confirmImport({
+            validated: parsed,
+            hasLocalSecrets: localHasSecrets
+          });
+        } else {
+          const dialog = openConfigBackupImportDialog(
+            { validated: parsed, hasLocalSecrets: localHasSecrets },
+            deps.mountHost,
+            importBtn
+          );
+          activeDialogClose = dialog.close;
+          try {
+            chosenMode = await dialog.promise;
+          } finally {
+            if (activeDialogClose === dialog.close) {
+              activeDialogClose = null;
+            }
           }
         }
+      } finally {
+        importDialogOpen = false;
       }
 
       if (disposed || !chosenMode) {
         return;
       }
+
+      setBusyState(true, "import");
 
       const result = await importConfigBackup(parsed, {
         mode: chosenMode,

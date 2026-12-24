@@ -591,6 +591,23 @@ describe("组件状态（setCustomSelectState，10 号票第 6 条）", () => {
     expect(options().includes(document.activeElement as HTMLElement)).toBe(false);
   });
 
+  it("繁忙态（aria-busy=true）拦截点击与键盘打开下拉，解除后恢复", async () => {
+    const { select, trigger, dropdown } = await mount();
+    setCustomSelectState(select, { disabled: false, busy: true });
+    expect(trigger.disabled).toBe(false);
+    expect(trigger.getAttribute("aria-busy")).toBe("true");
+
+    fireClick(trigger);
+    expect(dropdown.hidden).toBe(true);
+    for (const key of ["Enter", " ", "ArrowDown", "ArrowUp"]) keydown(trigger, key);
+    expect(dropdown.hidden).toBe(true);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    setCustomSelectState(select, { busy: false });
+    fireClick(trigger);
+    expect(dropdown.hidden).toBe(false);
+  });
+
   it("复位后交互恢复：又能展开列表", async () => {
     const { select, trigger, dropdown } = await mount();
     setCustomSelectState(select, { disabled: true, busy: true });

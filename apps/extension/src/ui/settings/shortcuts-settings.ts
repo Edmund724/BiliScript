@@ -402,6 +402,10 @@ export function bindShortcutsSettings(
       return;
     }
     void commitBindings({ ...DEFAULT_SHORTCUTS });
+    const firstActionId = SHORTCUT_ACTION_IDS[0];
+    if (firstActionId) {
+      keyButtons.get(firstActionId)?.focus({ preventScroll: true });
+    }
   };
 
   elements.subpageShortcuts.addEventListener("click", onSubpageClick);

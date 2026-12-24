@@ -12,6 +12,7 @@ import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import type { NoteHighlightSource } from "../notes/highlights-store.js";
 import { withReader } from "../ui/reader-gate.js";
 import { flashCopySweep } from "@biliscript/reader/ui/copy-feedback";
+import { captureTriggerRect } from "@biliscript/reader/ui/trigger-motion";
 import { createSelectionPopover, elementFromNode } from "./selection-popover.js";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import {
@@ -363,10 +364,17 @@ export function bindReadingExplainEvents(): void {
 
     if (action === "quote-card") {
       const content = snapshot.selection;
+      const fallbackReturnFocus = popover.getTarget()?.anchorEl ?? null;
+      const triggerRect = captureTriggerRect(btn);
       resolveNodeWindow(readingExplainPop).getSelection?.()?.removeAllRanges();
       popover.hide();
       withReader("open quote share modal", (reader) =>
-        reader.openQuoteShareModal({ content, triggerEl: btn })
+        reader.openQuoteShareModal({
+          content,
+          triggerEl: btn,
+          ...(triggerRect ? { triggerRect } : {}),
+          ...(fallbackReturnFocus ? { fallbackReturnFocus } : {})
+        })
       );
       return;
     }

@@ -513,6 +513,8 @@ interface PaletteRuntime {
   items: CommandPaletteItem[];
   buttons: HTMLButtonElement[];
   activeIndex: number;
+  executing: boolean;
+  execGen: number;
   statusTimer: ReturnType<typeof setTimeout> | null;
   returnFocusEl: HTMLElement | null;
 }
@@ -577,7 +579,7 @@ function renderList(rt: PaletteRuntime): void {
       ? `<span class="biliscript-cmd-item-sub">${escapeHtml(item.subtitle)}</span>`
       : "";
     parts.push(
-      `<button id="${optionId}" type="button" role="option" aria-selected="${isActive ? "true" : "false"}"` +
+      `<button id="${optionId}" type="button" role="option" tabindex="-1" aria-selected="${isActive ? "true" : "false"}"` +
         ` class="biliscript-cmd-item${isActive ? " is-active" : ""}" data-cmd-index="${idx}">` +
         `<span class="biliscript-cmd-item-copy">` +
         `<span class="biliscript-cmd-item-title">${escapeHtml(item.title)}</span>` +
@@ -618,24 +620,41 @@ function showPaletteStatus(rt: PaletteRuntime, message: string): void {
 }
 
 async function executeActiveItem(rt: PaletteRuntime, index: number): Promise<void> {
+  if (rt.executing || rt.statusTimer !== null || !isDialogOpen(rt.dialog)) {
+    return;
+  }
   const item = rt.items[index];
   if (!item) {
     return;
   }
+  const gen = ++rt.execGen;
+  rt.executing = true;
   try {
     const feedback = await item.run();
+    if (runtime !== rt || rt.execGen !== gen || !isDialogOpen(rt.dialog)) {
+      return;
+    }
     if (typeof feedback === "string" && feedback.trim()) {
       showPaletteStatus(rt, feedback.trim());
       rt.statusTimer = setTimeout(() => {
         rt.statusTimer = null;
+        if (runtime === rt && rt.execGen === gen) {
+          rt.executing = false;
+        }
         closeCommandPalette({ restoreFocus: false });
       }, 650);
       return;
     }
   } catch {
-    showPaletteStatus(rt, "执行失败，请重试");
+    if (runtime === rt && rt.execGen === gen) {
+      rt.executing = false;
+      if (isDialogOpen(rt.dialog)) {
+        showPaletteStatus(rt, "执行失败，请重试");
+      }
+    }
     return;
   }
+  rt.executing = false;
   closeCommandPalette({ restoreFocus: false });
 }
 
@@ -703,6 +722,8 @@ function ensurePaletteDom(): PaletteRuntime {
     items: [],
     buttons: [],
     activeIndex: 0,
+    executing: false,
+    execGen: 0,
     statusTimer: null,
     returnFocusEl: null
   };
@@ -738,6 +759,8 @@ function ensurePaletteDom(): PaletteRuntime {
       clearTimeout(rt.statusTimer);
       rt.statusTimer = null;
     }
+    rt.executing = false;
+    rt.execGen += 1;
     dialog.returnValue = "";
   });
 
@@ -890,6 +913,8 @@ export function openCommandPalette(): void {
     clearTimeout(rt.statusTimer);
     rt.statusTimer = null;
   }
+  rt.executing = false;
+  rt.execGen += 1;
   showPaletteStatus(rt, "");
   rt.input.value = "";
   delete rt.thinking;
@@ -939,6 +964,8 @@ export function closeCommandPalette(options: { restoreFocus?: boolean; immediate
     clearTimeout(rt.statusTimer);
     rt.statusTimer = null;
   }
+  rt.executing = false;
+  rt.execGen += 1;
   unbindFallbackEsc();
   const targetFocus = rt.returnFocusEl;
   rt.returnFocusEl = null;

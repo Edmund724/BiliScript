@@ -204,7 +204,14 @@ function fitTextareaHeightFallback(textarea: HTMLTextAreaElement | null): void {
   }
 }
 
-export function openAgentBridgeInstallDialog(address: string): void {
+export interface OpenAgentBridgeInstallDialogOptions {
+  returnFocus?: HTMLElement | null;
+}
+
+export function openAgentBridgeInstallDialog(
+  address: string,
+  options?: OpenAgentBridgeInstallDialogOptions
+): void {
   closeDialog();
   const mountHost = activeById(ids.readingView);
   if (!mountHost) return;
@@ -219,6 +226,7 @@ export function openAgentBridgeInstallDialog(address: string): void {
     mountHost,
     hostClassName: "confirm-dialog-host agent-bridge-install-host",
     dialogSelector: ".agent-bridge-install-dialog",
+    ...(options?.returnFocus !== undefined ? { returnFocus: options.returnFocus } : {}),
     html: `
     <div class="confirm-dialog-mask" data-agent-install-action="close"></div>
     <section class="confirm-dialog agent-bridge-install-dialog biliscript-subpage-scroll-host" role="dialog" aria-modal="true" aria-labelledby="agentBridgeInstallTitle" aria-describedby="agentBridgeInstallDescription" tabindex="-1">

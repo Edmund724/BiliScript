@@ -233,10 +233,12 @@ export function createUndoCapsuleController(
 
   const settleClear = (reason: UndoFinalizeReason, immediate: boolean) => {
     stopTimer();
+    slotId += 1;
     const target = active;
     active = null;
     remainingMs = 0;
-    if (immediate) inFlight = false;
+    inFlight = false;
+    actionBtn?.removeAttribute("aria-busy");
     notifyActive(false);
     hideCapsule(immediate);
     if (target) finalize(target, reason);
@@ -424,26 +426,50 @@ export function createUndoCapsuleController(
     const action = active;
     const id = slotId;
     inFlight = true;
-    active = null;
-    remainingMs = 0;
+    stopTimer();
+    ds.paused = "1";
     if (actionBtn) {
       actionBtn.disabled = true;
       actionBtn.setAttribute("aria-busy", "true");
     }
-    stopTimer();
-    notifyActive(false);
-    hideCapsule(false);
     try {
       await action.onUndo();
+      if (destroyed || slotId !== id) {
+        return true;
+      }
+      inFlight = false;
+      active = null;
+      remainingMs = 0;
+      actionBtn?.removeAttribute("aria-busy");
+      notifyActive(false);
+      hideCapsule(false);
       return true;
     } catch (error) {
       options.onUndoError?.(error, action);
-      return false;
-    } finally {
-      if (slotId === id) {
-        inFlight = false;
-        actionBtn?.removeAttribute("aria-busy");
+      if (destroyed || slotId !== id || active !== action) {
+        return false;
       }
+      inFlight = false;
+      if (statusEl) {
+        statusEl.textContent = "撤销失败，请重试";
+      }
+      if (actionLabelEl) {
+        actionLabelEl.textContent = "重试";
+      }
+      if (actionBtn) {
+        actionBtn.disabled = false;
+        actionBtn.removeAttribute("aria-busy");
+      }
+      remainingMs = durationMs;
+      setProgress(durationMs, 0);
+      paused = hovered || focusIn;
+      if (paused) {
+        ds.paused = "1";
+      } else {
+        delete ds.paused;
+        armCountdown(id, remainingMs);
+      }
+      return false;
     }
   };
 

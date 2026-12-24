@@ -208,13 +208,19 @@ describe("wireProviderRowDrag：回滚与失败静默（spec §6.10 / §12.3 写
     expect(harness.dragging()).toBe(false);
   });
 
-  it("Esc 回滚到按下时顺序且不写库", () => {
+  it("Esc 回滚到按下时顺序、阻断事件传播且不写库", () => {
     const harness = makeHarness();
+    const leakedEsc = vi.fn();
+    document.addEventListener("keydown", leakedEsc);
 
     harness.handles.a.dispatchEvent(pointer("pointerdown", 20));
     harness.handles.a.dispatchEvent(pointer("pointermove", 70));
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    const escEvent = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    document.dispatchEvent(escEvent);
+    document.removeEventListener("keydown", leakedEsc);
 
+    expect(escEvent.defaultPrevented).toBe(true);
+    expect(leakedEsc).not.toHaveBeenCalled();
     expect(harness.ids()).toEqual(["search_a", "search_b", "search_c"]);
     expect(harness.onCommit).not.toHaveBeenCalled();
   });

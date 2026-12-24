@@ -12,6 +12,7 @@ import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { isElementNode } from "../shared/cross-doc.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import { initCustomSelect, setCustomSelectValue } from "../ui/custom-select.js";
+import { createFocusScope, type FocusScope } from "../ui/focus-scope.js";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 
 export function buildChatBatchMenuItemHtml(): string {
@@ -25,7 +26,7 @@ export function buildChatBatchMenuItemHtml(): string {
 
 export function buildChatBatchPopoverHtml(): string {
   return `
-    <div id="${ids.readingChatBatchPopover}" class="biliscript-reading-chat-batch-popover" role="dialog" aria-label="批量总结配置" hidden>
+    <div id="${ids.readingChatBatchPopover}" class="biliscript-reading-chat-batch-popover" role="dialog" aria-modal="true" aria-label="批量总结配置" tabindex="-1" hidden>
       <div class="chat-batch-popover-head">
         <span class="chat-batch-popover-title">批量总结</span>
         <button type="button" class="biliscript-reading-icon-btn chat-batch-popover-close" data-batch-form-action="close" title="关闭" aria-label="关闭批量总结配置">
@@ -173,14 +174,16 @@ function buildSummaryBarHtml(snapshot: BatchSummarySnapshot): string {
               ? `<span class="chat-batch-summary-reason">${escapeHtml(item.reason)}</span>`
               : "";
             return `
-              <button type="button" class="chat-batch-summary-item" role="listitem" data-batch-item-index="${index}" title="${escapeHtml(title)}">
-                <span class="chat-batch-dot is-${item.outcome}" aria-hidden="true"></span>
-                <span class="chat-batch-summary-badge is-${item.outcome}">${OUTCOME_LABELS[item.outcome]}</span>
-                <span class="chat-batch-summary-item-body">
-                  <span class="chat-batch-summary-title">${escapeHtml(title)}</span>
-                  ${reasonHtml}
-                </span>
-              </button>
+              <div class="chat-batch-summary-entry" role="listitem">
+                <button type="button" class="chat-batch-summary-item" data-batch-item-index="${index}" title="${escapeHtml(title)}">
+                  <span class="chat-batch-dot is-${item.outcome}" aria-hidden="true"></span>
+                  <span class="chat-batch-summary-badge is-${item.outcome}">${OUTCOME_LABELS[item.outcome]}</span>
+                  <span class="chat-batch-summary-item-body">
+                    <span class="chat-batch-summary-title">${escapeHtml(title)}</span>
+                    ${reasonHtml}
+                  </span>
+                </button>
+              </div>
             `;
           })
           .join("")}</div>`
@@ -201,6 +204,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
   let bound = false;
   let promptDirty = false;
   let currentSnapshot: BatchSummarySnapshot | null = null;
+  let popoverFocusScope: FocusScope | null = null;
   const abortController = new AbortController();
 
   function getField<T extends HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(name: string): T | null {
@@ -223,6 +227,33 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     el.hidden = false;
   }
 
+  function syncStartButtonState(): void {
+    const startBtn = deps.popoverEl?.querySelector<HTMLButtonElement>('[data-batch-form-action="start"]');
+    if (!startBtn) return;
+    const isBatchRunning =
+      currentSnapshot?.status === "running" || currentSnapshot?.status === "paused";
+    const busy = Boolean(deps.isBusy?.()) || isBatchRunning;
+    startBtn.disabled = busy;
+    startBtn.textContent = isBatchRunning ? "批量总结运行中" : "开始批量总结";
+  }
+
+  function disposePopoverFocusScope(restoreFocus = false): void {
+    popoverFocusScope?.dispose(restoreFocus);
+    popoverFocusScope = null;
+  }
+
+  function activatePopoverFocusScope(handleEscape: boolean): void {
+    disposePopoverFocusScope(false);
+    if (!deps.popoverEl) return;
+    const popoverEl = deps.popoverEl;
+    popoverFocusScope = createFocusScope(popoverEl, {
+      initialFocus: getField<HTMLTextAreaElement>("prompt") ?? popoverEl,
+      returnFocus: deps.exitFocusTarget ?? deps.triggerBtn,
+      isActive: () => !popoverEl.hidden,
+      ...(handleEscape ? { onEscape: () => closePopoverFallback(true) } : {})
+    });
+  }
+
   function syncFormDefaultsIfPristine(): void {
     const promptEl = getField<HTMLTextAreaElement>("prompt");
     if (promptEl && (!promptDirty || !promptEl.value.trim())) {
@@ -230,18 +261,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
       promptDirty = false;
     }
     setError(null);
-    const startBtn = deps.popoverEl?.querySelector<HTMLButtonElement>('[data-batch-form-action="start"]');
-    if (startBtn) {
-      const busy =
-        Boolean(deps.isBusy?.()) ||
-        currentSnapshot?.status === "running" ||
-        currentSnapshot?.status === "paused";
-      startBtn.disabled = busy;
-      startBtn.textContent =
-        currentSnapshot?.status === "running" || currentSnapshot?.status === "paused"
-          ? "批量总结运行中"
-          : "开始批量总结";
-    }
+    syncStartButtonState();
   }
 
   function resetForm(): void {
@@ -265,11 +285,12 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     deps.popoverEl.hidden = false;
     deps.triggerBtn?.classList.add("is-active");
     deps.triggerBtn?.setAttribute("aria-expanded", "true");
-    getField<HTMLTextAreaElement>("prompt")?.focus({ preventScroll: true });
+    activatePopoverFocusScope(true);
   }
 
   function closePopoverFallback(restoreFocus = false): void {
     if (!deps.popoverEl) return;
+    disposePopoverFocusScope(false);
     deps.popoverEl.hidden = true;
     deps.triggerBtn?.classList.remove("is-active");
     deps.triggerBtn?.setAttribute("aria-expanded", "false");
@@ -345,6 +366,10 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
         openFocusTarget: () => getField<HTMLTextAreaElement>("prompt"),
         onOpen: () => {
           syncFormDefaultsIfPristine();
+          activatePopoverFocusScope(false);
+        },
+        onClose: () => {
+          disposePopoverFocusScope(false);
         }
       });
     }
@@ -436,6 +461,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
 
   function render(snapshot: BatchSummarySnapshot | null): void {
     currentSnapshot = snapshot;
+    syncStartButtonState();
     const isActive = snapshot?.status === "running" || snapshot?.status === "paused";
     if (deps.triggerBtn) {
       deps.triggerBtn.classList.toggle("is-batch-active", isActive);
@@ -464,6 +490,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
   }
 
   function dispose(): void {
+    disposePopoverFocusScope(false);
     abortController.abort();
     bound = false;
   }

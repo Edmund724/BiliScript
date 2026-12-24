@@ -59,7 +59,6 @@ export class FetchModelsController {
     this.selected.clear();
     this.filter = "";
     this.setUnderlyingEditorIsolated(false);
-    // 子视图存在时 CSS 隐藏底层表单：先进入退出态恢复表单可见，再把焦点归还触发器。
     if (closingSubview) {
       animateTriggerExit({
         target: closingSubview,

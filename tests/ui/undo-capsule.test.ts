@@ -291,20 +291,56 @@ describe("Undo capsule primitive and reader controller (#169 stage 1)", () => {
       onFinalize
     });
 
+    const actionBtn = controller.element.querySelector<HTMLButtonElement>(".bs-undo-btn")!;
     const firstCall = controller.triggerUndo();
     const secondCall = controller.triggerUndo();
 
     expect(onUndo).toHaveBeenCalledTimes(1);
-    expect(controller.isActive()).toBe(false);
+    expect(controller.isActive()).toBe(true);
+    expect(controller.element.hidden).toBe(false);
+    expect(actionBtn.getAttribute("aria-busy")).toBe("true");
     expect(onFinalize).not.toHaveBeenCalled();
 
     resolveUndo();
     const [firstResult, secondResult] = await Promise.all([firstCall, secondCall]);
     expect(firstResult).toBe(true);
     expect(secondResult).toBe(false);
+    expect(controller.isActive()).toBe(false);
+    expect(actionBtn.getAttribute("aria-busy")).toBeNull();
 
     vi.advanceTimersByTime(UNDO_CAPSULE_DURATION_MS + 1000);
     expect(onFinalize).not.toHaveBeenCalled();
+
+    controller.destroy();
+  });
+
+  it("keeps capsule visible with failure feedback on async undo error and allows retry", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const onUndoError = vi.fn();
+    const controller = createUndoCapsuleController({ mountHost: host, onUndoError });
+
+    let shouldFail = true;
+    const onUndo = vi.fn(async () => {
+      if (shouldFail) throw new Error("storage busy");
+    });
+
+    controller.push({ label: "已删除技能", kind: "slash-skill", onUndo });
+    const actionBtn = controller.element.querySelector<HTMLButtonElement>(".bs-undo-btn")!;
+    const statusEl = controller.element.querySelector<HTMLElement>(".bs-undo-msg")!;
+
+    expect(await controller.triggerUndo()).toBe(false);
+    expect(onUndoError).toHaveBeenCalledTimes(1);
+    expect(controller.isActive()).toBe(true);
+    expect(controller.element.hidden).toBe(false);
+    expect(actionBtn.disabled).toBe(false);
+    expect(actionBtn.getAttribute("aria-busy")).toBeNull();
+    expect(statusEl.textContent).toBe("撤销失败，请重试");
+
+    shouldFail = false;
+    expect(await controller.triggerUndo()).toBe(true);
+    expect(onUndo).toHaveBeenCalledTimes(2);
+    expect(controller.isActive()).toBe(false);
 
     controller.destroy();
   });

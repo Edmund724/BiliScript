@@ -116,7 +116,11 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
   }
 
   function onKeyDown(event: KeyboardEvent): void {
-    if (event.key === "Escape") end(false);
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    end(false);
   }
 
   function moveTo(current: DragSession, clientY: number): void {

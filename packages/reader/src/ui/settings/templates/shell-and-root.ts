@@ -9,12 +9,12 @@ export const EXTERNAL_LINK_SVG = renderUiIcon("externalLink", { className: "bili
 
 export function buildSettingsNavBarHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
-  return `    <div class="biliscript-settings-nav-bar biliscript-subpage-nav-bar biliscript-subpage-nav-bar--s0">
+  return `    <div class="biliscript-settings-nav-bar biliscript-subpage-nav-bar">
       <button id="${ids.readingSettingsBackBtn}" type="button" class="biliscript-reading-icon-btn biliscript-reading-settings-back-btn biliscript-subpage-nav-btn biliscript-subpage-nav-leading" title="返回" aria-label="返回">
         ${READING_HEADER_ICONS.back}
       </button>
       <span id="${ids.settingsTitle}" class="biliscript-settings-nav-title biliscript-subpage-nav-title">设置</span>
-      <button id="${ids.settingsSearchBtn}" type="button" class="biliscript-reading-icon-btn biliscript-settings-search-btn biliscript-subpage-nav-trailing" title="搜索设置" aria-label="搜索设置" data-search-ignore="true">
+      <button id="${ids.settingsSearchBtn}" type="button" class="biliscript-reading-icon-btn biliscript-settings-search-btn biliscript-subpage-nav-btn biliscript-subpage-nav-trailing" title="搜索设置" aria-label="搜索设置" data-search-ignore="true">
         ${renderUiIcon("search", { size: 18 })}
       </button>
     </div>`;
@@ -25,7 +25,7 @@ export function buildSettingsSearchHtml(): string {
   return `    <div id="${ids.settingsSearchView}" class="biliscript-settings-view biliscript-settings-search-view" hidden>
       <div class="biliscript-settings-search-bar">
         <span class="biliscript-settings-search-icon" aria-hidden="true">${renderUiIcon("search", { size: 18 })}</span>
-        <input id="${ids.settingsSearchInput}" type="search" class="biliscript-settings-search-input" placeholder="搜索设置" aria-label="搜索设置" role="combobox" aria-autocomplete="list" aria-controls="${ids.settingsSearchResults}" autocomplete="off" spellcheck="false" enterkeyhint="search" />
+        <input id="${ids.settingsSearchInput}" type="search" class="biliscript-settings-search-input" placeholder="搜索设置" aria-label="搜索设置" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="${ids.settingsSearchResults}" autocomplete="off" spellcheck="false" enterkeyhint="search" />
         <button id="${ids.settingsSearchCancelBtn}" type="button" class="biliscript-settings-search-cancel" data-search-ignore="true">取消</button>
       </div>
       <div id="${ids.settingsSearchResults}" class="biliscript-settings-search-results" role="listbox" aria-label="搜索结果" hidden></div>
@@ -45,7 +45,7 @@ export function buildSettingsRootViewHtml(): string {
             ${rootIcon("sparkle")}
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">AI 模型平台</span>
-              <span class="biliscript-entry-subtitle">平台管理 · 默认模型 · 用量护栏</span>
+              <span class="biliscript-entry-subtitle">平台管理 · 用量护栏</span>
             </span>
             <span class="biliscript-entry-summary">
               <span id="${ids.aiProvidersSummary}" class="biliscript-entry-summary-text">未配置</span>

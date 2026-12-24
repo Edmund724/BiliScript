@@ -211,6 +211,46 @@ describe("设置搜索框交互", () => {
     expect(searchInput(host).value).toBe("");
     expect(host.querySelector<HTMLElement>("#biliscriptSettingsSearchResults")!.hidden).toBe(true);
   });
+
+  it("顶栏 S0/S1 随搜索态切换、Combobox ARIA 完整且三级搜索跳转维护规范返回栈", async () => {
+    const host = await mountPanel();
+    const panel = document.getElementById("biliscript-reading-settings-panel")!;
+    const navBar = host.querySelector<HTMLElement>(".biliscript-settings-nav-bar")!;
+    const btn = searchButton(host);
+    const input = searchInput(host);
+
+    expect(btn.classList.contains("biliscript-subpage-nav-btn")).toBe(true);
+    expect(navBar.classList.contains("biliscript-subpage-nav-bar--s0")).toBe(false);
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+
+    panel.scrollTop = 96;
+    panel.dispatchEvent(new Event("scroll"));
+    expect(panel.getAttribute("data-biliscript-settings-scrolled")).toBe("1");
+
+    btn.click();
+    expect(navBar.classList.contains("biliscript-subpage-nav-bar--s0")).toBe(true);
+    expect(panel.scrollTop).toBe(0);
+    expect(panel.hasAttribute("data-biliscript-settings-scrolled")).toBe(false);
+
+    typeQuery(host, "命令面板");
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+    const resultBtns = Array.from(
+      host.querySelectorAll<HTMLButtonElement>("#biliscriptSettingsSearchResults [role='option']")
+    );
+    expect(resultBtns.length).toBeGreaterThan(0);
+    expect(resultBtns.every((item) => item.tabIndex === -1)).toBe(true);
+
+    host.querySelector<HTMLButtonElement>('#biliscriptSettingsSearchResults [data-search-result-id="shortcuts.commandPalette"]')!.click();
+    expect(navBar.classList.contains("biliscript-subpage-nav-bar--s0")).toBe(false);
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageShortcuts")!.hidden).toBe(false);
+
+    const backBtn = host.querySelector<HTMLButtonElement>("#biliscript-reading-settings-back-btn")!;
+    backBtn.click();
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageSystemHub")!.hidden).toBe(false);
+    backBtn.click();
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!.hidden).toBe(false);
+  });
 });
 
 describe("扩展设置搜索覆盖", () => {

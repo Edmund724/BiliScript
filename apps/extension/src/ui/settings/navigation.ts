@@ -12,7 +12,8 @@ import {
   registerReaderSettingsCloseListener
 } from "../../reader/settings-mode.js";
 import { ids } from "@biliscript/reader/shared/dom-ids";
-import { activeById } from "@biliscript/reader/shared/active-host";
+import { activeById, onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { resolveNodeDocument, resolveNodeWindow } from "@biliscript/reader/shared/cross-doc";
 import type { AiCredentialLinkTarget } from "../ai-credential-link.js";
 import {
   cancelNavTransition,
@@ -254,6 +255,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
   let navStack: NavStackFrame[] = [];
   let unregisterBackInterceptor: (() => void) | null = null;
   let unregisterCloseListener: (() => void) | null = null;
+  let stopHostWatch: (() => void) | null = null;
   let scrollStateController: SubpageScrollStateController | null = null;
   let boundScrollContainer: HTMLElement | null = null;
   let layoutObserver: ResizeObserver | null = null;
@@ -271,6 +273,9 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     }
     elements.settingsSearchView.hidden = !searchOpen;
     elements.settingsSearchBtn.hidden = searchOpen;
+    elements.backBtn
+      .closest<HTMLElement>(".biliscript-settings-nav-bar")
+      ?.classList.toggle("biliscript-subpage-nav-bar--s0", searchOpen);
     elements.settingsRootView.hidden = searchOpen ? !split : !split && activeSettingsView !== "root";
   }
 
@@ -319,8 +324,11 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     );
   }
 
-  function ensureScrollStateBinding(scrollContainer: HTMLElement): SubpageScrollStateController {
-    if (scrollStateController && boundScrollContainer === scrollContainer) {
+  function ensureScrollStateBinding(
+    scrollContainer: HTMLElement,
+    forceRebind = false
+  ): SubpageScrollStateController {
+    if (!forceRebind && scrollStateController && boundScrollContainer === scrollContainer) {
       return scrollStateController;
     }
     scrollStateController?.destroy();
@@ -492,11 +500,13 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       return;
     }
     searchOpen = true;
-    searchReturnScrollTop = getScrollContainer(host).scrollTop;
+    const scrollContainer = getScrollContainer(host);
+    searchReturnScrollTop = scrollContainer.scrollTop;
     searchController?.reset();
     applySearchViewVisibility(elements);
     syncNavigation(elements, resolveSettingsCapabilities());
-    getScrollContainer(host).scrollTop = 0;
+    scrollContainer.scrollTop = 0;
+    syncScrollHeaderState(scrollContainer);
     searchController?.focus();
   }
 
@@ -543,7 +553,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     } else {
       navigateView(host, elements, view, {
         focusOnEnter: false,
-        animate: false
+        animate: false,
+        stackOverride: buildCanonicalParentStack(elements, view)
       });
     }
     const anchor = querySettingAnchor(host, entry.item.id);
@@ -580,8 +591,40 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     focusTarget.focus({ preventScroll: true });
   }
 
+  function syncSplitLayout(host: HTMLElement, elements: SettingsElements): void {
+    const win = resolveNodeWindow(host);
+    const next =
+      win?.getComputedStyle(host).getPropertyValue("--bs-settings-split").trim() === "1" &&
+      host.clientWidth > 0;
+    if (split === next) return;
+    split = next;
+    cancelNavTransition(host);
+    if (split && activeSettingsView === "root" && !searchOpen) {
+      navigateView(host, elements, "ai-providers", { focusOnEnter: false, animate: false });
+      return;
+    }
+    applySearchViewVisibility(elements);
+    syncNavigation(elements, resolveSettingsCapabilities());
+  }
+
+  function bindLayoutObserver(host: HTMLElement, elements: SettingsElements): void {
+    layoutObserver?.disconnect();
+    layoutObserver = null;
+    const win = resolveNodeDocument(host).defaultView;
+    const ResizeObserverCtor = win?.ResizeObserver;
+    if (typeof ResizeObserverCtor !== "function") return;
+    const observer = new ResizeObserverCtor(() => {
+      syncSplitLayout(host, elements);
+    });
+    layoutObserver = observer;
+    observer.observe(host);
+  }
+
   function bindSettingsNavigation(host: HTMLElement, elements: SettingsElements): void {
     layoutObserver?.disconnect();
+    layoutObserver = null;
+    stopHostWatch?.();
+    stopHostWatch = null;
     split = false;
     activeSettingsView = "root";
     navStack = [];
@@ -609,23 +652,16 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     navigateView(host, elements, "root", { focusOnEnter: false, animate: false });
     elements.settingsSearchBtn.addEventListener("click", openSearch);
 
-    const win = host.ownerDocument.defaultView;
-    if (win?.ResizeObserver) {
-      layoutObserver = new win.ResizeObserver(() => {
-        const next = host.ownerDocument.defaultView?.getComputedStyle(host)
-          .getPropertyValue("--bs-settings-split").trim() === "1" && host.clientWidth > 0;
-        if (split === next) return;
-        split = next;
-        cancelNavTransition(host);
-        if (split && activeSettingsView === "root" && !searchOpen) {
-          navigateView(host, elements, "ai-providers", { focusOnEnter: false, animate: false });
-          return;
-        }
-        applySearchViewVisibility(elements);
-        syncNavigation(elements, resolveSettingsCapabilities());
-      });
-      layoutObserver.observe(host);
-    }
+    bindLayoutObserver(host, elements);
+    stopHostWatch = onActiveHostChange(() => {
+      const mountedNow = deps.getMounted();
+      if (!mountedNow || mountedNow.host !== host || !host.isConnected) return;
+      const scrollContainer = getScrollContainer(host);
+      ensureScrollStateBinding(scrollContainer, true);
+      bindLayoutObserver(host, elements);
+      syncSplitLayout(host, elements);
+      syncScrollHeaderState(scrollContainer);
+    });
 
     for (const view of SETTINGS_SUBPAGE_IDS) {
       const button = elements[SETTINGS_ROUTES[view].entry];
@@ -785,7 +821,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       const scrollTarget =
         sectionHeading?.closest<HTMLElement>("[data-settings-subgroup], [data-settings-section]") ?? sectionHeading;
       const reducedMotion = Boolean(
-        current.host.ownerDocument.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+        resolveNodeWindow(current.host)?.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
       );
       scrollTarget?.scrollIntoView?.({
         behavior: target === "note-export" && !reducedMotion ? "smooth" : "auto",
@@ -868,6 +904,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
   function dispose(): void {
     layoutObserver?.disconnect();
     layoutObserver = null;
+    stopHostWatch?.();
+    stopHostWatch = null;
     cancelNavTransition(deps.getMounted()?.host ?? null);
     pendingSettingsTarget = null;
     activeSettingsView = "root";

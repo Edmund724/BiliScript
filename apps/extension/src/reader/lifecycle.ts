@@ -58,7 +58,7 @@ import {
   closeReaderSettingsMode,
   focusWithoutScroll
 } from "./settings-mode.js";
-import { renderUnsupportedPageToast } from "../shared/page-toast.js";
+import { showPanelToast } from "@biliscript/reader/ui/panel-toast";
 import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
 import { SETTINGS_PANEL_DOM_IDS } from "@biliscript/reader/ui/settings/dom-ids";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./chat/lazy-tab.js";
@@ -229,7 +229,7 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
     activeById(SETTINGS_PANEL_DOM_IDS.openAiPromptBtn, "button")?.click();
   },
   onAllAiSectionsDisabled: () => {
-    renderUnsupportedPageToast("已关闭全部 AI 概览内容，请前往设置开启", 4000);
+    showPanelToast("已关闭全部 AI 概览内容，请前往设置开启", 4000);
   },
   now: () => Date.now(),
   setInterval: (...args) => setInterval(...args),

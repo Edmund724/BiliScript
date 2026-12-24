@@ -11,6 +11,8 @@ import {
 } from "@biliscript/reader/ui/custom-select";
 import { mountPanelModalShell, type PanelModalShell } from "@biliscript/reader/ui/focus-scope";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { bindSubpageScrollState } from "@biliscript/reader/ui/subpage-scroll-state";
+import { hasReaderSettingsDropdownOpen } from "@biliscript/reader/views/settings-dropdown-open";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import { previewCloud, ttsSettingsRequest } from "./playback.js";
 import { ttsOrigins, type TtsDraft, type TtsState } from "./protocol.js";
@@ -85,7 +87,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
             <div class="provider-editor-field">
               <div class="provider-editor-label-row">
                 <label class="provider-editor-label" for="ttsEditorKey">API Key</label>
-                <a class="provider-editor-helper-link provider-editor-apikey-link" target="_blank" rel="noopener noreferrer" hidden></a>
+                <a class="provider-editor-helper-link provider-editor-apikey-link" target="_blank" rel="noopener noreferrer" hidden>获取 Key ↗</a>
               </div>
               <input id="ttsEditorKey" class="provider-editor-apikey" type="password" autocomplete="off" spellcheck="false" />
             </div>
@@ -107,12 +109,12 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     `,
     dialogSelector: ".provider-editor-dialog",
     maskSelector: ".provider-editor-mask",
-    isTopLayer: () => !disposed && !isConfirmDialogOpen(),
+    isTopLayer: () => !disposed && !isConfirmDialogOpen() && !hasReaderSettingsDropdownOpen(),
     isFocusActive: () => !disposed && !isConfirmDialogOpen(),
     enterMotion: { scale: 0.94, durationMs: 200 },
     exitMotion: { scale: 0.94, durationMs: 140 },
     onRequestDismiss: () => {
-      if (!busyAction) dispose();
+      void requestClose();
     },
     onForceDismiss: () => dispose()
   });
@@ -149,6 +151,12 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
   const presetNote = required<HTMLElement>(".provider-editor-preset-note");
   const testButton = required<HTMLButtonElement>(".provider-editor-test");
   const statusNode = required<HTMLElement>(".provider-editor-status");
+  const editorHead = dialogNode.querySelector<HTMLElement>(".provider-editor-head");
+  const editorBody = dialogNode.querySelector<HTMLElement>(".provider-editor-body");
+  const bodyScrollState =
+    editorBody && editorHead
+      ? bindSubpageScrollState(editorBody, { target: editorHead })
+      : null;
 
   function setSelectOptions(
     select: HTMLSelectElement,
@@ -217,8 +225,12 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     customVoiceField.hidden = presetKind !== "openai";
     voiceField.hidden = presetKind === "openai";
     keyLink.hidden = !preset.keyUrl;
-    if (preset.keyUrl) keyLink.href = preset.keyUrl;
-    else keyLink.removeAttribute("href");
+    if (preset.keyUrl) {
+      keyLink.href = preset.keyUrl;
+      keyLink.textContent = "获取 Key ↗";
+    } else {
+      keyLink.removeAttribute("href");
+    }
 
     const voice = initial ? initial.voice : preset.voice;
     nameInput.value = initial ? initial.name : preset.name;
@@ -236,6 +248,44 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     model: editing.model,
     voice: editing.voice
   } : undefined);
+
+  const readFormSnapshot = () => ({
+    kind: presetKind,
+    name: nameInput.value.trim(),
+    baseUrl: endpointInput.value.trim(),
+    model: modelInput.value.trim(),
+    voice: presetKind === "openai" ? customVoiceInput.value.trim() : voiceSelect.value,
+    apiKey: keyInput.value.trim()
+  });
+
+  const baselineSnapshot = readFormSnapshot();
+
+  function isDirty(): boolean {
+    const currentSnapshot = readFormSnapshot();
+    return (
+      currentSnapshot.kind !== baselineSnapshot.kind ||
+      currentSnapshot.name !== baselineSnapshot.name ||
+      currentSnapshot.baseUrl !== baselineSnapshot.baseUrl ||
+      currentSnapshot.model !== baselineSnapshot.model ||
+      currentSnapshot.voice !== baselineSnapshot.voice ||
+      currentSnapshot.apiKey !== baselineSnapshot.apiKey
+    );
+  }
+
+  async function requestClose(): Promise<void> {
+    if (disposed || busyAction || isConfirmDialogOpen()) return;
+    if (isDirty()) {
+      const confirmed = await confirmDialog({
+        title: "放弃更改",
+        message: "未保存的更改将丢失，确定关闭？",
+        confirmText: "放弃更改",
+        danger: true,
+        ...(host.parentElement ? { mountHost: host.parentElement } : {})
+      });
+      if (!confirmed || disposed || busyAction) return;
+    }
+    dispose();
+  }
 
   function buildDraft(): TtsDraft {
     const preset = presetOf(presetKind);
@@ -387,6 +437,10 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     disposed = true;
     stopPreview();
     try {
+      bodyScrollState?.destroy();
+    } catch {
+    }
+    try {
       modal.dispose(true);
     } catch {
     }
@@ -398,7 +452,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       ? target.closest<HTMLElement>("[data-tts-editor-action]")?.dataset.ttsEditorAction
       : undefined;
     if (action === "close") {
-      if (!busyAction) dispose();
+      void requestClose();
     } else if (action === "save") {
       event.preventDefault();
       void save();

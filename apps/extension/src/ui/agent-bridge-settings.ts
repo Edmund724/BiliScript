@@ -163,6 +163,7 @@ export function bindAgentBridgeSettings(
   function promptPairing(pairingWindowOpen: boolean): void {
     openAgentBridgePairDialog({
       pairingWindowOpen,
+      returnFocus: elements.agentBridgeConnectBtn,
       onSubmit: async (code) => {
         const pairResponse = await sendRuntimeMessage({ type: "agent-bridge-pair", code });
         if (disposed) return { ok: false };
@@ -226,6 +227,8 @@ export function bindAgentBridgeSettings(
       connected = response?.ok === true && response.connected === true;
       if (!connected) {
         if (response?.ok === true && response.needsPairing === true) {
+          pending = null;
+          renderConnection();
           promptPairing(response.pairingWindowOpen === true);
           return;
         }
@@ -233,14 +236,18 @@ export function bindAgentBridgeSettings(
           setStatus("检测到旧版 Bridge 或 DSH 插件，请完全重启客户端或更新后重试", true);
           return;
         }
-        openAgentBridgeInstallDialog(savedUrl);
+        pending = null;
+        renderConnection();
+        openAgentBridgeInstallDialog(savedUrl, { returnFocus: elements.agentBridgeConnectBtn });
         return;
       }
       await enableBridgeAfterConnected();
     } catch {
       if (disposed) return;
       connected = false;
-      openAgentBridgeInstallDialog(savedUrl);
+      pending = null;
+      renderConnection();
+      openAgentBridgeInstallDialog(savedUrl, { returnFocus: elements.agentBridgeConnectBtn });
     } finally {
       if (!disposed) {
         pending = null;

@@ -192,21 +192,31 @@ describe("createProviderRow：AI 平台行（provider-family.js 的 AI 族声明
     expect(emptyNode.hidden).toBe(false);
   });
 
-  it("删除：onRowDelete 返回失败时保留行、恢复按钮可用并回报错误", async () => {
-    const onDelete = vi.fn(async () => ({ ok: false, error: "删除被拒" }));
+  it("删除：onRowDelete 在途标记 aria-busy，返回失败时保留行、恢复按钮可用并回报错误", async () => {
+    let resolveDelete: (value: { ok: boolean; error?: string }) => void = () => {};
+    const onDelete = vi.fn(
+      () => new Promise<{ ok: boolean; error?: string }>((resolve) => { resolveDelete = resolve; })
+    );
     const onError = vi.fn();
     const bindings = await createRows(() => {}, onDelete);
     bindings.ai.controller.setErrorHandler(onError);
     const { listNode, emptyNode } = makeContainer();
     bindings.ai.render(listNode, emptyNode, [aiItem], { presets: AI_PRESETS });
     const row = listNode.querySelector(".ai-provider-row")!;
+    const removeBtn = row.querySelector<HTMLButtonElement>(".provider-row-remove")!;
 
-    fireClick(row.querySelector(".provider-row-remove")!);
+    fireClick(removeBtn);
     confirmDelete();
+    await flushMicrotasks();
+    expect(removeBtn.disabled).toBe(true);
+    expect(removeBtn.getAttribute("aria-busy")).toBe("true");
+
+    resolveDelete({ ok: false, error: "删除被拒" });
     await flushMicrotasks();
     expect(onError).toHaveBeenCalledWith("删除被拒");
     expect(listNode.querySelectorAll(".ai-provider-row")).toHaveLength(1);
-    expect(row.querySelector<HTMLButtonElement>(".provider-row-remove")!.disabled).toBe(false);
+    expect(removeBtn.disabled).toBe(false);
+    expect(removeBtn.getAttribute("aria-busy")).toBeNull();
     expect(emptyNode.hidden).toBe(true);
   });
 });

@@ -20,6 +20,7 @@ export type AgentBridgePairDialogSubmitResult =
 
 export interface OpenAgentBridgePairDialogOptions {
   pairingWindowOpen?: boolean;
+  returnFocus?: HTMLElement | null;
   onSubmit: (code: string) => Promise<AgentBridgePairDialogSubmitResult>;
 }
 
@@ -63,11 +64,13 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
   const description = options.pairingWindowOpen
     ? "输入终端或客户端显示的 4 位配对码。"
     : "在 DSH / MCP 发起一次调用或运行 biliscript pair 获取 4 位配对码。";
+  let busy = false;
 
   const shell = mountPanelModalShell({
     mountHost,
     hostClassName: "confirm-dialog-host agent-bridge-pair-host",
     dialogSelector: ".agent-bridge-pair-dialog",
+    ...(options.returnFocus !== undefined ? { returnFocus: options.returnFocus } : {}),
     html: `
     <div class="confirm-dialog-mask" data-agent-pair-action="close"></div>
     <section class="confirm-dialog agent-bridge-pair-dialog" role="dialog" aria-modal="true" aria-labelledby="agentBridgePairTitle" aria-describedby="agentBridgePairDescription" tabindex="-1">
@@ -94,7 +97,9 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
       </form>
     </section>`,
     isTopLayer: () => state.generation === generation,
-    onRequestDismiss: () => closeDialog(generation),
+    onRequestDismiss: () => {
+      if (!busy) closeDialog(generation);
+    },
     onForceDismiss: () => closeDialog(generation)
   });
   state.shell = shell;
@@ -103,6 +108,8 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
   const input = shell.host.querySelector<HTMLInputElement>(".agent-bridge-pair-input");
   const statusEl = shell.host.querySelector<HTMLElement>(".agent-bridge-pair-status");
   const submitBtn = shell.host.querySelector<HTMLButtonElement>(".agent-bridge-pair-submit");
+  const cancelBtn = shell.host.querySelector<HTMLButtonElement>(".confirm-dialog-cancel");
+  const closeBtn = shell.host.querySelector<HTMLButtonElement>(".agent-bridge-install-close");
   const statusSlot = statusEl
     ? upgradeFormErrorSlot(statusEl, {
         role: "status",
@@ -111,7 +118,6 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
       })
     : null;
   state.statusSlot = statusSlot;
-  let busy = false;
 
   const setStatus = (text: string, isError = false): void => {
     if (statusSlot) {
@@ -130,6 +136,8 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
   const setBusy = (nextBusy: boolean): void => {
     busy = nextBusy;
     if (input) input.disabled = nextBusy;
+    if (cancelBtn) cancelBtn.disabled = nextBusy;
+    if (closeBtn) closeBtn.disabled = nextBusy;
     if (submitBtn) {
       submitBtn.disabled = nextBusy;
       if (nextBusy) {

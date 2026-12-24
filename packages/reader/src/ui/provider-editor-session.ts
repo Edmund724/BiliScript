@@ -5,7 +5,7 @@ import { logWarn } from "@biliscript/core/shared/logging";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { validateStreamingUrl } from "@biliscript/core/asr/streaming";
 import { normalizeAsrStreamingLanguage } from "@biliscript/core/settings/presets";
-import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
+import { confirmDialog, dismissConfirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
 import type { PanelModalShell } from "./focus-scope.js";
 import {
   cancelFormShake,
@@ -347,6 +347,7 @@ export class ProviderEditorSession {
   private shell: PanelModalShell | null = null;
   private closed = false;
   private activeAction: BusyActionKind | null = null;
+  private confirmOpen = false;
   private linkedCredentialInFlight = false;
   private catalogErrorOwner: HTMLElement | null = null;
   private voices: LiveVoice[] = [];
@@ -448,8 +449,13 @@ export class ProviderEditorSession {
     return this.shell?.dialog ?? this.shell?.host.querySelector<HTMLElement>(".provider-editor-dialog") ?? null;
   }
 
+  private isMutatingActionBusy(): boolean {
+    return this.activeAction === "save" || this.activeAction === "delete";
+  }
+
   requestClose(force: boolean): void {
     if (this.closed) return;
+    if (!force && this.isMutatingActionBusy()) return;
     if (!force && this.isDirty()) {
       void this.confirmDiscardChanges();
       return;
@@ -460,6 +466,10 @@ export class ProviderEditorSession {
   dispose(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.confirmOpen) {
+      this.confirmOpen = false;
+      dismissConfirmDialog();
+    }
     this.onDisposeSelf();
     try {
       for (const cleanup of this.cleanups.splice(0).reverse()) {
@@ -853,13 +863,19 @@ export class ProviderEditorSession {
     if (this.isActionBusy() || isConfirmDialogOpen()) return;
     const onDelete = this.onDelete;
     if (!this.editingId || !onDelete) return;
-    const confirmed = await confirmDialog({
-      title: "删除平台",
-      message: "确定要删除这个平台吗？删除后需要重新配置。",
-      confirmText: "删除",
-      danger: true,
-      ...(this.host.parentElement ? { mountHost: this.host.parentElement } : {})
-    });
+    this.confirmOpen = true;
+    let confirmed = false;
+    try {
+      confirmed = await confirmDialog({
+        title: "删除平台",
+        message: "确定要删除这个平台吗？删除后需要重新配置。",
+        confirmText: "删除",
+        danger: true,
+        ...(this.host.parentElement ? { mountHost: this.host.parentElement } : {})
+      });
+    } finally {
+      this.confirmOpen = false;
+    }
     if (!confirmed || !this.isOpen() || this.isActionBusy()) {
       return;
     }
@@ -1405,6 +1421,12 @@ export class ProviderEditorSession {
         }
         control.disabled = isBusy;
       });
+    const lockClose = isBusy && this.isMutatingActionBusy();
+    dialog
+      ?.querySelectorAll<HTMLButtonElement>(".provider-editor-close, .provider-editor-cancel")
+      .forEach((control) => {
+        control.disabled = lockClose;
+      });
     const busyButtons: ReadonlyArray<readonly [BusyActionKind, string]> = [
       ["save", ".provider-editor-save"],
       ["delete", ".provider-editor-delete"],
@@ -1483,13 +1505,19 @@ export class ProviderEditorSession {
   }
 
   private async confirmDiscardChanges(): Promise<void> {
-    const ok = await confirmDialog({
-      title: "放弃更改",
-      message: "未保存的更改将丢失，确定关闭？",
-      confirmText: "放弃更改",
-      danger: true,
-      ...(this.host.parentElement ? { mountHost: this.host.parentElement } : {})
-    });
+    this.confirmOpen = true;
+    let ok = false;
+    try {
+      ok = await confirmDialog({
+        title: "放弃更改",
+        message: "未保存的更改将丢失，确定关闭？",
+        confirmText: "放弃更改",
+        danger: true,
+        ...(this.host.parentElement ? { mountHost: this.host.parentElement } : {})
+      });
+    } finally {
+      this.confirmOpen = false;
+    }
     if (ok && !this.closed) {
       this.dispose();
     }

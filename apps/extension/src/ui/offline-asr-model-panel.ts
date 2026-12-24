@@ -204,7 +204,7 @@ export function mountOfflineAsrModelPanel(
   }
 
   let disposed = false;
-  let busyOp: "download" | "cancel" | "delete" | "probe" | null = null;
+  let busyOp: "download" | "download-alt" | "cancel" | "delete" | "probe" | null = null;
   let selectedSource: OfflineModelSourceId = spec.defaultSource;
   let snapshot: OfflineModelStatusSnapshot = defaultSnapshot(spec);
   let localNotice = "";
@@ -332,7 +332,7 @@ export function mountOfflineAsrModelPanel(
     secondaryBtn.disabled = busy;
     primaryBtn.disabled = busy;
     const primaryBusy = busyOp === "download" || busyOp === "cancel" || busyOp === "delete" || phase === "verifying";
-    const secondaryBusy = busyOp === "probe";
+    const secondaryBusy = busyOp === "probe" || busyOp === "download-alt";
     if (primaryBusy) {
       primaryBtn.setAttribute("aria-busy", "true");
     } else {
@@ -350,26 +350,26 @@ export function mountOfflineAsrModelPanel(
         const estimateText = isOcr ? formatSize(spec.totalBytes) : `${Math.round(spec.totalBytes / (1024 * 1024))} MB`;
         statusBadge.textContent = `未下载（约 ${estimateText}）`;
         sourceRow.hidden = false;
-        setCustomSelectState(sourceSelect, { disabled: busy });
+        setCustomSelectState(sourceSelect, { disabled: busy, busy: false });
         progressRow.hidden = true;
-        primaryBtn.textContent = busy ? "请求权限…" : "下载模型";
+        primaryBtn.textContent = busyOp === "download" ? "请求权限…" : "下载模型";
         break;
       }
       case "downloading": {
         statusBadge.textContent = "下载中";
         sourceRow.hidden = false;
-        setCustomSelectState(sourceSelect, { disabled: true });
+        setCustomSelectState(sourceSelect, { disabled: true, busy: false });
         progressRow.hidden = false;
         const speedText = formatSpeed(snapshot.speedBytesPerSec);
         const bytesText = `${formatSize(snapshot.downloadedBytes)} / ${formatSize(snapshot.totalBytes)}`;
         progressLabel.textContent = speedText ? `${bytesText} · ${speedText}` : bytesText;
-        primaryBtn.textContent = busy ? "取消中…" : "取消下载";
+        primaryBtn.textContent = busyOp === "cancel" ? "取消中…" : "取消下载";
         break;
       }
       case "verifying":
         statusBadge.textContent = "校验中";
         sourceRow.hidden = false;
-        setCustomSelectState(sourceSelect, { disabled: true });
+        setCustomSelectState(sourceSelect, { disabled: true, busy: false });
         progressRow.hidden = false;
         progressLabel.textContent = "校验文件完整性…";
         primaryBtn.textContent = "校验中…";
@@ -378,7 +378,7 @@ export function mountOfflineAsrModelPanel(
       case "ready":
         statusBadge.textContent = `已就绪 · ${formatSize(snapshot.installedBytes || spec.totalBytes)}`;
         sourceRow.hidden = true;
-        setCustomSelectState(sourceSelect, { disabled: false });
+        setCustomSelectState(sourceSelect, { disabled: false, busy: false });
         progressRow.hidden = true;
         primaryBtn.textContent = busyOp === "delete" ? "删除中…" : "删除本地模型";
         primaryBtn.dataset.tone = "danger";
@@ -388,13 +388,14 @@ export function mountOfflineAsrModelPanel(
       case "error": {
         statusBadge.textContent = "下载失败";
         sourceRow.hidden = false;
-        setCustomSelectState(sourceSelect, { disabled: busy });
+        setCustomSelectState(sourceSelect, { disabled: busy, busy: false });
         progressRow.hidden = true;
-        primaryBtn.textContent = busy ? "重试中…" : "重试下载";
+        primaryBtn.textContent = busyOp === "download" ? "重试中…" : "重试下载";
         const alt = getAlternateOfflineModelSource(spec, selectedSource);
         if (alt) {
           secondaryBtn.hidden = false;
-          secondaryBtn.textContent = `切换至 ${getOfflineModelSource(spec, alt).label}`;
+          secondaryBtn.textContent =
+            busyOp === "download-alt" ? "切换中…" : `切换至 ${getOfflineModelSource(spec, alt).label}`;
         }
         break;
       }
@@ -430,9 +431,12 @@ export function mountOfflineAsrModelPanel(
     }
   }
 
-  function startDownloadFromSource(sourceId: OfflineModelSourceId): Promise<void> {
+  function startDownloadFromSource(
+    sourceId: OfflineModelSourceId,
+    op: "download" | "download-alt" = "download"
+  ): Promise<void> {
     selectedSource = sourceId;
-    return runOp("download", async () => {
+    return runOp(op, async () => {
       const perm = await requestOrigins([...getOfflineModelSourcePermissionOrigins(spec, sourceId)]);
       if (disposed) return;
       if (!perm.ok) {
@@ -560,7 +564,7 @@ export function mountOfflineAsrModelPanel(
       return;
     }
     const alt = getAlternateOfflineModelSource(spec, selectedSource);
-    if (alt) void startDownloadFromSource(alt);
+    if (alt) void startDownloadFromSource(alt, "download-alt");
   });
 
   const unsubStatusChanged = contentEventBus.on("offline-asr:status-changed", (event) => {

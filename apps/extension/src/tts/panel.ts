@@ -1,6 +1,7 @@
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { TTS_PRESETS, ttsVoiceLabel, type TtsProvider, type TtsSettings } from "@biliscript/core/shared/tts";
 import { state } from "@biliscript/reader/state/page-state";
+import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import {
   initCustomSelect, rebuildCustomSelectOptions, setCustomSelectState
 } from "@biliscript/reader/ui/custom-select";
@@ -12,10 +13,9 @@ import { previewCloud, ttsSettingsRequest } from "./playback.js";
 import { TTS_SAMPLE, ttsOrigins, type TtsState } from "./protocol.js";
 
 export function mountTtsPanel(host: HTMLElement) {
-  const doc = host.ownerDocument;
   const engine = createDefaultSpeechEngine();
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") => {
-    const node = doc.createElement(tag);
+    const node = resolveNodeDocument(host).createElement(tag);
     if (className) node.className = className;
     if (text) node.textContent = text;
     return node;
@@ -101,6 +101,7 @@ export function mountTtsPanel(host: HTMLElement) {
     options: ReadonlyArray<readonly [string, string, string?]>,
     value: string
   ): void {
+    const doc = resolveNodeDocument(select);
     select.replaceChildren(...options.map(([key, label, logo]) => {
       const option = doc.createElement("option");
       option.value = key;
@@ -230,23 +231,25 @@ export function mountTtsPanel(host: HTMLElement) {
     if (options.renderRows !== false) renderProviderRows(next);
   }
 
-  function setControlBusy(button: HTMLButtonElement, busy: boolean): void {
-    button.disabled = busy;
+  type TtsBusyTarget = "platform" | "voice" | "rate" | "add" | "preview" | null;
+
+  function setButtonLock(button: HTMLButtonElement, disabled: boolean, busy: boolean): void {
+    button.disabled = disabled;
     if (busy) button.setAttribute("aria-busy", "true");
     else button.removeAttribute("aria-busy");
   }
 
-  function setSelectBusy(select: HTMLSelectElement, busy: boolean): void {
-    setCustomSelectState(select, { disabled: busy, busy });
+  function setSelectLock(select: HTMLSelectElement, disabled: boolean, busy: boolean): void {
+    setCustomSelectState(select, { disabled: busy ? false : disabled, busy });
   }
 
-  function setLocked(value: boolean): void {
+  function setLocked(value: boolean, busyTarget: TtsBusyTarget = null): void {
     locked = value;
-    setSelectBusy(platformRow.select, value);
-    setSelectBusy(voiceRow.select, value);
-    setSelectBusy(rateRow.select, value);
-    setControlBusy(addButton, value);
-    setControlBusy(previewButton, value);
+    setSelectLock(platformRow.select, value, value && busyTarget === "platform");
+    setSelectLock(voiceRow.select, value, value && busyTarget === "voice");
+    setSelectLock(rateRow.select, value, value && busyTarget === "rate");
+    setButtonLock(addButton, value, value && busyTarget === "add");
+    setButtonLock(previewButton, value, value && busyTarget === "preview");
     providersList.inert = value;
   }
 
@@ -277,12 +280,15 @@ export function mountTtsPanel(host: HTMLElement) {
     });
   }
 
-  async function applySettings(patch: { activeId?: string; rate?: number; voice?: string }): Promise<void> {
+  async function applySettings(
+    patch: { activeId?: string; rate?: number; voice?: string },
+    busyTarget: TtsBusyTarget
+  ): Promise<void> {
     if (disposed || locked || !current) return;
     stopPreview();
     setPanelStatus("");
     const snapshot = current;
-    setLocked(true);
+    setLocked(true, busyTarget);
     try {
       const next = await ttsSettingsRequest({ action: "settings", ...patch });
       if (disposed) return;
@@ -371,13 +377,13 @@ export function mountTtsPanel(host: HTMLElement) {
   }
 
   platformRow.select.addEventListener("change", () => {
-    void applySettings({ activeId: platformRow.select.value });
+    void applySettings({ activeId: platformRow.select.value }, "platform");
   });
   voiceRow.select.addEventListener("change", () => {
-    void applySettings({ voice: voiceRow.select.value });
+    void applySettings({ voice: voiceRow.select.value }, "voice");
   });
   rateRow.select.addEventListener("change", () => {
-    void applySettings({ rate: Number(rateRow.select.value) });
+    void applySettings({ rate: Number(rateRow.select.value) }, "rate");
   });
   addButton.addEventListener("click", () => openEditor());
   previewButton.addEventListener("click", () => {

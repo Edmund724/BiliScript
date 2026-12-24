@@ -638,4 +638,49 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
 
     controller.dispose();
   });
+
+  it("失败态点击备源切换仅给备源按钮挂 aria-busy，主按钮不误标繁忙", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let resolveOrigins: ((res: { ok: boolean }) => void) | undefined;
+    const requestOrigins = vi.fn(() => new Promise<{ ok: boolean }>((resolve) => { resolveOrigins = resolve; }));
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
+      if (msg.op === "status") {
+        return {
+          ok: true,
+          status: makeSnapshot({ phase: "error", sourceId: "modelscope", error: "网络超时" })
+        };
+      }
+      return {
+        ok: true,
+        status: makeSnapshot({ phase: "downloading", sourceId: msg.sourceId ?? "hf-mirror" })
+      };
+    });
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      requestOrigins,
+      sendModelOp,
+      connectProgressPort: () => null
+    });
+
+    await controller.refresh();
+    const [primaryBtn, secondaryBtn] = Array.from(
+      controller.element.querySelectorAll<HTMLButtonElement>("button.add-property-btn")
+    );
+    expect(primaryBtn?.textContent).toBe("重试下载");
+    expect(secondaryBtn?.hidden).toBe(false);
+
+    secondaryBtn!.click();
+    expect(secondaryBtn!.getAttribute("aria-busy")).toBe("true");
+    expect(primaryBtn!.getAttribute("aria-busy")).toBeNull();
+    expect(primaryBtn!.disabled).toBe(true);
+    expect(primaryBtn!.textContent).toBe("重试下载");
+
+    resolveOrigins?.({ ok: true });
+    await vi.waitFor(() => {
+      expect(secondaryBtn!.getAttribute("aria-busy")).toBeNull();
+    });
+    controller.dispose();
+  });
 });
