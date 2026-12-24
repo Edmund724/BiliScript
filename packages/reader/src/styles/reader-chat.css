@@ -2,7 +2,7 @@
 
 @scope (#biliscript-reading-view) {
   .biliscript-reading-tab-body:has(> .biliscript-reading-chat) {
-    padding-top: var(--biliscript-space-md);
+    padding-top: 0;
   }
 
   .markdown-body .biliscript-md-code {
@@ -4145,7 +4145,7 @@
   .chat-history-popover,
   .chat-note-draft-drawer {
     position: absolute;
-    inset: -12px -14px -14px -14px;
+    inset: 0 -14px -14px -14px;
     z-index: var(--biliscript-z-floating);
     display: flex;
     flex-direction: column;
