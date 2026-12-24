@@ -12,6 +12,7 @@ import {
   createWorkerSession,
   launchBrowser,
   log,
+  screenshot,
   teardown,
   waitFor,
   watchPage,
@@ -165,6 +166,7 @@ function buildConversationFixture() {
     'window.addEventListener("themechange",function(ev){result.themeCount+=1;probeEl.dataset.probe=JSON.stringify(result);document.getElementById("theme-tag").textContent=(ev&&ev.detail&&ev.detail.theme)||"";});',
     'const cadence = document.getElementById("cadence");',
     'cadence.value = window.biliscript.state.踏频 ?? 54;',
+    'if (window.biliscript.state.踏频) probeEl.style.minWidth = "140%";',
     'const stopWatching = window.biliscript.onTimeChange(seconds => { document.getElementById("playback").value = seconds; });',
     'window.addEventListener("pagehide", stopWatching, { once: true });',
     'document.getElementById("seek-btn").addEventListener("click", () => {',
@@ -441,6 +443,7 @@ async function dispatchPointerClick(cdp, sessionId, x, y) {
 }
 
 async function clickOpenerSelector(pageCdp, label, selector) {
+  let lastHit;
   const info = await waitFor(label, async () => {
     const center = await pageCdp.evaluate(`(async () => {
       const el = document.querySelector(${JSON.stringify(selector)});
@@ -453,10 +456,15 @@ async function clickOpenerSelector(pageCdp, label, selector) {
     })()`);
     if (!center) return null;
     await pageCdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...center });
-    const hit = await pageCdp.evaluate(
-      `document.querySelector(${JSON.stringify(selector)})?.contains(document.elementFromPoint(${center.x}, ${center.y}))`
-    );
-    return hit && center;
+    const hit = await pageCdp.evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      const target = document.elementFromPoint(${center.x}, ${center.y});
+      return { ok: el?.contains(target), element: target?.tagName, name: target?.className?.baseVal ?? target?.className };
+    })()`);
+    lastHit = { center, hit };
+    return hit.ok && center;
+  }).catch(error => {
+    throw new Error(error.message + " " + JSON.stringify(lastHit));
   });
   await dispatchPointerClick(pageCdp, null, info.x, info.y);
 }
@@ -517,6 +525,11 @@ async function getIframeHostRect(cdp, sessionId, btn) {
   const bounds = quadBounds(box.model.border);
   if (bounds.width <= 0 || bounds.height <= 0) return null;
   const x = Math.round(bounds.left + btn.cx), y = Math.round(bounds.top + btn.cy);
+  if (sessionId) {
+    const { backendNodeId } = await cdp.send("DOM.getNodeForLocation", { x, y }, sessionId);
+    const { node } = await cdp.send("DOM.describeNode", { nodeId: q.nodeId, depth: 0 }, sessionId);
+    return backendNodeId === node.backendNodeId ? bounds : null;
+  }
   const hit = await cdp.evaluate(
     `document.elementFromPoint(${x}, ${y})?.matches(".biliscript-md-widget-frame")`, { sessionId }
   );
@@ -742,9 +755,10 @@ async function main() {
     });
 
     await clickOpenerSelector(page.cdp, "quote widget parameters", ".biliscript-widget-quote");
-    const quote = await waitFor("widget parameters in composer", () => page.cdp.evaluate(
-      'document.querySelector(".chat-quote-bar:not([hidden]) .chat-quote-bar-text")?.textContent'
-    ));
+    const readQuote = () => page.cdp.evaluate(
+      `document.querySelector('.chat-composer-strip[data-collapsible-state="expanded"] .chat-quote-bar:not([hidden]) .chat-quote-bar-text')?.textContent`
+    );
+    const quote = await waitFor("widget parameters in composer", readQuote);
     check("widget-quote-in-composer", quote.includes("踏频") && quote.includes("91"), quote);
     await clickOpenerSelector(page.cdp, "remove quote", ".chat-quote-bar-remove");
     await waitFor("quote removed", () => page.cdp.evaluate('document.querySelector(".chat-quote-bar")?.hidden'));
@@ -776,11 +790,14 @@ async function main() {
     })()`);
     await browserCdp.send("Page.bringToFront", {}, pipChild.sessionId).catch(() => {});
     const pipSandboxInfo = await tracker.inspectSandboxFrame(beforePipFrames, "PiP reloaded sandbox self-healed probe");
+    let lastPipRect;
     const pipIframeRect = await waitFor(
       "PiP iframe resized and visible",
       async () => {
         const rect = await getIframeHostRect(browserCdp, pipChild.sessionId, pipSandboxInfo.btn);
-        return rect && rect.height >= 480 ? rect : null;
+        const stable = rect && rect.left === lastPipRect?.left && rect.top === lastPipRect?.top;
+        lastPipRect = rect;
+        return stable && rect.height >= 480 ? rect : null;
       },
       { timeoutMs: 8000, intervalMs: 120 }
     );
@@ -841,6 +858,7 @@ async function main() {
     await cleanupPageMedia(page.cdp);
     await page.cdp.send("HeapProfiler.enable");
     const gcRounds = [];
+    evidence.notes.gcRounds = gcRounds;
     await waitFor("收回 PiP 窗口与文档", async () => {
       await page.cdp.send("HeapProfiler.collectGarbage");
       const snap = await page.cdp.evaluate(`(() => {
@@ -862,7 +880,18 @@ async function main() {
       Boolean(finalGc.winCollected && finalGc.docCollected),
       { gcRounds }
     );
+
+    await clickOpenerSelector(page.cdp, "repair overflowing tool", ".biliscript-widget-repair");
+    const diagnostic = await waitFor("widget layout diagnosis in composer", readQuote);
+    const draft = await page.cdp.evaluate(`({
+      question: document.querySelector("#biliscript-reading-chat-input")?.value,
+      userMessages: document.querySelectorAll(".chat-msg-user").length
+    })`);
+    check("overflow-repair-prefills-editable-draft", diagnostic.includes("宽度") &&
+      draft.question?.includes("修复") && draft.userMessages === 1, { diagnostic, ...draft });
+    await screenshot(page.cdp, path.join(OUT_DIR, "widget-repair.png"));
   } catch (error) {
+    if (page?.cdp) await screenshot(page.cdp, path.join(OUT_DIR, "failure.png")).catch(() => {});
     check("scenario-unhandled-error", false, {
       message: String(error?.message || error),
       stack: String(error?.stack || "").slice(0, 600)
@@ -879,7 +908,7 @@ async function main() {
     await teardown({ browser, cdps });
     evidence.profileRemoved = browser.profileRemoved ?? null;
     evidence.failed = checks.filter((c) => !c.ok).map((c) => c.name);
-    evidence.ok = evidence.failed.length === 0 && checks.length >= 8;
+    evidence.ok = evidence.failed.length === 0 && checks.length >= 9;
     await writeEvidence(OUT_DIR, evidence);
     if (!evidence.ok) {
       process.exitCode = 1;

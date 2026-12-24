@@ -13,7 +13,8 @@ import {
 } from "../subtitle/core.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import { ids } from "@biliscript/reader/shared/dom-ids";
-import { isReadingOverviewBodyVisible, isReadingSubtitleBodyVisible } from "@biliscript/reader/state/tab-state";
+import { getReaderActiveScriptTab, isReadingOverviewBodyVisible, isReadingSubtitleBodyVisible } from "@biliscript/reader/state/tab-state";
+import { syncWidgetPlayback } from "../ui/widget-render.js";
 import {
   projectReaderFollowUi,
   subtitleScrollFollow
@@ -103,6 +104,9 @@ export function syncReadingViewPlayback(forceScroll = false, overrideTime?: numb
   }
   if (isReadingOverviewBodyVisible()) {
     syncReadingOverviewActiveChapter(currentTime);
+  }
+  if (getReaderActiveScriptTab() === "chat" && !state.reader.readingSettingsExpanded) {
+    syncWidgetPlayback(currentTime);
   }
   updateReaderFollowState(currentTime);
   syncTranscribeStatus({ syncAuxiliaryBanners: false });

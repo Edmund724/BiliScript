@@ -3,6 +3,7 @@ import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   isElementNode,
   isHtmlElement,
+  resolveCreationDocument,
   resolveNodeDocument,
   resolveNodeWindow,
   safeRemoveListener
@@ -10,8 +11,10 @@ import {
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 import {
   GRAPHIC_TOOLS_CLASS,
-  ensureGraphicCardToolbar
+  ensureGraphicCardToolbar,
+  expandGraphic
 } from "@biliscript/reader/ui/graphic-card-shell";
+import { widgetHost } from "@biliscript/reader/ui/widget-player";
 import {
   WIDGET_BLOCK_ATTR,
   WIDGET_BLOCK_SELECTOR,
@@ -21,12 +24,16 @@ import { resolveIntersectionObserver } from "@biliscript/reader/ui/viewport-hydr
 import {
   WIDGET_DEFAULT_HEIGHT,
   WIDGET_HANDSHAKE_TIMEOUT_MS,
+  WIDGET_MAX_HEIGHT,
   clampWidgetHeight,
+  parseWidgetPortMessage,
   parseWidgetToHostMessage,
   readHostWidgetThemeSnapshot,
   type HostToWidgetInitMessage,
+  type HostToWidgetTimeMessage,
   type HostToWidgetThemeMessage
 } from "./widget-protocol.js";
+import { addWidgetRepair, getWidgetParameters, setWidgetParameters, updateWidgetLayoutNotice } from "./widget-actions.js";
 import { buildWidgetSandboxDocument } from "./widget-sandbox-doc.js";
 
 const WIDGET_STAGE_CLASS = "biliscript-md-widget-stage";
@@ -57,6 +64,9 @@ export interface MountedWidgetRecord {
   height: number;
   lastActiveAt: number;
   inViewport: boolean;
+  watching: boolean;
+  lastTime: number | null;
+  port: MessagePort | null;
 }
 
 export type WidgetSeekHandler = (seconds: number, record: MountedWidgetRecord) => void;
@@ -241,6 +251,7 @@ function observeWidgetLifecycle(block: Element): void {
 }
 
 function isWidgetOffscreen(record: MountedWidgetRecord): boolean {
+  if (record.iframe.closest(".biliscript-widget-dialog")) return false;
   if (!record.inViewport || !record.block.isConnected) {
     return true;
   }
@@ -268,6 +279,9 @@ function releaseUnusedWindowListeners(): void {
 }
 
 function clearRecordRuntimeResources(record: MountedWidgetRecord): void {
+  record.iframe.closest<HTMLDialogElement>(".biliscript-widget-dialog")?.close();
+  record.port?.close();
+  record.port = null;
   clearHandshakeTimer(record);
   abortInteractionController(record);
   unobserveWidgetBlock(record.block);
@@ -334,7 +348,7 @@ export function disposeAllWidgets(root?: ParentNode | null): void {
 }
 
 function appendHibernatedPlaceholder(block: Element, lockedHeight: number): void {
-  const doc = resolveNodeDocument(block);
+  const doc = resolveCreationDocument(block);
   const holder = doc.createElement("div");
   holder.className = WIDGET_HIBERNATED_CLASS;
   holder.style.height = `${lockedHeight}px`;
@@ -424,14 +438,16 @@ function markWidgetFallback(block: Element, message: string, detail = ""): void 
   if (existingId) {
     disposeWidgetInstance(existingId);
   }
-  const doc = resolveNodeDocument(block);
   block.querySelector(`:scope > .${WIDGET_STAGE_CLASS}`)?.remove();
   block.querySelector(`:scope > .${WIDGET_HIBERNATED_CLASS}`)?.remove();
   block.querySelector(`:scope > .${WIDGET_FALLBACK_CLASS}`)?.remove();
-  const note = doc.createElement("div");
+  const note = resolveCreationDocument(block).createElement("div");
   note.className = WIDGET_FALLBACK_CLASS;
   const trimmedDetail = detail.trim();
   note.textContent = trimmedDetail ? `${message}（${trimmedDetail.slice(0, 120)}）` : message;
+  block.querySelector(".biliscript-widget-quote")?.remove();
+  updateWidgetLayoutNotice(block, false, false);
+  if (message !== WIDGET_TIMEOUT_MESSAGE) addWidgetRepair(block, note, note.textContent);
   block.appendChild(note);
   block.setAttribute(WIDGET_BLOCK_ATTR, "error");
   ensureGraphicCardToolbar(block, {
@@ -468,12 +484,29 @@ function sendInitToWidget(record: MountedWidgetRecord): boolean {
     type: "biliscript-widget:init",
     widgetId: record.widgetId,
     html: readWidgetSource(record.block),
+    state: getWidgetParameters(record.block),
     ...readHostWidgetThemeSnapshot(record.block)
   };
+  record.port?.close();
+  const { port1, port2 } = new MessageChannel();
+  record.port = port1;
+  port1.onmessage = event => {
+    if (record.port !== port1 || !record.block.isConnected || !record.iframe.isConnected) return;
+    const msg = parseWidgetPortMessage(event.data, record.widgetId);
+    if (!msg) return;
+    if (msg.type === "biliscript-widget:watch") {
+      record.watching = msg.enabled;
+      record.lastTime = null;
+      return;
+    }
+    touchWidgetRecord(record);
+    setWidgetParameters(record.block, msg.state);
+  };
   try {
-    targetWindow.postMessage(payload, "*");
+    targetWindow.postMessage(payload, "*", [port2]);
     return true;
   } catch {
+    port2.close();
     markWidgetFallback(record.block, WIDGET_RUNTIME_ERROR_MESSAGE);
     return false;
   }
@@ -513,12 +546,24 @@ function sendThemeToWidget(record: MountedWidgetRecord): boolean {
   }
 }
 
-function handleWidgetMessageEvent(event: MessageEvent): void {
-  const msg = parseWidgetToHostMessage(event.data);
-  if (!msg) {
-    return;
+export function syncWidgetPlayback(seconds: number): void {
+  if (!mountedInstances.size || !Number.isFinite(seconds) || seconds < 0) return;
+  for (const record of mountedInstances.values()) {
+    if (!record.watching || record.lastTime === seconds || !record.ready) continue;
+    if (!record.block.isConnected || !record.iframe.isConnected) {
+      disposeWidgetInstance(record.widgetId);
+      continue;
+    }
+    if (!record.inViewport && !record.iframe.closest(".biliscript-widget-dialog")) continue;
+    if (!widgetHost?.canSeekDiagram?.(seconds)) return;
+    const message: HostToWidgetTimeMessage = { type: "biliscript-widget:time", widgetId: record.widgetId, seconds };
+    record.iframe.contentWindow?.postMessage(message, "*");
+    record.lastTime = seconds;
   }
-  const record = mountedInstances.get(msg.widgetId);
+}
+
+function handleWidgetMessageEvent(event: MessageEvent): void {
+  const record = mountedInstances.get(event.data?.widgetId);
   if (!record) {
     return;
   }
@@ -530,19 +575,27 @@ function handleWidgetMessageEvent(event: MessageEvent): void {
   if (!frameWin || event.source !== frameWin) {
     return;
   }
-
-  touchWidgetRecord(record);
+  const msg = parseWidgetToHostMessage(event.data);
+  if (!msg) return;
 
   if (msg.type === "biliscript-widget:ready") {
     clearHandshakeTimer(record);
+    record.watching = false;
+    record.lastTime = null;
     record.ready = true;
     if (!sendInitToWidget(record)) {
       return;
     }
     record.block.setAttribute(WIDGET_BLOCK_ATTR, "done");
-    ensureGraphicCardToolbar(record.block, {
-      getSource: () => readWidgetSource(record.block)
-    });
+    const stage = record.iframe.parentElement;
+    if (stage && !record.block.querySelector(".biliscript-md-graphic-expand")) {
+      const toolbar = ensureGraphicCardToolbar(record.block, {
+        getSource: () => readWidgetSource(record.block),
+        expandLabel: "放大交互工具",
+        onExpand: trigger => expandGraphic(stage, "交互工具", trigger, "biliscript-widget-dialog")
+      });
+      toolbar.querySelector(".biliscript-md-graphic-expand")?.setAttribute("aria-haspopup", "dialog");
+    }
     return;
   }
 
@@ -553,6 +606,7 @@ function handleWidgetMessageEvent(event: MessageEvent): void {
     }
     record.height = clamped;
     record.iframe.style.height = `${clamped}px`;
+    updateWidgetLayoutNotice(record.block, msg.overflowX, msg.height > WIDGET_MAX_HEIGHT);
     if (isHtmlElement(record.block)) {
       record.block.dataset.biliscriptWidgetHeight = String(clamped);
     }
@@ -560,6 +614,7 @@ function handleWidgetMessageEvent(event: MessageEvent): void {
   }
 
   if (msg.type === "biliscript-widget:seek") {
+    touchWidgetRecord(record);
     if (!widgetSeekHandler) {
       return;
     }
@@ -571,6 +626,11 @@ function handleWidgetMessageEvent(event: MessageEvent): void {
   }
 
   if (msg.type === "biliscript-widget:escape") {
+    const dialog = record.iframe.closest<HTMLDialogElement>(".biliscript-widget-dialog");
+    if (dialog) {
+      dialog.close();
+      return;
+    }
     returnFocusToWidgetCard(record.block);
     return;
   }
@@ -585,7 +645,7 @@ function mountWidgetSandbox(block: Element): void {
   if (existingId && mountedInstances.has(existingId)) {
     return;
   }
-  const doc = resolveNodeDocument(block);
+  const doc = resolveCreationDocument(block);
   const win = resolveNodeWindow(block);
   const widgetId = existingId || nextWidgetId();
   const initialHeight = readSavedWidgetHeight(block);
@@ -598,7 +658,7 @@ function mountWidgetSandbox(block: Element): void {
   iframe.className = WIDGET_FRAME_CLASS;
   iframe.setAttribute("sandbox", "allow-scripts");
   iframe.setAttribute("referrerpolicy", "no-referrer");
-  iframe.setAttribute("title", "AI 交互微件");
+  iframe.setAttribute("title", "AI 交互工具");
   iframe.style.height = `${initialHeight}px`;
 
   const sandboxUrl = resolveSandboxFrameUrl(widgetId);
@@ -630,7 +690,10 @@ function mountWidgetSandbox(block: Element): void {
     ready: false,
     height: initialHeight,
     lastActiveAt: ++widgetActivitySeq,
-    inViewport: true
+    inViewport: true,
+    watching: false,
+    lastTime: null,
+    port: null
   };
 
   mountedInstances.set(widgetId, record);

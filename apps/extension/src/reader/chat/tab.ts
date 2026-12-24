@@ -11,6 +11,7 @@ import {
 } from "../../bilibili/video-id-shared.js";
 import { isNativeSidePanelHost, supportsLiveCompanion } from "../../shared/runtime-capabilities.js";
 import { createChatDictation } from "./dictation.js";
+import { setWidgetFollowUpHandler } from "../../ui/widget-actions.js";
 import {
   extractYoutubeVideoId,
   getSiteCapabilities
@@ -647,6 +648,23 @@ const composer = createReaderChatComposer({
     }
     slashSkillsUi.syncFromInput();
   }
+});
+
+setWidgetFollowUpHandler((block, quote, repair) => {
+  if (!els.messages.contains(block)) return;
+  if (chatQuoteUi.hasQuote()) {
+    inputNotice.show("输入框已有引用，请先发送或移除后再试。", 4000);
+    return;
+  }
+  if (repair) {
+    if (els.input.value.trim() || slashSkillsUi.hasAttachedSkill()) {
+      inputNotice.show("输入框已有草稿，请先发送或清空后再修复工具。", 4000);
+      return;
+    }
+    els.input.value = "请根据引用的诊断信息修复这段交互工具，保留原有功能，输出完整可运行的 widget。";
+    composer.autosizeInput();
+  }
+  chatQuoteUi.setQuote({ sourceRole: "assistant", text: quote }, { focusInput: true });
 });
 
 const dictation = createChatDictation({

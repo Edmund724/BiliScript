@@ -1,9 +1,17 @@
 @scope (#biliscript-reading-view) {
+  .biliscript-reading-chat {
+    --bs-turn-rail-width: 32px;
+  }
+
+  .biliscript-md-widget .biliscript-md-graphic-tools {
+    padding-inline-end: var(--bs-turn-rail-width);
+  }
+
   .chat-turns {
     position: absolute;
     z-index: var(--biliscript-z-raised-3);
     box-sizing: border-box;
-    width: 32px;
+    width: var(--bs-turn-rail-width);
     translate: -100% -50%;
     padding: var(--biliscript-space-sm) 0;
     pointer-events: none;

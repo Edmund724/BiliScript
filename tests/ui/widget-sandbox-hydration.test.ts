@@ -1,4 +1,5 @@
 import { installDesktopReaderWidgets } from "../../apps/extension/src/ui/desktop-widgets.js";
+import { getWidgetParameters } from "../../apps/extension/src/ui/widget-actions.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,7 +30,9 @@ import {
   WIDGET_SOURCE_SELECTOR
 } from "@biliscript/reader/ui/markdown";
 import {
+  parseWidgetPortMessage,
   parseWidgetSeekSeconds,
+  parseWidgetToHostMessage,
   readHostWidgetThemeSnapshot,
   WIDGET_HANDSHAKE_TIMEOUT_MS,
   WIDGET_MAX_HEIGHT,
@@ -429,7 +432,7 @@ describe("交互 widget 围栏流式骨架态、视口门控与受控握手", ()
     expect(block.querySelector(".biliscript-md-graphic-tools")).not.toBeNull();
   });
 
-  it("resize 高度严格钳制在 [48, 450]，伪造 event.source 与不匹配 widgetId 消息一律丢弃", () => {
+  it("resize 按内容高度自适应并限制极值，拒绝伪造来源和不匹配的 widgetId", () => {
     vi.stubGlobal("IntersectionObserver", undefined);
     const root = document.createElement("div");
     root.innerHTML = renderMarkdown("```widget\n<div>ok</div>\n```");
@@ -592,12 +595,12 @@ describe("沙箱壳资源一致性、源码切换、朗读过滤、历史回放�
     const htmlOnDisk = readFileSync(resolve(process.cwd(), "apps/extension/public/entry/widget-sandbox.html"), "utf8").trim();
     expect(htmlOnDisk).toContain(`<meta http-equiv="Content-Security-Policy" content="${WIDGET_SANDBOX_META_CSP}">`);
     expect(htmlOnDisk).toContain(WIDGET_SANDBOX_TOKENS_PLACEHOLDER);
-    expect(htmlOnDisk).toContain(`<script>${WIDGET_SANDBOX_BOOTSTRAP_JS}</script>`);
     expect(htmlOnDisk).not.toMatch(/https?:\/\//i);
     expect(htmlOnDisk).toContain("connect-src 'none'");
     expect(htmlOnDisk).toContain("default-src 'none'");
 
     const builtHtml = injectWidgetSandboxTokens(htmlOnDisk, process.cwd());
+    expect(builtHtml).toContain(`<script>${WIDGET_SANDBOX_BOOTSTRAP_JS}</script>`);
     expect(builtHtml).not.toContain(WIDGET_SANDBOX_TOKENS_PLACEHOLDER);
     expect(builtHtml).not.toMatch(/https?:\/\//i);
     const tokens = buildWidgetSandboxTokensCss(process.cwd());
@@ -947,8 +950,30 @@ describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘�
   });
 });
 
+describe("交互工具参数与播放订阅", () => {
+  it("参数和订阅限于匹配工具的专用端口，拒绝父窗口广播和越权操作", () => {
+    const snapshot = { type: "biliscript-widget:state", widgetId: "a", state: { 踏频: 91, 单位: "转/分", 对照: true } };
+    const watch = { type: "biliscript-widget:watch", widgetId: "a", enabled: true };
+    expect(parseWidgetPortMessage(snapshot, "a")).toEqual(snapshot);
+    expect(parseWidgetPortMessage(snapshot, "b")).toBeNull();
+    expect(parseWidgetToHostMessage(snapshot)).toBeNull();
+    expect(parseWidgetToHostMessage(watch)).toBeNull();
+    expect(parseWidgetPortMessage({ ...watch, enabled: "false" }, "a")).toBeNull();
+    expect(parseWidgetPortMessage({ type: "biliscript-widget:seek", widgetId: "a", seconds: 22 }, "a")).toBeNull();
+  });
+
+  it.each([
+    null, ["数组"], { 附件: {} }, { 无穷: Infinity }, { constructor: "覆盖" }, { "": 1 },
+    { ["键".repeat(49)]: 1 }, { 值: "x".repeat(257) },
+    Object.fromEntries(Array.from({ length: 33 }, (_, i) => [i, true])),
+    Object.fromEntries(Array.from({ length: 6 }, (_, i) => [i, "字".repeat(250)]))
+  ])("拒绝超出扁平参数契约的完整快照 %#", (state) => {
+    expect(parseWidgetPortMessage({ type: "biliscript-widget:state", widgetId: "a", state }, "a")).toBeNull();
+  });
+});
+
 describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆除零泄漏", () => {
-  it("超出 3 个活跃实例上限时将最久未交互的离屏微件卸载为保高休眠占位，支持点击与滚回视口瞬时唤醒", () => {
+  it("超出 3 个活跃实例时卸载离屏微件，唤醒后恢复该微件的高度和参数", async () => {
     expect(WIDGET_MAX_ACTIVE_INSTANCES).toBe(3);
 
     const chatList = document.createElement("div");
@@ -977,9 +1002,12 @@ describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆
 
     const iframe0 = blocks[0]!.querySelector<HTMLIFrameElement>("iframe")!;
     const id0 = blocks[0]!.getAttribute("data-biliscript-widget-id")!;
-    const win0 = stubFrameWindow(iframe0).fakeWindow;
+    const { fakeWindow: win0, postMessage } = stubFrameWindow(iframe0);
     dispatchFrameMessage(win0, { type: "biliscript-widget:ready", widgetId: id0 });
     dispatchFrameMessage(win0, { type: "biliscript-widget:resize", widgetId: id0, height: 240 });
+    const port = postMessage.mock.calls[0]![2][0] as MessagePort;
+    port.postMessage({ type: "biliscript-widget:state", widgetId: id0, state: { 踏频: 91 } });
+    await vi.waitFor(() => expect(getWidgetParameters(blocks[0]!)).toEqual({ 踏频: 91 }));
 
     const iframe1 = blocks[1]!.querySelector<HTMLIFrameElement>("iframe")!;
     const id1 = blocks[1]!.getAttribute("data-biliscript-widget-id")!;
@@ -1024,8 +1052,9 @@ describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆
     dispatchFrameMessage(restoredWin0.fakeWindow, { type: "biliscript-widget:ready", widgetId: id0 });
     expect(blocks[0]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("done");
     expect(restoredWin0.postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "biliscript-widget:init", html: "<div>w1</div>\n" }),
-      "*"
+      expect.objectContaining({ type: "biliscript-widget:init", html: "<div>w1</div>\n", state: { 踏频: 91 } }),
+      "*",
+      [expect.any(MessagePort)]
     );
 
     expect(blocks[1]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("done");
@@ -1107,7 +1136,8 @@ describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆
         theme: "dark",
         html: "<button type=\"button\">跳播</button>\n"
       }),
-      "*"
+      "*",
+      [expect.any(MessagePort)]
     );
 
     dispatchMessage(detachedStub.fakeWindow, { type: "biliscript-widget:seek", widgetId, seconds: 48 });
@@ -1143,7 +1173,8 @@ describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆
         theme: "light",
         html: "<button type=\"button\">跳播</button>\n"
       }),
-      "*"
+      "*",
+      [expect.any(MessagePort)]
     );
 
     dispatchFrameMessage(redockedStub.fakeWindow, { type: "biliscript-widget:seek", widgetId, seconds: 64 });

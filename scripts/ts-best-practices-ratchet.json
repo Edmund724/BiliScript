@@ -287,9 +287,6 @@
   "packages/reader/src/ui/viewport-hydrate.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/ui/widget-protocol.ts": {
-    "otherAs": 1
-  },
   "apps/extension/src/youtube/audio-source.ts": {
     "otherAs": 1
   },

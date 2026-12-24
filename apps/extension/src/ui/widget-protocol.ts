@@ -1,4 +1,5 @@
 import { state } from "@biliscript/reader/state/page-state";
+import { isRecord } from "@biliscript/core/shared/record";
 import { resolveNodeDocument, resolveNodeWindow } from "@biliscript/reader/shared/cross-doc";
 import { BILISCRIPT_FONT_MONO, BILISCRIPT_FONT_SANS } from "@biliscript/core/shared/font-tokens";
 
@@ -14,6 +15,15 @@ export interface HostToWidgetInitMessage extends WidgetThemeSnapshot {
   type: "biliscript-widget:init";
   widgetId: string;
   html: string;
+  state: WidgetParameters;
+}
+
+export type WidgetParameters = Record<string, string | number | boolean>;
+
+export interface HostToWidgetTimeMessage {
+  type: "biliscript-widget:time";
+  widgetId: string;
+  seconds: number;
 }
 
 export interface HostToWidgetThemeMessage extends WidgetThemeSnapshot {
@@ -30,6 +40,7 @@ export interface WidgetResizeMessage {
   type: "biliscript-widget:resize";
   widgetId: string;
   height: number;
+  overflowX: boolean;
 }
 
 export interface WidgetErrorMessage {
@@ -49,6 +60,10 @@ export interface WidgetEscapeMessage {
   widgetId: string;
 }
 
+export type WidgetPortMessage =
+  | { type: "biliscript-widget:state"; widgetId: string; state: WidgetParameters }
+  | { type: "biliscript-widget:watch"; widgetId: string; enabled: boolean };
+
 export type WidgetToHostMessage =
   | WidgetReadyMessage
   | WidgetResizeMessage
@@ -57,7 +72,7 @@ export type WidgetToHostMessage =
   | WidgetEscapeMessage;
 
 export const WIDGET_MIN_HEIGHT = 48;
-export const WIDGET_MAX_HEIGHT = 450;
+export const WIDGET_MAX_HEIGHT = 1200;
 export const WIDGET_DEFAULT_HEIGHT = 160;
 export const WIDGET_HANDSHAKE_TIMEOUT_MS = 1500;
 
@@ -109,13 +124,35 @@ export function parseWidgetSeekSeconds(seconds: unknown): number | null {
   return seconds === 0 ? 0 : seconds;
 }
 
-export function parseWidgetToHostMessage(data: unknown): WidgetToHostMessage | null {
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
-    return null;
+function parseWidgetParameters(value: unknown): WidgetParameters | null {
+  if (!isRecord(value)) return null;
+  if (Object.prototype.toString.call(value) !== "[object Object]") return null;
+  const entries = Object.entries(value);
+  if (entries.length > 32) return null;
+  const state: WidgetParameters = {};
+  for (const [key, item] of entries) {
+    if (!key.trim() || key.length > 48 || key === "__proto__" || key === "prototype" || key === "constructor") return null;
+    const valid = typeof item === "boolean" ||
+      (typeof item === "number" && Number.isFinite(item)) ||
+      (typeof item === "string" && item.length <= 256);
+    if (!valid) return null;
+    state[key] = item;
   }
-  const candidate = data as Record<string, unknown>;
-  const type = candidate.type;
-  const widgetId = candidate.widgetId;
+  return new TextEncoder().encode(JSON.stringify(state)).byteLength <= 4096 ? state : null;
+}
+
+export function parseWidgetPortMessage(data: unknown, widgetId: string): WidgetPortMessage | null {
+  if (!isRecord(data) || data.widgetId !== widgetId) return null;
+  const { type, state, enabled } = data;
+  if (type === "biliscript-widget:watch" && typeof enabled === "boolean") return { type, widgetId, enabled };
+  if (type !== "biliscript-widget:state") return null;
+  const snapshot = parseWidgetParameters(state);
+  return snapshot ? { type, widgetId, state: snapshot } : null;
+}
+
+export function parseWidgetToHostMessage(candidate: unknown): WidgetToHostMessage | null {
+  if (!isRecord(candidate)) return null;
+  const { type, widgetId } = candidate;
   if (typeof widgetId !== "string" || !widgetId) {
     return null;
   }
@@ -126,7 +163,7 @@ export function parseWidgetToHostMessage(data: unknown): WidgetToHostMessage | n
     if (typeof candidate.height !== "number" || !Number.isFinite(candidate.height)) {
       return null;
     }
-    return { type, widgetId, height: candidate.height };
+    return { type, widgetId, height: candidate.height, overflowX: candidate.overflowX === true };
   }
   if (type === "biliscript-widget:error") {
     return {

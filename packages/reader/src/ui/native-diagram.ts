@@ -1,64 +1,10 @@
 import type { NativeChartData, NativeFlowData } from "@biliscript/core/ai/native-widget-schema";
 import { formatPlayerClock } from "@biliscript/core/shared/video-player-control";
-import { onActiveHostChange } from "../shared/active-host.js";
 import { setInnerHtmlPreservingOpenerRealm } from "../shared/cross-doc.js";
-import { createFocusScope } from "./focus-scope.js";
+import { expandGraphic } from "./graphic-card-shell.js";
 import { renderUiIcon } from "./icon-registry.js";
 import { renderNativeChart } from "./native-chart.js";
 import { widgetHost } from "./widget-player.js";
-
-function expandDiagram(content: HTMLElement, title: string, trigger: HTMLButtonElement): void {
-  const doc = trigger.ownerDocument;
-  const host = trigger.closest("#biliscript-reading-view");
-  if (!host) return;
-  const dialog = doc.createElement("dialog");
-  dialog.className = "biliscript-md-svg-dialog biliscript-nw-dialog";
-  dialog.setAttribute("aria-label", title);
-  const header = doc.createElement("header");
-  header.className = "biliscript-md-svg-dialog-header";
-  const heading = doc.createElement("strong");
-  heading.className = "biliscript-md-svg-dialog-title";
-  heading.textContent = title;
-  const close = doc.createElement("button");
-  close.type = "button";
-  close.className = "biliscript-md-svg-dialog-close";
-  close.setAttribute("aria-label", "关闭放大视图");
-  setInnerHtmlPreservingOpenerRealm(close, renderUiIcon("close"));
-  header.append(heading, close);
-  const body = doc.createElement("div");
-  body.className = "biliscript-md-svg-dialog-body";
-  dialog.append(header, body);
-  host.appendChild(dialog);
-
-  const spacer = doc.createElement("div");
-  spacer.style.height = `${content.offsetHeight}px`;
-  content.replaceWith(spacer);
-  body.append(content);
-  trigger.setAttribute("aria-expanded", "true");
-  dialog.showModal();
-  const scope = createFocusScope(dialog, { initialFocus: close, returnFocus: trigger, onEscape: dismiss });
-  const stopWatching = onActiveHostChange(dismiss);
-  const observer = new MutationObserver(() => {
-    if (!spacer.isConnected || !dialog.isConnected) dismiss();
-  });
-  observer.observe(host, { childList: true, subtree: true });
-
-  function dismiss(): void {
-    observer.disconnect();
-    stopWatching();
-    dialog.removeEventListener("close", dismiss);
-    spacer.replaceWith(content);
-    trigger.setAttribute("aria-expanded", "false");
-    if (dialog.open) dialog.close();
-    dialog.remove();
-    scope.dispose();
-  }
-  close.addEventListener("click", dismiss);
-  dialog.addEventListener("close", dismiss, { once: true });
-  dialog.addEventListener("click", (event) => {
-    if (event.target === dialog) dismiss();
-  });
-}
 
 function renderFlow(
   content: HTMLElement,
@@ -222,7 +168,7 @@ export function renderNativeDiagram(
     renderFlow(content, data, readout, select);
   }
   content.append(error);
-  expand.addEventListener("click", () => expandDiagram(content, data.title, expand));
+  expand.addEventListener("click", () => expandGraphic(content, data.title, expand, "biliscript-nw-dialog"));
   stage.append(header, content);
   block.appendChild(stage);
 }

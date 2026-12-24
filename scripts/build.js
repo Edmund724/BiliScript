@@ -558,6 +558,7 @@ function offscreenOptions() {
     bundle: true,
     splitting: true,
     format: "esm",
+    charset: "utf8",
     chunkNames: "entry/offscreen-chunks/[name]-[hash]",
     platform: "browser",
     minify: true,

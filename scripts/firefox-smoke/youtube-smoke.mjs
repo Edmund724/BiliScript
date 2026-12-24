@@ -389,7 +389,9 @@ async function startMockYoutubeProxy() {
           parsedReq = JSON.parse(bodyText);
         } catch {}
         const hasTools = Array.isArray(parsedReq?.tools) && parsedReq.tools.length > 0;
-        const isOverview = !hasTools && bodyText.includes('"hasConclusion"');
+        const isOverview = !hasTools && parsedReq?.messages?.some(message =>
+          typeof message.content === "string" && message.content.includes('"hasConclusion"')
+        );
         deepseekTrace.push({
           isOverview,
           stream: Boolean(parsedReq?.stream),
@@ -408,7 +410,14 @@ async function startMockYoutubeProxy() {
               summary: "Firefox YouTube 流式概览摘要",
               chapters: [{ title: "Intro", timestamp: "0:00", timestampSeconds: 0, summary: "YouTube 冒烟章节摘要" }]
             })
-          : "Firefox YouTube 对话流式回复成功。";
+          : [
+              "Firefox YouTube 对话流式回复成功。",
+              "",
+              "```widget",
+              "<label>踏频 <input type='range' min='1' max='120' value='91'></label>",
+              "<script>window.biliscript.setState({踏频:document.querySelector('input').valueAsNumber})</script>",
+              "```"
+            ].join("\n");
         if (parsedReq && parsedReq.stream === false) {
           res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
           res.end(
@@ -1286,7 +1295,7 @@ export async function runYoutubeSmoke({
       `
       const input = document.getElementById("biliscript-reading-chat-input");
       if (!input) return false;
-      input.value = "总结核心内容";
+      input.value = "生成一个能调整踏频的交互工具";
       input.dispatchEvent(new Event("input", { bubbles: true }));
       return true;
       `,
@@ -1315,6 +1324,16 @@ export async function runYoutubeSmoke({
       )
     );
 
+    await findAndClick(client, ".biliscript-widget-quote", "Y5-quote-tool-state");
+    const toolState = await client.executeSync(
+      `const frame = document.querySelector('.biliscript-md-widget[data-biliscript-widget="done"] iframe');
+       const quote = document.querySelector(".chat-quote-bar-text");
+       return { srcdoc: frame?.hasAttribute("srcdoc"), sandbox: frame?.getAttribute("sandbox"), text: quote?.textContent };`,
+      [], 15_000, { newSandbox: false }
+    );
+    record("fx-youtube-widget-state", Boolean(toolState.srcdoc && toolState.sandbox === "allow-scripts" &&
+      toolState.text?.includes("踏频") && toolState.text.includes("91")), toolState);
+    await findAndClick(client, ".chat-quote-bar-remove", "Y5-remove-tool-quote");
     await findAndClick(client, "#biliscript-reading-settings-btn", "Y5-open-settings");
     const rootGatingState = await waitFor("Y5 root settings gating", async () =>
       client.executeSync(

@@ -25,7 +25,7 @@ input[type=range]{padding:0;border:0;background:transparent}
 :focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 canvas,svg{display:block;max-width:100%;height:auto}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
-@media (forced-colors: active){:root{--background:Canvas!important;--card:Canvas!important;--card-border:CanvasText!important;--border:CanvasText!important;--foreground:CanvasText!important;--muted-foreground:CanvasText!important;--primary:Highlight!important;--primary-foreground:HighlightText!important}.card,button,.btn,input,select,textarea{border-color:CanvasText}button,.btn{background:ButtonFace;color:ButtonText}.btn-primary,button[data-active=true]{background:Highlight;color:HighlightText}}
+@media (forced-colors: active){:root{--background:Canvas!important;--card:Canvas!important;--card-border:CanvasText!important;--border:CanvasText!important;--foreground:CanvasText!important;--muted-foreground:GrayText!important;--primary:Highlight!important;--primary-foreground:HighlightText!important}.card,button,.btn,input,select,textarea{border-color:CanvasText}button,.btn{background:ButtonFace;color:ButtonText}.btn-primary,button[data-active=true]{background:Highlight;color:HighlightText}}
 }`;
 
 export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
