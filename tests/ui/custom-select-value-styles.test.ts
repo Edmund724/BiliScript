@@ -108,7 +108,7 @@ describe("禁用态与忙碌指示（10 号票第 2 条）", () => {
     return select.closest<HTMLElement>(".custom-select-wrapper")!.querySelector<HTMLButtonElement>(".custom-select-trigger")!;
   }
 
-  it("禁用态 computed 与 reader.css 既有先例同规格：内容淡出（值区/箭头 0.45）+ cursor default", async () => {
+  it("禁用态 computed 与令牌规格一致：值区/箭头不降透明度（opacity 1）+ cursor not-allowed", async () => {
     const trigger = await mountInitialized();
     const value = trigger.querySelector<HTMLElement>(".custom-select-value")!;
     const arrow = trigger.querySelector<HTMLElement>(".custom-select-arrow")!;
@@ -116,20 +116,24 @@ describe("禁用态与忙碌指示（10 号票第 2 条）", () => {
 
     trigger.disabled = true;
 
-    expect(window.getComputedStyle(trigger).cursor).toBe("default");
-    expect(window.getComputedStyle(value).opacity).toBe("0.45");
-    expect(window.getComputedStyle(arrow).opacity).toBe("0.45");
+    expect(window.getComputedStyle(trigger).cursor).toBe("not-allowed");
+    expect(window.getComputedStyle(value).opacity).toBe("1");
+    expect(window.getComputedStyle(arrow).opacity).toBe("1");
     expect(window.getComputedStyle(trigger).opacity).toBe("1");
   });
 
-  it("裁定 3 源码守卫：禁用淡化只落在值区/箭头，trigger:disabled 规则块里没有 opacity", () => {
+  it("裁定 3 源码守卫：禁用态排除 aria-busy，使用禁用令牌与 cursor: not-allowed", () => {
     const css = readFileSync(join(process.cwd(), CUSTOM_SELECT_CSS), "utf8");
-    const disabledBlock = css.match(/#biliscript-reading-view \.custom-select-trigger:disabled\s*\{[^}]*\}/);
-    expect(disabledBlock, "trigger:disabled 规则块未找到").not.toBeNull();
-    expect(disabledBlock![0]).toMatch(/cursor:\s*default/);
-    expect(disabledBlock![0], "trigger:disabled 里仍有 opacity —— 忙碌圆点会被一起淡化").not.toMatch(/opacity/);
+    const disabledBlock = css.match(
+      /#biliscript-reading-view \.custom-select-trigger:disabled:not\(\[aria-busy="true"\]\)\s*\{[^}]*\}/
+    );
+    expect(disabledBlock, "trigger:disabled:not([aria-busy=\"true\"]) 规则块未找到").not.toBeNull();
+    expect(disabledBlock![0]).toMatch(/cursor:\s*not-allowed/);
+    expect(disabledBlock![0]).toMatch(/background:\s*var\(--btn-disabled-bg/);
+    expect(disabledBlock![0]).toMatch(/color:\s*var\(--btn-disabled-text/);
+    expect(disabledBlock![0]).toMatch(/opacity:\s*1/);
     expect(css).toMatch(
-      /\.custom-select-trigger:disabled \.custom-select-value,[\s\S]{0,160}\.custom-select-trigger:disabled \.custom-select-arrow\s*\{[^}]*opacity:\s*0\.45/
+      /\.custom-select-trigger:disabled:not\(\[aria-busy="true"\]\) \.custom-select-value,[\s\S]{0,180}\.custom-select-trigger:disabled:not\(\[aria-busy="true"\]\) \.custom-select-arrow\s*\{[^}]*color:\s*inherit;[\s\S]{0,40}opacity:\s*1/
     );
   });
 
@@ -146,15 +150,16 @@ describe("禁用态与忙碌指示（10 号票第 2 条）", () => {
     );
   });
 
-  it("busy 与 disabled 同时置位：圆点不受内容淡化影响（trigger 恒全不透明）", async () => {
+  it("busy 与 disabled 同时置位：保持繁忙态 cursor: wait 且 trigger/值区/箭头恒全不透明", async () => {
     const trigger = await mountInitialized();
     const value = trigger.querySelector<HTMLElement>(".custom-select-value")!;
     const arrow = trigger.querySelector<HTMLElement>(".custom-select-arrow")!;
     trigger.disabled = true;
     trigger.setAttribute("aria-busy", "true");
 
-    expect(window.getComputedStyle(value).opacity).toBe("0.45");
-    expect(window.getComputedStyle(arrow).opacity).toBe("0.45");
+    expect(window.getComputedStyle(trigger).cursor).toBe("wait");
+    expect(window.getComputedStyle(value).opacity).toBe("1");
+    expect(window.getComputedStyle(arrow).opacity).toBe("1");
     expect(window.getComputedStyle(trigger).opacity).toBe("1");
     expect(trigger.disabled).toBe(true);
     expect(trigger.getAttribute("aria-busy")).toBe("true");

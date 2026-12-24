@@ -1442,7 +1442,7 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
 
     await reader.triggerReaderOverviewGeneration({ manual: true });
     expect(runOverviewMock).not.toHaveBeenCalled();
-    const toast = document.getElementById("biliscript-unsupported-toast");
+    const toast = document.getElementById("biliscript-panel-toast");
     expect(toast?.textContent).toContain("已关闭全部 AI 概览内容");
 
     state.clip.chapters = [];
@@ -1453,7 +1453,7 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
     expect(overviewBody().querySelector("button[data-overview-action='open-overview-settings']")).not.toBeNull();
   });
 
-  it("关闭全部 AI 概览开关且无字幕无章节时，在无字幕空态上方一并展示关闭提示条与前往设置入口", async () => {
+  it("关闭全部 AI 概览开关且无字幕无章节时，仅展示单张关闭提示卡与前往设置入口，不重复叠出无字幕空态", async () => {
     seedClip();
     state.settings.overviewAiSummary = false;
     state.settings.overviewAiChapters = false;
@@ -1466,18 +1466,15 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
 
     const strip = overviewBody().querySelector<HTMLElement>(".biliscript-reading-ov-strip");
     const emptyCard = overviewBody().querySelector<HTMLElement>(".biliscript-reading-ov-empty-card");
-    expect(strip).not.toBeNull();
+    expect(strip).toBeNull();
     expect(emptyCard).not.toBeNull();
-    expect(strip?.textContent).toContain("已关闭全部 AI 概览内容");
-    expect(strip?.querySelector("button[data-overview-action='open-overview-settings']")?.textContent).toBe("前往设置");
-    expect(emptyCard?.textContent).toContain("该视频没有可用字幕");
-    expect(
-      Boolean(strip && emptyCard && (strip.compareDocumentPosition(emptyCard) & Node.DOCUMENT_POSITION_FOLLOWING))
-    ).toBe(true);
+    expect(emptyCard?.textContent).toContain("已关闭全部 AI 概览内容");
+    expect(emptyCard?.querySelector("button[data-overview-action='open-overview-settings']")?.textContent).toBe("前往设置");
+    expect(emptyCard?.textContent).not.toContain("该视频没有可用字幕");
 
     await reader.triggerReaderOverviewGeneration({ manual: true });
     expect(runOverviewMock).not.toHaveBeenCalled();
-    const toast = document.getElementById("biliscript-unsupported-toast");
+    const toast = document.getElementById("biliscript-panel-toast");
     expect(toast?.textContent).toContain("已关闭全部 AI 概览内容");
   });
 

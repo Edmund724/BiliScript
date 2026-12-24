@@ -134,6 +134,10 @@ function secondarySelect(): HTMLSelectElement {
   return document.getElementById(ids.readingSecondarySubtitleSelect) as HTMLSelectElement;
 }
 
+function secondaryTrigger(): HTMLButtonElement {
+  return secondarySelect().closest(".custom-select-wrapper")!.querySelector(".custom-select-trigger") as HTMLButtonElement;
+}
+
 function card(): HTMLElement {
   return pickerWrapper().querySelector(".custom-select-dropdown") as HTMLElement;
 }
@@ -299,13 +303,14 @@ describe("双语关：单列 + 页脚开关，主列行为不变", () => {
 
     clickMainOption("English");
     expect(triggerValueText()).toBe("English");
-    expect(trigger().disabled).toBe(true);
+    expect(trigger().disabled).toBe(false);
     expect(trigger().getAttribute("aria-busy")).toBe("true");
     expect(colTexts("main")).toContain("中文");
 
     await vi.waitFor(() => expect(state.clip.subtitleBody).toEqual(EN_BODY));
     expect(state.clip.selectedSubtitleId).toBe(EN_ID);
     expect(trigger().disabled).toBe(false);
+    expect(trigger().getAttribute("aria-busy")).toBe("false");
   });
 });
 
@@ -320,10 +325,10 @@ describe("双语开：两列 + 页脚开关 + 徽标", () => {
     expect(state.settings.bilingualSubtitles).toBe(true);
     expect(col("main")).not.toBeNull();
     expect(col("sub")).not.toBeNull();
-    expect(secondarySelect().disabled).toBe(true);
+    expect(secondaryTrigger().getAttribute("aria-busy")).toBe("true");
     expect(placeholder()).toBeNull();
     expect(colRows("sub").length).toBeGreaterThan(0);
-    await vi.waitFor(() => expect(secondarySelect().disabled).toBe(false));
+    await vi.waitFor(() => expect(secondaryTrigger().getAttribute("aria-busy")).not.toBe("true"));
     expect(colTexts("sub")).toEqual(["中文", "English", "日本語", "Español", "Bahasa Indonesia"]);
     expect(secondaryOptionTexts()).toEqual(["中文", "English", "日本語", "Español", "Bahasa Indonesia"]);
     expect([...secondarySelect().options].map((option) => option.dataset.id)).toEqual([
@@ -373,14 +378,14 @@ describe("副列在飞 / 失败：只牵本列，不阻塞主列", () => {
     shell.renderReadingView();
     switchButton().click();
     await vi.waitFor(() => expect(lazy.secondaryCalls).toHaveLength(1));
-    await vi.waitFor(() => expect(secondarySelect().disabled).toBe(false));
+    await vi.waitFor(() => expect(secondaryTrigger().getAttribute("aria-busy")).not.toBe("true"));
     lazy.secondaryCalls.length = 0;
     lazy.secondaryMode = "pend";
     const rowsBefore = colRows("sub").length;
 
     clickSubOption("日本語");
 
-    expect(secondarySelect().disabled).toBe(true);
+    expect(secondaryTrigger().getAttribute("aria-busy")).toBe("true");
     expect(placeholder()).toBeNull();
     expect(colRows("sub")).toHaveLength(rowsBefore);
     expect(mainSelect().disabled).toBe(false);
@@ -397,7 +402,7 @@ describe("副列在飞 / 失败：只牵本列，不阻塞主列", () => {
     loadTracks(SAMPLE_TRACKS, "ai-zh");
     shell.renderReadingView();
     switchButton().click();
-    await vi.waitFor(() => expect(secondarySelect().disabled).toBe(false));
+    await vi.waitFor(() => expect(secondaryTrigger().getAttribute("aria-busy")).not.toBe("true"));
     lazy.secondaryMode = "reject";
     lazy.secondaryCalls.length = 0;
 
@@ -567,7 +572,7 @@ describe("偏好落盘与跨上下文收敛", () => {
     expect(persist).toHaveBeenCalledTimes(1);
     expect(persist).toHaveBeenNthCalledWith(1, { bilingualSubtitles: true });
     expect(state.settings.bilingualSubtitles).toBe(true);
-    await vi.waitFor(() => expect(secondarySelect().disabled).toBe(false));
+    await vi.waitFor(() => expect(secondaryTrigger().getAttribute("aria-busy")).not.toBe("true"));
 
     clickSubOption("日本語");
     expect(persist).toHaveBeenCalledTimes(2);

@@ -56,7 +56,9 @@ describe("调用方手势同步链（调用前零先行 await）", () => {
     const adapter = readSource("../../apps/extension/src/ui/model-picker.js");
     expect(adapter).toContain("requestOrigins: requestProviderOriginsViaBackground");
     const source = readSource("../../packages/reader/src/ui/model-picker.js");
-    const start = source.indexOf('.addEventListener("click", async');
+    const listenerMatch = source.match(/toggle\.addEventListener\("click",\s*(\w+)\)/);
+    expect(listenerMatch, "应绑定具名 click 监听").not.toBeNull();
+    const start = source.indexOf(`const ${listenerMatch![1]} = async`);
     const request = source.indexOf("requestOrigins?.(", start);
     expect(start).toBeGreaterThan(-1);
     expect(request).toBeGreaterThan(start);
