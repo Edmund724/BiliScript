@@ -154,12 +154,22 @@ describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-save")).toContain("min-height: 32px");
   });
 
-  it("服务商编辑器仅主提交按钮使用主强调色，获取模型/测试统一中性无框文字键并区分真禁用与繁忙态", () => {
+  it("服务商编辑器仅主提交按钮使用主强调色，平台测试按钮为中性实体次级键，获取模型/模型行测试保持透明无框文字键并区分真禁用与繁忙态", () => {
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-save")).toContain("var(--biliscript-reader-accent)");
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-fetch-confirm")).toContain("var(--biliscript-reader-accent)");
 
+    const testMatch = PROVIDERS_CSS.match(/(?:^|\n)\s*\.provider-editor-test\s*\{([^}]*)\}/);
+    const testBlock = testMatch?.[1] ?? "";
+    expect(testBlock, ".provider-editor-test 不应使用主强调色").not.toContain("var(--biliscript-reader-accent");
+    expect(testBlock, ".provider-editor-test 应使用中性次级底色").toContain(
+      "background: var(--btn-secondary-bg, var(--biliscript-reader-surface-2))"
+    );
+    expect(testBlock, ".provider-editor-test 应具备可见描边").toContain(
+      "border: 1px solid var(--biliscript-reader-border)"
+    );
+    expect(testBlock, ".provider-editor-test 应使用胶囊按钮圆角").toContain("border-radius: var(--btn-radius)");
+
     for (const selector of [
-      ".provider-editor-test",
       ".provider-editor-model-test",
       ".provider-editor-fetch"
     ]) {
@@ -177,7 +187,7 @@ describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适
     expect(PROVIDERS_CSS).not.toContain(".provider-editor-model-badge");
     expect(PROVIDERS_CSS).not.toContain('content: "未保存"');
 
-    expect(PROVIDERS_CSS).toMatch(/\.provider-editor-save[\s\S]*\):disabled:not\(\[aria-busy="true"\]\):not\(\[data-busy="1"\]\)/);
+    expect(PROVIDERS_CSS).toMatch(/\.provider-editor-save[\s\S]*\.provider-editor-test[\s\S]*\):disabled:not\(\[aria-busy="true"\]\):not\(\[data-busy="1"\]\)/);
     expect(PROVIDERS_CSS).toContain("var(--btn-disabled-bg)");
     expect(PROVIDERS_CSS).toContain("cursor: not-allowed;");
     expect(PROVIDERS_CSS).toMatch(/\.provider-editor-model-remove[\s\S]*\):disabled:not\(\[aria-busy="true"\]\):not\(\[data-busy="1"\]\)/);

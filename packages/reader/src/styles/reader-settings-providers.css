@@ -1,4 +1,5 @@
 @scope (#biliscript-reading-view) {
+  .provider-editor-test,
   .provider-editor-linked-credential-btn,
   .provider-editor-fetch-retry {
     transition-property: background, transform, border-color;
@@ -18,7 +19,6 @@
 
   .provider-editor-close,
   .provider-editor-delete,
-  .provider-editor-test,
   .provider-editor-cancel,
   .provider-editor-fetch,
   .provider-editor-model-test,
@@ -327,26 +327,26 @@
 
   .provider-editor-test {
     min-height: 32px;
-    min-width: 48px;
+    min-width: 56px;
     flex: 0 0 auto;
-    padding: 0 var(--biliscript-space-sm);
+    padding: 0 var(--biliscript-space-md);
     font-size: var(--biliscript-font-size-sm);
     line-height: 1;
-    border: 0;
-    border-radius: var(--biliscript-radius-sm);
-    corner-shape: var(--biliscript-corner-shape);
-    background: transparent;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--btn-radius);
+    background: var(--btn-secondary-bg, var(--biliscript-reader-surface-2));
     color: var(--biliscript-reader-text);
     font-family: var(--biliscript-reader-font-sans);
-    font-weight: 500;
+    font-weight: 600;
     cursor: pointer;
   }
 
-  :is(.provider-editor-test, .provider-editor-fetch, .provider-editor-model-test):hover:not(:disabled) {
+  :is(.provider-editor-fetch, .provider-editor-model-test):hover:not(:disabled) {
     background: var(--biliscript-reader-fill-hover);
   }
 
   :is(
+    .provider-editor-test,
     .provider-editor-linked-credential-btn,
     .provider-editor-fetch-retry
   ):hover:not(:disabled) {
@@ -355,6 +355,7 @@
 
   :is(
     .provider-editor-save,
+    .provider-editor-test,
     .provider-editor-linked-credential-btn,
     .provider-editor-fetch-retry,
     .provider-editor-fetch-confirm
@@ -373,7 +374,6 @@
     .provider-editor-close,
     .provider-editor-cancel,
     .provider-editor-delete,
-    .provider-editor-test,
     .provider-editor-model-test,
     .provider-editor-fetch,
     .provider-editor-model-add,
@@ -1158,7 +1158,7 @@
     filter: none;
     transform: none;
 
-    &:not(.provider-editor-save, .provider-editor-linked-credential-btn, .provider-editor-fetch-retry, .provider-editor-fetch-confirm) {
+    &:not(.provider-editor-save, .provider-editor-test, .provider-editor-linked-credential-btn, .provider-editor-fetch-retry, .provider-editor-fetch-confirm) {
       background: transparent;
     }
   }
