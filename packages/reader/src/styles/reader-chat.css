@@ -45,7 +45,7 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background 150ms ease-out, color 150ms ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .markdown-body .biliscript-md-code-copy:hover:not(:disabled) {
@@ -157,7 +157,7 @@
     background: transparent;
     border: 0;
     cursor: pointer;
-    transition: background 150ms ease-out, color 150ms ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .markdown-body .biliscript-md-table-expand {
@@ -210,7 +210,7 @@
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape);
-    box-shadow: var(--biliscript-reader-shadow, 0 20px 64px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.22));
+    box-shadow: var(--biliscript-shadow-modal);
     font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-base);
     line-height: 1.6;
@@ -222,12 +222,12 @@
     -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(4px));
     backdrop-filter: var(--biliscript-reader-glass-filter, blur(4px));
     opacity: 1;
-    transition: opacity 160ms ease-out;
+    transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
     opacity: 0;
-    transition: opacity 140ms ease-out;
+    transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   @starting-style {
@@ -352,7 +352,7 @@
   }
 
   .biliscript-reading-chat-more-menu {
-    --chat-more-item-radius: max(0px, calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm) - 1px));
+    --chat-more-item-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm) - 1px));
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
@@ -369,14 +369,14 @@
     display: flex;
     flex-direction: column;
     gap: var(--bs-gap-related);
-    z-index: 30;
+    z-index: var(--biliscript-z-floating);
     transform-origin: top right;
     opacity: 1;
     transform: none;
   }
 
   :scope:not([data-palette="editorial"]) .biliscript-reading-chat-more-menu {
-    --chat-more-item-radius: max(0px, calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm)));
+    --chat-more-item-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm)));
   }
 
   .biliscript-reading-chat-more-menu[hidden]:not([data-biliscript-closing="1"]) {
@@ -414,7 +414,7 @@
   .biliscript-reading-chat-batch-popover {
     --batch-popover-padding: var(--biliscript-space-md);
     --batch-popover-border: 0px;
-    --biliscript-radius-batch-field: max(0px, calc(var(--biliscript-radius-panel) - var(--batch-popover-padding) - var(--batch-popover-border)));
+    --biliscript-radius-batch-field: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-panel) - var(--batch-popover-padding) - var(--batch-popover-border)));
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
@@ -434,7 +434,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--bs-gap-item);
-    z-index: 32;
+    z-index: calc(var(--biliscript-z-floating) + 2);
     transform-origin: top right;
   }
 
@@ -566,7 +566,7 @@
     font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
-    transition: background 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-batch-btn-secondary {
@@ -615,7 +615,7 @@
     font-weight: 500;
     cursor: pointer;
     text-align: left;
-    transition: background 0.15s ease, color 0.15s ease;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .biliscript-reading-chat-more-item[hidden] {
@@ -731,7 +731,7 @@
     justify-content: center;
     color: var(--biliscript-reader-muted);
     opacity: 1;
-    transition: opacity 0.15s ease-out, background 0.15s ease-out, color 0.15s ease-out;
+    transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .biliscript-reading-chat-more-typography .biliscript-slider-reset-btn:hover:not(:disabled) {
@@ -790,7 +790,7 @@
 
   @media (forced-colors: active) {
     :scope[id] .biliscript-reading-chat-more-menu {
-      --chat-more-item-radius: max(0px, calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm) - 1px));
+      --chat-more-item-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm) - 1px));
       border: 1px solid CanvasText;
     }
 
@@ -826,7 +826,7 @@
   .biliscript-reading-chat .chat-thinking-thumb {
     box-sizing: border-box;
     position: absolute;
-    z-index: 2;
+    z-index: var(--biliscript-z-raised-2);
     top: -2px;
     width: 28px;
     height: 28px;
@@ -834,7 +834,7 @@
     border-radius: var(--biliscript-radius-pill);
     background: var(--biliscript-primitive-color-white);
     border: 1px solid rgba(var(--biliscript-primitive-color-black-rgb), 0.08);
-    box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.15), 0 0 0 1px rgba(var(--biliscript-primitive-color-white-rgb), 0.7) inset;
+    box-shadow: var(--biliscript-shadow-thumb);
     pointer-events: none;
   }
 }
@@ -909,7 +909,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: background 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 100ms ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .chat-thinking-single {
@@ -938,7 +938,7 @@
     font-size: var(--pill-font-size, var(--biliscript-font-size-sm));
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
-    transition: background 0.15s ease-out, color 0.15s ease-out, border-color 0.15s ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-thinking-single-pill:hover:not(:disabled) {
@@ -959,7 +959,7 @@
   }
 
   .chat-thinking-track:focus-visible .chat-thinking-rail {
-    box-shadow: inset 0 0 0 1px var(--biliscript-reader-accent), 0 0 0 2px var(--biliscript-reader-accent-soft);
+    box-shadow: var(--biliscript-shadow-focus-accent);
   }
 
   .chat-thinking-range {
@@ -983,7 +983,7 @@
 
   .chat-thinking-fill {
     position: absolute;
-    z-index: 0;
+    z-index: var(--biliscript-z-base);
     left: -12px;
     top: 0;
     height: 24px;
@@ -991,7 +991,7 @@
     background: var(--biliscript-reader-accent);
     overflow: hidden;
     pointer-events: none;
-    transition: width 0.18s var(--biliscript-reader-ease-spring), filter 0.22s ease;
+    transition: width var(--biliscript-motion-duration-fast) var(--biliscript-reader-ease-spring), filter var(--biliscript-motion-duration-normal) var(--biliscript-ease-out);
   }
 
   .chat-thinking-track.is-dragging .chat-thinking-fill,
@@ -1016,7 +1016,7 @@
     var(--biliscript-primitive-color-terracotta-500) 52%,
     var(--biliscript-primitive-color-terracotta-600) 100%
     );
-    transition: opacity 0.22s ease;
+    transition: opacity var(--biliscript-motion-duration-normal) var(--biliscript-ease-out);
   }
 
   .chat-thinking-track.is-max .chat-thinking-ultra-gradient {
@@ -1030,7 +1030,7 @@
     corner-shape: inherit;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.2s ease;
+    transition: opacity var(--biliscript-motion-duration-normal) var(--biliscript-ease-out);
     background-image:
     radial-gradient(circle at 12px 7px, rgba(255, 255, 255, 0.95) 0 1.3px, transparent 1.9px),
     radial-gradient(circle at 36px 17px, rgba(255, 255, 255, 0.8) 0 1px, transparent 1.6px),
@@ -1049,7 +1049,7 @@
 
   .chat-thinking-tick {
     position: absolute;
-    z-index: 1;
+    z-index: var(--biliscript-z-raised);
     top: 0;
     width: 24px;
     height: 24px;
@@ -1122,7 +1122,7 @@
     position: absolute;
     margin: 0;
     pointer-events: none;
-    z-index: 0;
+    z-index: var(--biliscript-z-base);
     transform-origin: center top;
   }
 
@@ -1179,7 +1179,7 @@
     font: inherit;
     font-size: var(--chip-font-size, var(--biliscript-font-size-base));
     cursor: pointer;
-    transition: background 0.15s, color 0.15s, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background var(--biliscript-motion-duration-fast), color var(--biliscript-motion-duration-fast), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-msg {
@@ -1209,8 +1209,8 @@
   .chat-msg-user[data-live-enter="1"] {
     transform-origin: bottom right;
     animation:
-      biliscript-user-msg-enter var(--biliscript-motion-duration-spring-crisp, 320ms)
-        var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)) both;
+      biliscript-user-msg-enter var(--biliscript-motion-duration-spring-crisp)
+        var(--biliscript-motion-spring-crisp) both;
   }
 
   .chat-msg-user[data-live-enter="1"][data-soft-blur="1"] {
@@ -1258,7 +1258,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: max-content 1fr;
-    transition: grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
     margin-bottom: var(--bs-gap-item);
     padding: 0;
     border: 0;
@@ -1382,15 +1382,15 @@
   }
 
   .chat-source-badge:nth-child(1) {
-    z-index: 3;
+    z-index: var(--biliscript-z-raised-3);
   }
 
   .chat-source-badge:nth-child(2) {
-    z-index: 2;
+    z-index: var(--biliscript-z-raised-2);
   }
 
   .chat-source-badge:nth-child(3) {
-    z-index: 1;
+    z-index: var(--biliscript-z-raised);
   }
 
   .chat-source-badge[data-tone="1"] {
@@ -1424,7 +1424,7 @@
 
   .chat-thought-chain[data-status="searching"] .chat-thinking-icon {
     color: var(--biliscript-reader-accent);
-    animation: biliscript-thought-pulse 1.5s ease-in-out infinite;
+    animation: biliscript-thought-pulse var(--biliscript-motion-duration-pulse) var(--biliscript-ease-in-out) infinite;
   }
 
   .chat-thinking-icon svg {
@@ -1439,8 +1439,7 @@
     opacity: 1;
     visibility: visible;
     transition:
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      visibility 0s linear 0s;
+      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
   }
 
   .chat-thought-chain-collapsed .chat-thought-chain-body {
@@ -1449,13 +1448,13 @@
     pointer-events: none;
     transition:
       opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      visibility 0s linear var(--biliscript-motion-duration-spring-crisp, 320ms);
+      visibility calc(var(--biliscript-motion-duration-instant) * 0) var(--biliscript-motion-duration-spring-crisp);
   }
 
   .chat-thought-chain-inner {
     padding-top: var(--biliscript-space-sm);
     transform: translateY(0);
-    transition: transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-thought-chain-collapsed .chat-thought-chain-inner {
@@ -1570,13 +1569,13 @@
     height: 5px;
     background: var(--biliscript-reader-surface-3);
     border: 2px solid var(--biliscript-reader-accent);
-    animation: biliscript-thought-pulse 1.2s ease-in-out infinite;
+    animation: biliscript-thought-pulse var(--biliscript-motion-duration-pulse) var(--biliscript-ease-in-out) infinite;
   }
 
   .chat-thought-step.is-running .chat-thought-step-chevron,
   .chat-thought-step.is-running .chat-thought-step-icon {
     color: var(--biliscript-reader-accent);
-    animation: biliscript-thought-pulse 1.2s ease-in-out infinite;
+    animation: biliscript-thought-pulse var(--biliscript-motion-duration-pulse) var(--biliscript-ease-in-out) infinite;
   }
 
   .chat-thought-step.is-failed .chat-thought-step-dot {
@@ -1641,9 +1640,8 @@
     opacity: 1;
     visibility: visible;
     transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      visibility 0s linear 0s;
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
   }
 
   .chat-thought-step.is-step-collapsed .chat-thought-step-panel {
@@ -1652,16 +1650,16 @@
     visibility: hidden;
     pointer-events: none;
     transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
       opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      visibility 0s linear var(--biliscript-motion-duration-spring-crisp, 320ms);
+      visibility calc(var(--biliscript-motion-duration-instant) * 0) var(--biliscript-motion-duration-spring-crisp);
   }
 
   .chat-thought-step-panel-inner {
     min-height: 0;
     overflow: clip;
     transform: translateY(0);
-    transition: transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-thought-step.is-step-collapsed .chat-thought-step-panel-inner {
@@ -1702,7 +1700,7 @@
     display: none;
     flex: none;
     color: var(--select-arrow-color, var(--biliscript-reader-faint));
-    transition: transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-thinking-collapsible .chat-thinking-chevron {
@@ -1757,7 +1755,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: background 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-msg-retry-subtitle-btn:hover:not(:disabled),
@@ -1796,7 +1794,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: background 0.15s ease-out, color 0.15s ease-out, opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out), transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy);
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out), transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy);
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -1861,7 +1859,7 @@
   }
 
   .chat-msg-assistant p {
-    margin: 0 0 var(--biliscript-chat-paragraph-spacing, 12px);
+    margin: 0 0 var(--biliscript-chat-paragraph-spacing, var(--biliscript-space-md));
     text-wrap: pretty;
   }
 
@@ -1870,11 +1868,11 @@
   }
 
   .chat-msg-assistant .chat-stream-stable:not(:has(+ .chat-stream-tail:empty)) > p:last-child {
-    margin-bottom: var(--biliscript-chat-paragraph-spacing, 12px);
+    margin-bottom: var(--biliscript-chat-paragraph-spacing, var(--biliscript-space-md));
   }
 
   .chat-stream-reveal {
-    animation: biliscript-stream-reveal-opacity 140ms var(--biliscript-reader-ease-out) both;
+    animation: biliscript-stream-reveal-opacity var(--biliscript-motion-duration-fast) var(--biliscript-reader-ease-out) both;
   }
 
   .chat-stream-reveal[data-soft-blur="1"] {
@@ -1922,14 +1920,14 @@
 
   .chat-msg-assistant ul,
   .chat-msg-assistant ol {
-    margin: var(--bs-gap-detail) 0 var(--biliscript-chat-paragraph-spacing, 12px);
+    margin: var(--bs-gap-detail) 0 var(--biliscript-chat-paragraph-spacing, var(--biliscript-space-md));
     padding-left: var(--biliscript-space-xl);
   }
 
   .chat-msg-assistant .biliscript-md-code,
   .chat-msg-assistant pre,
   .chat-msg-assistant .biliscript-md-graphic-card {
-    margin: var(--bs-gap-related) 0 var(--biliscript-chat-paragraph-spacing, 12px);
+    margin: var(--bs-gap-related) 0 var(--biliscript-chat-paragraph-spacing, var(--biliscript-space-md));
   }
 
   .chat-msg-assistant ul.contains-task-list {
@@ -1980,7 +1978,7 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     cursor: pointer;
-    transition: color 140ms ease-out;
+    transition: color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-timestamp-link:hover {
@@ -1990,7 +1988,7 @@
 
   .chat-timestamp-tooltip {
     position: absolute;
-    z-index: 22;
+    z-index: calc(var(--biliscript-z-header) + 2);
     box-sizing: border-box;
     max-width: min(320px, calc(100% - 8px));
     padding: var(--biliscript-space-sm) var(--biliscript-space-md);
@@ -2220,7 +2218,7 @@
     height: 1.12em;
     margin-left: var(--bs-gap-detail);
     vertical-align: -0.18em;
-    animation: biliscript-chat-pulse-in 0.22s ease-out both;
+    animation: biliscript-chat-pulse-in var(--biliscript-motion-duration-normal) var(--biliscript-ease-out) both;
   }
 
   .chat-msg-cursor i {
@@ -2228,15 +2226,15 @@
     height: 3.5px;
     border-radius: var(--biliscript-radius-circle);
     background: var(--biliscript-reader-accent);
-    animation: biliscript-chat-pulse-wave 1.25s ease-in-out infinite;
+    animation: biliscript-chat-pulse-wave var(--biliscript-motion-duration-pulse) var(--biliscript-ease-in-out) infinite;
   }
 
   .chat-msg-cursor i:nth-child(2) {
-    animation-delay: 0.16s;
+    animation-delay: calc(var(--biliscript-motion-duration-spring-crisp) / 2);
   }
 
   .chat-msg-cursor i:nth-child(3) {
-    animation-delay: 0.32s;
+    animation-delay: var(--biliscript-motion-duration-spring-crisp);
   }
 
   .chat-msg-error {
@@ -2288,14 +2286,14 @@
     grid-template-rows: 1fr;
     opacity: 1;
     transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      opacity var(--biliscript-reader-duration-fast) ease-out;
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      opacity var(--biliscript-reader-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-messages > .chat-notice-shell {
     position: sticky;
     top: 10px;
-    z-index: 1;
+    z-index: var(--biliscript-z-raised);
   }
 
   .chat-notice-shell-inner {
@@ -2321,7 +2319,7 @@
     align-self: stretch;
     position: sticky;
     top: 10px;
-    z-index: 1;
+    z-index: var(--biliscript-z-raised);
     margin-bottom: var(--bs-gap-detail);
     padding: var(--biliscript-space-sm) var(--biliscript-space-md);
     border: 1px solid var(--biliscript-reader-border);
@@ -2401,7 +2399,7 @@
     font-size: var(--btn-font-size);
     text-decoration: none;
     line-height: 1.3;
-    transition: background 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out, transform 100ms ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .chat-context-notice.has-action-bar .chat-notice-secondary-link:hover,
@@ -2485,9 +2483,9 @@
     padding: 0 0 var(--biliscript-space-sm);
     opacity: 1;
     transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      opacity var(--biliscript-reader-duration-fast) ease-out,
-      padding var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      opacity var(--biliscript-reader-duration-fast) var(--biliscript-ease-out),
+      padding var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-native-video-bar-inner {
@@ -2529,7 +2527,7 @@
     font-weight: 600;
     line-height: 1.4;
     cursor: pointer;
-    transition: background 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-native-video-toggle:hover:not(:disabled):not(.is-disabled) {
@@ -2594,7 +2592,7 @@
     background: var(--biliscript-reader-surface-2);
     opacity: 1;
     transform: translateY(0);
-    transition: opacity 130ms ease-out, transform 140ms var(--biliscript-reader-ease-spring), display 130ms ease-out;
+    transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-fast) var(--biliscript-reader-ease-spring), display var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
     transition-behavior: allow-discrete;
   }
 
@@ -2641,7 +2639,7 @@
     font: inherit;
     font-size: var(--biliscript-font-size-sm);
     cursor: pointer;
-    transition: background 0.15s ease-out, color 0.15s ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-live-status-actions button:hover:not(:disabled) {
@@ -2758,7 +2756,7 @@
     font-size: var(--biliscript-font-size-sm);
     white-space: nowrap;
     cursor: pointer;
-    transition: background 0.15s ease-out, color 0.15s ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-batch-bar-btn:hover:not(:disabled) {
@@ -2791,7 +2789,7 @@
     box-sizing: border-box;
     padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
     border: 0;
-    border-radius: max(0px, calc(var(--biliscript-radius-batch-bar) - var(--batch-bar-padding) - 1px));
+    border-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-batch-bar) - var(--batch-bar-padding) - 1px));
     corner-shape: var(--biliscript-corner-shape);
     background: transparent;
     color: var(--biliscript-reader-text);
@@ -2799,7 +2797,7 @@
     font-size: var(--biliscript-font-size-sm);
     text-align: left;
     cursor: pointer;
-    transition: background 0.15s ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-batch-summary-item:hover {
@@ -2965,7 +2963,7 @@
 
   .chat-scroll-bottom {
     position: absolute;
-    z-index: 5;
+    z-index: calc(var(--biliscript-z-raised-3) + 2);
     right: 0;
     bottom: calc(100% + 6px);
     width: 34px;
@@ -2980,7 +2978,7 @@
     box-shadow: var(--biliscript-reader-shadow);
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background 0.15s, color 0.15s, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background var(--biliscript-motion-duration-fast), color var(--biliscript-motion-duration-fast), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-scroll-bottom[data-biliscript-closing="1"] {
@@ -3015,7 +3013,7 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-tools-btn svg {
@@ -3031,7 +3029,7 @@
     position: absolute;
     left: 0;
     bottom: calc(100% + 10px);
-    z-index: 30;
+    z-index: var(--biliscript-z-floating);
     box-sizing: border-box;
     min-width: 224px;
     width: max-content;
@@ -3044,7 +3042,7 @@
     background: var(--biliscript-reader-popover-bg);
     -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
     backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
-    box-shadow: var(--biliscript-reader-shadow, 0 8px 24px rgba(var(--biliscript-primitive-color-black-rgb), 0.14));
+    box-shadow: var(--biliscript-shadow-popover);
     display: flex;
     flex-direction: column;
     gap: 0;
@@ -3102,7 +3100,7 @@
     font-size: var(--select-option-font-size, var(--biliscript-font-size-base));
     line-height: 1.3;
     cursor: pointer;
-    transition: background 0.15s ease-out, color 0.15s ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-tools-note-main {
@@ -3123,7 +3121,7 @@
     width: 16px;
     height: 16px;
     color: var(--biliscript-reader-muted);
-    transition: color 0.15s ease-out;
+    transition: color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-tools-note-label {
@@ -3179,7 +3177,7 @@
     transition:
       grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
       opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      visibility 0s linear var(--biliscript-motion-duration-spring-crisp);
+      visibility calc(var(--biliscript-motion-duration-instant) * 0) var(--biliscript-motion-duration-spring-crisp);
   }
 
   .chat-tools-note-presets[hidden] {
@@ -3193,8 +3191,7 @@
     visibility: visible;
     transition:
       grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      visibility 0s linear 0s;
+      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
   }
 
   @starting-style {
@@ -3261,7 +3258,7 @@
     line-height: 1.3;
     text-align: left;
     cursor: pointer;
-    transition: background 0.12s, color 0.12s;
+    transition: background var(--biliscript-motion-duration-instant), color var(--biliscript-motion-duration-instant);
   }
 
   .chat-note-preset-item::after {
@@ -3306,7 +3303,7 @@
     line-height: 1.3;
     text-align: left;
     cursor: pointer;
-    transition: background 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-attach-btn svg,
@@ -3322,7 +3319,7 @@
     stroke-linecap: round;
     stroke-linejoin: round;
     color: var(--biliscript-reader-muted);
-    transition: color 0.15s ease-out;
+    transition: color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-tools-item-label {
@@ -3390,7 +3387,7 @@
     line-height: 1.3;
     text-align: left;
     cursor: pointer;
-    transition: background 0.12s, border-color 0.12s, color 0.12s;
+    transition: background var(--biliscript-motion-duration-instant), border-color var(--biliscript-motion-duration-instant), color var(--biliscript-motion-duration-instant);
   }
 
   .chat-mcp-row:has(.chat-mcp-expand-toggle:not([hidden])) .chat-mcp-toggle-pill {
@@ -3486,7 +3483,7 @@
     font: inherit;
     font-size: var(--biliscript-font-size-sm);
     cursor: pointer;
-    transition: background 0.12s, color 0.12s, border-color 0.12s;
+    transition: background var(--biliscript-motion-duration-instant), color var(--biliscript-motion-duration-instant), border-color var(--biliscript-motion-duration-instant);
   }
 
   .chat-mcp-mini-btn:hover:not(:disabled) {
@@ -3527,7 +3524,7 @@
     color: var(--biliscript-reader-text);
     font-size: var(--biliscript-font-size-sm);
     cursor: pointer;
-    transition: background 0.12s;
+    transition: background var(--biliscript-motion-duration-instant);
   }
 
   .chat-mcp-server-item:hover {
@@ -3580,16 +3577,16 @@
   }
 
   .chat-web-search-pill:is(.is-spinning-on, .is-spinning-off) .chat-web-search-meridian-a {
-    animation: biliscript-web-search-meridian-a 370ms cubic-bezier(0.76, 0.69, 0.27, 1) 130ms;
+    animation: biliscript-web-search-meridian-a var(--biliscript-motion-duration-slow) var(--biliscript-ease-in-out) var(--biliscript-motion-duration-fast);
   }
 
   .chat-web-search-pill:is(.is-spinning-on, .is-spinning-off) .chat-web-search-meridian-b {
-    animation: biliscript-web-search-meridian-b 410ms cubic-bezier(0.75, 0.17, 0.35, 0.81) 90ms;
+    animation: biliscript-web-search-meridian-b var(--biliscript-motion-duration-slow) var(--biliscript-ease-in-out) var(--biliscript-motion-duration-instant);
   }
 
   .chat-web-search-pill:is(.is-spinning-on, .is-spinning-off) .chat-web-search-meridian-c {
     opacity: 1;
-    animation: biliscript-web-search-meridian-c 340ms cubic-bezier(0.73, 0.06, 0.25, 0.53) 160ms;
+    animation: biliscript-web-search-meridian-c var(--biliscript-motion-duration-slow) var(--biliscript-ease-in-out) var(--biliscript-motion-duration-fast);
   }
 
   .chat-web-search-pill.is-spinning-off .chat-web-search-meridian {
@@ -3612,7 +3609,7 @@
   .chat-input-card:focus-within,
   .chat-input-card.is-drag-over {
     border-color: var(--chat-input-focus-border, var(--biliscript-reader-accent));
-    box-shadow: var(--chat-input-focus-ring, 0 0 0 2px var(--biliscript-reader-accent-soft));
+    box-shadow: var(--chat-input-focus-ring, var(--biliscript-shadow-focus));
   }
 
   .chat-composer-strip {
@@ -3622,7 +3619,7 @@
     min-width: 0;
     opacity: 0;
     transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
       opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
   }
 
@@ -3638,7 +3635,7 @@
     min-height: 0;
     overflow: hidden;
     transform: translateY(-4px);
-    transition: transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-composer-strip[data-expanded="true"] > .chat-composer-strip-inner {
@@ -3669,7 +3666,7 @@
 
   .chat-selection-quote-pop {
     position: absolute;
-    z-index: 8;
+    z-index: calc(var(--biliscript-z-sticky) - 2);
     display: inline-flex;
     align-items: center;
     padding: var(--biliscript-space-xs);
@@ -3679,9 +3676,7 @@
     background: var(--biliscript-reader-popover-bg);
     -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(18px) saturate(160%));
     backdrop-filter: var(--biliscript-reader-glass-filter, blur(18px) saturate(160%));
-    box-shadow:
-      0 10px 28px rgba(var(--biliscript-primitive-color-black-rgb), 0.18),
-      var(--biliscript-reader-fine-border, inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-black-rgb), 0.12));
+    box-shadow: var(--biliscript-shadow-popover);
     transform-origin: bottom center;
   }
 
@@ -3709,7 +3704,7 @@
     white-space: nowrap;
     cursor: pointer;
     box-shadow: none;
-    transition: transform 100ms ease-out, background 120ms ease, color 120ms ease;
+    transition: transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .chat-selection-quote-btn:hover {
@@ -3780,7 +3775,7 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background 120ms ease-out, color 120ms ease-out;
+    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .chat-quote-bar-remove:hover,
@@ -3825,7 +3820,7 @@
     color: var(--biliscript-reader-muted);
     font: inherit;
     cursor: pointer;
-    transition: background 0.15s ease-out, color 0.15s ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-subtitle-wait-cancel:hover:not(:disabled) {
@@ -3901,7 +3896,7 @@
 
   .chat-image-skeleton {
     border: 1px solid var(--biliscript-reader-border);
-    animation: biliscript-chat-image-pending 1s ease-in-out infinite alternate;
+    animation: biliscript-chat-image-pending var(--biliscript-motion-duration-pulse) var(--biliscript-ease-in-out) infinite alternate;
   }
 
   .chat-image-open {
@@ -3939,7 +3934,7 @@
     font-size: var(--biliscript-font-size-sm);
     line-height: 1;
     cursor: pointer;
-    transition: color 0.15s ease-out, transform 100ms ease-out;
+    transition: color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .chat-image-remove::after {
@@ -3977,7 +3972,7 @@
   }
 
   .chat-file-chip.is-pending {
-    animation: biliscript-chat-image-pending 1s ease-in-out infinite alternate;
+    animation: biliscript-chat-image-pending var(--biliscript-motion-duration-pulse) var(--biliscript-ease-in-out) infinite alternate;
   }
 
   .chat-file-chip-open,
@@ -3989,7 +3984,7 @@
     font: inherit;
     font-size: var(--biliscript-font-size-sm);
     cursor: pointer;
-    transition: background 0.15s ease-out, color 0.15s ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-file-chip-open {
@@ -4155,7 +4150,7 @@
     overflow: hidden;
     white-space: nowrap;
     max-width: 100%;
-    transition: background 0.15s ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-model-chip:hover:not(:disabled),
@@ -4209,7 +4204,7 @@
     stroke-width: var(--select-arrow-stroke-width, 1.75);
     stroke-linecap: round;
     stroke-linejoin: round;
-    transition: transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-model-chip.is-open > svg {
@@ -4231,7 +4226,7 @@
     background: var(--chat-input-send-bg, var(--biliscript-reader-accent));
     color: var(--chat-input-send-color, var(--biliscript-reader-on-fill));
     cursor: pointer;
-    transition: background 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-chip:focus-visible,
@@ -4274,7 +4269,7 @@
     filter: blur(var(--biliscript-motion-blur-transient, 0px));
     transition:
       opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      transform var(--biliscript-motion-duration-spring-crisp, 240ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
+      transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
       filter var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
   }
 
@@ -4291,9 +4286,9 @@
   }
 
   .chat-model-panel {
-    --chat-model-option-radius: max(0px, calc(var(--biliscript-radius-panel) - var(--biliscript-space-md) - 1px));
+    --chat-model-option-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-panel) - var(--biliscript-space-md) - 1px));
     position: absolute;
-    z-index: 10;
+    z-index: var(--biliscript-z-sticky);
     left: auto;
     right: 0;
     bottom: calc(100% + 6px);
@@ -4334,7 +4329,7 @@
   .chat-note-draft-drawer {
     position: absolute;
     inset: -12px -14px -14px -14px;
-    z-index: 30;
+    z-index: var(--biliscript-z-floating);
     display: flex;
     flex-direction: column;
     background: transparent;
@@ -4354,7 +4349,7 @@
     position: absolute;
     top: 0;
     inset-inline: 0;
-    z-index: 10;
+    z-index: var(--biliscript-z-sticky);
     padding-inline: var(--biliscript-space-md);
   }
 
@@ -4418,7 +4413,7 @@
     border: 1px solid var(--pill-indicator-border, transparent);
     box-shadow: var(--pill-indicator-shadow);
     pointer-events: none;
-    z-index: 1;
+    z-index: var(--biliscript-z-raised);
     transform-origin: center center;
     will-change: transform;
     transform: translate3d(var(--pill-pad-x), 0, 0);
@@ -4437,7 +4432,7 @@
     height: calc(100% + 42px);
     display: block;
     pointer-events: none;
-    z-index: 3;
+    z-index: var(--biliscript-z-raised-3);
     opacity: 0;
   }
 
@@ -4452,7 +4447,7 @@
 
   .chat-note-draft-mode-btn {
     position: relative;
-    z-index: 2;
+    z-index: var(--biliscript-z-raised-2);
     flex: 1 1 0;
     border: 0;
     min-height: 28px;
@@ -4465,7 +4460,7 @@
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
-    transition: color 180ms ease-out;
+    transition: color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-note-draft-mode-btn:hover,
@@ -4513,7 +4508,7 @@
     color: var(--biliscript-reader-text);
     overflow-y: auto;
     position: relative;
-    z-index: 1;
+    z-index: var(--biliscript-z-raised);
   }
 
   .chat-note-draft-editor {
@@ -4554,7 +4549,7 @@
     display: flex;
     flex-direction: column;
     gap: 0;
-    padding: calc(var(--biliscript-subpage-nav-height, 52px) + var(--biliscript-space-xs)) var(--biliscript-space-sm) var(--biliscript-space-md);
+    padding: calc(var(--biliscript-subpage-nav-height) + var(--biliscript-space-xs)) var(--biliscript-space-sm) var(--biliscript-space-md);
   }
 
   .chat-history-empty,
@@ -4642,7 +4637,7 @@
     font-size: var(--select-option-font-size, var(--biliscript-font-size-base));
     text-align: left;
     cursor: pointer;
-    transition: background 0.15s ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-model-option:hover {
@@ -4713,7 +4708,7 @@
   .chat-note-draft-editor[data-biliscript-closing="1"] {
     display: block;
     pointer-events: none;
-    z-index: 0;
+    z-index: var(--biliscript-z-base);
   }
 
   .chat-history-clear-btn {
@@ -4730,7 +4725,7 @@
     height: 32px;
     padding: 0 var(--biliscript-space-md);
     border-radius: var(--btn-radius);
-    transition: background 150ms ease-out, color 150ms ease-out, transform 100ms ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .chat-history-clear-btn[hidden] {
@@ -4798,9 +4793,7 @@
   .chat-history-item.is-active:hover {
     background: var(--biliscript-reader-card);
     border-color: rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.06);
-    box-shadow:
-      0 1px 4px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.1),
-      inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.9);
+    box-shadow: var(--biliscript-shadow-xs);
   }
 
   .chat-history-item.is-live-match {
@@ -4835,7 +4828,7 @@
     display: flex;
     flex-direction: column;
     transition: color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+      transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-history-item:hover .chat-history-open,
@@ -4917,7 +4910,7 @@
 
   .chat-history-site-link {
     cursor: pointer;
-    transition: border-color 150ms ease-out, background 150ms ease-out, color 150ms ease-out;
+    transition: border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
   .chat-history-site-link:hover {
@@ -4977,12 +4970,12 @@
     font: inherit;
     font-size: var(--btn-font-size);
     cursor: pointer;
-    transition: background 150ms ease-out, color 150ms ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   @media (pointer: coarse) {
     .chat-history-list {
-      padding-top: calc(var(--biliscript-subpage-nav-height, 52px) + var(--biliscript-space-md));
+      padding-top: calc(var(--biliscript-subpage-nav-height) + var(--biliscript-space-md));
     }
 
     .chat-history-clear-btn {
@@ -5119,7 +5112,7 @@
     background: var(--biliscript-reader-accent-soft);
     border-radius: var(--biliscript-radius-xs);
     corner-shape: var(--biliscript-corner-shape);
-    box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft);
+    box-shadow: var(--biliscript-shadow-focus);
   }
 
   #biliscript-reading-chat-input {
@@ -5207,7 +5200,7 @@
   }
 
   .chat-sources-layer {
-    z-index: 40;
+    z-index: var(--biliscript-z-dropdown);
     overflow: hidden;
     display: flex;
     align-items: flex-end;
@@ -5341,7 +5334,7 @@
 
   .chat-search-preview {
     position: absolute;
-    z-index: 20;
+    z-index: var(--biliscript-z-header);
     max-width: min(320px, calc(100% - 8px));
     box-sizing: border-box;
     padding: var(--biliscript-space-sm) var(--biliscript-space-md);
@@ -5514,10 +5507,9 @@
     opacity: 1;
     visibility: visible;
     transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
       opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      margin-top var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      visibility 0s linear 0s;
+      margin-top var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-tool-approval-actions[hidden] {
@@ -5528,10 +5520,10 @@
     visibility: hidden;
     pointer-events: none;
     transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
       opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      margin-top var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-      visibility 0s linear var(--biliscript-motion-duration-spring-crisp, 320ms);
+      margin-top var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      visibility calc(var(--biliscript-motion-duration-instant) * 0) var(--biliscript-motion-duration-spring-crisp);
   }
 
   .chat-tool-approval-actions-inner {
@@ -5543,7 +5535,7 @@
     gap: var(--bs-gap-related);
     padding-top: var(--biliscript-space-xs);
     transform: translateY(0);
-    transition: transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-tool-approval-actions[hidden] .chat-tool-approval-actions-inner {
@@ -5567,7 +5559,7 @@
     font-weight: 500;
     line-height: 1.4;
     cursor: pointer;
-    transition: background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out, filter 150ms ease-out, transform 100ms ease-out;
+    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), filter var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .chat-tool-approval-btn:hover:not(:disabled),
@@ -5614,7 +5606,7 @@
     left: 0;
     right: 0;
     bottom: calc(100% + 8px);
-    z-index: 35;
+    z-index: calc(var(--biliscript-z-floating) + 5);
     box-sizing: border-box;
     max-height: 260px;
     overflow-y: auto;
@@ -5625,7 +5617,7 @@
     background: var(--biliscript-reader-popover-bg);
     -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
     backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
-    box-shadow: var(--biliscript-reader-shadow, 0 8px 24px rgba(var(--biliscript-primitive-color-black-rgb), 0.14));
+    box-shadow: var(--biliscript-shadow-popover);
     display: flex;
     flex-direction: column;
     gap: 0;
@@ -5649,7 +5641,7 @@
     left: 0;
     width: 0;
     height: 0;
-    z-index: 0;
+    z-index: var(--biliscript-z-base);
     pointer-events: none;
     border-radius: var(--select-option-radius, var(--biliscript-radius-panel-inner));
     corner-shape: var(--biliscript-corner-shape);
@@ -5660,7 +5652,7 @@
 
   .chat-slash-item {
     position: relative;
-    z-index: 1;
+    z-index: var(--biliscript-z-raised);
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -5676,7 +5668,7 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
-    transition: background 120ms ease-out, color 120ms ease-out;
+    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .chat-slash-item:hover {
@@ -5734,7 +5726,7 @@
 
   .chat-slash-empty {
     position: relative;
-    z-index: 1;
+    z-index: var(--biliscript-z-raised);
     padding: var(--biliscript-space-md);
     font-size: var(--biliscript-font-size-sm);
     color: var(--biliscript-reader-muted);
@@ -5754,7 +5746,7 @@
 
   .chat-mention-group {
     position: relative;
-    z-index: 1;
+    z-index: var(--biliscript-z-raised);
     padding: var(--biliscript-space-xs) var(--biliscript-space-md) var(--biliscript-space-xs);
     font-size: var(--biliscript-font-size-sm);
     font-family: var(--biliscript-reader-font-sans);
@@ -5819,7 +5811,7 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background 120ms ease-out, color 120ms ease-out;
+    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .chat-mention-pill-remove:hover {
@@ -5981,7 +5973,7 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background 120ms ease-out, color 120ms ease-out;
+    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .chat-msg-edit-quote-remove:hover,
@@ -6064,7 +6056,7 @@
     font-size: var(--biliscript-font-size-sm);
     font-weight: 500;
     cursor: pointer;
-    transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out, filter 120ms ease-out, opacity 120ms ease-out, transform 100ms ease-out;
+    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), filter var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), opacity var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .chat-msg-edit-cancel-btn:active:not(:disabled),
@@ -6395,7 +6387,7 @@
 }
 
 #biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-model-panel {
-  --chat-model-option-radius: max(0px, calc(var(--biliscript-radius-panel) - var(--biliscript-space-md)));
+  --chat-model-option-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-panel) - var(--biliscript-space-md)));
 }
 
 #biliscript-reading-view .biliscript-reading-chat .chat-thinking-single-pill:disabled:not([aria-busy="true"], [data-busy="1"]) {
@@ -6423,7 +6415,7 @@
 
 @media (forced-colors: active) {
   #biliscript-reading-view[id] .biliscript-reading-chat .chat-model-panel {
-    --chat-model-option-radius: max(0px, calc(var(--biliscript-radius-panel) - var(--biliscript-space-md) - 1px));
+    --chat-model-option-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-panel) - var(--biliscript-space-md) - 1px));
   }
 
   #biliscript-reading-view#biliscript-reading-view .biliscript-reading-chat .chat-history-item.is-active,
@@ -6485,9 +6477,6 @@
 #biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-history-item.is-active,
 #biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-history-item.is-active:hover {
   border-color: rgba(var(--biliscript-primitive-color-white-rgb), 0.1);
-  box-shadow:
-    0 2px 6px rgba(var(--biliscript-primitive-color-black-rgb), 0.34),
-    inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.14);
 }
 
 #biliscript-reading-view[data-biliscript-reduce-transparency="1"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-history-item.is-active,
@@ -6601,7 +6590,7 @@ dialog.chat-image-viewer,
 dialog.chat-text-viewer {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: var(--biliscript-z-host-yield-low, var(--biliscript-primitive-z-host-yield-low));
   width: 100%;
   height: 100%;
   max-width: none;
@@ -6630,7 +6619,7 @@ dialog.chat-text-viewer::backdrop {
   -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(6px));
   backdrop-filter: var(--biliscript-reader-glass-filter, blur(6px));
   opacity: 1;
-  transition: opacity 160ms ease-out;
+  transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
 }
 
 dialog.chat-text-viewer::backdrop {
@@ -6640,7 +6629,7 @@ dialog.chat-text-viewer::backdrop {
 dialog.chat-image-viewer[data-biliscript-closing="1"]::backdrop,
 dialog.chat-text-viewer[data-biliscript-closing="1"]::backdrop {
   opacity: 0;
-  transition: opacity 140ms ease-out;
+  transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
 }
 
 @starting-style {
@@ -6662,7 +6651,7 @@ dialog.chat-text-viewer[data-biliscript-closing="1"]::backdrop {
 
 dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   opacity: 0;
-  transition: opacity 120ms ease-out;
+  transition: opacity var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
 }
 
 .chat-image-viewer-close {
@@ -6680,7 +6669,7 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   background: rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.45);
   color: var(--biliscript-primitive-color-white, white);
   cursor: pointer;
-  transition: background 150ms ease-out, border-color 150ms ease-out, transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+  transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
 }
 
 .chat-image-viewer-close svg {
@@ -6696,7 +6685,7 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 
 .chat-image-viewer-close:active {
   transform: scale(var(--biliscript-reader-press-scale, 0.97));
-  transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+  transition: transform calc(var(--biliscript-motion-duration-fast) * 0.5) var(--biliscript-ease-out);
 }
 
 .chat-image-viewer-close:focus-visible {
@@ -6741,7 +6730,7 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   background: var(--biliscript-reader-surface, var(--biliscript-reader-card));
   color: var(--biliscript-reader-text);
   overflow: hidden;
-  box-shadow: var(--biliscript-reader-shadow, 0 12px 32px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.22));
+  box-shadow: var(--biliscript-shadow-modal);
 }
 
 .chat-text-viewer-head {
@@ -6804,7 +6793,7 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   background: transparent;
   color: var(--biliscript-reader-muted);
   cursor: pointer;
-  transition: background 0.15s ease-out, color 0.15s ease-out;
+  transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
 }
 
 .chat-text-viewer-action-btn:hover {
