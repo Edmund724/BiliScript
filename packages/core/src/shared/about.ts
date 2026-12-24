@@ -111,7 +111,7 @@ export const BILISCRIPT_LICENSE_NAME = "MIT + NO CLAUDE License (MITNC-1.0)";
 export const BILISCRIPT_LICENSE_TEXT = `MIT + NO CLAUDE License (MITNC-1.0)
 SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
-Copyright (c) 2026 haixiong1997
+Copyright (c) 2026 Edmund724
 
 Permission is hereby granted, free of charge, to any person or entity —
 EXCEPT any Excluded Party defined below — obtaining a copy of this
