@@ -344,7 +344,7 @@ body[data-biliscript-reader-mode="1"],
   --biliscript-subpage-nav-height: 52px;
   --biliscript-subpage-nav-fade: 20px;
   --biliscript-subpage-nav-scroll-pad: calc(var(--biliscript-subpage-nav-height, 52px) + var(--biliscript-subpage-nav-fade, 20px) + var(--biliscript-space-sm, 8px));
-  --biliscript-reader-mist-surface: linear-gradient(180deg, rgba(var(--biliscript-primitive-color-blue-mist-top-light-rgb), 0.92), rgba(var(--biliscript-primitive-color-blue-mist-bot-light-rgb), 0.9) 220px);
+  --biliscript-reader-mist-surface: linear-gradient(180deg, var(--biliscript-primitive-color-blue-mist-top-light), var(--biliscript-primitive-color-blue-mist-bot-light) 220px);
   --biliscript-reader-mist-blobs:
     radial-gradient(320px 220px at 15% -25%, rgba(var(--biliscript-primitive-color-blue-blob-l1-rgb), 0.55), rgba(var(--biliscript-primitive-color-blue-blob-l1-rgb), 0)),
     radial-gradient(280px 200px at 88% -15%, rgba(var(--biliscript-primitive-color-blue-blob-l2-rgb), 0.75), rgba(var(--biliscript-primitive-color-blue-blob-l2-rgb), 0)),
@@ -590,7 +590,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
   --biliscript-reader-settings-back-shadow: var(--biliscript-shadow-fab);
   --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-settings-nav-bg);
   --biliscript-subpage-nav-btn-shadow: var(--biliscript-reader-settings-back-shadow);
-  --biliscript-reader-mist-surface: linear-gradient(180deg, rgba(var(--biliscript-primitive-color-blue-mist-top-dark-rgb), 0.88), rgba(var(--biliscript-primitive-color-dark-gray-950-rgb), 0.84) 180px);
+  --biliscript-reader-mist-surface: linear-gradient(180deg, var(--biliscript-primitive-color-blue-mist-top-dark), var(--biliscript-primitive-color-dark-gray-950) 180px);
   --biliscript-reader-mist-blobs:
     radial-gradient(320px 220px at 15% -25%, rgba(var(--biliscript-primitive-color-blue-blob-d1-rgb), 0.28), rgba(var(--biliscript-primitive-color-blue-blob-d1-rgb), 0)),
     radial-gradient(280px 200px at 88% -15%, rgba(var(--biliscript-primitive-color-blue-blob-d2-rgb), 0.22), rgba(var(--biliscript-primitive-color-blue-blob-d2-rgb), 0)),
@@ -862,7 +862,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     --biliscript-reader-settings-back-shadow: var(--biliscript-shadow-fab);
     --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-settings-nav-bg);
     --biliscript-subpage-nav-btn-shadow: var(--biliscript-reader-settings-back-shadow);
-    --biliscript-reader-mist-surface: linear-gradient(180deg, rgba(var(--biliscript-primitive-color-blue-mist-top-dark-rgb), 0.88), rgba(var(--biliscript-primitive-color-dark-gray-950-rgb), 0.84) 180px);
+    --biliscript-reader-mist-surface: linear-gradient(180deg, var(--biliscript-primitive-color-blue-mist-top-dark), var(--biliscript-primitive-color-dark-gray-950) 180px);
     --pill-track-bg: var(--biliscript-primitive-color-dark-gray-900);
     --pill-track-border: rgba(var(--biliscript-primitive-color-white-rgb), 0.10);
     --pill-track-shadow: none;
