@@ -2,22 +2,16 @@
   color-scheme: light dark;
   accent-color: var(--biliscript-reader-accent);
   --onboarding-field-bg: var(--biliscript-reader-surface);
-  --onboarding-field-drop-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05);
-  --onboarding-field-inset-highlight: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
 }
 
 :root[data-biliscript-onboarding="1"][data-theme="dark"] {
   color-scheme: dark;
   --onboarding-field-bg: var(--biliscript-reader-surface-2);
-  --onboarding-field-drop-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3);
-  --onboarding-field-inset-highlight: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
 }
 
 @media (prefers-color-scheme: dark) {
   :root[data-biliscript-onboarding="1"]:not([data-theme]) {
     --onboarding-field-bg: var(--biliscript-reader-surface-2);
-    --onboarding-field-drop-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3);
-    --onboarding-field-inset-highlight: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
   }
 }
 
@@ -59,7 +53,7 @@ body.onboarding-page {
 .onboarding-backdrop {
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: var(--biliscript-z-behind);
   background: var(--biliscript-reader-mist-surface);
   pointer-events: none;
 }
@@ -80,7 +74,7 @@ body.onboarding-page {
 .onboarding-topbar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: var(--biliscript-z-header);
   isolation: isolate;
   display: flex;
   align-items: center;
@@ -99,11 +93,11 @@ body.onboarding-page {
   content: "";
   position: absolute;
   inset: 0 0 calc(-1 * var(--biliscript-subpage-nav-fade, 20px)) 0;
-  z-index: -1;
+  z-index: var(--biliscript-z-behind);
   pointer-events: none;
   opacity: 0;
   background: var(--biliscript-subpage-scrim-gradient);
-  transition: opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
+  transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out-strong);
 }
 
 .onboarding-topbar[data-biliscript-scrolled="1"]::before {
@@ -173,10 +167,9 @@ body.onboarding-page {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--biliscript-reader-duration-fast) ease-out,
-    color var(--biliscript-reader-duration-fast) ease-out,
-    box-shadow var(--biliscript-reader-duration-fast) ease-out,
-    border-color var(--biliscript-reader-duration-fast) ease-out;
+  transition-property: background-color, color, box-shadow, border-color;
+  transition-duration: var(--biliscript-motion-duration-fast);
+  transition-timing-function: var(--biliscript-ease-out);
 }
 
 .palette-btn::after {
@@ -637,7 +630,7 @@ body.onboarding-page {
   color: var(--biliscript-reader-time-color);
   font-size: var(--biliscript-font-size-base);
   text-decoration: none;
-  transition: color var(--biliscript-reader-duration-fast) ease-out;
+  transition: color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
 }
 
 .helper-link-btn {
@@ -690,16 +683,13 @@ body.onboarding-page {
 ) {
   border-color: transparent;
   background-color: var(--onboarding-field-bg);
-  box-shadow: var(--onboarding-field-drop-shadow),
-    var(--onboarding-field-inset-highlight),
-    var(--biliscript-reader-fine-border);
+  box-shadow: var(--biliscript-shadow-control), var(--biliscript-reader-fine-border);
 }
 
 .onboarding-page :is(input[type="text"], input[type="url"], input[type="password"]):focus {
   outline: none;
   border-color: var(--biliscript-reader-accent);
-  box-shadow: 0 0 0 1px var(--biliscript-reader-accent),
-    0 0 0 3px var(--biliscript-reader-accent-soft);
+  box-shadow: var(--biliscript-shadow-focus-accent);
 }
 
 .onboarding-page select:focus {
@@ -718,18 +708,14 @@ body.onboarding-page {
   input[type="password"]
 ):focus {
   border-color: var(--biliscript-reader-accent);
-  box-shadow: 0 0 0 1px var(--biliscript-reader-accent),
-    0 0 0 3px var(--biliscript-reader-accent-soft),
-    var(--onboarding-field-drop-shadow),
-    var(--onboarding-field-inset-highlight);
+  box-shadow: var(--biliscript-shadow-focus-accent), var(--biliscript-shadow-control);
 }
 
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) select:focus-visible {
   outline: 2px solid var(--biliscript-reader-accent);
   outline-offset: 2px;
   border-color: var(--biliscript-reader-accent);
-  box-shadow: var(--onboarding-field-drop-shadow),
-    var(--onboarding-field-inset-highlight);
+  box-shadow: var(--biliscript-shadow-control);
 }
 
 .onboarding-page :is(input[type="text"], input[type="url"], input[type="password"]):is([aria-invalid="true"], :user-invalid) {
@@ -742,9 +728,7 @@ body.onboarding-page {
   input[type="password"]
 ):is([aria-invalid="true"], :user-invalid) {
   border-color: var(--biliscript-reader-warning);
-  box-shadow: 0 0 0 1px var(--biliscript-reader-warning),
-    var(--onboarding-field-drop-shadow),
-    var(--onboarding-field-inset-highlight);
+  box-shadow: var(--biliscript-shadow-focus-warning), var(--biliscript-shadow-control);
 }
 
 .onboarding-page :is(input[type="text"], input[type="url"], input[type="password"]):is([aria-invalid="true"], :user-invalid):focus,
@@ -754,8 +738,7 @@ body.onboarding-page {
   input[type="password"]
 ):is([aria-invalid="true"], :user-invalid):focus {
   border-color: var(--biliscript-reader-warning);
-  box-shadow: 0 0 0 1px var(--biliscript-reader-warning),
-    0 0 0 3px color-mix(in srgb, var(--biliscript-reader-warning) 16%, transparent);
+  box-shadow: var(--biliscript-shadow-focus-warning);
 }
 
 :root[data-biliscript-onboarding="1"][data-palette="editorial"] :is(
@@ -788,9 +771,8 @@ body.onboarding-page {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  transition:
-    grid-template-rows 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-    opacity 150ms var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+  transition: grid-template-rows var(--biliscript-motion-duration-fast) var(--biliscript-ease-standard),
+    opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out-strong);
 }
 
 .biliscript-form-error-slot[hidden]:not([data-error-phase="collapsing"]) {
@@ -870,9 +852,9 @@ body.onboarding-page {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color var(--biliscript-reader-duration-fast) ease-out,
-    color var(--biliscript-reader-duration-fast) ease-out,
-    transform 100ms ease-out;
+  transition-property: background-color, transform, color;
+  transition-duration: var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-instant);
+  transition-timing-function: var(--biliscript-ease-out);
 }
 
 .inline-action-btn:hover:not(:disabled) {
@@ -924,7 +906,7 @@ body.onboarding-page {
   content: "▸";
   display: inline-block;
   margin-right: var(--bs-gap-detail);
-  transition: transform var(--biliscript-reader-duration-fast) ease-out;
+  transition: transform var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
 }
 
 .advanced-details[open] .advanced-summary-title::before {
@@ -1002,9 +984,9 @@ body.onboarding-page {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color var(--biliscript-reader-duration-fast) ease-out,
-    color var(--biliscript-reader-duration-fast) ease-out,
-    transform 100ms ease-out;
+  transition-property: background-color, transform, color;
+  transition-duration: var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-instant);
+  transition-timing-function: var(--biliscript-ease-out);
 }
 
 .model-picker-toggle:hover:not(:disabled) {
@@ -1059,7 +1041,7 @@ body.onboarding-page {
 }
 
 :root:not([data-palette="editorial"]) .onboarding-page .custom-select-trigger:not(:disabled, [aria-busy="true"]) {
-  box-shadow: var(--onboarding-field-drop-shadow), var(--onboarding-field-inset-highlight), var(--biliscript-reader-fine-border);
+  box-shadow: var(--biliscript-shadow-control), var(--biliscript-reader-fine-border);
 }
 
 .onboarding-page .custom-select-dropdown,
@@ -1161,8 +1143,7 @@ body.onboarding-page {
 
 .onboarding-page :is(.model-picker-dropdown .model-picker-search-input:focus, .custom-select-dropdown .custom-select-search-input:focus) {
   border-color: var(--biliscript-reader-accent);
-  box-shadow: 0 0 0 1px var(--biliscript-reader-accent),
-    0 0 0 3px var(--biliscript-reader-accent-soft);
+  box-shadow: var(--biliscript-shadow-focus-accent);
 }
 
 .onboarding-page .custom-select-option,
@@ -1255,9 +1236,9 @@ body.onboarding-page {
   font: inherit;
   font-size: var(--biliscript-font-size-base);
   cursor: pointer;
-  transition: background-color var(--biliscript-reader-duration-fast) ease-out,
-    color var(--biliscript-reader-duration-fast) ease-out,
-    transform 100ms ease-out;
+  transition-property: background-color, transform, color;
+  transition-duration: var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-instant);
+  transition-timing-function: var(--biliscript-ease-out);
 }
 
 .key-visibility-btn:hover:not(:disabled) {
@@ -1300,10 +1281,9 @@ body.onboarding-page {
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: filter var(--biliscript-reader-duration-fast) ease-out,
-    background-color var(--biliscript-reader-duration-fast) ease-out,
-    color var(--biliscript-reader-duration-fast) ease-out,
-    transform 100ms ease-out;
+  transition-property: filter, background-color, transform, color;
+  transition-duration: var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-instant);
+  transition-timing-function: var(--biliscript-ease-out);
 }
 
 .btn-primary {
@@ -1463,7 +1443,7 @@ body.onboarding-page {
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
-  transition: color var(--biliscript-reader-duration-fast) ease-out;
+  transition: color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
 }
 
 .cta-text-link:hover {
@@ -1505,7 +1485,7 @@ body.onboarding-page {
   color: var(--biliscript-reader-muted);
   text-decoration: none;
   font-size: var(--biliscript-font-size-base);
-  transition: color var(--biliscript-reader-duration-fast) ease-out;
+  transition: color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
 }
 
 .onboarding-footer a:hover {
@@ -1642,7 +1622,7 @@ body.onboarding-page {
   --bs-scrim-mid: 58%;
   --bs-scrim-end: 80%;
   background: var(--biliscript-subpage-scrim-gradient);
-  transition: opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
+  transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out-strong);
 }
 
 .key-guide-top[data-biliscript-scrolled="1"]::after {
@@ -1707,9 +1687,9 @@ body.onboarding-page {
   font-weight: 500;
   overflow-wrap: anywhere;
   cursor: pointer;
-  transition: background-color var(--biliscript-reader-duration-fast) ease-out,
-    color var(--biliscript-reader-duration-fast) ease-out,
-    border-color var(--biliscript-reader-duration-fast) ease-out;
+  transition-property: background-color, color, border-color;
+  transition-duration: var(--biliscript-motion-duration-fast);
+  transition-timing-function: var(--biliscript-ease-out);
 }
 
 .key-guide-tab:hover {
@@ -1733,7 +1713,7 @@ body.onboarding-page {
   flex-direction: column;
   gap: var(--bs-gap-group);
   padding: var(--biliscript-space-lg) var(--biliscript-space-xl) var(--biliscript-space-xl);
-  scroll-padding-top: calc(var(--biliscript-subpage-nav-fade, 20px) + var(--biliscript-space-sm, 8px));
+  scroll-padding-top: calc(var(--biliscript-subpage-nav-fade, 20px) + var(--biliscript-space-sm));
   overflow-y: auto;
   min-height: 0;
 }
@@ -1863,7 +1843,7 @@ body.onboarding-page {
   border-radius: var(--biliscript-radius-md);
   corner-shape: var(--biliscript-corner-shape);
   overflow: hidden;
-  box-shadow: 0 2px 10px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.08);
+  box-shadow: var(--biliscript-shadow-fab);
 }
 
 :root[data-biliscript-onboarding="1"][data-palette="editorial"] .key-guide-stage {
@@ -1990,6 +1970,10 @@ body.onboarding-page {
     border-bottom: 1px solid CanvasText;
   }
 
+  :root[data-biliscript-onboarding="1"] .onboarding-page .custom-select-trigger:disabled {
+    border-color: GrayText;
+  }
+
   :root[data-biliscript-onboarding="1"] .onboarding-page .onboarding-icon-btn {
     border: 1px solid ButtonText;
     background: ButtonFace;
@@ -2030,7 +2014,7 @@ body.onboarding-page {
   }
 
   .biliscript-form-error-slot {
-    transition: opacity 120ms ease-out;
+    transition: opacity var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .key-visibility-btn,
@@ -2040,6 +2024,7 @@ body.onboarding-page {
   .model-picker-toggle,
   .model-picker-option {
     transition-property: background-color, color, border-color;
+    transition-duration: var(--biliscript-motion-duration-fast);
   }
 
   .key-visibility-btn:active:not(:disabled),

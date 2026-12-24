@@ -1,6 +1,21 @@
 @import "@biliscript/reader/styles/tokens/spacing.css";
 @import "@biliscript/reader/styles/components/overlay-scrollbar.css";
 
+:root,
+#biliscript-host-confirm-portal {
+  --bs-black-rgb: var(--biliscript-primitive-color-black-rgb, 0, 0, 0);
+  --bs-white-rgb: var(--biliscript-primitive-color-white-rgb, 255, 255, 255);
+  --bs-live-glow-rgb: var(--biliscript-primitive-color-blue-blob-d4-rgb, 56, 189, 248);
+  --bs-live-danger-rgb: var(--biliscript-primitive-color-red-500-rgb, 190, 42, 39);
+  --bs-player-fast: var(--biliscript-motion-duration-fast, 150ms);
+  --bs-player-normal: var(--biliscript-motion-duration-normal, 220ms);
+  --bs-player-bounce: var(--biliscript-reader-duration-base, 250ms) var(--biliscript-reader-ease-bounce, cubic-bezier(0.3, 1.2, 0.4, 1));
+  --bs-player-fade: var(--bs-player-fast) var(--bs-player-out);
+  --bs-player-out: var(--biliscript-ease-out, cubic-bezier(0, 0, 0.58, 1));
+  --bs-player-think-motion: var(--biliscript-motion-duration-xl, 480ms) var(--biliscript-ease-in-out, cubic-bezier(0.42, 0, 0.58, 1));
+  --bs-player-standard: var(--biliscript-ease-standard, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
 .biliscript-player-ai-wrap {
   align-items: center;
   display: inline-flex;
@@ -15,19 +30,19 @@
   right: 14px;
   top: 50%;
   transform: translate(8px, -50%);
-  transition: opacity 0.15s ease-out,
-    transform var(--biliscript-reader-duration-base, 250ms) var(--biliscript-reader-ease-bounce, cubic-bezier(0.3, 1.2, 0.4, 1));
+  transition: opacity var(--bs-player-fade),
+    transform var(--bs-player-bounce);
   width: var(--biliscript-player-ai-action-hit-size, 28px);
-  z-index: 30;
+  z-index: var(--biliscript-z-floating, 30);
 }
 
 #movie_player > .biliscript-player-ai-wrap {
-  z-index: 40;
+  z-index: var(--biliscript-z-dropdown, 40);
 }
 
 .bpx-player-container:has(.bpx-player-ending-wrap[data-select="1"])
   :is(.biliscript-player-ai-wrap, .biliscript-watchlater-remove-wrap) {
-  z-index: 56;
+  z-index: calc(var(--biliscript-z-drawer, 60) - 4);
 }
 
 .biliscript-player-ai-wrap.is-active,
@@ -49,7 +64,7 @@
   box-sizing: border-box;
   color: var(
     --biliscript-player-ai-action-color,
-    rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.92)
+    rgba(var(--bs-white-rgb), 0.92)
   );
   display: inline-flex;
   flex: 0 0 auto;
@@ -66,10 +81,9 @@
   position: relative;
   top: 0;
   vertical-align: top;
-  transition:
-    transform 0.15s ease-out,
-    color 0.15s ease-out,
-    opacity 0.15s ease-out;
+  transition-property: transform, color, opacity;
+  transition-duration: var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-out);
 }
 
 #biliscript-player-ai-quick-action svg {
@@ -78,7 +92,7 @@
   display: block;
   flex: 0 0 auto;
   overflow: visible;
-  filter: drop-shadow(0 1px 2px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.48))
+  filter: drop-shadow(0 1px 2px rgba(var(--bs-black-rgb), 0.48))
     drop-shadow(0 0 6px rgba(var(--biliscript-primitive-color-slate-900-rgb, 15, 23, 42), 0.32));
   stroke: currentColor;
   fill: none;
@@ -87,7 +101,7 @@
 }
 
 #biliscript-player-ai-quick-action svg[data-ai-icon="orbit"] g[data-orbit-layer] {
-  transition: opacity 0.15s ease-out;
+  transition: opacity var(--bs-player-fade);
 }
 
 #biliscript-player-ai-quick-action svg[data-ai-icon="orbit"] g[data-orbit-layer="mono"] {
@@ -113,19 +127,19 @@
 #biliscript-player-ai-quick-action:is(:hover, :focus-visible):not(:disabled):not(.is-error)
   svg[data-ai-icon="orbit"]
   circle {
-  fill: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  fill: rgb(var(--bs-white-rgb));
 }
 
 #biliscript-player-ai-quick-action svg[data-ai-icon="orbit"] ellipse {
-  animation: biliscript-player-ai-think-ring-off 0.45s cubic-bezier(0.42, 0, 0.58, 1);
+  animation: biliscript-player-ai-think-ring-off var(--bs-player-think-motion);
 }
 
 #biliscript-player-ai-quick-action svg[data-ai-icon="orbit"] ellipse:nth-of-type(2) {
-  animation-delay: 0.1s;
+  animation-delay: var(--biliscript-motion-duration-instant, 100ms);
 }
 
 #biliscript-player-ai-quick-action svg[data-ai-icon="orbit"] circle {
-  animation: biliscript-player-ai-think-dot-off 0.45s cubic-bezier(0.42, 0, 0.58, 1);
+  animation: biliscript-player-ai-think-dot-off var(--bs-player-think-motion);
 }
 
 #biliscript-player-ai-quick-action:is(:hover, :focus-visible):not(:disabled) svg[data-ai-icon="orbit"] ellipse {
@@ -199,7 +213,7 @@
 
 #biliscript-player-ai-quick-action:disabled:not([aria-busy="true"], [data-busy="1"]) {
   background: transparent;
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.36);
+  color: rgba(var(--bs-white-rgb), 0.36);
   opacity: 1;
   cursor: not-allowed;
   transform: none;
@@ -212,7 +226,7 @@
 }
 
 #biliscript-player-ai-quick-action:focus-visible {
-  outline: 2px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.95);
+  outline: 2px solid rgba(var(--bs-white-rgb), 0.95);
   outline-offset: 2px;
 }
 
@@ -222,11 +236,13 @@
 
 @media (prefers-reduced-motion: reduce) {
   .biliscript-player-ai-wrap {
-    transition: opacity 0.15s ease-out;
+    transition: opacity var(--bs-player-fade);
   }
 
   #biliscript-player-ai-quick-action {
-    transition: color 0.15s ease-out, opacity 0.15s ease-out;
+    transition-property: color, opacity;
+    transition-duration: var(--bs-player-fast);
+    transition-timing-function: var(--bs-player-out);
   }
 
   #biliscript-player-ai-quick-action:active {
@@ -255,10 +271,10 @@
   right: 14px;
   top: calc(50% + 28px);
   transform: translateX(8px);
-  transition: opacity 0.15s ease-out,
-    transform var(--biliscript-reader-duration-base, 250ms) var(--biliscript-reader-ease-bounce, cubic-bezier(0.3, 1.2, 0.4, 1));
+  transition: opacity var(--bs-player-fade),
+    transform var(--bs-player-bounce);
   width: 36px;
-  z-index: 30;
+  z-index: var(--biliscript-z-floating, 30);
 }
 
 .biliscript-watchlater-remove-wrap.is-active,
@@ -278,7 +294,7 @@
   border: none;
   border-radius: var(--biliscript-radius-pill, 999px);
   box-sizing: border-box;
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.92);
+  color: rgba(var(--bs-white-rgb), 0.92);
   cursor: pointer;
   display: inline-flex;
   flex: 0 0 auto;
@@ -290,16 +306,15 @@
   overflow: hidden;
   padding: 0;
   position: relative;
-  transition:
-    color 0.15s ease-out,
-    opacity 0.15s ease-out,
-    transform 0.15s ease-out;
+  transition-property: color, opacity, transform;
+  transition-duration: var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-out);
   width: 100%;
 }
 
 #biliscript-watchlater-remove-btn svg {
   display: block;
-  filter: drop-shadow(0 1px 2px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.48))
+  filter: drop-shadow(0 1px 2px rgba(var(--bs-black-rgb), 0.48))
     drop-shadow(0 0 6px rgba(var(--biliscript-primitive-color-slate-900-rgb, 15, 23, 42), 0.32));
   flex: 0 0 auto;
   height: 24px;
@@ -318,7 +333,7 @@
 
 #biliscript-watchlater-remove-btn:disabled:not([aria-busy="true"], [data-busy="1"]) {
   background: transparent;
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.36);
+  color: rgba(var(--bs-white-rgb), 0.36);
   cursor: not-allowed;
   opacity: 1;
   transform: none;
@@ -331,7 +346,7 @@
 }
 
 #biliscript-watchlater-remove-btn:focus-visible {
-  outline: 2px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.95);
+  outline: 2px solid rgba(var(--bs-white-rgb), 0.95);
   outline-offset: 2px;
 }
 
@@ -345,11 +360,13 @@
   .biliscript-watchlater-remove-wrap:hover,
   .biliscript-watchlater-remove-wrap:focus-within {
     transform: none;
-    transition: opacity 0.15s ease-out;
+    transition: opacity var(--bs-player-fade);
   }
 
   #biliscript-watchlater-remove-btn {
-    transition: color 0.15s ease-out, opacity 0.15s ease-out;
+    transition-property: color, opacity;
+    transition-duration: var(--bs-player-fast);
+    transition-timing-function: var(--bs-player-out);
   }
 
   #biliscript-watchlater-remove-btn:active {
@@ -385,7 +402,7 @@
   margin: 0 var(--bs-gap-detail) 0 0;
   padding: 0;
   position: relative;
-  z-index: 10;
+  z-index: var(--biliscript-z-sticky, 10);
 }
 
 .bpx-player-ctrl-flac:not([data-control-collapsed="true"], [hidden], .bpx-state-hide, [style*="display: none"], [style*="display:none"])
@@ -430,7 +447,7 @@
   background: transparent;
   border: none;
   box-sizing: border-box;
-  color: var(--biliscript-primitive-color-white, rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255)));
+  color: var(--biliscript-primitive-color-white, rgb(var(--bs-white-rgb)));
   cursor: pointer;
   display: flex;
   flex: 0 0 auto;
@@ -444,10 +461,9 @@
   padding: 0 var(--biliscript-space-xs);
   position: relative;
   opacity: 0.9;
-  transition:
-    transform 0.15s ease-out,
-    color 0.15s ease-out,
-    opacity 0.15s ease-out;
+  transition-property: transform, color, opacity;
+  transition-duration: var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-out);
 }
 
 #biliscript-player-live-quick-action svg {
@@ -481,7 +497,7 @@
 }
 
 #biliscript-player-live-quick-action:focus-visible {
-  outline: 2px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.95);
+  outline: 2px solid rgba(var(--bs-white-rgb), 0.95);
   outline-offset: 2px;
 }
 
@@ -491,7 +507,7 @@
   min-width: 0;
   padding: 0;
   position: relative;
-  z-index: 10;
+  z-index: var(--biliscript-z-sticky, 10);
 }
 
 .biliscript-player-interpret-quick-action-wrap--youtube {
@@ -525,13 +541,15 @@
   padding: 0;
   white-space: nowrap;
   width: 100%;
-  transition: color 0.15s ease-out, opacity 0.15s ease-out;
+  transition-property: color, opacity;
+  transition-duration: var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-out);
 }
 
 #biliscript-player-interpret-quick-action.biliscript-player-interpret-quick-action--youtube {
   align-items: center;
   border-radius: var(--biliscript-radius-pill, 999px);
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.9);
+  color: rgba(var(--bs-white-rgb), 0.9);
   display: inline-flex;
   font-size: var(--biliscript-font-size-sm, 13px);
   font-weight: 500;
@@ -555,7 +573,7 @@
 }
 
 #biliscript-player-interpret-quick-action.biliscript-player-interpret-quick-action--youtube:hover:not(:disabled):not([aria-disabled="true"]) {
-  color: var(--biliscript-primitive-color-white, rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255)));
+  color: var(--biliscript-primitive-color-white, rgb(var(--bs-white-rgb)));
   opacity: 1;
 }
 
@@ -578,7 +596,7 @@
 
 #biliscript-player-interpret-quick-action:is([aria-disabled="true"], :disabled):not([aria-busy="true"], [data-busy="1"]) {
   background: transparent;
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.42);
+  color: rgba(var(--bs-white-rgb), 0.42);
   cursor: not-allowed;
   opacity: 1;
 }
@@ -589,7 +607,7 @@
 }
 
 #biliscript-player-interpret-quick-action:focus-visible {
-  outline: 2px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.95);
+  outline: 2px solid rgba(var(--bs-white-rgb), 0.95);
   outline-offset: 2px;
 }
 
@@ -611,7 +629,7 @@
 }
 
 .bpx-player-ctrl-btn.biliscript-subtitle-fallback-host {
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.8);
+  color: rgba(var(--bs-white-rgb), 0.8);
   display: block !important;
   font-size: var(--biliscript-font-size-base, 14px);
   height: var(--bpx-control-line-height, 22px);
@@ -628,7 +646,7 @@
 }
 
 .bpx-player-ctrl-btn.biliscript-subtitle-fallback-host:hover {
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  color: rgb(var(--bs-white-rgb));
 }
 
 video[data-biliscript-pip-track]::cue {
@@ -642,9 +660,9 @@ video[data-biliscript-pip-track]::cue {
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   bottom: calc(100% + 12px);
-  box-shadow: 0 4px 16px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.45);
+  box-shadow: var(--biliscript-shadow-popover, 0 4px 16px rgba(var(--bs-black-rgb), 0.45));
   box-sizing: border-box;
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  color: rgb(var(--bs-white-rgb));
   cursor: default;
   display: flex;
   flex-direction: column;
@@ -661,7 +679,7 @@ video[data-biliscript-pip-track]::cue {
   transform: translateX(calc(-50% + var(--biliscript-interpret-menu-shift-x, 0px)));
   transform-origin: bottom center;
   user-select: none;
-  z-index: 120;
+  z-index: var(--biliscript-z-player-control, 120);
 }
 
 .biliscript-interpret-menu::after {
@@ -690,7 +708,7 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .biliscript-interpret-menu-title {
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.5);
+  color: rgba(var(--bs-white-rgb), 0.5);
   flex: 0 0 auto;
   font-size: var(--biliscript-font-size-sm, 12px);
   padding: 0 var(--biliscript-space-lg) var(--biliscript-space-xs);
@@ -703,7 +721,7 @@ video[data-biliscript-pip-track]::cue {
   background: transparent;
   border: 0;
   box-sizing: border-box;
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  color: rgb(var(--bs-white-rgb));
   cursor: pointer;
   display: flex;
   flex: 0 0 auto;
@@ -720,7 +738,7 @@ video[data-biliscript-pip-track]::cue {
 
 .biliscript-interpret-menu-item:hover,
 .biliscript-interpret-menu-item:focus-visible {
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.08);
+  background: rgba(var(--bs-white-rgb), 0.08);
 }
 
 .biliscript-interpret-menu-item:focus-visible {
@@ -750,14 +768,14 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .biliscript-interpret-menu-chevron {
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.72);
+  color: rgba(var(--bs-white-rgb), 0.72);
   flex: 0 0 auto;
 }
 
 .biliscript-interpret-menu-ai {
-  border: 1px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.34);
+  border: 1px solid rgba(var(--bs-white-rgb), 0.34);
   border-radius: var(--biliscript-radius-pill, 999px);
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.62);
+  color: rgba(var(--bs-white-rgb), 0.62);
   flex: 0 0 auto;
   font-size: var(--biliscript-font-size-sm, 12px);
   line-height: 1.1;
@@ -765,7 +783,7 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .biliscript-interpret-menu-divider {
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.12);
+  background: rgba(var(--bs-white-rgb), 0.12);
   flex: 0 0 auto;
   height: 1px;
   margin: var(--bs-gap-related) var(--bs-gap-group);
@@ -781,14 +799,14 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .biliscript-interpret-menu-bilingual-label {
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  color: rgb(var(--bs-white-rgb));
   white-space: nowrap;
 }
 
 .biliscript-interpret-menu-switch {
   -webkit-appearance: none;
   appearance: none;
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.28);
+  background: rgba(var(--bs-white-rgb), 0.28);
   border: 0;
   border-radius: var(--biliscript-radius-pill, 999px);
   cursor: pointer;
@@ -797,17 +815,17 @@ video[data-biliscript-pip-track]::cue {
   margin: 0;
   padding: 2px;
   position: relative;
-  transition: background-color 0.15s ease-out;
+  transition: background-color var(--bs-player-fade);
   width: 36px;
 }
 
 .biliscript-interpret-menu-switch > span {
-  background: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  background: rgb(var(--bs-white-rgb));
   border-radius: var(--biliscript-radius-circle, 50%);
   display: block;
   height: 16px;
   transform: translateX(0);
-  transition: transform 0.15s ease-out;
+  transition: transform var(--bs-player-fade);
   width: 16px;
 }
 
@@ -842,7 +860,7 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .biliscript-interpret-menu-grid-title {
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.5);
+  color: rgba(var(--bs-white-rgb), 0.5);
   flex: 0 0 auto;
   font-size: var(--biliscript-font-size-sm, 12px);
   padding: var(--biliscript-space-xs) var(--biliscript-space-sm) var(--biliscript-space-xs);
@@ -855,7 +873,7 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .biliscript-interpret-settings-header {
-  border-bottom: 1px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.12);
+  border-bottom: 1px solid rgba(var(--bs-white-rgb), 0.12);
   margin-bottom: var(--bs-gap-related);
   padding-bottom: var(--biliscript-space-sm);
 }
@@ -866,7 +884,7 @@ video[data-biliscript-pip-track]::cue {
   align-items: center;
   background: transparent;
   border: 0;
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  color: rgb(var(--bs-white-rgb));
   cursor: pointer;
   display: inline-flex;
   font-family: inherit;
@@ -907,7 +925,7 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .biliscript-interpret-settings-label {
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.9);
+  color: rgba(var(--bs-white-rgb), 0.9);
   font-size: var(--biliscript-font-size-sm, 12px);
   line-height: 1.2;
 }
@@ -920,12 +938,12 @@ video[data-biliscript-pip-track]::cue {
   -webkit-appearance: none;
   appearance: none;
   align-items: center;
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.04);
-  border: 1px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.24);
+  background: rgba(var(--bs-white-rgb), 0.04);
+  border: 1px solid rgba(var(--bs-white-rgb), 0.24);
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   box-sizing: border-box;
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  color: rgb(var(--bs-white-rgb));
   cursor: pointer;
   display: flex;
   font-family: inherit;
@@ -958,14 +976,14 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .biliscript-interpret-dropdown-caret {
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.62);
+  color: rgba(var(--bs-white-rgb), 0.62);
   flex: 0 0 auto;
   font-size: var(--biliscript-font-size-sm, 12px);
   line-height: 1;
 }
 
 .biliscript-interpret-color-swatch {
-  border: 1px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.28);
+  border: 1px solid rgba(var(--bs-white-rgb), 0.28);
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   display: inline-block;
@@ -976,10 +994,10 @@ video[data-biliscript-pip-track]::cue {
 
 .biliscript-interpret-dropdown-list {
   background: rgba(var(--biliscript-primitive-color-dark-gray-900-rgb, 24, 27, 31), 0.98);
-  border: 1px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.16);
+  border: 1px solid rgba(var(--bs-white-rgb), 0.16);
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  box-shadow: 0 6px 18px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.5);
+  box-shadow: var(--biliscript-shadow-popover, 0 6px 18px rgba(var(--bs-black-rgb), 0.5));
   display: flex;
   flex-direction: column;
   left: 0;
@@ -989,7 +1007,7 @@ video[data-biliscript-pip-track]::cue {
   position: absolute;
   right: 0;
   top: calc(100% + 4px);
-  z-index: 130;
+  z-index: var(--biliscript-z-player-popover, 130);
 }
 
 .biliscript-interpret-dropdown-option {
@@ -998,7 +1016,7 @@ video[data-biliscript-pip-track]::cue {
   align-items: center;
   background: transparent;
   border: 0;
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  color: rgb(var(--bs-white-rgb));
   cursor: pointer;
   display: flex;
   font-family: inherit;
@@ -1012,7 +1030,7 @@ video[data-biliscript-pip-track]::cue {
 
 .biliscript-interpret-dropdown-option:hover,
 .biliscript-interpret-dropdown-option:focus-visible {
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.1);
+  background: rgba(var(--bs-white-rgb), 0.1);
 }
 
 .biliscript-interpret-dropdown-option:focus-visible {
@@ -1037,13 +1055,13 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .biliscript-interpret-settings-slider-value {
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.68);
+  color: rgba(var(--bs-white-rgb), 0.68);
   font-size: var(--biliscript-font-size-sm, 12px);
   font-variant-numeric: tabular-nums;
 }
 
 .biliscript-interpret-settings-range {
-  --slider-track-color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.28);
+  --slider-track-color: rgba(var(--bs-white-rgb), 0.28);
   --slider-fill-color: var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255)));
   -webkit-appearance: none;
   appearance: none;
@@ -1111,7 +1129,7 @@ video[data-biliscript-pip-track]::cue {
 
 .biliscript-interpret-settings-check {
   align-items: center;
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  color: rgb(var(--bs-white-rgb));
   cursor: pointer;
   display: inline-flex;
   font-size: var(--biliscript-font-size-sm, 12px);
@@ -1131,10 +1149,10 @@ video[data-biliscript-pip-track]::cue {
   appearance: none;
   align-self: flex-start;
   background: transparent;
-  border: 1px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.25);
+  border: 1px solid rgba(var(--bs-white-rgb), 0.25);
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  color: rgb(var(--bs-white-rgb));
   cursor: pointer;
   font-family: inherit;
   font-size: var(--biliscript-font-size-sm, 12px);
@@ -1144,7 +1162,7 @@ video[data-biliscript-pip-track]::cue {
 
 .biliscript-interpret-settings-reset:hover,
 .biliscript-interpret-settings-reset:focus-visible {
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.1);
+  background: rgba(var(--bs-white-rgb), 0.1);
 }
 
 .biliscript-interpret-settings-reset:focus-visible {
@@ -1161,15 +1179,15 @@ video[data-biliscript-pip-track]::cue {
   --biliscript-live-glass-inner-glow:
     radial-gradient(
       125% 95% at 10% 0%,
-      rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), calc(0.14 * min(1, var(--biliscript-live-glass-tint-scale, 1)))) 0%,
-      rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), calc(0.04 * min(1, var(--biliscript-live-glass-tint-scale, 1)))) 55%,
+      rgba(var(--bs-white-rgb), calc(0.14 * min(1, var(--biliscript-live-glass-tint-scale, 1)))) 0%,
+      rgba(var(--bs-white-rgb), calc(0.04 * min(1, var(--biliscript-live-glass-tint-scale, 1)))) 55%,
       transparent 100%
     ),
     linear-gradient(
       165deg,
-      rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), calc(0.08 * min(1, var(--biliscript-live-glass-tint-scale, 1)))) 0%,
+      rgba(var(--bs-white-rgb), calc(0.08 * min(1, var(--biliscript-live-glass-tint-scale, 1)))) 0%,
       transparent 44%,
-      rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), calc(0.12 * min(1, var(--biliscript-live-glass-tint-scale, 1)))) 100%
+      rgba(var(--bs-black-rgb), calc(0.12 * min(1, var(--biliscript-live-glass-tint-scale, 1)))) 100%
     );
   --biliscript-live-glass-tint:
     var(--biliscript-live-glass-inner-glow),
@@ -1187,8 +1205,8 @@ video[data-biliscript-pip-track]::cue {
   --biliscript-live-glass-ink: rgba(var(--lo-w), 0.94);
   --biliscript-live-glass-ink-secondary: rgba(var(--biliscript-primitive-color-dark-gray-100-rgb, 234, 236, 239), 0.64);
   --biliscript-live-glass-ink-blend: plus-lighter;
-  --lo-w: var(--biliscript-primitive-color-white-rgb, 255, 255, 255);
-  --lo-k: var(--biliscript-primitive-color-black-rgb, 0, 0, 0);
+  --lo-w: var(--bs-white-rgb);
+  --lo-k: var(--bs-black-rgb);
   --lo-bg: var(--biliscript-primitive-color-dark-gray-950-rgb, 15, 18, 21);
   --lo-bg-h: var(--biliscript-primitive-color-dark-gray-900-rgb, 24, 27, 31);
   --lo-b: var(--biliscript-primitive-color-blue-500-rgb, 0, 108, 216);
@@ -1214,16 +1232,14 @@ video[data-biliscript-pip-track]::cue {
   color: var(--biliscript-live-glass-ink);
   font-family: var(--biliscript-primitive-font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "HarmonyOS_Regular", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif);
   font-size: var(--biliscript-font-size-base, 14px);
-  z-index: 99999;
+  z-index: var(--biliscript-z-host-panel, 99999);
   overflow: hidden;
   box-sizing: border-box;
   user-select: none;
   transform-origin: top right;
-  transition:
-    opacity 0.2s ease,
-    transform 0.2s ease,
-    --biliscript-live-glass-tint-alpha 0.2s ease,
-    --biliscript-live-glass-brightness 0.2s ease;
+  transition-property: opacity, transform, --biliscript-live-glass-tint-alpha, --biliscript-live-glass-brightness;
+  transition-duration: var(--bs-player-normal);
+  transition-timing-function: var(--bs-player-standard);
 }
 
 .biliscript-fullscreen-live-overlay[data-glass-lens="ready"]:not([data-popover-open="1"]) {
@@ -1266,28 +1282,27 @@ video[data-biliscript-pip-track]::cue {
   align-items: center;
   gap: var(--bs-gap-related);
   background:
-    radial-gradient(125% 95% at 10% 0%, rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.16) 0%, transparent 100%),
+    radial-gradient(125% 95% at 10% 0%, rgba(var(--bs-white-rgb), 0.16) 0%, transparent 100%),
     rgba(var(--biliscript-primitive-color-dark-gray-950-rgb, 15, 18, 21), 0.46);
   backdrop-filter: blur(8px) saturate(168%) brightness(0.9);
   -webkit-backdrop-filter: blur(8px) saturate(168%) brightness(0.9);
-  box-shadow:
-    inset 1px 1px 0.5px -0.5px rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.38),
-    inset -1px -1px 0.5px -0.5px rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.14),
-    inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.18),
-    0 0 0 0.5px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.38),
-    0 6px 20px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.4);
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.94);
+  box-shadow: var(--biliscript-shadow-floating,
+    inset 1px 1px 0.5px -0.5px rgba(var(--bs-white-rgb), 0.38),
+    inset -1px -1px 0.5px -0.5px rgba(var(--bs-white-rgb), 0.14),
+    inset 0 0 0 0.5px rgba(var(--bs-white-rgb), 0.18),
+    0 0 0 0.5px rgba(var(--bs-black-rgb), 0.38),
+    0 6px 20px rgba(var(--bs-black-rgb), 0.4)
+  );
+  color: rgba(var(--bs-white-rgb), 0.94);
   font-size: var(--biliscript-font-size-sm, 12px);
-  z-index: 99999;
+  z-index: var(--biliscript-z-host-panel, 99999);
   cursor: grab;
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
-  transition:
-    opacity 0.2s var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-    transform 0.2s var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
+  transition-property: opacity, background-color, transform, box-shadow;
+  transition-duration: var(--bs-player-normal), var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-standard);
 }
 
 .biliscript-fullscreen-live-mini-capsule:active {
@@ -1297,10 +1312,11 @@ video[data-biliscript-pip-track]::cue {
 
 .biliscript-fullscreen-live-mini-capsule:hover {
   background-color: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb, 15, 18, 21), 0.6);
-  box-shadow:
-    inset 1px 1px 0.5px -0.5px rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.48),
-    inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.26),
-    0 8px 24px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.5);
+  box-shadow: var(--biliscript-shadow-floating,
+    inset 1px 1px 0.5px -0.5px rgba(var(--bs-white-rgb), 0.48),
+    inset 0 0 0 0.5px rgba(var(--bs-white-rgb), 0.26),
+    0 8px 24px rgba(var(--bs-black-rgb), 0.5)
+  );
 }
 
 .biliscript-fullscreen-live-mini-capsule.is-hidden,
@@ -1309,9 +1325,10 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .biliscript-fullscreen-live-mini-capsule.is-talking {
-  box-shadow:
-    0 0 12px rgba(var(--biliscript-primitive-color-blue-blob-d4-rgb, 56, 189, 248), 0.6),
-    inset 0 0 0 1px rgba(var(--biliscript-primitive-color-blue-blob-d4-rgb, 56, 189, 248), 0.5);
+  box-shadow: var(--biliscript-shadow-glow,
+    0 0 12px rgba(var(--bs-live-glow-rgb), 0.6),
+    inset 0 0 0 1px rgba(var(--bs-live-glow-rgb), 0.5)
+  );
 }
 
 .biliscript-fullscreen-live-mini-capsule svg {
@@ -1324,7 +1341,7 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .live-overlay-mini-mic-text {
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.72);
+  color: rgba(var(--bs-white-rgb), 0.72);
 }
 
 .live-overlay-mini-mic-text[hidden],
@@ -1363,9 +1380,10 @@ video[data-biliscript-pip-track]::cue {
   background: rgba(var(--lo-w), 0.1);
   border: none;
   border-radius: var(--biliscript-radius-pill, 999px);
-  box-shadow:
+  box-shadow: var(--biliscript-shadow-control,
     inset 1px 1px 0.5px -0.5px rgba(var(--lo-w), 0.34),
-    inset 0 0 0 0.5px rgba(var(--lo-w), 0.16);
+    inset 0 0 0 0.5px rgba(var(--lo-w), 0.16)
+  );
   padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
   color: var(--biliscript-live-glass-ink);
   font-size: var(--biliscript-font-size-sm, 12px);
@@ -1380,7 +1398,9 @@ video[data-biliscript-pip-track]::cue {
   height: 7px;
   border-radius: var(--biliscript-radius-circle, 50%);
   background: var(--biliscript-reader-success, rgb(var(--biliscript-primitive-color-green-500-rgb, 26, 117, 51)));
-  transition: transform 0.15s ease, background-color 0.15s ease;
+  transition-property: transform, background-color;
+  transition-duration: var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-standard);
 }
 
 .live-overlay-status-dot.is-connecting,
@@ -1393,8 +1413,8 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .live-overlay-status-capsule.is-talking .live-overlay-status-dot {
-  background: rgb(var(--biliscript-primitive-color-blue-blob-d4-rgb, 56, 189, 248));
-  box-shadow: 0 0 8px rgb(var(--biliscript-primitive-color-blue-blob-d4-rgb, 56, 189, 248));
+  background: rgb(var(--bs-live-glow-rgb));
+  box-shadow: var(--biliscript-shadow-glow, 0 0 8px rgb(var(--bs-live-glow-rgb)));
   transform: scale(1.3);
 }
 
@@ -1416,12 +1436,14 @@ video[data-biliscript-pip-track]::cue {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+  transition-property: background, opacity, box-shadow;
+  transition-duration: var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-standard);
 }
 
 .live-overlay-icon-btn:hover:not(:disabled) {
   background: rgba(var(--lo-w), 0.14);
-  box-shadow: inset 0 0 0 0.5px rgba(var(--lo-w), 0.24);
+  box-shadow: var(--biliscript-shadow-control, inset 0 0 0 0.5px rgba(var(--lo-w), 0.24));
   opacity: 1;
 }
 
@@ -1443,9 +1465,9 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .live-overlay-close-btn:hover:not(:disabled) {
-  background: rgba(var(--biliscript-primitive-color-red-500-rgb, 190, 42, 39), 0.28) !important;
+  background: rgba(var(--bs-live-danger-rgb), 0.28) !important;
   color: rgb(var(--biliscript-primitive-color-red-400-rgb, 241, 100, 97)) !important;
-  box-shadow: inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-red-500-rgb, 190, 42, 39), 0.45) !important;
+  box-shadow: var(--biliscript-shadow-focus-warning, inset 0 0 0 0.5px rgba(var(--bs-live-danger-rgb), 0.45)) !important;
 }
 
 .live-overlay-mic-btn .live-overlay-icon-mic-off,
@@ -1463,8 +1485,8 @@ video[data-biliscript-pip-track]::cue {
 .live-overlay-mic-btn[aria-pressed="true"],
 .live-overlay-audio-btn[aria-pressed="true"] {
   color: rgb(var(--biliscript-primitive-color-red-400-rgb, 241, 100, 97));
-  background: rgba(var(--biliscript-primitive-color-red-500-rgb, 190, 42, 39), 0.22);
-  box-shadow: inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-red-500-rgb, 190, 42, 39), 0.35);
+  background: rgba(var(--bs-live-danger-rgb), 0.22);
+  box-shadow: var(--biliscript-shadow-focus-warning, inset 0 0 0 0.5px rgba(var(--bs-live-danger-rgb), 0.35));
   opacity: 1;
 }
 
@@ -1488,7 +1510,7 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .live-overlay-audio-menu-btn svg {
-  transition: transform 0.16s ease;
+  transition: transform var(--bs-player-fast) var(--bs-player-standard);
 }
 
 .live-overlay-audio-menu-btn[aria-expanded="true"] {
@@ -1504,7 +1526,7 @@ video[data-biliscript-pip-track]::cue {
   --live-overlay-surface-radius: var(--biliscript-radius-md, var(--biliscript-primitive-radius-12, 12px));
   --live-overlay-surface-inset: var(--biliscript-space-sm);
   --live-overlay-control-radius: max(0px, calc(var(--live-overlay-surface-radius) - var(--live-overlay-surface-inset)));
-  --biliscript-live-glass-ink: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.92);
+  --biliscript-live-glass-ink: rgba(var(--bs-white-rgb), 0.92);
   --biliscript-live-glass-ink-blend: normal;
 
   position: fixed;
@@ -1515,7 +1537,7 @@ video[data-biliscript-pip-track]::cue {
   box-sizing: border-box;
   overflow-y: auto;
   background:
-    radial-gradient(120% 90% at 12% 0%, rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.14) 0%, transparent 65%),
+    radial-gradient(120% 90% at 12% 0%, rgba(var(--bs-white-rgb), 0.14) 0%, transparent 65%),
     rgba(var(--biliscript-primitive-color-dark-gray-950-rgb, 15, 18, 21), 0.76);
   backdrop-filter: blur(8px) saturate(165%) brightness(0.82);
   -webkit-backdrop-filter: blur(8px) saturate(165%) brightness(0.82);
@@ -1523,14 +1545,15 @@ video[data-biliscript-pip-track]::cue {
   border-radius: var(--live-overlay-surface-radius);
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   padding: var(--live-overlay-surface-inset);
-  box-shadow:
-    inset 1.5px 1.5px 1px -1px rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.36),
-    inset -1.5px -1.5px 1px -1px rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.16),
-    inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.18),
-    0 0 0 0.5px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.42),
-    0 8px 24px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.5);
+  box-shadow: var(--biliscript-shadow-dialog,
+    inset 1.5px 1.5px 1px -1px rgba(var(--lo-w), 0.36),
+    inset -1.5px -1.5px 1px -1px rgba(var(--lo-w), 0.16),
+    inset 0 0 0 0.5px rgba(var(--lo-w), 0.18),
+    0 0 0 0.5px rgba(var(--lo-k), 0.42),
+    0 8px 24px rgba(var(--lo-k), 0.5)
+  );
   color: var(--biliscript-live-glass-ink);
-  z-index: 1000;
+  z-index: var(--biliscript-z-host-yield-low, 1000);
   flex-direction: column;
   gap: var(--bs-gap-related);
   transform-origin: top right;
@@ -1545,7 +1568,7 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .live-overlay-audio-popover :where(button, input[type="range"]):focus-visible {
-  outline: 2px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.95);
+  outline: 2px solid rgba(var(--bs-white-rgb), 0.95);
   outline-offset: 2px;
 }
 
@@ -1574,14 +1597,14 @@ video[data-biliscript-pip-track]::cue {
   flex: none;
   padding: 0;
   border-radius: var(--toggle-track-radius, var(--biliscript-radius-pill, 999px));
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.22);
-  box-shadow: inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.2);
+  background: rgba(var(--bs-white-rgb), 0.22);
+  box-shadow: var(--biliscript-shadow-control, inset 0 0 0 0.5px rgba(var(--lo-w), 0.2));
   border: none;
   position: relative;
   cursor: pointer;
-  transition:
-    background-color 0.2s var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-    box-shadow 0.2s ease;
+  transition-property: background-color, box-shadow;
+  transition-duration: var(--bs-player-normal);
+  transition-timing-function: var(--bs-player-standard);
 }
 
 .live-overlay-switch::after {
@@ -1592,18 +1615,17 @@ video[data-biliscript-pip-track]::cue {
   width: 18px;
   height: 18px;
   border-radius: var(--biliscript-radius-circle, 50%);
-  background: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
-  box-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.3);
+  background: rgb(var(--bs-white-rgb));
+  box-shadow: var(--biliscript-shadow-thumb, 0 1px 2px rgba(var(--lo-k), 0.3));
   transform: translateY(-50%);
-  transition:
-    transform 0.24s var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-    scale 0.16s var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  transition: transform var(--bs-player-normal) var(--bs-player-standard),
+    scale var(--bs-player-fast) var(--bs-player-standard);
 }
 
 .live-overlay-switch.is-active,
 .live-overlay-switch[aria-checked="true"] {
   background: var(--toggle-track-bg-on, var(--biliscript-reader-accent, var(--biliscript-primitive-color-blue-400, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255)))));
-  box-shadow: inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.28);
+  box-shadow: var(--biliscript-shadow-control, inset 0 0 0 0.5px rgba(var(--lo-w), 0.28));
 }
 
 .live-overlay-switch.is-active::after,
@@ -1663,7 +1685,7 @@ video[data-biliscript-pip-track]::cue {
 }
 
 .live-overlay-volume-slider:focus-visible {
-  outline: 2px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.95);
+  outline: 2px solid rgba(var(--bs-white-rgb), 0.95);
   outline-offset: 2px;
 }
 
@@ -1674,8 +1696,8 @@ video[data-biliscript-pip-track]::cue {
     to right,
     var(--biliscript-reader-accent, var(--biliscript-primitive-color-blue-400, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255)))) 0%,
     var(--biliscript-reader-accent, var(--biliscript-primitive-color-blue-400, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255)))) var(--live-progress, 100%),
-    rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.24) var(--live-progress, 100%),
-    rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.24) 100%
+    rgba(var(--bs-white-rgb), 0.24) var(--live-progress, 100%),
+    rgba(var(--bs-white-rgb), 0.24) 100%
   );
 }
 
@@ -1686,10 +1708,10 @@ video[data-biliscript-pip-track]::cue {
   height: 16px;
   margin-top: 0;
   border-radius: var(--biliscript-radius-circle, 50%);
-  background: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
-  box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.35);
+  background: rgb(var(--bs-white-rgb));
+  box-shadow: var(--biliscript-shadow-thumb, 0 1px 3px rgba(var(--lo-k), 0.35));
   cursor: pointer;
-  transition: transform 0.18s var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  transition: transform var(--bs-player-fast) var(--bs-player-standard);
 }
 
 .live-overlay-volume-slider::-webkit-slider-thumb:hover {
@@ -1708,8 +1730,8 @@ video[data-biliscript-pip-track]::cue {
     to right,
     var(--biliscript-reader-accent, var(--biliscript-primitive-color-blue-400, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255)))) 0%,
     var(--biliscript-reader-accent, var(--biliscript-primitive-color-blue-400, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255)))) var(--live-progress, 100%),
-    rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.24) var(--live-progress, 100%),
-    rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.24) 100%
+    rgba(var(--bs-white-rgb), 0.24) var(--live-progress, 100%),
+    rgba(var(--bs-white-rgb), 0.24) 100%
   );
 }
 
@@ -1719,10 +1741,10 @@ video[data-biliscript-pip-track]::cue {
   height: 16px;
   border: 0;
   border-radius: var(--biliscript-radius-circle, 50%);
-  background: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
-  box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.35);
+  background: rgb(var(--bs-white-rgb));
+  box-shadow: var(--biliscript-shadow-thumb, 0 1px 3px rgba(var(--lo-k), 0.35));
   cursor: pointer;
-  transition: transform 0.18s var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  transition: transform var(--bs-player-fast) var(--bs-player-standard);
 }
 
 .live-overlay-volume-slider::-moz-range-thumb:hover {
@@ -1779,8 +1801,8 @@ video[data-biliscript-pip-track]::cue {
   padding: var(--live-overlay-surface-inset);
   border-radius: var(--live-overlay-surface-radius);
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  background: rgba(var(--biliscript-primitive-color-red-500-rgb, 190, 42, 39), 0.18);
-  box-shadow: inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-red-500-rgb, 190, 42, 39), 0.35);
+  background: rgba(var(--bs-live-danger-rgb), 0.18);
+  box-shadow: var(--biliscript-shadow-focus-warning, inset 0 0 0 0.5px rgba(var(--bs-live-danger-rgb), 0.35));
   color: var(--biliscript-live-glass-ink);
   font-size: var(--biliscript-font-size-sm, 12px);
   line-height: 1.45;
@@ -1816,9 +1838,11 @@ video[data-biliscript-pip-track]::cue {
   font-size: var(--biliscript-font-size-sm, 12px);
   color: var(--biliscript-live-glass-ink);
   background: rgba(var(--lo-w), 0.14);
-  box-shadow: inset 0 0 0 0.5px rgba(var(--lo-w), 0.24);
+  box-shadow: var(--biliscript-shadow-control, inset 0 0 0 0.5px rgba(var(--lo-w), 0.24));
   cursor: pointer;
-  transition: background 0.15s ease, opacity 0.15s ease;
+  transition-property: background, opacity;
+  transition-duration: var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-standard);
 }
 
 .live-overlay-action-btn:hover:not(:disabled) {
@@ -1827,7 +1851,7 @@ video[data-biliscript-pip-track]::cue {
 
 .live-overlay-action-btn[data-primary-action="true"] {
   background: rgba(var(--lo-b), 0.42);
-  box-shadow: inset 0 0 0 0.5px rgba(var(--lo-b), 0.55);
+  box-shadow: var(--biliscript-shadow-focus, inset 0 0 0 0.5px rgba(var(--lo-b), 0.55));
 }
 
 .live-overlay-action-btn[data-primary-action="true"]:hover:not(:disabled) {
@@ -1871,14 +1895,17 @@ video[data-biliscript-pip-track]::cue {
     rgba(var(--lo-bg), 0.76);
   backdrop-filter: blur(6px) saturate(160%);
   -webkit-backdrop-filter: blur(6px) saturate(160%);
-  box-shadow:
+  box-shadow: var(--biliscript-shadow-floating,
     inset 1px 1px 0.5px -0.5px rgba(var(--lo-w), 0.38),
     inset 0 0 0 0.5px rgba(var(--lo-w), 0.2),
-    0 4px 14px rgba(var(--lo-k), 0.36);
+    0 4px 14px rgba(var(--lo-k), 0.36)
+  );
   color: rgba(var(--lo-w), 0.94);
   cursor: pointer;
-  z-index: 10;
-  transition: opacity 0.16s ease, transform 0.16s ease, background 0.15s ease;
+  z-index: var(--biliscript-z-sticky, 10);
+  transition-property: opacity, transform, background;
+  transition-duration: var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-standard);
 }
 
 .live-overlay-interrupt-btn {
@@ -1934,7 +1961,9 @@ video[data-biliscript-pip-track]::cue {
   border-radius: var(--biliscript-radius-pill, 999px);
   margin: 0 auto;
   background: rgba(var(--lo-w), 0.28);
-  transition: opacity 0.16s ease, height 0.16s ease, margin 0.16s ease;
+  transition-property: opacity, height, margin;
+  transition-duration: var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-standard);
 }
 
 .live-overlay-composer-row {
@@ -1945,7 +1974,9 @@ video[data-biliscript-pip-track]::cue {
   opacity: 0;
   overflow: hidden;
   pointer-events: none;
-  transition: max-height 0.18s ease, opacity 0.16s ease;
+  transition-property: max-height, opacity;
+  transition-duration: var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-standard);
 }
 
 .live-overlay-composer:is(:hover, :focus-within, [data-has-text="true"]) .live-overlay-composer-row {
@@ -1996,13 +2027,15 @@ video[data-biliscript-pip-track]::cue {
   border: none;
   border-radius: var(--biliscript-radius-pill, 999px);
   background: rgba(var(--lo-w), 0.11);
-  box-shadow: inset 0 0 0 0.5px rgba(var(--lo-w), 0.2);
+  box-shadow: var(--biliscript-shadow-control, inset 0 0 0 0.5px rgba(var(--lo-w), 0.2));
   color: var(--biliscript-live-glass-ink);
   font: inherit;
   font-size: var(--biliscript-font-size-sm, 12px);
   outline: none;
   box-sizing: border-box;
-  transition: background 0.15s ease, box-shadow 0.15s ease;
+  transition-property: background, box-shadow;
+  transition-duration: var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-standard);
 }
 
 .live-overlay-prompt-input::placeholder {
@@ -2011,7 +2044,7 @@ video[data-biliscript-pip-track]::cue {
 
 .live-overlay-prompt-input:focus {
   background: rgba(var(--lo-w), 0.16);
-  box-shadow: inset 0 0 0 1px rgba(var(--lo-w), 0.42);
+  box-shadow: var(--biliscript-shadow-focus, inset 0 0 0 1px rgba(var(--lo-w), 0.42));
 }
 
 .live-overlay-prompt-input:disabled {
@@ -2025,7 +2058,7 @@ video[data-biliscript-pip-track]::cue {
   flex-shrink: 0;
   border-radius: var(--biliscript-radius-circle, 50%);
   background: rgba(var(--lo-b), 0.48);
-  box-shadow: inset 0 0 0 0.5px rgba(var(--lo-b), 0.62);
+  box-shadow: var(--biliscript-shadow-inset, inset 0 0 0 0.5px rgba(var(--lo-b), 0.62));
   opacity: 1;
 }
 
@@ -2076,17 +2109,19 @@ video[data-biliscript-pip-track]::cue {
   background: var(--biliscript-reader-success, rgb(var(--biliscript-primitive-color-green-500-rgb, 26, 117, 51)));
   color: rgb(var(--lo-w));
   border-bottom-right-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
-  box-shadow:
+  box-shadow: var(--biliscript-shadow-xs,
     inset 0 1px 0 0 rgba(var(--lo-w), 0.28),
-    0 2px 8px rgba(var(--lo-k), 0.18);
+    0 2px 8px rgba(var(--lo-k), 0.18)
+  );
 }
 
 .live-overlay-bubble-assistant {
   align-self: flex-start;
   background: rgba(var(--lo-bg), 0.62);
-  box-shadow:
+  box-shadow: var(--biliscript-shadow-control,
     inset 1px 1px 0.5px -0.5px rgba(var(--lo-w), 0.28),
-    inset 0 0 0 0.5px rgba(var(--lo-w), 0.14);
+    inset 0 0 0 0.5px rgba(var(--lo-w), 0.14)
+  );
   color: var(--biliscript-live-glass-ink);
   text-shadow: 0 1px 2px rgba(var(--lo-k), 0.38);
   border-bottom-left-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
@@ -2099,7 +2134,7 @@ video[data-biliscript-pip-track]::cue {
 
 .biliscript-fullscreen-live-overlay :where(button):focus-visible,
 .biliscript-fullscreen-live-mini-capsule:focus-visible {
-  outline: 2px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.95);
+  outline: 2px solid rgba(var(--bs-white-rgb), 0.95);
   outline-offset: 2px;
 }
 
@@ -2162,19 +2197,15 @@ video[data-biliscript-pip-track]::cue {
   border: 0;
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.85);
+  color: rgba(var(--bs-white-rgb), 0.85);
   background: transparent;
   cursor: pointer;
   opacity: 0.9;
   box-sizing: border-box;
   outline: none;
-  transition:
-    opacity 0.2s ease,
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    color 0.15s ease-out,
-    filter 0.2s ease-out,
-    transform var(--biliscript-reader-duration-base, 250ms) var(--biliscript-reader-ease-bounce, cubic-bezier(0.3, 1.2, 0.4, 1));
+  transition-property: opacity, color, background-color, transform, border-color, filter;
+  transition-duration: var(--bs-player-normal), var(--bs-player-fast), var(--bs-player-normal), var(--biliscript-reader-duration-base, 250ms), var(--bs-player-normal);
+  transition-timing-function: var(--bs-player-standard), var(--bs-player-out), var(--bs-player-standard), var(--biliscript-reader-ease-bounce, cubic-bezier(0.3, 1.2, 0.4, 1));
 }
 
 .biliscript-live-room-toggle svg {
@@ -2188,7 +2219,7 @@ video[data-biliscript-pip-track]::cue {
 
 .biliscript-live-room-toggle:focus-visible {
   opacity: 1;
-  outline: 2px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.95);
+  outline: 2px solid rgba(var(--bs-white-rgb), 0.95);
   outline-offset: 2px;
 }
 
@@ -2198,7 +2229,7 @@ video[data-biliscript-pip-track]::cue {
 
 .biliscript-live-room-toggle:hover {
   color: var(--bpx-primary-color, var(--biliscript-primitive-color-blue-500, rgb(var(--biliscript-primitive-color-blue-500-rgb, 0, 108, 216))));
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.12);
+  background: rgba(var(--bs-white-rgb), 0.12);
 }
 
 .biliscript-live-room-toggle:active {
@@ -2212,7 +2243,7 @@ video[data-biliscript-pip-track]::cue {
 
 .biliscript-live-room-toggle.is-active:hover {
   color: var(--bpx-primary-color, var(--biliscript-primitive-color-blue-500, rgb(var(--biliscript-primitive-color-blue-500-rgb, 0, 108, 216))));
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.12);
+  background: rgba(var(--bs-white-rgb), 0.12);
 }
 
 .biliscript-live-room-toggle::after {
@@ -2224,21 +2255,20 @@ video[data-biliscript-pip-track]::cue {
   transform: translateX(-50%) scale(0.92);
   padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
   background: rgba(var(--biliscript-primitive-color-slate-900-rgb, 15, 23, 42), 0.85);
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  color: rgb(var(--bs-white-rgb));
   font-size: var(--biliscript-font-size-sm, 12px);
   line-height: 1;
   white-space: nowrap;
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  box-shadow: 0 2px 8px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.35);
+  box-shadow: var(--biliscript-shadow-xs, 0 2px 8px rgba(var(--bs-black-rgb), 0.35));
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transition:
-    opacity 0.15s ease-out,
-    transform 0.16s var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-    visibility 0.15s ease-out;
-  z-index: 100;
+  transition-property: opacity, transform, visibility;
+  transition-duration: var(--bs-player-fast);
+  transition-timing-function: var(--bs-player-out), var(--bs-player-standard);
+  z-index: var(--biliscript-z-overlay, 100);
 }
 
 .biliscript-live-room-toggle[data-tooltip]::after {
@@ -2255,11 +2285,11 @@ video[data-biliscript-pip-track]::cue {
   position: absolute;
   top: 60px;
   right: 16px;
-  z-index: 2147483000;
+  z-index: var(--biliscript-z-host-overlay, 2147483000);
   max-width: 320px;
   padding: var(--biliscript-space-sm) var(--biliscript-space-md);
   border-radius: var(--biliscript-radius-pill, 999px);
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  color: rgb(var(--bs-white-rgb));
   font-size: var(--biliscript-font-size-base, 14px);
   line-height: 1.5;
   background: rgba(var(--biliscript-primitive-color-slate-900-rgb, 15, 23, 42), 0.8);
@@ -2276,24 +2306,24 @@ video[data-biliscript-pip-track]::cue {
   max-height: none;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--biliscript-reader-border, rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.16));
+  border: 1px solid var(--biliscript-reader-border, rgba(var(--bs-white-rgb), 0.16));
   border-radius: var(--biliscript-radius-panel, var(--biliscript-primitive-radius-28, 28px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   background: var(--biliscript-reader-surface, rgb(var(--biliscript-primitive-color-dark-gray-900-rgb, 24, 27, 31)));
   color: var(--biliscript-reader-text, rgb(var(--biliscript-primitive-color-dark-gray-100-rgb, 234, 236, 239)));
-  box-shadow: 0 24px 80px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.45);
+  box-shadow: var(--biliscript-shadow-dialog, 0 24px 80px rgba(var(--bs-black-rgb), 0.45));
 }
 
 .biliscript-live-room-settings::backdrop {
-  background: rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.55);
+  background: rgba(var(--bs-black-rgb), 0.55);
   backdrop-filter: blur(4px);
   opacity: 1;
-  transition: opacity 160ms ease-out;
+  transition: opacity var(--bs-player-fade);
 }
 
 .biliscript-live-room-settings[data-biliscript-closing="1"]::backdrop {
   opacity: 0;
-  transition: opacity 140ms ease-out;
+  transition: opacity var(--bs-player-fade);
 }
 
 @starting-style {
@@ -2369,10 +2399,10 @@ video[data-biliscript-pip-track]::cue {
   gap: var(--bs-gap-group);
   margin-top: var(--bs-gap-group);
   padding: var(--biliscript-space-md) var(--biliscript-space-lg);
-  border: 1px solid var(--biliscript-reader-border, rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.16));
+  border: 1px solid var(--biliscript-reader-border, rgba(var(--bs-white-rgb), 0.16));
   border-radius: var(--biliscript-radius-card-inner, var(--biliscript-primitive-radius-16, 16px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  background: var(--biliscript-reader-surface-2, rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.06));
+  background: var(--biliscript-reader-surface-2, rgba(var(--bs-white-rgb), 0.06));
 }
 
 .biliscript-live-room-gemini-credential[hidden],
@@ -2388,12 +2418,13 @@ video[data-biliscript-pip-track]::cue {
   border: 0;
   border-radius: var(--btn-radius, 999px);
   background: var(--biliscript-reader-accent, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255)));
-  color: var(--biliscript-reader-on-fill, rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255)));
+  color: var(--biliscript-reader-on-fill, rgb(var(--bs-white-rgb)));
   font-family: inherit;
   font-size: var(--btn-font-size, var(--biliscript-font-size-base, 14px));
   font-weight: 600;
   cursor: pointer;
-  transition: transform 100ms ease-out, filter 0.15s ease;
+  transition: transform var(--biliscript-motion-duration-instant, 100ms) var(--bs-player-out),
+    filter var(--bs-player-fast) var(--bs-player-standard);
 }
 
 .biliscript-live-room-gemini-configure-btn:hover:not(:disabled),
@@ -2468,7 +2499,9 @@ video[data-biliscript-pip-track]::cue {
   .biliscript-live-room-toggle:hover::after,
   .biliscript-live-room-toggle:focus-visible::after {
     transform: translateX(-50%);
-    transition: opacity 0.15s ease-out, visibility 0.15s ease-out;
+    transition-property: opacity, visibility;
+    transition-duration: var(--bs-player-fast);
+    transition-timing-function: var(--bs-player-out);
   }
 
   .biliscript-live-room-settings::backdrop {

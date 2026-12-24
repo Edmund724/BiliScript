@@ -5,9 +5,18 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 }
 
 .biliscript-screenshot-overlay {
+  --screenshot-black-rgb: var(--biliscript-primitive-color-black-rgb, 0, 0, 0);
+  --screenshot-white-rgb: var(--biliscript-primitive-color-white-rgb, 255, 255, 255);
+  --screenshot-gap-detail: var(--bs-gap-detail, 4px);
+  --screenshot-gap-related: var(--bs-gap-related, 8px);
+  --biliscript-radius-screenshot-panel: var(--biliscript-radius-md, 12px);
+  --screenshot-panel-shadow: var(--biliscript-shadow-modal, 0 22px 52px -8px rgba(var(--screenshot-black-rgb), 0.58), 0 6px 18px -2px rgba(var(--screenshot-black-rgb), 0.36), inset 0 1px 0 rgba(var(--screenshot-white-rgb), 0.14));
+  --screenshot-panel-inset: var(--biliscript-space-xs, 4px);
+  --biliscript-radius-screenshot-control: max(0px, calc(var(--biliscript-radius-screenshot-panel) - var(--screenshot-panel-inset) - 1px));
+
   position: fixed;
   inset: 0;
-  z-index: 2147483645;
+  z-index: var(--biliscript-z-host-screenshot, 2147483645);
   margin: 0;
   padding: 0;
   box-sizing: border-box;
@@ -40,7 +49,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 
 .biliscript-screenshot-mask-band {
   position: absolute;
-  background: rgba(var(--biliscript-primitive-color-black-rgb), 0.48);
+  background: rgba(var(--screenshot-black-rgb), 0.48);
   pointer-events: none;
 }
 
@@ -48,7 +57,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   position: absolute;
   pointer-events: none;
   overflow: hidden;
-  z-index: 2;
+  z-index: var(--biliscript-z-raised-2, 2);
 }
 
 .biliscript-screenshot-annotation-stage[hidden] {
@@ -64,12 +73,12 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 
 .biliscript-screenshot-selection {
   position: absolute;
-  z-index: 3;
+  z-index: var(--biliscript-z-raised-3, 3);
   border: 2px solid var(--biliscript-reader-success);
   border-radius: 0;
   background: transparent;
   cursor: move;
-  box-shadow: 0 0 0 1px rgba(var(--biliscript-primitive-color-black-rgb), 0.24);
+  box-shadow: var(--biliscript-shadow-thumb, 0 0 0 1px rgba(var(--screenshot-black-rgb), 0.24));
 }
 
 .biliscript-screenshot-overlay[data-annotation-active="1"] .biliscript-screenshot-selection {
@@ -82,10 +91,10 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 
 .biliscript-screenshot-overlay .biliscript-screenshot-text-editor {
   position: absolute;
-  z-index: 4;
+  z-index: calc(var(--biliscript-z-raised-3, 3) + 1);
   margin: 0;
-  padding: 2px 4px;
-  border: 1px dashed rgba(var(--biliscript-primitive-color-white-rgb), 0.65);
+  padding: 2px var(--biliscript-space-xs, 4px);
+  border: 1px dashed rgba(var(--screenshot-white-rgb), 0.65);
   border-radius: 0;
   background: transparent;
   outline: none;
@@ -97,8 +106,8 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   font-weight: 600;
   line-height: 1.4;
   caret-color: currentColor;
-  text-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-black-rgb), 0.72);
-  box-shadow: 0 0 0 1px rgba(var(--biliscript-primitive-color-black-rgb), 0.24);
+  text-shadow: 0 1px 2px rgba(var(--screenshot-black-rgb), 0.72);
+  box-shadow: var(--biliscript-shadow-thumb, 0 0 0 1px rgba(var(--screenshot-black-rgb), 0.24));
   user-select: text;
   -webkit-user-select: text;
   pointer-events: auto;
@@ -128,11 +137,11 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   position: absolute;
   width: 10px;
   height: 10px;
-  border-radius: var(--biliscript-radius-circle);
+  border-radius: var(--biliscript-radius-circle, 50%);
   background: var(--biliscript-primitive-color-white);
   border: 2px solid var(--biliscript-reader-success);
-  box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.36);
-  z-index: 4;
+  box-shadow: var(--biliscript-shadow-thumb, 0 1px 3px rgba(var(--screenshot-black-rgb), 0.36));
+  z-index: calc(var(--biliscript-z-raised-3, 3) + 1);
 }
 
 .biliscript-screenshot-handle::before {
@@ -195,11 +204,11 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 
 .biliscript-screenshot-size-badge {
   position: absolute;
-  z-index: 5;
-  padding: 0 var(--biliscript-space-sm);
-  border-radius: var(--biliscript-radius-xs);
-  corner-shape: var(--biliscript-corner-shape);
-  background: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb), 0.86);
+  z-index: calc(var(--biliscript-z-raised-3, 3) + 2);
+  padding: 0 var(--biliscript-space-sm, 8px);
+  border-radius: var(--biliscript-radius-xs, 4px);
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  background: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb, 15, 18, 21), 0.86);
   color: var(--biliscript-primitive-color-white);
   font-family: var(--biliscript-reader-font-sans);
   font-size: var(--biliscript-font-size-sm);
@@ -208,7 +217,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   letter-spacing: 0.01em;
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: 0 2px 8px rgba(var(--biliscript-primitive-color-black-rgb), 0.28);
+  box-shadow: var(--biliscript-shadow-fab, 0 2px 8px rgba(var(--screenshot-black-rgb), 0.28));
 }
 
 .biliscript-screenshot-size-badge[hidden] {
@@ -217,19 +226,19 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 
 .biliscript-screenshot-toolbar {
   position: absolute;
-  z-index: 6;
+  z-index: calc(var(--biliscript-z-raised-3, 3) + 3);
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   max-width: calc(100vw - 16px);
-  gap: var(--bs-gap-related);
-  padding: var(--biliscript-space-xs);
-  border-radius: var(--biliscript-radius-md);
-  corner-shape: var(--biliscript-corner-shape);
+  gap: var(--screenshot-gap-related);
+  padding: var(--screenshot-panel-inset);
+  border-radius: var(--biliscript-radius-screenshot-panel);
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   background: var(--biliscript-reader-popover-bg);
   border: 1px solid var(--biliscript-reader-border);
-  box-shadow: var(--biliscript-reader-shadow);
+  box-shadow: var(--screenshot-panel-shadow);
   backdrop-filter: var(--biliscript-reader-glass-filter, blur(14px));
   -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(14px));
   cursor: default;
@@ -243,8 +252,8 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--bs-gap-detail);
-  padding-right: var(--biliscript-space-sm);
+  gap: var(--screenshot-gap-detail);
+  padding-right: var(--biliscript-space-sm, 8px);
   border-right: 1px solid var(--biliscript-reader-border);
 }
 
@@ -255,7 +264,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 .biliscript-screenshot-toolbar-extra-tools {
   display: inline-flex;
   align-items: center;
-  gap: var(--bs-gap-detail);
+  gap: var(--screenshot-gap-detail);
 }
 
 .biliscript-screenshot-toolbar-extra-tools[hidden] {
@@ -272,7 +281,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 .biliscript-screenshot-toolbar-actions {
   display: inline-flex;
   align-items: center;
-  gap: var(--bs-gap-detail);
+  gap: var(--screenshot-gap-detail);
 }
 
 .biliscript-screenshot-action-btn {
@@ -283,15 +292,14 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   height: 34px;
   padding: 0;
   border: 0;
-  border-radius: var(--biliscript-radius-sm);
-  corner-shape: var(--biliscript-corner-shape);
+  border-radius: var(--biliscript-radius-screenshot-control);
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   background: transparent;
   color: var(--biliscript-reader-text);
   cursor: pointer;
-  transition:
-    background-color 150ms var(--biliscript-reader-ease-out),
-    color 150ms var(--biliscript-reader-ease-out),
-    transform 150ms var(--biliscript-reader-ease-out);
+  transition-property: background-color, color, transform;
+  transition-duration: var(--biliscript-motion-duration-fast, 150ms);
+  transition-timing-function: var(--biliscript-ease-out, cubic-bezier(0, 0, 0.58, 1));
 }
 
 .biliscript-screenshot-action-btn svg {
@@ -332,15 +340,15 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 .biliscript-screenshot-color-trigger {
   width: auto;
   min-width: 42px;
-  padding: 0 calc(var(--biliscript-space-sm) - 1px);
-  gap: var(--bs-gap-detail);
+  padding: 0 calc(var(--biliscript-space-sm, 8px) - 1px);
+  gap: var(--screenshot-gap-detail);
 }
 
 .biliscript-screenshot-color-dot {
   width: 14px;
   height: 14px;
-  border-radius: var(--biliscript-radius-circle);
-  box-shadow: inset 0 0 0 1px rgba(var(--biliscript-primitive-color-black-rgb), 0.22);
+  border-radius: var(--biliscript-radius-circle, 50%);
+  box-shadow: var(--biliscript-shadow-inset, inset 0 0 0 1px rgba(var(--screenshot-black-rgb), 0.22));
   flex-shrink: 0;
 }
 
@@ -361,16 +369,16 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   left: 50%;
   transform: translateX(-50%);
   top: calc(100% + 6px);
-  z-index: 8;
+  z-index: calc(var(--biliscript-z-sticky, 10) - 2);
   display: inline-flex;
   align-items: center;
-  gap: var(--bs-gap-detail);
-  padding: var(--biliscript-space-xs);
-  border-radius: var(--biliscript-radius-md);
-  corner-shape: var(--biliscript-corner-shape);
+  gap: var(--screenshot-gap-detail);
+  padding: var(--screenshot-panel-inset);
+  border-radius: var(--biliscript-radius-screenshot-panel);
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   background: var(--biliscript-reader-surface);
   border: 1px solid var(--biliscript-reader-border);
-  box-shadow: var(--biliscript-reader-shadow);
+  box-shadow: var(--screenshot-panel-shadow);
 }
 
 .biliscript-screenshot-color-popover[data-placement="above"] {
@@ -390,13 +398,13 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: var(--biliscript-radius-sm);
-  corner-shape: var(--biliscript-corner-shape);
+  border-radius: var(--biliscript-radius-screenshot-control);
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   background: transparent;
   cursor: pointer;
-  transition:
-    background-color 150ms var(--biliscript-reader-ease-out),
-    transform 150ms var(--biliscript-reader-ease-out);
+  transition-property: background-color, transform;
+  transition-duration: var(--biliscript-motion-duration-fast, 150ms);
+  transition-timing-function: var(--biliscript-ease-out, cubic-bezier(0, 0, 0.58, 1));
 }
 
 .biliscript-screenshot-color-option:hover {
@@ -415,15 +423,14 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 .biliscript-screenshot-color-swatch {
   width: 18px;
   height: 18px;
-  border-radius: var(--biliscript-radius-circle);
-  box-shadow: inset 0 0 0 1px rgba(var(--biliscript-primitive-color-black-rgb), 0.22);
+  border-radius: var(--biliscript-radius-circle, 50%);
+  box-shadow: var(--biliscript-shadow-inset, inset 0 0 0 1px rgba(var(--screenshot-black-rgb), 0.22));
 }
 
 .biliscript-screenshot-color-option.is-selected .biliscript-screenshot-color-swatch,
 .biliscript-screenshot-color-option[aria-selected="true"] .biliscript-screenshot-color-swatch {
-  box-shadow:
-    0 0 0 2px var(--biliscript-reader-surface),
-    0 0 0 4px var(--biliscript-reader-accent);
+  outline: 2px solid var(--biliscript-reader-accent, oklch(0.544 0.186 256));
+  outline-offset: 2px;
 }
 
 .biliscript-screenshot-color-dot[data-color="red"],

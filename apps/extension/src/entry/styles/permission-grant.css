@@ -41,7 +41,7 @@ body.grant-page {
 .grant-backdrop {
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: var(--biliscript-z-behind);
   background: var(--biliscript-reader-mist-surface);
   pointer-events: none;
 }
@@ -190,10 +190,9 @@ body.grant-page {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: filter var(--biliscript-reader-duration-fast, 150ms) ease-out,
-    background var(--biliscript-reader-duration-fast, 150ms) ease-out,
-    color var(--biliscript-reader-duration-fast, 150ms) ease-out,
-    transform 100ms ease-out;
+  transition-property: filter, background, transform, color;
+  transition-duration: var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-instant);
+  transition-timing-function: var(--biliscript-ease-out);
 }
 
 .grant-btn:focus-visible {

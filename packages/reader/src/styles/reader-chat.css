@@ -45,7 +45,9 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background, transform, color;
+    transition-duration: var(--bs-tr-press-times);
+    transition-timing-function: var(--biliscript-ease-out), var(--biliscript-motion-spring-crisp);
   }
 
   .markdown-body .biliscript-md-code-copy:hover:not(:disabled) {
@@ -157,7 +159,9 @@
     background: transparent;
     border: 0;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background, transform, color;
+    transition-duration: var(--bs-tr-press-times);
+    transition-timing-function: var(--biliscript-ease-out), var(--biliscript-motion-spring-crisp);
   }
 
   .markdown-body .biliscript-md-table-expand {
@@ -566,7 +570,9 @@
     font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background, color, opacity;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-batch-btn-secondary {
@@ -615,7 +621,9 @@
     font-weight: 500;
     cursor: pointer;
     text-align: left;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .biliscript-reading-chat-more-item[hidden] {
@@ -731,7 +739,9 @@
     justify-content: center;
     color: var(--biliscript-reader-muted);
     opacity: 1;
-    transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: opacity, background, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .biliscript-reading-chat-more-typography .biliscript-slider-reset-btn:hover:not(:disabled) {
@@ -909,7 +919,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, color, transform, opacity;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-fast), var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-thinking-single {
@@ -938,7 +950,9 @@
     font-size: var(--pill-font-size, var(--biliscript-font-size-sm));
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background, color, border-color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-thinking-single-pill:hover:not(:disabled) {
@@ -1179,7 +1193,9 @@
     font: inherit;
     font-size: var(--chip-font-size, var(--biliscript-font-size-base));
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast), color var(--biliscript-motion-duration-fast), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background, transform, color;
+    transition-duration: var(--bs-tr-press-times);
+    transition-timing-function: var(--biliscript-ease-out), var(--biliscript-motion-spring-crisp);
   }
 
   .chat-msg {
@@ -1755,7 +1771,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background, border-color, transform, color, opacity;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-press-times);
+    transition-timing-function: var(--bs-tr-out), var(--bs-tr-press-eases);
   }
 
   .chat-msg-retry-subtitle-btn:hover:not(:disabled),
@@ -1794,7 +1812,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out), transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy);
+    transition-property: background, opacity, transform, color;
+    transition-duration: var(--bs-tr-fast), var(--biliscript-reader-duration-fast), var(--biliscript-motion-duration-spring-bouncy);
+    transition-timing-function: var(--bs-tr-out), var(--biliscript-reader-ease-out), var(--biliscript-motion-spring-bouncy);
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -2399,7 +2419,9 @@
     font-size: var(--btn-font-size);
     text-decoration: none;
     line-height: 1.3;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, border-color, transform, color;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-fast), var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-context-notice.has-action-bar .chat-notice-secondary-link:hover,
@@ -2482,10 +2504,9 @@
     grid-template-rows: 1fr;
     padding: 0 0 var(--biliscript-space-sm);
     opacity: 1;
-    transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-ease-out),
-      padding var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: grid-template-rows, opacity, padding;
+    transition-duration: var(--bs-tr-crisp), var(--biliscript-reader-duration-fast);
+    transition-timing-function: var(--bs-tr-spring), var(--bs-tr-out);
   }
 
   .chat-native-video-bar-inner {
@@ -2527,7 +2548,9 @@
     font-weight: 600;
     line-height: 1.4;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background, border-color, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-native-video-toggle:hover:not(:disabled):not(.is-disabled) {
@@ -2592,7 +2615,9 @@
     background: var(--biliscript-reader-surface-2);
     opacity: 1;
     transform: translateY(0);
-    transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-fast) var(--biliscript-reader-ease-spring), display var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: opacity, transform, display;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--bs-tr-out), var(--biliscript-reader-ease-spring);
     transition-behavior: allow-discrete;
   }
 
@@ -2639,7 +2664,9 @@
     font: inherit;
     font-size: var(--biliscript-font-size-sm);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-live-status-actions button:hover:not(:disabled) {
@@ -2756,7 +2783,9 @@
     font-size: var(--biliscript-font-size-sm);
     white-space: nowrap;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-batch-bar-btn:hover:not(:disabled) {
@@ -2978,7 +3007,9 @@
     box-shadow: var(--biliscript-reader-shadow);
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast), color var(--biliscript-motion-duration-fast), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background, transform, color;
+    transition-duration: var(--bs-tr-press-times);
+    transition-timing-function: var(--biliscript-ease-out), var(--biliscript-motion-spring-crisp);
   }
 
   .chat-scroll-bottom[data-biliscript-closing="1"] {
@@ -3013,7 +3044,9 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background, border-color, transform, color;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-press-times);
+    transition-timing-function: var(--bs-tr-out), var(--bs-tr-press-eases);
   }
 
   .chat-tools-btn svg {
@@ -3100,7 +3133,9 @@
     font-size: var(--select-option-font-size, var(--biliscript-font-size-base));
     line-height: 1.3;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-tools-note-main {
@@ -3258,7 +3293,9 @@
     line-height: 1.3;
     text-align: left;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-instant), color var(--biliscript-motion-duration-instant);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-note-preset-item::after {
@@ -3303,7 +3340,9 @@
     line-height: 1.3;
     text-align: left;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background, border-color, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-attach-btn svg,
@@ -3387,7 +3426,9 @@
     line-height: 1.3;
     text-align: left;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-instant), border-color var(--biliscript-motion-duration-instant), color var(--biliscript-motion-duration-instant);
+    transition-property: background, border-color, color;
+    transition-duration: var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-mcp-row:has(.chat-mcp-expand-toggle:not([hidden])) .chat-mcp-toggle-pill {
@@ -3483,7 +3524,9 @@
     font: inherit;
     font-size: var(--biliscript-font-size-sm);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-instant), color var(--biliscript-motion-duration-instant), border-color var(--biliscript-motion-duration-instant);
+    transition-property: background, color, border-color;
+    transition-duration: var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-mcp-mini-btn:hover:not(:disabled) {
@@ -3524,7 +3567,7 @@
     color: var(--biliscript-reader-text);
     font-size: var(--biliscript-font-size-sm);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-instant);
+    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
   }
 
   .chat-mcp-server-item:hover {
@@ -3704,7 +3747,9 @@
     white-space: nowrap;
     cursor: pointer;
     box-shadow: none;
-    transition: transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: transform, background, color;
+    transition-duration: var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-selection-quote-btn:hover {
@@ -3775,7 +3820,9 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-quote-bar-remove:hover,
@@ -3820,7 +3867,9 @@
     color: var(--biliscript-reader-muted);
     font: inherit;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-subtitle-wait-cancel:hover:not(:disabled) {
@@ -3984,7 +4033,9 @@
     font: inherit;
     font-size: var(--biliscript-font-size-sm);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-file-chip-open {
@@ -4226,7 +4277,9 @@
     background: var(--chat-input-send-bg, var(--biliscript-reader-accent));
     color: var(--chat-input-send-color, var(--biliscript-reader-on-fill));
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background, border-color, transform, color, opacity;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-press-times);
+    transition-timing-function: var(--bs-tr-out), var(--bs-tr-press-eases);
   }
 
   .chat-chip:focus-visible,
@@ -4267,10 +4320,9 @@
     opacity: 0;
     transform: scale(0.55);
     filter: blur(var(--biliscript-motion-blur-transient, 0px));
-    transition:
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      filter var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
+    transition-property: opacity, transform, filter;
+    transition-duration: var(--biliscript-reader-duration-fast), var(--bs-tr-crisp);
+    transition-timing-function: var(--biliscript-reader-ease-out), var(--bs-tr-spring);
   }
 
   .chat-send-btn .chat-stop-icon rect {
@@ -4725,7 +4777,9 @@
     height: 32px;
     padding: 0 var(--biliscript-space-md);
     border-radius: var(--btn-radius);
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, transform, color;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-history-clear-btn[hidden] {
@@ -4780,9 +4834,9 @@
     corner-shape: var(--biliscript-corner-shape);
     max-width: 100%;
     cursor: pointer;
-    transition: background-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      border-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      box-shadow var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
+    transition-property: background-color, border-color, box-shadow;
+    transition-duration: var(--biliscript-reader-duration-fast);
+    transition-timing-function: var(--biliscript-reader-ease-out);
   }
 
   .chat-history-item:hover {
@@ -4910,7 +4964,9 @@
 
   .chat-history-site-link {
     cursor: pointer;
-    transition: border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: border-color, background, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-history-site-link:hover {
@@ -4970,7 +5026,9 @@
     font: inherit;
     font-size: var(--btn-font-size);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background, transform, color;
+    transition-duration: var(--bs-tr-press-times);
+    transition-timing-function: var(--biliscript-ease-out), var(--biliscript-motion-spring-crisp);
   }
 
   @media (pointer: coarse) {
@@ -5506,10 +5564,9 @@
     grid-template-rows: 1fr;
     opacity: 1;
     visibility: visible;
-    transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      margin-top var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: grid-template-rows, opacity, margin-top;
+    transition-duration: var(--bs-tr-crisp), var(--biliscript-reader-duration-fast);
+    transition-timing-function: var(--bs-tr-spring), var(--biliscript-reader-ease-out);
   }
 
   .chat-tool-approval-actions[hidden] {
@@ -5559,7 +5616,9 @@
     font-weight: 500;
     line-height: 1.4;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), filter var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, border-color, transform, color, filter;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-fast), var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-tool-approval-btn:hover:not(:disabled),
@@ -5668,7 +5727,9 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-slash-item:hover {
@@ -5811,7 +5872,9 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-mention-pill-remove:hover {
@@ -5973,7 +6036,9 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-msg-edit-quote-remove:hover,
@@ -6056,7 +6121,9 @@
     font-size: var(--biliscript-font-size-sm);
     font-weight: 500;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), filter var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), opacity var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, border-color, color, filter, opacity, transform;
+    transition-duration: var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .chat-msg-edit-cancel-btn:active:not(:disabled),
@@ -6669,7 +6736,9 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   background: rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.45);
   color: var(--biliscript-primitive-color-white, white);
   cursor: pointer;
-  transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+  transition-property: background, transform, border-color;
+  transition-duration: var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-spring-crisp);
+  transition-timing-function: var(--biliscript-ease-out), var(--biliscript-motion-spring-crisp);
 }
 
 .chat-image-viewer-close svg {
@@ -6793,7 +6862,9 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   background: transparent;
   color: var(--biliscript-reader-muted);
   cursor: pointer;
-  transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+  transition-property: background, color;
+  transition-duration: var(--biliscript-motion-duration-fast);
+  transition-timing-function: var(--biliscript-ease-out);
 }
 
 .chat-text-viewer-action-btn:hover {

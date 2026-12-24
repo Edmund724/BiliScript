@@ -1,4 +1,12 @@
 #biliscript-reading-view {
+  --bs-tr-crisp: var(--biliscript-motion-duration-spring-crisp);
+  --bs-tr-spring: var(--biliscript-motion-spring-crisp);
+  --bs-tr-instant: var(--biliscript-motion-duration-instant);
+  --bs-tr-out: var(--biliscript-ease-out);
+  --bs-tr-fast: var(--biliscript-motion-duration-fast);
+
+  --bs-tr-press-times: var(--bs-tr-fast), var(--bs-tr-crisp);
+  --bs-tr-press-eases: var(--bs-tr-out), var(--bs-tr-spring);
   position: fixed;
   left: 16px;
   right: 16px;
@@ -249,10 +257,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition:
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      filter var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
+    transition-property: opacity, transform, filter;
+    transition-duration: var(--biliscript-reader-duration-fast), var(--bs-tr-crisp);
+    transition-timing-function: var(--biliscript-reader-ease-out), var(--bs-tr-spring);
   }
 
   .biliscript-copy-icon-original {
@@ -606,10 +613,9 @@
     user-select: text;
     -webkit-user-select: text;
     position: relative;
-    transition: background var(--biliscript-motion-duration-normal) var(--biliscript-ease-out-strong),
-    box-shadow var(--biliscript-motion-duration-normal) var(--biliscript-ease-out-strong),
-    border-color var(--biliscript-motion-duration-normal) var(--biliscript-ease-out-strong),
-    transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, box-shadow, transform, border-color;
+    transition-duration: var(--biliscript-motion-duration-normal), var(--biliscript-motion-duration-normal), var(--bs-tr-instant);
+    transition-timing-function: var(--biliscript-ease-out-strong), var(--biliscript-ease-out-strong), var(--bs-tr-out);
     content-visibility: auto;
     contain-intrinsic-size: auto none auto var(--biliscript-reader-item-estimate, 44px);
   }
@@ -629,8 +635,9 @@
     align-self: start;
     user-select: none;
     -webkit-user-select: none;
-    transition: background var(--biliscript-motion-duration-normal) var(--biliscript-ease-out-strong),
-    color var(--biliscript-motion-duration-normal) var(--biliscript-ease-out-strong);
+    transition-property: background, color;
+    transition-duration: var(--biliscript-motion-duration-normal);
+    transition-timing-function: var(--biliscript-ease-out-strong);
   }
 
   .biliscript-reading-subtitle[data-surface-mode="empty"] {
@@ -749,10 +756,9 @@
     align-items: center;
     margin: 0 0 var(--bs-gap-related);
     opacity: 1;
-    transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-ease-out),
-      margin var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: grid-template-rows, opacity, margin;
+    transition-duration: var(--bs-tr-crisp), var(--biliscript-reader-duration-fast);
+    transition-timing-function: var(--bs-tr-spring), var(--bs-tr-out);
   }
 
   .chat-player-loop-inner {
@@ -919,7 +925,9 @@
     line-height: 1;
     color: var(--biliscript-reader-faint);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--bs-tr-out);
   }
 
   .biliscript-reading-search-clear::after,
@@ -957,7 +965,9 @@
     font-size: var(--biliscript-font-size-base);
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, transform, color;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-instant);
+    transition-timing-function: var(--bs-tr-out);
   }
 
   .biliscript-reading-search-nav:is(:hover, :focus-visible):not(:disabled) {
@@ -1258,7 +1268,9 @@
     font-size: var(--btn-font-size);
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, border-color, transform, color;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-fast), var(--bs-tr-instant);
+    transition-timing-function: var(--bs-tr-out);
   }
 
   .biliscript-reading-mini-btn:hover:not(:disabled) {
@@ -1307,10 +1319,9 @@
     font-size: var(--biliscript-font-size-md);
     line-height: 1.4;
     color: var(--biliscript-reader-warning);
-    transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-ease-out),
-      margin var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: grid-template-rows, opacity, margin;
+    transition-duration: var(--bs-tr-crisp), var(--biliscript-reader-duration-fast);
+    transition-timing-function: var(--bs-tr-spring), var(--bs-tr-out);
   }
 
   .biliscript-reading-subtitle-notice-text {
@@ -1369,12 +1380,9 @@
     grid-template-rows: 1fr;
     gap: 0;
     opacity: 1;
-    transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-ease-out),
-      padding var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      margin var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      border-width var(--biliscript-reader-duration-fast) var(--biliscript-ease-out);
+    transition-property: grid-template-rows, opacity, padding, border-width, margin;
+    transition-duration: var(--bs-tr-crisp), var(--biliscript-reader-duration-fast);
+    transition-timing-function: var(--bs-tr-spring), var(--bs-tr-out);
   }
 
   .biliscript-asr-billing-warning-inner {
@@ -1437,7 +1445,9 @@
     font-weight: 500;
     line-height: 1.3;
     cursor: pointer;
-    transition: background-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background-color, border-color, transform, color;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-press-times);
+    transition-timing-function: var(--bs-tr-out), var(--bs-tr-press-eases);
   }
 
   .biliscript-asr-billing-warning-action:hover:not(:disabled) {
@@ -1475,7 +1485,9 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background-color, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--bs-tr-out);
   }
 
   .biliscript-asr-billing-warning-close::after {
@@ -1513,12 +1525,9 @@
     corner-shape: var(--biliscript-corner-shape);
     padding: var(--biliscript-space-md) var(--biliscript-space-lg);
     margin-bottom: var(--bs-gap-item);
-    transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-ease-out),
-      padding var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      margin var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      border-width var(--biliscript-reader-duration-fast) var(--biliscript-ease-out);
+    transition-property: grid-template-rows, opacity, padding, border-width, margin;
+    transition-duration: var(--bs-tr-crisp), var(--biliscript-reader-duration-fast);
+    transition-timing-function: var(--bs-tr-spring), var(--bs-tr-out);
   }
 
   .biliscript-reading-asr-banner-inner {
@@ -1670,7 +1679,9 @@
     font-variant-numeric: tabular-nums;
     cursor: pointer;
     box-shadow: var(--biliscript-shadow-fab);
-    transition: background-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background-color, color, transform, border-color;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-press-times);
+    transition-timing-function: var(--bs-tr-out), var(--bs-tr-press-eases);
   }
 
   .biliscript-reading-follow-sep {
@@ -1739,7 +1750,9 @@
     white-space: nowrap;
     cursor: pointer;
     box-shadow: none;
-    transition: transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: transform, background, color;
+    transition-duration: var(--bs-tr-instant);
+    transition-timing-function: var(--bs-tr-out);
   }
 
   .biliscript-selection-pill-btn:focus-visible,
@@ -1761,7 +1774,9 @@
     font-variant-numeric: tabular-nums;
     line-height: 1.5;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--bs-tr-instant);
+    transition-timing-function: var(--bs-tr-out);
   }
 
   .biliscript-reading-item.is-note-highlighted:not(:has(.biliscript-reading-subtext)) {
@@ -1856,7 +1871,9 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background, transform, color;
+    transition-duration: var(--bs-tr-press-times);
+    transition-timing-function: var(--bs-tr-press-eases);
   }
 
   .biliscript-reading-explain-card-close svg {
@@ -2116,7 +2133,9 @@
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background, transform, color;
+    transition-duration: var(--bs-tr-press-times);
+    transition-timing-function: var(--bs-tr-press-eases);
   }
 
   .biliscript-md-graphic-copy svg,
@@ -2354,7 +2373,9 @@
     font-weight: 500;
     line-height: 1;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: background, border-color, transform, color;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-press-times);
+    transition-timing-function: var(--bs-tr-out), var(--bs-tr-press-eases);
   }
 
   .biliscript-nw-btn:hover:not(:disabled) {
@@ -2452,7 +2473,9 @@
     border-radius: var(--biliscript-radius-sm);
     corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-surface-2);
-    transition: border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: border-color, background;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--bs-tr-out);
   }
 
   .biliscript-nw-clip-item.is-active {
@@ -2604,7 +2627,9 @@
     font-size: var(--biliscript-font-size-base);
     text-align: left;
     cursor: pointer;
-    transition: border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: border-color, transform, background;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-instant);
+    transition-timing-function: var(--bs-tr-out);
   }
 
   .biliscript-nw-quiz-opt:hover:not(:disabled) {
@@ -2761,7 +2786,9 @@
     corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-surface-2);
     cursor: pointer;
-    transition: border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: border-color, background;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--bs-tr-out);
   }
 
   .biliscript-nw-card-surface:hover {
@@ -3229,10 +3256,9 @@
     grid-template-rows: 1fr;
     padding: 0 0 var(--biliscript-space-sm);
     opacity: 1;
-    transition:
-      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
-      opacity var(--biliscript-reader-duration-fast) var(--biliscript-ease-out),
-      padding var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    transition-property: grid-template-rows, opacity, padding;
+    transition-duration: var(--bs-tr-crisp), var(--biliscript-reader-duration-fast);
+    transition-timing-function: var(--bs-tr-spring), var(--bs-tr-out);
   }
 
   .biliscript-reading-ov-toolbar-inner {
@@ -3274,7 +3300,9 @@
     font-weight: 600;
     line-height: 1.4;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+    transition-property: background, border-color, color;
+    transition-duration: var(--bs-tr-fast);
+    transition-timing-function: var(--bs-tr-out);
   }
 
   .biliscript-reading-ov-native-toggle:hover:not(:disabled):not(.is-disabled) {
@@ -3395,7 +3423,9 @@
     font-size: var(--biliscript-font-size-base);
     line-height: 1.4;
     cursor: pointer;
-    transition: color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: color, transform, background;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-instant);
+    transition-timing-function: var(--bs-tr-out);
   }
 
   .biliscript-reading-ov-regen-btn svg {
@@ -4045,7 +4075,9 @@
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
-    transition: background-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background-color, transform, color;
+    transition-duration: var(--bs-tr-fast), var(--bs-tr-instant);
+    transition-timing-function: var(--bs-tr-out);
   }
 
   .bs-undo-btn:hover:enabled { background: var(--biliscript-reader-accent); color: var(--biliscript-reader-on-fill); }
@@ -4574,7 +4606,9 @@ dialog.biliscript-md-svg-dialog[data-biliscript-closing="1"]::backdrop {
   border-radius: var(--biliscript-radius-sm, 8px);
   corner-shape: var(--biliscript-corner-shape);
   cursor: pointer;
-  transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+  transition-property: background, transform, color;
+  transition-duration: var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-instant);
+  transition-timing-function: var(--biliscript-ease-out);
 }
 
 .biliscript-md-svg-dialog-close:hover {
@@ -4667,7 +4701,9 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--biliscript-motion-duration-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .biliscript-cmd-close:hover {
@@ -4719,7 +4755,9 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     color: var(--biliscript-reader-text);
     text-align: left;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, color;
+    transition-duration: var(--biliscript-motion-duration-instant);
+    transition-timing-function: var(--biliscript-ease-out);
   }
 
   .biliscript-cmd-item.is-active,
@@ -4947,7 +4985,9 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     border-radius: var(--biliscript-radius-circle);
     flex-shrink: 0;
     box-shadow: var(--biliscript-reader-fine-border);
-    transition: transform var(--biliscript-motion-duration-fast) var(--biliscript-ease-out-strong), box-shadow var(--biliscript-motion-duration-fast) var(--biliscript-ease-out-strong);
+    transition-property: transform, box-shadow;
+    transition-duration: var(--biliscript-motion-duration-fast);
+    transition-timing-function: var(--biliscript-ease-out-strong);
   }
 
   @media (hover: hover) {
@@ -5006,7 +5046,9 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     font-family: var(--biliscript-reader-font-sans);
     overflow-wrap: anywhere;
     cursor: pointer;
-    transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out-strong), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out-strong), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out-strong), box-shadow var(--biliscript-motion-duration-fast) var(--biliscript-ease-out-strong), transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    transition-property: background, color, transform, border-color, box-shadow;
+    transition-duration: var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-fast), var(--biliscript-motion-duration-instant);
+    transition-timing-function: var(--biliscript-ease-out-strong), var(--biliscript-ease-out-strong), var(--biliscript-ease-out);
     user-select: none;
   }
 

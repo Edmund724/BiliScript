@@ -7,7 +7,7 @@
   height: 100%;
   container-type: inline-size;
   pointer-events: none;
-  z-index: 60;
+  z-index: var(--biliscript-z-drawer, 60);
   overflow: hidden;
   --biliscript-interpret-font-scale: 1;
   --biliscript-interpret-text-color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
@@ -27,7 +27,7 @@
   position: absolute;
   left: 50%;
   bottom: 40px;
-  z-index: 60;
+  z-index: var(--biliscript-z-drawer, 60);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -39,7 +39,8 @@
   font-size: var(--biliscript-font-size-interpret);
   opacity: 1;
   transform: translateX(-50%);
-  transition: bottom 0.2s ease, opacity 300ms ease-out;
+  transition: bottom var(--biliscript-motion-duration-normal, 220ms) var(--biliscript-ease-standard, cubic-bezier(0.32, 0.72, 0, 1)),
+    opacity var(--biliscript-motion-duration-medium, 280ms) var(--biliscript-ease-out, cubic-bezier(0, 0, 0.58, 1));
 }
 
 .biliscript-interpret-subtitle-overlay.biliscript-interpret-subtitle-overlay--shorts {
@@ -77,7 +78,7 @@
 }
 
 .biliscript-interpret-subtitle-overlay[data-fade-transition="true"].is-fading-in {
-  animation: biliscript-interpret-fade-in 180ms ease-out;
+  animation: biliscript-interpret-fade-in var(--biliscript-motion-duration-fast, 150ms) var(--biliscript-ease-out, cubic-bezier(0, 0, 0.58, 1));
 }
 
 .biliscript-interpret-subtitle-overlay.is-dragging {
@@ -154,7 +155,7 @@
 
 .biliscript-interpret-subtitle-overlay[data-blur-secondary="true"] .biliscript-interpret-subtitle-translation[data-subtitle-role="secondary"] {
   filter: blur(6px);
-  transition: filter 0.18s ease;
+  transition: filter var(--biliscript-motion-duration-fast, 150ms) var(--biliscript-ease-standard, cubic-bezier(0.32, 0.72, 0, 1));
 }
 
 .biliscript-interpret-subtitle-overlay[data-blur-secondary="true"]:hover .biliscript-interpret-subtitle-translation[data-subtitle-role="secondary"],
@@ -171,7 +172,7 @@
   position: absolute;
   left: 50%;
   bottom: 120px;
-  z-index: 45;
+  z-index: calc(var(--biliscript-z-dropdown, 40) + 5);
   box-sizing: border-box;
   max-width: min(560px, calc(100% - 32px));
   padding: var(--biliscript-space-sm) var(--biliscript-space-md);
@@ -185,7 +186,8 @@
   pointer-events: none;
   opacity: 1;
   transform: translateX(-50%);
-  transition: opacity 140ms ease-out, transform 150ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: opacity var(--biliscript-motion-duration-fast, 150ms) var(--biliscript-ease-out, cubic-bezier(0, 0, 0.58, 1)),
+    transform var(--biliscript-motion-duration-fast, 150ms) var(--biliscript-ease-standard, cubic-bezier(0.32, 0.72, 0, 1));
 }
 
 @starting-style {
