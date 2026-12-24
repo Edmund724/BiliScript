@@ -57,7 +57,7 @@ const copyFiles = [
   "entry/permission-grant.html",
   "entry/credential-transfer.html",
   "side-panel.html",
-  ...(targetPlatform === "chromium" ? ["entry/widget-sandbox.html"] : []),
+  "entry/widget-sandbox.html",
   "entry/theme-init.js",
 ];
 
@@ -127,7 +127,7 @@ function copyOrtWasmAssets() {
   }
 }
 
-function copyStaticAssets() {
+function copyStaticAssets(sandboxTokensMod) {
   for (const rel of copyFiles) {
     if (rel === "manifest.json") {
       writeTargetManifest();
@@ -140,6 +140,11 @@ function copyStaticAssets() {
     }
     const dest = path.join(distDir, rel);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
+    if (rel === "entry/widget-sandbox.html") {
+      const templateHtml = fs.readFileSync(src, "utf8");
+      fs.writeFileSync(dest, sandboxTokensMod.injectWidgetSandboxTokens(templateHtml, root), "utf8");
+      continue;
+    }
     fs.copyFileSync(src, dest);
   }
   for (const dir of copyDirs) {
@@ -1099,8 +1104,9 @@ function printDistSummary() {
 
 async function main() {
   process.chdir(root);
+  const sandboxTokensMod = await import("./build-widget-sandbox-tokens.mjs");
   const contentContexts = await buildContent({ cleanDist });
-  copyStaticAssets();
+  copyStaticAssets(sandboxTokensMod);
 
   const jobOptions = [
     restJsOptions(),
@@ -1165,11 +1171,11 @@ async function main() {
   console.log(`${distDirName}/ assembled at ${distDir}`);
 
   if (watchMode) {
-    await startWatch([...contentContexts, ...esbuildContexts]);
+    await startWatch([...contentContexts, ...esbuildContexts], sandboxTokensMod);
   }
 }
 
-async function startWatch(esbuildContexts) {
+async function startWatch(esbuildContexts, sandboxTokensMod) {
   let recopyTimer = null;
   const scheduleRecopy = () => {
     if (recopyTimer) clearTimeout(recopyTimer);
@@ -1179,7 +1185,7 @@ async function startWatch(esbuildContexts) {
         copyFiles.every((rel) => fs.existsSync(path.join(extensionPublicRoot, rel))) &&
         copyDirs.every((dir) => fs.existsSync(path.join(extensionPublicRoot, dir)));
       if (!staticAssetsReady) return;
-      copyStaticAssets();
+      copyStaticAssets(sandboxTokensMod);
       console.log(`[watch] static assets re-copied at ${new Date().toLocaleTimeString()}`);
     }, 150);
   };
@@ -1192,6 +1198,14 @@ async function startWatch(esbuildContexts) {
   }
   fs.watch(path.join(extensionPublicRoot, "entry"), (event, filename) => {
     if (filename && copyFiles.includes(`entry/${filename}`)) scheduleRecopy();
+  });
+  const tokenStylesDir = path.join(root, "packages", "reader", "src", "styles");
+  const tokenStyleFiles = new Set(["tokens-primitive.css", "reader-gate.css"]);
+  fs.watch(tokenStylesDir, (event, filename) => {
+    if (filename && tokenStyleFiles.has(filename)) scheduleRecopy();
+  });
+  fs.watch(path.join(tokenStylesDir, "tokens"), (event, filename) => {
+    if (filename === "spacing.css") scheduleRecopy();
   });
 
   await Promise.all(esbuildContexts.map((ctx) => ctx.watch()));

@@ -44,10 +44,14 @@ import {
   syncMountedWidgetThemes
 } from "../../apps/extension/src/ui/widget-render.js";
 import {
-  buildWidgetSandboxDocument,
   WIDGET_SANDBOX_BOOTSTRAP_JS,
-  WIDGET_SANDBOX_CSS
+  WIDGET_SANDBOX_CSS,
+  WIDGET_SANDBOX_META_CSP
 } from "../../apps/extension/src/ui/widget-sandbox-doc.js";
+import {
+  WIDGET_SANDBOX_TOKENS_PLACEHOLDER,
+  injectWidgetSandboxTokens
+} from "../../scripts/build-widget-sandbox-tokens.mjs";
 import { resetModuleState } from "../setup.js";
 
 class IOStub {
@@ -578,12 +582,18 @@ describe("Firefox srcdoc 超时回退、运行时异常回退与空围栏闭合"
 });
 
 describe("沙箱壳资源一致性、源码切换、朗读过滤、历史回放与静态提示词", () => {
-  it("apps/extension/public/entry/widget-sandbox.html 零外链 CDN、样式表在 2–3KB 预算内且仅执行 JS 类型脚本", () => {
+  it("apps/extension/public/entry/widget-sandbox.html 零外链 CDN、保留严格 CSP、构建期单源注入令牌且仅执行 JS 类型脚本", () => {
     const htmlOnDisk = readFileSync(resolve(process.cwd(), "apps/extension/public/entry/widget-sandbox.html"), "utf8").trim();
-    expect(htmlOnDisk).toBe(buildWidgetSandboxDocument());
+    expect(htmlOnDisk).toContain(`<meta http-equiv="Content-Security-Policy" content="${WIDGET_SANDBOX_META_CSP}">`);
+    expect(htmlOnDisk).toContain(WIDGET_SANDBOX_TOKENS_PLACEHOLDER);
+    expect(htmlOnDisk).toContain(`<script>${WIDGET_SANDBOX_BOOTSTRAP_JS}</script>`);
     expect(htmlOnDisk).not.toMatch(/https?:\/\//i);
     expect(htmlOnDisk).toContain("connect-src 'none'");
     expect(htmlOnDisk).toContain("default-src 'none'");
+
+    const builtHtml = injectWidgetSandboxTokens(htmlOnDisk, process.cwd());
+    expect(builtHtml).not.toContain(WIDGET_SANDBOX_TOKENS_PLACEHOLDER);
+    expect(builtHtml).not.toMatch(/https?:\/\//i);
     expect(new TextEncoder().encode(WIDGET_SANDBOX_CSS).byteLength).toBeLessThanOrEqual(3072);
 
     const { rootEl, posted } = createSandboxBootstrapSession(
