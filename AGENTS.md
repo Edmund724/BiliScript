@@ -40,3 +40,11 @@
 ## 界面精简原则
 
 避免不必要的次要标签与解释性文案，让布局本身说明结构。
+
+## 规则与强制守卫
+
+| 规则 | 强制守卫 |
+| --- | --- |
+| `#biliscript-reading-view` 下打开的 `<dialog>` 由 `packages/reader/src/styles/reader-gate.css` 的 `dialog[open]` 规则统一恢复 `pointer-events: auto`（禁止零散复制或加 `!important`） | `tests/entry/reader-dialog-pointer-events.test.ts`（CI `pnpm test`）与 `scripts/browser-harness/scenarios/markdown-table-display.mjs` |
+| 表格查看器弹窗居中且按内容自适应高度，禁止 `.biliscript-md-table-dialog-card` 强设 `height: 100%` | `tests/entry/reader-dialog-pointer-events.test.ts` 与 `markdown-table-display.mjs` |
+| 涉及浮层/弹窗交互的浏览器场景必须在真实 `body[data-biliscript-reader-mode="1"]` 宿主下用真实指针点击与 `elementFromPoint` 校验，不得仅以 `.click()` 替代 | `scripts/browser-harness/scenarios/markdown-table-display.mjs` |

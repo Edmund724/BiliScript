@@ -272,6 +272,35 @@ describe("Markdown 表格展开视图", () => {
     expect(view.querySelector(".biliscript-md-table-dialog")).toBeNull();
   });
 
+  it("点击空白遮罩关闭表格弹窗，从卡片内拖选划出边界松手不误关", () => {
+    const showModal = vi.fn();
+    const close = vi.fn(function (this: HTMLDialogElement) {
+      this.dispatchEvent(new Event("close"));
+    });
+    HTMLDialogElement.prototype.showModal = showModal;
+    HTMLDialogElement.prototype.close = close;
+    const view = document.createElement("div");
+    view.id = "biliscript-reading-view";
+    const root = document.createElement("div");
+    view.appendChild(root);
+    document.body.appendChild(view);
+    root.innerHTML = renderMarkdown(tableMarkdown(["| A | B |"]));
+    enhanceMarkdownTables(root);
+
+    root.querySelector<HTMLButtonElement>(".biliscript-md-table-expand")!.click();
+    const dialog = view.querySelector<HTMLDialogElement>(".biliscript-md-table-dialog")!;
+    const cell = dialog.querySelector("tbody td")!;
+
+    cell.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    dialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(view.querySelector(".biliscript-md-table-dialog")).toBe(dialog);
+
+    dialog.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    dialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(view.querySelector(".biliscript-md-table-dialog")).toBeNull();
+  });
+
   it("退场动效结束后先 close/remove 再归还焦点给触发按钮", () => {
     const events: string[] = [];
     const finishCallbacks: Array<() => void> = [];

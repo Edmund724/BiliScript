@@ -34,6 +34,7 @@ const { outputFiles } = await build({
     contents: `
       export { renderMarkdown } from "@biliscript/reader/ui/markdown";
       export { enhanceMarkdownTables, refreshMarkdownTableLayouts, setMarkdownTableWindowOpener } from "@biliscript/reader/ui/markdown-table";
+      export { bindReaderScrollbars } from "@biliscript/reader/views/scroll-areas";
       export { buildSystemPagesHtml } from "@biliscript/reader/ui/settings/templates/system-pages";
     `
   },
@@ -43,6 +44,12 @@ const { outputFiles } = await build({
   platform: "browser"
 });
 
+async function dispatchRealClick(cdp, x, y) {
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none" });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+}
+
 await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
   const { cdp, target } = await attachPage(ctx.browser);
   ctx.cdps = [cdp];
@@ -51,9 +58,9 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
   await cdp.send("Page.setDocumentContent", {
     frameId: target.id,
     html: `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>${css}</style></head>
-      <body style="margin:0">
-        <div id="biliscript-reading-view" class="open" data-palette="flyme" data-theme="light" data-biliscript-content-width="standard" style="position:relative;width:360px;height:900px;display:block;box-sizing:border-box;padding:0">
-          <div class="biliscript-reading-chat"><div class="chat-messages"><div class="chat-msg-assistant"><div class="chat-msg-assistant-body markdown-body" id="fixture"></div></div></div></div>
+      <body data-biliscript-reader-mode="1" style="margin:0">
+        <div id="biliscript-reading-view" class="open" data-palette="flyme" data-theme="light" data-biliscript-content-width="standard" style="--biliscript-script-left:0px;--biliscript-script-top:0px;--biliscript-script-width:360px;--biliscript-script-height:900px;width:360px;height:900px">
+          <div class="biliscript-reading-script-panel"><div class="biliscript-reading-chat"><div class="chat-messages"><div class="chat-msg-assistant"><div class="chat-msg-assistant-body markdown-body" id="fixture"></div></div></div></div></div>
         </div>
       </body></html>`
   });
@@ -61,6 +68,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
 
   await cdp.evaluate(`(() => {
     const H = window.TableHarness;
+    H.bindReaderScrollbars(document.getElementById("biliscript-reading-view"));
     window.__renderTableFixture = (md, width) => {
       const view = document.getElementById("biliscript-reading-view");
       view.style.width = width + "px";
@@ -242,60 +250,207 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     ...contentWidthResult
   });
 
-  const dialogResult = await cdp.evaluate(`(async () => {
+  const dialogOpenInfo = await cdp.evaluate(`(() => {
     const view = document.getElementById("biliscript-reading-view");
     view.style.width = "360px";
     const shell = window.__renderTableFixture(${JSON.stringify(wideTextMd)}, 360);
     const expand = shell.querySelector(".biliscript-md-table-expand");
-    const rectBefore = expand.getBoundingClientRect();
-    expand.click();
-    await new Promise((r) => requestAnimationFrame(r));
+    const r = expand.getBoundingClientRect();
+    return {
+      hostPointerEvents: getComputedStyle(view).pointerEvents,
+      expandCenter: { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    };
+  })()`);
+  await dispatchRealClick(cdp, dialogOpenInfo.expandCenter.x, dialogOpenInfo.expandCenter.y);
+  await cdp.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+
+  const dialogMetrics = await cdp.evaluate(`(() => {
+    const view = document.getElementById("biliscript-reading-view");
     const dialog = view.querySelector("dialog.biliscript-md-table-dialog");
     if (!dialog) return { missing: true };
     const rect = dialog.getBoundingClientRect();
     const card = dialog.querySelector(".biliscript-md-table-dialog-card").getBoundingClientRect();
-    const opened = dialog.open;
-    dialog.querySelector('.biliscript-md-table-dialog [data-table-display-mode="scroll"]').click();
-    const sourceLayoutAfterViewerSwitch = shell.dataset.tableLayout;
-    const viewerLayoutAfterSwitch = dialog.querySelector(".biliscript-md-table").dataset.tableLayout;
-    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const scrollBtn = dialog.querySelector('[data-table-display-mode="scroll"]');
+    const closeBtn = dialog.querySelector(".biliscript-md-table-dialog-close");
+    const sr = scrollBtn.getBoundingClientRect();
+    const cr = closeBtn.getBoundingClientRect();
+    const scrollCenter = { x: sr.left + sr.width / 2, y: sr.top + sr.height / 2 };
+    const closeCenter = { x: cr.left + cr.width / 2, y: cr.top + cr.height / 2 };
+    const hitScroll = document.elementFromPoint(scrollCenter.x, scrollCenter.y);
+    const hitClose = document.elementFromPoint(closeCenter.x, closeCenter.y);
     return {
-      opened,
+      opened: dialog.open,
+      dialogPointerEvents: getComputedStyle(dialog).pointerEvents,
       vw: window.innerWidth,
       vh: window.innerHeight,
       rect: { width: rect.width, height: rect.height },
-      card: { width: card.width, height: card.height },
-      sourceLayoutAfterViewerSwitch,
-      viewerLayoutAfterSwitch,
-      removedAfterClose: !view.querySelector("dialog.biliscript-md-table-dialog"),
-      activeIsExpand: document.activeElement === expand,
-      rectBefore: rectBefore.width
+      card: { left: card.left, right: card.right, top: card.top, bottom: card.bottom, width: card.width, height: card.height },
+      scrollBtnHit: Boolean(hitScroll && scrollBtn.contains(hitScroll)),
+      closeBtnHit: Boolean(hitClose && closeBtn.contains(hitClose)),
+      scrollCenter,
+      closeCenter
     };
   })()`);
-  const dialogOk =
-    dialogResult.opened === true &&
-    Math.abs(dialogResult.rect.width - dialogResult.vw) <= 1 &&
-    Math.abs(dialogResult.rect.height - dialogResult.vh) <= 1 &&
-    dialogResult.card.width > 1100 &&
-    dialogResult.sourceLayoutAfterViewerSwitch === "scroll" &&
-    dialogResult.viewerLayoutAfterSwitch === "scroll" &&
-    dialogResult.removedAfterClose === true &&
-    dialogResult.activeIsExpand === true;
-  record({ name: "页内全视口 dialog 尺寸/模式双向同步/Esc 关闭并归还焦点", ok: dialogOk, ...dialogResult });
-  await cdp.evaluate(`(() => {
+
+  await dispatchRealClick(cdp, dialogMetrics.scrollCenter.x, dialogMetrics.scrollCenter.y);
+  const afterModeClick = await cdp.evaluate(`(() => {
     const view = document.getElementById("biliscript-reading-view");
-    view.style.width = "1280px";
-    const shell = window.__renderTableFixture(${JSON.stringify(wideTextMd)}, 1280);
-    shell.querySelector('[data-table-display-mode="auto"]').click();
+    const shell = document.querySelector("#fixture .biliscript-md-table");
+    const dialog = view.querySelector("dialog.biliscript-md-table-dialog");
+    return {
+      sourceLayoutAfterViewerSwitch: shell?.dataset.tableLayout ?? null,
+      viewerLayoutAfterSwitch: dialog?.querySelector(".biliscript-md-table")?.dataset.tableLayout ?? null
+    };
+  })()`);
+
+  await screenshot(cdp, path.join(out, "dialog-1280-centered.png"));
+
+  await dispatchRealClick(cdp, dialogMetrics.closeCenter.x, dialogMetrics.closeCenter.y);
+  await cdp.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const afterCloseClick = await cdp.evaluate(`(() => {
+    const view = document.getElementById("biliscript-reading-view");
+    const expand = document.querySelector("#fixture .biliscript-md-table-expand");
+    return {
+      removedAfterClose: !view.querySelector("dialog.biliscript-md-table-dialog"),
+      activeIsExpand: document.activeElement === expand
+    };
+  })()`);
+
+  await dispatchRealClick(cdp, dialogOpenInfo.expandCenter.x, dialogOpenInfo.expandCenter.y);
+  await cdp.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const backdropPoint = await cdp.evaluate(`(() => {
+    const card = document.querySelector("dialog.biliscript-md-table-dialog .biliscript-md-table-dialog-card").getBoundingClientRect();
+    return { x: window.innerWidth / 2, y: Math.max(8, card.top / 2) };
+  })()`);
+  await dispatchRealClick(cdp, backdropPoint.x, backdropPoint.y);
+  await cdp.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const closedByBackdrop = await cdp.evaluate(`!document.querySelector("dialog.biliscript-md-table-dialog")`);
+
+  const tallRows = Array.from({ length: 30 }, (_, i) => `| 项目 ${i + 1} | 关键过程记录第 ${i + 1} 行内容用于验证长表格滚动 | 学到什么与结局说明 ${i + 1} |`).join("\n");
+  const tallMd = `| 产品 | 关键过程 | 学到什么 / 结局 |\n| --- | --- | --- |\n${tallRows}`;
+  await cdp.evaluate(`(() => {
+    const shell = window.__renderTableFixture(${JSON.stringify(tallMd)}, 360);
     shell.querySelector(".biliscript-md-table-expand").click();
   })()`);
-  await screenshot(cdp, path.join(out, "dialog-1280-fullviewport.png"));
+  const tallDialogCheck = await waitFor("长表 dialog 覆盖滚动条挂载", async () => {
+    return cdp.evaluate(`(() => {
+      const dialog = document.querySelector("dialog.biliscript-md-table-dialog");
+      if (!dialog) return null;
+      const cardEl = dialog.querySelector(".biliscript-md-table-dialog-card");
+      const body = dialog.querySelector(".biliscript-md-table-dialog-body");
+      const railY = cardEl?.querySelector(':scope > span[data-biliscript-rail="y"]');
+      if (!cardEl || !body || !railY) return null;
+      const card = cardEl.getBoundingClientRect();
+      const railRect = railY.getBoundingClientRect();
+      return {
+        cardHeight: card.height,
+        vh: window.innerHeight,
+        bodyScrollable: body.scrollHeight > body.clientHeight + 20,
+        hasOverlayScrollAttr: body.hasAttribute("data-biliscript-scrollarea"),
+        nativeBarZeroWidth: body.offsetWidth - body.clientWidth === 0,
+        hasOverlayRailY: true,
+        railInsideCardRight: railRect.right <= card.right + 1 && railRect.left >= card.right - 20
+      };
+    })()`);
+  }, { timeoutMs: 2000 });
+  await screenshot(cdp, path.join(out, "dialog-1280-tall-scroll.png"));
   await cdp.evaluate(`(() => {
     const d = document.querySelector("dialog.biliscript-md-table-dialog");
     if (d) { d.close(); d.remove(); }
   })()`);
+
+  const verticalCenterDiff = Math.abs(dialogMetrics.card.top - (dialogMetrics.vh - dialogMetrics.card.bottom));
+  const horizontalCenterDiff = Math.abs(dialogMetrics.card.left - (dialogMetrics.vw - dialogMetrics.card.right));
+  const dialogOk =
+    dialogOpenInfo.hostPointerEvents === "none" &&
+    dialogMetrics.opened === true &&
+    dialogMetrics.dialogPointerEvents === "auto" &&
+    dialogMetrics.scrollBtnHit === true &&
+    dialogMetrics.closeBtnHit === true &&
+    Math.abs(dialogMetrics.rect.width - dialogMetrics.vw) <= 1 &&
+    Math.abs(dialogMetrics.rect.height - dialogMetrics.vh) <= 1 &&
+    dialogMetrics.card.width > 1100 &&
+    dialogMetrics.card.height < dialogMetrics.vh * 0.6 &&
+    verticalCenterDiff <= 2 &&
+    horizontalCenterDiff <= 2 &&
+    afterModeClick.sourceLayoutAfterViewerSwitch === "scroll" &&
+    afterModeClick.viewerLayoutAfterSwitch === "scroll" &&
+    afterCloseClick.removedAfterClose === true &&
+    afterCloseClick.activeIsExpand === true &&
+    closedByBackdrop === true &&
+    tallDialogCheck.cardHeight <= tallDialogCheck.vh - 40 &&
+    tallDialogCheck.bodyScrollable === true &&
+    tallDialogCheck.hasOverlayScrollAttr === true &&
+    tallDialogCheck.nativeBarZeroWidth === true &&
+    tallDialogCheck.hasOverlayRailY === true &&
+    tallDialogCheck.railInsideCardRight === true;
+  record({
+    name: "页内表格 dialog 真实鼠标命中/居中自适应高度/遮罩关闭与长表滚动",
+    ok: dialogOk,
+    hostPointerEvents: dialogOpenInfo.hostPointerEvents,
+    dialogMetrics,
+    verticalCenterDiff,
+    horizontalCenterDiff,
+    afterModeClick,
+    afterCloseClick,
+    closedByBackdrop,
+    tallDialogCheck
+  });
+
+  const modalSpecs = [
+    { className: "chat-image-viewer", closeClass: "chat-image-viewer-close" },
+    { className: "chat-text-viewer", closeClass: "chat-text-viewer-close" },
+    { className: "biliscript-cmd-palette", closeClass: "biliscript-cmd-close" },
+    { className: "biliscript-md-svg-dialog", closeClass: "biliscript-md-svg-dialog-close" }
+  ];
+  const siblingModalResults = [];
+  for (const spec of modalSpecs) {
+    const prepared = await cdp.evaluate(`(() => {
+      const view = document.getElementById("biliscript-reading-view");
+      const dialog = document.createElement("dialog");
+      dialog.className = ${JSON.stringify(spec.className)};
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = ${JSON.stringify(spec.closeClass)};
+      btn.textContent = "关闭";
+      btn.style.minWidth = "32px";
+      btn.style.minHeight = "32px";
+      window.__siblingModalClicked = false;
+      btn.addEventListener("click", () => {
+        window.__siblingModalClicked = true;
+      });
+      dialog.appendChild(btn);
+      view.appendChild(dialog);
+      dialog.showModal();
+      const r = btn.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const hit = document.elementFromPoint(cx, cy);
+      return {
+        className: ${JSON.stringify(spec.className)},
+        dialogPointerEvents: getComputedStyle(dialog).pointerEvents,
+        btnHit: Boolean(hit && btn.contains(hit)),
+        cx,
+        cy
+      };
+    })()`);
+    await dispatchRealClick(cdp, prepared.cx, prepared.cy);
+    const clicked = await cdp.evaluate(`(() => {
+      const ok = Boolean(window.__siblingModalClicked);
+      const d = document.querySelector("dialog." + ${JSON.stringify(spec.className)});
+      if (d) { d.close(); d.remove(); }
+      return ok;
+    })()`);
+    siblingModalResults.push({ ...prepared, clicked });
+  }
+  const siblingModalsOk =
+    siblingModalResults.length === modalSpecs.length &&
+    siblingModalResults.every((item) => item.dialogPointerEvents === "auto" && item.btnHit && item.clicked);
+  record({
+    name: "同宿主 #biliscript-reading-view 下其余模态 dialog（图片/文本/命令面板/矢量图）真实鼠标可点",
+    ok: siblingModalsOk,
+    siblingModalResults
+  });
 
   const settingsCheck = await cdp.evaluate(`(() => {
     const host = document.createElement("div");
@@ -422,6 +577,10 @@ if (!process.exitCode) {
       const r = el.getBoundingClientRect();
       return Math.abs(r.width - 16) < 1 && Math.abs(r.height - 16) < 1;
     })()`);
+    const viewerOverlayScrollOk = await viewerCdp.evaluate(`(() => {
+      const bodyEl = document.getElementById('biliscriptTableViewerBody');
+      return Boolean(bodyEl && bodyEl.hasAttribute('data-biliscript-scrollarea') && bodyEl.offsetWidth === bodyEl.clientWidth);
+    })()`);
 
     const reuseResult = await cdp.evaluate(`(async () => {
       await window.__tableViewerWindowHarness.openSidePanelTableViewer(
@@ -502,6 +661,7 @@ if (!process.exitCode) {
       (escOutcome.exists === false || (escOutcome.exists === true && escOutcome.state !== "fullscreen" && closedAfterExitFullscreen === true)) &&
       survivesSourceClose === true &&
       closeSvgRendered === true &&
+      viewerOverlayScrollOk === true &&
       exitedFullscreenClosedWindow === true;
 
     record({

@@ -39,6 +39,10 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view.closing {
   display: block;
 }
 
+body[data-biliscript-reader-mode="1"] #biliscript-reading-view dialog[open] {
+  pointer-events: auto;
+}
+
 body:has(.bpx-player-container:is([data-screen="web"], [data-screen="full"], [data-screen="fullscreen"], .bpx-state-web-fullscreen, .bpx-state-fullscreen)) #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body.player-mode-webfullscreen #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body.player-full-win #biliscript-reading-view:not([data-biliscript-detached="1"]) {

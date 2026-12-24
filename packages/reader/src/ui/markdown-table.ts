@@ -166,8 +166,17 @@ function openInlineTableDialog(table: HTMLTableElement, trigger?: HTMLElement): 
     event.preventDefault();
     closeTableDialog(dialog, trigger, true);
   });
+  let pressedInsideCard = false;
+  dialog.addEventListener("pointerdown", (event) => {
+    pressedInsideCard = event.target !== dialog;
+  });
+  dialog.addEventListener("pointercancel", () => {
+    pressedInsideCard = false;
+  });
   dialog.addEventListener("click", (event) => {
-    if (event.target === dialog) {
+    const shouldClose = event.target === dialog && !pressedInsideCard;
+    pressedInsideCard = false;
+    if (shouldClose) {
       closeTableDialog(dialog, trigger, true);
     }
   });

@@ -7033,14 +7033,20 @@ dialog.biliscript-md-table-dialog {
 
 dialog.biliscript-md-table-dialog[open] {
   display: flex;
-  align-items: stretch;
-  justify-content: stretch;
+  align-items: center;
+  justify-content: center;
+}
+
+dialog.biliscript-md-table-dialog:modal {
+  overscroll-behavior: contain;
 }
 
 dialog.biliscript-md-table-dialog::backdrop {
   background: rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.56);
   -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(4px));
   backdrop-filter: var(--biliscript-reader-glass-filter, blur(4px));
+  overflow: hidden;
+  overscroll-behavior: contain;
   opacity: 1;
   transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
 }
@@ -7056,11 +7062,13 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
 }
 
 .biliscript-md-table-dialog-card {
+  position: relative;
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   flex-direction: column;
-  width: 100%;
-  height: 100%;
+  width: min(1280px, 100%);
+  max-width: 100%;
+  max-height: 100%;
   min-width: 0;
   min-height: 0;
   border: 1px solid var(--biliscript-reader-border);
@@ -7077,6 +7085,7 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
 
 .biliscript-md-table-dialog-header {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: var(--bs-gap-related);
@@ -7092,7 +7101,7 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
 }
 
 .biliscript-md-table-dialog-body {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   box-sizing: border-box;
   min-height: 0;
   padding: var(--biliscript-space-lg);

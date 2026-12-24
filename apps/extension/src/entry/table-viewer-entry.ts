@@ -3,6 +3,7 @@ import {
   mountMarkdownTableViewer,
   type MarkdownTableViewerHandle
 } from "@biliscript/reader/ui/markdown-table-layout";
+import { bindOverlayScrollbars } from "@biliscript/reader/ui/overlay-scrollbar";
 import { isTagElement } from "@biliscript/reader/shared/cross-doc";
 import {
   TABLE_VIEWER_CHANNEL_NAME,
@@ -195,6 +196,10 @@ function applyStoredThemeChange(changes: Record<string, chrome.storage.StorageCh
     values[key] = changes[key]?.newValue;
   }
   applyThemeValues(values);
+}
+
+if (document.body) {
+  bindOverlayScrollbars(document.body, ".biliscript-table-viewer-body,.biliscript-md-table-scroll");
 }
 
 if (closeButton) {

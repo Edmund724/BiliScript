@@ -9,6 +9,7 @@ body.biliscript-table-viewer-page {
 }
 
 body.biliscript-table-viewer-page {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100dvh;

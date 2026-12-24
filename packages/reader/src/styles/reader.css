@@ -4510,7 +4510,6 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
 
 dialog.biliscript-md-svg-dialog {
   box-sizing: border-box;
-  pointer-events: auto;
   width: min(1080px, calc(100vw - 48px));
   max-width: min(1080px, calc(100vw - 48px));
   max-height: calc(100dvh - 48px);
