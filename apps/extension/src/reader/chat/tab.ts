@@ -461,6 +461,7 @@ const atMentionsUi = createChatAtMentionsUi({
     slashSkillsUi.syncFromInput();
     composer.autosizeInput();
   },
+  onNotice: (message, autoHideMs) => inputNotice.show(message, autoHideMs),
   surfaceStack
 });
 

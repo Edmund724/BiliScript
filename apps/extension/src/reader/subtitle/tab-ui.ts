@@ -311,7 +311,7 @@ export function renderReadingSubtitleTrackPicker(
   setCustomSelectValue(select, facts.switchInFlight ?? findTrackValueById(effectiveSelectedTrackId));
 
   setCustomSelectState(select, {
-    disabled: disabled || facts.switchInFlight !== null,
+    disabled: facts.switchInFlight !== null ? false : disabled,
     busy: facts.switchInFlight !== null
   });
 
@@ -329,11 +329,11 @@ export function renderReadingSubtitleTrackPicker(
   }
   const copyBtn = activeById(ids.readingCopySubtitleBtn, "button");
   if (copyBtn) {
-    copyBtn.disabled = transcribing;
+    copyBtn.disabled = transcribing || loading || state.clip.subtitleBody.length === 0;
   }
   const exportBtn = activeById(ids.readingExportSubtitleBtn, "button");
   if (exportBtn) {
-    exportBtn.disabled = transcribing;
+    exportBtn.disabled = transcribing || loading || state.clip.subtitleBody.length === 0;
   }
 }
 
@@ -366,7 +366,7 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
   }
 
   function handleTrackPickerChange(select: HTMLSelectElement): void {
-    if (select.disabled) {
+    if (select.disabled || switchInFlight !== null) {
       return;
     }
     const option = select.options[select.selectedIndex];
@@ -405,7 +405,7 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
     switchInFlight = optionValue;
     const expectedRunId = state.clip.fetchRunId;
     setCustomSelectValue(select, optionValue);
-    setCustomSelectState(select, { disabled: true, busy: true });
+    setCustomSelectState(select, { busy: true });
     let switched = false;
     void (async () => {
       try {
@@ -878,7 +878,7 @@ function projectBilingualPicker(facts: SubtitleToolbarFacts, context?: SubtitleT
     writeTrackOptions(nodes.secondarySelect, options.join(""));
     setCustomSelectValue(nodes.secondarySelect, picker.selectedValue);
     setCustomSelectState(nodes.secondarySelect, {
-      disabled: picker.selectDisabled,
+      disabled: picker.busy ? false : picker.selectDisabled,
       busy: picker.busy
     });
   } else {
@@ -924,7 +924,7 @@ function projectSecondaryLoad(outcome: SecondaryEnsureOutcome): void {
     if (hasUrlOption) {
       setCustomSelectValue(select, outcome.target.url);
     }
-    setCustomSelectState(select, { disabled: true, busy: true });
+    setCustomSelectState(select, { busy: true });
   }
   const rerender = nodes?.context?.rerender ?? renderReadingSubtitleTrackPicker;
   rerender();
@@ -941,7 +941,8 @@ function handleShortsOverlaySwitchClick(event: Event): void {
     return;
   }
   const nodes = ensureBilingualCard();
-  const next = nodes ? nodes.shortsOverlayToggle.dataset.on !== "true" : true;
+  const prev = nodes ? nodes.shortsOverlayToggle.dataset.on === "true" : false;
+  const next = !prev;
   if (nodes) {
     nodes.shortsOverlayToggle.dataset.on = next ? "true" : "false";
     nodes.shortsOverlayToggle.setAttribute("aria-checked", next ? "true" : "false");
@@ -956,6 +957,12 @@ function handleShortsOverlaySwitchClick(event: Event): void {
       }
     })
     .catch((error) => {
+      const currentNodes = ensureBilingualCard();
+      if (currentNodes) {
+        currentNodes.shortsOverlayToggle.dataset.on = prev ? "true" : "false";
+        currentNodes.shortsOverlayToggle.setAttribute("aria-checked", prev ? "true" : "false");
+      }
+      showSubtitleNotice(`画面双语叠层切换失败：${getErrorMessage(error)}`);
       logWarn("[BILISCRIPT] shorts overlay session toggle failed", error);
     });
 }
@@ -1414,15 +1421,27 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
       if (action === "retry-fetch") {
         event.preventDefault();
         event.stopPropagation();
-        if (retryFetchInFlight) {
+        const button = isHtmlButton(actionNode) ? actionNode : null;
+        if (retryFetchInFlight || button?.disabled) {
           return;
         }
         retryFetchInFlight = true;
+        if (button) {
+          button.disabled = true;
+          button.setAttribute("aria-busy", "true");
+        }
         void ensureSummarizeChain()
           .then((chain) => chain.refreshClip({ forceRefresh: true }))
-          .catch((error) => logWarn("[BILISCRIPT] retry fetch clip failed", error))
+          .catch((error) => {
+            showSubtitleNotice(`重新抓取字幕失败：${getErrorMessage(error)}`);
+            logWarn("[BILISCRIPT] retry fetch clip failed", error);
+          })
           .finally(() => {
             retryFetchInFlight = false;
+            if (button && button.isConnected) {
+              button.disabled = false;
+              button.removeAttribute("aria-busy");
+            }
           });
         return;
       }

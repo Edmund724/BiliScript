@@ -88,7 +88,7 @@ export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: 
       };
       row.append(review);
     }
-    if (raw.length > 1) {
+    if (baseBody.length > 1) {
       const remove = doc.createElement("button");
       remove.type = "button";
       remove.textContent = "删除";
@@ -145,11 +145,14 @@ export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: 
     }
     if (body.length === baseBody.length && body.every((line, i) => line === baseBody[i])) return close();
     saving = true;
+    save.disabled = true;
+    dismiss.disabled = true;
     save.setAttribute("aria-busy", "true");
     fields.inert = true;
+    const trackChangedError = new Error("字幕轨已变化");
     try {
       const { saveLocalTrack } = await import("./tracks.js");
-      if (!current()) throw new Error("字幕轨已变化");
+      if (!current()) throw trackChangedError;
       const saveOrigin = local ? origin : "manual";
       await saveLocalTrack({
         bvid,
@@ -169,11 +172,15 @@ export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: 
       });
       clearOcrNotice();
       close();
-    } catch {
+    } catch (err) {
       saving = false;
       fields.inert = false;
+      save.disabled = false;
+      dismiss.disabled = false;
       save.removeAttribute("aria-busy");
-      error.textContent = "字幕保存失败，请检查本机存储空间后重试。";
+      error.textContent = err === trackChangedError
+        ? "字幕轨已变化，请关闭后重新编辑。"
+        : "字幕保存失败，请检查本机存储空间后重试。";
     }
   };
   host.onkeydown = event => {

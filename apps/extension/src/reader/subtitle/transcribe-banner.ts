@@ -63,7 +63,7 @@ import {
   syncSubtitleScrollExitLiteState
 } from "@biliscript/reader/views/batched-render";
 import { beginReaderAsrSetupFlow } from "../setup-resume.js";
-import { bindOfflineAsrBannerBus, syncOfflineAsrBanner } from "./offline-asr-banner.js";
+import { bindOfflineAsrBannerBus, isOfflineAsrBannerVisible, syncOfflineAsrBanner } from "./offline-asr-banner.js";
 import { persistSiliconFlowPreBillingDismissed } from "./siliconflow-billing-ui.js";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import {
@@ -1087,6 +1087,13 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
     subtitleList.innerHTML = `<div class="biliscript-reading-empty"><div class="biliscript-reading-placeholder-title">${escapeHtml(
       emptyTitle
     )}</div>${copyHtml}${detailHtml}${actionsWrap}</div>`;
+    if (isOfflineAsrBannerVisible()) {
+      const manualAsrBtn = subtitleList.querySelector<HTMLButtonElement>('[data-subtitle-action="manual-asr"]');
+      if (manualAsrBtn) {
+        manualAsrBtn.hidden = true;
+        manualAsrBtn.dataset.offlineAsrSuppressed = "1";
+      }
+    }
     if ((isEmpty || isError) && canImportLocalSubtitle()) {
       const controls = subtitleList.ownerDocument.createElement("div");
       controls.id = "biliscript-reading-ocr-empty";

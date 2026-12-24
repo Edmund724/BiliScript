@@ -169,6 +169,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   let timer: number | null = null;
   let timerWin: Window | null = null;
   let busy = false;
+  let busyBtn: HTMLButtonElement | null = null;
   let frames: NoteKeyframeCandidate[] = [];
   const draftFramesByKey = new Map<string, NoteKeyframeCandidate[]>();
   const draftWriteVersions = new Map<string, number>();
@@ -216,8 +217,16 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
         ...(has ? { numericValue: n } : {})
       });
     }
-    const dis = !has || busy;
-    for (const btn of [els.clearBtn, els.copyBtn, els.exportBtn]) if (btn) btn.disabled = dis;
+    for (const btn of [els.clearBtn, els.copyBtn, els.exportBtn]) {
+      if (!btn) continue;
+      const isBusyTrigger = busy && btn === busyBtn;
+      btn.disabled = !has || (busy && !isBusyTrigger);
+      if (isBusyTrigger) {
+        btn.setAttribute("aria-busy", "true");
+      } else {
+        btn.removeAttribute("aria-busy");
+      }
+    }
     if (speech) {
       if (!has) stopReadingSpeech(speech);
       speech.disabled = !has;
@@ -580,12 +589,14 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     }
   }
 
-  async function withBusy(fn: () => Promise<void>): Promise<void> {
+  async function withBusy(fn: () => Promise<void>, triggerBtn: HTMLButtonElement | null = null): Promise<void> {
     if (busy) return;
     await flushPendingSave();
     if (!md.trim()) return;
-    busy = true; syncMeta();
-    try { await fn(); } finally { busy = false; syncMeta(); }
+    busy = true;
+    busyBtn = triggerBtn;
+    syncMeta();
+    try { await fn(); } finally { busy = false; busyBtn = null; syncMeta(); }
   }
 
   const toggle = (e?: Event) => { e?.stopPropagation(); void (isOpen() ? close({ restoreFocus: true }) : open()); };
@@ -649,6 +660,9 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
       if (els.editorEl) els.editorEl.value = "";
       syncMeta();
       if (isOpen()) syncMode();
+      if (els.clearBtn && resolveNodeDocument(els.clearBtn).activeElement === els.clearBtn) {
+        (mode === "edit" ? els.editorEl : els.backBtn)?.focus({ preventScroll: true });
+      }
 
       const cleared = await clearVideoNoteDraft(snapshotTarget);
       if (!cleared) {
@@ -708,7 +722,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
         ...(pageUrl ? { pageUrl } : {})
       });
       deps.onNotice?.(copied ? "已复制笔记" : "复制失败", 3000);
-    })],
+    }, els.copyBtn)],
     [els.exportBtn, "click", () => void withBusy(async () => {
       try {
         const merged = mergeFrames(frames, getLatestCapturedFrames());
@@ -716,7 +730,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
         if (!res.ok) { deps.onNotice?.(res.error || "导出失败", 4000); return; }
         deps.onNotice?.(res.target === "obsidian" ? "已唤起 Obsidian" : res.fileName ? `已导出：${res.fileName}` : "已导出笔记", 3000);
       } catch (e) { deps.onNotice?.(`导出失败：${getErrorMessage(e)}`, 4000); }
-    })]
+    }, els.exportBtn)]
   ];
 
   for (const [el, ev, fn] of bindings) el?.addEventListener(ev, fn);

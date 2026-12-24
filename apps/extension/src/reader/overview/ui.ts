@@ -1,3 +1,6 @@
+import { ensureSummarizeChain } from "../../subtitle/lazy.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { state } from "@biliscript/reader/state/page-state";
 import { activeById, getActiveReaderWindow } from "@biliscript/reader/shared/active-host";
 import {
@@ -166,7 +169,7 @@ export function bindReadingOverviewEvents(): void {
   });
   const nativeVideoBar = activeById(ids.readingOverviewNativeVideoBar);
   nativeVideoBar?.addEventListener("click", (event) => {
-    const target = event.target instanceof Element
+    const target = isElementNode(event.target)
       ? event.target.closest('[data-overview-action="toggle-native-video"]')
       : null;
     if (!target) {
@@ -306,7 +309,9 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
   switch (snapshot.phase) {
     case "empty":
       if (!hasAnyAi) {
-        return buildAllAiDisabledStripHtml() + (skeletonHtml() || buildEmptyStateHtml(snapshot));
+        return skeletonHtml()
+          ? buildAllAiDisabledStripHtml() + skeletonHtml()
+          : buildAllAiDisabledEmptyCardHtml();
       }
       return nativeNoticeStrip + buildEmptyStateHtml(snapshot) + skeletonHtml();
     case "generating":
@@ -343,6 +348,17 @@ function buildAllAiDisabledStripHtml(): string {
   `;
 }
 
+function buildAllAiDisabledEmptyCardHtml(): string {
+  return `
+    <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
+      <div class="biliscript-reading-placeholder-title">已关闭全部 AI 概览内容</div>
+      <div class="biliscript-reading-empty-actions">
+        <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="open-overview-settings">前往设置</button>
+      </div>
+    </div>
+  `;
+}
+
 function buildIdleStateHtml(
   snapshot: Extract<ReaderOverviewSnapshot, { phase: "idle" }>,
   skeleton: ZeroTokenChapterSkeleton | null
@@ -354,14 +370,7 @@ function buildIdleStateHtml(
     if (skeleton) {
       return `${buildAllAiDisabledStripHtml()}${buildChapterSkeletonSectionHtml(skeleton)}`;
     }
-    return `
-      <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
-        <div class="biliscript-reading-placeholder-title">已关闭全部 AI 概览内容</div>
-        <div class="biliscript-reading-empty-actions">
-          <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="open-overview-settings">前往设置</button>
-        </div>
-      </div>
-    `;
+    return buildAllAiDisabledEmptyCardHtml();
   }
 
   if (skeleton) {
@@ -405,13 +414,22 @@ function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: 
   }
   let title = "该视频没有可用字幕";
   let copy = "视频概览需基于字幕生成。";
+  let retryFetchAction = "";
   let manualAsrAction = "";
   let settingsAction = "";
-  if (snapshot.switchedFromNativeVideo && fetchState === "error") {
-    title = "已切换回字幕模式，当前视频字幕抓取失败";
-    copy = "请在「字幕」页重新抓取字幕，或在设置页配置语音转写平台自动生成字幕。";
-    settingsAction = `
-      <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="open-transcribe-settings">前往设置</button>`;
+  if (fetchState === "error") {
+    title = snapshot.switchedFromNativeVideo
+      ? "已切换回字幕模式，当前视频字幕抓取失败"
+      : "当前视频字幕抓取失败";
+    copy = snapshot.switchedFromNativeVideo
+      ? "请重新抓取字幕，或在设置页配置语音转写平台自动生成字幕。"
+      : "请重新抓取字幕，稍后再试。";
+    retryFetchAction = `
+      <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="retry-fetch">重新抓取</button>`;
+    if (snapshot.switchedFromNativeVideo) {
+      settingsAction = `
+        <button type="button" class="biliscript-reading-mini-btn" data-overview-action="open-transcribe-settings">前往设置</button>`;
+    }
   } else if (noSubtitleReason) {
     const notice = getAsrFailureNotice(noSubtitleReason);
     const isOnDemandIdleEmpty =
@@ -452,8 +470,8 @@ function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: 
       <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="open-transcribe-settings">前往设置</button>`;
   }
   const normalizedTitle = title.replace(/。+$/, "");
-  const actionsHtml = manualAsrAction || settingsAction
-    ? `<div class="biliscript-reading-empty-actions">${manualAsrAction}${settingsAction}</div>`
+  const actionsHtml = retryFetchAction || manualAsrAction || settingsAction
+    ? `<div class="biliscript-reading-empty-actions">${retryFetchAction}${manualAsrAction}${settingsAction}</div>`
     : "";
   return `
     <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
@@ -525,6 +543,30 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
       } else {
         currentActions?.retry();
       }
+      return;
+    }
+    if (action === "retry-fetch") {
+      const button = isHtmlButton(target) ? target : null;
+      if (button?.disabled || target.getAttribute("aria-busy") === "true") {
+        return;
+      }
+      if (button) {
+        button.disabled = true;
+        button.setAttribute("aria-busy", "true");
+      }
+      showOverviewManualAsrError("");
+      void ensureSummarizeChain()
+        .then((chain) => chain.refreshClip({ forceRefresh: true }))
+        .catch((error) => {
+          showOverviewManualAsrError(`重新抓取字幕失败：${getErrorMessage(error)}`);
+          logWarn("[BILISCRIPT] overview retry fetch clip failed", error);
+        })
+        .finally(() => {
+          if (button && button.isConnected) {
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+          }
+        });
       return;
     }
     if (action === "retry-failed" || action === "retry" || action === "refresh") {

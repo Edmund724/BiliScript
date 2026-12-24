@@ -24,7 +24,7 @@ import {
   type ChatMcpLocalPrefs,
   type ChatMcpSelection
 } from "../../chat/mcp-prefs.js";
-import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { isHtmlElement, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
@@ -86,6 +86,17 @@ async function defaultCheckBridgeStatus(storage?: StorageArea | null): Promise<C
   }
   const token = await getStoredAgentBridgeToken(storage ?? undefined);
   return { connected: false, paired: Boolean(token), needsPairing: false };
+}
+
+function sanitizeMcpError(raw: string): string {
+  const cleaned = raw
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\bBearer\s+\S+/gi, "Bearer ***")
+    .replace(/\b(sk|pk|ghp|gho|xoxb|xoxp)-[A-Za-z0-9_-]{8,}\b/g, "$1-***")
+    .replace(/\b(token|api[_-]?key|secret|password|authorization)\s*[:=]\s*\S+/gi, "$1=***")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return cleaned.length > 160 ? `${cleaned.slice(0, 159)}…` : cleaned;
 }
 
 function buildServerSummaries(
@@ -472,6 +483,34 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     parts.badge.textContent = formatBadgeText(selectedNames, totalTools);
 
     const content = parts.content;
+    const activeEl = doc.activeElement;
+    let focusKey: { kind: "action" | "server"; value: string } | null = null;
+    if (isHtmlElement(activeEl) && content.contains(activeEl)) {
+      const action = activeEl.dataset.mcpMenuAction;
+      if (action) {
+        focusKey = { kind: "action", value: action };
+      } else {
+        const serverName = activeEl.closest<HTMLElement>("[data-mcp-server-name]")?.dataset.mcpServerName;
+        if (serverName) {
+          focusKey = { kind: "server", value: serverName };
+        }
+      }
+    }
+    const restoreFocus = (): void => {
+      if (!focusKey) {
+        return;
+      }
+      if (focusKey.kind === "action") {
+        const match = Array.from(content.querySelectorAll<HTMLButtonElement>("[data-mcp-menu-action]"))
+          .find((el) => el.dataset.mcpMenuAction === focusKey?.value);
+        match?.focus({ preventScroll: true });
+        return;
+      }
+      const match = Array.from(content.querySelectorAll<HTMLElement>("[data-mcp-server-name]"))
+        .find((el) => el.dataset.mcpServerName === focusKey?.value)
+        ?.querySelector<HTMLInputElement>(".chat-mcp-server-checkbox");
+      match?.focus({ preventScroll: true });
+    };
     content.innerHTML = "";
 
     if (bridgeChecked && !bridgeConnected) {
@@ -491,8 +530,11 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       retryBtn.className = "chat-mcp-mini-btn";
       retryBtn.dataset.mcpMenuAction = "retry";
       retryBtn.textContent = loading ? "检测中…" : "重试";
-      retryBtn.disabled = loading;
+      if (loading) {
+        retryBtn.setAttribute("aria-busy", "true");
+      }
       retryBtn.addEventListener("click", () => {
+        if (loading) return;
         void refresh({ discoverTools: true });
       });
 
@@ -510,6 +552,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       content.appendChild(offline);
       hasBodyContent = true;
       syncBodyCollapsible(false);
+      restoreFocus();
       return;
     }
 
@@ -545,6 +588,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       content.appendChild(empty);
       hasBodyContent = true;
       syncBodyCollapsible(false);
+      restoreFocus();
       return;
     }
 
@@ -576,6 +620,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       nameEl.className = "chat-mcp-server-name";
       nameEl.textContent = server.name;
 
+      const safeError = server.status === "error" && server.error ? sanitizeMcpError(server.error) : "";
       const countEl = doc.createElement("span");
       countEl.className = "chat-mcp-server-count";
       countEl.textContent =
@@ -586,9 +631,22 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
             : server.status === "connected"
               ? "0"
               : "待机";
+      if (safeError) {
+        row.title = safeError;
+        countEl.title = safeError;
+        countEl.setAttribute("aria-label", `异常：${safeError}`);
+      }
 
       row.append(checkbox, dot, nameEl, countEl);
       list.appendChild(row);
+      if (safeError) {
+        const errorEl = doc.createElement("div");
+        errorEl.className = "chat-mcp-hint-text";
+        errorEl.setAttribute("role", "status");
+        errorEl.dataset.mcpServerError = server.name;
+        errorEl.textContent = `${server.name}：${safeError}`;
+        list.appendChild(errorEl);
+      }
     }
     content.appendChild(list);
 
@@ -599,9 +657,12 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     refreshBtn.type = "button";
     refreshBtn.className = "chat-mcp-mini-btn";
     refreshBtn.dataset.mcpMenuAction = "refresh";
-    refreshBtn.disabled = loading;
+    if (loading) {
+      refreshBtn.setAttribute("aria-busy", "true");
+    }
     refreshBtn.textContent = loading ? "刷新中…" : "刷新";
     refreshBtn.addEventListener("click", () => {
+      if (loading) return;
       void refresh({ discoverTools: true });
     });
 
@@ -618,6 +679,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     content.appendChild(footer);
     hasBodyContent = true;
     syncBodyCollapsible(false);
+    restoreFocus();
   }
 
   async function refresh({ discoverTools = false }: { discoverTools?: boolean } = {}): Promise<void> {

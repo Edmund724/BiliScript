@@ -487,6 +487,9 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       const wrappedEmpty = setInnerHtmlPreservingOpenerRealm(panelList, emptyHtml);
       pinOpenerRealmWrappers(wrappedEmpty);
       thinkingRow.hidden = true;
+      if (thinkingHint) {
+        thinkingHint.hidden = true;
+      }
       const settingsBtn = panelList.querySelector<HTMLButtonElement>(".chat-model-empty-settings");
       settingsBtn?.addEventListener("click", (event) => {
         event.stopPropagation();

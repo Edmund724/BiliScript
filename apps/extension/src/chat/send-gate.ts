@@ -14,6 +14,7 @@ import {
 import type { AsrAutoFallbackMode } from "@biliscript/core/settings/defaults";
 import { normalizeAsrAutoFallback } from "@biliscript/core/settings/validators";
 import type { EnsureOnDemandAsrResult } from "../asr/asr-trigger.js";
+import { getActiveReaderWindow } from "@biliscript/reader/shared/active-host";
 import { buildCanonicalVideoUrl } from "../bilibili/video-id-shared.js";
 import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { parseVideoRef } from "@biliscript/core/shared/video-ref";
@@ -444,8 +445,9 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
             action: {
               label: "打开原视频",
               onClick: () => {
-                if (typeof globalThis.open === "function") {
-                  globalThis.open(targetUrl, "_blank", "noopener");
+                const win = getActiveReaderWindow();
+                if (typeof win?.open === "function") {
+                  win.open(targetUrl, "_blank", "noopener");
                 }
               }
             }
@@ -768,9 +770,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
       return { pass: false, kind: "no-subtitle" };
     }
     if (isSubtitleFetchFailed(finalReadiness)) {
-      deps.inputNotice.show(SUBTITLE_FETCH_FAILED_NOTICE, 0, {
-        action: { label: "重试读取", onClick: retryContextRead }
-      });
+      showRetryFetchFailedNotice();
       return { pass: false, kind: "fetch-error" };
     }
     await deps.replayInFlight();

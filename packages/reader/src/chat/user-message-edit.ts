@@ -722,8 +722,27 @@ export function createUserMessageEditController(
       closeSlashMenu();
     };
 
+    let boundDoc: Document | null = null;
+    const unbindDocMouseDown = (): void => {
+      if (boundDoc) {
+        boundDoc.removeEventListener("mousedown", onDocMouseDown);
+        boundDoc = null;
+      }
+    };
+    const bindDocMouseDown = (nextDoc: Document): void => {
+      unbindDocMouseDown();
+      boundDoc = nextDoc;
+      boundDoc.addEventListener("mousedown", onDocMouseDown);
+    };
+    const stopDocHostWatch = onActiveHostChange((ctx) => {
+      if (activeSession === session) {
+        bindDocMouseDown(ctx.doc);
+      }
+    });
+
     const cleanup = (): void => {
-      doc.removeEventListener("mousedown", onDocMouseDown);
+      stopDocHostWatch();
+      unbindDocMouseDown();
       closeSlashMenu(true);
       slashMenuMotion.destroy();
     };
@@ -976,7 +995,7 @@ export function createUserMessageEditController(
       void submitEdit();
     });
 
-    doc.addEventListener("mousedown", onDocMouseDown);
+    bindDocMouseDown(doc);
 
     renderQuoteRow();
     renderImageRow();

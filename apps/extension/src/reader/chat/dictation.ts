@@ -105,7 +105,9 @@ export function createChatDictation(deps: DictationDeps) {
     accept.setAttribute("aria-label", confirmLabel);
     cancel.title = retry ? "放弃录音" : "取消语音输入";
     cancel.setAttribute("aria-label", cancel.title);
-    cancel.focus({ preventScroll: true });
+    if (!accept.hidden) {
+      accept.focus({ preventScroll: true });
+    }
   }
 
   function ownsDraft(session: Session): boolean {

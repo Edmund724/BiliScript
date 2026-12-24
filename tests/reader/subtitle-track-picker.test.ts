@@ -410,7 +410,7 @@ describe("08 选轨控件：装载（只经 chain.loadSubtitle，不直调渲染
 
     await vi.waitFor(() => {
       expect(state.clip.subtitleBody).toEqual(EN_BODY);
-      expect(trigger().disabled).toBe(false);
+      expect(trigger().getAttribute("aria-busy")).toBe("false");
     });
     expect(state.clip.selectedSubtitleId).toBe("2121827445538866944");
     expect(state.clip.selectedSubtitleLang).toBe("English");
@@ -513,7 +513,8 @@ describe("08 选轨控件：装载（只经 chain.loadSubtitle，不直调渲染
     selectViaList("自配平台转写（中文）");
 
     await vi.waitFor(() => {
-      expect(trigger().disabled).toBe(false);
+      expect(lazy.asrCalls).toHaveLength(1);
+      expect(trigger().getAttribute("aria-busy")).toBe("false");
     });
     expect(lazy.asrCalls).toHaveLength(1);
     expect(state.clip.selectedSubtitleId).toBe("2");
@@ -541,7 +542,7 @@ describe("08 选轨控件：装载（只经 chain.loadSubtitle，不直调渲染
       expect(setupResumeMock.beginReaderAsrSetupFlow).toHaveBeenCalledTimes(1);
     });
     await vi.waitFor(() => {
-      expect(trigger().disabled).toBe(false);
+      expect(trigger().getAttribute("aria-busy")).toBe("false");
     });
     expect(triggerText()).toBe("English");
     const notice = document.getElementById(ids.readingSubtitleNotice) as HTMLElement;
@@ -787,7 +788,7 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
     expect(panelSubtitleText()).not.toContain("暂无字幕");
   });
 
-  it("busy：切轨请求在飞 → trigger 乐观显示目标轨、禁用 + 忙碌，列表与正文保留旧轨", async () => {
+  it("busy：切轨请求在飞 → trigger 乐观显示目标轨、标记忙碌（不混用 disabled），列表与正文保留旧轨", async () => {
     loadTracks(SAMPLE_TRACKS, "ai-zh");
     shell.renderReadingView();
     expect(optionTexts()).toHaveLength(8);
@@ -797,7 +798,7 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
     selectViaList("English");
 
     expect(triggerText()).toBe("English");
-    expect(trigger().disabled).toBe(true);
+    expect(trigger().disabled).toBe(false);
     expect(trigger().getAttribute("aria-busy")).toBe("true");
     expect(optionTexts()).toHaveLength(8);
     expect(optionIds()).toEqual(SAMPLE_TRACKS.map((track) => track.id));
@@ -833,11 +834,11 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
 
     shell.renderReadingView();
     expect(triggerText()).toBe("日本語");
-    expect(trigger().disabled).toBe(true);
+    expect(trigger().disabled).toBe(false);
     expect(trigger().getAttribute("aria-busy")).toBe("true");
   });
 
-  it("busy：在飞期间重复 change 只发起一次装载（禁用消解连点，同副列那条口径）", async () => {
+  it("busy：在飞期间重复 change 只发起一次装载（switchInFlight 守卫消解连点）", async () => {
     loadTracks(SAMPLE_TRACKS, "ai-zh");
     shell.renderReadingView();
 
@@ -847,7 +848,7 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
     selectViaList("English");
     await vi.waitFor(() => expect(loadSubtitle).toHaveBeenCalledTimes(1));
     expect(triggerText()).toBe("English");
-    expect(selectNode().disabled).toBe(true);
+    expect(trigger().getAttribute("aria-busy")).toBe("true");
 
     selectNode().value = "https://sub/ai-ja.json";
     selectNode().dispatchEvent(new Event("change", { bubbles: true }));
@@ -855,7 +856,7 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
 
     expect(loadSubtitle).toHaveBeenCalledTimes(1);
     expect(triggerText()).toBe("English");
-    expect(trigger().disabled).toBe(true);
+    expect(trigger().getAttribute("aria-busy")).toBe("true");
   });
 
   it("相位订阅只服务 asr-*：发布 subtitle-ready 不重渲控件，asr-transcribing / asr-done 才触发", async () => {
@@ -911,7 +912,7 @@ describe("08 选轨控件：壳重建（forceRecreate）后的接线", () => {
     expect(selectNode()).not.toBe(oldSelect);
     expect(oldSelect.isConnected).toBe(false);
     expect(triggerText()).toBe("日本語");
-    expect(trigger().disabled).toBe(true);
+    expect(trigger().disabled).toBe(false);
     expect(trigger().getAttribute("aria-busy")).toBe("true");
 
     failLoad(new Error("网络失败"));

@@ -532,15 +532,19 @@ describe("发送闸 createSendGate", () => {
       expect(loadContextState).toHaveBeenLastCalledWith({ forceRefresh: true, silent: true, preserveInput: true });
     });
 
-    it("抓取失败收尾（error 且字幕体为空）→ {pass:false, kind:'fetch-error'} + 重试文案，不重置视图", async () => {
+    it("抓取失败收尾（error 且字幕体为空）→ {pass:false, kind:'fetch-error'} + 重新抓取按钮，不重置视图", async () => {
       chatSessionStateForTests.contextData = snapshotFromClip(clip({ subtitleFetchState: "error" }));
-      const h = makeHarness();
+      const startSubtitleFetch = vi.fn().mockResolvedValue(true);
+      const h = makeHarness({ startSubtitleFetch });
       await expect(h.gate.ensureContextForSend()).resolves.toEqual({ pass: false, kind: "fetch-error" });
       expect(h.mocks.showInputNotice).toHaveBeenCalledWith(
         SUBTITLE_FETCH_FAILED_NOTICE,
         0,
-        expect.objectContaining({ action: expect.objectContaining({ label: "重试读取" }) })
+        expect.objectContaining({ action: expect.objectContaining({ label: "重新抓取" }) })
       );
+      const options = h.mocks.showInputNotice.mock.calls[0][2];
+      options.action.onClick();
+      await vi.waitFor(() => expect(startSubtitleFetch).toHaveBeenCalledWith({ forceRefresh: true, awaitRefresh: true }));
     });
 
     it("error 但字幕体非空 → 放行（失败前落账的完整字幕照样能总结）", async () => {

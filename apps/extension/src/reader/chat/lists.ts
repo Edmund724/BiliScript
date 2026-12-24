@@ -6,7 +6,7 @@ import {
 } from "@biliscript/core/ai/conversation";
 import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { parseConversationId, type ConversationId } from "@biliscript/core/shared/brand";
-import { isElementNode, prefersActiveReducedMotion, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { isElementNode, isHtmlButton, prefersActiveReducedMotion, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import {
   animateFlipEnter,
   animateFlipExit,
@@ -132,6 +132,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
 
   let openLiveHistoryId: ConversationId | null = null;
   let openLiveHistoryRecords: LiveTextToolRecord[] | null = null;
+  let openLiveHistoryError: string | null = null;
   let liveDetailSeq = 0;
   let liveHistoryReturnScrollTop = 0;
   let pendingSwitchId: ConversationId | null = null;
@@ -252,6 +253,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     liveDetailSeq += 1;
     openLiveHistoryId = null;
     openLiveHistoryRecords = null;
+    openLiveHistoryError = null;
   }
 
   let activeListTransition: Animation | null = null;
@@ -333,6 +335,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       liveHistoryReturnScrollTop = historyList.scrollTop;
       openLiveHistoryId = id;
       openLiveHistoryRecords = null;
+      openLiveHistoryError = null;
       const seq = ++liveDetailSeq;
       historyList.scrollTop = 0;
       renderHistoryList();
@@ -345,6 +348,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
             return;
           }
           openLiveHistoryRecords = hydrated && isLiveTextToolHistoryEntry(hydrated) ? hydrated.records : [];
+          openLiveHistoryError = null;
           historyList.scrollTop = 0;
           renderHistoryList();
           syncScrollState();
@@ -353,8 +357,10 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
           if (seq !== liveDetailSeq || openLiveHistoryId !== id) {
             return;
           }
-          openLiveHistoryRecords = [];
+          openLiveHistoryRecords = null;
+          openLiveHistoryError = "伴看记录加载失败，请重试";
           renderHistoryList();
+          syncScrollState();
         });
       return;
     }
@@ -513,6 +519,14 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     });
     historyList.querySelector<HTMLButtonElement>(".chat-history-start-new")?.addEventListener("click", async (event) => {
       event.stopPropagation();
+      const target = isHtmlButton(event.currentTarget) ? event.currentTarget : null;
+      if (target?.classList.contains("chat-live-history-retry")) {
+        const id = parseConversationId(target.dataset.id);
+        if (id) {
+          openConversation(id);
+        }
+        return;
+      }
       if ((await deps.startNewConversation()) === false) {
         return;
       }
@@ -575,12 +589,20 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       cancelFlipExitGhosts(historyList);
       hasRenderedConversationList = false;
       const records = openLiveHistoryRecords;
+      const errorText = openLiveHistoryError;
+      const timestamp = formatConversationTimestamp(selected.updatedAt || selected.createdAt);
       const count = records !== null ? records.length : selected.recordCount;
-      const metaText = `${formatConversationTimestamp(selected.updatedAt || selected.createdAt)} · ${count} 条记录`;
-      const bodyHtml =
-        records === null
+      const metaText = errorText ? `${timestamp} · 加载失败` : `${timestamp} · ${count} 条记录`;
+      const bodyHtml = errorText
+        ? `<div class="chat-history-empty-state">
+            <span class="chat-history-empty" role="alert">${escapeHtml(errorText)}</span>
+            <button type="button" class="chat-history-start-new chat-live-history-retry" data-id="${escapeHtml(selected.id)}">重试</button>
+          </div>`
+        : records === null
           ? '<div class="chat-history-empty">正在加载伴看记录…</div>'
-          : records.map((record) => renderLiveTextToolRecordHtml(record, { readOnly: true })).join("");
+          : records.length === 0
+            ? '<div class="chat-history-empty">暂无伴看记录</div>'
+            : records.map((record) => renderLiveTextToolRecordHtml(record, { readOnly: true })).join("");
       historyList.innerHTML = `
         <section class="chat-live-history-detail" aria-label="伴看记录">
           <div class="chat-live-history-heading">
@@ -591,7 +613,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
             ${bodyHtml}
           </div>
         </section>`;
-      if (records !== null) {
+      if (records !== null && records.length > 0 && !errorText) {
         hydrateMarkdownContent(historyList);
       }
       bindHistoryActions();

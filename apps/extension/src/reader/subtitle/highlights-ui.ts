@@ -153,10 +153,9 @@ function ensureNoteBadge(
   if (existing) {
     return false;
   }
-  const badge = resolveNodeDocument(itemEl).createElement("span");
+  const badge = resolveNodeDocument(itemEl).createElement("button");
+  badge.type = "button";
   badge.className = SUBTITLE_HIGHLIGHT_BADGE_CLASS;
-  badge.setAttribute("role", "button");
-  badge.setAttribute("tabindex", "0");
   badge.dataset.subtitleAction = "remove-highlight";
   badge.title = "已存笔记（点击取消高亮）";
   badge.setAttribute("aria-label", "取消该句笔记高亮");

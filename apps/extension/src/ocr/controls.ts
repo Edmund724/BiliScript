@@ -120,7 +120,11 @@ async function requestReview(mode: ReviewMode) {
     confirmText: replace ? "重新生成" : "开始"
   });
   if (consent && rawSubtitleBody === state.clip.rawSubtitleBody && selectedSubtitleId === state.clip.selectedSubtitleId) {
-    await startOcr(true, mode);
+    try {
+      await startOcr(true, mode);
+    } catch {
+      showSubtitleNotice(actions[mode] + "未能启动，请刷新视频页后重试。");
+    }
   }
 }
 
@@ -254,6 +258,8 @@ export function renderOcrTask(container: HTMLElement) {
       const track = doc.createElement("div");
       track.className = "biliscript-reading-asr-track";
       track.setAttribute("role", "progressbar");
+      track.setAttribute("aria-valuemin", "0");
+      track.setAttribute("aria-valuemax", "100");
       track.setAttribute("aria-label", title.textContent + "进度");
       const fill = doc.createElement("div");
       fill.className = "biliscript-reading-asr-fill is-determinate";
@@ -277,6 +283,7 @@ export function renderOcrTask(container: HTMLElement) {
     case "missing":
       title.textContent = "本机画面字幕模型";
       button(row, "开始识别", () => launch(phase.target)).classList.add("biliscript-ocr-start");
+      button(row, "关闭", clearOcrNotice);
       modelHost = doc.createElement("div");
       container.append(modelHost);
       modelPanel = mountOcrModelPanel(modelHost);
@@ -284,6 +291,7 @@ export function renderOcrTask(container: HTMLElement) {
     case "miss":
       title.textContent = "未检测到固定的中文字幕";
       button(row, "手动框选", () => launch("choose"));
+      button(row, "关闭", clearOcrNotice);
       return;
     case "cancelled": title.textContent = "画面字幕识别已取消"; break;
     case "failed": title.textContent = "未能完整读取或识别画面，请检查视频能否播放后重试。"; break;
@@ -293,7 +301,10 @@ export function renderOcrTask(container: HTMLElement) {
       return _exhaustive;
     }
   }
-  if (!active) button(row, "重新识别", () => launch(phase.kind === "failed" ? phase.target : "detect"));
+  if (!active) {
+    button(row, "重新识别", () => launch(phase.kind === "failed" ? phase.target : "detect"));
+    button(row, "关闭", clearOcrNotice);
+  }
   if (preview) appendPreview(container, preview);
 }
 
@@ -302,11 +313,13 @@ function updateProgress(container: HTMLElement, {seconds, duration}: {seconds: n
   const fill = track?.querySelector<HTMLElement>(".biliscript-reading-asr-fill");
   const foot = container.querySelector(".biliscript-reading-asr-foot");
   if (!track || !fill || !foot?.firstElementChild || !foot.lastElementChild) return false;
-  const ratio = Math.min(1, seconds / duration);
+  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const safeSeconds = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  const ratio = safeDuration > 0 ? Math.min(1, safeSeconds / safeDuration) : 0;
   const percent = String(Math.floor(ratio * 100));
   track.setAttribute("aria-valuenow", percent);
   fill.style.width = ratio * 100 + "%";
-  foot.firstElementChild.textContent = formatClock(seconds) + " / " + formatClock(duration);
+  foot.firstElementChild.textContent = formatClock(safeSeconds) + " / " + formatClock(safeDuration);
   foot.lastElementChild.textContent = percent + "%";
   return true;
 }

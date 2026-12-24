@@ -29,6 +29,7 @@ export interface CreateChatAtMentionsUiDeps {
   onAttachedChange?: () => void;
   onInputMutated?: () => void;
   onMenuOpen?: () => void;
+  onNotice?: (message: string, autoHideMs?: number) => void;
   surfaceStack?: ChatSurfaceStack;
 }
 
@@ -403,6 +404,14 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
   }
 
   function selectItemFromMenu(item: AtMentionItem): void {
+    const isDuplicate = attached.some((existing) => existing.id === item.id);
+    if (!isDuplicate && attached.length >= MAX_ATTACHED_AT_MENTIONS) {
+      dismissedValue = input.value;
+      closeMenu();
+      deps.onNotice?.(`最多同时引用 ${MAX_ATTACHED_AT_MENTIONS} 项`, 3000);
+      input.focus({ preventScroll: true });
+      return;
+    }
     const stripped = stripAtMentionToken(input.value, activeTriggerStart, activeTriggerEnd);
     dismissedValue = null;
     closeMenu();

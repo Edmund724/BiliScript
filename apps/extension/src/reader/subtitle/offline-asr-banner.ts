@@ -303,10 +303,34 @@ function disconnectProgressPort(): void {
   }
 }
 
+export function isOfflineAsrBannerVisible(): boolean {
+  const banner = activeById(READING_OFFLINE_ASR_BANNER_ID);
+  return Boolean(banner && !banner.hidden);
+}
+
+function syncSuppressedManualAsrAction(suppress: boolean): void {
+  const listEl = activeById(ids.readingSubtitleList);
+  if (!listEl) {
+    return;
+  }
+  const btn = listEl.querySelector<HTMLButtonElement>('[data-subtitle-action="manual-asr"]');
+  if (!btn) {
+    return;
+  }
+  if (suppress) {
+    btn.hidden = true;
+    btn.dataset.offlineAsrSuppressed = "1";
+  } else if (btn.dataset.offlineAsrSuppressed === "1") {
+    btn.hidden = false;
+    delete btn.dataset.offlineAsrSuppressed;
+  }
+}
+
 function hideBanner(banner: HTMLElement | null, immediate = false): void {
   if (banner) {
     collapseBanner(banner, { immediate });
   }
+  syncSuppressedManualAsrAction(false);
 }
 
 function handleDownloadReady(): void {
@@ -745,6 +769,7 @@ export async function syncOfflineAsrBanner(
   if (!isBannerVisuallyOpen(banner)) {
     expandBanner(banner);
   }
+  syncSuppressedManualAsrAction(true);
   return true;
 }
 

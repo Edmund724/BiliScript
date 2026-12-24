@@ -246,7 +246,7 @@ describe("主列：三态与优先级", () => {
 });
 
 describe("在飞：乐观目标轨与保留旧列表", () => {
-  it("switchInFlight 非空：trigger 显示乐观目标轨、控件禁用 + 忙碌、列表仍是 tracks", () => {
+  it("switchInFlight 非空：trigger 显示乐观目标轨、保留未禁用且标记忙碌、列表仍是 tracks", () => {
     mountAnchor();
     const target = SAMPLE_TRACKS[2];
     render(
@@ -260,15 +260,15 @@ describe("在飞：乐观目标轨与保留旧列表", () => {
     expect(triggerText()).toBe(target.lanDoc);
     expect(triggerText()).not.toBe(SAMPLE_TRACKS[0].lanDoc);
     expect(mainSelect().value).toBe(target.subtitleUrl);
-    expect(trigger().disabled).toBe(true);
+    expect(trigger().disabled).toBe(false);
     expect(trigger().getAttribute("aria-busy")).toBe("true");
-    expect(mainSelect().disabled).toBe(true);
+    expect(mainSelect().disabled).toBe(false);
 
     expect(optionTexts()).toEqual(SAMPLE_TRACKS.map((track) => track.lanDoc));
     expect(optionValues()).toEqual(SAMPLE_TRACKS.map((track) => track.subtitleUrl));
   });
 
-  it("在飞归空：trigger 与值回到 selectedTrackId，解除禁用与忙碌", () => {
+  it("在飞归空：trigger 与值回到 selectedTrackId，解除忙碌", () => {
     mountAnchor();
     render(
       makeFacts({
@@ -277,7 +277,7 @@ describe("在飞：乐观目标轨与保留旧列表", () => {
         switchInFlight: SAMPLE_TRACKS[2].subtitleUrl
       })
     );
-    expect(trigger().disabled).toBe(true);
+    expect(trigger().getAttribute("aria-busy")).toBe("true");
 
     render(makeFacts({ tracks: SAMPLE_TRACKS, selectedTrackId: SAMPLE_TRACKS[0].id, switchInFlight: null }));
 
@@ -437,8 +437,8 @@ describe("副列：六态模型的事实投影", () => {
     expect(selected[0].value).toBe(target.subtitleUrl);
     expect(optionValues(secondarySelect())).toEqual(loadable);
 
-    expect(secondarySelect().disabled).toBe(true);
-    expect(secondaryTrigger().disabled).toBe(true);
+    expect(secondarySelect().disabled).toBe(false);
+    expect(secondaryTrigger().disabled).toBe(false);
     expect(secondaryTrigger().getAttribute("aria-busy")).toBe("true");
     expect(trigger().disabled).toBe(false);
 
