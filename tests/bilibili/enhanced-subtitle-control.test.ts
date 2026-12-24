@@ -93,6 +93,8 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
     mod.startEnhancedSubtitleControl();
 
     expect(nativeSubtitle!.getAttribute("data-biliscript-subtitle-enhanced")).toBe("true");
+    expect(nativeSubtitle!.getAttribute("role")).toBe("button");
+    expect(nativeSubtitle!.tabIndex).toBe(0);
     expect(rightBar.querySelector('[data-biliscript-extension-node="enhanced-subtitle-host"]')).toBeNull();
 
     nativeSubtitle!.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
@@ -116,6 +118,8 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
     mod.stopEnhancedSubtitleControl();
     await vi.advanceTimersByTimeAsync(20);
     expect(nativeSubtitle!.hasAttribute("data-biliscript-subtitle-enhanced")).toBe(false);
+    expect(nativeSubtitle!.hasAttribute("role")).toBe(false);
+    expect(nativeSubtitle!.hasAttribute("tabindex")).toBe(false);
     expect(nativeSubtitle!.querySelector(".bpx-player-ctrl-subtitle-result")?.textContent).toBe("字幕");
   });
 

@@ -182,7 +182,11 @@ function bindCursorSync(wrap: HTMLElement): void {
   };
   scope.addListener(host, "mousemove", showForCursorActivity, { passive: true });
   scope.addListener(host, "mouseenter", showForCursorActivity, { passive: true });
+  scope.addListener(host, "pointerdown", showForCursorActivity, { passive: true });
+  scope.addListener(host, "touchstart", showForCursorActivity, { passive: true });
   scope.addListener(host, "mouseleave", hideImmediately, { passive: true });
+  scope.addListener(wrap, "focusin", showForCursorActivity, { passive: true });
+  scope.addListener(wrap, "focusout", hideImmediately, { passive: true });
   cursorSync = sync;
 }
 
@@ -321,7 +325,7 @@ function collectWatchLaterPlaylistItems(): HTMLElement[] {
   return [];
 }
 
-function removeViaPlaylist(aid: string): Promise<void> | null {
+function removeViaPlaylist(aid: string): Promise<boolean> | null {
   const bvid = avToBvid(aid);
   if (!bvid) return null;
   const item = collectWatchLaterPlaylistItems().find((row) => row.dataset.key === bvid);
@@ -330,14 +334,18 @@ function removeViaPlaylist(aid: string): Promise<void> | null {
   if (!item || !list || !control || isControlDisabled(control)) return null;
 
   const scope = createDisposableContext(observerScope?.signal);
-  return new Promise<void>((resolve) => {
-    scope.track(resolve);
+  let removed = false;
+  return new Promise<boolean>((resolve) => {
+    scope.track(() => resolve(removed));
     biliHostAdapter.observeElement(list, {
       signal: scope.signal,
       observeOptions: { childList: true },
       onMutations: () => {
         if (list.contains(item)) return;
-        if (list.isConnected && !list.querySelector(`[data-key="${bvid}"]`)) removedAids.add(aid);
+        if (list.isConnected && !list.querySelector(`[data-key="${bvid}"]`)) {
+          removedAids.add(aid);
+          removed = true;
+        }
         scope.dispose();
       }
     });
@@ -512,6 +520,28 @@ function stopButtonPropagation(event: Event): void {
   event.stopPropagation();
 }
 
+function showWatchLaterErrorNotice(wrap: HTMLElement | null | undefined, message: string): void {
+  if (!wrap?.isConnected) return;
+  const existing = wrap.querySelector<HTMLElement>(".biliscript-watchlater-error-notice");
+  const notice = existing ?? document.createElement("div");
+  notice.className = "biliscript-watchlater-error-notice";
+  notice.setAttribute("role", "alert");
+  notice.textContent = message;
+  notice.style.cssText =
+    "position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);" +
+    "max-width:240px;padding:6px 10px;border-radius:8px;font-size:12px;line-height:1.4;" +
+    "background:rgba(28,28,30,0.92);color:#fff;white-space:normal;pointer-events:none;z-index:20;";
+  if (!existing) {
+    wrap.appendChild(notice);
+  }
+  const prevTimer = Number(notice.dataset.hideTimer || 0);
+  if (prevTimer) window.clearTimeout(prevTimer);
+  const timer = window.setTimeout(() => {
+    notice.remove();
+  }, 3500);
+  notice.dataset.hideTimer = String(timer);
+}
+
 async function handleWatchLaterRemoveClick(event: MouseEvent): Promise<void> {
   event.preventDefault();
   event.stopPropagation();
@@ -528,6 +558,8 @@ async function handleWatchLaterRemoveClick(event: MouseEvent): Promise<void> {
     button.classList.add("is-error");
     button.title = message;
     button.setAttribute("aria-label", message);
+    mountedWrap?.classList.add("is-active");
+    showWatchLaterErrorNotice(mountedWrap, message);
     return;
   }
   if (removedAids.has(aid)) {
@@ -539,12 +571,19 @@ async function handleWatchLaterRemoveClick(event: MouseEvent): Promise<void> {
   button.disabled = true;
   button.setAttribute("aria-busy", "true");
   button.classList.remove("is-error");
+  mountedWrap?.querySelector(".biliscript-watchlater-error-notice")?.remove();
   const host = mountedHost ?? resolveWatchLaterPlayerHost();
 
   try {
     const nativeRemoval = removeViaPlaylist(aid);
     if (nativeRemoval) {
-      await nativeRemoval;
+      const removed = await nativeRemoval;
+      if (!removed) {
+        if (activeGeneration !== sessionGeneration) {
+          return;
+        }
+        throw new Error("未确认原生列表移除完成，请检查稍后再看列表后重试");
+      }
       return;
     }
     const csrf = extractBiliCsrfFromCookie(document.cookie);
@@ -570,6 +609,8 @@ async function handleWatchLaterRemoveClick(event: MouseEvent): Promise<void> {
       button.classList.add("is-error");
       button.title = message;
       button.setAttribute("aria-label", message);
+      mountedWrap?.classList.add("is-active");
+      showWatchLaterErrorNotice(mountedWrap, message);
     }
   } finally {
     if (activeGeneration === sessionGeneration) {

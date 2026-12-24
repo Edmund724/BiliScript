@@ -41,6 +41,8 @@ interface SubtitleHostBinding {
   closeTimer: number;
   isPointerInside: boolean;
   originalTitle: string | null;
+  originalRole: string | null;
+  originalTabIndex: string | null;
   originalResultText: string;
 }
 
@@ -162,11 +164,21 @@ function bindHost(host: HTMLElement, isFallback: boolean): SubtitleHostBinding |
   const scope = runtimeScope.createChild();
   if (isFallback) bindAsrShortcutControls(host, scope);
   const originalTitle = host.getAttribute("title");
+  const originalRole = host.getAttribute("role");
+  const originalTabIndex = host.getAttribute("tabindex");
   const resultEl = host.querySelector<HTMLElement>(`.${SUBTITLE_RESULT_CLASS}`);
   const originalResultText = resultEl?.textContent || "字幕";
 
   host.setAttribute(ENHANCED_ATTR, "true");
   host.removeAttribute("title");
+  if (!isFallback) {
+    if (!originalRole) {
+      host.setAttribute("role", "button");
+    }
+    if (originalTabIndex === null) {
+      host.tabIndex = 0;
+    }
+  }
   host.setAttribute("aria-haspopup", "menu");
   host.setAttribute("aria-expanded", "false");
   host.setAttribute("aria-label", "字幕");
@@ -181,6 +193,8 @@ function bindHost(host: HTMLElement, isFallback: boolean): SubtitleHostBinding |
     closeTimer: 0,
     isPointerInside: false,
     originalTitle,
+    originalRole,
+    originalTabIndex,
     originalResultText
   };
 
@@ -282,6 +296,16 @@ function unbindHost(binding: SubtitleHostBinding): void {
       binding.host.removeAttribute("title");
     } else {
       binding.host.setAttribute("title", binding.originalTitle);
+    }
+    if (binding.originalRole === null) {
+      binding.host.removeAttribute("role");
+    } else {
+      binding.host.setAttribute("role", binding.originalRole);
+    }
+    if (binding.originalTabIndex === null) {
+      binding.host.removeAttribute("tabindex");
+    } else {
+      binding.host.setAttribute("tabindex", binding.originalTabIndex);
     }
     const resultEl = binding.host.querySelector<HTMLElement>(`.${SUBTITLE_RESULT_CLASS}`);
     if (resultEl) {

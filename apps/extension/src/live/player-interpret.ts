@@ -621,7 +621,21 @@ export function createInterpretSubtitleOverlay(
     activePointerId = event.pointerId;
     dragStartX = event.clientX;
     dragStartY = event.clientY;
-    dragStartBottomPx = currentBottomPx;
+    if (rootEl.getAttribute("data-vertical-anchor") === "top" || rootEl.style.top) {
+      const hostEl = containerEl?.parentElement || getMountHost();
+      const hostRect = hostEl?.getBoundingClientRect?.();
+      const rootRect = rootEl.getBoundingClientRect?.();
+      if (hostRect && rootRect && hostRect.height > 0 && rootRect.height > 0) {
+        dragStartBottomPx = clampBottomInContainer(hostRect.bottom - rootRect.bottom);
+      } else {
+        const hostHeight = measureHostHeight();
+        const windowHeight = measureWindowHeight();
+        const topPx = Number.parseFloat(rootEl.style.top) || 0;
+        dragStartBottomPx = clampBottomInContainer(hostHeight - topPx - windowHeight);
+      }
+    } else {
+      dragStartBottomPx = currentBottomPx;
+    }
     dragMoved = false;
     if (typeof window !== "undefined") {
       window.addEventListener("pointermove", onPointerMove);
@@ -640,6 +654,9 @@ export function createInterpretSubtitleOverlay(
     if (!dragMoved) {
       dragMoved = true;
       rootEl.classList.add("is-dragging");
+      rootEl.style.top = "";
+      rootEl.setAttribute("data-vertical-anchor", "bottom");
+      currentBottomPx = dragStartBottomPx;
     }
     const nextBottomPx = clampBottomInContainer(dragStartBottomPx - dy);
     currentBottomPx = nextBottomPx;
@@ -1587,9 +1604,62 @@ function handleWindowResize(): void {
   syncInterpretMenuHorizontalPosition();
 }
 
+function escapeSelectorValue(value: string): string {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(value);
+  }
+  return value.replace(/["\\]/g, "\\$&");
+}
+
+function captureMenuFocusKey(menu: HTMLElement): string | null {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !menu.contains(active)) {
+    return null;
+  }
+  const optionVal = active.dataset.optionValue;
+  const dropdownEl = active.closest<HTMLElement>("[data-setting-dropdown]");
+  const dropdownKey = dropdownEl?.dataset.settingDropdown;
+  if (dropdownKey) {
+    if (optionVal !== undefined) {
+      return `[data-setting-dropdown="${escapeSelectorValue(dropdownKey)}"] [data-option-value="${escapeSelectorValue(optionVal)}"]`;
+    }
+    return `[data-setting-dropdown="${escapeSelectorValue(dropdownKey)}"] .biliscript-interpret-dropdown-trigger`;
+  }
+  if (active.dataset.action) {
+    return `[data-action="${escapeSelectorValue(active.dataset.action)}"]`;
+  }
+  if (active.dataset.lang) {
+    return `[data-lang="${escapeSelectorValue(active.dataset.lang)}"]`;
+  }
+  if (active.dataset.nativeTrackId) {
+    return `[data-native-track-id="${escapeSelectorValue(active.dataset.nativeTrackId)}"]`;
+  }
+  if (active.getAttribute("role") === "switch") {
+    return '.biliscript-interpret-menu-switch[role="switch"]';
+  }
+  return null;
+}
+
+function restoreMenuFocus(menu: HTMLElement, selector: string | null): void {
+  if (!selector || !menu.isConnected) return;
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && menu.contains(active)) {
+    return;
+  }
+  let target = menu.querySelector<HTMLElement>(selector);
+  if (!target && selector.includes("data-option-value")) {
+    const match = selector.match(/^(\[data-setting-dropdown="[^"]+"\])/);
+    if (match) {
+      target = menu.querySelector<HTMLElement>(`${match[1]} .biliscript-interpret-dropdown-trigger`);
+    }
+  }
+  target?.focus({ preventScroll: true });
+}
+
 async function renderMenu(): Promise<void> {
   const deps = activeDeps;
   if (!menuEl || !deps) return;
+  const focusKey = captureMenuFocusKey(menuEl);
   const generation = ++openGeneration;
   const prefs = await deps.getPreferences();
   if (generation !== openGeneration || !menuEl || activeDeps !== deps) return;
@@ -1598,6 +1668,7 @@ async function renderMenu(): Promise<void> {
   if (menuView === "settings") {
     renderSettingsView(prefs);
     syncInterpretMenuHorizontalPosition();
+    restoreMenuFocus(menuEl, focusKey);
     return;
   }
 
@@ -1909,6 +1980,18 @@ function handleDocumentKeyDown(event: KeyboardEvent): void {
   if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
+    if (openDropdownKey !== null) {
+      const dropdownKey = openDropdownKey;
+      openDropdownKey = null;
+      void renderMenu().then(() => {
+        menuEl
+          ?.querySelector<HTMLElement>(
+            `[data-setting-dropdown="${dropdownKey}"] .biliscript-interpret-dropdown-trigger`
+          )
+          ?.focus({ preventScroll: true });
+      });
+      return;
+    }
     closeInterpretSubtitleMenu(true);
   }
 }

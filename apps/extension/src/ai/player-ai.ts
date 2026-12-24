@@ -510,7 +510,11 @@ function bindPlayerAiQuickActionCursorSync(wrap: HTMLElement): void {
   const scope = createDisposableContext();
   scope.addListener(host, "mousemove", showForCursorActivity, { passive: true });
   scope.addListener(host, "mouseenter", showForCursorActivity, { passive: true });
+  scope.addListener(host, "pointerdown", showForCursorActivity, { passive: true });
+  scope.addListener(host, "touchstart", showForCursorActivity, { passive: true });
   scope.addListener(host, "mouseleave", hideImmediately, { passive: true });
+  scope.addListener(wrap, "focusin", showForCursorActivity, { passive: true });
+  scope.addListener(wrap, "focusout", hideImmediately, { passive: true });
   playerAiQuickActionCursorSync = { host, wrap, scope };
 }
 
@@ -583,6 +587,28 @@ function syncPlayerAiQuickActionVisuals(button: HTMLElement): void {
   button.style.setProperty("--biliscript-player-ai-action-icon-size", `${PLAYER_AI_ICON_SIZE_PX}px`);
 }
 
+function showPlayerAiErrorNotice(wrap: HTMLElement | null | undefined, message: string): void {
+  if (!wrap?.isConnected) return;
+  const existing = wrap.querySelector<HTMLElement>(".biliscript-player-ai-error-notice");
+  const notice = existing ?? document.createElement("div");
+  notice.className = "biliscript-player-ai-error-notice";
+  notice.setAttribute("role", "alert");
+  notice.textContent = message;
+  notice.style.cssText =
+    "position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);" +
+    "max-width:220px;padding:6px 10px;border-radius:8px;font-size:12px;line-height:1.4;" +
+    "background:rgba(28,28,30,0.92);color:#fff;white-space:normal;pointer-events:none;z-index:20;";
+  if (!existing) {
+    wrap.appendChild(notice);
+  }
+  const prevTimer = Number(notice.dataset.hideTimer || 0);
+  if (prevTimer) window.clearTimeout(prevTimer);
+  const timer = window.setTimeout(() => {
+    notice.remove();
+  }, 3500);
+  notice.dataset.hideTimer = String(timer);
+}
+
 function finishPlayerAiButtonState(
   button: HTMLButtonElement | null,
   buttonWrap: HTMLElement | null | undefined,
@@ -598,11 +624,14 @@ function finishPlayerAiButtonState(
       button.classList.add("is-error");
       button.title = message;
       button.setAttribute("aria-label", message);
+      buttonWrap?.classList.add("is-active");
+      showPlayerAiErrorNotice(buttonWrap, message);
     }
   } else if (button) {
     button.classList.remove("is-error");
     button.title = "用 AI 分析这期视频";
     button.setAttribute("aria-label", "用 AI 分析这期视频");
+    buttonWrap?.querySelector(".biliscript-player-ai-error-notice")?.remove();
   }
   playerAiState.setSubmitting(false);
   if (button) {

@@ -50,6 +50,7 @@ function renderRows(rows: TransferRow[]) {
 
 async function mount() {
   syncPermissionGrantAppearance();
+  const groupsContainer = element("#groups");
   const status = element("#status");
   const count = element("#count");
   const all = element<HTMLButtonElement>("#all");
@@ -65,28 +66,80 @@ async function mount() {
   const result = element("#result");
   const canvas = element<HTMLCanvasElement>("canvas");
 
-  const rows = await listTransferRows().catch(() => null);
-  if (!rows) {
-    status.textContent = "读取平台失败，请刷新页面后重试。";
-    return;
-  }
-  const choices = renderRows(rows);
-  if (!choices.size) {
-    status.textContent = "没有可迁移的凭据，请先在扩展设置中保存 API Key。";
-    return;
-  }
+  const disableForm = () => {
+    all.disabled = true;
+    code.disabled = true;
+    confirmed.disabled = true;
+    generate.disabled = true;
+    generate.setAttribute("aria-busy", "false");
+    hint.hidden = true;
+  };
+
+  const renderGroupMessage = (message: string, onRetry?: () => void) => {
+    groupsContainer.replaceChildren();
+    const msg = document.createElement("p");
+    msg.className = "grant-reason";
+    msg.setAttribute("role", onRetry ? "alert" : "status");
+    msg.textContent = message;
+    groupsContainer.append(msg);
+    if (onRetry) {
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "grant-btn grant-btn-secondary";
+      retryBtn.textContent = "重试";
+      retryBtn.addEventListener("click", onRetry);
+      groupsContainer.append(retryBtn);
+    }
+  };
+
+  const loadRows = async (): Promise<Map<HTMLInputElement, TransferRow> | null> => {
+    status.textContent = "";
+    groupsContainer.replaceChildren();
+    const rows = await listTransferRows().catch(() => null);
+    if (!rows) {
+      disableForm();
+      renderGroupMessage("读取平台失败，请重试。", () => {
+        void bootstrap();
+      });
+      status.textContent = "";
+      return null;
+    }
+    const choices = renderRows(rows);
+    if (!choices.size) {
+      disableForm();
+      if (!groupsContainer.childElementCount) {
+        renderGroupMessage("没有可迁移的凭据，请先在扩展设置中保存 API Key。");
+      }
+      status.textContent = "没有可迁移的凭据，请先在扩展设置中保存 API Key。";
+      return null;
+    }
+    code.disabled = false;
+    return choices;
+  };
+
+  let choices: Map<HTMLInputElement, TransferRow> | null = null;
+  const bootstrap = async (): Promise<void> => {
+    const loaded = await loadRows();
+    if (!loaded) return;
+    choices = loaded;
+    mountInteractive(loaded);
+  };
+  await bootstrap();
+  if (!choices) return;
+
+  function mountInteractive(activeChoices: Map<HTMLInputElement, TransferRow>): void {
   let revision = 0;
   let digest = "";
   let pending = false;
 
   function selected() {
-    return Array.from(choices).filter(([box]) => box.checked).map(([, row]) => row);
+    return Array.from(activeChoices).filter(([box]) => box.checked).map(([, row]) => row);
   }
 
   function update() {
     const size = selected().length;
     count.textContent = size ? "已选 " + size + " 项" : "";
-    all.textContent = size === choices.size ? "取消全选" : "全选";
+    all.textContent = size === activeChoices.size ? "取消全选" : "全选";
     all.disabled = false;
     confirmed.disabled = !digest;
     generate.disabled = pending || !size || !digest || !confirmed.checked;
@@ -138,14 +191,14 @@ async function mount() {
     void verify();
   }
 
-  element("#groups").addEventListener("change", invalidate);
+  groupsContainer.addEventListener("change", invalidate);
   choose.addEventListener("click", () => {
     element<HTMLInputElement>("#groups input:enabled").focus();
   });
   all.addEventListener("click", event => {
     if (!event.isTrusted) return;
-    const check = selected().length !== choices.size;
-    for (const box of choices.keys()) box.checked = check;
+    const check = selected().length !== activeChoices.size;
+    for (const box of activeChoices.keys()) box.checked = check;
     invalidate();
   });
   code.addEventListener("input", () => void verify());
@@ -176,6 +229,7 @@ async function mount() {
   });
   window.addEventListener("pagehide", clear);
   clear();
+  }
 }
 
 if (window.top === window && !window.opener && location.href === chrome.runtime.getURL(CREDENTIAL_TRANSFER_PATH)) {

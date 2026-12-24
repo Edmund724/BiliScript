@@ -41,6 +41,7 @@ interface HostBinding {
   sliderEl: HTMLInputElement;
   decreaseBtn: HTMLButtonElement;
   increaseBtn: HTMLButtonElement;
+  presetBtns: HTMLButtonElement[];
   scope: DisposableContext;
   openScope: DisposableContext | null;
   closeTimer: number;
@@ -475,7 +476,7 @@ function attachOpenScope(binding: HostBinding): void {
   });
 }
 
-function setPopoverOpen(binding: HostBinding, open: boolean): void {
+function setPopoverOpen(binding: HostBinding, open: boolean, restoreFocus = false): void {
   clearCloseTimer(binding);
   if (open) {
     adjustPopoverHorizontalOffset(binding);
@@ -497,7 +498,11 @@ function setPopoverOpen(binding: HostBinding, open: boolean): void {
       document.activeElement instanceof HTMLElement &&
       binding.popover.contains(document.activeElement)
     ) {
-      document.activeElement.blur();
+      if (restoreFocus && binding.host.isConnected) {
+        binding.host.focus({ preventScroll: true });
+      } else {
+        document.activeElement.blur();
+      }
     }
     runPopoverExitMotion(binding);
   }
@@ -548,6 +553,14 @@ function updateBinding(binding: HostBinding, rate: number, immediate = false): v
 
   binding.decreaseBtn.disabled = clamped <= PLAYBACK_RATE_MIN + 0.001;
   binding.increaseBtn.disabled = clamped >= PLAYBACK_RATE_MAX - 0.001;
+
+  for (const presetBtn of binding.presetBtns) {
+    const presetVal = Number(presetBtn.dataset.ratePreset);
+    const active = Number.isFinite(presetVal) && Math.abs(presetVal - clamped) < 0.001;
+    presetBtn.classList.toggle("is-active", active);
+    presetBtn.toggleAttribute("data-active", active);
+    presetBtn.setAttribute("aria-pressed", String(active));
+  }
 
   const nextToggleRate = isNormalRate(clamped) ? lastNonOneRate : 1;
   binding.host.title = isNormalRate(clamped)
@@ -677,6 +690,7 @@ function bindHost(host: HTMLElement): HostBinding | null {
     sliderEl,
     decreaseBtn,
     increaseBtn,
+    presetBtns,
     scope,
     openScope: null,
     closeTimer: 0,
@@ -725,8 +739,9 @@ function bindHost(host: HTMLElement): HostBinding | null {
   scope.addListener(popover, "keydown", (e: Event) => {
     const key = "key" in e && typeof e.key === "string" ? e.key : "";
     if (key === "Escape") {
+      e.preventDefault();
       e.stopPropagation();
-      setPopoverOpen(binding, false);
+      setPopoverOpen(binding, false, true);
       return;
     }
     if (

@@ -123,7 +123,7 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
 
     const sizeBadge = doc.createElement("div");
     sizeBadge.className = "biliscript-screenshot-size-badge";
-    sizeBadge.setAttribute("aria-live", "polite");
+    sizeBadge.setAttribute("aria-live", "off");
     sizeBadge.hidden = true;
     root.appendChild(sizeBadge);
 
@@ -468,6 +468,55 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
       void confirmSelection();
     }
 
+    function getFocusableElements(): HTMLElement[] {
+      const candidates = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [role="option"], [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      return candidates.filter((el) => el !== root && !el.closest("[hidden]"));
+    }
+
+    function trapTabFocus(shiftKey: boolean): void {
+      const focusable = getFocusableElements();
+      if (focusable.length === 0) {
+        root.focus({ preventScroll: true });
+        return;
+      }
+      const active = doc.activeElement;
+      const currentIndex = active instanceof HTMLElement ? focusable.indexOf(active) : -1;
+      const nextIndex = shiftKey
+        ? currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1
+        : currentIndex < 0 || currentIndex >= focusable.length - 1 ? 0 : currentIndex + 1;
+      focusable[nextIndex]?.focus({ preventScroll: true });
+    }
+
+    function handleColorListboxKey(event: KeyboardEvent, target: Element | null): boolean {
+      const listbox = target?.closest<HTMLElement>('.biliscript-screenshot-color-popover[role="listbox"]');
+      if (!listbox || listbox.hidden) return false;
+      const options = Array.from(
+        listbox.querySelectorAll<HTMLElement>('[role="option"]:not([disabled])')
+      );
+      if (options.length === 0) return false;
+      const current = target?.closest<HTMLElement>('[role="option"]');
+      const currentIndex = current ? options.indexOf(current) : -1;
+      let nextIndex: number | null = null;
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % options.length;
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        nextIndex = currentIndex <= 0 ? options.length - 1 : currentIndex - 1;
+      } else if (event.key === "Home") {
+        nextIndex = 0;
+      } else if (event.key === "End") {
+        nextIndex = options.length - 1;
+      }
+      if (nextIndex === null) return false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      options[nextIndex]?.focus({ preventScroll: true });
+      return true;
+    }
+
     function onWindowKeyDown(event: KeyboardEvent): void {
       if (settled) {
         return;
@@ -476,13 +525,41 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
         event.stopImmediatePropagation();
         return;
       }
-      event.preventDefault();
-      event.stopImmediatePropagation();
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
         finish({ kind: "cancel", reason: "user" });
         return;
       }
-      if (event.key === "Enter" && selection && isValidSelectionRect(selection, MIN_SELECTION_SIZE)) {
+      if (event.key === "Tab") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        trapTabFocus(event.shiftKey);
+        return;
+      }
+      const target = isElementNode(event.target)
+        ? event.target
+        : isElementNode(doc.activeElement)
+          ? doc.activeElement
+          : null;
+      if (handleColorListboxKey(event, target)) {
+        return;
+      }
+      const inToolbarControl = Boolean(
+        target?.closest('.biliscript-screenshot-toolbar, [role="option"]')
+      );
+      if (inToolbarControl && (event.key === "Enter" || event.key === " ")) {
+        event.stopImmediatePropagation();
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (
+        event.key === "Enter" &&
+        !inToolbarControl &&
+        selection &&
+        isValidSelectionRect(selection, MIN_SELECTION_SIZE)
+      ) {
         void confirmSelection();
       }
     }
@@ -492,6 +569,18 @@ export function openScreenshotOverlay(options: ScreenshotOverlayOptions): Promis
         return;
       }
       if (isOverlayTextEntryFocused(root, doc, event.target)) {
+        event.stopImmediatePropagation();
+        return;
+      }
+      const target = isElementNode(event.target)
+        ? event.target
+        : isElementNode(doc.activeElement)
+          ? doc.activeElement
+          : null;
+      if (
+        target?.closest('.biliscript-screenshot-toolbar, [role="option"]') &&
+        (event.key === "Enter" || event.key === " ")
+      ) {
         event.stopImmediatePropagation();
         return;
       }

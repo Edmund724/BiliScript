@@ -1004,9 +1004,9 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
 
   function hideCompletely(): void {
     const focused = document.activeElement;
-    if (focused instanceof HTMLElement && (rootEl?.contains(focused) || miniCapsuleEl?.contains(focused))) {
-      focused.blur();
-    }
+    const shouldRestoreFocus =
+      focused instanceof HTMLElement &&
+      Boolean(rootEl?.contains(focused) || miniCapsuleEl?.contains(focused));
     const trigger = resolveLiveLaunchTrigger();
     isMin = true;
     lastSyncedState = "idle";
@@ -1058,6 +1058,13 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
     audioPopoverHandle?.close(false);
     if (scrollBottomBtnEl) scrollBottomBtnEl.hidden = true;
     syncExpansionAria();
+    if (shouldRestoreFocus) {
+      if (trigger instanceof HTMLElement && trigger.isConnected) {
+        trigger.focus({ preventScroll: true });
+      } else if (focused instanceof HTMLElement) {
+        focused.blur();
+      }
+    }
   }
 
   function hide(): void {

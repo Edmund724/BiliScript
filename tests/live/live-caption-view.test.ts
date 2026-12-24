@@ -129,6 +129,35 @@ describe("直播字幕覆盖层", () => {
     expect(source.hidden).toBe(true);
     view.dispose();
   });
+
+  it("按 Escape 隐藏选项条后可通过方向键重新展开，历史回看在 panel 级按 Escape 收起", () => {
+    const view = createCaptionView(vi.fn(), vi.fn(), vi.fn(), vi.fn(), vi.fn());
+    document.body.append(view.controls, view.stage);
+    const trigger = view.controls.querySelector<HTMLButtonElement>(".biliscript-live-caption-toggle")!;
+    const sizeBtn = view.controls.querySelector<HTMLButtonElement>(".biliscript-live-caption-size")!;
+    const panel = view.stage.querySelector<HTMLElement>(".biliscript-live-caption-overlay")!;
+    const line = view.stage.querySelector<HTMLButtonElement>(".biliscript-live-caption-text")!;
+    const history = view.stage.querySelector<HTMLElement>(".biliscript-live-caption-history")!;
+
+    sizeBtn.focus();
+    view.controls.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(view.controls.hasAttribute("data-dismissed")).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(view.controls.hasAttribute("data-dismissed")).toBe(false);
+    expect(document.activeElement).toBe(sizeBtn);
+
+    view.caption("第一句", true, "1");
+    line.click();
+    expect(history.hidden).toBe(false);
+    history.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(history.hidden).toBe(true);
+    expect(document.activeElement).toBe(line);
+    expect(panel.hidden).toBe(false);
+
+    view.dispose();
+  });
 });
 
 describe("内容脚本直播字幕会话", () => {

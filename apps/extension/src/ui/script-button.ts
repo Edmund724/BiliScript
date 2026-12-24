@@ -773,7 +773,44 @@ function handleScriptButtonClick(event: MouseEvent): void {
   event.preventDefault();
   event.stopPropagation();
   const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
+  if (button?.getAttribute("aria-busy") === "true") {
+    return;
+  }
+  const origLabel = button && button.dataset.biliscriptOriginalLabel
+    ? button.dataset.biliscriptOriginalLabel
+    : (button && button.textContent !== "文摘打开失败" ? (button.textContent || "文摘") : "文摘");
+  const origTitle = button?.dataset.biliscriptOriginalTitle ?? (button?.getAttribute("aria-label") || "");
+  if (button && button.textContent !== "文摘打开失败") {
+    button.dataset.biliscriptOriginalLabel = origLabel;
+    if (origTitle && origTitle !== button.title && !button.title.startsWith("文摘面板打开失败")) {
+      button.dataset.biliscriptOriginalTitle = button.title;
+    } else if (!button.dataset.biliscriptOriginalTitle && !origTitle.startsWith("文摘面板打开失败")) {
+      button.dataset.biliscriptOriginalTitle = origTitle;
+    }
+  }
+
+  const releaseBusy = () => {
+    if (!button?.isConnected) return;
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+  };
+  const restoreReady = () => {
+    releaseBusy();
+    if (!button?.isConnected) return;
+    if (button.textContent === "文摘打开失败") {
+      button.textContent = button.dataset.biliscriptOriginalLabel || "文摘";
+    }
+    const savedTitle = button.dataset.biliscriptOriginalTitle || "";
+    if (savedTitle) {
+      button.title = savedTitle;
+      button.setAttribute("aria-label", savedTitle);
+    } else if (button.title.startsWith("文摘面板打开失败")) {
+      button.removeAttribute("title");
+      button.removeAttribute("aria-label");
+    }
+  };
   const showFailure = (error?: unknown) => {
+    releaseBusy();
     if (!button?.isConnected) return;
     const detail = typeof error === "string" ? error.trim() : "";
     const message = detail ? `文摘面板打开失败：${detail}` : "文摘面板打开失败，请刷新浏览器网页重试";
@@ -781,6 +818,11 @@ function handleScriptButtonClick(event: MouseEvent): void {
     button.title = message;
     button.setAttribute("aria-label", message);
   };
+
+  if (button) {
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+  }
   if (isBrowserSidePanelModeEnabled()) {
     try {
       chrome.runtime.sendMessage(
@@ -798,7 +840,9 @@ function handleScriptButtonClick(event: MouseEvent): void {
           }
           if (runtimeError || !ok) {
             showFailure(runtimeError || respError);
+            return;
           }
+          restoreReady();
         }
       );
     } catch (error) {
@@ -810,6 +854,7 @@ function handleScriptButtonClick(event: MouseEvent): void {
     !isReaderDetached() &&
     (isReaderViewOpen() || (!isYoutubeSiteActive() && supportsReaderModeUrlSync() && isReaderMode()))
   ) {
+    releaseBusy();
     return;
   }
   const dispatched = dispatchContentScriptMessage(
@@ -817,7 +862,9 @@ function handleScriptButtonClick(event: MouseEvent): void {
     (response) => {
       if (!response?.ok) {
         showFailure(response?.error);
+        return;
       }
+      restoreReady();
     }
   );
   if (!dispatched) {

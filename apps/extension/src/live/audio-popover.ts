@@ -188,10 +188,11 @@ export function bindAudioPopover(options: AudioPopoverOptions): AudioPopoverHand
 
   button.addEventListener("click", onButtonClick);
   popover.addEventListener("click", onPopoverClick);
-  document.addEventListener("pointerdown", onDocumentPointerDown);
+  document.addEventListener("pointerdown", onDocumentPointerDown, true);
   document.addEventListener("keydown", onDocumentKeyDown, true);
   window.addEventListener("resize", onViewportChange);
   document.addEventListener("fullscreenchange", onViewportChange);
+  document.addEventListener("webkitfullscreenchange", onViewportChange);
 
   return {
     syncHost: syncFallbackHost,
@@ -208,10 +209,11 @@ export function bindAudioPopover(options: AudioPopoverOptions): AudioPopoverHand
       finalizeClose(false);
       button.removeEventListener("click", onButtonClick);
       popover.removeEventListener("click", onPopoverClick);
-      document.removeEventListener("pointerdown", onDocumentPointerDown);
+      document.removeEventListener("pointerdown", onDocumentPointerDown, true);
       document.removeEventListener("keydown", onDocumentKeyDown, true);
       window.removeEventListener("resize", onViewportChange);
       document.removeEventListener("fullscreenchange", onViewportChange);
+      document.removeEventListener("webkitfullscreenchange", onViewportChange);
       popover.remove();
     }
   };

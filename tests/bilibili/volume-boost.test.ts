@@ -314,7 +314,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     expect(slider.value).toBe("155");
   });
 
-  it("保留直播原生图标静音切换，静音时滑块保持音量档位，调整音量会解除静音", () => {
+  it("保留直播原生图标静音切换，静音时读数与滑块归 0，调整音量会解除静音", () => {
     const { host, video } = createLivePlayer();
     startVolumeBoost();
     setSliderValue(host, 150);
@@ -329,7 +329,8 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     host.click();
     expect(hostClickCount).toBe(1);
     expect(video.muted).toBe(true);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("150");
+    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("0");
+    expect(host.querySelector<HTMLElement>(".biliscript-volume-value")!.textContent).toBe("0");
 
     setSliderValue(host, 155);
     expect(video.muted).toBe(false);

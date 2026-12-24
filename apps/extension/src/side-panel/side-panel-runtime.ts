@@ -391,6 +391,41 @@ function ensureContentCapabilitiesRegistered(
   }
 }
 
+export function renderSidePanelStatus(
+  root: HTMLElement | null,
+  status: "unbound" | "error",
+  message: string,
+  onRetry?: () => void
+): void {
+  if (!root) return;
+  const doc = root.ownerDocument || document;
+  root.dataset.sidePanelState = status;
+  root.replaceChildren();
+  const box = doc.createElement("div");
+  box.setAttribute("role", status === "error" ? "alert" : "status");
+  box.style.cssText =
+    "display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;" +
+    "min-height:100vh;padding:24px;text-align:center;box-sizing:border-box;" +
+    "font-size:14px;line-height:1.6;";
+  const text = doc.createElement("p");
+  text.style.margin = "0";
+  text.textContent = message;
+  box.appendChild(text);
+  if (onRetry) {
+    const retryBtn = doc.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.textContent = "重新连接";
+    retryBtn.style.cssText =
+      "min-height:32px;padding:0 16px;border-radius:8px;cursor:pointer;font-size:13px;" +
+      "border:1px solid currentColor;background:transparent;color:inherit;";
+    retryBtn.addEventListener("click", () => {
+      onRetry();
+    });
+    box.appendChild(retryBtn);
+  }
+  root.appendChild(box);
+}
+
 export async function startSidePanelRuntime(
   options: StartSidePanelRuntimeOptions = {}
 ): Promise<SidePanelRuntimeHandle> {
@@ -428,6 +463,15 @@ export async function startSidePanelRuntime(
     });
 
   if (host.tabId <= 0) {
+    renderSidePanelStatus(
+      host.root,
+      "unbound",
+      "未绑定视频标签页，请切换到 B 站或 YouTube 视频页面后点击「重新连接」。",
+      () => {
+        host.dispose();
+        void startSidePanelRuntime(options);
+      }
+    );
     return {
       host,
       bridge: null,
@@ -1341,9 +1385,15 @@ export async function startSidePanelRuntime(
       }
     } catch (error) {
       logWarn("[BILISCRIPT] side-panel runtime bootstrap failed", error);
-      if (host.root) {
-        host.root.dataset.sidePanelState = "error";
-      }
+      renderSidePanelStatus(
+        host.root,
+        "error",
+        "侧栏连接失败，请点击「重新连接」重试。",
+        () => {
+          dispose();
+          void startSidePanelRuntime(options);
+        }
+      );
     } finally {
       mountSettled = true;
     }

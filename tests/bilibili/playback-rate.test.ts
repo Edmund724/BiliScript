@@ -95,8 +95,8 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     expect(valueEl.textContent).toBe("3.00x");
     expect(nativeResult.textContent).toBe("3.0x");
     expect(nativeResult.getAttribute("data-biliscript-rate-active")).toBe("true");
-    expect(preset3.hasAttribute("data-active")).toBe(false);
-    expect(preset3.hasAttribute("aria-pressed")).toBe(false);
+    expect(preset3.hasAttribute("data-active")).toBe(true);
+    expect(preset3.getAttribute("aria-pressed")).toBe("true");
 
     increaseBtn.click();
     expect(video.playbackRate).toBe(3.05);

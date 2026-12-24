@@ -27,6 +27,8 @@ export { parsePermissionGrantParams, PERMISSION_GRANT_KEEPALIVE_PORT_NAME, type 
 
 export const PERMISSION_GRANT_WAITING_BUTTON_TEXT = "等待浏览器确认…";
 export const PERMISSION_GRANT_WAITING_STATUS_TEXT = "请在浏览器弹出的权限提示中点击允许…";
+export const PERMISSION_GRANT_INVALID_PARAMS_TEXT = "授权参数无效或已失效，请关闭此窗口后重试。";
+const PERMISSION_GRANT_KEEPALIVE_INTERVAL_MS = 18_000;
 
 function applyAppearance(settings: Partial<Settings>, doc: Document = document): void {
   const root = doc.documentElement;
@@ -67,12 +69,15 @@ async function readStoredAppearance(): Promise<Partial<Settings>> {
 
 export function syncPermissionGrantAppearance(doc: Document = document): void {
   let latestSettings: Partial<Settings> = {};
-  applyAppearance(latestSettings, doc);
+  let loaded = false;
 
   const media = typeof window !== "undefined" && typeof window.matchMedia === "function"
     ? window.matchMedia("(prefers-color-scheme: dark)")
     : null;
   media?.addEventListener?.("change", () => {
+    if (!loaded) {
+      return;
+    }
     const mode = resolveReaderThemeMode(latestSettings);
     if (mode === "bilibili" || mode === "system") {
       applyAppearance(latestSettings, doc);
@@ -80,6 +85,7 @@ export function syncPermissionGrantAppearance(doc: Document = document): void {
   });
 
   void readStoredAppearance().then((stored) => {
+    loaded = true;
     latestSettings = stored;
     applyAppearance(latestSettings, doc);
   });
@@ -100,18 +106,40 @@ function openPermissionGrantKeepalivePort(): { disconnect: () => void } | null {
     return null;
   }
   let disconnected = false;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  const clearHeartbeat = () => {
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  };
   const onDisconnect = () => {
     consumeRuntimeLastError();
     disconnected = true;
+    clearHeartbeat();
     port.onDisconnect?.removeListener?.(onDisconnect);
   };
   port.onDisconnect?.addListener?.(onDisconnect);
+  if (typeof port.postMessage === "function") {
+    heartbeatTimer = setInterval(() => {
+      if (disconnected) {
+        clearHeartbeat();
+        return;
+      }
+      try {
+        port.postMessage({ type: "keepalive" });
+      } catch {
+        clearHeartbeat();
+      }
+    }, PERMISSION_GRANT_KEEPALIVE_INTERVAL_MS);
+  }
   return {
     disconnect() {
       if (disconnected) {
         return;
       }
       disconnected = true;
+      clearHeartbeat();
       port.onDisconnect?.removeListener?.(onDisconnect);
       try {
         port.disconnect();
@@ -186,21 +214,39 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
     originsList.appendChild(item);
   }
 
-  allowBtn.disabled = !reqId || (!hasOrigins && !hasPermissions);
+  const invalidParams = !reqId || (!hasOrigins && !hasPermissions);
+  allowBtn.disabled = invalidParams;
   allowBtn.removeAttribute("aria-busy");
   cancelBtn.disabled = false;
   cancelBtn.removeAttribute("aria-busy");
-
-  const keepalivePort = reqId ? openPermissionGrantKeepalivePort() : null;
-  const releaseKeepalive = (): void => {
-    keepalivePort?.disconnect();
-  };
-  if (keepalivePort && typeof window !== "undefined") {
-    window.addEventListener("pagehide", releaseKeepalive, { once: true });
-    window.addEventListener("beforeunload", releaseKeepalive, { once: true });
+  if (invalidParams && statusEl) {
+    statusEl.setAttribute("role", "alert");
+    statusEl.textContent = PERMISSION_GRANT_INVALID_PARAMS_TEXT;
+    statusEl.hidden = false;
   }
 
+  const keepalivePort = reqId ? openPermissionGrantKeepalivePort() : null;
   let settled = false;
+
+  const onWindowKeyDown = (event: KeyboardEvent): void => {
+    if (settled || event.key !== "Escape") {
+      return;
+    }
+    event.preventDefault();
+    cancelGrant();
+  };
+
+  const cleanupPage = (): void => {
+    keepalivePort?.disconnect();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("keydown", onWindowKeyDown);
+    }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("keydown", onWindowKeyDown);
+    window.addEventListener("pagehide", cleanupPage, { once: true });
+    window.addEventListener("beforeunload", cleanupPage, { once: true });
+  }
 
   const resolveDeniedError = (): string => {
     if (isAllUrlsCaptureOnly) {
@@ -230,8 +276,20 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
       } catch {
       }
     }
-    releaseKeepalive();
+    cleanupPage();
     window.close();
+  };
+
+  const cancelGrant = (): void => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    allowBtn.disabled = true;
+    cancelBtn.disabled = true;
+    cancelBtn.setAttribute("aria-busy", "true");
+    const error = hasOrigins || hasPermissions ? resolveDeniedError() : "已取消域名权限申请";
+    void replyAndClose(false, error);
   };
 
   allowBtn.addEventListener("click", () => {
@@ -277,15 +335,7 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
   });
 
   cancelBtn.addEventListener("click", () => {
-    if (settled) {
-      return;
-    }
-    settled = true;
-    allowBtn.disabled = true;
-    cancelBtn.disabled = true;
-    cancelBtn.setAttribute("aria-busy", "true");
-    const error = hasOrigins || hasPermissions ? resolveDeniedError() : "已取消域名权限申请";
-    void replyAndClose(false, error);
+    cancelGrant();
   });
 }
 

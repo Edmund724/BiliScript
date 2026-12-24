@@ -28,7 +28,10 @@ function bindDrag(handle: HTMLElement, panel: HTMLElement, stage: HTMLElement, t
     const rect = panel.getBoundingClientRect();
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top };
     moved = false;
-    handle.setPointerCapture(event.pointerId);
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+    }
   });
   handle.addEventListener("pointermove", (event) => {
     if (!pointer || event.pointerId !== pointer.id) return;
@@ -118,6 +121,14 @@ export function createCaptionView(
   solid.setAttribute("aria-pressed", "false");
   options.append(solid);
   controls.append(trigger, options);
+  trigger.addEventListener("keydown", (event) => {
+    if (!controls.hasAttribute("data-dismissed")) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight" || event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      controls.removeAttribute("data-dismissed");
+      options.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    }
+  });
   controls.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     controls.setAttribute("data-dismissed", "");
@@ -179,10 +190,12 @@ export function createCaptionView(
     render();
     if (expanded) history.scrollTop = history.scrollHeight;
   });
-  line.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+  panel.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !expanded) return;
+    event.preventDefault();
     expanded = false;
     render();
+    line.focus({ preventScroll: true });
   });
 
   function clear() {

@@ -28,6 +28,7 @@ interface HostBinding {
   popover: HTMLElement;
   valueEl: HTMLElement;
   sliderEl: HTMLInputElement;
+  statusEl: HTMLElement;
   scope: DisposableContext;
   openScope: DisposableContext | null;
   closeTimer: number;
@@ -161,6 +162,7 @@ function getVideoGainValue(video: HTMLVideoElement): number {
 
 function getEffectivePercent(video: HTMLVideoElement | null): number {
   if (!video) return 100;
+  if (video.muted) return 0;
   const volume = Number.isFinite(video.volume) ? Math.min(1, Math.max(0, video.volume)) : 1;
   return normalizeVolumePercent(volume * getVideoGainValue(video) * 100);
 }
@@ -211,12 +213,14 @@ function attachPendingBoost(video: HTMLVideoElement, context: AudioContext, toke
   const nodes = createVideoAudioNodes(video, context);
   if (!nodes) {
     clearPendingBoost();
+    setAllBindingsStatus("当前无法增强音量");
     updateAllBindings();
     return false;
   }
   nodes.gain.gain.value = pendingBoostPercent / 100;
   pendingBoostVideo = null;
   pendingBoostPercent = null;
+  setAllBindingsStatus("");
   updateAllBindings();
   return true;
 }
@@ -329,12 +333,20 @@ function applyUserVolume(rawPercent: number): void {
   }
   if (target > 100) {
     const result = requestBoost(video, target, true);
-    if (result === "applied" || result === "unavailable") {
+    if (result === "applied") {
+      setAllBindingsStatus("");
+      updateAllBindings();
+    } else if (result === "pending") {
+      setAllBindingsStatus("播放后生效");
+      updateAllBindings();
+    } else {
+      setAllBindingsStatus("当前无法增强音量");
       updateAllBindings();
     }
     return;
   }
   clearPendingBoost();
+  setAllBindingsStatus("");
   const nodes = videoAudioNodes.get(video);
   if (nodes) {
     nodes.gain.gain.value = 1;
@@ -438,6 +450,21 @@ function updateBinding(binding: HostBinding, percent: number): void {
   binding.sliderEl.style.setProperty("--control-value", sliderStr);
 }
 
+function setAllBindingsStatus(message: string): void {
+  hostBindings.forEach((binding) => {
+    binding.statusEl.textContent = message;
+    if (message) {
+      binding.statusEl.hidden = false;
+      if (binding.statusEl.parentElement !== binding.popover) {
+        binding.popover.appendChild(binding.statusEl);
+      }
+    } else {
+      binding.statusEl.hidden = true;
+      binding.statusEl.remove();
+    }
+  });
+}
+
 function updateAllBindings(): void {
   const percent = getEffectivePercent(getVideo());
   hostBindings.forEach((binding) => {
@@ -449,6 +476,7 @@ function createPopoverDom(): {
   popover: HTMLElement;
   valueEl: HTMLElement;
   sliderEl: HTMLInputElement;
+  statusEl: HTMLElement;
 } {
   const popover = document.createElement("div");
   popover.className = POPOVER_CLASS;
@@ -460,6 +488,12 @@ function createPopoverDom(): {
   valueEl.className = "biliscript-volume-value";
   valueEl.textContent = "100";
   popover.appendChild(valueEl);
+
+  const statusEl = document.createElement("div");
+  statusEl.className = "biliscript-volume-status";
+  statusEl.setAttribute("role", "status");
+  statusEl.setAttribute("aria-live", "polite");
+  statusEl.hidden = true;
 
   const sliderWrap = document.createElement("div");
   sliderWrap.className = "biliscript-volume-slider-wrap";
@@ -478,7 +512,7 @@ function createPopoverDom(): {
   sliderWrap.appendChild(sliderEl);
   popover.appendChild(sliderWrap);
 
-  return { popover, valueEl, sliderEl };
+  return { popover, valueEl, sliderEl, statusEl };
 }
 
 function bindHost(host: HTMLElement): HostBinding | null {
@@ -496,12 +530,13 @@ function bindHost(host: HTMLElement): HostBinding | null {
   ensureVolumeBoostStyles();
 
   const scope = runtimeScope.createChild();
-  const { popover, valueEl, sliderEl } = createPopoverDom();
+  const { popover, valueEl, sliderEl, statusEl } = createPopoverDom();
   const binding: HostBinding = {
     host,
     popover,
     valueEl,
     sliderEl,
+    statusEl,
     scope,
     openScope: null,
     closeTimer: 0,
@@ -607,10 +642,33 @@ function bindHost(host: HTMLElement): HostBinding | null {
     setPopoverOpen(binding, false);
   });
 
-  const endSliderDrag = (): void => {
+  const isPointInsideBinding = (e?: Event): boolean | null => {
+    if (!e || !("clientX" in e) || !("clientY" in e)) return null;
+    const x = e.clientX;
+    const y = e.clientY;
+    if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) {
+      return null;
+    }
+    const inRect = (rect: DOMRect) =>
+      rect.width > 0 && rect.height > 0 && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    if (inRect(binding.host.getBoundingClientRect()) || inRect(binding.popover.getBoundingClientRect())) {
+      return true;
+    }
+    if (typeof document.elementFromPoint === "function") {
+      const hit = document.elementFromPoint(x, y);
+      return Boolean(hit && binding.host.contains(hit));
+    }
+    return false;
+  };
+
+  const endSliderDrag = (e?: Event): void => {
     binding.pointerFocusPending = false;
     if (!binding.isDraggingSlider) return;
     binding.isDraggingSlider = false;
+    const stillInside = isPointInsideBinding(e);
+    if (stillInside === false) {
+      binding.isPointerInside = false;
+    }
     if (!binding.isPointerInside) {
       schedulePopoverClose(binding);
     }

@@ -2250,7 +2250,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const asrPermissionOrigins = resolveProviderPermissionOrigins("asr", {
       baseUrl: draft.baseUrl,
       presetId: draft.preset.id,
-      type: draft.preset.type
+      type: draft.preset.type,
+      includeTencentFlash: Boolean(draft.appId)
     });
     const permissionUrls = draft.needsLinkedAiSave?.baseUrl
       ? [...new Set([draft.needsLinkedAiSave.baseUrl, ...asrPermissionOrigins].filter(Boolean))]
