@@ -5,7 +5,7 @@
   min-width: 100%;
   width: max-content;
   max-width: 260px;
-  z-index: 30;
+  z-index: var(--biliscript-z-dropdown);
   max-height: 320px;
   overflow-y: auto;
   overflow-x: hidden;
@@ -16,7 +16,7 @@
   background: var(--biliscript-reader-glass-solid-bg, var(--select-dropdown-bg, var(--biliscript-reader-card)));
   -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
   backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
-  box-shadow: var(--select-dropdown-shadow, 0 10px 24px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.12));
+  box-shadow: var(--select-dropdown-shadow, var(--biliscript-shadow-dropdown));
   list-style: none;
   margin: 0;
   transform-origin: top left;
@@ -54,7 +54,7 @@
   width: 100%;
   position: sticky;
   top: -8px;
-  z-index: 2;
+  z-index: var(--biliscript-z-raised-2);
   padding: var(--biliscript-space-xs) var(--biliscript-space-xs) var(--biliscript-space-sm);
   background: var(--biliscript-reader-popover-bg, var(--select-dropdown-bg, var(--biliscript-reader-card)));
   list-style: none;
@@ -164,12 +164,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
-  transition: transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+  transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-ease-spring);
 }
 
 #biliscript-reading-view .custom-select-option:active {
   transform: scale(var(--biliscript-reader-press-scale, 0.97));
-  transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+  transition: transform calc(var(--biliscript-motion-duration-fast) * 0.5) var(--biliscript-ease-out);
 }
 
 #biliscript-reading-view .custom-select-option:hover,
@@ -225,18 +225,18 @@
   font: inherit;
   font-size: var(--select-trigger-font-size, var(--biliscript-font-size-base));
   cursor: pointer;
-  transition: transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+  transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-ease-spring);
 }
 
 #biliscript-reading-view .custom-select-trigger:active {
   transform: scale(var(--biliscript-reader-press-scale, 0.97));
-  transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+  transition: transform calc(var(--biliscript-motion-duration-fast) * 0.5) var(--biliscript-ease-out);
 }
 
 #biliscript-reading-view .custom-select-trigger:focus {
   outline: none;
   border-color: var(--select-trigger-focus-border, var(--biliscript-reader-accent));
-  box-shadow: var(--select-trigger-focus-ring, 0 0 0 2px var(--biliscript-reader-accent-soft));
+  box-shadow: var(--select-trigger-focus-ring, var(--biliscript-shadow-focus));
 }
 
 #biliscript-reading-view .custom-select-value {
@@ -282,7 +282,7 @@
   height: 6px;
   border-radius: var(--biliscript-radius-circle, 50%);
   background: currentColor;
-  animation: biliscript-custom-select-busy 1.6s ease-in-out infinite alternate;
+  animation: biliscript-custom-select-busy var(--biliscript-motion-duration-pulse) var(--biliscript-ease-in-out) infinite alternate;
 }
 
 @keyframes biliscript-custom-select-busy {
@@ -299,7 +299,7 @@
   display: inline-flex;
   flex: 0 0 auto;
   color: var(--select-arrow-color, var(--biliscript-reader-faint));
-  transition: transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+  transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-ease-spring);
 }
 
 #biliscript-reading-view .custom-select-arrow svg {

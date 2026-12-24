@@ -1,0 +1,237 @@
+.bs-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--bs-gap-detail);
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 0 var(--biliscript-space-md);
+  border: 1px solid var(--btn-border);
+  border-radius: var(--btn-radius);
+  corner-shape: round;
+  background: var(--btn-bg);
+  color: var(--btn-text);
+  font-family: var(--biliscript-reader-font-sans);
+  font-size: var(--btn-font-size);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+  cursor: pointer;
+  transition:
+    background-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out),
+    border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out),
+    color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out),
+    box-shadow var(--biliscript-motion-duration-fast) var(--biliscript-ease-out),
+    transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+}
+
+.bs-btn--rounded {
+  border-radius: var(--biliscript-radius-md);
+  corner-shape: var(--biliscript-corner-shape);
+}
+
+.bs-btn--sm {
+  min-height: 28px;
+  padding-inline: var(--biliscript-space-sm);
+  font-size: var(--biliscript-font-size-sm);
+}
+
+.bs-btn--lg {
+  min-height: 40px;
+  padding-inline: var(--biliscript-space-lg);
+}
+
+.bs-btn--primary {
+  border-color: transparent;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  box-shadow: none;
+}
+
+.bs-btn--secondary {
+  border-color: transparent;
+  background: var(--btn-secondary-bg);
+  color: var(--btn-secondary-text);
+  box-shadow: var(--biliscript-shadow-control);
+}
+
+.bs-btn--tinted {
+  border-color: transparent;
+  background: var(--btn-tinted-bg);
+  color: var(--btn-tinted-text);
+  box-shadow: none;
+}
+
+.bs-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--btn-text);
+  box-shadow: none;
+}
+
+.bs-btn--danger {
+  border-color: transparent;
+  background: var(--btn-danger-bg);
+  color: var(--btn-danger-text);
+  box-shadow: none;
+}
+
+.bs-btn--danger-soft {
+  border-color: transparent;
+  background: var(--btn-danger-soft-bg);
+  color: var(--biliscript-reader-danger);
+  box-shadow: none;
+}
+
+.bs-btn--icon {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: var(--biliscript-radius-circle);
+  corner-shape: round;
+  background: transparent;
+  color: var(--btn-text);
+  box-shadow: none;
+}
+
+.bs-btn--icon-elevated {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  border-color: var(--biliscript-reader-border);
+  background: var(--biliscript-reader-card);
+  color: var(--biliscript-reader-text);
+  box-shadow: var(--biliscript-shadow-fab);
+}
+
+.bs-btn:active:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+  transform: scale(var(--btn-active-scale, var(--biliscript-reader-press-scale)));
+}
+
+.bs-btn:focus-visible {
+  outline: 2px solid var(--biliscript-reader-accent);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bs-btn:hover:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+    background: var(--btn-hover-bg);
+  }
+
+  .bs-btn--primary:hover:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+    background: color-mix(in oklab, var(--btn-primary-bg) 90%, var(--biliscript-reader-text));
+  }
+
+  .bs-btn--secondary:hover:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+    background: var(--biliscript-reader-surface-3);
+    color: var(--biliscript-reader-text);
+  }
+
+  .bs-btn--tinted:hover:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+    background: var(--btn-tinted-hover-bg);
+  }
+
+  .bs-btn--danger:hover:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+    background: color-mix(in oklab, var(--btn-danger-bg) 90%, var(--biliscript-reader-text));
+  }
+
+  .bs-btn--danger-soft:hover:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+    background: color-mix(in oklab, var(--btn-danger-soft-bg) 82%, var(--biliscript-reader-danger));
+  }
+
+  .bs-btn--icon-elevated:hover:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+    background: var(--biliscript-reader-surface-2);
+  }
+}
+
+.bs-btn:not(.bs-btn--ghost):not(.bs-btn--icon):disabled:not([aria-busy="true"]):not([data-busy="1"]),
+.bs-btn--icon-elevated:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
+  border-color: var(--btn-disabled-border);
+  background: var(--btn-disabled-bg);
+  color: var(--btn-disabled-text);
+  box-shadow: var(--btn-disabled-shadow);
+  opacity: 1;
+  cursor: not-allowed;
+  transform: none;
+}
+
+:is(.bs-btn--ghost, .bs-btn--icon:not(.bs-btn--icon-elevated)):disabled:not([aria-busy="true"]):not([data-busy="1"]) {
+  border-color: transparent;
+  background: var(--btn-ghost-disabled-bg);
+  color: var(--btn-ghost-disabled-text);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.bs-btn:is([aria-busy="true"], [data-busy="1"]) {
+  box-shadow: var(--btn-busy-shadow);
+  opacity: var(--btn-busy-opacity);
+  cursor: wait;
+  transform: none;
+}
+
+@media (pointer: coarse) {
+  .bs-btn {
+    min-height: 44px;
+  }
+
+  .bs-btn--icon,
+  .bs-btn--icon-elevated {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bs-btn {
+    transition: none;
+  }
+
+  .bs-btn:active {
+    transform: none;
+  }
+}
+
+.bs-btn:is(#biliscript-reading-view[data-biliscript-script-resizing="1"] *, html[data-biliscript-panel-resizing="1"] *) {
+  transition: none;
+}
+
+@media (forced-colors: active) {
+  .bs-btn:not(.bs-btn--ghost):not(.bs-btn--icon),
+  .bs-btn--icon-elevated {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .bs-btn:not(.bs-btn--ghost):not(.bs-btn--icon):disabled:not([aria-busy="true"]):not([data-busy="1"]),
+  .bs-btn--icon-elevated:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
+    border-color: GrayText;
+    background: Canvas;
+    color: GrayText;
+    box-shadow: none;
+  }
+
+  :is(.bs-btn--ghost, .bs-btn--icon:not(.bs-btn--icon-elevated)):disabled:not([aria-busy="true"]):not([data-busy="1"]) {
+    border-color: transparent;
+    background: transparent;
+    color: GrayText;
+  }
+
+  .bs-btn:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}

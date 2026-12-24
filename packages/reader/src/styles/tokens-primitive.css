@@ -199,16 +199,54 @@
 
   --biliscript-primitive-ease-standard: cubic-bezier(0.32, 0.72, 0, 1);
   --biliscript-primitive-ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --biliscript-primitive-ease-out-css: cubic-bezier(0, 0, 0.58, 1);
+  --biliscript-primitive-ease-out-strong: cubic-bezier(0.22, 1, 0.36, 1);
+  --biliscript-primitive-ease-in: cubic-bezier(0.42, 0, 1, 1);
+  --biliscript-primitive-ease-in-out: cubic-bezier(0.42, 0, 0.58, 1);
+  --biliscript-primitive-ease-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1);
   --biliscript-primitive-ease-bounce: cubic-bezier(0.3, 1.2, 0.4, 1);
   --biliscript-primitive-ease-spring-crisp: linear(0, 0.0688, 0.2105, 0.3661, 0.5088, 0.6289, 0.7248, 0.7989, 0.8547, 0.896, 0.9261, 0.9479, 0.9634, 0.9745, 0.9822, 0.9877, 0.9915, 0.9942, 0.996, 0.9973, 0.9981, 0.9987, 0.9991, 0.9994, 1);
   --biliscript-primitive-ease-spring-gentle: linear(0, 0.0616, 0.1912, 0.3374, 0.4751, 0.594, 0.6916, 0.7689, 0.8288, 0.8743, 0.9084, 0.9337, 0.9523, 0.9658, 0.9756, 0.9826, 0.9877, 0.9913, 0.9939, 0.9957, 0.997, 0.9979, 0.9985, 0.999, 1);
   --biliscript-primitive-ease-spring-bouncy: linear(0, 0.0836, 0.266, 0.473, 0.6618, 0.8124, 0.9201, 0.989, 1.027, 1.0429, 1.0449, 1.0391, 1.0302, 1.0209, 1.0129, 1.0067, 1.0024, 0.9998, 0.9984, 0.998, 0.998, 0.9984, 0.9988, 0.9992, 1);
 
+  --biliscript-primitive-duration-instant: 100ms;
   --biliscript-primitive-duration-fast: 150ms;
+  --biliscript-primitive-duration-normal: 220ms;
   --biliscript-primitive-duration-base: 250ms;
+  --biliscript-primitive-duration-medium: 280ms;
   --biliscript-primitive-duration-spring-crisp: 320ms;
+  --biliscript-primitive-duration-slow: 360ms;
+  --biliscript-primitive-duration-xl: 480ms;
   --biliscript-primitive-duration-spring-gentle: 480ms;
   --biliscript-primitive-duration-spring-bouncy: 480ms;
+  --biliscript-primitive-duration-pulse: 1600ms;
+  --biliscript-primitive-duration-shimmer: 2600ms;
+  --biliscript-primitive-duration-delay-micro: 25ms;
+
+  --biliscript-primitive-z-behind: -1;
+  --biliscript-primitive-z-base: 0;
+  --biliscript-primitive-z-raised: 1;
+  --biliscript-primitive-z-raised-2: 2;
+  --biliscript-primitive-z-raised-3: 3;
+  --biliscript-primitive-z-sticky: 10;
+  --biliscript-primitive-z-header: 20;
+  --biliscript-primitive-z-floating: 30;
+  --biliscript-primitive-z-dropdown: 40;
+  --biliscript-primitive-z-popover: 50;
+  --biliscript-primitive-z-drawer: 60;
+  --biliscript-primitive-z-modal: 70;
+  --biliscript-primitive-z-toast: 80;
+  --biliscript-primitive-z-overlay: 100;
+  --biliscript-primitive-z-player-control: 120;
+  --biliscript-primitive-z-player-popover: 130;
+  --biliscript-primitive-z-host-yield-low: 1000;
+  --biliscript-primitive-z-host-yield: 1001;
+  --biliscript-primitive-z-host-yield-high: 1003;
+  --biliscript-primitive-z-host-panel: 99999;
+  --biliscript-primitive-z-host-overlay: 2147483000;
+  --biliscript-primitive-z-host-screenshot: 2147483645;
+  --biliscript-primitive-z-host-modal: 2147483646;
+  --biliscript-primitive-z-host-top: 2147483647;
 
   --biliscript-primitive-blur-none: 0px;
   --biliscript-primitive-blur-recede-xs: 0.35px;

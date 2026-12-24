@@ -249,4 +249,81 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(tabBody).toContain("margin: var(--bs-gap-related) 0 var(--bs-gap-detail);");
     });
   });
+
+  describe("7. SSOT 组件原语（buttons.css / range-slider.css）与裸值清零契约", () => {
+    it("buttons.css 与 range-slider.css 零裸色值/裸字号/裸圆角/裸间距，覆盖分层禁用、双端滑块与无障碍回退", () => {
+      const buttonsCss = stripCssComments(readStyleFile("packages/reader/src/styles/components/buttons.css"));
+      const sliderCss = stripCssComments(readStyleFile("packages/reader/src/styles/components/range-slider.css"));
+
+      for (const [name, css] of [
+        ["buttons.css", buttonsCss],
+        ["range-slider.css", sliderCss]
+      ] as const) {
+        expect(css.match(/#[0-9a-fA-F]{3,8}\b/g) || [], `${name} 不得含裸 HEX`).toEqual([]);
+        expect(css.match(/rgba?\(\s*\d+/g) || [], `${name} 不得含裸 RGB`).toEqual([]);
+        expect(css.match(/^\s*(?:row-|column-)?gap:\s*[^;}]*\d+px/gm) || [], `${name} 不得含裸 gap`).toEqual([]);
+        expect(
+          [...css.matchAll(/^\s*font-size:\s*([^;]+);/gm)]
+            .map((m) => m[1].trim())
+            .filter((val) => !val.startsWith("var(--") && val !== "inherit"),
+          `${name} 不得含裸 font-size`
+        ).toEqual([]);
+        expect(css).toContain("@media (prefers-reduced-motion: reduce)");
+        expect(css).toContain("@media (forced-colors: active)");
+        expect(css).toContain("@media (pointer: coarse)");
+        expect(css).toContain("@media (hover: hover) and (pointer: fine)");
+      }
+
+      for (const sel of [
+        ".bs-btn",
+        ".bs-btn--primary",
+        ".bs-btn--secondary",
+        ".bs-btn--ghost",
+        ".bs-btn--danger",
+        ".bs-btn--icon",
+        ".bs-btn--icon-elevated",
+        ":disabled:not([aria-busy=\"true\"]):not([data-busy=\"1\"])",
+        "[aria-busy=\"true\"]"
+      ]) {
+        expect(buttonsCss, `buttons.css 缺少 ${sel}`).toContain(sel);
+      }
+      expect(buttonsCss).toContain("white-space: nowrap;");
+      expect(buttonsCss).toContain("corner-shape: var(--biliscript-corner-shape);");
+      expect(buttonsCss).toContain("cursor: not-allowed;");
+      expect(buttonsCss).toContain("cursor: wait;");
+
+      for (const sel of [
+        ".bs-range",
+        "::-webkit-slider-runnable-track",
+        "::-webkit-slider-thumb",
+        "::-moz-range-track",
+        "::-moz-range-progress",
+        "::-moz-range-thumb",
+        "tabular-nums"
+      ]) {
+        expect(sliderCss, `range-slider.css 缺少 ${sel}`).toContain(sel);
+      }
+    });
+
+    it("所属组件表零裸 z-index 与零裸 ease 缓动，overlay-scrollbar 保持原生滚动条隔离契约", () => {
+      for (const file of [
+        "packages/reader/src/styles/reader-gate.css",
+        "packages/reader/src/styles/toggle-switch.css",
+        "packages/reader/src/styles/custom-select.css",
+        "packages/reader/src/styles/components/overlay-scrollbar.css",
+        "packages/reader/src/styles/components/chat-turns.css"
+      ]) {
+        const css = stripCssComments(readStyleFile(file));
+        expect(css.match(/z-index\s*:\s*-?\d+/g) || [], `${file} 不得含裸 z-index`).toEqual([]);
+        expect(
+          css.match(/(?:transition|animation)[^;]*(?<![-\w])(?:ease(?:-in|-out|-in-out)?|cubic-bezier)(?![-\w])/g) || [],
+          `${file} 不得含裸缓动字面量`
+        ).toEqual([]);
+      }
+
+      const overlayCss = stripCssComments(readStyleFile("packages/reader/src/styles/components/overlay-scrollbar.css"));
+      expect(overlayCss).toContain("scrollbar-width: none !important;");
+      expect(overlayCss).toContain("::-webkit-scrollbar");
+    });
+  });
 });

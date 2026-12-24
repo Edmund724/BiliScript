@@ -1,7 +1,7 @@
 @scope (#biliscript-reading-view) {
   .chat-turns {
     position: absolute;
-    z-index: 3;
+    z-index: var(--biliscript-z-raised-3);
     box-sizing: border-box;
     width: 32px;
     translate: -100% -50%;
@@ -16,7 +16,7 @@
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-lg);
     corner-shape: var(--biliscript-corner-shape);
-    box-shadow: var(--biliscript-reader-settings-back-shadow);
+    box-shadow: var(--biliscript-shadow-fab);
   }
 
   .chat-turn-list {

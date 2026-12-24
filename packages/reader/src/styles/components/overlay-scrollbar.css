@@ -24,7 +24,7 @@ span[data-biliscript-rail] {
   user-select: none;
   border-radius: var(--biliscript-radius-pill, 999px);
   color: var(--biliscript-reader-text, currentColor);
-  transition: background-color 120ms ease;
+  transition: background-color var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
 }
 
 span[data-biliscript-rail][popover] {
@@ -40,7 +40,7 @@ span[data-biliscript-rail]::before {
   corner-shape: inherit;
   background-color: currentColor;
   opacity: 0.32;
-  transition: scale 120ms ease, opacity 120ms ease;
+  transition: scale var(--biliscript-motion-duration-instant) var(--biliscript-ease-out), opacity var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
 }
 
 span[data-biliscript-rail="y"]::before {

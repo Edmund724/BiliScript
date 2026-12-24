@@ -425,6 +425,108 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(settingsShellCss).toContain('#biliscript-reading-view[data-palette="editorial"] .biliscript-settings-nav-title');
       expect(settingsShellCss).toContain("@container (max-width: 340px)");
     });
+
+    it("全局层级、阴影阶梯与动效时长/缓动令牌在四象限与无障碍回退下完整定义", () => {
+      const primitiveCss = readStyleFile("packages/reader/src/styles/tokens-primitive.css");
+      const gateCss = readStyleFile(GATE_CSS);
+      const flymeLight = FLYME_LIGHT();
+      const flymeDark = FLYME_DARK();
+      const editorialLight = EDITORIAL_LIGHT();
+      const editorialDark = EDITORIAL_DARK();
+
+      for (const token of [
+        "--biliscript-primitive-z-base: 0;",
+        "--biliscript-primitive-z-raised: 1;",
+        "--biliscript-primitive-z-sticky: 10;",
+        "--biliscript-primitive-z-header: 20;",
+        "--biliscript-primitive-z-floating: 30;",
+        "--biliscript-primitive-z-dropdown: 40;",
+        "--biliscript-primitive-z-popover: 50;",
+        "--biliscript-primitive-z-drawer: 60;",
+        "--biliscript-primitive-z-modal: 70;",
+        "--biliscript-primitive-z-toast: 80;",
+        "--biliscript-primitive-z-host-panel: 99999;",
+        "--biliscript-primitive-z-host-overlay: 2147483000;",
+        "--biliscript-primitive-z-host-screenshot: 2147483645;",
+        "--biliscript-primitive-z-host-modal: 2147483646;",
+        "--biliscript-primitive-z-host-top: 2147483647;",
+        "--biliscript-primitive-duration-instant: 100ms;",
+        "--biliscript-primitive-duration-fast: 150ms;",
+        "--biliscript-primitive-duration-normal: 220ms;",
+        "--biliscript-primitive-duration-medium: 280ms;",
+        "--biliscript-primitive-duration-slow: 360ms;",
+        "--biliscript-primitive-duration-xl: 480ms;",
+        "--biliscript-primitive-ease-out-css: cubic-bezier(0, 0, 0.58, 1);",
+        "--biliscript-primitive-ease-out-strong: cubic-bezier(0.22, 1, 0.36, 1);",
+        "--biliscript-primitive-ease-in: cubic-bezier(0.42, 0, 1, 1);",
+        "--biliscript-primitive-ease-in-out: cubic-bezier(0.42, 0, 0.58, 1);",
+        "--biliscript-primitive-ease-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1);"
+      ]) {
+        expect(primitiveCss, `tokens-primitive.css 缺少 ${token}`).toContain(token);
+      }
+
+      for (const token of [
+        "--biliscript-z-base:",
+        "--biliscript-z-raised:",
+        "--biliscript-z-sticky:",
+        "--biliscript-z-header:",
+        "--biliscript-z-floating:",
+        "--biliscript-z-dropdown:",
+        "--biliscript-z-popover:",
+        "--biliscript-z-drawer:",
+        "--biliscript-z-modal:",
+        "--biliscript-z-toast:",
+        "--biliscript-z-host-panel:",
+        "--biliscript-z-host-overlay:",
+        "--biliscript-z-host-screenshot:",
+        "--biliscript-z-host-modal:",
+        "--biliscript-z-host-top:",
+        "--biliscript-motion-duration-instant:",
+        "--biliscript-motion-duration-fast:",
+        "--biliscript-motion-duration-normal:",
+        "--biliscript-motion-duration-medium:",
+        "--biliscript-motion-duration-slow:",
+        "--biliscript-motion-duration-xl:",
+        "--biliscript-ease-out:",
+        "--biliscript-ease-out-strong:",
+        "--biliscript-ease-in:",
+        "--biliscript-ease-in-out:",
+        "--biliscript-ease-overshoot:",
+        "--biliscript-ease-spring:",
+        "--biliscript-shadow-control:",
+        "--biliscript-shadow-card:",
+        "--biliscript-shadow-fab:",
+        "--biliscript-shadow-floating:",
+        "--biliscript-shadow-dropdown:",
+        "--biliscript-shadow-popover:",
+        "--biliscript-shadow-dialog:",
+        "--biliscript-shadow-modal:",
+        "--biliscript-shadow-thumb:",
+        "--biliscript-shadow-focus:",
+        "--biliscript-shadow-glow:"
+      ]) {
+        expect(flymeLight, `Flyme Light 缺少 ${token}`).toContain(token);
+      }
+
+      expect(flymeDark).toContain("--biliscript-shadow-glow: var(--biliscript-gemini-glow);");
+      expect(editorialLight).toContain("--biliscript-shadow-glow: none;");
+      expect(editorialLight).toContain("--biliscript-shadow-control: none;");
+      expect(editorialDark).toContain("--biliscript-shadow-glow: none;");
+      expect(editorialDark).toContain("--biliscript-shadow-card: none;");
+      expect(editorialDark).toContain("--biliscript-shadow-fab: none;");
+      expect(editorialDark).toContain("--biliscript-shadow-floating: none;");
+
+      const fcIdx = gateCss.indexOf("@media (forced-colors: active)");
+      const prmIdx = gateCss.indexOf("@media (prefers-reduced-motion: reduce)");
+      const fcSlice = gateCss.slice(fcIdx, prmIdx);
+      expect(fcSlice).toContain("--biliscript-shadow-modal: none;");
+      expect(fcSlice).toContain("--biliscript-shadow-glow: none;");
+      expect(fcSlice).toContain("--biliscript-shadow-fab: none;");
+      expect(fcSlice).toContain("--biliscript-shadow-control: none;");
+
+      const prmSlice = gateCss.slice(prmIdx);
+      expect(prmSlice).toContain("--biliscript-motion-duration-normal: var(--biliscript-primitive-duration-instant);");
+    });
   });
 
   describe("3. OKLCH 4 层表面原语、color-scheme 与 WCAG AA 对比度数学校验", () => {
