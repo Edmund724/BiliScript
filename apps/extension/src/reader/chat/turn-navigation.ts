@@ -100,7 +100,7 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   }
 
   function layout(): void {
-    nav.hidden = !turns.length || !messages.clientHeight;
+    nav.hidden = turns.length < 2 || !messages.clientHeight;
     nav.style.left = `${messages.offsetLeft + messages.clientWidth - 12}px`;
     nav.style.top = `${messages.offsetTop + messages.clientHeight / 2}px`;
     nav.style.maxWidth = `${Math.max(0, messages.clientWidth - 20)}px`;

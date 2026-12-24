@@ -240,6 +240,12 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await run("chat.replaceChildren()");
     await until("清空轮次", "nav.hidden");
     check("切换会话清除历史预览", await run("!nav.textContent"));
+    await run(`chat.innerHTML = user("唯一提问") + reply("<p>回答</p>")`);
+    await until("单轮消息同步", "nav.querySelectorAll('button').length === 1");
+    check("单轮消息隐藏刻度条", await run("nav.hidden && nav.offsetWidth === 0"));
+    await run(`chat.insertAdjacentHTML("beforeend", user("第二提问") + reply("<p>回答</p>"))`);
+    await until("双轮消息显示刻度条", "!nav.hidden && nav.querySelectorAll('button').length === 2");
+    check("双轮消息显示刻度条", await run("nav.offsetWidth === 32 && !!nav.querySelector('[aria-current]')"));
     const stamp = await run(`
       chat.innerHTML = reply('<p style="padding:130px 0 500px">重点见 [01:15]</p>');
       const subtitles = [{ from: 70, to: 80, content: "滚动后的字幕" }];
