@@ -12,7 +12,6 @@ import {
   createWorkerSession,
   launchBrowser,
   log,
-  sleep,
   teardown,
   waitFor,
   watchPage,
@@ -147,10 +146,11 @@ flexy.data = window.ytInitialData;
 
 function buildConversationFixture() {
   const widgetHtml = [
-    '<div class="card col" id="sandbox-box" style="min-height:196px">',
+    '<div class="card col" id="sandbox-box" style="min-height:480px;justify-content:center">',
     '  <div class="row between"><strong>沙箱探针微件</strong><span id="theme-tag" class="muted">init</span></div>',
     '  <div id="probe" class="mono muted">pending</div>',
-    '  <div class="row"><label>参数 <input id="slider" type="range" min="1" max="10" value="4"></label><button type="button" id="seek-btn" class="btn-primary">跳到 00:06</button></div>',
+    '  <div>踏频 <output id="cadence"></output> 转/分，原片 <output id="playback"></output> 秒</div>',
+    '  <button type="button" id="seek-btn" class="btn-primary">切换至 91 转/分，回看 00:06</button>',
     '</div>',
     '<script>',
     'var cookieRead="",cookieBlocked=false,parentBlocked=false;',
@@ -163,7 +163,15 @@ function buildConversationFixture() {
     'probeEl.textContent="origin="+result.origin+" noChrome="+result.noChromeApi;',
     'document.getElementById("theme-tag").textContent=document.documentElement.dataset.theme||"light";',
     'window.addEventListener("themechange",function(ev){result.themeCount+=1;probeEl.dataset.probe=JSON.stringify(result);document.getElementById("theme-tag").textContent=(ev&&ev.detail&&ev.detail.theme)||"";});',
-    'document.getElementById("seek-btn").addEventListener("click",function(){window.biliscriptSeek(6.5);});',
+    'const cadence = document.getElementById("cadence");',
+    'cadence.value = window.biliscript.state.踏频 ?? 54;',
+    'const stopWatching = window.biliscript.onTimeChange(seconds => { document.getElementById("playback").value = seconds; });',
+    'window.addEventListener("pagehide", stopWatching, { once: true });',
+    'document.getElementById("seek-btn").addEventListener("click", () => {',
+    '  window.biliscript.setState({踏频: 91});',
+    '  cadence.value = window.biliscript.state.踏频;',
+    '  window.biliscriptSeek(6.5);',
+    '});',
     '</script>'
   ].join("\n");
 
@@ -372,7 +380,7 @@ function createTargetTracker(browserCdp, openerTargetId) {
         { timeoutMs, intervalMs: 150 }
       );
     },
-    async inspectSandboxFrame(beforeIds, label, timeoutMs = 10000) {
+    async inspectSandboxFrame(beforeIds, label, accept = () => true) {
       return waitFor(
         label,
         async () => {
@@ -390,7 +398,7 @@ function createTargetTracker(browserCdp, openerTargetId) {
             if (!attached?.sessionId) continue;
             try {
               const data = await readSandboxProbeAndSeekButton(browserCdp, attached.sessionId);
-              if (data?.probe && data?.btn) {
+              if (data?.probe && data?.btn && accept(data)) {
                 return { targetId: hit.targetId, ...data };
               }
             } finally {
@@ -401,7 +409,7 @@ function createTargetTracker(browserCdp, openerTargetId) {
           }
           return null;
         },
-        { timeoutMs, intervalMs: 150 }
+        { timeoutMs: 10000, intervalMs: 150 }
       );
     },
     async waitForPageClosed(targetId, label, timeoutMs = 10000) {
@@ -433,23 +441,24 @@ async function dispatchPointerClick(cdp, sessionId, x, y) {
 }
 
 async function clickOpenerSelector(pageCdp, label, selector) {
-  const info = await pageCdp.evaluate(
-    `(async () => {
+  const info = await waitFor(label, async () => {
+    const center = await pageCdp.evaluate(`(async () => {
       const el = document.querySelector(${JSON.stringify(selector)});
-      if (!el) return { ok: false, label: ${JSON.stringify(label)}, reason: "not-found" };
-      el.scrollIntoView({ block: "center", inline: "nearest" });
+      if (!el || el.disabled) return null;
+      el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const r = el.getBoundingClientRect();
-      return {
-        ok: r.width > 0 && r.height > 0,
-        cx: +(r.left + r.width / 2).toFixed(1),
-        cy: +(r.top + r.height / 2).toFixed(1)
-      };
-    })()`
-  );
-  if (!info?.ok) return { ok: false, ...info };
-  await dispatchPointerClick(pageCdp, null, info.cx, info.cy);
-  return { ok: true, ...info };
+      return r.width > 0 && r.height > 0 &&
+        { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    })()`);
+    if (!center) return null;
+    await pageCdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...center });
+    const hit = await pageCdp.evaluate(
+      `document.querySelector(${JSON.stringify(selector)})?.contains(document.elementFromPoint(${center.x}, ${center.y}))`
+    );
+    return hit && center;
+  });
+  await dispatchPointerClick(pageCdp, null, info.x, info.y);
 }
 
 async function readSandboxProbeAndSeekButton(browserCdp, frameSessionId) {
@@ -461,9 +470,14 @@ async function readSandboxProbeAndSeekButton(browserCdp, frameSessionId) {
         const btn = document.getElementById("seek-btn");
         if (!probeEl || !probeEl.dataset.probe || !btn) return null;
         const r = btn.getBoundingClientRect();
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        if (!r.width || !r.height || !btn.contains(document.elementFromPoint(cx, cy))) return null;
         return {
           probe: JSON.parse(probeEl.dataset.probe),
-          btn: { cx: +(r.left + r.width / 2).toFixed(1), cy: +(r.top + r.height / 2).toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) }
+          cadence: Number(document.getElementById("cadence").value),
+          playback: Number(document.getElementById("playback").value),
+          width: innerWidth,
+          btn: { cx, cy }
         };
       })()`,
       returnByValue: true
@@ -488,7 +502,7 @@ function quadBounds(quad) {
   };
 }
 
-async function getIframeHostRect(cdp, sessionId) {
+async function getIframeHostRect(cdp, sessionId, btn) {
   const doc = await cdp.send("DOM.getDocument", { depth: 0 }, sessionId);
   const q = await cdp.send(
     "DOM.querySelector",
@@ -496,11 +510,17 @@ async function getIframeHostRect(cdp, sessionId) {
     sessionId
   );
   if (!q?.nodeId) return null;
-  await cdp.send("DOM.scrollIntoViewIfNeeded", { nodeId: q.nodeId }, sessionId).catch(() => {});
+  const target = { x: btn.cx, y: btn.cy, width: 1, height: 1 };
+  await cdp.send("DOM.scrollIntoViewIfNeeded", { nodeId: q.nodeId, rect: target }, sessionId);
   const box = await cdp.send("DOM.getBoxModel", { nodeId: q.nodeId }, sessionId).catch(() => null);
   if (!box?.model?.border) return null;
   const bounds = quadBounds(box.model.border);
-  return bounds.width > 0 && bounds.height > 0 ? bounds : null;
+  if (bounds.width <= 0 || bounds.height <= 0) return null;
+  const x = Math.round(bounds.left + btn.cx), y = Math.round(bounds.top + btn.cy);
+  const hit = await cdp.evaluate(
+    `document.elementFromPoint(${x}, ${y})?.matches(".biliscript-md-widget-frame")`, { sessionId }
+  );
+  return hit ? bounds : null;
 }
 
 async function cleanupPageMedia(pageCdp) {
@@ -633,12 +653,12 @@ async function main() {
       page.cdp.evaluate("Boolean(document.getElementById('biliscript-script-button'))")
     );
     await page.cdp.send("Page.bringToFront").catch(() => {});
-    const openClick = await clickOpenerSelector(page.cdp, "open-reader", "#biliscript-script-button");
+    await clickOpenerSelector(page.cdp, "open-reader", "#biliscript-script-button");
     await waitFor("reader open", async () =>
       page.cdp.evaluate(`(() => {
         const v = document.getElementById("biliscript-reading-view");
         return Boolean(
-          v &&
+          document.body.dataset.biliscriptReaderMode === "1" && v &&
           v.classList.contains("open") &&
           !v.getAnimations().some(animation => animation.playState === "running") &&
           v.getAttribute("data-biliscript-reader-ready") === "1" &&
@@ -648,14 +668,14 @@ async function main() {
     );
 
     const beforeOpenerFrames = await tracker.snapshotSandboxFrameIds();
-    const chatTabClick = await clickOpenerSelector(page.cdp, "chat-tab", "#biliscript-reading-tab-chat");
+    await clickOpenerSelector(page.cdp, "chat-tab", "#biliscript-reading-tab-chat");
 
     await waitFor("svg and widget done on opener", async () =>
       page.cdp.evaluate(`(() => {
         const svg = document.querySelector('.biliscript-md-svg[data-biliscript-svg="done"]');
         const w = document.querySelector('.biliscript-md-widget[data-biliscript-widget="done"]');
         const h = Number(w && w.dataset ? w.dataset.biliscriptWidgetHeight : 0);
-        return Boolean(svg && w && h >= 170 && h <= 450);
+        return Boolean(svg && w && h >= 480);
       })()`),
       { timeoutMs: 12000, intervalMs: 150 }
     );
@@ -663,7 +683,7 @@ async function main() {
     const openerSandboxInfo = await tracker.inspectSandboxFrame(beforeOpenerFrames, "opener sandbox probe populated");
     let previousRect;
     const openerIframeRect = await waitFor("opener widget position stable", async () => {
-      const rect = await getIframeHostRect(page.cdp, null);
+      const rect = await getIframeHostRect(page.cdp, null, openerSandboxInfo.btn);
       const stable = rect && rect.left === previousRect?.left && rect.top === previousRect?.top;
       previousRect = rect;
       return stable ? rect : null;
@@ -672,8 +692,7 @@ async function main() {
     check(
       "W2-sandbox-exec-isolation-and-auto-resize",
       Boolean(
-        openClick.ok &&
-          chatTabClick.ok &&
+        openerSandboxInfo.cadence === 54 &&
           openerProbe &&
           openerProbe.origin === "null" &&
           (openerProbe.cookieBlocked || openerProbe.cookieEmpty) &&
@@ -681,8 +700,7 @@ async function main() {
           openerProbe.noChromeApi &&
           openerProbe.parentBlocked &&
           openerIframeRect &&
-          openerIframeRect.height >= 170 &&
-          openerIframeRect.height <= 450
+          openerIframeRect.height >= 480
       ),
       { openerProbe, openerIframeRect }
     );
@@ -703,12 +721,38 @@ async function main() {
       { timeoutMs: 5000, intervalMs: 100 }
     );
     await page.cdp.evaluate("document.querySelector('video')?.pause(); true;");
-    check("W3-real-pointer-seek-drives-youtube-video", seekTimeOpener !== null, { seekTimeOpener });
+    const synced = await tracker.inspectSandboxFrame(beforeOpenerFrames, "widget received player position",
+      info => Math.abs(info.playback - seekTimeOpener) < 0.1);
+    check("W3-real-pointer-seek-drives-youtube-video", synced.cadence === 91, { seekTimeOpener, synced });
+
+    await clickOpenerSelector(page.cdp, "expand widget", '.biliscript-md-graphic-expand[aria-label="放大交互工具"]');
+    const dialog = "dialog.biliscript-widget-dialog[open]";
+    const expandedWidth = await waitFor("widget dialog wider than inline", () => page.cdp.evaluate(`(() => {
+      const frame = document.querySelector("${dialog} iframe");
+      return frame && frame.clientWidth > ${openerIframeRect.width} && frame.clientWidth;
+    })()`));
+    const expanded = await tracker.inspectSandboxFrame(beforeOpenerFrames, "expanded widget state",
+      info => info.width === expandedWidth);
+    await clickOpenerSelector(page.cdp, "close widget", dialog + " .biliscript-md-svg-dialog-close");
+    await waitFor("widget restored inline", () => page.cdp.evaluate(`!document.querySelector("${dialog}")`));
+    const inline = await tracker.inspectSandboxFrame(beforeOpenerFrames, "restored inline widget state",
+      info => info.width === openerSandboxInfo.width);
+    check("expanded-and-inline-widget-retain-state", expanded.cadence === 91 && inline.cadence === 91, {
+      expanded, inline
+    });
+
+    await clickOpenerSelector(page.cdp, "quote widget parameters", ".biliscript-widget-quote");
+    const quote = await waitFor("widget parameters in composer", () => page.cdp.evaluate(
+      'document.querySelector(".chat-quote-bar:not([hidden]) .chat-quote-bar-text")?.textContent'
+    ));
+    check("widget-quote-in-composer", quote.includes("踏频") && quote.includes("91"), quote);
+    await clickOpenerSelector(page.cdp, "remove quote", ".chat-quote-bar-remove");
+    await waitFor("quote removed", () => page.cdp.evaluate('document.querySelector(".chat-quote-bar")?.hidden'));
 
     const beforePipPages = tracker.snapshotPageIds();
     const beforePipFrames = await tracker.snapshotSandboxFrameIds();
     await page.cdp.send("Page.bringToFront").catch(() => {});
-    const detachClick = await clickOpenerSelector(page.cdp, "detach-pip", "#biliscript-reading-detach-btn");
+    await clickOpenerSelector(page.cdp, "detach-pip", "#biliscript-reading-detach-btn");
     const pipChild = await tracker.waitForNewPage(beforePipPages, "Document PiP child window");
 
     const weakRefInit = await page.cdp.evaluate(`(() => {
@@ -725,23 +769,21 @@ async function main() {
       };
     })()`);
 
-    const pipIframeRect = await waitFor(
-      "PiP iframe resized and visible",
-      async () => {
-        const rect = await getIframeHostRect(browserCdp, pipChild.sessionId);
-        return rect && rect.height >= 170 ? rect : null;
-      },
-      { timeoutMs: 8000, intervalMs: 120 }
-    );
-    const pipSandboxInfo = await tracker.inspectSandboxFrame(beforePipFrames, "PiP reloaded sandbox self-healed probe");
-
     await page.cdp.evaluate(`(() => {
       const v = document.querySelector("video");
       if (v) { v.pause(); v.currentTime = 0; }
       return true;
     })()`);
     await browserCdp.send("Page.bringToFront", {}, pipChild.sessionId).catch(() => {});
-    await sleep(250);
+    const pipSandboxInfo = await tracker.inspectSandboxFrame(beforePipFrames, "PiP reloaded sandbox self-healed probe");
+    const pipIframeRect = await waitFor(
+      "PiP iframe resized and visible",
+      async () => {
+        const rect = await getIframeHostRect(browserCdp, pipChild.sessionId, pipSandboxInfo.btn);
+        return rect && rect.height >= 480 ? rect : null;
+      },
+      { timeoutMs: 8000, intervalMs: 120 }
+    );
     await dispatchPointerClick(
       browserCdp,
       pipChild.sessionId,
@@ -761,14 +803,14 @@ async function main() {
     check(
       "W4-pip-detach-adoptnode-self-heal-and-cross-window-seek",
       Boolean(
-        detachClick.ok &&
+        pipSandboxInfo.cadence === 91 &&
           weakRefInit?.ok &&
           weakRefInit.winAlive &&
           weakRefInit.docAlive &&
           pipSandboxInfo?.probe?.origin === "null" &&
           seekTimeFromPip !== null
       ),
-      { weakRefInit, pipProbe: pipSandboxInfo?.probe, seekTimeFromPip }
+      { weakRefInit, pipProbe: pipSandboxInfo?.probe, cadence: pipSandboxInfo.cadence, seekTimeFromPip }
     );
 
     const beforeRedockFrames = await tracker.snapshotSandboxFrameIds();
@@ -792,19 +834,15 @@ async function main() {
     const redockedProbe = await tracker.inspectSandboxFrame(beforeRedockFrames, "redocked sandbox probe populated");
     check(
       "W5-pip-close-redock-and-self-heal",
-      Boolean(redocked && redockedProbe?.probe?.origin === "null"),
-      { redocked, redockedProbe: redockedProbe?.probe }
+      Boolean(redocked && redockedProbe?.probe?.origin === "null" && redockedProbe.cadence === 91),
+      { redocked, redockedProbe: redockedProbe?.probe, cadence: redockedProbe.cadence }
     );
 
     await cleanupPageMedia(page.cdp);
     await page.cdp.send("HeapProfiler.enable");
     const gcRounds = [];
-    for (let round = 1; round <= 2; round += 1) {
+    await waitFor("收回 PiP 窗口与文档", async () => {
       await page.cdp.send("HeapProfiler.collectGarbage");
-      await page.cdp.evaluate(
-        "new Promise((resolve) => setTimeout(() => queueMicrotask(() => resolve(true)), 120))"
-      );
-      await sleep(100);
       const snap = await page.cdp.evaluate(`(() => {
         const refs = window.__biliscriptPipWeakRefs;
         return {
@@ -812,8 +850,9 @@ async function main() {
           docCollected: refs ? refs.docRef.deref() === undefined : false
         };
       })()`);
-      gcRounds.push({ round, ...snap });
-    }
+      gcRounds.push(snap);
+      return snap.winCollected && snap.docCollected;
+    }, { timeoutMs: 4000 });
     await page.cdp.send("HeapProfiler.disable").catch(() => {});
     await page.cdp.evaluate("delete window.__biliscriptPipWeakRefs; true;").catch(() => {});
 
@@ -840,7 +879,7 @@ async function main() {
     await teardown({ browser, cdps });
     evidence.profileRemoved = browser.profileRemoved ?? null;
     evidence.failed = checks.filter((c) => !c.ok).map((c) => c.name);
-    evidence.ok = evidence.failed.length === 0 && checks.length >= 6;
+    evidence.ok = evidence.failed.length === 0 && checks.length >= 8;
     await writeEvidence(OUT_DIR, evidence);
     if (!evidence.ok) {
       process.exitCode = 1;
