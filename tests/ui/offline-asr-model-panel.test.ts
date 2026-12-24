@@ -402,9 +402,10 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       join(process.cwd(), "packages/reader/src/styles/custom-select.css"),
       "utf8"
     );
-    expect(customSelectCss).toMatch(
-      /#biliscript-reading-view \.custom-select-trigger\s*\{[^}]*border-radius:\s*var\(--select-trigger-radius,/
-    );
+    const scope = customSelectCss.match(
+      /^@scope\s*\(#biliscript-reading-view,\s*\.onboarding-page\)\s*\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}/m
+    )?.[1] ?? "";
+    expect(scope).toMatch(/^\s*\.custom-select-trigger\s*\{[^}]*border-radius:\s*var\(--select-trigger-radius\)\s*;/m);
 
     controller.dispose();
   });

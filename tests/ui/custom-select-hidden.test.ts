@@ -88,14 +88,15 @@ describe("接管后隐藏 select 的回归守卫（两个宿主上下文）", ()
 describe("组件表（packages/reader/src/styles/custom-select.css，2026-10 从设置三件套抽出）", () => {
   it("收起规则与度量规则都在组件表内（漏带即列表常开 / 弹层裸奔）", () => {
     const css = read(CUSTOM_SELECT_CSS);
-    expect(css).toMatch(
-      /#biliscript-reading-view \.custom-select-dropdown\[hidden\]\s*\{[^}]*display:\s*none/
-    );
-    expect(css).toMatch(/#biliscript-reading-view \.custom-select-dropdown\s*\{[^}]*max-width:\s*260px/);
-    expect(css).toMatch(/#biliscript-reading-view \.custom-select-trigger\s*\{[^}]*height:\s*32px/);
-    expect(css).toMatch(/#biliscript-reading-view \.custom-select-option\s*\{[^}]*min-height:\s*38px/);
-    expect(css).toMatch(/#biliscript-reading-view \.custom-select-wrapper\s*\{[^}]*position:\s*relative/);
-    expect(css).toMatch(/#biliscript-reading-view \.custom-select-arrow svg\s*\{[^}]*stroke-width:\s*var\(--select-arrow-stroke-width,\s*1\.75\)/);
+    const scope = css.match(
+      /^@scope\s*\(#biliscript-reading-view,\s*\.onboarding-page\)\s*\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}/m
+    )?.[1] ?? "";
+    expect(scope).toMatch(/^\s*\.custom-select-dropdown\[hidden\]\s*\{[^}]*display:\s*none\s*;/m);
+    expect(scope).toMatch(/^\s*\.custom-select-wrapper\s*\{[^}]*position:\s*relative\s*;/m);
+    expect(scope).toMatch(/^\s*\.custom-select-arrow svg\s*\{[^}]*stroke-width:\s*var\(--select-arrow-stroke-width\)\s*;/m);
+    expect(css).toMatch(/#biliscript-reading-view \.custom-select-dropdown\s*\{[^}]*max-width:\s*260px\s*;/);
+    expect(css).toMatch(/#biliscript-reading-view \.custom-select-trigger\s*\{\s*(?:[^{}]*;\s*)?height:\s*32px\s*;/);
+    expect(css).toMatch(/#biliscript-reading-view \.custom-select-option\s*\{[^}]*min-height:\s*38px\s*;/);
   });
 
   it("搬走后设置表不重复声明，且同度量的模型弹层声明仍在场（两边渲染度量都不变）", () => {

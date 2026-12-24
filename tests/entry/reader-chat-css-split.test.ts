@@ -241,17 +241,21 @@ describe("AI 对话工作区视觉层级、分层禁用、同心圆角与排版�
     const css = read(CHAT_CSS).replace(/\/\*[\s\S]*?\*\//g, "");
 
     expect(css).toContain(
-      "--chat-more-item-radius: max(0px, calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm) - 1px));"
+      "--chat-more-item-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm) - 1px));"
     );
     expect(css).toContain(
-      "--chat-more-item-radius: max(0px, calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm)));"
+      "--chat-more-item-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-lg) - var(--biliscript-space-sm)));"
     );
     expect(css).toContain(
-      "--chat-model-option-radius: max(0px, calc(var(--biliscript-radius-panel) - var(--biliscript-space-md) - 1px));"
+      "--chat-model-option-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-panel) - var(--biliscript-space-md) - 1px));"
     );
     expect(css).toContain(
-      "--chat-model-option-radius: max(0px, calc(var(--biliscript-radius-panel) - var(--biliscript-space-md)));"
+      "--chat-model-option-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-panel) - var(--biliscript-space-md)));"
     );
+    const gate = read("packages/reader/src/styles/reader-gate.css");
+    const primitive = read("packages/reader/src/styles/tokens-primitive.css");
+    expect(gate).toContain("--biliscript-radius-xs: var(--biliscript-primitive-radius-4);");
+    expect(primitive).toContain("--biliscript-primitive-radius-4: 4px;");
     expect(css).toMatch(/\.chat-file-chip\s*\{[^}]*border-radius:\s*var\(--chat-input-inner-radius\);/s);
     expect(css).toMatch(/\.chat-image-preview,\s*\.chat-image-skeleton\s*\{[^}]*border-radius:\s*var\(--chat-input-inner-radius\);/s);
     expect(css).not.toContain("var(--biliscript-radius-panel) - 11px");

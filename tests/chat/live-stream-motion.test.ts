@@ -609,9 +609,13 @@ describe("Phase 4.4 (#175): reader-chat.css 语义令牌与降级守卫静态契
   const css = readFileSync(resolve(process.cwd(), "packages/reader/src/styles/reader-chat.css"), "utf8");
 
   it("思考链与单步折展切换至 --biliscript-motion-spring-crisp 并具备 content-visibility 临时豁免规则", () => {
-    expect(css).toContain(
-      "transition: grid-template-rows var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));"
-    );
+    const gridTransition = /transition:\s*grid-template-rows var\(--biliscript-motion-duration-spring-crisp\) var\(--biliscript-motion-spring-crisp\)[;,]/;
+    const chain = css.match(/^\s*\.chat-thought-chain\s*\{([^{}]*)\}/m)?.[1] ?? "";
+    const step = css.match(/^\s*\.chat-thought-step-panel\s*\{([^{}]*)\}/m)?.[1] ?? "";
+    const collapsedStep = css.match(/^\s*\.chat-thought-step\.is-step-collapsed \.chat-thought-step-panel\s*\{([^{}]*)\}/m)?.[1] ?? "";
+    expect(chain).toMatch(gridTransition);
+    expect(step).toMatch(gridTransition);
+    expect(collapsedStep).toMatch(gridTransition);
     expect(css).toContain(
       ".chat-msg:not(.chat-msg-streaming) .chat-thought-chain.chat-thought-chain-collapsed[data-motion-animating=\"1\"]"
     );
@@ -620,6 +624,13 @@ describe("Phase 4.4 (#175): reader-chat.css 语义令牌与降级守卫静态契
   });
 
   it("工具审批操作条采用 Grid 1fr->0fr 收起而非 display: none !important，且实时入场柔焦在全降级轴归零", () => {
+    const approvalActions = css.match(/^\s*\.chat-tool-approval-actions\s*\{([^{}]*)\}/m)?.[1] ?? "";
+    expect(approvalActions).toContain("transition-property: grid-template-rows, opacity, margin-top;");
+    expect(approvalActions).toContain("transition-duration: var(--bs-tr-crisp), var(--biliscript-reader-duration-fast);");
+    expect(approvalActions).toContain("transition-timing-function: var(--bs-tr-spring), var(--biliscript-reader-ease-out);");
+    const readerCss = readFileSync(resolve(process.cwd(), "packages/reader/src/styles/reader.css"), "utf8");
+    expect(readerCss).toContain("--bs-tr-crisp: var(--biliscript-motion-duration-spring-crisp);");
+    expect(readerCss).toContain("--bs-tr-spring: var(--biliscript-motion-spring-crisp);");
     expect(css).toMatch(/\.chat-tool-approval-actions\[hidden\]\s*\{\s*display:\s*grid;\s*grid-template-rows:\s*0fr;/);
     expect(css).not.toMatch(/\.chat-tool-approval-actions\[hidden\]\s*\{[^}]*display:\s*none\s*!important/);
     expect(css).toContain("@keyframes biliscript-user-msg-enter");

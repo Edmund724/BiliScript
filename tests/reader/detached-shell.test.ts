@@ -612,7 +612,9 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(pipWin.document.documentElement.style.getPropertyValue("--biliscript-reader-font-scale")).toBe("1.2");
     expect(pipWin.document.documentElement.style.getPropertyValue("--biliscript-chat-line-height")).toBe("1.7");
     expect(pipWin.document.documentElement.style.getPropertyValue("--biliscript-chat-paragraph-spacing")).toBe("16px");
-    expect(pipWin.document.getElementById(ids.readingThemeSelect)!.title).toBe("主题：深色");
+    const themeButton = pipWin.document.getElementById(ids.readingThemeSelect)!;
+    expect(themeButton.title).toBe("主题：深色，点击切换浅色");
+    expect(themeButton.getAttribute("aria-label")).toBe("主题：深色，点击切换浅色");
     await vi.waitFor(() => {
       expect(mermaidBlock.getAttribute("data-biliscript-mermaid-theme")).toBe("dark");
       expect(mermaidBlock.querySelector(".biliscript-md-mermaid-svg svg")).not.toBeNull();

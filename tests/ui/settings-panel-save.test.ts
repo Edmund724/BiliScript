@@ -114,8 +114,12 @@ describe("设置分区渲染隔离与外点关闭委托（M15 INP）", () => {
       expect(rule.selector).toContain(".biliscript-reading-settings-host");
       expect(rule.selector).toContain(".biliscript-set-group");
       expect(rule.body).toMatch(/position:\s*relative/);
-      expect(rule.body).toMatch(/z-index:\s*\d+/);
+      expect(rule.body).toMatch(/z-index:\s*var\(--biliscript-z-raised\)\s*;/);
     });
+    const semantic = readFileSync(join(process.cwd(), "packages/reader/src/styles/reader-gate.css"), "utf8");
+    const primitive = readFileSync(join(process.cwd(), "packages/reader/src/styles/tokens-primitive.css"), "utf8");
+    expect(semantic).toMatch(/--biliscript-z-raised:\s*var\(--biliscript-primitive-z-raised\)\s*;/);
+    expect(primitive).toMatch(/--biliscript-primitive-z-raised:\s*[1-9]\d*\s*;/);
   });
 
   it("常态全关时 document 零 click 监听；宿主 bubble stopPropagation 下仍由 capture 监听收起下拉", async () => {
