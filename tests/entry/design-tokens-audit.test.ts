@@ -79,6 +79,9 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       "permission-grant.css",
       "credential-transfer.css",
       "side-panel.css",
+      "components/buttons.css",
+      "components/range-slider.css",
+      "components/confirm-dialog.css",
       "components/chat-turns.css",
       "components/overlay-scrollbar.css"
     ];

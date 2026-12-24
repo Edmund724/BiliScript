@@ -19,41 +19,31 @@ const COMPONENT_MODULE = "apps/extension/src/ui/desktop-controls.ts";
 const SETTINGS_MARKERS = ["biliscript-reading-settings-host", "provider-editor-"];
 const COMPONENT_MARKER = "custom-select-";
 
-function selectorLines(css: string): string[] {
-  return css
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.includes(".custom-select-") && /[{,]\s*$/.test(line));
-}
+const SELECT_SCOPE = "@scope (#biliscript-reading-view, .onboarding-page)";
 
-function findUnscopedCustomSelectLines(css: string): { total: number; unscoped: string[] } {
-  const lines = css.split("\n");
-  let depth = 0;
-  let scopeDepth: number | null = null;
-  let total = 0;
+function unscopedSelectRules(css: string, shared: boolean): string[] {
+  const stack: string[] = [];
   const unscoped: string[] = [];
-
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (/^@scope\s*\(\s*#biliscript-reading-view\b/.test(line) && line.includes("{")) {
-      scopeDepth = depth + 1;
+  for (const [, raw, brace] of css.matchAll(/([^{}]*)([{}])/g)) {
+    if (brace === "}") {
+      stack.pop();
+      continue;
     }
-    if (line.includes(".custom-select-") && /[{,]\s*$/.test(line)) {
-      total += 1;
-      const inViewScope = scopeDepth !== null && depth >= scopeDepth;
-      if (!inViewScope && !line.startsWith("#biliscript-reading-view ")) {
-        unscoped.push(line);
-      }
+    const head = raw.trim();
+    const scoped = stack.some((scope) => shared
+      ? scope === SELECT_SCOPE
+      : /^@scope \(#biliscript-reading-view(?: \.biliscript-reading-settings-host)?\)$/.test(scope)
+    );
+    if (!scoped && head.includes(".custom-select-")) {
+      const selectors = head.split(/,(?![^()]*\))/).map((selector) => selector.trim());
+      unscoped.push(...selectors.filter((selector) =>
+        !selector.startsWith("#biliscript-reading-view ") &&
+        !(shared && selector.startsWith(".onboarding-page .custom-select-"))
+      ));
     }
-    const opens = (raw.match(/\{/g) ?? []).length;
-    const closes = (raw.match(/\}/g) ?? []).length;
-    depth += opens - closes;
-    if (scopeDepth !== null && depth < scopeDepth) {
-      scopeDepth = null;
-    }
+    stack.push(head);
   }
-
-  return { total, unscoped };
+  return unscoped;
 }
 
 describe("设置分区 CSS 拆分（arch-slim-4/04）", () => {
@@ -73,21 +63,46 @@ describe("设置分区 CSS 拆分（arch-slim-4/04）", () => {
     expect(read(COMPONENT_CSS).includes(COMPONENT_MARKER), `${COMPONENT_CSS} 缺少标记 ${COMPONENT_MARKER}`).toBe(true);
   });
 
-  it("自定义下拉样式只在阅读视图内匹配（家里在独立组件表）", () => {
-    const componentLines = selectorLines(read(COMPONENT_CSS));
-    expect(componentLines.length).toBeGreaterThan(0);
-    expect(componentLines.filter((line) => !line.startsWith("#biliscript-reading-view "))).toEqual([]);
+  it("自定义下拉仅匹配阅读视图与引导页", () => {
+    const component = read(COMPONENT_CSS);
+    expect(component).toContain(SELECT_SCOPE + " {");
+    expect(component).not.toMatch(/:is\([^)]*#biliscript-reading-view[^)]*\.onboarding-page/);
+    expect(unscopedSelectRules(component, true)).toEqual([]);
+    expect(SETTINGS_CSS_FILES.flatMap((rel) => unscopedSelectRules(read(rel), false))).toEqual([]);
+  });
 
-    let total = 0;
-    const unscopedSelectors: string[] = [];
-    for (const rel of [...SETTINGS_CSS_FILES, COMPONENT_CSS]) {
-      const res = findUnscopedCustomSelectLines(read(rel));
-      total += res.total;
-      unscopedSelectors.push(...res.unscoped);
-    }
+  it("门控入口打包共享按钮和确认框", () => {
+    const gate = read("packages/reader/src/styles/reader-gate.css");
+    expect(gate).toContain('@import "./components/buttons.css";');
+    expect(read("packages/reader/src/styles/components/buttons.css")).not.toContain(".custom-select-trigger");
+    expect(gate).toContain('@import "./components/confirm-dialog.css";');
+  });
 
-    expect(total).toBeGreaterThan(0);
-    expect(unscopedSelectors).toEqual([]);
+  it("引导页按门控、共享下拉、页面差异的顺序加载样式", () => {
+    const html = read("apps/extension/public/onboarding.html");
+    const styles = [...html.matchAll(/<link rel="stylesheet" href="(?:\.\/)?entry\/styles\/([^"]+)"/g)].map((match) => match[1]);
+    expect(styles.filter((name) => ["reader-gate.css", "custom-select.css", "onboarding.css"].includes(name))).toEqual([
+      "reader-gate.css",
+      "custom-select.css",
+      "onboarding.css"
+    ]);
+  });
+
+  it("设置反馈跨栏吸底，隐藏后不占网格位置", () => {
+    const shell = read(SETTINGS_CSS_FILES[0]);
+    expect(shell).toMatch(/\.biliscript-set-actions\s*\{[^}]*display: contents;/);
+    expect(shell).toMatch(/\.biliscript-set-actions > [^{]*\.biliscript-set-status[^{]*\{[^}]*grid-column: 1 \/ -1;/);
+    const status = shell.match(/\.biliscript-set-status\.biliscript-set-status-floating\[data-floating="1"\]\s*\{[^}]*\}/)?.[0];
+    expect(status).toContain("position: sticky;");
+    expect(status).toContain("bottom: var(--biliscript-space-md);");
+    expect(status).toMatch(/&\[hidden\]\s*\{\s*display: none;/);
+  });
+
+  it("快捷键冲突标记录入按钮，行内错误与密钥错误留在各自容器内", () => {
+    const rows = read(SETTINGS_CSS_FILES[1]);
+    expect(rows).toMatch(/\.biliscript-shortcut-key-btn\[aria-invalid="true"\]\s*\{[^}]*border-color: var\(--biliscript-reader-warning\);/);
+    expect(rows).toMatch(/\.biliscript-shortcut-row-error\s*\{[^}]*padding-inline: var\(--biliscript-space-lg\);/);
+    expect(rows).toMatch(/\.biliscript-siliconflow-key-error\s*\{[^}]*margin-top:/);
   });
 
   it("壳静态模板的 settings-group 留守 reader.css（不随分区搬走）", () => {

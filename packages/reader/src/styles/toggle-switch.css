@@ -50,8 +50,8 @@
   cursor: pointer;
   touch-action: pan-y;
   transition:
-    background-color var(--biliscript-motion-duration-spring-crisp) var(--biliscript-ease-spring),
-    box-shadow var(--biliscript-motion-duration-spring-crisp) var(--biliscript-ease-spring);
+    background-color var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+    box-shadow var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
 }
 
 #biliscript-reading-view :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-input:checked ~ .biliscript-toggle-track {

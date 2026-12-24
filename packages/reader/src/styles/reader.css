@@ -1641,11 +1641,12 @@
   }
 
   .biliscript-reading-follow-btn {
+    --bs-btn-rest-transform: translateX(-50%);
     display: none;
     position: absolute;
     left: 50%;
     bottom: 14px;
-    transform: translateX(-50%);
+    transform: var(--bs-btn-rest-transform);
     z-index: 6;
     border: 1px solid var(--biliscript-reader-border);
     padding: var(--biliscript-space-sm) var(--biliscript-space-lg);
@@ -4042,78 +4043,6 @@
   .bs-undo-btn:active:enabled { transform: scale(var(--biliscript-reader-press-scale)); }
   .bs-undo-btn:focus-visible { outline: 2px solid var(--biliscript-reader-accent); outline-offset: 2px; }
 
-  :is(
-    .biliscript-reading-icon-btn:not(.is-loading),
-    .biliscript-reading-search-clear,
-    .biliscript-reading-search-nav,
-    .biliscript-reading-ov-regen-btn,
-    .confirm-dialog-cancel
-  ):disabled:not([aria-busy="true"], [data-busy="1"]) {
-    background: var(--btn-ghost-disabled-bg);
-    color: var(--btn-ghost-disabled-text);
-    box-shadow: none;
-    opacity: 1;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  :is(
-    .biliscript-reading-mini-btn,
-    .biliscript-asr-billing-warning-action,
-    .biliscript-reading-follow-btn,
-    .biliscript-md-widget-wake-btn,
-    .biliscript-nw-btn,
-    .biliscript-nw-btn-primary,
-    .biliscript-reading-ov-native-toggle,
-    .confirm-dialog-confirm,
-    .confirm-dialog-confirm-danger,
-    .bs-undo-btn
-  ):disabled:not([aria-busy="true"], [data-busy="1"]),
-  .biliscript-reading-ov-native-toggle.is-disabled:not([aria-busy="true"], [data-busy="1"]) {
-    border-color: var(--btn-disabled-border);
-    background: var(--btn-disabled-bg);
-    color: var(--btn-disabled-text);
-    box-shadow: var(--btn-disabled-shadow);
-    opacity: 1;
-    cursor: not-allowed;
-    filter: none;
-    transform: none;
-  }
-
-  :is(.confirm-dialog-confirm, .confirm-dialog-confirm-danger):disabled:not([aria-busy="true"], [data-busy="1"]) {
-    border: 1px solid var(--btn-disabled-border);
-  }
-
-  :is(
-    .biliscript-reading-mini-btn,
-    .biliscript-asr-billing-warning-action,
-    .biliscript-reading-follow-btn,
-    .biliscript-md-widget-wake-btn,
-    .biliscript-nw-btn,
-    .biliscript-nw-btn-primary,
-    .biliscript-reading-ov-native-toggle,
-    .confirm-dialog-confirm,
-    .confirm-dialog-confirm-danger,
-    .bs-undo-btn,
-    .biliscript-reading-ov-regen-btn,
-    .confirm-dialog-cancel
-  ):is([aria-busy="true"], [data-busy="1"]) {
-    opacity: var(--btn-busy-opacity);
-    box-shadow: var(--btn-busy-shadow);
-    cursor: wait;
-    filter: none;
-    transform: none;
-  }
-
-  :is(.biliscript-reading-ov-regen-btn, .confirm-dialog-cancel):is([aria-busy="true"], [data-busy="1"]) {
-    background: transparent;
-  }
-
-  .biliscript-reading-follow-btn:disabled:not([aria-busy="true"], [data-busy="1"]),
-  .biliscript-reading-follow-btn:is([aria-busy="true"], [data-busy="1"]) {
-    transform: translateX(-50%);
-  }
-
   .bs-undo-ico { display: inline-flex; }
   .bs-undo-ico svg { width: 14px; height: 14px; }
 
@@ -4300,9 +4229,7 @@
     .biliscript-reading-ov-chapter-seek:active,
     .biliscript-reading-ov-quote-seek:active,
     .biliscript-reading-ov-regen-btn:active,
-    .biliscript-asr-billing-warning-action:active,
-    .confirm-dialog-cancel:active,
-    .confirm-dialog-confirm:active {
+    .biliscript-asr-billing-warning-action:active {
       transform: none;
     }
 
@@ -5620,15 +5547,7 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     z-index: -1;
     pointer-events: none;
     opacity: 0;
-    background: linear-gradient(
-      to bottom,
-      var(--bs-scrim) 0%,
-      var(--bs-scrim) 34%,
-      color-mix(in srgb, var(--bs-scrim) 94%, transparent) 52%,
-      color-mix(in srgb, var(--bs-scrim) 72%, transparent) 70%,
-      color-mix(in srgb, var(--bs-scrim) 34%, transparent) 86%,
-      transparent 100%
-    );
+    background: var(--biliscript-subpage-scrim-gradient);
     transition: opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
   }
 
@@ -5639,73 +5558,15 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
   }
 
   .biliscript-subpage-nav-btn {
-    position: relative;
-    z-index: 1;
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    margin: 0;
-    border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-circle);
     corner-shape: round;
-    background: var(--biliscript-reader-card);
-    color: var(--biliscript-reader-text);
     box-shadow: var(--biliscript-subpage-nav-btn-shadow, var(--biliscript-reader-settings-back-shadow, none));
-    cursor: pointer;
-    transition:
-      transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy),
-      background-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-      border-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
   }
 
   .biliscript-subpage-nav-btn svg {
     width: 18px;
     height: 18px;
     flex: 0 0 auto;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .biliscript-subpage-nav-btn:hover:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
-      background: var(--biliscript-reader-surface-2);
-    }
-  }
-
-  .biliscript-subpage-nav-btn:focus-visible {
-    outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
-    outline-offset: 2px;
-  }
-
-  .biliscript-subpage-nav-btn:focus-visible:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
-    background: var(--biliscript-reader-card);
-  }
-
-  .biliscript-subpage-nav-btn:active:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
-    transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
-  }
-
-  .biliscript-subpage-nav-btn:disabled:not([aria-busy="true"], [data-busy="1"]) {
-    border-color: var(--btn-disabled-border, transparent);
-    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg));
-    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text));
-    box-shadow: var(--btn-disabled-shadow, none);
-    opacity: 1;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  .biliscript-subpage-nav-btn:is([aria-busy="true"], [data-busy="1"]) {
-    border-color: var(--biliscript-reader-border);
-    background: var(--biliscript-reader-card);
-    color: var(--biliscript-reader-text);
-    box-shadow: var(--btn-busy-shadow, none);
-    opacity: var(--btn-busy-opacity, 0.72);
-    cursor: wait;
-    transform: none;
   }
 
   .biliscript-subpage-nav-title {
@@ -5755,11 +5616,6 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
       grid-template-columns: 44px minmax(0, 1fr) auto;
     }
 
-    .biliscript-subpage-nav-btn {
-      width: 44px;
-      height: 44px;
-    }
-
     @container (max-width: 340px) {
       .biliscript-subpage-nav-bar--s0 {
         grid-template-columns: 44px minmax(0, 1fr);
@@ -5776,13 +5632,8 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .biliscript-subpage-nav-bar::before,
-    .biliscript-subpage-nav-btn {
+    .biliscript-subpage-nav-bar::before {
       transition: none;
-    }
-
-    .biliscript-subpage-nav-btn:active {
-      transform: none;
     }
   }
 }
@@ -5792,7 +5643,8 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
   font-variant-numeric: lining-nums;
 }
 
-:is(html[data-biliscript-panel-resizing="1"] #biliscript-reading-view, #biliscript-reading-view[data-biliscript-script-resizing="1"]) :is(.biliscript-subpage-nav-bar::before, .biliscript-subpage-nav-btn) {
+:is(html[data-biliscript-panel-resizing="1"] #biliscript-reading-view, #biliscript-reading-view[data-biliscript-script-resizing="1"]) .biliscript-subpage-nav-bar::before,
+:is(html[data-biliscript-panel-resizing="1"] #biliscript-reading-view, #biliscript-reading-view[data-biliscript-script-resizing="1"]) .biliscript-subpage-nav-btn {
   transition: none;
 }
 
@@ -5807,13 +5659,6 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     border: 1px solid ButtonText;
     background: ButtonFace;
     color: ButtonText;
-    box-shadow: none;
-  }
-
-  :is(#biliscript-reading-view, .biliscript-quote-share-host) .biliscript-subpage-nav-btn:disabled:not([aria-busy="true"], [data-busy="1"]) {
-    border-color: GrayText;
-    background: Canvas;
-    color: GrayText;
     box-shadow: none;
   }
 
@@ -6012,121 +5857,17 @@ body:has(#movie_player.ytp-fullscreen) #biliscript-reading-view:not([data-bilisc
 }
 
 @scope (#biliscript-reading-view, #biliscript-host-confirm-portal) {
-  .confirm-dialog-host {
-    position: absolute;
-    inset: 0;
-    z-index: 50;
-    pointer-events: auto;
-  }
-
-  .confirm-dialog-host,
-  .confirm-dialog-host * {
-    box-sizing: border-box;
-  }
-
-  .confirm-dialog-mask {
-    position: absolute;
-    inset: 0;
-    background: var(--biliscript-reader-mask-bg);
-  }
-
   .confirm-dialog {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    transform-origin: center;
     width: min(320px, calc(100% - 48px));
     max-height: calc(100% - 48px);
     overflow-y: auto;
     overscroll-behavior: contain;
-    border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape);
-    border: 1px solid var(--biliscript-reader-border);
-    background: var(--biliscript-reader-popover-bg);
-    box-shadow: var(--biliscript-reader-shadow);
-  }
-
-  .confirm-dialog:focus {
-    outline: none;
   }
 
   .confirm-dialog-title {
-    margin: 0;
-    padding: var(--biliscript-space-lg) var(--biliscript-space-lg) 0;
-    font-size: var(--biliscript-font-size-md);
-    font-family: var(--biliscript-reader-font-sans);
     font-weight: 700;
-    line-height: 1.4;
     letter-spacing: -0.015em;
     text-wrap: balance;
-    color: var(--biliscript-reader-text);
-  }
-
-  .confirm-dialog-message {
-    margin: 0;
-    padding: var(--biliscript-space-sm) var(--biliscript-space-lg) var(--biliscript-space-md);
-    font-size: var(--biliscript-font-size-base);
-    font-variant-numeric: tabular-nums;
-    line-height: 1.5;
-    color: var(--biliscript-reader-text);
-  }
-
-  .confirm-dialog-foot {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--bs-gap-related);
-    padding: 0 var(--biliscript-space-lg) var(--biliscript-space-lg);
-  }
-
-  .confirm-dialog-cancel,
-  .confirm-dialog-confirm {
-    height: 32px;
-    padding: 0 var(--biliscript-space-lg);
-    border-radius: var(--btn-radius);
-    font: inherit;
-    font-size: var(--btn-font-size);
-    cursor: pointer;
-    transition: transform 100ms ease-out;
-  }
-
-  .confirm-dialog-cancel {
-    border: 0;
-    background: transparent;
-    color: var(--biliscript-reader-muted);
-  }
-
-  .confirm-dialog-cancel:hover:not(:disabled) {
-    color: var(--biliscript-reader-text);
-    background: var(--biliscript-reader-fill-hover);
-  }
-
-  .confirm-dialog-cancel:active:not(:disabled) {
-    background: var(--biliscript-reader-surface-2);
-  }
-
-  .confirm-dialog-confirm {
-    border: 0;
-    background: var(--biliscript-reader-accent);
-    color: var(--biliscript-reader-on-fill);
-    font-family: var(--biliscript-reader-font-sans);
-    font-weight: 600;
-  }
-
-  .confirm-dialog-confirm:hover:not(:disabled) {
-    filter: brightness(1.05);
-  }
-
-  .confirm-dialog-confirm-danger {
-    background: var(--biliscript-reader-danger);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .confirm-dialog-cancel:active,
-    .confirm-dialog-confirm:active {
-      transform: none;
-    }
   }
 }
 

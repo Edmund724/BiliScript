@@ -70,15 +70,7 @@
     height: var(--biliscript-subpage-nav-fade, 20px);
     pointer-events: none;
     opacity: 0;
-    background: linear-gradient(
-      to bottom,
-      var(--bs-scrim) 0%,
-      var(--bs-scrim) 34%,
-      color-mix(in srgb, var(--bs-scrim) 94%, transparent) 52%,
-      color-mix(in srgb, var(--bs-scrim) 72%, transparent) 70%,
-      color-mix(in srgb, var(--bs-scrim) 34%, transparent) 86%,
-      transparent 100%
-    );
+    background: var(--biliscript-subpage-scrim-gradient);
     transition: opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
   }
 
@@ -120,12 +112,6 @@
   .provider-editor-close:hover:not(:disabled) {
     background: var(--biliscript-reader-fill-hover);
     color: var(--biliscript-reader-text);
-  }
-
-  .provider-editor-close:disabled {
-    background: transparent;
-    color: var(--btn-ghost-disabled-text);
-    cursor: not-allowed;
   }
 
   .provider-editor-delete {
@@ -355,19 +341,7 @@
   }
 
   :is(
-    .provider-editor-save,
-    .provider-editor-linked-credential-btn,
-    .provider-editor-fetch-retry,
-    .provider-editor-fetch-confirm
-  ):is([aria-busy="true"], [data-busy="1"]) {
-    opacity: var(--btn-busy-opacity);
-    box-shadow: var(--btn-busy-shadow);
-    cursor: wait;
-    filter: none;
-    transform: none;
-  }
-
-  :is(
+    .provider-editor-close,
     .provider-editor-cancel,
     .provider-editor-delete,
     .provider-editor-test,
@@ -384,23 +358,6 @@
     box-shadow: none;
     opacity: 1;
     cursor: not-allowed;
-    transform: none;
-  }
-
-  :is(
-    .provider-editor-cancel,
-    .provider-editor-delete,
-    .provider-editor-test,
-    .provider-editor-model-test,
-    .provider-editor-fetch,
-    .provider-editor-model-add,
-    .provider-editor-model-remove,
-    .provider-editor-fetch-cancel,
-    .biliscript-reading-settings-host .provider-row-edit
-  ):is([aria-busy="true"], [data-busy="1"]) {
-    background: transparent;
-    opacity: var(--btn-busy-opacity);
-    cursor: wait;
     transform: none;
   }
 
@@ -1074,7 +1031,7 @@
     .provider-editor-cancel,
     .provider-editor-model-add,
     .provider-editor-fetch-cancel
-  ):active:not(:disabled) {
+  ):active:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
     transform: scale(var(--biliscript-reader-press-scale, 0.97));
     background: var(--biliscript-reader-surface-2);
   }
@@ -1131,7 +1088,7 @@
     .provider-editor-fetch-retry,
     .provider-editor-fetch-confirm,
     .biliscript-reading-settings-host .provider-row-edit
-  ):active:not(:disabled) {
+  ):active:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
     transform: scale(var(--biliscript-reader-press-scale, 0.97));
   }
 
@@ -1159,6 +1116,33 @@
   ):focus-visible {
     outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
     outline-offset: 2px;
+  }
+
+  :is(
+    .provider-editor-save,
+    .provider-editor-linked-credential-btn,
+    .provider-editor-fetch-retry,
+    .provider-editor-fetch-confirm,
+    .provider-editor-close,
+    .provider-editor-cancel,
+    .provider-editor-delete,
+    .provider-editor-test,
+    .provider-editor-model-test,
+    .provider-editor-fetch,
+    .provider-editor-model-add,
+    .provider-editor-model-remove,
+    .provider-editor-fetch-cancel,
+    .biliscript-reading-settings-host .provider-row-edit
+  ):is([aria-busy="true"], [data-busy="1"]) {
+    opacity: var(--btn-busy-opacity);
+    box-shadow: var(--btn-busy-shadow);
+    cursor: wait;
+    filter: none;
+    transform: none;
+
+    &:not(.provider-editor-save, .provider-editor-linked-credential-btn, .provider-editor-fetch-retry, .provider-editor-fetch-confirm) {
+      background: transparent;
+    }
   }
 
   :scope[data-biliscript-script-scrolling="1"] :is(.biliscript-reading-settings-panel, .provider-editor-fetch-dialog) {

@@ -1,0 +1,110 @@
+@scope (#biliscript-reading-view, #biliscript-host-confirm-portal, .onboarding-page) {
+  .confirm-dialog-host {
+    position: absolute;
+    inset: 0;
+    z-index: var(--biliscript-z-popover);
+    pointer-events: auto;
+  }
+
+  .confirm-dialog-host,
+  .confirm-dialog-host * {
+    box-sizing: border-box;
+  }
+
+  .confirm-dialog-mask {
+    position: absolute;
+    inset: 0;
+    background: var(--biliscript-reader-mask-bg);
+  }
+
+  .confirm-dialog {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    transform-origin: center;
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape);
+    border: 1px solid var(--biliscript-reader-border);
+    background: var(--biliscript-reader-popover-bg);
+    box-shadow: var(--biliscript-reader-shadow);
+  }
+
+  @media (forced-colors: active) {
+    .confirm-dialog {
+      border: 1px solid CanvasText;
+    }
+  }
+
+  .confirm-dialog:focus {
+    outline: none;
+  }
+
+  .confirm-dialog-title {
+    margin: 0;
+    padding: var(--biliscript-space-lg) var(--biliscript-space-lg) 0;
+    font-size: var(--biliscript-font-size-md);
+    font-family: var(--biliscript-reader-font-sans);
+    line-height: 1.4;
+    color: var(--biliscript-reader-text);
+  }
+
+  .confirm-dialog-message {
+    margin: 0;
+    padding: var(--biliscript-space-sm) var(--biliscript-space-lg) var(--biliscript-space-md);
+    font-size: var(--biliscript-font-size-base);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+    color: var(--biliscript-reader-text);
+  }
+
+  .confirm-dialog-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--bs-gap-related);
+    padding: 0 var(--biliscript-space-lg) var(--biliscript-space-lg);
+  }
+
+  .confirm-dialog-cancel,
+  .confirm-dialog-confirm {
+    height: 32px;
+    padding: 0 var(--biliscript-space-lg);
+    border-radius: var(--btn-radius);
+    font: inherit;
+    font-size: var(--btn-font-size);
+    cursor: pointer;
+    transition: transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+  }
+
+  .confirm-dialog-cancel {
+    border: 0;
+    background: transparent;
+    color: var(--biliscript-reader-muted);
+  }
+
+  .confirm-dialog-cancel:hover:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
+    color: var(--biliscript-reader-text);
+    background: var(--biliscript-reader-fill-hover);
+  }
+
+  .confirm-dialog-cancel:active:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
+    background: var(--biliscript-reader-surface-2);
+  }
+
+  .confirm-dialog-confirm {
+    border: 0;
+    background: var(--btn-primary-bg);
+    color: var(--btn-primary-text);
+    font-family: var(--biliscript-reader-font-sans);
+    font-weight: 600;
+  }
+
+  .confirm-dialog-confirm:hover:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
+    filter: brightness(1.05);
+  }
+
+  .confirm-dialog-confirm-danger {
+    background: var(--btn-danger-bg);
+  }
+}

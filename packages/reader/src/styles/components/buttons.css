@@ -115,13 +115,28 @@
   box-shadow: var(--biliscript-shadow-fab);
 }
 
-.bs-btn:active:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
-  transform: scale(var(--btn-active-scale, var(--biliscript-reader-press-scale)));
-}
+.bs-btn,
+:where(#biliscript-reading-view, #biliscript-host-confirm-portal, .onboarding-page) :is(.confirm-dialog-confirm, .confirm-dialog-cancel) {
+  &:active:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
+    transform: scale(var(--btn-active-scale));
+  }
 
-.bs-btn:focus-visible {
-  outline: 2px solid var(--biliscript-reader-accent);
-  outline-offset: 2px;
+  &:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: 2px;
+
+    @media (forced-colors: active) {
+      outline-color: Highlight;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+
+    &:active:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
+      transform: none;
+    }
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -155,31 +170,91 @@
   }
 }
 
-.bs-btn:not(.bs-btn--ghost):not(.bs-btn--icon):disabled:not([aria-busy="true"]):not([data-busy="1"]),
-.bs-btn--icon-elevated:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-  border-color: var(--btn-disabled-border);
+:is(
+  .bs-btn,
+  .bs-btn--icon-elevated,
+  .onboarding-page .onboarding-icon-btn,
+  :where(#biliscript-reading-view, .biliscript-quote-share-host) .biliscript-subpage-nav-btn,
+  :where(#biliscript-reading-view, #biliscript-host-confirm-portal, .onboarding-page) :is(.confirm-dialog-confirm, .confirm-dialog-cancel)
+):disabled:not([aria-busy="true"]):not([data-busy="1"]),
+#biliscript-reading-view :is(
+  .biliscript-reading-settings-host :is(
+    .biliscript-agent-bridge-connect,
+    .biliscript-agent-bridge-secondary,
+    .biliscript-agent-bridge-primary,
+    .biliscript-set-reset-btn,
+    .biliscript-set-header-row .add-property-btn,
+    .search-chain-footer-bar .add-property-btn
+  ),
+  .biliscript-reading-mini-btn,
+  .biliscript-asr-billing-warning-action,
+  .biliscript-reading-follow-btn,
+  .biliscript-md-widget-wake-btn,
+  .biliscript-nw-btn,
+  .biliscript-nw-btn-primary,
+  .biliscript-reading-ov-native-toggle,
+  .biliscript-reading-ov-regen-btn,
+  .bs-undo-btn
+):disabled:not([aria-busy="true"]):not([data-busy="1"]),
+#biliscript-reading-view .biliscript-reading-ov-native-toggle.is-disabled:not([aria-busy="true"], [data-busy="1"]) {
+  border: 1px solid var(--btn-disabled-border);
   background: var(--btn-disabled-bg);
   color: var(--btn-disabled-text);
   box-shadow: var(--btn-disabled-shadow);
   opacity: 1;
   cursor: not-allowed;
-  transform: none;
+  filter: none;
+  transform: var(--bs-btn-rest-transform, none);
 }
 
-:is(.bs-btn--ghost, .bs-btn--icon:not(.bs-btn--icon-elevated)):disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-  border-color: transparent;
+:is(
+  .bs-btn,
+  .bs-btn--icon-elevated,
+  .onboarding-page .onboarding-icon-btn,
+  :where(#biliscript-reading-view, .biliscript-quote-share-host) .biliscript-subpage-nav-btn,
+  :where(#biliscript-reading-view, #biliscript-host-confirm-portal, .onboarding-page) :is(.confirm-dialog-confirm, .confirm-dialog-cancel)
+):is([aria-busy="true"], [data-busy="1"]),
+#biliscript-reading-view :is(
+  .biliscript-reading-settings-host :is(
+    .biliscript-agent-bridge-connect,
+    .biliscript-agent-bridge-secondary,
+    .biliscript-agent-bridge-primary,
+    .biliscript-set-reset-btn,
+    .biliscript-set-header-row .add-property-btn,
+    .search-chain-footer-bar .add-property-btn
+  ),
+  .biliscript-reading-mini-btn,
+  .biliscript-asr-billing-warning-action,
+  .biliscript-reading-follow-btn,
+  .biliscript-md-widget-wake-btn,
+  .biliscript-nw-btn,
+  .biliscript-nw-btn-primary,
+  .biliscript-reading-ov-native-toggle,
+  .biliscript-reading-ov-regen-btn,
+  .bs-undo-btn
+):is([aria-busy="true"], [data-busy="1"]) {
+  box-shadow: var(--btn-busy-shadow);
+  opacity: var(--btn-busy-opacity);
+  cursor: wait;
+  filter: none;
+  transform: var(--bs-btn-rest-transform, none);
+}
+
+.bs-btn--ghost,
+.bs-btn--icon:not(.bs-btn--icon-elevated),
+:where(#biliscript-reading-view, #biliscript-host-confirm-portal, .onboarding-page) .confirm-dialog-cancel,
+#biliscript-reading-view :is(.biliscript-reading-ov-regen-btn, .biliscript-set-reset-btn) {
+  --btn-disabled-bg: var(--btn-ghost-disabled-bg);
+  --btn-disabled-text: var(--btn-ghost-disabled-text);
+  --btn-disabled-border: transparent;
+}
+
+#biliscript-reading-view :is(.biliscript-reading-icon-btn:not(.is-loading), .biliscript-reading-search-clear, .biliscript-reading-search-nav):disabled:not([aria-busy="true"], [data-busy="1"]) {
   background: var(--btn-ghost-disabled-bg);
   color: var(--btn-ghost-disabled-text);
   box-shadow: none;
   opacity: 1;
   cursor: not-allowed;
-  transform: none;
-}
-
-.bs-btn:is([aria-busy="true"], [data-busy="1"]) {
-  box-shadow: var(--btn-busy-shadow);
-  opacity: var(--btn-busy-opacity);
-  cursor: wait;
   transform: none;
 }
 
@@ -194,16 +269,6 @@
     height: 44px;
     min-width: 44px;
     min-height: 44px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bs-btn {
-    transition: none;
-  }
-
-  .bs-btn:active:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
-    transform: none;
   }
 }
 
@@ -223,23 +288,59 @@
     color: ButtonText;
     box-shadow: none;
   }
+}
 
-  .bs-btn:not(.bs-btn--ghost):not(.bs-btn--icon):disabled:not([aria-busy="true"]):not([data-busy="1"]),
-  .bs-btn--icon-elevated:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    border-color: GrayText;
-    background: Canvas;
-    color: GrayText;
-    box-shadow: none;
-  }
+@scope (#biliscript-reading-view, .biliscript-quote-share-host, .onboarding-page) {
+  :is(.biliscript-subpage-nav-btn, .onboarding-icon-btn) {
+    position: relative;
+    z-index: var(--biliscript-z-raised);
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    margin: 0;
+    border: 1px solid var(--biliscript-reader-border);
+    background: var(--biliscript-reader-card);
+    color: var(--biliscript-reader-text);
+    cursor: pointer;
+    transition:
+      transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy),
+      background-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
+      border-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
 
-  :is(.bs-btn--ghost, .bs-btn--icon:not(.bs-btn--icon-elevated)):disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    border-color: transparent;
-    background: transparent;
-    color: GrayText;
-  }
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
+        background: var(--biliscript-reader-surface-2);
+      }
+    }
 
-  .bs-btn:focus-visible {
-    outline: 2px solid Highlight;
-    outline-offset: 2px;
+    &:focus-visible {
+      outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
+      outline-offset: 2px;
+    }
+
+    &:focus-visible:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
+      background: var(--biliscript-reader-card);
+    }
+
+    &:active:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
+      transform: scale(var(--btn-active-scale));
+      transition: transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
+    }
+
+    @media (pointer: coarse) {
+      width: 44px;
+      height: 44px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      &, &:active:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
+        transition: none;
+        transform: none;
+      }
+    }
   }
 }

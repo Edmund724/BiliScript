@@ -126,7 +126,7 @@
 
   .biliscript-settings-nav-bar::before {
     inset: 0 0 calc(-1 * var(--biliscript-subpage-nav-fade, 20px)) 0;
-    --bs-scrim: var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface)));
+    --bs-scrim: var(--biliscript-subpage-nav-scrim-bg);
   }
 
   .biliscript-settings-nav-bar .biliscript-reading-settings-back-btn {
@@ -204,6 +204,10 @@
 
   .biliscript-set-card > :not([hidden]):not(.biliscript-collapsible-trigger):has(~ :not([hidden])) {
     border-bottom: 1px solid var(--biliscript-reader-border);
+
+    &:has(+ .biliscript-shortcut-row-error:not([hidden])) {
+      border-bottom: none;
+    }
   }
 
   .biliscript-set-card > .biliscript-set-row,
@@ -619,11 +623,6 @@
       container-type: inline-size;
     }
 
-    .biliscript-set-actions {
-      grid-column: 1 / -1;
-      flex-direction: row-reverse;
-    }
-
     .biliscript-set-card > .biliscript-root-entry-row {
       min-height: 44px;
       padding-block: var(--biliscript-space-sm);
@@ -808,23 +807,6 @@
     color: var(--biliscript-reader-text);
   }
 
-  .search-chain-footer-bar .add-property-btn:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    border-color: var(--btn-disabled-border);
-    background: var(--btn-disabled-bg);
-    color: var(--btn-disabled-text);
-    box-shadow: var(--btn-disabled-shadow);
-    opacity: 1;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  .search-chain-footer-bar .add-property-btn:is([aria-busy="true"], [data-busy="1"]) {
-    opacity: var(--btn-busy-opacity);
-    box-shadow: var(--btn-busy-shadow);
-    cursor: wait;
-    transform: none;
-  }
-
   .add-property-btn:active:not(:disabled) {
     transform: scale(var(--biliscript-reader-press-scale));
   }
@@ -984,14 +966,19 @@
   }
 
   .biliscript-set-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--bs-gap-item);
+    display: contents;
+  }
+
+  .biliscript-set-actions > :is(button, .biliscript-set-status) {
+    grid-column: 1 / -1;
   }
 
   .biliscript-set-actions > button {
-    flex: 0 0 auto;
+    justify-self: end;
+
+    @container (min-width: 720px) {
+      justify-self: start;
+    }
   }
 
   .biliscript-set-reset-btn {
@@ -1028,21 +1015,6 @@
     outline-offset: 2px;
   }
 
-  .biliscript-set-reset-btn:disabled:not([aria-busy="true"]):not([data-busy="1"]) {
-    background: var(--btn-ghost-disabled-bg);
-    color: var(--btn-ghost-disabled-text);
-    opacity: 1;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  .biliscript-set-reset-btn:is([aria-busy="true"], [data-busy="1"]) {
-    background: transparent;
-    opacity: var(--btn-busy-opacity);
-    cursor: wait;
-    transform: none;
-  }
-
   .biliscript-set-status {
     margin: 0 auto 0 0;
     min-height: 16px;
@@ -1054,6 +1026,54 @@
 
   .biliscript-set-status[data-error="true"] {
     color: var(--biliscript-reader-warning);
+  }
+
+  .biliscript-set-status.biliscript-set-status-floating[data-floating="1"] {
+    position: sticky;
+    bottom: var(--biliscript-space-md);
+    z-index: var(--biliscript-z-floating);
+    justify-self: center;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: var(--biliscript-space-sm) var(--biliscript-space-lg);
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-lg);
+    corner-shape: var(--biliscript-corner-shape);
+    background: var(--biliscript-reader-card);
+    color: var(--biliscript-reader-text);
+    box-shadow: var(--biliscript-shadow-fab);
+    pointer-events: none;
+    transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+
+    &[hidden] {
+      display: none;
+    }
+
+    &[data-error="true"] {
+      border-color: var(--biliscript-reader-warning);
+      color: var(--biliscript-reader-warning);
+    }
+
+    @starting-style {
+      opacity: 0;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+
+    @media (forced-colors: active) {
+      background: Canvas;
+      border-color: CanvasText;
+      color: CanvasText;
+      box-shadow: none;
+
+      &[data-error="true"] {
+        border-color: Highlight;
+        color: CanvasText;
+      }
+    }
   }
 
   .biliscript-set-input[aria-invalid="true"],
@@ -1379,6 +1399,10 @@
       transition: none;
     }
   }
+}
+
+#biliscript-reading-view[data-palette="editorial"] .biliscript-set-status-floating {
+  box-shadow: none;
 }
 
 #biliscript-reading-view[data-palette="editorial"] .biliscript-settings-nav-title {

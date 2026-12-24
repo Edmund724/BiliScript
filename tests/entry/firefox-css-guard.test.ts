@@ -52,9 +52,9 @@ describe("Firefox CSS 渐进适配守卫", () => {
   });
 
   it("range 滑块样式表均补齐 ::-moz-range-track 与 ::-moz-range-thumb", () => {
+    expect(readStyle("reader-gate.css")).toContain('@import "./components/range-slider.css";');
     const sliderFiles = [
-      "reader-settings-rows.css",
-      "reader-chat.css",
+      "components/range-slider.css",
       "player-ai.css",
       "playback-rate.css",
       "volume-boost.css"

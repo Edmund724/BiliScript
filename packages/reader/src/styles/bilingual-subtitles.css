@@ -213,20 +213,20 @@
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: var(--toggle-track-radius, var(--biliscript-radius-pill));
-  background: var(--toggle-track-bg-off, var(--biliscript-primitive-color-white));
-  box-shadow: inset 0 0 0 1px var(--toggle-track-border-off, transparent);
+  border-radius: var(--toggle-track-radius);
+  background: var(--toggle-track-bg-off);
+  box-shadow: inset 0 0 0 1px var(--toggle-track-border-off);
   cursor: pointer;
   transition:
-    background-color var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-    box-shadow var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    background-color var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+    box-shadow var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
 }
 
 #biliscript-reading-view .biliscript-bilingual-switch:focus-visible {
   outline: none;
   box-shadow:
-    inset 0 0 0 1px var(--toggle-track-border-off, transparent),
-    var(--toggle-focus-ring, 0 0 0 2px var(--biliscript-reader-accent-soft));
+    inset 0 0 0 1px var(--toggle-track-border-off),
+    var(--toggle-focus-ring);
 }
 
 #biliscript-reading-view .biliscript-bilingual-switch::after {
@@ -237,21 +237,21 @@
   width: 16px;
   height: 16px;
   border-radius: var(--toggle-thumb-radius, var(--biliscript-radius-circle));
-  background: var(--toggle-thumb-bg, var(--biliscript-primitive-color-white));
-  box-shadow: var(--toggle-thumb-shadow, 0 0 3px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.16), 0 0 1px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.22));
+  background: var(--toggle-thumb-bg);
+  box-shadow: var(--toggle-thumb-shadow);
   transform: translateX(0);
   transition:
-    transform var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
-    width var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+    transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+    width var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
 }
 
 #biliscript-reading-view .biliscript-bilingual-switch[data-on="true"] {
-  background: var(--toggle-track-bg-on, var(--biliscript-reader-accent));
+  background: var(--toggle-track-bg-on);
   box-shadow: none;
 }
 
 #biliscript-reading-view .biliscript-bilingual-switch[data-on="true"]:focus-visible {
-  box-shadow: var(--toggle-focus-ring, 0 0 0 2px var(--biliscript-reader-accent-soft));
+  box-shadow: var(--toggle-focus-ring);
 }
 
 #biliscript-reading-view .biliscript-bilingual-switch[data-on="true"]::after {
