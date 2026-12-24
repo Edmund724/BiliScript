@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { WIDGET_SANDBOX_BASE_CSS, WIDGET_SANDBOX_BOOTSTRAP_JS } from "../apps/extension/src/ui/widget-sandbox-runtime.mjs";
 
 export const WIDGET_SANDBOX_TOKENS_PLACEHOLDER = "__BILISCRIPT_SANDBOX_TOKENS__";
 
@@ -355,27 +356,21 @@ export function buildWidgetSandboxTokensCss(repoRoot) {
   return buildWidgetSandboxTokensCssFromSources({ spacingCss, primitiveCss, gateCss });
 }
 
+function injectOnce(template, placeholder, value) {
+  const index = template.indexOf(placeholder);
+  if (index === -1 || template.lastIndexOf(placeholder) !== index || value.includes(placeholder)) {
+    throw new Error(`build-widget-sandbox-tokens: expected one placeholder "${placeholder}"`);
+  }
+  return template.replace(placeholder, () => value);
+}
+
 export function injectWidgetSandboxTokens(templateHtml, repoRoot) {
-  const firstIdx = templateHtml.indexOf(WIDGET_SANDBOX_TOKENS_PLACEHOLDER);
-  if (firstIdx === -1) {
-    throw new Error(
-      `build-widget-sandbox-tokens: template missing placeholder "${WIDGET_SANDBOX_TOKENS_PLACEHOLDER}"`
-    );
+  const css = buildWidgetSandboxTokensCss(repoRoot) + WIDGET_SANDBOX_BASE_CSS;
+  if (/https?:\/\/|<\/style/i.test(css) || /<\/script/i.test(WIDGET_SANDBOX_BOOTSTRAP_JS)) {
+    throw new Error("build-widget-sandbox-tokens: invalid inline widget source");
   }
-  if (templateHtml.indexOf(WIDGET_SANDBOX_TOKENS_PLACEHOLDER, firstIdx + 1) !== -1) {
-    throw new Error(
-      `build-widget-sandbox-tokens: template contains duplicate placeholder "${WIDGET_SANDBOX_TOKENS_PLACEHOLDER}"`
-    );
-  }
-  const tokensCss = buildWidgetSandboxTokensCss(repoRoot);
-  if (/https?:\/\//i.test(tokensCss)) {
-    throw new Error("build-widget-sandbox-tokens: generated token CSS must not contain external URLs");
-  }
-  const output = templateHtml.replace(WIDGET_SANDBOX_TOKENS_PLACEHOLDER, () => tokensCss);
-  if (output.includes(WIDGET_SANDBOX_TOKENS_PLACEHOLDER)) {
-    throw new Error("build-widget-sandbox-tokens: placeholder remained after injection");
-  }
-  return output;
+  const styled = injectOnce(templateHtml, WIDGET_SANDBOX_TOKENS_PLACEHOLDER, css);
+  return injectOnce(styled, "__BILISCRIPT_SANDBOX_BOOTSTRAP__", WIDGET_SANDBOX_BOOTSTRAP_JS);
 }
 
 export function resolveTokenValueFromCss(cssText, tokenName, scopeSelector = ":root") {

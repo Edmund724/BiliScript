@@ -32,12 +32,12 @@ function readSources() {
 describe("widget-sandbox.html 构建期单源令牌注入", () => {
   it("模板文件不含手写令牌副本、不含过期 HEX、不放宽 CSP", () => {
     const template = readFileSync(TEMPLATE_PATH, "utf8");
-    const style = extractInlineStyle(template);
+    const style = extractInlineStyle(injectWidgetSandboxTokens(template, ROOT));
 
     expect(template).toContain(`<meta http-equiv="Content-Security-Policy" content="${WIDGET_SANDBOX_META_CSP}">`);
     expect(template).not.toMatch(/https?:\/\//i);
     expect(template).not.toMatch(/<link\b/i);
-    expect(style).toContain(WIDGET_SANDBOX_TOKENS_PLACEHOLDER);
+    expect(extractInlineStyle(template)).toBe(WIDGET_SANDBOX_TOKENS_PLACEHOLDER);
     expect(style).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(style).not.toContain("font-size:13px");
     expect(style).not.toMatch(/border-radius:\s*(?:6|10)px\b/);
