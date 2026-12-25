@@ -68,11 +68,9 @@ interface TableShellOptions {
   buildModeGroup?: ((shell: HTMLElement, scroll: HTMLElement, doc: Document) => HTMLElement) | undefined;
 }
 
-interface TableShapeStats {
-  readonly columnCount: number;
-  readonly medianUnits: number;
-  readonly shortRatio: number;
-  readonly naturalWidthUnits: number;
+interface TableLayout {
+  readonly kind: TableLayoutKind;
+  readonly columnCaps: readonly (number | null)[];
 }
 
 export interface MarkdownTableViewerHandle {
@@ -135,41 +133,40 @@ function resolveColumnCount(table: HTMLTableElement): number {
   return table.tBodies[0]?.rows[0]?.cells.length ?? table.rows[0]?.cells.length ?? 0;
 }
 
-function computeTableStats(table: HTMLTableElement, columnCount: number): TableShapeStats {
+function measureTableColumns(table: HTMLTableElement, columnCount: number, mode: "auto" | "scroll") {
+  const columns: number[][] = Array.from({ length: columnCount }, () => []);
   const allUnits: number[] = [];
-  for (const tbody of Array.from(table.tBodies)) {
-    for (const row of Array.from(tbody.rows)) {
-      for (const cell of Array.from(row.cells)) {
-        allUnits.push(estimateTextUnits(cellContentText(cell)));
+  for (const tbody of table.tBodies) {
+    for (const row of tbody.rows) {
+      for (const [index, cell] of Array.from(row.cells).entries()) {
+        const units = estimateTextUnits(cellContentText(cell));
+        columns[index]?.push(units);
+        if (mode === "auto") allUnits.push(units);
       }
     }
   }
-  const sortedAll = [...allUnits].sort((a, b) => a - b);
-  const shortCount = allUnits.filter((units) => units <= MATRIX_SHORT_CELL_UNITS).length;
+  for (const column of columns) {
+    column.sort((a, b) => a - b);
+  }
+  return { columns, allUnits };
+}
 
-  const headerCells = Array.from(table.tHead?.rows[0]?.cells ?? []);
-  const bodyRows = Array.from(table.tBodies).flatMap((tbody) => Array.from(tbody.rows));
+function isShortMatrix(allUnits: number[]): boolean {
+  if (!allUnits.length) return false;
+  const shortCount = allUnits.filter((units) => units <= MATRIX_SHORT_CELL_UNITS).length;
+  return shortCount / allUnits.length >= MATRIX_SHORT_CELL_RATIO &&
+    median(allUnits.sort((a, b) => a - b)) <= MATRIX_MAX_MEDIAN_UNITS;
+}
+
+function estimateNaturalWidthUnits(table: HTMLTableElement, columns: number[][]): number {
+  const headerCells = table.tHead?.rows[0]?.cells;
   let naturalWidthUnits = 0;
-  for (let col = 0; col < columnCount; col += 1) {
-    const colUnits: number[] = [];
-    for (const row of bodyRows) {
-      const cell = row.cells[col];
-      if (cell) {
-        colUnits.push(estimateTextUnits(cellContentText(cell)));
-      }
-    }
-    colUnits.sort((a, b) => a - b);
-    const headerUnits = estimateTextUnits(headerCells[col]?.textContent?.trim() || "");
+  for (const [col, colUnits] of columns.entries()) {
+    const headerUnits = estimateTextUnits(headerCells?.[col]?.textContent?.trim() || "");
     const typicalUnits = Math.max(headerUnits, percentile(colUnits, 0.75));
     naturalWidthUnits += Math.min(Math.max(typicalUnits + 2, 4), 30);
   }
-
-  return {
-    columnCount,
-    medianUnits: median(sortedAll),
-    shortRatio: allUnits.length > 0 ? shortCount / allUnits.length : 0,
-    naturalWidthUnits
-  };
+  return naturalWidthUnits;
 }
 
 function resolveShellMetrics(shell: HTMLElement, table: HTMLTableElement): { width: number; fontSizePx: number; paddingX: number } {
@@ -217,28 +214,23 @@ function fitsFlatWrap(width: number, fontSizePx: number, paddingX: number, colum
   return averageContentWidth >= fontSizePx * MIN_FLAT_WRAP_CHARS;
 }
 
-function chooseTableLayout(table: HTMLTableElement, shell: HTMLElement, mode: ReaderTableDisplay): TableLayoutKind {
+function chooseTableLayout(table: HTMLTableElement, shell: HTMLElement, mode: ReaderTableDisplay): TableLayout {
   const columnCount = resolveColumnCount(table);
   if (mode === "scroll") {
-    return "scroll";
+    return scrollLayout(measureTableColumns(table, columnCount, mode).columns);
   }
   if (columnCount <= 1) {
-    return "wrap";
+    return { kind: "wrap", columnCaps: [] };
   }
   const { width, fontSizePx, paddingX } = resolveShellMetrics(shell, table);
-  const canFlatWrap = fitsFlatWrap(width, fontSizePx, paddingX, columnCount);
-  if (mode === "wrap") {
-    return canFlatWrap ? "wrap" : "cards";
+  if (mode === "auto" && columnCount >= 4) {
+    const { columns, allUnits } = measureTableColumns(table, columnCount, mode);
+    if (isShortMatrix(allUnits) && estimateNaturalWidthUnits(table, columns) * fontSizePx > width * 1.08) {
+      return scrollLayout(columns);
+    }
   }
-  const stats = computeTableStats(table, columnCount);
-  const isShortMatrix =
-    columnCount >= 4 &&
-    stats.medianUnits <= MATRIX_MAX_MEDIAN_UNITS &&
-    stats.shortRatio >= MATRIX_SHORT_CELL_RATIO;
-  if (isShortMatrix && stats.naturalWidthUnits * fontSizePx > width * 1.08) {
-    return "scroll";
-  }
-  return canFlatWrap ? "wrap" : "cards";
+  const kind = fitsFlatWrap(width, fontSizePx, paddingX, columnCount) ? "wrap" : "cards";
+  return { kind, columnCaps: [] };
 }
 
 function syncLabels(table: HTMLTableElement): void {
@@ -272,11 +264,10 @@ function scrollBaseColumnCapEm(columnCount: number): number {
   return 34;
 }
 
-function computeOutlierColumnCapEm(units: number[], baseCapEm: number): number | null {
-  if (units.length < 2) {
+function computeOutlierColumnCapEm(sorted: number[], baseCapEm: number): number | null {
+  if (sorted.length < 2) {
     return null;
   }
-  const sorted = [...units].sort((a, b) => a - b);
   const maxUnits = sorted[sorted.length - 1] ?? 0;
   if (maxUnits <= baseCapEm) {
     return null;
@@ -292,22 +283,12 @@ function computeOutlierColumnCapEm(units: number[], baseCapEm: number): number |
   return targetEm < baseCapEm - 1 ? targetEm : null;
 }
 
-function syncColumnCaps(table: HTMLTableElement, columnCount: number, layout: TableLayoutKind): void {
-  const caps: Array<number | null> = Array.from({ length: columnCount }, () => null);
-  if (layout === "scroll") {
-    const columnUnits: number[][] = Array.from({ length: columnCount }, () => []);
-    for (const tbody of Array.from(table.tBodies)) {
-      for (const row of Array.from(tbody.rows)) {
-        Array.from(row.cells).forEach((cell, index) => {
-          columnUnits[index]?.push(estimateTextUnits(cellContentText(cell)));
-        });
-      }
-    }
-    const baseCapEm = scrollBaseColumnCapEm(columnCount);
-    for (let col = 0; col < columnCount; col += 1) {
-      caps[col] = computeOutlierColumnCapEm(columnUnits[col] ?? [], baseCapEm);
-    }
-  }
+function scrollLayout(columns: number[][]): TableLayout {
+  const baseCapEm = scrollBaseColumnCapEm(columns.length);
+  return { kind: "scroll", columnCaps: columns.map((column) => computeOutlierColumnCapEm(column, baseCapEm)) };
+}
+
+function syncColumnCaps(table: HTMLTableElement, caps: TableLayout["columnCaps"]): void {
   for (const row of Array.from(table.rows)) {
     Array.from(row.cells).forEach((cell, index) => {
       const capEm = caps[index] ?? null;
@@ -414,7 +395,7 @@ function applyController(controller: TableShellController): void {
     return;
   }
   const effectiveMode = effectiveDisplay(controller);
-  const nextLayout = chooseTableLayout(controller.table, controller.shell, effectiveMode);
+  const { kind: nextLayout, columnCaps } = chooseTableLayout(controller.table, controller.shell, effectiveMode);
   for (const group of controller.modeGroups) {
     syncModeGroup(group, effectiveMode);
   }
@@ -427,7 +408,7 @@ function applyController(controller: TableShellController): void {
     controller.shell.classList.toggle(TABLE_CARDS_CLASS, nextLayout === "cards");
   }
   syncLabels(controller.table);
-  syncColumnCaps(controller.table, resolveColumnCount(controller.table), nextLayout);
+  syncColumnCaps(controller.table, columnCaps);
   updateScrollState(controller, nextLayout);
 }
 

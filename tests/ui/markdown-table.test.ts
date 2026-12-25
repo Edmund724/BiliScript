@@ -150,12 +150,13 @@ describe("Markdown 表格三态与按列宽自适应布局", () => {
     expect(shell.querySelector(".biliscript-md-table-scroll")?.getAttribute("role")).toBeNull();
   });
 
-  it("自动模式为多列短数值矩阵保留平铺横滚，切到换行后五列以上宽表同样卡片化", () => {
+  it("自动横滚的短数值矩阵在续行后限制离群列宽，切到换行后卡片化", () => {
     const headers = Array.from({ length: 8 }, (_, i) => `指标${i + 1}`).join(" | ");
     const values = Array.from({ length: 8 }, (_, i) => String(10000 + i)).join(" | ");
-    const md = `| ${headers} |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| ${values} |`;
+    const md = `| ${headers} |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| ${values} |\n| ${values} |`;
     const root = document.createElement("div");
-    root.innerHTML = renderMarkdown(md);
+    const cursor = createMarkdownCommitCursor();
+    cursor.commit(renderMarkdown(md), root);
     installWidthStub(340);
 
     enhanceMarkdownTables(root);
@@ -164,6 +165,12 @@ describe("Markdown 表格三态与按列宽自适应布局", () => {
     const scroller = root.querySelector(".biliscript-md-table-scroll")!;
     expect(scroller.getAttribute("role")).toBe("region");
     expect(scroller.getAttribute("tabindex")).toBe("0");
+
+    const [row] = cursor.commit(renderMarkdown(`| ${"长".repeat(30)} | 2 | 3 | 4 | 5 | 6 | 7 | 8 |`), root).newNodes;
+    enhanceMarkdownTables(row);
+    expect(shell.dataset.tableLayout).toBe("scroll");
+    expect(shell.querySelector("th")?.style.getPropertyValue("--biliscript-table-col-max-width")).toBe("18em");
+    expect(row.querySelector("td")?.style.getPropertyValue("--biliscript-table-col-max-width")).toBe("18em");
 
     shell.querySelector<HTMLButtonElement>('[data-table-display-mode="wrap"]')!.click();
     expect(shell.dataset.tableLayout).toBe("cards");
@@ -229,6 +236,14 @@ describe("Markdown 表格三态与按列宽自适应布局", () => {
 
     shell.querySelector<HTMLButtonElement>('[data-table-display-mode="wrap"]')!.click();
     expect(headerCells[2]?.style.getPropertyValue("--biliscript-table-col-max-width")).toBe("");
+
+    const [row] = cursor.commit(renderMarkdown(`| 新增 | 状态 | ${"长".repeat(56)} |`), root).newNodes;
+    enhanceMarkdownTables(row);
+    shell.querySelector<HTMLButtonElement>('[data-table-display-mode="scroll"]')!.click();
+    expect(shell.dataset.tableLayout).toBe("scroll");
+    expect(headerCells[2]?.style.getPropertyValue("--biliscript-table-col-max-width")).toBe("");
+    const lastCell = row.querySelector<HTMLTableCellElement>("td:last-child");
+    expect(lastCell?.style.getPropertyValue("--biliscript-table-col-max-width")).toBe("");
   });
 });
 
