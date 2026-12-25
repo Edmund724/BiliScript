@@ -187,9 +187,6 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
-      github-markdown-css:
-        specifier: ^5.9.0
-        version: 5.9.0
       jsdom:
         specifier: ^30.0.1
         version: 30.0.1
@@ -1192,10 +1189,6 @@ packages:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
-
-  github-markdown-css@5.9.0:
-    resolution: {integrity: sha512-tmT5sY+zvg2302XLYEfH2mtkViIM1SWf2nvYoF5N1ZsO0V6B2qZTiw3GOzw4vpjLygK/KG35qRlPFweHqfzz5w==}
-    engines: {node: '>=10'}
 
   guid-typescript@1.0.9:
     resolution: {integrity: sha512-Y8T4vYhEfwJOTbouREvG+3XDsjr8E3kIr7uf+JZ0BYloFsttiHU0WfvANVsR7TxNUJa/WpCnw/Ino/p+DeBhBQ==}
@@ -2472,8 +2465,6 @@ snapshots:
 
   fsevents@2.3.3:
     optional: true
-
-  github-markdown-css@5.9.0: {}
 
   guid-typescript@1.0.9: {}
 
