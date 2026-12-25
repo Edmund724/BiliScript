@@ -42,7 +42,7 @@ import {
 import { resetWidgetHydratorForTests } from "../../apps/extension/src/ui/lazy-widget.js";
 import {
   WIDGET_MAX_ACTIVE_INSTANCES,
-  forEachMountedWidget,
+  disposeAllWidgets,
   resetWidgetBridgeForTests,
   setWidgetSeekHandler,
   syncMountedWidgetThemes
@@ -88,14 +88,6 @@ function triggerObserversFor(target: Element, isIntersecting: boolean): void {
       obs.trigger(target, isIntersecting);
     }
   }
-}
-
-function countMountedWidgets(): number {
-  let count = 0;
-  forEachMountedWidget(() => {
-    count += 1;
-  });
-  return count;
 }
 
 function setRect(block: Element, top: number): void {
@@ -997,7 +989,7 @@ describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆
 
     hydrateMarkdownContent(chatList);
 
-    expect(countMountedWidgets()).toBe(3);
+    expect(chatList.querySelectorAll("iframe")).toHaveLength(3);
     expect(blocks[3]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("pending");
 
     const iframe0 = blocks[0]!.querySelector<HTMLIFrameElement>("iframe")!;
@@ -1026,7 +1018,7 @@ describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆
     setRect(blocks[3]!, 500);
     triggerObserversFor(blocks[3]!, true);
 
-    expect(countMountedWidgets()).toBe(3);
+    expect(chatList.querySelectorAll("iframe")).toHaveLength(3);
     expect(blocks[0]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("hibernated");
     expect(blocks[0]!.querySelector("iframe")).toBeNull();
     const hibernated0 = blocks[0]!.querySelector<HTMLElement>(".biliscript-md-widget-hibernated")!;
@@ -1043,7 +1035,7 @@ describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆
     const listenerCount = globalThis.__BILISCRIPT_ACTIVE_HOST__?.listeners.size;
     blocks[0]!.querySelector<HTMLButtonElement>(".biliscript-md-widget-wake-btn")!.click();
 
-    expect(countMountedWidgets()).toBe(3);
+    expect(chatList.querySelectorAll("iframe")).toHaveLength(3);
     expect(blocks[0]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("loading");
     const restoredIframe0 = blocks[0]!.querySelector<HTMLIFrameElement>("iframe")!;
     expect(restoredIframe0).not.toBeNull();
@@ -1181,6 +1173,33 @@ describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆
     expect(video.currentTime).toBe(64);
   });
 
+  it("局部清理保留同窗其他工具，已脱离文档的工具重新插入后仍忽略旧消息", () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const root = document.createElement("div");
+    root.innerHTML = renderMarkdown("```widget\n<div>A</div>\n```\n\n```widget\n<div>B</div>\n```");
+    document.body.appendChild(root);
+    hydrateMarkdownContent(root);
+    const [first, second] = root.querySelectorAll(".biliscript-md-widget");
+    expect(first.querySelector("iframe")).not.toBeNull();
+    const frame = second.querySelector("iframe")!;
+    const { fakeWindow, postMessage } = stubFrameWindow(frame);
+    const widgetId = second.getAttribute("data-biliscript-widget-id")!;
+
+    disposeAllWidgets(first);
+    expect(first.querySelector("iframe")).toBeNull();
+    expect(second.querySelector("iframe")).toBe(frame);
+    dispatchFrameMessage(fakeWindow, { type: "biliscript-widget:ready", widgetId });
+    expect(postMessage).toHaveBeenCalledOnce();
+
+    second.remove();
+    syncMountedWidgetThemes(root);
+    root.appendChild(second);
+    expect(second.querySelector("iframe")).toBe(frame);
+    dispatchFrameMessage(fakeWindow, { type: "biliscript-widget:ready", widgetId });
+    expect(postMessage).toHaveBeenCalledOnce();
+    expect(syncMountedWidgetThemes(root)).toBe(0);
+  });
+
   it("切换视频分 P 与关闭文摘面板时清理全部活跃沙箱实例、握手定时器与消息监听", () => {
     vi.useFakeTimers();
     vi.stubGlobal("IntersectionObserver", undefined);
@@ -1190,10 +1209,9 @@ describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆
     view.innerHTML = renderMarkdown("```widget\n<div>part-1</div>\n```");
     document.body.appendChild(view);
     hydrateMarkdownContent(view);
-    expect(countMountedWidgets()).toBe(1);
+    expect(view.querySelectorAll("iframe")).toHaveLength(1);
 
     handleReaderPresenterNotification({ kind: "reset" });
-    expect(countMountedWidgets()).toBe(0);
     expect(view.querySelector("iframe")).toBeNull();
 
     vi.advanceTimersByTime(WIDGET_HANDSHAKE_TIMEOUT_MS + 200);
@@ -1201,10 +1219,9 @@ describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆
 
     view.innerHTML = renderMarkdown("```widget\n<div>part-2</div>\n```");
     hydrateMarkdownContent(view);
-    expect(countMountedWidgets()).toBe(1);
+    expect(view.querySelectorAll("iframe")).toHaveLength(1);
 
     closeReadingView();
-    expect(countMountedWidgets()).toBe(0);
     expect(view.querySelector("iframe")).toBeNull();
   });
 });

@@ -288,14 +288,18 @@ function clearRecordRuntimeResources(record: MountedWidgetRecord): void {
   record.hostWindow = null;
 }
 
+function unregisterWidget(record: MountedWidgetRecord): void {
+  clearRecordRuntimeResources(record);
+  mountedInstances.delete(record.widgetId);
+}
+
 function pruneDisconnectedInstances(excludeWidgetId?: string): void {
-  for (const [id, record] of Array.from(mountedInstances.entries())) {
-    if (id === excludeWidgetId) {
+  for (const record of Array.from(mountedInstances.values())) {
+    if (record.widgetId === excludeWidgetId) {
       continue;
     }
     if (!record.block.isConnected || !record.iframe.isConnected) {
-      clearRecordRuntimeResources(record);
-      mountedInstances.delete(id);
+      unregisterWidget(record);
     }
   }
   releaseUnusedWindowListeners();
@@ -317,8 +321,7 @@ export function disposeWidgetInstance(widgetId: string): void {
   if (!record) {
     return;
   }
-  clearRecordRuntimeResources(record);
-  mountedInstances.delete(widgetId);
+  unregisterWidget(record);
   record.iframe.remove();
   releaseUnusedWindowListeners();
 }
@@ -331,20 +334,22 @@ export function disposeAllWidgets(root?: ParentNode | null): void {
     }
     mountedInstances.clear();
     resetLifecycleObserver();
-    for (const [win, listener] of Array.from(windowListeners.entries())) {
-      safeRemoveListener(win, "message", listener);
-      windowListeners.delete(win);
-    }
+    releaseUnusedWindowListeners();
     return;
   }
-  for (const [id, record] of Array.from(mountedInstances.entries())) {
+  for (const record of Array.from(mountedInstances.values())) {
     if (root.contains(record.block)) {
-      clearRecordRuntimeResources(record);
-      mountedInstances.delete(id);
+      unregisterWidget(record);
       record.iframe.remove();
     }
   }
   releaseUnusedWindowListeners();
+}
+
+function clearWidgetDisplay(block: Element): void {
+  block.querySelector(`:scope > .${WIDGET_STAGE_CLASS}`)?.remove();
+  block.querySelector(`:scope > .${WIDGET_HIBERNATED_CLASS}`)?.remove();
+  block.querySelector(`:scope > .${WIDGET_FALLBACK_CLASS}`)?.remove();
 }
 
 function appendHibernatedPlaceholder(block: Element, lockedHeight: number): void {
@@ -374,17 +379,12 @@ function hibernateWidgetInstance(widgetId: string): void {
   const block = record.block;
   const lockedHeight = clampWidgetHeight(record.height) ?? readSavedWidgetHeight(block);
 
-  clearRecordRuntimeResources(record);
-  mountedInstances.delete(widgetId);
-  record.iframe.remove();
-  releaseUnusedWindowListeners();
+  disposeWidgetInstance(widgetId);
 
   if (!block.isConnected) {
     return;
   }
-  block.querySelector(`:scope > .${WIDGET_STAGE_CLASS}`)?.remove();
-  block.querySelector(`:scope > .${WIDGET_FALLBACK_CLASS}`)?.remove();
-  block.querySelector(`:scope > .${WIDGET_HIBERNATED_CLASS}`)?.remove();
+  clearWidgetDisplay(block);
   block.setAttribute(WIDGET_BLOCK_ATTR, "hibernated");
   if (isHtmlElement(block)) {
     block.dataset.biliscriptWidgetHeight = String(lockedHeight);
@@ -438,9 +438,7 @@ function markWidgetFallback(block: Element, message: string, detail = ""): void 
   if (existingId) {
     disposeWidgetInstance(existingId);
   }
-  block.querySelector(`:scope > .${WIDGET_STAGE_CLASS}`)?.remove();
-  block.querySelector(`:scope > .${WIDGET_HIBERNATED_CLASS}`)?.remove();
-  block.querySelector(`:scope > .${WIDGET_FALLBACK_CLASS}`)?.remove();
+  clearWidgetDisplay(block);
   const note = resolveCreationDocument(block).createElement("div");
   note.className = WIDGET_FALLBACK_CLASS;
   const trimmedDetail = detail.trim();
@@ -674,9 +672,7 @@ function mountWidgetSandbox(block: Element): void {
   }
 
   stage.appendChild(iframe);
-  block.querySelector(`:scope > .${WIDGET_STAGE_CLASS}`)?.remove();
-  block.querySelector(`:scope > .${WIDGET_HIBERNATED_CLASS}`)?.remove();
-  block.querySelector(`:scope > .${WIDGET_FALLBACK_CLASS}`)?.remove();
+  clearWidgetDisplay(block);
   block.appendChild(stage);
   block.setAttribute(WIDGET_BLOCK_ATTR, "loading");
 
@@ -738,11 +734,10 @@ function cleanupWidgetResourcesForDocument(targetDoc: Document): void {
 function rebindWidgetsToActiveHost(activeDoc: Document): void {
   resetLifecycleObserver();
   pruneDisconnectedInstances();
-  for (const [id, record] of Array.from(mountedInstances.entries())) {
+  for (const record of Array.from(mountedInstances.values())) {
     const currentWin = resolveNodeWindow(record.block);
     if (isWindowClosedSafe(currentWin)) {
-      clearRecordRuntimeResources(record);
-      mountedInstances.delete(id);
+      unregisterWidget(record);
       continue;
     }
     if (record.hostWindow !== currentWin) {
@@ -773,13 +768,6 @@ registerDetachedDocumentCleanup((targetDoc) => {
 });
 
 let stopHostWatch = onActiveHostChange(handleActiveHostChange);
-
-export function forEachMountedWidget(visitor: (record: MountedWidgetRecord) => void): void {
-  pruneDisconnectedInstances();
-  for (const record of Array.from(mountedInstances.values())) {
-    visitor(record);
-  }
-}
 
 export function syncMountedWidgetThemes(root?: ParentNode | null): number {
   pruneDisconnectedInstances();
