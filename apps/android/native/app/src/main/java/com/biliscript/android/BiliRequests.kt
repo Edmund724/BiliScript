@@ -183,7 +183,7 @@ internal class BiliRequests : Interceptor {
     }
 
     private fun Response.releaseAfterReading(epoch: Long, release: () -> Unit): Response {
-        val original = checkNotNull(body)
+        val original = body
         val source = object : ForwardingSource(original.source()) {
             override fun read(sink: Buffer, byteCount: Long): Long = try {
                 verify(epoch)
@@ -223,8 +223,7 @@ internal class BiliRequests : Interceptor {
             val response = chain.proceed(chain.request())
             try {
                 if (response.code == 412 || response.code == 429) rejectRisk()
-                val body = response.body
-                if (body != null && (!api || body.source().request(MAX_SHARED_BYTES + 1L))) {
+                if (!api || response.body.source().request(MAX_SHARED_BYTES + 1L)) {
                     return response.releaseAfterReading(epoch, ::release).also { streaming = true }
                 }
                 if (api && response.code !in 300..399) inspectApi(response, epoch, share)

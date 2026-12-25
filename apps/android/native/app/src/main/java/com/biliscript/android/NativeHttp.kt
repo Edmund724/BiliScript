@@ -82,7 +82,7 @@ internal class HttpExchange : Closeable {
     @Synchronized
     fun read(): ByteArray? {
         val bytes = ByteArray(16 * 1024)
-        val n = checkNotNull(response).body!!.byteStream().read(bytes)
+        val n = checkNotNull(response).body.byteStream().read(bytes)
         return when (n) {
             -1 -> {
                 response?.close()

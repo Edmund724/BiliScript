@@ -6,7 +6,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
 import okhttp3.Dns
+import okhttp3.EventListener
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -17,16 +19,20 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.ServerSocket
 import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 internal fun Request.reply(
     status: Int,
@@ -193,6 +199,29 @@ class HttpNetworkTest {
         })
         assertEquals(listOf(ipv4, ipv6, ipv6b), dns.lookup("dual.test"))
         assertEquals(listOf(ipv6, ipv6b), dns.lookup("v6.test"))
+    }
+
+    @Test
+    fun dualStackRequestAttemptsIpv4First() {
+        val ipv4 = InetAddress.getByName("127.0.0.1")
+        val ipv6 = InetAddress.getByName("::1")
+        val first = AtomicReference<InetAddress>()
+        val client = OkHttpClient.Builder()
+            .proxy(Proxy.NO_PROXY)
+            .dns { listOf(ipv6, ipv4) }
+            .eventListener(object : EventListener() {
+                override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
+                    first.compareAndSet(null, inetSocketAddress.address)
+                    call.cancel()
+                }
+            }).build()
+        ServerSocket(0, 1, ipv4).use { server ->
+            val options = JSONObject().put("url", "https://dual.invalid:${server.localPort}/").put("timeoutMs", 3000)
+            HttpExchange().use { exchange ->
+                assertThrows(IOException::class.java) { exchange.open(HttpNetwork(client), options, null) }
+            }
+        }
+        assertEquals(ipv4, first.get())
     }
 
     @Test

@@ -42,7 +42,7 @@ internal class AnonymousCookies(
             .build()
         send(request).use { response ->
             if (!response.isSuccessful) throw HttpFailure("匿名标识请求失败，HTTP ${response.code}")
-            val json = JSONObject(response.body!!.string())
+            val json = JSONObject(response.body.string())
             val code = json.getInt("code")
             if (code != 0) throw HttpFailure("匿名标识请求被拒绝，站点返回码 $code")
             val data = json.getJSONObject("data")

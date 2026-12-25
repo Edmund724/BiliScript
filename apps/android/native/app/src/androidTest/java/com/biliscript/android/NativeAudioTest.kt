@@ -119,7 +119,7 @@ class NativeAudioTest {
         val bytes = aacFixture(seconds = 600)
         val served = AtomicLong()
         exercise({
-            mediaPage(bytes).also { served.addAndGet(checkNotNull(it.body).contentLength()) }
+            mediaPage(bytes).also { served.addAndGet(it.body.contentLength()) }
         }) { runtime, _ ->
             val size = runtime.evaluate("""
                 (async () => {

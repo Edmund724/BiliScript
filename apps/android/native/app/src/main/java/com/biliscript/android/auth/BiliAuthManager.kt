@@ -302,7 +302,7 @@ internal class BiliAuthManager(
             val request = biliRequest(QR_GENERATE_URL).build()
             secureClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) error("二维码获取失败，HTTP ${response.code}")
-                val json = JSONObject(response.body?.string().orEmpty())
+                val json = JSONObject(response.body.string())
                 val code = json.optInt("code", -1)
                 if (code != 0) error(json.optString("message").ifBlank { "二维码获取失败（$code）" })
                 val data = json.getJSONObject("data")
@@ -323,7 +323,7 @@ internal class BiliAuthManager(
                     return@runCatching QrPollResult.Failed("轮询登录状态失败，HTTP ${response.code}")
                 }
                 val setCookies = response.headers("Set-Cookie")
-                val rawBody = response.body?.string().orEmpty()
+                val rawBody = response.body.string()
                 val json = JSONObject(rawBody)
                 if (json.optInt("code", -1) != 0) {
                     return@runCatching QrPollResult.Failed(
@@ -483,7 +483,7 @@ internal class BiliAuthManager(
         val request = biliRequest(FINGER_SPI_URL).build()
         secureClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@runCatching null to null
-            val json = JSONObject(response.body?.string().orEmpty())
+            val json = JSONObject(response.body.string())
             if (json.optInt("code", -1) != 0) return@runCatching null to null
             val data = json.optJSONObject("data") ?: return@runCatching null to null
             val b3 = sanitizeRawCredential(data.optString("b_3")).ifEmpty { null }
@@ -500,7 +500,7 @@ internal class BiliAuthManager(
         val json = runCatching {
             secureClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use null
-                JSONObject(response.body?.string().orEmpty())
+                JSONObject(response.body.string())
             }
         }.getOrNull() ?: return NavProbeOutcome.NetworkOrUnknown
 
@@ -625,7 +625,7 @@ internal class BiliAuthManager(
                     .build()
                 val (needsRefresh, serverTimestamp) = secureClient.executeCancellable(infoReq).use { resp ->
                     if (!resp.isSuccessful) error("检查 Cookie 状态失败，HTTP ${resp.code}")
-                    val json = JSONObject(resp.body?.string().orEmpty())
+                    val json = JSONObject(resp.body.string())
                     val code = json.optInt("code", -1)
                     if (code != 0) error(json.optString("message").ifBlank { "检查 Cookie 状态失败（$code）" })
                     val data = json.getJSONObject("data")
@@ -650,7 +650,7 @@ internal class BiliAuthManager(
                     .build()
                 val refreshCsrf = secureClient.executeCancellable(correspondReq).use { resp ->
                     if (!resp.isSuccessful) error("获取 refresh_csrf 失败，HTTP ${resp.code}")
-                    extractRefreshCsrf(resp.body?.string().orEmpty())
+                    extractRefreshCsrf(resp.body.string())
                         ?: error("未能解析 refresh_csrf 令牌。")
                 }
                 if (sessionEpoch.get() != epoch) {
@@ -670,7 +670,7 @@ internal class BiliAuthManager(
                 val rotated = secureClient.executeCancellable(refreshReq).use { resp ->
                     if (!resp.isSuccessful) error("刷新登录 Cookie 失败，HTTP ${resp.code}")
                     val setCookies = parseSetCookieHeaders(resp.headers("Set-Cookie"))
-                    val json = JSONObject(resp.body?.string().orEmpty())
+                    val json = JSONObject(resp.body.string())
                     val code = json.optInt("code", -1)
                     if (code != 0) error(json.optString("message").ifBlank { "刷新登录 Cookie 失败（$code）" })
                     val data = json.getJSONObject("data")
@@ -705,7 +705,7 @@ internal class BiliAuthManager(
                     .build()
                 secureClient.executeCancellable(confirmReq).use { resp ->
                     if (!resp.isSuccessful) error("确认刷新登录态失败，HTTP ${resp.code}")
-                    val json = JSONObject(resp.body?.string().orEmpty())
+                    val json = JSONObject(resp.body.string())
                     val code = json.optInt("code", -1)
                     if (code != 0) error(json.optString("message").ifBlank { "确认刷新登录态失败（$code）" })
                 }

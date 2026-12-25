@@ -15,9 +15,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import com.biliscript.android.BILI_REFERER
 import com.biliscript.android.BILI_USER_AGENT
-import com.biliscript.android.Ipv4FirstDns
 import com.biliscript.android.appBiliRequests
 import com.biliscript.android.belongsTo
+import com.biliscript.android.newIpv4FirstBuilder
 import com.biliscript.android.sharedHttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -62,9 +62,8 @@ internal object BiliCoverImageLoader {
     private var generation = 0L
 
     private val defaultClient: OkHttpClient by lazy {
-        sharedHttpClient.newBuilder()
+        sharedHttpClient.newIpv4FirstBuilder()
             .addInterceptor(appBiliRequests)
-            .dns(Ipv4FirstDns(sharedHttpClient.dns))
             .cookieJar(CookieJar.NO_COOKIES)
             .followRedirects(false)
             .followSslRedirects(false)
@@ -218,7 +217,7 @@ internal object BiliCoverImageLoader {
         return runCatching {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use null
-                val body = response.body ?: return@use null
+                val body = response.body
                 val declaredLength = body.contentLength()
                 if (declaredLength > MAX_IMAGE_BYTES) return@use null
                 val output = ByteArrayOutputStream(

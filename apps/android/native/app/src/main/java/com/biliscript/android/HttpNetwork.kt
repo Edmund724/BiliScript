@@ -34,6 +34,11 @@ internal class Ipv4FirstDns(private val delegate: Dns) : Dns {
         delegate.lookup(hostname).sortedBy { it !is Inet4Address }
 }
 
+// OkHttp 5 默认在 DNS 排序后重新交错双栈地址，并优先尝试 IPv6。
+internal fun OkHttpClient.newIpv4FirstBuilder() = newBuilder()
+    .dns(Ipv4FirstDns(dns))
+    .fastFallback(false)
+
 // Android 17 的局域网限制通常表现为 TCP 建连超时。只看实际直连地址，排除代理和读超时。
 internal class LocalConnection : EventListener() {
     private var timeout: IOException? = null
@@ -137,13 +142,12 @@ internal class HttpNetwork(
     private val beforeBiliRequest: (suspend () -> Unit)? = null,
     private val requests: BiliRequests = BiliRequests()
 ) {
-    private val client = base.newBuilder()
+    private val client = base.newIpv4FirstBuilder()
         .apply { interceptors().add(0, requests) }
         .eventListenerFactory { call ->
             base.eventListenerFactory.create(call).takeUnless { it === EventListener.NONE }
                 ?: call.request().tag(LocalConnection::class.java) ?: EventListener.NONE
         }
-        .dns(Ipv4FirstDns(base.dns))
         .cookieJar(CookieJar.NO_COOKIES)
         .followRedirects(false)
         .followSslRedirects(false)

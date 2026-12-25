@@ -81,7 +81,7 @@ internal class ProgressiveMediaSource(
         try {
             check(!closed)
             val response = http.openMedia(exchange, url, 0L..(PAGE_BYTES - 1L))
-            val body = checkNotNull(response.body)
+            val body = response.body
             require(response.header("Content-Encoding", "identity").equals("identity", ignoreCase = true))
             val declared = response.header("Content-Length")?.toLong() ?: body.contentLength()
             require(body.contentLength() < 0 || body.contentLength() == declared)
@@ -181,7 +181,7 @@ internal class ProgressiveMediaSource(
             check(!closed)
             val end = minOf(start + PAGE_BYTES - 1, size - 1)
             val response = http.openMedia(exchange, url, start..end)
-            val body = checkNotNull(response.body)
+            val body = response.body
             require(response.header("Content-Encoding", "identity").equals("identity", ignoreCase = true))
             val declared = response.header("Content-Length")?.toLong() ?: body.contentLength()
             require(body.contentLength() < 0 || body.contentLength() == declared)
