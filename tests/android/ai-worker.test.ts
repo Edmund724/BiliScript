@@ -258,10 +258,12 @@ it("概览深入模式跟随对话高思考档位并与快速缓存隔离", asyn
   const request = { ...task, kind: "overview" as const };
   await worker.generate(request, clip, overviewConfig);
   expect(JSON.parse(requests[0]!)).toMatchObject({ thinking: { type: "disabled" } });
+  expect(requests[0]).toContain("概括本章要点");
   expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "快速" } });
   await worker.generate({ ...request, deep: true }, clip, overviewConfig);
   expect(requests).toHaveLength(2);
   expect(JSON.parse(requests[1]!)).toMatchObject({ reasoning_effort: "max" });
+  expect(requests[1]).toContain("按内容需要自然展开");
   expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "深入" } });
   await worker.generate(request, clip, overviewConfig);
   expect(requests).toHaveLength(2);

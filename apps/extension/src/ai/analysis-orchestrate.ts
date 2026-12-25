@@ -86,8 +86,6 @@ export function buildAnalysisSegmentCacheKey(
   );
 }
 
-export type ExtensionRunOverviewAnalysisArgs = RunOverviewAnalysisArgs & { deep?: boolean };
-
 export function loadCachedOverviewAnalysis(
   context: AiContext,
   rawSections?: Partial<OverviewAiSections>,
@@ -107,15 +105,14 @@ export function loadCachedOverviewAnalysis(
 }
 
 export function runOverviewAnalysis(
-  args: ExtensionRunOverviewAnalysisArgs,
+  args: RunOverviewAnalysisArgs,
   deps?: RunOverviewAnalysisDeps
 ): Promise<OverviewAnalysis> {
-  const { deep = false, ...coreArgs } = args;
   const baseCache = deps?.cache ?? extensionOverviewArtifactCache;
-  return coreRunOverviewAnalysis(coreArgs, {
+  return coreRunOverviewAnalysis(args, {
     ...deps,
     chatCompletion: deps?.chatCompletion ?? chatCompletion,
     http: deps?.http ?? offscreenProviderHttp,
-    cache: createOverviewCachePort(deep, baseCache)
+    cache: createOverviewCachePort(args.deep === true, baseCache)
   });
 }

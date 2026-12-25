@@ -426,6 +426,8 @@ describe("native video overview orchestration and cache reuse", () => {
     expect(fakeCompletion).toHaveBeenCalledTimes(1);
     expect(calls[0]?.retries).toBe(0);
     expect(calls[0]?.mediaResolution).toBe("MEDIA_RESOLUTION_LOW");
+    expect(calls[0].messages[0].content).toContain("概括本章要点");
+    expect(calls[0].messages[0].content).not.toContain("引用块");
     const userMsg = calls[0]?.messages.find((m) => m.role === "user");
     expect(userMsg?.role).toBe("user");
     expect(userMsg && "parts" in userMsg ? userMsg.parts?.[0] : null).toEqual({
@@ -463,6 +465,7 @@ describe("native video overview orchestration and cache reuse", () => {
     });
     const result = await analysisMod.runOverviewAnalysis({
       provider: OFFICIAL_GEMINI_PROVIDER,
+      deep: true,
       context: {
         site: "youtube",
         bvid: `yt~${VALID_VIDEO_ID}`,
@@ -473,6 +476,7 @@ describe("native video overview orchestration and cache reuse", () => {
       }
     }, { chatCompletion });
     expect(chatCompletion).toHaveBeenCalledTimes(1);
+    expect(chatCompletion.mock.calls[0][0].messages[0].content).toContain("按内容需要自然展开");
     expect(result.hasConclusion).toBe(true);
     expect(result.chapters[0].summary).toContain("**原理**");
     expect(result.chapters[0].summary).toContain("> [0:12] 未经字幕核验");

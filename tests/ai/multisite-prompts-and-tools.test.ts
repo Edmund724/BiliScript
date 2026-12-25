@@ -554,7 +554,8 @@ describe("概览提示词、状态卡、作者标签与分章/热评策略", () 
     expect(ytFree).toContain("YouTube 视频");
     expect(ytFree).toContain("YouTube 的自动字幕");
     expect(ytFree).not.toContain("B 站");
-    expect(ytFree).toContain("> [2:30] 原话内容");
+    expect(ytFree).not.toContain("> [2:30] 原话内容");
+    expect(getOverviewSystemPrompt({ site: "youtube", deep: true })).toContain("> [2:30] 原话内容");
     expect(ytFree).not.toContain("keyQuotes");
     expect(ytGiven).toContain("YouTube 视频");
     expect(ytGiven).not.toContain("B 站");
@@ -563,7 +564,8 @@ describe("概览提示词、状态卡、作者标签与分章/热评策略", () 
     expect(ytOutline).not.toContain('"chapters"');
     expect(ytRelay).toContain("YouTube 视频");
     expect(ytRelay).not.toContain("B 站");
-    expect(ytRelay).toContain("> [2:30] 原话内容");
+    expect(ytRelay).not.toContain("> [2:30] 原话内容");
+    expect(getStateRelaySystemPrompt({ site: "youtube", deep: true })).toContain("> [2:30] 原话内容");
     expect(ytRelay).not.toContain("keyQuotes");
     expect(ytRelayGiven).toContain("YouTube 视频");
     expect(ytRelayGiven).not.toContain("B 站");

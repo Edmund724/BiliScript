@@ -225,6 +225,7 @@ interface TokenProgressState {
 export interface RunOverviewAnalysisArgs {
   provider: ProviderRequest;
   context: AiContext;
+  deep?: boolean;
   signal?: AbortSignal | null;
   thinkingLevel?: ThinkingLevelInput;
   forceRefresh?: boolean;
@@ -507,46 +508,6 @@ function appendOverviewSectionsDirective(prompt: string, sections: OverviewAiSec
   return `${prompt}\n\n⚠️ 本次生成范围约束 ⚠️\n用户仅需要部分概览模块，请严格遵守：${skipped.join("；")}，不要为上述省略模块消耗输出。`;
 }
 
-function selectOverviewSystemPrompt({
-  chapterPlan,
-  site,
-  sections,
-  includeComments = false,
-  includeDanmaku = false
-}: {
-  chapterPlan: ChapterPlan;
-  site: SiteId;
-  sections: OverviewAiSections;
-  includeComments?: boolean;
-  includeDanmaku?: boolean;
-}): string {
-  const base = getOverviewSystemPrompt({
-    site,
-    hasGivenChapters: chapterPlan.hasGivenChapters,
-    titlesOnly: chapterPlan.titlesOnly,
-    includeComments,
-    includeDanmaku
-  });
-  return appendOverviewSectionsDirective(base, sections);
-}
-
-function selectRelaySystemPrompt({
-  chapterPlan,
-  site,
-  sections
-}: {
-  chapterPlan: ChapterPlan;
-  site: SiteId;
-  sections: OverviewAiSections;
-}): string {
-  const base = getStateRelaySystemPrompt({
-    site,
-    hasGivenChapters: chapterPlan.hasGivenChapters,
-    titlesOnly: chapterPlan.titlesOnly
-  });
-  return appendOverviewSectionsDirective(base, sections);
-}
-
 function applyOverviewSections({
   analysis,
   sections,
@@ -749,7 +710,7 @@ async function persistL1IndexForOverview({
 }
 
 export function runOverviewAnalysis(
-  { provider, context, signal, thinkingLevel, forceRefresh = false, preserveComplete = false, sections: rawSections }: RunOverviewAnalysisArgs,
+  { provider, context, signal, thinkingLevel, deep = false, forceRefresh = false, preserveComplete = false, sections: rawSections }: RunOverviewAnalysisArgs,
   deps: RunOverviewAnalysisDeps = {}
 ): Promise<OverviewAnalysis> {
   const { ctx, site } = normalizeOverviewContext(context);
@@ -758,13 +719,15 @@ export function runOverviewAnalysis(
   const { effectiveFinalKey } = identity;
   const cache = deps.cache ?? NOOP_OVERVIEW_ARTIFACT_CACHE;
 
-  const inflight = forceRefresh ? undefined : inflightOverviews.get(effectiveFinalKey);
+  const inflightKey = `${deep ? "deep" : "fast"}:${effectiveFinalKey}`;
+  const inflight = forceRefresh ? undefined : inflightOverviews.get(inflightKey);
   if (inflight) {
     return inflight;
   }
   const runProvider = { ...provider, sessionId: effectiveFinalKey };
   const promise = executeOverviewRun({
     provider: runProvider,
+    deep,
     ctx,
     site,
     identity,
@@ -783,10 +746,10 @@ export function runOverviewAnalysis(
       : {})
   });
   if (!forceRefresh) {
-    inflightOverviews.set(effectiveFinalKey, promise);
+    inflightOverviews.set(inflightKey, promise);
     const cleanup = () => {
-      if (inflightOverviews.get(effectiveFinalKey) === promise) {
-        inflightOverviews.delete(effectiveFinalKey);
+      if (inflightOverviews.get(inflightKey) === promise) {
+        inflightOverviews.delete(inflightKey);
       }
     };
     void promise.then(cleanup, cleanup);
@@ -796,6 +759,7 @@ export function runOverviewAnalysis(
 
 interface ExecuteOverviewRunArgs {
   provider: ProviderRequest;
+  deep: boolean;
   ctx: AiContext;
   site: SiteId;
   identity: ClipOverviewIdentity;
@@ -826,6 +790,7 @@ function readOverviewResponse(text: string, suggestQuestions: boolean) {
 
 async function executeOverviewRun({
   provider,
+  deep,
   ctx,
   site,
   identity,
@@ -904,6 +869,14 @@ async function executeOverviewRun({
   const hasCommentsContext = Boolean(communityContext);
   const hasDanmakuContext = Boolean(danmakuContext);
   const hasCommunityContext = hasCommentsContext || hasDanmakuContext;
+  const promptOptions = {
+    site,
+    deep,
+    hasGivenChapters: chapterPlan.hasGivenChapters,
+    titlesOnly: chapterPlan.titlesOnly,
+    includeComments: hasCommentsContext,
+    includeDanmaku: hasDanmakuContext
+  };
 
   async function saveOverview(analysis: OverviewAnalysis, merged?: MergedRelayResult): Promise<OverviewAnalysis> {
     if (showChapterText) analysis = flagMissingChapterSummaries(analysis);
@@ -988,11 +961,7 @@ async function executeOverviewRun({
       ...(hasCommunityContext ? { communityContext } : {})
     });
     const systemPrompt = appendOverviewSectionsDirective(
-      getNativeVideoOverviewSystemPrompt({
-        hasGivenChapters: chapterPlan.hasGivenChapters,
-        titlesOnly: chapterPlan.titlesOnly,
-        includeComments: hasCommunityContext
-      }),
+      getNativeVideoOverviewSystemPrompt({ ...promptOptions, includeComments: hasCommunityContext }),
       sections
     );
     return runSingleOverview(built, systemPrompt, 0);
@@ -1016,13 +985,7 @@ async function executeOverviewRun({
       ...(hasCommentsContext ? { communityContext } : {}),
       ...(hasDanmakuContext ? { danmakuContext } : {})
     });
-    const systemPrompt = selectOverviewSystemPrompt({
-      chapterPlan,
-      site,
-      sections,
-      includeComments: hasCommentsContext,
-      includeDanmaku: hasDanmakuContext
-    });
+    const systemPrompt = appendOverviewSectionsDirective(getOverviewSystemPrompt(promptOptions), sections);
     return runSingleOverview(built, systemPrompt, startSeconds);
   }
 
@@ -1032,7 +995,7 @@ async function executeOverviewRun({
     estimateTokensFromChars(provider, relayDecision.totalChars)
   );
 
-  const relaySystemPrompt = selectRelaySystemPrompt({ chapterPlan, site, sections });
+  const relaySystemPrompt = appendOverviewSectionsDirective(getStateRelaySystemPrompt(promptOptions), sections);
   function previewChapters(step: RawRelayStepData) {
     if (!showChapterText || !onSummaryDelta) return;
     for (const { from, to, title, coreThesis } of step.chapters) {
@@ -1040,6 +1003,7 @@ async function executeOverviewRun({
     }
   }
   const outlineSuffix = ctx.summarizeAllChapters && chapterPlan.kind === "outline" ? "_all_chapters" : "";
+  const segmentSignature = `${signature}${!deep && showChapterText ? "_brief" : ""}${sectionSuffix}${outlineSuffix}`;
   const totalWindows = windows.length;
   const stepOutcomes: Array<{ ok: true; data: RawRelayStepData } | { ok: false; from: number; to: number; error: unknown }> = [];
   let previousStateCard: StateRelayCard | null = null;
@@ -1055,7 +1019,7 @@ async function executeOverviewRun({
     const segKey = buildAnalysisSegmentCacheKey({
       context: ctx,
       segmentIndex: win.windowIndex + 1,
-      signature: `${signature}${sectionSuffix}${outlineSuffix}`
+      signature: segmentSignature
     });
     try {
       const cachedSeg = await cache.loadSegment(segKey);
@@ -1176,7 +1140,7 @@ async function executeOverviewRun({
       const summaryText = await requestStreamedAnalysisText({
         reading: { summary: true, chapters: false },
         provider,
-        systemPrompt: getStateRelayFinalSummarySystemPrompt(site, hasCommentsContext, hasDanmakuContext) + questionInstruction,
+        systemPrompt: getStateRelayFinalSummarySystemPrompt(promptOptions) + questionInstruction,
         built: summaryBuilt,
         ...(onSummaryDelta ? {
           onSummaryDelta: (text, reset, detail) => {

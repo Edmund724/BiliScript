@@ -270,6 +270,8 @@ describe("双路径分派", () => {
       (call) => !call.messages[0]?.content.includes("仅根据全片 L1 章节目录节点与最终主线状态卡")
     );
     expect(segmentCalls).toHaveLength(5);
+    expect(segmentCalls[0].messages[0].content).toContain("概括本章要点");
+    expect(calls.at(-1)!.messages[0].content).toContain("简明扼要");
     expect(segmentCalls.every((c) => c.retries === undefined)).toBe(true);
     expect(calls.every((c) => c.stream === true && typeof c.onEvent === "function")).toBe(true);
     expect(calls.every((c) => c.thinkingLevel === "off")).toBe(true);
@@ -1607,6 +1609,22 @@ describe("sections 按模块选择与缓存隔离", () => {
 
 describe("概览深入缓存变体隔离", () => {
   const variantStorageKey = (baseKey: string) => `biliscript_lvs_overview_variant_${baseKey}`;
+
+  it("同一视频并发请求两档概览时分别发送精简和展开的写作要求", async () => {
+    const context = makeContext({ subtitleBody: makeSubtitleBody(20, 5) });
+    const fast = buildCompletionFake();
+    const deep = buildCompletionFake();
+    const args = { provider: makeProvider(), context };
+    await Promise.all([
+      mod.runOverviewAnalysis(args, fast),
+      mod.runOverviewAnalysis({ ...args, deep: true }, deep)
+    ]);
+
+    expect(fast.calls[0].messages[0].content).toContain("简明扼要");
+    expect(fast.calls[0].messages[0].content).toContain("概括本章要点");
+    expect(fast.calls[0].messages[0].content).not.toContain("引用块");
+    expect(deep.calls[0].messages[0].content).toContain("按内容需要自然展开");
+  });
 
   it("快速与深入分别落盘并更新 marker，读取缓存与章节产物跟随当前 marker", async () => {
     const { readCachedClipOverviewArtifacts } = await import("../../apps/extension/src/ai/l1-chapter-index.js");

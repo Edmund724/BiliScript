@@ -172,6 +172,7 @@ export async function generate(
         provider,
         signal,
         sections: task.sections ?? overview.sections,
+        deep: deepOverview,
         forceRefresh: task.forceRefresh === true,
         thinkingLevel: deepOverview
           ? resolveOverviewDeepThinkingLevel({ chatThinkingLevel: settings.chatThinkingLevel, provider })
