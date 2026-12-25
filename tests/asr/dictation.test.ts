@@ -40,12 +40,35 @@ function device() {
     settings: createSettings(storage, http), uploads,
     prepare: () => prepareDictation(storage),
     confirm: (key: string) => confirmDictation(storage, key),
-    submit: (key: string, bytes: Uint8Array) => transcribeDictation(storage, http, key, bytes),
+    submit: (key: string, bytes: Uint8Array, before = "", after = "") =>
+      transcribeDictation(storage, http, key, bytes, before, after),
     reply: (text: string) => replies.push(new TextEncoder().encode(JSON.stringify({ text })))
   };
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("听写只整理本次文字和插入边界，保留代码、路径和数字原意", async () => {
+  const app = device();
+  await app.settings.saveProviders("asr", [selected]);
+  await app.settings.saveSettings({ activeAsrProviderId: selected.id });
+  const { key } = await app.prepare();
+  await app.confirm(key);
+  app.reply("  A S R模型的准确率有90%  吗 ？  再看Bili Script  ");
+  await expect(app.submit(key, pcm, "解释", "的")).resolves.toBe(" ASR 模型的准确率有 90% 吗？再看 BiliScript ");
+  app.reply("不是A，是B。第3章的一两年\n用`中文A  B`，看C:\\音频1\\run.py 和https://a.test/路径2?q=3。");
+  await expect(app.submit(key, pcm, "前 ", "。")).resolves.toBe(
+    "不是 A，是 B。第 3 章的一两年\n用`中文A  B`，看 C:\\音频1\\run.py 和 https://a.test/路径2?q=3。"
+  );
+  app.reply("Qwen3-ASR的结果发给foo_bar@example.com，保留my_key2和50%");
+  await expect(app.submit(key, pcm, "用 ", "左右")).resolves.toBe(
+    "Qwen3-ASR 的结果发给 foo_bar@example.com，保留 my_key2 和 50% "
+  );
+  app.reply("比较ASR/OCR的效果和1/2的开销，保留/tmp/语音1/a.wav。");
+  await expect(app.submit(key, pcm)).resolves.toBe("比较 ASR/OCR 的效果和 1/2 的开销，保留/tmp/语音1/a.wav。");
+  app.reply("API");
+  await expect(app.submit(key, pcm, "用 ", " 处理")).resolves.toBe("API");
+});
 
 it("仅凭官方对话配置完成听写，单段 PCM 无损封装，保留原字幕设置", async () => {
   const app = device();

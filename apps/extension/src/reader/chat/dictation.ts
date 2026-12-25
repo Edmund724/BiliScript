@@ -1,3 +1,4 @@
+import { formatDictation } from "@biliscript/core/asr/dictation-format";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { dispatchCrossDocEvent } from "@biliscript/reader/shared/cross-doc";
 import { confirmDialog, dismissConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
@@ -130,9 +131,10 @@ export function createChatDictation(deps: DictationDeps) {
       const text = (await transcribeDictation(session.key, pcm, signal)).trim();
       if (!ownsDraft(session)) return;
       if (!text) throw new Error("未识别出文字，请重试或重新录音");
-      const needsSpace = session.start === session.draft.length && session.start > 0 &&
-        deps.getSkillPrefix() === session.start && !/\s$/.test(session.draft);
-      input.setRangeText(needsSpace ? " " + text : text, session.start, session.end, "end");
+      const { start, end, draft } = session;
+      const afterSkill = start === draft.length && start > 0 && deps.getSkillPrefix() === start && !/\s$/.test(draft);
+      const insertion = formatDictation(text, afterSkill ? "" : draft.slice(0, start), draft.slice(end));
+      input.setRangeText(afterSkill ? " " + insertion : insertion, start, end, "end");
       close(true);
       dispatchCrossDocEvent(input, "input", { bubbles: true });
     } catch (error) {

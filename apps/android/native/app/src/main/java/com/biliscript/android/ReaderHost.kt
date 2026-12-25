@@ -171,8 +171,10 @@ internal class ReaderHost(
                 val voice = CoreRuntime(application, storage, session = CoreRuntime.Session(network) {})
                 try {
                     val key = JSONObject.quote(args.getString(0))
+                    val before = JSONObject.quote(args.getString(2))
+                    val after = JSONObject.quote(args.getString(3))
                     voice.evaluate(
-                        "biliscriptCore.transcribeDictation($key, __winterInput()).then(JSON.stringify)",
+                        "biliscriptCore.transcribeDictation($key, __winterInput(), $before, $after).then(JSON.stringify)",
                         args.getString(1)
                     )
                 } finally {

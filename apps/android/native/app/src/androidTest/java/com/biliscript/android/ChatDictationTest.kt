@@ -161,15 +161,15 @@ class ChatDictationTest {
         assertTrue(server.uploads.isEmpty())
         dictate()
         waitForTag("reader_chat_input")
-        compose.onNodeWithTag("reader_chat_input").assertIsNotFocused().assertTextContains("请语音片段1。")
-        assertEquals(initial.copy(text = "请语音片段1。"), draft)
+        compose.onNodeWithTag("reader_chat_input").assertIsNotFocused().assertTextContains("请语音片段 1。")
+        assertEquals(initial.copy(text = "请语音片段 1。"), draft)
         compose.onNodeWithContentDescription("停止生成").performClick()
         assertTrue(stopped)
         compose.onNodeWithTag("chat_dictation_toggle").performClick()
         waitForTag("chat_dictation_hold")
         dictate()
         waitForTag("reader_chat_input")
-        assertEquals(initial.copy(text = "请语音片段1语音片段2。"), draft)
+        assertEquals(initial.copy(text = "请语音片段 1 语音片段 2。"), draft)
     }
 
     @Test
@@ -186,7 +186,7 @@ class ChatDictationTest {
         server.denyUpload = false
         compose.onNodeWithText("重试").performClick()
         waitForTag("reader_chat_input")
-        assertEquals(initial.copy(text = "请语音片段1。"), draft)
+        assertEquals(initial.copy(text = "请语音片段 1。"), draft)
         assertEquals(1, captures)
     }
 

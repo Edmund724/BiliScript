@@ -16,6 +16,7 @@ import {
   type AsrPreviewSessionSnapshot
 } from "@biliscript/core/asr";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
+import { formatDictation } from "@biliscript/core/asr/dictation-format";
 import { describeDictation, dictationArgs, dictationFailure, dictationText } from "@biliscript/core/asr/dictation";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { formatAsrFailureNoticeMessage } from "@biliscript/core/settings/asr-failure-notice";
@@ -161,14 +162,17 @@ export async function confirmDictation(storage: StoragePort, key: string) {
   return true;
 }
 
-export async function transcribeDictation(storage: StoragePort, http: HttpStreamPort, key: string, pcm: Uint8Array) {
+export async function transcribeDictation(
+  storage: StoragePort, http: HttpStreamPort, key: string, pcm: Uint8Array, before: string, after: string
+) {
   if (await storage.get("local", DICTATION_CONSENT) !== key) {
     return { error: "请先确认语音输入使用的识别服务。" };
   }
   const controller = new AbortController();
   try {
     const args = dictationArgs(await dictationProvider(storage), key, pcm, controller.signal);
-    return dictationText(await cloudTranscriber(http, storage)(args));
+    const text = dictationText(await cloudTranscriber(http, storage)(args));
+    return formatDictation(text, before, after);
   } catch (error) {
     return { error: error instanceof LocalNetworkFailure ? error.notice("语音识别服务") : dictationFailure(error) };
   } finally {

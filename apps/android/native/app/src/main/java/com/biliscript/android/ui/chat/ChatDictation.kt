@@ -194,7 +194,10 @@ internal class ChatDictation(
         job = scope.launch {
             val text = try {
                 val encoded = withContext(Dispatchers.Default) { Base64.encodeToString(pcm, Base64.NO_WRAP) }
-                command("transcribeDictation", JSONArray().put(platform.key).put(encoded)) as String
+                val selection = original.selection
+                val before = original.text.take(selection.min).takeLast(2)
+                val after = original.text.drop(selection.max).take(2)
+                command("transcribeDictation", JSONArray().put(platform.key).put(encoded).put(before).put(after)) as String
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

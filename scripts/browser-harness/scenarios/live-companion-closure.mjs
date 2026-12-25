@@ -147,7 +147,7 @@ function installWorkerFixtures(handle) {
         payload = subtitleBody;
       } else if (url === dictationService + "/v1/audio/transcriptions") {
         dictationUploads++;
-        payload = { text: dictationUploads === 1 ? "" : "Compose" };
+        payload = { text: dictationUploads === 1 ? "" : "Compose和A S R" };
       } else if (url.includes("/chat/completions")) {
         const body = JSON.parse(params.request.postData || "{}");
         const prompt = JSON.stringify(body.messages || []);
@@ -501,7 +501,7 @@ async function verifyDictation(page, worker) {
       }]
     });
   })()`);
-  await fillField(page, input, "解释 这里 的问题");
+  await fillField(page, input, "解释这里的问题");
   await cdp.evaluate(`(async () => {
     const canvas = document.createElement("canvas");
     const video = document.querySelector("video");
@@ -509,7 +509,7 @@ async function verifyDictation(page, worker) {
     canvas.getContext("2d").fillRect(0, 0, canvas.width, canvas.height);
     await video.play();
   })()`);
-  await cdp.evaluate(`${field}.setSelectionRange(3, 5)`);
+  await cdp.evaluate(`${field}.setSelectionRange(2, 4)`);
   await clickCenter(page, mic);
   await waitFor("提示录音去向", () => cdp.evaluate(`document.querySelector(".confirm-dialog-confirm") && document.body.innerText.includes("voice.test.invalid")`));
   const beforeConsent = await readMediaTracking(page);
@@ -523,8 +523,8 @@ async function verifyDictation(page, worker) {
   await waitFor("取消录音后恢复播放", () => cdp.evaluate(`!document.querySelector("video").paused`));
   const cancelled = await readMediaTracking(page);
   check("D2-cancel-keeps-draft-no-upload", cancelled.media.length === 1 && cancelled.media[0].stopped &&
-    dictationUploads === 0 && await cdp.evaluate(`${field}.value === "解释 这里 的问题"`));
-  await cdp.evaluate(`${field}.setSelectionRange(3, 5)`);
+    dictationUploads === 0 && await cdp.evaluate(`${field}.value === "解释这里的问题"`));
+  await cdp.evaluate(`${field}.setSelectionRange(2, 4)`);
   await clickCenter(page, mic);
   await waitFor("再次录音无需授权", recording);
   await cdp.evaluate(`(async () => {
@@ -536,12 +536,12 @@ async function verifyDictation(page, worker) {
   await screenshot(cdp, path.join(OUT_DIR, "dictation-recording.png"));
   await clickCenter(page, ".chat-dictation-confirm");
   await waitFor("空结果允许重试", () => cdp.evaluate(`Boolean(document.querySelector('[data-dictating="failed"]'))`));
-  check("D3-empty-transcript-keeps-draft", dictationUploads === 1 && await cdp.evaluate(`${field}.value === "解释 这里 的问题"`));
+  check("D3-empty-transcript-keeps-draft", dictationUploads === 1 && await cdp.evaluate(`${field}.value === "解释这里的问题"`));
   await clickCenter(page, ".chat-dictation-confirm");
   await waitFor("重试成功后恢复编辑", ready);
   const finished = await readMediaTracking(page);
   const draft = await cdp.evaluate(`${field}.value`);
-  check("D4-retry-replaces-only-selection", draft === "解释 Compose 的问题" && dictationUploads === 2 &&
+  check("D4-retry-replaces-only-selection", draft === "解释 Compose 和 ASR 的问题" && dictationUploads === 2 &&
     finished.getUserMediaCalls === 2 && finished.media.every(item => item.stopped), { draft, dictationUploads });
   await screenshot(cdp, path.join(OUT_DIR, "dictation-draft.png"));
   check("D5-manual-pause-preserved", await cdp.evaluate(`document.querySelector("video").paused`));

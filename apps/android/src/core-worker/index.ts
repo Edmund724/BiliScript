@@ -80,8 +80,8 @@ const biliscriptCore = {
   confirmDictation(key: string) {
     return confirmDictation(this.storage, key);
   },
-  transcribeDictation(key: string, pcmBase64: string) {
-    return transcribeDictation(this.storage, this.http, key, __winterUnbase64(pcmBase64));
+  transcribeDictation(key: string, pcmBase64: string, before: string, after: string) {
+    return transcribeDictation(this.storage, this.http, key, __winterUnbase64(pcmBase64), before, after);
   },
   runSubtitleTask(task: Parameters<typeof runAndroidAsr>[0] & { kind: "asr" }, clip: AiContext, signal?: AbortSignal) {
     return withActiveClipEvictionLock(this.storage, task.clipKey, async () => {
