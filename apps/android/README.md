@@ -1,6 +1,6 @@
 # Android 阅读器
 
-需要 Node.js 24 或更高版本、PATH 上的 pnpm 12、JDK 21、Android SDK Platform 37 和 Build Tools 36.0.0。配置 `JAVA_HOME` 和 `ANDROID_HOME`。在仓库根目录运行以下 PowerShell 命令。
+需要 Node.js 26 LTS、PATH 上的 pnpm 12、JDK 21、Android SDK Platform 37 和 Build Tools 36.0.0。配置 `JAVA_HOME` 和 `ANDROID_HOME`。在仓库根目录运行以下 PowerShell 命令。
 
 ```powershell
 pnpm install --frozen-lockfile
