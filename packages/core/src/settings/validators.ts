@@ -6,6 +6,7 @@ import {
 } from "./current-default-prompts.js";
 import {
   ASR_AUTO_FALLBACK_MODES,
+  CHAT_FOLLOW_UP_MODES,
   CHAT_HISTORY_MAX_COUNT_OPTIONS,
   DEFAULT_SETTINGS,
   DOWNLOAD_FORMAT_VALUES,
@@ -14,6 +15,7 @@ import {
   READER_TABLE_DISPLAY_OPTIONS,
   VIDEO_CACHE_MAX_MB_OPTIONS,
   type AsrAutoFallbackMode,
+  type ChatFollowUpMode,
   type ChatHistoryMaxCount,
   type DetachedWindowMode,
   type DownloadFormat,
@@ -281,6 +283,10 @@ export function normalizeDefaultAiModel(value: unknown): string {
 
 export function normalizeOverviewSummaryMode(value: unknown): OverviewSummaryMode {
   return oneOfString(OVERVIEW_SUMMARY_MODES, value, DEFAULT_SETTINGS.overviewSummaryMode);
+}
+
+export function normalizeChatFollowUpMode(value: unknown): ChatFollowUpMode {
+  return oneOfString(CHAT_FOLLOW_UP_MODES, value, DEFAULT_SETTINGS.chatFollowUpMode);
 }
 
 export { normalizeLiveVoiceSpeed } from "./live-voice-speed.js";

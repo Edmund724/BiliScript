@@ -14,12 +14,9 @@ import type { ChatInputImages, PasteEventLike } from "./chat-input-images.js";
 import { createChatTextViewer } from "./chat-text-viewer.js";
 import { createTextAttachmentChip } from "./render/user-attachments.js";
 
-export const TEXT_ATTACHMENT_STREAMING_REJECT_MESSAGE = "正在生成回答，暂不支持添加文件";
-
 export interface ChatInputTextAttachmentsDeps {
   strip: HTMLElement | null;
   readFile?: (file: File) => Promise<TextAttachmentPart>;
-  isStreaming?: () => boolean;
   onReject: (message: string) => void;
   onPendingChange?: (pending: boolean) => void;
   onChange?: () => void;
@@ -140,10 +137,6 @@ export function createChatInputTextAttachments(deps: ChatInputTextAttachmentsDep
 
   function addFiles(files: readonly File[]): void {
     if (!files.length) return;
-    if (deps.isStreaming?.()) {
-      deps.onReject(TEXT_ATTACHMENT_STREAMING_REJECT_MESSAGE);
-      return;
-    }
     const available = Math.max(0, TEXT_ATTACHMENT_MAX_COUNT - entries.length);
     const accepted = files.slice(0, available).map((file) => {
       const entry: PendingTextAttachmentEntry = { id: nextId++, name: file.name || "untitled.txt", size: file.size || 0, part: null };

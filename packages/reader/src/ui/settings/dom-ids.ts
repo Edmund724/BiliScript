@@ -119,6 +119,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   overviewAiChapters: "overviewAiChapters",
   summaryIncludeComments: "summaryIncludeComments",
   summaryIncludeDanmaku: "summaryIncludeDanmaku",
+  chatFollowUpMode: "chatFollowUpMode",
   chatSendOnEnter: "chatSendOnEnter",
   enablePlayerAiQuickAction: "enablePlayerAiQuickAction",
   playerAiActionMode: "playerAiActionMode",

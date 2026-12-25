@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import {
-  IMAGE_STREAMING_REJECT_MESSAGE,
   createChatInputImages,
   type PasteClipboardItem,
   type PasteEventLike
@@ -43,7 +42,6 @@ function fakeCompress(bytes = 1024, data = "QUJD"): Mock<CompressFn> {
 
 function makeRuntime(overrides: {
   compress?: Mock<CompressFn>;
-  isStreaming?: () => boolean;
   onPendingChange?: (pending: boolean) => void;
   focusInput?: () => void;
 } = {}) {
@@ -56,7 +54,6 @@ function makeRuntime(overrides: {
   const images = createChatInputImages({
     strip,
     compress,
-    ...(overrides.isStreaming !== undefined ? { isStreaming: overrides.isStreaming } : {}),
     onReject,
     ...(overrides.onPendingChange !== undefined ? { onPendingChange: overrides.onPendingChange } : {}),
     ...(overrides.focusInput !== undefined ? { focusInput: overrides.focusInput } : {})
@@ -311,32 +308,6 @@ describe("上限拒绝与提示", () => {
     expect(images.count()).toBe(1);
     expect(onReject).toHaveBeenCalledTimes(1);
     expect(onReject).toHaveBeenCalledWith("第 1 张图片：图片解码失败，请换一张图片重试");
-  });
-});
-
-describe("流式闸（发送中不允许再加图）", () => {
-  it("回答生成中粘贴图片：拦截 + 提示，不产出附件项", async () => {
-    const { images, onReject, compress } = makeRuntime({ isStreaming: () => true });
-    const event = makePasteEvent([fileItem(makeFile())]);
-
-    images.handlePaste(event);
-    await flush();
-
-    expect(event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(compress).not.toHaveBeenCalled();
-    expect(images.count()).toBe(0);
-    expect(onReject).toHaveBeenCalledWith(IMAGE_STREAMING_REJECT_MESSAGE);
-  });
-
-  it("回答生成中粘贴纯文本：照旧不拦截（输入框在流式中仍可打字/粘贴）", async () => {
-    const { images, onReject } = makeRuntime({ isStreaming: () => true });
-    const event = makePasteEvent([textItem()]);
-
-    images.handlePaste(event);
-    await flush();
-
-    expect(event.preventDefault).not.toHaveBeenCalled();
-    expect(onReject).not.toHaveBeenCalled();
   });
 });
 
