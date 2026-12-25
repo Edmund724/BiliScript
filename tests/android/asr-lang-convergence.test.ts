@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { encodeWavBytes } from "@biliscript/core/asr/wav-encode";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { runAndroidAsr } from "../../apps/android/src/core-worker/asr";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
@@ -61,7 +62,8 @@ function createAndroidWorkerEnv(transcriptText: string) {
     }
   });
 
-  const samples = new Int16Array(16_000).fill(4096);
+  const peak = 0.125;
+  const samples = new Float32Array(16_000).fill(peak);
   const pcm = new Uint8Array(samples.buffer);
   let reads = 0;
   vi.stubGlobal("__audioOpen", async () => {});
@@ -69,6 +71,10 @@ function createAndroidWorkerEnv(transcriptText: string) {
     reads += 1;
   });
   vi.stubGlobal("__audioTake", () => (reads <= 2 ? pcm : new Uint8Array()));
+  vi.stubGlobal("__audioPeak", () => peak);
+  vi.stubGlobal("__encodeWav", (bytes: Uint8Array, sampleRate: number) =>
+    encodeWavBytes(new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / Float32Array.BYTES_PER_ELEMENT), sampleRate)
+  );
   vi.stubGlobal("__audioClose", () => {});
   vi.stubGlobal("__subtitleProgress", () => {});
 
