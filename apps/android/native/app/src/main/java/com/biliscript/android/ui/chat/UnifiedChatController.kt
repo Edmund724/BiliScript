@@ -70,8 +70,8 @@ internal class UnifiedChatController(
     private var draft by drafts::general
 
     private val chat = ChatSessionEngine(
-        store, scope,
-        isCurrent = { key, id -> contextKey == key && activeConversationId == id && !isNewConversation },
+        store, scope, drafts.generalFollowUps,
+        isCurrent = { key, id -> video.value == null && contextKey == key && activeConversationId == id && !isNewConversation },
         onStarted = { _, task ->
             onRequestNotificationPermission()
             activeConversationId = task.conversationId.orEmpty()
@@ -120,12 +120,14 @@ internal class UnifiedChatController(
     }
 
     fun close() {
+        chat.pauseFollowUps()
         video.value?.close()
         scope.cancel()
     }
 
     fun openVideoForChat(route: ReaderRoute) {
         if (route.input.isBlank() && route.clipKey.isBlank()) return
+        chat.pauseFollowUps()
         val existing = video.value
         if (existing != null) {
             existing.bindRoute(route)
@@ -177,6 +179,8 @@ internal class UnifiedChatController(
         val targetContextKey = summary.contextKey.ifBlank { GENERAL_CHAT_CONTEXT_KEY }
         scope.launch {
             store.deleteConversation(summary.id, targetContextKey).getOrElse { return@launch }
+            val queues = if (targetContextKey == contextKey) drafts.generalFollowUps else drafts.reader.followUps
+            queues.delete(targetContextKey, summary.id)
             val reader = video.value
             if (reader != null && reader.state.value.session.clipKey == targetContextKey) {
                 if (reader.state.value.session.conversationId == summary.id) reader.startNewConversation()
@@ -225,6 +229,8 @@ internal class UnifiedChatController(
         publishState()
     }
 
+    fun followUpActions() = chat.followUpActions(ChatTarget(contextKey, activeConversationId, null), draft, ::updateDraft)
+
     fun sendMessage() {
         chat.send(sendTarget() ?: return, draft, null) { draft = it }
     }
@@ -246,6 +252,7 @@ internal class UnifiedChatController(
 
     fun cancelTask(requestId: String) {
         val targetKey = contextKey.takeIf { it.isNotBlank() } ?: return
+        if (chat.requestId == requestId) chat.pauseFollowUps()
         scope.launch {
             store.cancelTask(targetKey, requestId)
         }
@@ -309,12 +316,12 @@ internal class UnifiedChatController(
                 chat.complete()
                 activeConversationId = event.conversationId.ifBlank { activeConversationId }
                 if (activeConversationId.isNotBlank()) isNewConversation = false
-                finishChat(eventContextKey, event.requestId, activeConversationId)
+                finishChat(eventContextKey, event.requestId, activeConversationId, cancelled = false)
             }
             is ReaderUiEvent.Cancelled -> {
                 if (!chat.matchesTerminal(event.requestId)) return
                 chat.complete()
-                finishChat(eventContextKey, event.requestId, chatStream.value?.conversationId ?: activeConversationId)
+                finishChat(eventContextKey, event.requestId, chatStream.value?.conversationId ?: activeConversationId, cancelled = true)
             }
             is ReaderUiEvent.Failed -> {
                 if (!chat.matchesTerminal(event.requestId)) return
@@ -325,7 +332,7 @@ internal class UnifiedChatController(
         publishState()
     }
 
-    private suspend fun finishChat(key: String, requestId: String, id: String) {
+    private suspend fun finishChat(key: String, requestId: String, id: String, cancelled: Boolean) {
         if (id.isNotBlank() && id == activeConversationId) {
             publishState()
             store.loadConversation(id, key).onSuccess { json ->
@@ -337,7 +344,7 @@ internal class UnifiedChatController(
         store.listAllConversations("").onSuccess { list ->
             allConversations = list.sortedByDescending { it.updatedAtMs }
         }
-        if (chat.requestId == requestId) chat.preview.replace(null)
+        chat.finish(requestId, cancelled)
     }
 
     private fun sendTarget(): ChatTarget? =

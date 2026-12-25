@@ -27,6 +27,7 @@ import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { createVideoAnswerFilter, formatDisplayedOverview } from "./video-questions";
 
 declare function __aiEvent(json: string): void;
+declare function __aiTakeSteers(): Promise<string>;
 
 type GenerationTask = Extract<ReaderTask, { kind: "overview" | "chat" }>;
 
@@ -271,6 +272,11 @@ export async function generate(
               return result;
             }
           }),
+      takeSteers: async () => {
+        const messages: Array<{ role: "user"; id: string; content: string }> = JSON.parse(await __aiTakeSteers());
+        if (messages.length) sendEvent({ type: "tool-turn", messages });
+        return messages.map(message => message.content);
+      },
       extraTools: biliTools,
       ...(search ? { webSearch: search } : {}),
       port: {

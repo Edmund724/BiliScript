@@ -3,6 +3,7 @@ package com.biliscript.android.ui.chat
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -78,6 +80,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -217,10 +220,12 @@ internal fun ChatComposerBar(
     modifier: Modifier = Modifier,
     autoFocus: Boolean = false,
     isVideoContext: Boolean = true,
+    followUps: ChatFollowUpActions? = null,
     onModelSelect: ((ChatModelChoice) -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
+    val showFollowUps = followUps != null && draft.hasPayload
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val haptic = LocalHapticFeedback.current
@@ -430,6 +435,18 @@ internal fun ChatComposerBar(
                                 .heightIn(min = BiliScriptTouchMin)
                                 .padding(horizontal = BiliScriptSpacing.detail)
                                 .focusRequester(focusRequester)
+                                .onPreviewKeyEvent {
+                                    val key = it.nativeKeyEvent
+                                    if (!showFollowUps || followUps == null ||
+                                        (key.keyCode != KeyEvent.KEYCODE_ENTER && key.keyCode != KeyEvent.KEYCODE_NUMPAD_ENTER) ||
+                                        !(key.hasModifiers(KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON) ||
+                                            key.hasModifiers(KeyEvent.META_META_ON or KeyEvent.META_SHIFT_ON))
+                                    ) return@onPreviewKeyEvent false
+                                    if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) {
+                                        followUps.submit(!followUps.steerByDefault)
+                                    }
+                                    true
+                                }
                                 .then(sendKeys.modifier)
                                 .onFocusChanged { state ->
                                     if (state.isFocused && !autoFocus) onRequestFullSheet()
@@ -635,7 +652,7 @@ internal fun ChatComposerBar(
                                     overflow = TextOverflow.StartEllipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                if (thinking != null) {
+                                if (thinking != null && !showFollowUps) {
                                     Text(
                                         text = "·",
                                         style = MaterialTheme.typography.labelMedium,
@@ -767,7 +784,7 @@ internal fun ChatComposerBar(
                         }
                     }
 
-                    if (busy && activeTaskRequestId != null) {
+                    if (activeTaskRequestId != null) {
                         IconControl(
                             label = "停止生成",
                             interactive = true,
@@ -780,7 +797,7 @@ internal fun ChatComposerBar(
                                     stateDescription = "处理中"
                                 }
                                 .clickable(role = Role.Button) { onCancelTask(activeTaskRequestId) }
-                                .testTag("reader_chat_send")
+                                .testTag(if (showFollowUps) "reader_chat_stop" else "reader_chat_send")
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -797,19 +814,40 @@ internal fun ChatComposerBar(
                                 )
                             }
                         }
-                    } else {
+                    }
+                    if (showFollowUps && followUps != null) {
+                        BiliTouchIconButton(
+                            onClick = { followUps.submit(!followUps.steerByDefault) },
+                            contentDescription = if (followUps.steerByDefault) "排队" else "立即发送",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.testTag("reader_chat_send_opposite")
+                        ) {
+                            Icon(
+                                if (followUps.steerByDefault) Icons.Outlined.Schedule else Icons.Outlined.ArrowUpward,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (activeTaskRequestId == null || showFollowUps) {
+                        val queue = followUps?.steerByDefault == false
+                        val label = when {
+                            queue -> "排队"
+                            showFollowUps -> "立即发送"
+                            else -> "发送提问"
+                        }
                         val canSend = draft.hasPayload && !busy
                         val trueDisabled = !draft.hasPayload && !busy
                         val circleBg = if (trueDisabled) colors.surface2 else colors.accent
                         val iconTint = if (trueDisabled) colors.textFaint else colors.onAccent
                         IconControl(
-                            label = "发送提问",
+                            label = label,
                             interactive = canSend,
                             modifier = Modifier
                                 .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
                                 .clip(CircleShape)
                                 .semantics {
-                                    contentDescription = "发送提问"
+                                    contentDescription = label
                                     role = Role.Button
                                     if (busy) stateDescription = "处理中"
                                 }
@@ -824,7 +862,7 @@ internal fun ChatComposerBar(
                                     .background(circleBg)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.ArrowUpward,
+                                    imageVector = if (queue) Icons.Outlined.Schedule else Icons.Outlined.ArrowUpward,
                                     contentDescription = null,
                                     tint = iconTint,
                                     modifier = Modifier.size(18.dp)

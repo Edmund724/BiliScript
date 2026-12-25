@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.chat
 
+import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
@@ -26,12 +27,15 @@ internal data class ChatTurn(
     val draft: ChatComposerDraft,
     val messages: List<ChatMessageRecord>,
     val truncate: Boolean,
-    val clearDraft: Boolean
+    val clearDraft: Boolean,
+    val settings: ChatTurnSettings,
+    val queued: Boolean
 )
 
 internal class ChatSessionEngine(
     private val store: ReaderStore,
     private val scope: CoroutineScope,
+    private val followUps: ChatFollowUps,
     private val isCurrent: (String, String) -> Boolean,
     private val onStarted: (String, ActiveTaskItem) -> Unit,
     private val publish: () -> Unit,
@@ -41,21 +45,22 @@ internal class ChatSessionEngine(
 ) {
     private data class Request(
         val record: ChatConversationRecord,
-        val providerId: String?,
-        val model: String?,
-        val thinkingLevel: String?,
-        val displayedOverview: JSONObject?
+        val target: ChatTarget,
+        val settings: ChatTurnSettings,
+        val queued: Boolean
     ) {
         fun payload(requestId: String, confirmed: Boolean) = JSONObject().apply {
             put("clipKey", record.contextKey)
             put("kind", "chat")
             put("requestId", requestId)
             put("conversationId", record.id)
-            put("displayedOverview", displayedOverview)
+            put("displayedOverview", target.displayedOverview)
+            put("search", settings.searchJson())
+            if (queued) put("chatClip", target.clip?.rawClipJson)
             put("messages", JSONArray().apply { record.messages.forEach { put(it.toJson()) } })
-            if (!providerId.isNullOrBlank()) put("providerId", providerId)
-            if (!model.isNullOrBlank()) put("model", model)
-            if (!thinkingLevel.isNullOrBlank()) put("thinkingLevel", thinkingLevel)
+            if (settings.providerId.isNotBlank()) put("providerId", settings.providerId)
+            if (settings.model.isNotBlank()) put("model", settings.model)
+            put("thinkingLevel", settings.thinkingLevel ?: "default")
             if (confirmed) put("costConfirmed", true)
         }
     }
@@ -89,7 +94,13 @@ internal class ChatSessionEngine(
         }
     }
 
+    fun pauseFollowUps() {
+        requestId?.let { store.host.bindChatSteers(it, null) }
+        conversation?.let { followUps.forConversation(it.contextKey, it.id).pause() }
+    }
+
     fun reset() {
+        pauseFollowUps()
         conversation = null
         blockedProviderId = null
         preview.replace(null)
@@ -109,6 +120,7 @@ internal class ChatSessionEngine(
     }
 
     fun fail(message: String, isCostGuard: Boolean = false) {
+        pauseFollowUps()
         preview.replace(null)
         if (isCostGuard || message.startsWith("费用确认：")) {
             costGuard = message
@@ -120,9 +132,65 @@ internal class ChatSessionEngine(
     }
 
     fun complete() {
+        requestId?.let { store.host.bindChatSteers(it, null) }
         preview.flush()
         error = null
         dismissCostGuard()
+    }
+
+    fun finish(requestId: String, cancelled: Boolean) {
+        if (requestId != this.requestId) return
+        preview.replace(null)
+        if (cancelled || messages.lastOrNull()?.id != assistantMessageId(requestId)) {
+            pauseFollowUps()
+            return
+        }
+        drain()
+    }
+
+    fun followUpActions(target: ChatTarget, draft: ChatComposerDraft, consume: (ChatComposerDraft) -> Unit): ChatFollowUpActions? {
+        if (target.conversationId.isBlank()) return null
+        val queue = followUps.forConversation(target.key, target.conversationId)
+        return ChatFollowUpActions(queue, store.settings.value.chatFollowUpMode == "steer", { steer ->
+            if (draft.hasPayload && isCurrent(target.key, target.conversationId)) {
+                queue.enqueue(ChatFollowUp(target, draft, ChatTurnSettings(store.settings.value, draft), steer))
+                consume(draft.cleared())
+                drain()
+            }
+        }, ::drain)
+    }
+
+    private fun drain() {
+        if (requestId != null || costGuard != null) return
+        val record = conversation ?: return
+        if (!isCurrent(record.contextKey, record.id)) return
+        val queue = followUps.forConversation(record.contextKey, record.id)
+        val next = queue.next() ?: return
+        val draft = next.draft.copy(overrideProviderId = next.settings.providerId, overrideModel = next.settings.model)
+        blockedProviderId = providerMissingKey(draft)?.id
+        if (blockedProviderId != null) {
+            queue.pause()
+            publish()
+            return
+        }
+        val turn = ChatTurn(
+            next.target, draft, messages + userMessage(next.target, draft), truncate = false,
+            clearDraft = false, settings = next.settings, queued = true
+        )
+        queue.update(next, null)
+        submitReady(turn) {}
+    }
+
+    private fun takeSteers(id: String, request: Request): JSONArray {
+        val record = conversation ?: return JSONArray()
+        if (requestId != id || request.record.id != record.id || !isCurrent(record.contextKey, record.id)) return JSONArray()
+        val queue = followUps.forConversation(record.contextKey, record.id)
+        val batch = queue.takeSteers(request.settings, request.target)
+        if (batch.isEmpty()) return JSONArray()
+        val additions = batch.map { userMessage(it.target, it.draft) }
+        conversation = record.copy(messages = record.messages + additions)
+        publish()
+        return JSONArray().apply { additions.forEach { put(it.toJson()) } }
     }
 
     private fun providerMissingKey(draft: ChatComposerDraft): ProviderItem? {
@@ -140,6 +208,10 @@ internal class ChatSessionEngine(
     fun send(target: ChatTarget, draft: ChatComposerDraft, quickPrompt: String?, consume: (ChatComposerDraft) -> Unit) {
         val input = if (quickPrompt == null) draft else ChatComposerDraft(text = quickPrompt)
         if (!input.hasPayload) return
+        submit(target, draft, messages + userMessage(target, input), truncate = false, consume = consume.takeIf { quickPrompt == null })
+    }
+
+    private fun userMessage(target: ChatTarget, input: ChatComposerDraft): ChatMessageRecord {
         val text = input.text.trim()
         val quote = input.quote
         val body = when {
@@ -147,7 +219,7 @@ internal class ChatSessionEngine(
             quote != null -> if (target.key == GENERAL_CHAT_CONTEXT_KEY) "请解析这段引用内容。" else "请结合视频内容解析这段引用内容。"
             else -> attachmentPrompt(target)
         }
-        val user = ChatMessageRecord(
+        return ChatMessageRecord(
             id = ChatMessageRecord.newId("user"),
             role = "user",
             content = quote?.toPromptPrefix().orEmpty() + body,
@@ -156,7 +228,6 @@ internal class ChatSessionEngine(
             attachments = input.attachments,
             quote = quote
         )
-        submit(target, draft, messages + user, truncate = false, consume = consume.takeIf { quickPrompt == null })
     }
 
     fun edit(
@@ -202,7 +273,10 @@ internal class ChatSessionEngine(
             publish()
             return
         }
-        val turn = ChatTurn(target, draft, next, truncate, clearDraft = consume != null)
+        val turn = ChatTurn(
+            target, draft, next, truncate, clearDraft = consume != null,
+            settings = ChatTurnSettings(store.settings.value, draft), queued = false
+        )
         if (deferTurn(turn)) return
         submitReady(turn) { consume?.invoke(it) }
     }
@@ -228,9 +302,7 @@ internal class ChatSessionEngine(
             rawExtraJson = existing?.rawExtraJson
         )
         conversation = record
-        val request = Request(
-            record, draft.overrideProviderId, draft.overrideModel, store.settings.value.chatThinkingLevel, target.displayedOverview
-        )
+        val request = Request(record, target, turn.settings, turn.queued)
         if (!truncate) return dispatch(request, confirmed = false)
         publish()
         scope.launch {
@@ -252,6 +324,7 @@ internal class ChatSessionEngine(
         costGuard = null
         pending = request
         preview.replace(task)
+        store.host.bindChatSteers(task.requestId) { takeSteers(task.requestId, request) }
         onStarted(key, task)
         publish()
         scope.launch {
@@ -259,8 +332,10 @@ internal class ChatSessionEngine(
                 prepareContext(key)
                 store.startTask(request.payload(task.requestId, confirmed)).getOrThrow()
             } catch (cancelled: CancellationException) {
+                store.host.bindChatSteers(task.requestId, null)
                 throw cancelled
             } catch (failure: Exception) {
+                store.host.bindChatSteers(task.requestId, null)
                 onStartFailed(task.requestId)
                 if (requestId == task.requestId) {
                     if (isCurrent(key, record.id)) {

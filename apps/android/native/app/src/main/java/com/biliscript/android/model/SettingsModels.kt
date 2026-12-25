@@ -102,6 +102,7 @@ internal data class MobileSettings(
     val overviewSummaryMode: String = "fast",
     val summaryIncludeComments: Boolean = false,
     val summaryIncludeDanmaku: Boolean = false,
+    val chatFollowUpMode: String = "queue",
     val chatSendOnEnter: Boolean = true,
     val enableCostGuard: Boolean = false,
     // Subtitles & ASR
@@ -146,6 +147,7 @@ internal data class MobileSettings(
         putIfChanged("overviewSummaryMode", overviewSummaryMode, previous?.overviewSummaryMode)
         putIfChanged("summaryIncludeComments", summaryIncludeComments, previous?.summaryIncludeComments)
         putIfChanged("summaryIncludeDanmaku", summaryIncludeDanmaku, previous?.summaryIncludeDanmaku)
+        putIfChanged("chatFollowUpMode", chatFollowUpMode, previous?.chatFollowUpMode)
         putIfChanged("chatSendOnEnter", chatSendOnEnter, previous?.chatSendOnEnter)
         putIfChanged("enableCostGuard", enableCostGuard, previous?.enableCostGuard)
         putIfChanged("subtitleTranslateProviderId", subtitleTranslateProviderId, previous?.subtitleTranslateProviderId)
@@ -195,6 +197,7 @@ internal data class MobileSettings(
                     .takeIf { it == "deep" } ?: "fast",
                 summaryIncludeComments = json.optBooleanOrDefault("summaryIncludeComments", defaults.summaryIncludeComments),
                 summaryIncludeDanmaku = json.optBooleanOrDefault("summaryIncludeDanmaku", defaults.summaryIncludeDanmaku),
+                chatFollowUpMode = json.optStringOrDefault("chatFollowUpMode", defaults.chatFollowUpMode),
                 chatSendOnEnter = json.optBooleanOrDefault("chatSendOnEnter", defaults.chatSendOnEnter),
                 enableCostGuard = json.optBooleanOrDefault("enableCostGuard", defaults.enableCostGuard),
                 subtitleTranslateProviderId = json.optStringOrDefault(

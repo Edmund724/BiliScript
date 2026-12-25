@@ -94,6 +94,7 @@ const ANDROID_BACKUP_FIELD_KEYS = [
   "overviewSummaryMode",
   "summaryIncludeComments",
   "summaryIncludeDanmaku",
+  "chatFollowUpMode",
   "chatSendOnEnter",
   "enableCostGuard",
   "subtitleTranslateProviderId",
@@ -411,6 +412,11 @@ export async function generationConfig(
   const config = await read(this.storage);
   const { ai, search } = config;
   const settings = resolveSettings(config);
+  if (task.kind === "chat" && task.search) {
+    settings.webSearchEnabled = task.search.webSearchEnabled;
+    settings.activeSearchProviderId = task.search.activeSearchProviderId;
+    settings.allowPaidSearchProviders &&= task.search.allowPaidSearchProviders;
+  }
   const { provider, model } = resolveGenerationModel(ai, settings, task);
   if (!model) throw new Error("请在设置中为 AI 平台选择模型。");
   const searchProviders = search.flatMap(item => {
