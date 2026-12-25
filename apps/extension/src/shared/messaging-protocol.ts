@@ -497,6 +497,10 @@ export type FetchJsonMessage = { type: "fetch-json"; url?: string; timeoutMs?: n
 export type FetchJsonResponse =
   | { ok: true; data: unknown }
   | { ok: false; error?: string };
+export type FetchDanmakuSegmentMessage = { type: "fetch-danmaku-segment"; cid: string; segmentIndex: number };
+export type FetchDanmakuSegmentResponse =
+  | { ok: true; dataBase64: string }
+  | { ok: false; error?: string };
 
 export type { ProviderListEntry };
 export type AsrProviderListEntry = AsrProvider & { hasSavedKey: boolean; tencentAppId?: string };
@@ -1302,6 +1306,7 @@ export type BackgroundMessage =
   | EnsureOffscreenChatMessage
   | PlayerAiQuickActionMessage
   | FetchJsonMessage
+  | FetchDanmakuSegmentMessage
   | AiProvidersListMessage
   | AiPresetsListMessage
   | GetAiProviderKeyMessage
@@ -1760,6 +1765,12 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   "fetch-json": registerBackgroundMessage<FetchJsonMessage, FetchJsonResponse>({
     reply: "branch",
     shape: (message) => hasOptUrl(message) && isOptFinite(message.timeoutMs)
+  }),
+  "fetch-danmaku-segment": registerBackgroundMessage<FetchDanmakuSegmentMessage, FetchDanmakuSegmentResponse>({
+    reply: "async",
+    shape: ({ cid, segmentIndex }) =>
+      typeof cid === "string" && /^[1-9]\d{0,19}$/.test(cid) &&
+      typeof segmentIndex === "number" && Number.isSafeInteger(segmentIndex) && segmentIndex > 0
   }),
   "ai-providers-list": registerBackgroundMessage<AiProvidersListMessage, AiProvidersListResponse>({
     reply: "async"

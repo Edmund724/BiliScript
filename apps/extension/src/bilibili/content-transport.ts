@@ -1,6 +1,16 @@
+import type { DanmakuBinaryTransport } from "@biliscript/core/bilibili/danmaku";
+import { base64ToBytes } from "@biliscript/core/shared/bytes";
 import { isExtensionContextInvalidated, toReadableText } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isBiliUrl, type JsonRequestOptions } from "@biliscript/core/bilibili/gateway-core";
+
+export const contentFetchDanmakuSegment: DanmakuBinaryTransport = async (cid, segmentIndex, signal) => {
+  signal?.throwIfAborted();
+  const resp = await sendRuntimeMessage({ type: "fetch-danmaku-segment", cid, segmentIndex });
+  signal?.throwIfAborted();
+  if (!resp.ok) throw new Error(toReadableText(resp.error, "后台未能获取弹幕分段，请重试。"));
+  return base64ToBytes(resp.dataBase64);
+};
 
 export async function contentFetchJson(url: string, options?: JsonRequestOptions): Promise<unknown> {
   if (!isBiliUrl(url)) {

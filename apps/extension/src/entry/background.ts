@@ -1,4 +1,5 @@
 import { VIDEO_TAGS_TIMEOUT_MS } from "@biliscript/core/bilibili/gateway-core";
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { PRESETS, ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
@@ -89,7 +90,7 @@ import { createSubtitleCacheHandler } from "../subtitle/subtitle-cache-handler.j
 import { defaultSubtitleIdbStore } from "../subtitle/idb-store.js";
 import { migrateLegacyLocalStorageToIdb } from "../subtitle/storage-migration.js";
 import { handleLiveVoiceFallback } from "../live/live-voice-fallback-handler.js";
-import { bgFetchJson, isBiliUrl } from "../bilibili/bg-transport.js";
+import { bgFetchJson, fetchDanmakuSegmentBytes, isBiliUrl } from "../bilibili/bg-transport.js";
 import { createHostPermissionHandlers } from "../core/host-permission-handlers.js";
 import {
   ALL_URLS_MATCH_PATTERN,
@@ -762,6 +763,11 @@ const messageHandlerTable = {
   "ensure-offscreen-chat": handleEnsureOffscreenChat,
   "player-ai-quick-action": handlePlayerAiQuickAction,
   "fetch-json": handleFetchJson,
+  "fetch-danmaku-segment": ({ cid, segmentIndex }, _sender, reply) => withOkResponse(
+    fetchDanmakuSegmentBytes(cid, segmentIndex, AbortSignal.timeout(10_000))
+      .then((bytes) => ({ ok: true, dataBase64: bytesToBase64(bytes) })),
+    reply
+  ),
   "ai-providers-list": aiProviderHandlers.list,
   "ai-presets-list": handleAiPresetsList,
   "get-ai-provider-key": aiProviderHandlers.get,

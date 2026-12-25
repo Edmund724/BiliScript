@@ -65,6 +65,7 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "download-note-artifact": "branch",
   "player-ai-quick-action": "branch",
   "fetch-json": "branch",
+  "fetch-danmaku-segment": "async",
   "get-ai-provider-key": "branch",
   "offload-task": "branch",
   "youtube-page-snapshot": "branch",
@@ -104,6 +105,7 @@ const SHAPE_REGISTERED_TYPES = [
   "dictation-source",
   "download-note-artifact",
   "ensure-offscreen-chat",
+  "fetch-danmaku-segment",
   "fetch-json",
   "get-ai-provider-key",
   "live-providers-delete",
@@ -195,6 +197,18 @@ describe("SW 消息注册表：payload 最小 schema 判据", () => {
       .filter((type) => typeof BACKGROUND_MESSAGE_REGISTRY[type].shape === "function")
       .sort();
     expect(withShape).toEqual(SHAPE_REGISTERED_TYPES);
+  });
+
+  it("弹幕分段只接受数字 CID 和从 1 起算的安全整数分段号", () => {
+    const shape = shapeOf("fetch-danmaku-segment");
+    const request = { type: "fetch-danmaku-segment", cid: "42393338874", segmentIndex: 1 };
+    expect(shape(request)).toBe(true);
+    expect(shape({ ...request, cid: "0" })).toBe(false);
+    expect(shape({ ...request, cid: "42&oid=1" })).toBe(false);
+    expect(shape({ ...request, segmentIndex: 0 })).toBe(false);
+    expect(shape({ ...request, segmentIndex: 1.5 })).toBe(false);
+    expect(shape({ ...request, segmentIndex: "1" })).toBe(false);
+    expect(shape({ ...request, segmentIndex: Number.MAX_SAFE_INTEGER + 1 })).toBe(false);
   });
 
   it("save-settings：settings 缺省 / null / 非数组对象合法，字符串与数组非法", () => {

@@ -15,6 +15,7 @@ import { buildMessages } from "@biliscript/core/ai/context";
 import { serializeDanmakuSummary } from "@biliscript/core/ai/tool-loop";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import {
   computeContextStateSignature,
   createReaderContextPayload
@@ -83,7 +84,7 @@ function encodeDanmakuElem(elem: {
   return new Uint8Array(bytes);
 }
 
-function encodeDmSegMobileReply(elems: Parameters<typeof encodeDanmakuElem>[0][]): Uint8Array {
+function encodeDmSegMobileReply(elems: Parameters<typeof encodeDanmakuElem>[0][]): Uint8Array<ArrayBuffer> {
   const bytes: number[] = [];
   for (const elem of elems) {
     bytes.push(...encodeLengthDelimited(1, encodeDanmakuElem(elem)));
@@ -391,20 +392,20 @@ describe("B 站弹幕受控并发拉取、风控错误与站点/开关门控", (
     let maxActive = 0;
     const requestedUrls: string[] = [];
 
-    const transport = vi.fn(async (url: string) => {
-      requestedUrls.push(url);
+    const fetchImpl: typeof fetch = async (url) => {
+      requestedUrls.push(String(url));
       active += 1;
       maxActive = Math.max(maxActive, active);
       await Promise.resolve();
       active -= 1;
-      return encodeDmSegMobileReply([
+      return new Response(encodeDmSegMobileReply([
         { progress: 10000, mode: 1, midHash: "12345678", content: `分片弹幕 ${requestedUrls.length}`, likes: 8 }
-      ]);
-    });
+      ]));
+    };
 
     const outcome = await fetchBiliDanmakuResult(
       { cid: "998877", durationSeconds: 18_000, concurrency: 3 },
-      { fetchSegmentBytes: transport }
+      { http: createBrowserHttpStreamPort({ fetchImpl }) }
     );
 
     expect(outcome.status).toBe("present");
@@ -415,9 +416,7 @@ describe("B 站弹幕受控并发拉取、风控错误与站点/开关门控", (
     const failed = await fetchBiliDanmakuResult(
       { cid: "998877", durationSeconds: 300 },
       {
-        fetchSegmentBytes: vi.fn(async () => {
-          throw new Error("B 站风控限制（HTTP 412）");
-        })
+        http: createBrowserHttpStreamPort({ fetchImpl: async () => new Response(null, { status: 412 }) })
       }
     );
     expect(failed.status).toBe("fetch_failed");

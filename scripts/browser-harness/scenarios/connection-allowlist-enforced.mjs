@@ -404,6 +404,12 @@ async function installSiteFetchHooks(pageCdp, browserCdp) {
 }
 
 const handledSwReqIds = new Set();
+const danmakuRequests = [];
+const danmakuText = "DMFixture";
+const danmakuContent = Buffer.from(danmakuText);
+const danmakuElem = [16, 232, 7, 24, 1, 58, danmakuContent.length, ...danmakuContent, 120, 1];
+const danmakuReply = Buffer.from([10, danmakuElem.length, ...danmakuElem]).toString("base64");
+let overviewReceivedDanmaku = false;
 
 function installSwFixtures(handle) {
   const { cdp, sessionId } = handle;
@@ -415,6 +421,28 @@ function installSwFixtures(handle) {
       if (handledSwReqIds.has(requestId)) return;
       handledSwReqIds.add(requestId);
       try {
+        if (url.startsWith("https://api.bilibili.com/x/v2/dm/web/seg.so?")) {
+          const query = new URL(url).searchParams;
+          await cdp.send("Fetch.fulfillRequest", {
+            requestId,
+            responseCode: 200,
+            responseHeaders: [{ name: "content-type", value: "application/octet-stream" }],
+            body: danmakuReply
+          }, sessionId);
+          danmakuRequests.push({
+            method: params.request.method, type: query.get("type"), cid: query.get("oid"), segment: query.get("segment_index")
+          });
+          return;
+        }
+        if (url.startsWith("https://api.bilibili.com/x/v2/reply/main?")) {
+          await cdp.send("Fetch.fulfillRequest", {
+            requestId,
+            responseCode: 200,
+            responseHeaders: [{ name: "content-type", value: "application/json" }],
+            body: Buffer.from(JSON.stringify({ code: 0, data: { replies: [] } })).toString("base64")
+          }, sessionId);
+          return;
+        }
         if (/x\/web-interface\/view/.test(url)) {
           await cdp.send(
             "Fetch.fulfillRequest",
@@ -467,6 +495,7 @@ function installSwFixtures(handle) {
           return;
         }
         if (url.includes("/chat/completions")) {
+          overviewReceivedDanmaku ||= Boolean(params.request.postData?.includes(danmakuText));
           await cdp.send(
             "Fetch.fulfillRequest",
             {
@@ -520,6 +549,7 @@ function installOffscreenFixtures(cdp) {
       const url = params.request?.url || "";
       try {
         if (url.includes("/chat/completions")) {
+          overviewReceivedDanmaku ||= Boolean(params.request.postData?.includes(danmakuText));
           await cdp.send("Fetch.fulfillRequest", {
             requestId: params.requestId,
             responseCode: 200,
@@ -1040,6 +1070,11 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
     childSnap.innerHeight >= 320 &&
     Boolean(openerRestored);
   check(`${site}.detached-window-works`, detachedOk, { childSnap, openerRestored });
+  if (site === "bilibili") {
+    check("bilibili.background-danmaku", danmakuRequests.length > 0 && danmakuRequests.every(
+      (request) => request.method === "GET" && request.type === "1" && request.cid === String(BILI_CID) && request.segment === "1"
+    ) && overviewReceivedDanmaku, { danmakuRequests, overviewReceivedDanmaku });
+  }
 
   await pauseAndCleanMedia(page.cdp, true);
 

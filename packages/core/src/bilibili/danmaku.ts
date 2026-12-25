@@ -12,7 +12,7 @@ import {
 export const DANMAKU_SEG_API = "https://api.bilibili.com/x/v2/dm/web/seg.so";
 export const DEFAULT_DANMAKU_CONCURRENCY = 4;
 
-export type DanmakuBinaryTransport = (url: string, signal?: AbortSignal) => Promise<Uint8Array>;
+export type DanmakuBinaryTransport = (cid: string, segmentIndex: number, signal?: AbortSignal) => Promise<Uint8Array>;
 
 export interface FetchBiliDanmakuOptions {
   cid: string | number;
@@ -75,9 +75,9 @@ function readHeaderCaseInsensitive(
 }
 
 export function createHttpStreamDanmakuTransport(http: HttpStreamPort): DanmakuBinaryTransport {
-  return async (url: string, signal?: AbortSignal): Promise<Uint8Array> => {
+  return async (cid, segmentIndex, signal) => {
     const response = await http.request({
-      url,
+      url: buildDanmakuSegmentUrl(cid, segmentIndex),
       method: "GET",
       credentials: "include",
       ...(signal ? { signal } : {})
@@ -148,9 +148,8 @@ export async function fetchBiliDanmakuResult(
           if (segIndex === undefined) {
             return;
           }
-          const url = buildDanmakuSegmentUrl(cid, segIndex);
           try {
-            const bytes = await transport(url, options.signal);
+            const bytes = await transport(cid, segIndex, options.signal);
             segments[segIndex - 1] = decodeDmSegMobileReply(bytes);
             succeeded.add(segIndex);
           } catch (error) {

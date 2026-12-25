@@ -27,7 +27,7 @@ export const bgFetchJson: JsonTransport = (url, options) => {
   return bgJsonTransport(url, options);
 };
 
-export const fetchDanmakuSegmentBytes: DanmakuBinaryTransport = (url, signal) => {
+export const fetchDanmakuSegmentBytes: DanmakuBinaryTransport = (cid, segmentIndex, signal) => {
   if (!bgDanmakuTransport) {
     bgDanmakuTransport = createHttpStreamDanmakuTransport(
       createBrowserHttpStreamPort({
@@ -35,5 +35,5 @@ export const fetchDanmakuSegmentBytes: DanmakuBinaryTransport = (url, signal) =>
       })
     );
   }
-  return bgDanmakuTransport(url, signal);
+  return bgDanmakuTransport(cid, segmentIndex, signal);
 };
