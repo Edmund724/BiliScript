@@ -27,6 +27,7 @@ export const FETCH_VIDEO_CONTEXT_TOOL_NAME = "fetch_video_context";
 
 export const MAX_SEARCH_WATCHED_LIBRARY_CALLS_PER_TURN = 3;
 export const MAX_FETCH_VIDEO_CONTEXT_CALLS_PER_TURN = 3;
+const MAX_EXPANSION_TERMS = 4;
 
 export const SEARCH_WATCHED_LIBRARY_TOOL: ChatToolDefinition = {
   type: "function",
@@ -39,7 +40,12 @@ export const SEARCH_WATCHED_LIBRARY_TOOL: ChatToolDefinition = {
       properties: {
         query: {
           type: "string",
-          description: "检索关键词或语义查询语句"
+          description: "保留用户原词、数字和型号的检索关键词"
+        },
+        expansionTerms: {
+          type: "array",
+          items: { type: "string" },
+          description: `有明确别名、同义词或常用译名时，在本次调用中补充最多 ${MAX_EXPANSION_TERMS} 个短词。不要猜测答案。`
         },
         limit: {
           type: "number",
@@ -170,6 +176,11 @@ export function createCrossVideoToolRuntime(deps: CreateCrossVideoToolRuntimeDep
         return { content: "search_watched_library 缺少有效的检索关键词 query。" };
       }
       const limit = typeof ctx.parsedArgs?.limit === "number" ? ctx.parsedArgs.limit : undefined;
+      const rawTerms = ctx.parsedArgs?.expansionTerms;
+      const expansionTerms = Array.isArray(rawTerms)
+        ? rawTerms.slice(0, MAX_EXPANSION_TERMS)
+          .filter((term): term is string => typeof term === "string" && term.length <= 32)
+        : [];
       const includeHighlights =
         typeof ctx.parsedArgs?.includeHighlights === "boolean" ? ctx.parsedArgs.includeHighlights : true;
       const videoFilter =
@@ -190,6 +201,7 @@ export function createCrossVideoToolRuntime(deps: CreateCrossVideoToolRuntimeDep
             ? await deps.subtitleSegmentationStrategy()
             : deps.subtitleSegmentationStrategy;
         const result = await searchWatchedLibrary(query, deps.store, {
+          expansionTerms,
           ...(limit !== undefined ? { limit } : {}),
           includeHighlights,
           ...(videoFilter ? { videoFilter } : {}),

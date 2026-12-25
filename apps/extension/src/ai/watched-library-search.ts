@@ -20,6 +20,7 @@ import type {
 import { buildVideoDeepLink, extractYoutubeIdFromAnyInput } from "@biliscript/core/ai/cross-video-types";
 import {
   buildL0SemanticChunks,
+  DEFAULT_QUERY_EXPANSION_WEIGHT,
   normalizeL0SubtitleLines,
   tokenizeDualGranularity
 } from "@biliscript/core/ai/l0-bm25";
@@ -52,6 +53,7 @@ export interface WatchedLibraryHit {
 }
 
 export interface SearchWatchedLibraryOptions {
+  expansionTerms?: readonly string[];
   limit?: number;
   includeHighlights?: boolean;
   videoFilter?: string;
@@ -628,6 +630,7 @@ function collectHighlightCandidates(
 
 function scoreHybridCandidates(
   query: string,
+  expansionTerms: readonly string[],
   candidates: readonly CandidateDocument[],
   limit: number
 ): WatchedLibraryHit[] {
@@ -637,12 +640,16 @@ function scoreHybridCandidates(
 
   const queryLower = cleanQuery.toLowerCase();
   const queryVec = embedTextToContinuousVector(cleanQuery);
-  const queryTokens = tokenizeDualGranularity(cleanQuery);
   const queryTermWeights = new Map<string, number>();
-  for (const tok of queryTokens) {
-    const prev = queryTermWeights.get(tok.key) ?? 0;
-    if (tok.weight > prev) {
-      queryTermWeights.set(tok.key, tok.weight);
+  for (const tok of tokenizeDualGranularity(cleanQuery)) {
+    queryTermWeights.set(tok.key, tok.weight);
+  }
+  const numericKeys = [...queryTermWeights.keys()].filter((key) => /\d/.test(key));
+  for (const term of expansionTerms) {
+    for (const tok of tokenizeDualGranularity(term)) {
+      if (!queryTermWeights.has(tok.key)) {
+        queryTermWeights.set(tok.key, tok.weight * DEFAULT_QUERY_EXPANSION_WEIGHT);
+      }
     }
   }
 
@@ -707,7 +714,8 @@ function scoreHybridCandidates(
     }
     let score = 0;
     if (lRank !== undefined) {
-      score += 1 / (RRF_K + lRank);
+      const matchesNumbers = numericKeys.length > 0 && numericKeys.every((key) => item.doc.termFreqs.has(key));
+      score += (matchesNumbers ? 1.25 : 1) / (RRF_K + lRank);
     }
     if (vRank !== undefined) {
       score += 0.9 / (RRF_K + vRank);
@@ -846,7 +854,7 @@ export async function searchWatchedLibrary(
     ? collectHighlightCandidates(highlights, lookup, filterLower, candidates)
     : 0;
 
-  const hits = scoreHybridCandidates(cleanQuery, candidates, limit);
+  const hits = scoreHybridCandidates(cleanQuery, options.expansionTerms ?? [], candidates, limit);
   const formattedContent = formatWatchedLibraryResult(
     cleanQuery,
     scannedVideos,

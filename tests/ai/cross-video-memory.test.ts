@@ -186,6 +186,47 @@ describe("跨视频目标解析与深链构造", () => {
 });
 
 describe("search_watched_library 跨视频混合检索", () => {
+  it("用别名和同义词召回与原查询没有共同词的字幕", async () => {
+    const store = makeMemoryStore({
+      pages: [
+        makePageRecord("BV1zz411c7mA", "201", [
+          { from: 12, to: 18, content: "上海住宿每晚 600 元。" }
+        ])
+      ]
+    });
+    const runtime = createCrossVideoToolRuntime({ store, biliTransport: vi.fn(), tabBridge: makeEmptyTabBridge() });
+    const search = runtime.descriptors.find((tool) => tool.name === SEARCH_WATCHED_LIBRARY_TOOL_NAME)!;
+    const parsedArgs = { query: "魔都 酒店", expansionTerms: ["上海", "住宿"] };
+    const rawArguments = JSON.stringify(parsedArgs);
+    const result = await search.execute({
+      call: { id: "alias", type: "function", function: { name: search.name, arguments: rawArguments } },
+      rawArguments,
+      parsedArgs,
+      hopIndex: 0,
+      emitStatus: vi.fn(),
+      emitNotice: vi.fn()
+    });
+    expect(result.content).toContain("上海住宿每晚 600 元");
+  });
+
+  it("优先返回门牌号一致的原文，避免相似措辞和部分数字匹配干扰", async () => {
+    const store = makeMemoryStore({
+      pages: [
+        makePageRecord("BV1zz411c7mB", "202", [
+          { from: 10, to: 15, content: "魔都南京西路 188 号住酒店，一晚 900 元。" }
+        ]),
+        makePageRecord("BV1zz411c7mC", "203", [
+          { from: 12, to: 18, content: "上海南京西路 88 号，住宿 600 元。" }
+        ])
+      ]
+    });
+    const result = await searchWatchedLibrary("魔都南京西路 88 号住酒店", store, {
+      expansionTerms: ["上海", "住宿"],
+      limit: 1
+    });
+    expect(result.hits[0]?.excerpt).toContain("88 号，住宿 600 元");
+  });
+
   it("跨多支双站缓存视频、概览摘要与高亮批注召回相关证据并附带标题与深链", async () => {
     clearWatchedLibraryVectorCacheForTests();
     const ytBvid = encodeVideoStorageBvid("youtube", "abcDEF12345");
