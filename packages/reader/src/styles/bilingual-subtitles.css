@@ -324,14 +324,15 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-bi
   position: relative;
   display: block;
   margin-top: var(--bs-gap-detail);
-  font-size: var(--biliscript-font-size-sm);
-  line-height: 18px;
+  font-size: var(--biliscript-font-size-base);
+  line-height: var(--biliscript-reader-subtitle-line-height);
   color: var(--biliscript-reader-faint);
 }
 
 #biliscript-reading-view .biliscript-reading-text .biliscript-reading-subtext > .biliscript-speech-btn {
   position: absolute;
-  top: -3px;
+  font: inherit;
+  top: calc((1lh - var(--biliscript-line-action-size)) / 2);
   right: calc(-1 * (var(--bs-gap-item) + var(--biliscript-line-actions-width, 24px)));
 }
 

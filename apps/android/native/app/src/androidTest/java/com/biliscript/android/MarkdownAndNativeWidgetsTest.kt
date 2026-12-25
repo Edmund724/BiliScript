@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -227,6 +228,22 @@ class MarkdownAndNativeWidgetsTest {
         composeRule.runOnIdle { video.value = "B" }
         composeRule.onNodeWithText("[01:25]").performFirstLinkClick()
         assertEquals(listOf("B" to 85.0), jumps)
+    }
+
+    @Test
+    fun markdownHeadingGroupsWithTheFollowingParagraph() {
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                MarkdownView("上一节正文\n\n### 字幕导出\n\n选择格式\n\n保存文件")
+            }
+        }
+        val previous = composeRule.onNodeWithText("上一节正文").getUnclippedBoundsInRoot()
+        val heading = composeRule.onNodeWithText("字幕导出").getUnclippedBoundsInRoot()
+        val first = composeRule.onNodeWithText("选择格式").getUnclippedBoundsInRoot()
+        val second = composeRule.onNodeWithText("保存文件").getUnclippedBoundsInRoot()
+        val paragraphGap = second.top - first.bottom
+        assertTrue(heading.top - previous.bottom > paragraphGap)
+        assertTrue(first.top - heading.bottom < paragraphGap)
     }
 
     @Test

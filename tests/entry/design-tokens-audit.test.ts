@@ -538,14 +538,11 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       expect(gateCss).not.toMatch(/--biliscript-font-size-(?:2xs|xs)\b/);
     });
 
-    it("所有语义字阶令牌均挂接 --biliscript-reader-font-scale 进行等比缩放", () => {
+    it.each(["sm", "base", "md", "lg", "xl"])("语义字阶 %s 同时应用字号缩放和下限补偿", token => {
       const gateCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader-gate.css"));
-      const scaleTokens = ["sm", "base", "md", "lg", "xl"];
-
-      for (const token of scaleTokens) {
-        const regex = new RegExp(`--biliscript-font-size-${token}:\\s*calc\\(var\\(--biliscript-primitive-font-size-[^)]+\\)\\s*\\*\\s*var\\(--biliscript-reader-font-scale,\\s*1\\)\\);`);
-        expect(gateCss, `--biliscript-font-size-${token} 必须接入 font-scale 联动`).toMatch(regex);
-      }
+      const expression = gateCss.match(new RegExp(`--biliscript-font-size-${token}:([^;]+);`))?.[1];
+      expect(expression).toContain("var(--biliscript-reader-font-scale)");
+      expect(expression).toContain("var(--biliscript-font-floor-offset)");
     });
 
     it("所有组件级字号令牌均消费可缩放的语义字阶令牌", () => {

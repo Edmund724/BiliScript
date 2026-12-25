@@ -23,6 +23,14 @@
   text-wrap: pretty;
 }
 
+:where(#biliscript-reading-view) .markdown-body :is(h5, h6) {
+  font-size: var(--biliscript-font-size-base);
+}
+
+:where(#biliscript-reading-view) .markdown-body :is(code, pre) {
+  font-size: max(var(--biliscript-font-size-sm), 0.85em);
+}
+
 #biliscript-reading-view .markdown-body .biliscript-md-arrow {
   font-family: "Segoe UI Symbol", "Noto Sans Symbols", "Apple Symbols", sans-serif;
 }

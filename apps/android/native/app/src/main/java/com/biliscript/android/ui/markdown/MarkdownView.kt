@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -152,11 +153,16 @@ private fun MarkdownBlocksColumn(
     inlineStyle: MarkdownInlineStyle,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-    ) {
+    Column(modifier = modifier) {
         blocks.forEachIndexed { index, block ->
+            if (index > 0) {
+                val gap = when {
+                    block is MarkdownBlock.Heading -> BiliScriptSpacing.group
+                    blocks[index - 1] is MarkdownBlock.Heading -> BiliScriptSpacing.detail
+                    else -> BiliScriptSpacing.item
+                }
+                Spacer(Modifier.height(gap))
+            }
             MarkdownBlockView(
                 block = block,
                 isStreaming = isStreaming && index == blocks.lastIndex,
@@ -206,9 +212,7 @@ private fun MarkdownBlockView(
                 text = annotated,
                 style = headingStyle,
                 color = headingColor,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = if (block.level <= 2) BiliScriptSpacing.detail else 0.dp)
+                modifier = Modifier.fillMaxWidth()
             )
         }
 

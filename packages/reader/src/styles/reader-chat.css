@@ -1639,6 +1639,14 @@
     color: var(--biliscript-reader-accent);
   }
 
+  :is(.chat-msg-assistant-body, .chat-note-draft-preview) :is(p, li, blockquote) {
+    text-autospace: normal;
+  }
+
+  :is(.chat-msg-assistant-body, .chat-note-draft-preview) :is(code, pre, kbd, .chat-timestamp-link, .biliscript-md-math) {
+    text-autospace: no-autospace;
+  }
+
   .chat-msg-assistant p {
     margin: 0 0 var(--biliscript-chat-paragraph-spacing, var(--biliscript-space-md));
     text-wrap: pretty;

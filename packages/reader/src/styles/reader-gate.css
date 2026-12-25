@@ -166,11 +166,12 @@ body[data-biliscript-reader-mode="1"],
 #biliscript-reading-view {
 
   --biliscript-reader-font-scale: 1;
-  --biliscript-font-size-sm: calc(var(--biliscript-primitive-font-size-12) * var(--biliscript-reader-font-scale, 1));
-  --biliscript-font-size-base: calc(var(--biliscript-primitive-font-size-14) * var(--biliscript-reader-font-scale, 1));
-  --biliscript-font-size-md: calc(var(--biliscript-primitive-font-size-16) * var(--biliscript-reader-font-scale, 1));
-  --biliscript-font-size-lg: calc(var(--biliscript-primitive-font-size-18) * var(--biliscript-reader-font-scale, 1));
-  --biliscript-font-size-xl: calc(var(--biliscript-primitive-font-size-20) * var(--biliscript-reader-font-scale, 1));
+  --biliscript-font-floor-offset: max(0px, var(--biliscript-primitive-font-size-12) * (1 - var(--biliscript-reader-font-scale)));
+  --biliscript-font-size-sm: calc(var(--biliscript-primitive-font-size-12) * var(--biliscript-reader-font-scale) + var(--biliscript-font-floor-offset));
+  --biliscript-font-size-base: calc(var(--biliscript-primitive-font-size-14) * var(--biliscript-reader-font-scale) + var(--biliscript-font-floor-offset));
+  --biliscript-font-size-md: calc(var(--biliscript-primitive-font-size-16) * var(--biliscript-reader-font-scale) + var(--biliscript-font-floor-offset));
+  --biliscript-font-size-lg: calc(var(--biliscript-primitive-font-size-18) * var(--biliscript-reader-font-scale) + var(--biliscript-font-floor-offset));
+  --biliscript-font-size-xl: calc(var(--biliscript-primitive-font-size-20) * var(--biliscript-reader-font-scale) + var(--biliscript-font-floor-offset));
 
   --biliscript-chat-line-height: 1.6;
   --biliscript-chat-paragraph-spacing: var(--biliscript-space-md);

@@ -129,6 +129,7 @@
 @scope (#biliscript-reading-view) {
   :scope {
     --biliscript-content-measure: calc(var(--biliscript-font-size-md) * 41);
+    --biliscript-reader-time-col: minmax(max-content, calc(var(--biliscript-font-size-base) * 5 + 2 * var(--biliscript-space-sm)));
   }
 
   :scope[data-biliscript-content-width="fill"] {
@@ -594,7 +595,6 @@
 
   .biliscript-ocr-line,
   .biliscript-reading-item {
-    --biliscript-reader-time-col: calc(76px * var(--biliscript-reader-font-scale, 1));
     width: 100%;
     box-sizing: border-box;
     display: grid;
@@ -1660,7 +1660,6 @@
   }
 
   .biliscript-reading-skeleton-row {
-    --biliscript-reader-time-col: calc(76px * var(--biliscript-reader-font-scale, 1));
     width: 100%;
     display: grid;
     grid-template-columns: var(--biliscript-reader-time-col) minmax(0, 1fr);
@@ -3562,6 +3561,15 @@
     font-weight: 400;
     letter-spacing: 0;
     color: var(--biliscript-reader-faint);
+  }
+
+  .biliscript-reading-ov-summary,
+  .biliscript-reading-ov-chapter-desc {
+    text-autospace: normal;
+  }
+
+  .biliscript-reading-ov-chapter-desc :is(code, time, .biliscript-reading-time) {
+    text-autospace: no-autospace;
   }
 
   .biliscript-reading-ov-summary {

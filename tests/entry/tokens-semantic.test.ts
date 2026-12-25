@@ -56,16 +56,13 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(baseBlock).toContain("--biliscript-radius-xl: var(--biliscript-primitive-radius-20)");
     });
 
-    it("规范联动 --biliscript-reader-font-scale 的完整 5 档字阶语义变量", () => {
+    it("五档语义字号按层级引用原语，字幕正文使用中号", () => {
       const baseBlock = FLYME_LIGHT();
-
-      expect(baseBlock).toMatch(/--biliscript-font-size-sm:\s*calc\(var\(--biliscript-primitive-font-size-(?:12|sm)\)\s*\*\s*var\(--biliscript-reader-font-scale,\s*1\)\)/);
-      expect(baseBlock).toMatch(/--biliscript-font-size-base:\s*calc\(var\(--biliscript-primitive-font-size-(?:14|base)\)\s*\*\s*var\(--biliscript-reader-font-scale,\s*1\)\)/);
-      expect(baseBlock).toMatch(/--biliscript-font-size-md:\s*calc\(var\(--biliscript-primitive-font-size-(?:16|md)\)\s*\*\s*var\(--biliscript-reader-font-scale,\s*1\)\)/);
-      expect(baseBlock).toMatch(/--biliscript-font-size-lg:\s*calc\(var\(--biliscript-primitive-font-size-(?:18|lg)\)\s*\*\s*var\(--biliscript-reader-font-scale,\s*1\)\)/);
-      expect(baseBlock).toMatch(/--biliscript-font-size-xl:\s*calc\(var\(--biliscript-primitive-font-size-(?:20|xl)\)\s*\*\s*var\(--biliscript-reader-font-scale,\s*1\)\)/);
-
-      expect(baseBlock).toContain("--biliscript-reader-subtitle-font-size:");
+      const steps = [...baseBlock.matchAll(/--biliscript-font-size-(\w+):[^;]*?var\(--biliscript-primitive-font-size-(\d+)\)/g)];
+      expect(steps.map(([, role, size]) => [role, Number(size)])).toEqual([
+        ["sm", 12], ["base", 14], ["md", 16], ["lg", 18], ["xl", 20]
+      ]);
+      expect(baseBlock).toContain("--biliscript-reader-subtitle-font-size: var(--biliscript-font-size-md)");
     });
 
     it("按附属信息、组内、条目、组间和分区逐级增大间距", () => {
