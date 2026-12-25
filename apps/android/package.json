@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": "26.x"
   },
   "scripts": {
     "build": "pnpm typecheck && node scripts/build-core-worker.mjs && pnpm build:rich-media",

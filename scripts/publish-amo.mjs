@@ -8,7 +8,7 @@ import { resolveProxyEnv } from "./publish-proxy-bootstrap.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const AMO_DEV_HUB_URL = "https://addons.mozilla.org/developers/";
 const DEFAULT_APPROVAL_NOTES =
-  "See BUILD_AMO.md inside the uploaded source archive for deterministic build reproduction (Node 24.x, pnpm 12.x: pnpm install --frozen-lockfile && pnpm build:firefox).";
+  "See BUILD_AMO.md inside the uploaded source archive for deterministic build reproduction (Node 26.x LTS, pnpm 12.x: pnpm install --frozen-lockfile && pnpm build:firefox).";
 
 function parseArgs(argv) {
   const opts = {

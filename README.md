@@ -115,6 +115,8 @@ irm https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts/install-
 
 ## 开发
 
+开发和构建使用 Node.js 26 LTS 和 pnpm 12，具体版本见 [pnpm-lock.yaml](pnpm-lock.yaml)。
+
 ```bash
 git clone https://github.com/Edmund724/BiliScript.git && cd BiliScript
 pnpm install

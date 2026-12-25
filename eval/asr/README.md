@@ -6,7 +6,7 @@
 
 ## 复测
 
-在仓库根目录使用 Python 3.10+、Node.js 22+ 和项目指定的 pnpm 12。已有依赖时可跳过安装。
+在仓库根目录使用 Python 3.10+、Node.js 26 LTS 和项目指定的 pnpm 12。已有依赖时可跳过安装。
 
 ```powershell
 pnpm install
