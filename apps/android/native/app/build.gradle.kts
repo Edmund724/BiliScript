@@ -167,16 +167,8 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
             "package.json"
         )
     })
-    inputs.files(fileTree(workspace.resolve("scripts")) {
-        include(
-            "vendor-mermaid-slim.mjs",
-            "vendor-d3-slim.mjs",
-            "vendor-marked-stub.mjs",
-            "vendor-iconify-stub.mjs",
-            "vendor-mermaid-plugin.js"
-        )
-    })
     inputs.files(
+        workspace.resolve("scripts/build-guards.js"),
         workspace.resolve("pnpm-lock.yaml"),
         workspace.resolve("tsconfig.json")
     )
