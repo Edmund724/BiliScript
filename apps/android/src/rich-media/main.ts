@@ -1,6 +1,6 @@
 import { hydrateMathPlaceholders } from "@biliscript/reader/ui/math-render";
 import { hydrateMermaidPlaceholders } from "@biliscript/reader/ui/mermaid-render";
-import { sanitizeSvgMarkup } from "@biliscript/reader/ui/svg-render";
+import { parseNumericDimension, sanitizeSvgMarkup } from "@biliscript/reader/ui/svg-sanitize";
 import {
   MATH_BLOCK_ATTR,
   MERMAID_BLOCK_ATTR,
@@ -81,20 +81,8 @@ function parseViewBoxWidth(viewBox: string | null): number | null {
   return width;
 }
 
-function parseNumericAttr(value: string | null): number | null {
-  if (!value) {
-    return null;
-  }
-  const match = /^\s*(\d+(?:\.\d+)?)(?:px)?\s*$/i.exec(value);
-  if (!match || !match[1]) {
-    return null;
-  }
-  const parsed = Number(match[1]);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
-
 function fitSvgToWidth(svg: SVGSVGElement, availableCssWidth: number): void {
-  const explicitW = parseNumericAttr(svg.getAttribute("width"));
+  const explicitW = parseNumericDimension(svg.getAttribute("width"));
   const vbW = parseViewBoxWidth(svg.getAttribute("viewBox"));
   const intrinsicW = explicitW ?? vbW;
   if (intrinsicW !== null && intrinsicW > availableCssWidth) {

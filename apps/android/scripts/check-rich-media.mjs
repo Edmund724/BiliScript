@@ -5,17 +5,8 @@ import { fileURLToPath } from "node:url";
 const allowedReaderModules = new Set([
   "ui/math-render.ts",
   "ui/mermaid-render.ts",
-  "ui/svg-render.ts",
-  "ui/graphic-card-shell.ts",
+  "ui/svg-sanitize.ts",
   "ui/markdown-block-constants.ts",
-  "ui/icon-registry.ts",
-  "ui/icon-svg.ts",
-  "ui/player-icons.generated.ts",
-  "ui/ui-icons.generated.ts",
-  "ui/copy-feedback.ts",
-  "ui/reading-icons.ts",
-  "ui/trigger-motion.ts",
-  "ui/spring-motion.ts",
   "shared/active-host.ts",
   "shared/cross-doc.ts"
 ]);

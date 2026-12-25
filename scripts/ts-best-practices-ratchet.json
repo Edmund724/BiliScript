@@ -275,7 +275,7 @@
   "apps/extension/src/ui/settings/elements.ts": {
     "otherAs": 1
   },
-  "packages/reader/src/ui/svg-render.ts": {
+  "packages/reader/src/ui/svg-sanitize.ts": {
     "otherAs": 6
   },
   "packages/reader/src/ui/toggle-switch.ts": {
