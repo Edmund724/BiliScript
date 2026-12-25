@@ -66,6 +66,14 @@ export interface SubtitleBodyItem {
   words?: SubtitleWord[];
   ocrUncertain?: boolean;
   speechReview?: SpeechReview;
+  asrSpacing?: { original?: string };
+}
+
+export function readAsrSpacing(value: unknown): SubtitleBodyItem["asrSpacing"] {
+  if (!isRecord(value)) return;
+  if (value.original === undefined) return {};
+  if (typeof value.original !== "string" || !value.original.trim()) return;
+  return { original: value.original };
 }
 
 export interface SpeechReview {

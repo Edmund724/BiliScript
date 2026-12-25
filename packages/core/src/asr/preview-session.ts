@@ -1,3 +1,4 @@
+import { spaceAsrLines } from "./spacing.js";
 import type { SubtitleSegmentationStrategy } from "../settings/defaults.js";
 import { normalizeSubtitleSegmentationStrategy } from "../settings/validators.js";
 import type { SubtitleBodyItem } from "../shared/video-dto.js";
@@ -292,7 +293,7 @@ export function createHeadlessAsrPreviewSessionController(
       },
       prevSegState
     );
-    const segmented = ensureSortedSubtitleItems(segState.segmented);
+    const segmented = spaceAsrLines(ensureSortedSubtitleItems(segState.segmented));
     return { segState, segmented };
   }
 

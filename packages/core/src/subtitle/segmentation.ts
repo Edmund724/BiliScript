@@ -7,7 +7,8 @@ import {
   type Seconds
 } from "../shared/brand.js";
 import { getSharedZhWordSegmenter } from "../shared/text-primitives.js";
-import type { SubtitleTrackOrigin } from "../shared/video-dto.js";
+import { spaceAsrLines } from "../asr/spacing.js";
+import type { SubtitleBodyItem, SubtitleTrackOrigin } from "../shared/video-dto.js";
 import { classifySubtitleTrack, type SubtitleTrackKind } from "./selection.js";
 import { SEGMENTATION_ALGORITHM_VERSION } from "./source-key.js";
 import {
@@ -43,7 +44,7 @@ export interface CoarseWordTimestamp {
   endMs?: unknown;
 }
 
-export interface CoarseSubtitleInput {
+export interface CoarseSubtitleInput extends Pick<SubtitleBodyItem, "asrSpacing"> {
   from?: unknown;
   to?: unknown;
   content?: unknown;
@@ -1939,7 +1940,11 @@ export function segmentSubtitles(
     }));
   }
 
-  const atomicEvents = expandCoarseEvents(items, effectiveLang);
+  const spaced = options.origin === "asr" && items.some(item => item.asrSpacing);
+  const source = spaced ? items.map(item =>
+    item.asrSpacing?.original === undefined ? item : { ...item, content: item.asrSpacing.original }
+  ) : items;
+  const atomicEvents = expandCoarseEvents(source, effectiveLang);
   const segmentedEvents =
     strategy === "stats"
       ? breakSubtitlesByStats(atomicEvents, {
@@ -1948,5 +1953,6 @@ export function segmentSubtitles(
         })
       : mergeSubtitlesByRuleInternal(atomicEvents, ruleOptions, true);
 
-  return fromAtomicSubtitleEvents(segmentedEvents);
+  const lines = fromAtomicSubtitleEvents(segmentedEvents);
+  return spaced ? spaceAsrLines(lines) : lines;
 }

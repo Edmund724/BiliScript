@@ -818,7 +818,7 @@ class ThreeTabUnifiedChatAndShareTest {
                 composeRule.onNodeWithTag("home_open_button").performClick()
             }
             val text = requireNotNull(outgoing.getStringExtra(Intent.EXTRA_TEXT))
-            assertTrue(text.contains("语音片段1"))
+            assertTrue(text.contains("语音片段 1"))
             assertTrue(text.contains("长音轨"))
             assertEquals(1, server.playRequests.get())
             assertEquals(1, server.uploads.size)
@@ -845,7 +845,7 @@ class ThreeTabUnifiedChatAndShareTest {
                 composeRule.onNodeWithTag("home_video_input").performTextInput("BV1mAam6tEL8")
                 composeRule.onNodeWithTag("home_open_button").performClick()
                 composeRule.waitUntil(20_000) {
-                    clipboard.primaryClip?.getItemAt(0)?.text?.contains("语音片段1") == true
+                    clipboard.primaryClip?.getItemAt(0)?.text?.contains("语音片段 1") == true
                 }
                 assertTrue(clipboard.primaryClip!!.getItemAt(0).text.contains("请根据以上视频字幕"))
                 assertEquals(1, server.uploads.size)

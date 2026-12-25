@@ -255,7 +255,7 @@ class ReaderWorkspaceControllerTest {
             val answered = withTimeout(20_000) {
                 reader.state.first { it.chatMessages.lastOrNull()?.role == "assistant" }
             }
-            assertTrue(questions.single().contains("语音片段1"))
+            assertTrue(questions.single().contains("语音片段 1"))
             assertTrue(questions.single().contains(draft.text))
             assertEquals(2, answered.chatMessages.size)
             assertEquals(next, answered.currentChatDraft)

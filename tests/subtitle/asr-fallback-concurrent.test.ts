@@ -260,7 +260,7 @@ describe("转写与视频切换解耦（Map<cacheKey> 共享单元）", () => {
     expect(state.clip.subtitleFetchState).toBe("ready");
     expect(state.clip.subtitleBody).toEqual([{ from: 0, to: 250, content: "B 视频成果" }]);
     await expect(loadSubtitleFromCache(asrCacheKey())).resolves.toEqual(TRANSCRIBED_BODY);
-    await expect(loadSubtitleFromCache(asrCacheKey({ bvid: BVID_B, cid: CID_B }))).resolves.toEqual([
+    await expect(loadSubtitleFromCache(asrCacheKey({ bvid: BVID_B, cid: CID_B }))).resolves.toMatchObject([
       { from: 0, to: 250, content: "B 视频成果" }
     ]);
     expect(fallback.hasActiveAsrTranscribe({ bvid: BVID_B, cid: CID_B })).toBe(false);

@@ -1,4 +1,5 @@
 import { bgFetchJson, type JsonTransport } from "../bilibili/bg-transport.js";
+import { prepareAsrTrack } from "@biliscript/core/asr/spacing";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { buildCanonicalVideoUrl, type BiliResolvedTarget } from "../bilibili/video-id-shared.js";
 import {
@@ -510,7 +511,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         description: resolved.video.description
       });
       task = (async () => {
-        const items = normalizeItems(
+        const raw = normalizeItems(
           await transcribe(bvid, cid, {
             trigger: manual ? "manual" : "auto",
             ...(resolved.realBvid ? { realBvid: resolved.realBvid } : {}),
@@ -522,6 +523,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
             ...(videoMeta !== undefined ? { videoMeta } : {})
           })
         );
+        const items = prepareAsrTrack(raw);
         if (!items.length) throw new Error("ASR 转写完成，但未识别到语音内容。");
         await persistAsrSubtitleToCache({
           site,
@@ -531,7 +533,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           body: items,
           isPreview: resolved.isPreview
         });
-        return items;
+        return normalizeItems(items);
       })();
       activeAsr.set(cacheKey, task);
       task.catch(() => {}).finally(() => activeAsr.delete(cacheKey));

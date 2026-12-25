@@ -357,7 +357,7 @@ describe("转写预览期双模式乱序回填滚动锚点保护", () => {
     });
 
     const activeAfter = listEl.querySelector<HTMLElement>(".biliscript-reading-item.is-active");
-    expect(activeAfter?.textContent).toContain("片一句二（命中40s）");
+    expect(activeAfter?.textContent).toContain("片一句二（命中 40s）");
     expect(scrollToSpy).toHaveBeenCalledTimes(1);
     expect(scrollToSpy).toHaveBeenCalledWith(
       expect.objectContaining({ behavior: "smooth" })

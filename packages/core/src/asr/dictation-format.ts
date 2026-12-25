@@ -1,10 +1,4 @@
-const PROTECTED = /(```[\s\S]*?```|`[^`\r\n]*`|(?:https?:\/\/|www\.|[a-z]:[\\/]|\.{1,2}\/|(?<!\w)\/|~\/|\\\\)[^\s，。！？；：（）“”《》、`]+|\b[\w.+-]+@[\w.-]+\.\w+\b)/gi;
-
-function gap(left: string, right: string): string {
-  if (/\p{Script=Han}$/u.test(left) && /^[A-Za-z0-9]/.test(right)) return " ";
-  if (/(?:[A-Za-z0-9]|\d%)$/.test(left) && /^\p{Script=Han}/u.test(right)) return " ";
-  return "";
-}
+import { formatAsrSpacing } from "./spacing.js";
 
 function prose(text: string): string {
   return text
@@ -15,15 +9,5 @@ function prose(text: string): string {
 }
 
 export function formatDictation(text: string, before: string, after: string): string {
-  const chunks = text.split(PROTECTED).flatMap((part, index) =>
-    index % 2 ? [part] : prose(part).split(/(\p{Script=Han}+)/u)
-  );
-  let previous = before;
-  let result = "";
-  for (const chunk of chunks) {
-    if (!chunk) continue;
-    result += gap(previous, chunk) + chunk;
-    previous = chunk;
-  }
-  return result + gap(previous, after);
+  return formatAsrSpacing(text, before, after, prose);
 }

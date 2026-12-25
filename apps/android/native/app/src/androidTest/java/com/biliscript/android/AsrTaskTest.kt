@@ -267,6 +267,7 @@ class AsrTaskTest {
         val subtitles = JSONObject(result.json).getJSONObject("subtitles")
         val items = subtitles.getJSONArray("body")
         assertEquals("asr", subtitles.getString("trackId"))
+        assertTrue(items.toString().contains("语音片段 1"))
         val timeline = List(items.length()) { items.getJSONObject(it) }
         assertTrue(timeline.zipWithNext().all { (a, b) -> a.getDouble("to") - b.getDouble("from") < 1.0 / 16_000 })
         assertEquals(firstStart, items.getJSONObject(0).getDouble("from"), 0.05)

@@ -7,6 +7,7 @@ import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage }
 import { isPlayurlRestrictedError } from "./audio-source.js";
 import { beforeSpeech } from "../ocr/task.js";
 import { notifyReaderPresenter } from "../reader/event-bus.js";
+import { prepareAsrTrack } from "@biliscript/core/asr/spacing";
 import { buildChunkPlan } from "@biliscript/core/asr/chunker";
 import {
   createAsrPreviewSessionController,
@@ -505,7 +506,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           },
           signal: transcribeAbortController.signal
         });
-        const body = Array.isArray(rawBody) ? rawBody : [];
+        const body = Array.isArray(rawBody) ? prepareAsrTrack(rawBody) : [];
         if (body.length === 0) {
           clearPreviewImmediately();
         } else if (!outcome.failedChunks && !outcome.skippedSegments && !isPreviewHint && !transcribeAbortController.signal.aborted) {

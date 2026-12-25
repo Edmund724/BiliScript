@@ -1,3 +1,5 @@
+import { buildSrt } from "@biliscript/core/subtitle/export";
+import { compileSubtitleQuery } from "@biliscript/reader/views/subtitle-search";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
@@ -239,6 +241,38 @@ describe("maybeRunAsrFallback skip 闸门", () => {
 });
 
 describe("maybeRunAsrFallback 成功与缓存", () => {
+  it("新转写在逐词分句、缓存重读、搜索和导出中共用间距，保留原词和时间", async () => {
+    const words = [
+      { word: "第", start: 0, end: 0.3 },
+      { word: "3", start: 0.3, end: 0.6 },
+      { word: "章", start: 0.6, end: 1.2 }
+    ];
+    deps.runAsrPipeline.mockResolvedValue([
+      { from: 0, to: 1.2, content: "第3章", words },
+      { from: 3, to: 290, content: "看A S R的90%效果" }
+    ]);
+    await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+    const cached = await loadSubtitleFromCache(asrCacheKey());
+    expect(cached).toMatchObject([
+      { from: 0, to: 1.2, content: "第 3 章", words },
+      { from: 3, to: 290, content: "看 A S R 的 90% 效果" }
+    ]);
+    const first = state.clip.subtitleBody;
+    expect(first[0]).toEqual({ from: 0, to: 1.2, content: "第 3 章" });
+    expect(compileSubtitleQuery("3 章", "i").test(first[0].content)).toBe(true);
+    expect(buildSrt(first)).toContain("00:00:00,000 --> 00:00:01,200\n第 3 章");
+    await realAcceptSubtitle({
+      body: cached!, selectedSubtitleId: "asr", selectedSubtitleUrl: "", selectedSubtitleLang: "语音转写"
+    });
+    expect(state.clip.subtitleBody).toEqual(first);
+  });
+
+  it("旧转写缓存沿用原文", async () => {
+    await saveSubtitleToCache(asrCacheKey(), [{ from: 0, to: 290, content: "第3章" }]);
+    await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+    expect(state.clip.subtitleBody[0].content).toBe("第3章");
+    expect(deps.runAsrPipeline).not.toHaveBeenCalled();
+  });
   it("配置齐全：管线产出字幕 → 伪轨道 + ready + 写缓存 + 清理旧 ASR 变体 + asr-done 广播", async () => {
     const staleVariantKey = asrCacheKey({ providerId: "p1", model: "whisper-old" });
     await saveSubtitleToCache(staleVariantKey, [{ from: 0, to: 5, content: "旧变体" }]);

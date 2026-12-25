@@ -1,3 +1,4 @@
+import { prepareAsrTrack } from "@biliscript/core/asr/spacing";
 import { createTranslationStore } from "./translation";
 import { createHistory } from "./history";
 import type { AiContext } from "@biliscript/core/ai/types";
@@ -144,7 +145,7 @@ export async function saveAsr(
   storage: StoragePort, clipKey: string, clip: AiContext,
   result: { sourceKey: string; body: SubtitleBodyItem[]; language: string }
 ) {
-  const body = normalizeSubtitleItems(result.body);
+  const body = prepareAsrTrack(normalizeSubtitleItems(result.body));
   if (!body.length) throw new Error("未识别到有效字幕，请检查音轨和转写语言。");
   const key = `${SUBTITLE_CACHE_KEY_PREFIX}${clip.bvid}_${clip.cid}_${result.sourceKey}`;
   await createSubtitleCacheAdapter(storage, clipKey).save(key, body);
