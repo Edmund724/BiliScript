@@ -31,6 +31,7 @@ export function createBiliScriptSkill({ maxFrames }) {
       "## 3. 核验关键画面与受控打开观看",
       `- 依据字幕和章节确定精确秒数后，调用 \`biliscript_frame\`（支持 \`times\` / \`time\`，可传非负秒数或 \`mm:ss\` / \`hh:mm:ss\`；省略时间参数则截取当前播放帧）。默认每点精确截 1 帧（\`spanSeconds = 0\`）、\`detail = "low"\`（长边 960px 省 token），单次最多 ${maxFrames} 帧，工具直接返回原生图片与 \`provenance\`（\`detail\` / \`sourceResolution\` / \`outputResolution\`）。`,
       "- 需辨认画面小字、代码、公式或表格细节时传 `detail: \"high\"`（长边上限 1920px 且不放大低清原图）；若返回 `provenance.qualityWarning: \"source_below_720p\"`，说明视频源清晰度低于 720p，勿强行臆测模糊小字。",
+      "- 同一视频的多个时间点优先用 `times` 一次请求，超限时分批。按每批返回的 `frames[].index` 从 1 开始逐张核对图片，以对应的 `currentTime` 标注画面。",
       "- 仅在口播与画面切换时机不确定时再设置 `spanSeconds`（1–8 秒）展开前后邻域帧。",
       "- **受控打开与无刷新跳播**：当用户要求打开某支 B 站（含 BV/av、番剧 `bangumi:ep|ss<id>`、课堂 `cheese:ep|ss<id>`、`/medialist/play/*` 播单入口）或 YouTube 视频观看、或跳转到指定分 P / 关键秒数时，调用 `biliscript_open`（必填 `video`，可选 `page`、`time`、`active` 默认 `true` 前台置顶窗口，`false` 后台静默开页）。目标视频已在同分 P 标签页打开且传入 `time` 时优先页内无刷新跳播；严格白名单校验，拒绝裸 `ep`/`ss`、非视频页与第三方外链。",
       "",

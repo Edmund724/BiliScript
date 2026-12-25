@@ -47,7 +47,11 @@ function utf8Bytes(text: string): number {
 }
 
 const SCRIPT = resolve("skills/biliscript/scripts/biliscript.mjs");
-const VALID_JPEG_BASE64 = "/9j/2Q==";
+const GRAYSCALE_JPEG_HEADER = "/9j/2wBDAAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAj/wAALCAABAAEBAREA/8QAKAAAAwAAAAAAAAAAAAAAAAAAAAcIEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAA/";
+const BLACK_JPEG = GRAYSCALE_JPEG_HEADER + "AJ/f/9k=";
+const GRAY_JPEG = GRAYSCALE_JPEG_HEADER + "AB//2Q==";
+const WHITE_JPEG = GRAYSCALE_JPEG_HEADER + "AH+//9k=";
+const FRAME_IMAGES = [BLACK_JPEG, GRAY_JPEG, WHITE_JPEG];
 mkdirSync(join(process.cwd(), ".scratch"), { recursive: true });
 const scratch = mkdtempSync(join(process.cwd(), ".scratch", "agent-bridge-mcp-test-"));
 const spawnedPids = new Set<number>();
@@ -163,6 +167,37 @@ function parseToolText(response: JsonRpcResponse): Record<string, unknown> {
   return JSON.parse(String(content[0]?.text || "{}")) as Record<string, unknown>;
 }
 
+async function connectTestExtension(port: number) {
+  const peer = await connectWebSocket({
+    port,
+    protocol: "biliscript-extension-v1",
+    origin: `chrome-extension://${"b".repeat(32)}`
+  });
+  openPeers.add(peer);
+  await new Promise<void>((resolveAck) => {
+    const nonce = "5".repeat(64);
+    peer.onMessage = (message) => {
+      if (message.type === "hello-ack") resolveAck();
+    };
+    peer.sendJSON({
+      type: "hello",
+      role: "extension",
+      version: 1,
+      nonce,
+      clientProof: computeAgentClientProof(TEST_MCP_AGENT_TOKEN, nonce)
+    });
+  });
+  return peer;
+}
+
+function nextFrameRequest(peer: Awaited<ReturnType<typeof connectWebSocket>>) {
+  return new Promise<Record<string, unknown>>((resolveRequest) => {
+    peer.onMessage = (message) => {
+      if (message.type === "request" && message.command === "frame") resolveRequest(message);
+    };
+  });
+}
+
 afterAll(() => {
   for (const peer of openPeers) {
     try {
@@ -252,9 +287,9 @@ describe("MCP 辅助纯函数与默认超时", () => {
         bvid: "BV1legacy0000",
         cid: "999",
         frames: [
-          { data: VALID_JPEG_BASE64, targetTime: 28, currentTime: 28.1 },
-          { data: VALID_JPEG_BASE64, targetTime: 30, currentTime: 30.04 },
-          { data: VALID_JPEG_BASE64, targetTime: 32, currentTime: 32.1 }
+          { data: BLACK_JPEG, targetTime: 28, currentTime: 28.1 },
+          { data: GRAY_JPEG, targetTime: 30, currentTime: 30.04 },
+          { data: WHITE_JPEG, targetTime: 32, currentTime: 32.1 }
         ]
       },
       { requestedTimes: [30], spanSeconds: 0 }
@@ -270,9 +305,24 @@ describe("MCP 辅助纯函数与默认超时", () => {
     });
     expect(content[1]).toEqual({
       type: "image",
-      data: VALID_JPEG_BASE64,
+      data: GRAY_JPEG,
       mimeType: "image/jpeg"
     });
+  });
+
+  it("裁剪超量返回时保留同一批次的时间戳和图片", () => {
+    const [metadata, ...images] = formatMcpFrameContent({
+      frames: [
+        { data: WHITE_JPEG, targetTime: 10, currentTime: 10.1 },
+        { data: BLACK_JPEG, targetTime: 20, currentTime: 20.2 },
+        { data: GRAY_JPEG, targetTime: 30, currentTime: 30.3 }
+      ]
+    }, { maxFrames: 2 });
+    expect(JSON.parse(metadata.text).frames).toEqual([
+      { index: 1, anchorTime: 10, targetTime: 10, currentTime: 10.1 },
+      { index: 2, anchorTime: 20, targetTime: 20, currentTime: 20.2 }
+    ]);
+    expect(images.map(image => image.data)).toEqual([WHITE_JPEG, BLACK_JPEG]);
   });
 });
 
@@ -466,25 +516,7 @@ describe("MCP stdio 协议栈端到端", () => {
   });
 
   it("字幕短文本直出、超 24 KiB 有章节与无章节 300s 桶导览及 48 KiB 区间 nextFrom 续读", async () => {
-    extension = await connectWebSocket({
-      port,
-      protocol: "biliscript-extension-v1",
-      origin: `chrome-extension://${"b".repeat(32)}`
-    });
-    openPeers.add(extension);
-    await new Promise<void>((resolveAck) => {
-      const nonce = "5".repeat(64);
-      extension.onMessage = (message: { type?: string }) => {
-        if (message?.type === "hello-ack") resolveAck();
-      };
-      extension.sendJSON({
-        type: "hello",
-        role: "extension",
-        version: 1,
-        nonce,
-        clientProof: computeAgentClientProof(TEST_MCP_AGENT_TOKEN, nonce)
-      });
-    });
+    extension = await connectTestExtension(port);
 
     const longItems = buildSubtitleItems(420, 4, "超长视频测试字幕内容用于触发二十四千字节导览阈值以及四十八千字节区间分页游标");
     expect(utf8Bytes(longItems.map((item) => `0:00 ${item.content}`).join("\n"))).toBeGreaterThan(MCP_SUBTITLE_RANGE_MAX_BYTES);
@@ -746,8 +778,8 @@ describe("MCP stdio 协议栈端到端", () => {
             site: "bilibili",
             bvid,
             cid: "301",
-            frames: [center - 2, center, center + 2].map((time) => ({
-              data: VALID_JPEG_BASE64,
+            frames: [center - 2, center, center + 2].map((time, index) => ({
+              data: FRAME_IMAGES[index],
               targetTime: time,
               currentTime: time + 0.02
             }))
@@ -765,7 +797,7 @@ describe("MCP stdio 协议栈端到端", () => {
             site: "youtube",
             bvid,
             cid: "yt-1",
-            frames: [{ data: VALID_JPEG_BASE64, targetTime: 45.2, currentTime: 45.2 }]
+            frames: [{ data: BLACK_JPEG, targetTime: 45.2, currentTime: 45.2 }]
           }
         });
         return;
@@ -780,8 +812,8 @@ describe("MCP stdio 协议栈端到端", () => {
           site: "bilibili",
           bvid,
           cid: "302",
-          frames: targets.map((target) => ({
-            data: VALID_JPEG_BASE64,
+          frames: targets.map((target, index) => ({
+            data: FRAME_IMAGES[index],
             anchorTime: target.anchorTime,
             targetTime: target.targetTime,
             currentTime: target.targetTime + 0.03
@@ -803,11 +835,11 @@ describe("MCP stdio 协议栈端到端", () => {
       provenance: { detail: "low" },
       frames: [{ index: 1, anchorTime: 45.2, targetTime: 45.2, currentTime: 45.2 }]
     });
-    expect(currentContent[1]).toEqual({ type: "image", data: VALID_JPEG_BASE64, mimeType: "image/jpeg" });
+    expect(currentContent[1]).toEqual({ type: "image", data: BLACK_JPEG, mimeType: "image/jpeg" });
 
     const multiResp = await client.request("tools/call", {
       name: "biliscript_frame",
-      arguments: { video: "BV1multi00000", times: [15, "02:05", 420] }
+      arguments: { video: "BV1multi00000", times: [420, "02:05", 15, 15.1] }
     });
     const multiContent = multiResp.result?.content as Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
     expect(multiContent).toHaveLength(4);
@@ -822,11 +854,15 @@ describe("MCP stdio 协议栈端到端", () => {
         { index: 3, anchorTime: 420, targetTime: 420, currentTime: 420.03 }
       ]
     });
-    expect(multiContent.slice(1).every((block) => block.type === "image" && block.mimeType === "image/jpeg")).toBe(true);
+    expect(multiContent.slice(1)).toEqual([
+      { type: "image", data: BLACK_JPEG, mimeType: "image/jpeg" },
+      { type: "image", data: GRAY_JPEG, mimeType: "image/jpeg" },
+      { type: "image", data: WHITE_JPEG, mimeType: "image/jpeg" }
+    ]);
     expect(receivedRequests[1]?.options).toEqual({
       bvid: "BV1multi00000",
-      times: [15, 125, 420],
-      targetTime: 15,
+      times: [420, 125, 15, 15.1],
+      targetTime: 420,
       spanSeconds: 0
     });
 
@@ -907,7 +943,7 @@ describe("MCP stdio 协议栈端到端", () => {
             ...(detail === "high" && isLowSource ? { qualityWarning: "source_below_720p" } : {})
           },
           frames: rawTimes.map((time) => ({
-            data: VALID_JPEG_BASE64,
+            data: BLACK_JPEG,
             anchorTime: time,
             targetTime: time,
             currentTime: time + 0.01,
@@ -962,6 +998,61 @@ describe("MCP stdio 协议栈端到端", () => {
 
     const exitCode = await client.close();
     expect(exitCode).toBe(0);
+  });
+
+  it("并发截帧逆序完成且首批缺失中间帧时，图片与请求和实际时间仍一一对应", async () => {
+    const framePort = 30000 + Math.floor(Math.random() * 1000);
+    const frameClient = new McpStdioClient([], makeEnv(framePort, "mcp-frames.token"));
+    const status = await frameClient.request("tools/call", { name: "biliscript_status", arguments: {} });
+    spawnedPids.add(Number(parseToolText(status).daemonPid));
+    const peer = await connectTestExtension(framePort);
+    const video = "BV1multi00000";
+    const firstRequest = nextFrameRequest(peer);
+    const first = frameClient.request("tools/call", {
+      name: "biliscript_frame", arguments: { video, times: [10, 20, 30] }
+    });
+    const batch = await firstRequest;
+    expect(batch.options).toMatchObject({ times: [10, 20, 30] });
+
+    const secondRequest = nextFrameRequest(peer);
+    const second = frameClient.request("tools/call", {
+      name: "biliscript_frame", arguments: { video, time: 20 }
+    });
+    const single = await secondRequest;
+    expect(single.options).toMatchObject({ times: [20] });
+    peer.sendJSON({
+      type: "response", id: single.id, ok: true,
+      result: { frames: [{ data: GRAY_JPEG, anchorTime: 20, targetTime: 20, currentTime: 20.2 }] }
+    });
+    const singleResult = await second;
+    peer.sendJSON({
+      type: "response", id: batch.id, ok: true,
+      result: {
+        frames: [
+          { data: BLACK_JPEG, anchorTime: 10, targetTime: 10, currentTime: 10.1 },
+          { data: WHITE_JPEG, anchorTime: 30, targetTime: 30, currentTime: 30.3 }
+        ]
+      }
+    });
+    const batchResult = await first;
+    peer.close();
+    expect(await frameClient.close()).toBe(0);
+    expect(parseToolText(singleResult).frames).toEqual([
+      { index: 1, anchorTime: 20, targetTime: 20, currentTime: 20.2 }
+    ]);
+    expect(singleResult.result?.content).toEqual([
+      expect.objectContaining({ type: "text" }),
+      { type: "image", data: GRAY_JPEG, mimeType: "image/jpeg" }
+    ]);
+    expect(parseToolText(batchResult).frames).toEqual([
+      { index: 1, anchorTime: 10, targetTime: 10, currentTime: 10.1 },
+      { index: 2, anchorTime: 30, targetTime: 30, currentTime: 30.3 }
+    ]);
+    expect(batchResult.result?.content).toEqual([
+      expect.objectContaining({ type: "text" }),
+      { type: "image", data: BLACK_JPEG, mimeType: "image/jpeg" },
+      { type: "image", data: WHITE_JPEG, mimeType: "image/jpeg" }
+    ]);
   });
 
   it("MCP 进程空闲不保活：Daemon 到期自退后再次 tools/call 自动唤醒，stdin EOF 干净退出", async () => {

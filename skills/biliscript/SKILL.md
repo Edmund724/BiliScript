@@ -124,8 +124,8 @@ node "<skill-dir>/scripts/biliscript.mjs" frame [--tab <id>|--bvid <ID/URL>|--vi
 - **默认精确单帧、清晰度档位与按需邻域展开**：`--times <t1,t2,...>` 与单次或重复传入的 `--time <t>` 均支持非负秒数及 `mm:ss` / `hh:mm:ss` 时钟格式，未传 `--span` 时默认每点精确截 **1 帧**（`spanSeconds = 0`），按 `0.25s` 去重后单次上限 **12 帧**。默认 `--detail low`（长边上限 960px 省 token）；需辨认画面小字、代码、公式或表格时传 `--detail high`（长边上限 1920px、高质量 JPEG 且不放大低清原图）。仅在口播与切屏时机不确定时再附加 `--span <1..8>`，对每个锚点展开前、中、后三帧（`t-s`、`t`、`t+s`）。
 - **双站历史截帧覆盖**：B 站（含未打开标签页后台直拉，未打开视频须指定 `--times` 或 `--time`）与**已打开标签页的 YouTube 视频**均支持指定时间点历史截帧。
 - **落盘输出与画面溯源契约**：CLI 将 JPEG 写入 `--out` 指定目录（默认写入系统临时目录），输出每张图片的绝对路径 `frames[].path`、锚点 `anchorTime`、目标 `targetTime`、实际 `currentTime` 以及 `provenance`（`detail`、`sourceResolution`、`outputResolution`）。若源视频高度低于 720p 且请求了 `--detail high`，`provenance.qualityWarning` 会返回 `"source_below_720p"`，此时勿强行臆测模糊小字。
-- **批量采样与超时**：优先通过单条 `--times` 命令批量采样（也支持并发提交 `frame` 命令）；若单次超时，确认目标秒数或刷新页面后单次重试即可。
-- 调用 Agent 自身的图片读取工具逐张打开 `frames[].path` 核验真实画面，结合 `currentTime` 描述画面细节并与字幕、评论交叉印证。
+- 同一视频的多个时间点优先用一条 `frame --times` 命令批量采样，超限时分批。若单次超时，确认目标秒数或刷新页面后重试一次。
+- 按每批返回的 `frames` 数组顺序，用 Agent 的读图工具逐张打开 `path`，核对当前画面后再读下一张。用同一条记录的 `currentTime` 标注画面并与字幕、评论交叉印证。去重或部分截帧失败时，按返回记录配对，勿按请求位置推算时间。
 
 **完成判据**：所有目标 `frames[].path` 均已通过图片读取工具实际查看，视觉观察与 `currentTime`、字幕及章节证据交叉核验完毕后输出最终回答。
 

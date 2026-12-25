@@ -463,7 +463,7 @@ const BRIDGE_TOOL_CATALOG = [
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "截帧失败",
     description: ({ surface, maxFrames }) => (
-      `截取视频关键帧并返回${surface === "mcp" ? "原生 JPEG 图片" : "原生图片"}、时间戳元数据与画面溯源 provenance（detail / sourceResolution / outputResolution / 按需 qualityWarning）。省略 times/time 时截取已打开标签页当前播放帧；传入 times/time 时默认 spanSeconds=0 每点精确截 1 帧，单次最多返回 ${maxFrames} 帧；默认 detail="low" 省 token，需辨认小字、代码或表格细节时传 detail="high"。`
+      `截取视频关键帧并返回${surface === "mcp" ? "原生 JPEG 图片" : "原生图片"}、时间戳元数据与画面溯源 provenance（detail / sourceResolution / outputResolution / 按需 qualityWarning）。同一视频的多个时间点优先用 times 一次请求，单次最多返回 ${maxFrames} 帧，超限分批。按本次返回的 frames[].index（从 1 开始）逐张核对图片，以 currentTime 为实际截图时间。省略 times/time 时截取已打开标签页当前播放帧。默认 spanSeconds=0 每点截 1 帧，detail="low" 省 token，需辨认小字、代码或表格细节时传 detail="high"。`
     ),
     parseArgs: (args, context) => parseFrameToolArgs(args, context),
     run: async (callTransport, parsed, { maxFrames, frameDelivery = "memory", out = undefined }) => {
