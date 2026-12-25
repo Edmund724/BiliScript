@@ -3,17 +3,14 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUILD_TARGET } from "./build-guards.js";
+import { mermaidSlimAlias, slimMermaidEntry as outputPath } from "./vendor-mermaid-plugin.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const packagePath = path.join(projectRoot, "node_modules/mermaid/package.json");
 const sourcePath = path.join(projectRoot, "node_modules/mermaid/dist/mermaid.core.mjs");
-const outputPath = path.join(projectRoot, "node_modules/mermaid/dist/mermaid.biliscript.mjs");
 const probeDir = path.join(projectRoot, ".scratch/mermaid-build");
 const chunksSourceDir = path.join(projectRoot, "node_modules/mermaid/dist/chunks/mermaid.core");
 const chunksOutputDir = path.join(projectRoot, "node_modules/mermaid/dist/chunks/mermaid.biliscript");
-const iconifyStubPath = path.join(projectRoot, "scripts", "vendor-iconify-stub.mjs");
-const markedStubPath = path.join(projectRoot, "scripts", "vendor-marked-stub.mjs");
-const d3SlimPath = path.join(projectRoot, "scripts", "vendor-d3-slim.mjs");
 const expectedVersion = "12.0.0";
 const expectedSourceHash = "07703cb6ec75ac4a0d8b7224676a5a695977981cad8a1c9a82d785377c6ebe64";
 const retainedTypes = [
@@ -863,21 +860,16 @@ export async function buildMermaidSlim() {
     format: "esm",
     platform: "browser",
     target: BUILD_TARGET,
-    alias: {
-      "@iconify/utils": iconifyStubPath,
-      marked: markedStubPath,
-      d3: d3SlimPath
-    },
+    plugins: [mermaidSlimAlias],
     metafile: true
   });
-  for (const stubPath of [markedStubPath, d3SlimPath]) {
-    const stubName = path.basename(stubPath);
+  for (const stubName of ["vendor-marked-stub.mjs", "vendor-d3-slim.mjs"]) {
     if (!Object.keys(result.metafile.inputs).some((input) => input.endsWith(stubName))) {
       throw new Error(`Mermaid slim alias did not apply: ${stubName} not in probe inputs`);
     }
   }
   const probeInputs = Object.keys(result.metafile.inputs);
-  for (const excludedDep of ["roughjs", "dayjs"]) {
+  for (const excludedDep of ["roughjs", "dayjs", "lodash-es"]) {
     if (probeInputs.some((input) => input.includes(excludedDep))) {
       throw new Error(`Excluded dependency remains in probe inputs: ${excludedDep}${RECALIBRATION_HINT}`);
     }

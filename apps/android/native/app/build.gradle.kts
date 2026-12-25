@@ -173,7 +173,7 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
             "vendor-d3-slim.mjs",
             "vendor-marked-stub.mjs",
             "vendor-iconify-stub.mjs",
-            "vendor-lodash-root-stub.mjs"
+            "vendor-mermaid-plugin.js"
         )
     })
     inputs.files(

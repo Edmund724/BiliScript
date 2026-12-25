@@ -19,11 +19,11 @@ const allowedCoreModules = new Set([
 const allowedVendorScripts = new Set([
   "vendor-marked-stub.mjs",
   "vendor-d3-slim.mjs",
-  "vendor-iconify-stub.mjs",
-  "vendor-lodash-root-stub.mjs"
+  "vendor-iconify-stub.mjs"
 ]);
 
 const forbiddenNodeModuleTokens = [
+  "/lodash-es/",
   "/roughjs/",
   "/dayjs/",
   "/elkjs/",

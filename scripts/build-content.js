@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { Script } = require("node:vm");
 const { build, context } = require("esbuild");
+const { mermaidSlimAlias } = require("./vendor-mermaid-plugin.js");
 const {
   RESIDENT_BYTE_LIMIT,
   createLocalImportGuard,
@@ -37,14 +38,6 @@ const enforceSizeBudget = shouldEnforceSizeBudget(process.argv, process.env);
 const extensionDir = path.join(__dirname, "..", "apps", "extension");
 const extensionRoot = path.join(extensionDir, "src");
 const extensionPublicRoot = path.join(extensionDir, "public");
-const slimMermaidEntry = path.join(
-  __dirname,
-  "..",
-  "node_modules",
-  "mermaid",
-  "dist",
-  "mermaid.biliscript.mjs"
-);
 const distDirName = getDistDirName(targetPlatform);
 const outDir = path.join(__dirname, "..", distDirName, "entry");
 const legacyEntryDir = path.join(extensionRoot, "entry");
@@ -264,35 +257,6 @@ async function assertBuildVersions() {
 }
 
 const localImportGuard = createLocalImportGuard(extensionRoot, workspaceSourceRoots);
-
-const mermaidPackageFile = /(?:[\\/]node_modules[\\/]mermaid[\\/]|[\\/]mermaid@[^\\/]+[\\/]node_modules[\\/]mermaid[\\/])/;
-const lodashEsPackageFile = /(?:[\\/]node_modules[\\/]lodash-es[\\/]|[\\/]lodash-es@[^\\/]+[\\/]node_modules[\\/]lodash-es[\\/])/;
-const mermaidSlimAlias = {
-  name: "mermaid-slim-round-b-only",
-  setup(buildApi) {
-    buildApi.onResolve({ filter: /^marked$/ }, (args) => {
-      if (!mermaidPackageFile.test(args.importer)) return undefined;
-      return { path: path.join(__dirname, "..", "scripts", "vendor-marked-stub.mjs") };
-    });
-    buildApi.onResolve({ filter: /^d3$/ }, (args) => {
-      if (!mermaidPackageFile.test(args.importer)) return undefined;
-      return { path: path.join(__dirname, "..", "scripts", "vendor-d3-slim.mjs") };
-    });
-    buildApi.onResolve({ filter: /^mermaid$/ }, (args) => {
-      const importer = path.resolve(args.importer);
-      const mermaidRenderSource = moduleIdToAbsPath("@biliscript/reader/ui/mermaid-render.ts", extensionRoot);
-      if (args.path !== "mermaid" || importer !== mermaidRenderSource) return undefined;
-      return { path: fs.realpathSync(slimMermaidEntry) };
-    });
-    buildApi.onResolve({ filter: /^@iconify\/utils$/ }, () => ({
-      path: path.join(__dirname, "..", "scripts", "vendor-iconify-stub.mjs"),
-    }));
-    buildApi.onResolve({ filter: /^\.\/_root\.js$/ }, (args) => {
-      if (!lodashEsPackageFile.test(args.importer)) return undefined;
-      return { path: path.join(__dirname, "..", "scripts", "vendor-lodash-root-stub.mjs") };
-    });
-  },
-};
 
 const liveCompanionSessionSource = path.join(extensionRoot, "live", "live-companion-session.ts");
 const liveCompanionFirefoxStubSource = path.join(extensionRoot, "live", "live-companion-firefox-stub.ts");
@@ -782,33 +746,15 @@ function assertMermaidStubsApplied() {
   return true;
 }
 
-function assertLodashRootStubApplied() {
-  const chunkMaps = fs.existsSync(chunksDir)
-    ? fs.readdirSync(chunksDir).filter((file) => file.endsWith(".iife.js.map")).sort()
-    : [];
-  const basename = (source) => source.split(/[\\/]/).pop() ?? source;
-  let foundStub = false;
-  for (const mapFile of chunkMaps) {
-    const mapJson = JSON.parse(fs.readFileSync(path.join(chunksDir, mapFile), "utf8"));
-    for (const source of mapJson.sources ?? []) {
-      if (basename(source) === "vendor-lodash-root-stub.mjs") {
-        foundStub = true;
-      }
-      if (/[\\/]lodash-es[\\/]_root\.js$/.test(source)) {
-        console.error(
-          `Self-check failed: ${mapFile} sourcemap 含 ${source}——lodash-es _root.js alias 失效`
-        );
-        process.exitCode = 1;
-        return false;
-      }
+function assertNoLodashInChunks() {
+  for (const file of fs.readdirSync(chunksDir)) {
+    if (!file.endsWith(".iife.js.map")) continue;
+    const { sources } = JSON.parse(fs.readFileSync(path.join(chunksDir, file), "utf8"));
+    if (sources.some((source) => /[\\/]lodash-es[\\/]/.test(source))) {
+      console.error(`分块 ${file} 引入了 lodash-es，请检查 Dagre 与 Mermaid 是否共用 es-toolkit/compat。`);
+      process.exitCode = 1;
+      return false;
     }
-  }
-  if (!foundStub) {
-    console.error(
-      "Self-check failed: chunks/ sourcemap 未包含 vendor-lodash-root-stub.mjs——lodash-es _root.js alias 未生效"
-    );
-    process.exitCode = 1;
-    return false;
   }
   return true;
 }
@@ -1060,7 +1006,7 @@ function selfCheck(groupResults) {
   }
   if (
     !assertNoContentReadableStream(groupResults) ||
-    !assertLodashRootStubApplied() ||
+    !assertNoLodashInChunks() ||
     !assertFirefoxLivePruned() ||
     !assertCoreGuard(groupResults) ||
     !assertCrossGroupDuplicateGuard(groupResults)
