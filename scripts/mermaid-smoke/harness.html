@@ -52,7 +52,7 @@ async function main() {
   mountFixture("biliscript-seq", SEQUENCE_SRC);
   mountFixture("biliscript-flow", FLOW_SRC);
 
-  const render = await import("../../apps/extension/src/entry/chunks/mermaid-render.mjs");
+  const render = await import("/mermaid-render.mjs");
   await render.hydrateMermaidPlaceholders(document.body, { theme: "light" });
 
   const seq = document.getElementById("biliscript-seq");
@@ -73,16 +73,12 @@ async function main() {
     const refIds = new Set();
     for (const m of html.matchAll(/url\(#([^)]+)\)/g)) refIds.add(m[1]);
     for (const m of html.matchAll(/(?:href|xlink:href)="#([^"]+)"/g)) refIds.add(m[1]);
-    const badRefs = [...refIds].filter((v) => !v.startsWith(rootId));
-    check(`${name}: referenced ids prefixed`,
-      refIds.size > 0 && badRefs.length === 0,
-      badRefs.join(",") || `${rootId} / ${refIds.size} refs`);
-    const rules = [...(svgEl.querySelector("style")?.sheet?.cssRules ?? [])];
-    const styleRules = rules.filter((r) => r instanceof CSSStyleRule);
-    const badSel = styleRules.filter((r) => !r.selectorText.startsWith("#" + rootId));
-    check(`${name}: style selectors prefixed`,
-      styleRules.length > 0 && badSel.length === 0,
-      badSel.map((r) => r.selectorText).join(",").slice(0, 80));
+    const badRefs = [...refIds].filter((id) => !svgEl.getElementById(id));
+    check(`${name}: local references`, badRefs.length === 0, badRefs.join(","));
+    const rect = svgEl.getBoundingClientRect();
+    check(`${name}: visible geometry`, rect.width > 0 && rect.height > 0);
+    check(`${name}: scoped styles`, !!rootId && !!svgEl.style.cssText && !svgEl.querySelector("style"));
+    check(`${name}: no active content`, !svgEl.querySelector("script, foreignObject, [href], [onclick]"));
   }
 
   check("no console/page errors", errors.length === 0, errors.join(" | "));

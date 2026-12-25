@@ -39,11 +39,6 @@ SOURCE_INCLUDED_FILES = {
     "scripts/build-widget-sandbox-tokens.mjs",
     "scripts/check-version-sync.mjs",
     "scripts/firefox-manifest.js",
-    "scripts/vendor-mermaid-slim.mjs",
-    "scripts/vendor-marked-stub.mjs",
-    "scripts/vendor-d3-slim.mjs",
-    "scripts/vendor-iconify-stub.mjs",
-    "scripts/vendor-mermaid-plugin.js",
     "vendor/silero_vad.onnx",
     "vendor/silero_vad.LICENSE.md",
 }

@@ -55,12 +55,28 @@ self.addEventListener("fetch", (event) => {
 });
 `;
 
-const AI_MERMAID_MATH_MARKDOWN = [
-  "受控页面下的 Mermaid 与 KaTeX 渲染验证：",
-  "",
+const FLOWCHART_MARKDOWN = [
   "```mermaid",
   "flowchart LR",
   "  A[经典脚本] --> B[零告警]",
+  "```",
+  ""
+];
+
+const AI_MERMAID_MATH_MARKDOWN = [
+  "受控页面下的 Mermaid 与 KaTeX 渲染验证：",
+  "",
+  ...FLOWCHART_MARKDOWN,
+  "```mermaid",
+  "sequenceDiagram",
+  "  读者->>助手: 读取字幕",
+  "  助手-->>读者: 返回章节",
+  "```",
+  "",
+  ...FLOWCHART_MARKDOWN,
+  "```mermaid",
+  "flowchart TD",
+  "  A[未闭合",
   "```",
   "",
   "$$E = mc^2$$"
@@ -988,13 +1004,22 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
       return page.cdp.evaluate(`(() => {
         const container = document.getElementById("biliscript-reading-chat-messages");
         if (!container) return null;
-        const mermaidDone = container.querySelector('[data-biliscript-mermaid="done"] .biliscript-md-mermaid-svg svg');
+        const [flow, sequence, copy] = container.querySelectorAll('[data-biliscript-mermaid="done"] .biliscript-md-mermaid-svg svg');
+        const fallback = container.querySelector('[data-biliscript-mermaid="error"] .biliscript-md-mermaid-src code');
         const mathDone = container.querySelector('[data-biliscript-math-status="done"] .katex math');
-        if (!mermaidDone || !mathDone) return null;
-        const mr = mermaidDone.getBoundingClientRect();
-        if (!(mr.width > 0 && mr.height > 0)) return null;
+        if (!flow || !sequence || !copy || !fallback || !mathDone) return null;
+        const sizes = [flow, sequence, copy].map(svg => {
+          const { width, height } = svg.getBoundingClientRect();
+          return { w: Math.round(width), h: Math.round(height) };
+        });
+        if (!sizes.every(size => size.w > 0 && size.h > 0)) return null;
         return {
-          mermaidSvg: { w: Math.round(mr.width), h: Math.round(mr.height) },
+          mermaidSvg: sizes[0],
+          sequenceSvg: sizes[1],
+          diagramLabels: flow.textContent.includes("经典脚本") && sequence.textContent.includes("返回章节"),
+          independentCopy: flow.id !== copy.id && flow.textContent === copy.textContent,
+          fallback: fallback.textContent.includes("未闭合"),
+          theme: flow.closest("[data-biliscript-mermaid-theme]").dataset.biliscriptMermaidTheme,
           mathTag: mathDone.tagName.toLowerCase(),
           mathText: mathDone.textContent?.trim() || ""
         };
@@ -1007,10 +1032,20 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
   const mathInjected = execAfterChat.some((entry) => entry.files.some((f) => /math/i.test(f)));
   check(
     `${site}.mermaid-and-katex-lazy-render`,
-    Boolean(lazyRenderState?.mermaidSvg?.w > 0 && lazyRenderState?.mathTag === "math" && mermaidInjected && mathInjected),
+    Boolean(lazyRenderState?.diagramLabels && lazyRenderState.independentCopy && lazyRenderState.fallback &&
+      lazyRenderState.mathTag === "math" && mermaidInjected && mathInjected),
     { lazyRenderState, mermaidInjected, mathInjected }
   );
   await screenshot(page.cdp, path.join(OUT_DIR, `${site}-02-mermaid-katex.png`));
+
+  await hitAndClick(page.cdp, null, `${site}-theme`, "#biliscript-reading-theme-select");
+  const nextTheme = lazyRenderState.theme === "dark" ? "light" : "dark";
+  const themed = await waitFor(
+    `${site} 图表随阅读器切换主题`,
+    () => page.cdp.evaluate(`document.querySelectorAll('#biliscript-reading-chat-messages [data-biliscript-mermaid-theme="${nextTheme}"] .biliscript-md-mermaid-svg svg').length === 3`),
+    { timeoutMs: 10000, intervalMs: 150 }
+  );
+  check(`${site}.mermaid-theme`, themed, { nextTheme });
 
   const prevChildIds = tracker.snapshotActiveIds();
   await hitAndClick(page.cdp, null, `${site}-detach-btn`, "#biliscript-reading-detach-btn");
@@ -1035,6 +1070,7 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
       return {
         open: Boolean(view && view.classList.contains("open") && !view.hidden),
         detachHidden: Boolean(detachBtn?.hidden),
+        diagrams: document.querySelectorAll('#biliscript-reading-chat-messages [data-biliscript-mermaid="done"] .biliscript-md-mermaid-svg svg').length,
         extLinks,
         styleEls,
         adoptedCount,
@@ -1062,6 +1098,7 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
   );
   const detachedOk =
     Boolean(childSnap?.open) &&
+    childSnap.diagrams === 3 &&
     childSnap.extLinks === 0 &&
     (childSnap.adoptedCount >= 3 || childSnap.styleEls >= 3) &&
     Boolean(childSnap.surfaceBg && childSnap.surfaceBg !== "rgba(0, 0, 0, 0)") &&

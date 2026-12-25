@@ -131,7 +131,7 @@ function allowedImport(root: string, file: string, spec: string): boolean {
   if (spec.startsWith(".")) return resolve(dirname(file), spec).startsWith(root + sep);
   if (spec.split("/").includes("..")) return false;
   if (/^@biliscript\/core(?:\/|$)/.test(spec)) return true;
-  return root === READER_ROOT && (/^@biliscript\/reader(?:\/|$)/.test(spec) || spec === "katex" || spec === "mermaid");
+  return root === READER_ROOT && (/^@biliscript\/reader(?:\/|$)/.test(spec) || spec === "katex" || /^@mermaid-js\/(?:core(?:\/[^/]+)*|diagram-flowchart|diagram-sequence)$/.test(spec));
 }
 
 function collectBindingNames(name: BindingName | undefined, out: Set<string>): void {

@@ -6,7 +6,3 @@ packages:
 allowBuilds:
   esbuild: true
   protobufjs: false
-
-overrides:
-  # Chevrotain 11 将 lodash-es 固定在 4.17.23。升级到不再引入该版本的 Mermaid 后移除此覆盖。
-  lodash-es: 4.18.1

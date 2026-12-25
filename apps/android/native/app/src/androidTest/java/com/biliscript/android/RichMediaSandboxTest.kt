@@ -166,6 +166,10 @@ class RichMediaSandboxTest {
         assertTrue(mermaidBmp.width > 0)
         assertTrue(mermaidBmp.height > 0)
 
+        val sequenceSpec = mermaidSpec.copy(source = "sequenceDiagram\n  读者->>助手: 读取字幕\n  助手-->>读者: 返回章节")
+        val sequenceBmp = RichMediaSandboxEngine.renderSnapshot(context, sequenceSpec, 360, flymeDark).getOrThrow()
+        assertTrue(sequenceBmp.width > 0 && sequenceBmp.height > 0)
+
         val blockedBeforeSvg = RichMediaSandboxEngine.blockedExternalRequests
         val svgSpec = RichMediaBlockSpec(
             kind = RichMediaKind.SVG,

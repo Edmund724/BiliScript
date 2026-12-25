@@ -15,6 +15,8 @@ const {
 const { moduleIdToAbsPath, workspaceOwner, workspaceSourceRoots } = require("./b2-shared-closure.js");
 const {
   buildContent,
+  watchMode,
+  sourcemap,
   createDynamicGroupBridgePlugin,
   RESIDENT_RT_EXPORTS,
   ALL_GROUPS,
@@ -27,7 +29,6 @@ const esbuildTarget = getEsbuildTarget(targetPlatform);
 const targetDefine = getTargetDefine(targetPlatform);
 const distDirName = getDistDirName(targetPlatform);
 
-const watchMode = process.argv.includes("--watch");
 const enforceSizeBudget = shouldEnforceSizeBudget(process.argv, process.env);
 
 const root = path.join(__dirname, "..");
@@ -167,7 +168,7 @@ function classicContentScriptsOptions() {
     format: "iife",
     platform: "browser",
     minify: true,
-    sourcemap: true,
+    sourcemap,
     target: esbuildTarget,
     define: targetDefine,
     metafile: true,
@@ -232,7 +233,7 @@ function restJsOptions() {
     charset: "utf8",
     platform: "browser",
     minify: true,
-    sourcemap: true,
+    sourcemap,
     target: esbuildTarget,
     define: targetDefine,
     metafile: true,
@@ -361,7 +362,7 @@ function onboardingOptions() {
     format: "iife",
     platform: "browser",
     minify: true,
-    sourcemap: true,
+    sourcemap,
     target: esbuildTarget,
     define: targetDefine,
     metafile: true,
@@ -530,7 +531,7 @@ import "./entry/side-panel-entry.ts";
     format: "iife",
     platform: "browser",
     minify: true,
-    sourcemap: true,
+    sourcemap,
     target: esbuildTarget,
     define: targetDefine,
     metafile: true,
@@ -562,7 +563,7 @@ function offscreenOptions() {
     chunkNames: "entry/offscreen-chunks/[name]-[hash]",
     platform: "browser",
     minify: true,
-    sourcemap: true,
+    sourcemap,
     target: esbuildTarget,
     define: targetDefine,
     metafile: true,
@@ -580,7 +581,7 @@ function tableViewerOptions() {
     format: "iife",
     platform: "browser",
     minify: true,
-    sourcemap: true,
+    sourcemap,
     target: esbuildTarget,
     define: targetDefine,
     metafile: true,
@@ -595,7 +596,7 @@ function cssOptions() {
     outdir: distDir,
     bundle: true,
     minify: true,
-    sourcemap: true,
+    sourcemap,
     metafile: true,
     alias: { "biliscript-logo.svg": path.join(root, "assets/biliscript-logo.svg") },
     loader: { ".woff2": "copy", ".svg": "dataurl" },
@@ -696,7 +697,9 @@ function assertBackgroundBundleSize() {
   }
 }
 
+const MERMAID_PACKAGE = /(^|\/)node_modules\/(mermaid|@mermaid-js)(\/|$)/;
 const BACKGROUND_FORBIDDEN_STATIC_SOURCES = [
+  MERMAID_PACKAGE,
   /(^|\/)ai\/adapters\//,
   /(^|\/)ai\/thinking-profiles\.ts$/,
   /(^|\/)ai\/plan-thinking\.ts$/,
@@ -738,12 +741,7 @@ const FIREFOX_BACKGROUND_FORBIDDEN_LIVE_SOURCES = [
 ];
 function assertBackgroundStaticGraphSlim() {
   const mapPath = path.join(distDir, "entry", "background.js.map");
-  const sources = sourcesFromMap(
-    JSON.parse(fs.readFileSync(mapPath, "utf8")),
-    path.dirname(mapPath),
-    extensionRoot,
-    workspaceSourceRoots
-  );
+  const sources = entrySources(mapPath);
   const leaked = sources.filter((source) =>
     BACKGROUND_FORBIDDEN_STATIC_SOURCES.some((re) => re.test(source))
   );
@@ -804,7 +802,7 @@ function assertFirefoxWasmAssets(files) {
 }
 
 const SHARED_ENTRY_FORBIDDEN_HEAVY_SOURCES = [
-  /(^|\/)node_modules\/mermaid(\/|$)/,
+  MERMAID_PACKAGE,
   /(^|\/)node_modules\/katex(\/|$)/,
   /(^|\/)ui\/mermaid-render\.ts$/,
   /(^|\/)ui\/math-render\.ts$/,
@@ -815,6 +813,13 @@ const SHARED_ENTRY_FORBIDDEN_HEAVY_SOURCES = [
   /(^|\/)subtitle\/fetcher\.ts$/,
   /(^|\/)ai\/model-catalog\.ts$/,
 ];
+
+function entrySources(mapPath) {
+  const map = JSON.parse(fs.readFileSync(mapPath, "utf8"));
+  const workspace = sourcesFromMap(map, path.dirname(mapPath), extensionRoot, workspaceSourceRoots);
+  const dependencies = map.sources.filter((source) => source.includes("node_modules/"));
+  return [...workspace, ...dependencies];
+}
 
 function assertSharedEntrySlim(file, forbidden) {
   const entryPath = path.join(distDir, "entry", file);
@@ -828,12 +833,7 @@ function assertSharedEntrySlim(file, forbidden) {
     console.error(`build.js: entry/${file} 仍包含动态导入，请检查经典脚本分组配置`);
     process.exit(1);
   }
-  const sources = sourcesFromMap(
-    JSON.parse(fs.readFileSync(mapPath, "utf8")),
-    path.dirname(mapPath),
-    extensionRoot,
-    workspaceSourceRoots
-  );
+  const sources = entrySources(mapPath);
   const leaked = sources.filter((source) => forbidden.some((re) => re.test(source)));
   if (leaked.length > 0) {
     console.error(

@@ -31,7 +31,7 @@
 - **中环 `@biliscript/reader`**：`"lib": ["ES2022", "DOM", "DOM.Iterable"]`，允许消费标准 DOM/CSSOM API 与 `@biliscript/core` 子路径，严禁引入 `chrome.*` 扩展 API 与宿主页面脚本抓取逻辑。
 - **外环 `apps/extension`**：`apps/extension/tsconfig.json` 继承根编译选项并显式引入 `apps/extension/chrome-types.d.ts`，消费 `@biliscript/core` 与 `@biliscript/reader` 子路径，负责扩展清单、Service Worker、离屏文档、经典内容脚本注入、权限网关以及桌面端 `PlayerBridge` / `RuntimeCapabilities` 契约。
 - **Android worker**：`apps/android/tsconfig.json` 继承 `packages/core/tsconfig.json` 与最小运行时声明，禁用 DOM、扩展及 Node.js 全局类型，不依赖 `@biliscript/reader`。打包工具运行在构建机，独立于 worker 编译范围。
-- **Android 富媒体沙箱**：`apps/android/tsconfig.rich-media.json` 继承 `packages/reader/tsconfig.json`。`apps/android/scripts/check-rich-media.mjs` 按 esbuild 完整依赖图校验进入沙箱的最小模块白名单（仅限 KaTeX、Mermaid、SVG 清洗所需模块与 slim vendor 桩），强制校验严格 CSP 与零外部 URL，并禁止产物出现 `chrome`、业务核心运行时或动态求值符号。
+- **Android 富媒体沙箱**：`apps/android/tsconfig.rich-media.json` 继承 `packages/reader/tsconfig.json`。`apps/android/scripts/check-rich-media.mjs` 按 esbuild 完整依赖图校验进入沙箱的最小模块白名单（仅限 KaTeX、Mermaid 核心、流程图与时序图插件及 SVG 清洗所需模块），强制校验严格 CSP 与零外部 URL，并禁止产物出现 `chrome`、业务核心运行时或动态求值符号。
 
 ## 子路径导出与打包体积保护
 

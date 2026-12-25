@@ -559,47 +559,6 @@ declare module "*/scripts/check-no-comments.mjs" {
   };
 }
 
-declare module "*/scripts/vendor-d3-slim.mjs" {
-  export interface D3SlimTransition {
-    duration(value: number): D3SlimTransition;
-    style(name: string, value: string, priority?: string): D3SlimTransition;
-    attr(name: string, value: string): D3SlimTransition;
-    text(value: string): D3SlimTransition;
-    html(value: string): D3SlimTransition;
-    remove(): D3SlimTransition;
-    selection(): D3SlimSelection;
-    [method: string]: unknown;
-  }
-
-  export interface D3SlimSelection {
-    transition(name?: unknown): D3SlimTransition;
-    interrupt(): never;
-    style(name: string, value?: string, priority?: string): unknown;
-    attr(name: string, value?: string): unknown;
-    text(value?: string): unknown;
-    html(value?: string): unknown;
-    remove(): unknown;
-  }
-
-  export function select(node: Element | string): D3SlimSelection;
-}
-
-declare module "*/scripts/vendor-mermaid-slim.mjs" {
-  export interface MermaidTransitionCall {
-    source: string;
-    line: number;
-    methods: string[];
-  }
-
-  export function auditMermaidTransitionCalls(
-    rawSource: string,
-    sourceLabel?: string
-  ): {
-    calls: MermaidTransitionCall[];
-    violations: string[];
-  };
-}
-
 declare module "*/scripts/check-ts-best-practices.mjs" {
   export type RatchetMetric = "doubleAs" | "literalAs" | "otherAs" | "nonNull";
   export type RatchetFileEntry = Partial<Record<RatchetMetric, number>>;

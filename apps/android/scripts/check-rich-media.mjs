@@ -1,3 +1,4 @@
+import { assertMermaidInputs } from "../../../scripts/build-guards.js";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,12 +15,6 @@ const allowedReaderModules = new Set([
 const allowedCoreModules = new Set([
   "shared/font-tokens.ts",
   "shared/logging.ts"
-]);
-
-const allowedVendorScripts = new Set([
-  "vendor-marked-stub.mjs",
-  "vendor-d3-slim.mjs",
-  "vendor-iconify-stub.mjs"
 ]);
 
 const forbiddenNodeModuleTokens = [
@@ -39,6 +34,7 @@ const requiredCspDirectives = [
 ];
 
 export function checkRichMedia({ metafile, outputFiles }, html) {
+  assertMermaidInputs(metafile);
   for (const input of Object.keys(metafile.inputs)) {
     const id = input.replaceAll("\\", "/");
     if (id.startsWith("src/rich-media/")) continue;
@@ -48,9 +44,6 @@ export function checkRichMedia({ metafile, outputFiles }, html) {
 
     const coreMatch = /^(?:\.\.\/)+packages\/core\/src\/(.+)$/.exec(id);
     if (coreMatch && allowedCoreModules.has(coreMatch[1])) continue;
-
-    const vendorMatch = /^(?:\.\.\/)+scripts\/(.+)$/.exec(id);
-    if (vendorMatch && allowedVendorScripts.has(vendorMatch[1])) continue;
 
     if (id.includes("node_modules/")) {
       for (const forbidden of forbiddenNodeModuleTokens) {

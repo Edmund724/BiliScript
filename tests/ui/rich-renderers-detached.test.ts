@@ -76,14 +76,6 @@ describe("ui 富文本渲染器（Markdown / Table / Mermaid / Math）的跨 Rea
     realm = createDetachedRealm({ innerHeight: 500 });
     const activeHost = await import("@biliscript/reader/shared/active-host");
 
-    vi.doMock("mermaid", () => ({
-      default: {
-        initialize: vi.fn(),
-        detectType: vi.fn(() => "flowchart"),
-        render: vi.fn(async (id: string) => ({ svg: `<svg id="${id}"></svg>` })),
-      },
-    }));
-
     const mermaidRender = await import("@biliscript/reader/ui/mermaid-render");
     const lazyMermaid = await import("@biliscript/reader/ui/lazy-mermaid");
 

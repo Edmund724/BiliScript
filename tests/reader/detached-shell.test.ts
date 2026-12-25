@@ -15,16 +15,6 @@ import {
   MERMAID_SOURCE_CLASS
 } from "@biliscript/reader/ui/markdown-block-constants";
 
-const mermaidBoundary = vi.hoisted(() => ({
-  initialize: vi.fn(),
-  detectType: vi.fn(() => "flowchart"),
-  render: vi.fn(async (id: string) => ({ svg: `<svg id="${id}"></svg>` }))
-}));
-
-vi.mock("mermaid", () => ({
-  default: mermaidBoundary
-}));
-
 class StubChildWindow extends EventTarget {
   closed = false;
   innerWidth: number;
@@ -619,7 +609,6 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
       expect(mermaidBlock.getAttribute("data-biliscript-mermaid-theme")).toBe("dark");
       expect(mermaidBlock.querySelector(".biliscript-md-mermaid-svg svg")).not.toBeNull();
     });
-    expect(mermaidBoundary.initialize).toHaveBeenCalledWith(expect.objectContaining({ theme: "dark" }));
     expect(activeHost.getOpenerDocument()).toBe(document);
   });
 

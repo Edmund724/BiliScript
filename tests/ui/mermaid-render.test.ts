@@ -1,244 +1,106 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { hydrateMermaidPlaceholders } from "@biliscript/reader/ui/mermaid-render";
 
-const mermaidMock = vi.hoisted(() => {
-  const render = vi.fn();
-  return {
-    initialize: vi.fn(),
-    render,
-    detectType: vi.fn(),
-    calls: [] as Array<{ id: string; source: string }>
-  };
-});
-
-vi.mock("mermaid", () => ({
-  default: {
-    initialize: mermaidMock.initialize,
-    render: mermaidMock.render,
-    detectType: mermaidMock.detectType
-  }
-}));
-
-type RenderModule = typeof import("@biliscript/reader/ui/mermaid-render");
-
-async function loadModule(): Promise<RenderModule> {
-  vi.resetModules();
-  return import("@biliscript/reader/ui/mermaid-render");
+function mount(source: string): HTMLElement {
+  const block = document.createElement("div");
+  block.className = "biliscript-md-mermaid";
+  block.dataset.biliscriptMermaid = "pending";
+  block.innerHTML = '<pre class="biliscript-md-mermaid-src"><code></code></pre>';
+  block.querySelector("code")!.textContent = source;
+  document.body.append(block);
+  return block;
 }
 
-function mountBlock(source: string): Element {
-  document.body.innerHTML =
-    `<div class="biliscript-md-mermaid" data-biliscript-mermaid="pending">` +
-    `<pre class="biliscript-md-mermaid-src"><code>${source}</code></pre></div>`;
-  return document.querySelector(".biliscript-md-mermaid")!;
+function svg(block: HTMLElement): SVGSVGElement {
+  const result = block.querySelector("svg");
+  if (!result) throw new Error("图表没有生成 SVG");
+  return result;
 }
 
-function svgFor(id: string): string {
-  return `<svg id="${id}"><style>#${id} .node{fill:#fff}</style><rect fill="url(#${id})"></rect></svg>`;
-}
-
-beforeEach(() => {
-  mermaidMock.initialize.mockReset();
-  mermaidMock.render.mockReset();
-  mermaidMock.detectType.mockReset();
-  mermaidMock.calls.length = 0;
-  mermaidMock.detectType.mockImplementation(() => "flowchart");
-  mermaidMock.render.mockImplementation(async (id: string, source: string) => {
-    mermaidMock.calls.push({ id, source });
-    return { svg: svgFor(id) };
-  });
-  document.body.innerHTML = "";
-});
+beforeEach(() => document.body.replaceChildren());
 
 describe("hydrateMermaidPlaceholders", () => {
-  it("成功：状态翻 done、SVG 换入、源码 <pre> 保留（由 CSS 按 done 隐藏）", async () => {
-    const { hydrateMermaidPlaceholders } = await loadModule();
-    const block = mountBlock("graph TD\nA --> B");
-
-    await hydrateMermaidPlaceholders(document.body, { theme: "light" });
-
-    expect(mermaidMock.calls).toEqual([{ id: expect.stringMatching(/^biliscript-mermaid-/), source: "graph TD\nA --> B" }]);
-    expect(block.getAttribute("data-biliscript-mermaid")).toBe("done");
-    expect(block.querySelector(".biliscript-md-mermaid-src code")!.textContent).toBe("graph TD\nA --> B");
-    expect(block.querySelector(".biliscript-md-mermaid-svg svg")).toBeTruthy();
+  it("单个跨行流程图占位保留中文、源代码与无障碍说明", async () => {
+    const source = "%% 注释\nflowchart LR\n  A[读取字幕] --> B{完成？}";
+    const block = mount(source);
+    await hydrateMermaidPlaceholders(block);
+    expect(block.dataset.biliscriptMermaid).toBe("done");
+    expect(block.querySelector("code")?.textContent).toBe(source);
+    expect(svg(block).textContent).toContain("读取字幕");
+    expect(svg(block).getAttribute("role")).toBe("img");
+    expect(svg(block).getAttribute("viewBox")).toBeTruthy();
   });
 
-  it("插入时换新 id：<style> 选择器与 url(#…) 引用整体改写，不复用渲染时的 id", async () => {
-    const { hydrateMermaidPlaceholders } = await loadModule();
-    const block = mountBlock("graph TD");
+  it("同源并发和后续缓存命中均独立挂载，图中与 ID 相似的文字保持原样", async () => {
+    const source = "graph TD; A[biliscript-mermaid-1]-->B";
+    const first = mount(source);
+    const second = mount(source);
+    await Promise.all([hydrateMermaidPlaceholders(first), hydrateMermaidPlaceholders(second)]);
+    const third = mount(source);
+    await hydrateMermaidPlaceholders(third);
+    const ids = [svg(first).id, svg(second).id, svg(third).id];
+    expect(new Set(ids).size).toBe(3);
+    expect(ids).not.toContain("");
+    expect(svg(third).textContent).toContain("biliscript-mermaid-1");
+  });
 
+  it("时序图按阅读器明暗主题换色，同主题及非强制更新保留原节点", async () => {
+    const block = mount("sequenceDiagram\n  读者->>助手: 读取字幕\n  助手-->>读者: 返回章节");
+    await hydrateMermaidPlaceholders(block, { theme: "flyme" });
+    const light = svg(block);
+    expect(light.textContent).toContain("返回章节");
+    await hydrateMermaidPlaceholders(block, { theme: "flyme", force: true });
+    await hydrateMermaidPlaceholders(block, { theme: "dark" });
+    expect(svg(block)).toBe(light);
+    await hydrateMermaidPlaceholders(block, { theme: "dark", force: true });
+    expect(svg(block).getAttribute("style")).not.toEqual(light.getAttribute("style"));
+    expect(block.querySelectorAll("svg")).toHaveLength(1);
+    expect(block.dataset.biliscriptMermaidTheme).toBe("dark");
+  });
+
+  it("不支持的类型、语法错误与空占位互不影响，后续图表可继续渲染", async () => {
+    const unsupported = mount('pie title Pets\n  "Dogs" : 3');
+    const bad = mount("flowchart TD\n  A[未结束");
+    const empty = mount("  ");
+    const good = mount("graph TD\n A --> B");
     await hydrateMermaidPlaceholders(document.body);
-
-    const renderedId = mermaidMock.calls[0].id;
-    const html = block.querySelector(".biliscript-md-mermaid-svg")!.innerHTML;
-    const mountedId = /<svg id="([^"]+)"/.exec(html)![1];
-    expect(mountedId).not.toBe(renderedId);
-    expect(html).toContain(`#${mountedId} .node`);
-    expect(html).toContain(`url(#${mountedId})`);
-    expect(html).not.toContain(renderedId);
-  });
-
-  it("失败：状态置 error、源码保留、补一行降级说明，且不影响后续图表", async () => {
-    const { hydrateMermaidPlaceholders } = await loadModule();
-    let call = 0;
-    mermaidMock.render.mockImplementation(async (id: string, source: string) => {
-      mermaidMock.calls.push({ id, source });
-      call += 1;
-      if (call === 1) {
-        throw new Error("Parse error");
-      }
-      return { svg: svgFor(id) };
-    });
-    document.body.innerHTML =
-      `<div class="biliscript-md-mermaid" data-biliscript-mermaid="pending"><pre class="biliscript-md-mermaid-src"><code>bad</code></pre></div>` +
-      `<div class="biliscript-md-mermaid" data-biliscript-mermaid="pending"><pre class="biliscript-md-mermaid-src"><code>good</code></pre></div>`;
-
-    await hydrateMermaidPlaceholders(document.body);
-
-    const [bad, good] = Array.from(document.querySelectorAll(".biliscript-md-mermaid"));
-    expect(bad.getAttribute("data-biliscript-mermaid")).toBe("error");
-    expect(bad.querySelector(".biliscript-md-mermaid-fallback")!.textContent).toContain("图表渲染失败");
-    expect(bad.querySelector(".biliscript-md-mermaid-src")!.textContent).toContain("bad");
-    expect(good.getAttribute("data-biliscript-mermaid")).toBe("done");
-  });
-
-  it("不支持类型：显示精确源码降级文案，不影响后续图，换主题后可重新检测", async () => {
-    const { hydrateMermaidPlaceholders } = await loadModule();
-    const unsupportedSource = "pie title Pets\n  \"Dogs\" : 3";
-    let unsupportedDetected = true;
-    mermaidMock.detectType.mockImplementation((source: string) => {
-      if (unsupportedDetected && source === unsupportedSource) {
-        throw new Error("No diagram type detected");
-      }
-      return "flowchart";
-    });
-    document.body.innerHTML =
-      `<div class="biliscript-md-mermaid" data-biliscript-mermaid="pending"><pre class="biliscript-md-mermaid-src"><code>${unsupportedSource}</code></pre></div>` +
-      `<div class="biliscript-md-mermaid" data-biliscript-mermaid="pending"><pre class="biliscript-md-mermaid-src"><code>graph TD\nA --> B</code></pre></div>`;
-
-    await hydrateMermaidPlaceholders(document.body, { theme: "light" });
-
-    const [unsupported, following] = Array.from(document.querySelectorAll(".biliscript-md-mermaid"));
-    expect(unsupported.getAttribute("data-biliscript-mermaid")).toBe("unsupported");
-    expect(unsupported.getAttribute("data-biliscript-mermaid")).not.toBe("error");
-    expect(unsupported.querySelector(".biliscript-md-mermaid-fallback")!.textContent).toBe("不支持的图表类型，已显示源码");
-    expect(unsupported.querySelector(".biliscript-md-mermaid-src code")!.textContent).toBe(unsupportedSource);
-    expect(unsupported.querySelector(".biliscript-md-mermaid-svg")).toBeNull();
-    expect(following.getAttribute("data-biliscript-mermaid")).toBe("done");
-    expect(mermaidMock.render).toHaveBeenCalledTimes(1);
-
-    unsupportedDetected = false;
-    await hydrateMermaidPlaceholders(document.body, { theme: "dark", force: true });
-    expect(unsupported.getAttribute("data-biliscript-mermaid")).toBe("done");
+    expect(unsupported.dataset.biliscriptMermaid).toBe("unsupported");
+    expect(unsupported.querySelector(".biliscript-md-mermaid-fallback")?.textContent).toBe("不支持的图表类型，已显示源码");
+    expect(bad.dataset.biliscriptMermaid).toBe("error");
+    expect(bad.querySelector("code")?.textContent).toContain("未结束");
+    expect(bad.querySelector("svg")).toBeNull();
+    expect(empty.dataset.biliscriptMermaid).toBe("pending");
+    expect(good.dataset.biliscriptMermaid).toBe("done");
+    unsupported.querySelector("code")!.textContent = "graph LR; A-->B";
+    await hydrateMermaidPlaceholders(unsupported, { theme: "dark", force: true });
+    expect(unsupported.dataset.biliscriptMermaid).toBe("done");
     expect(unsupported.querySelector(".biliscript-md-mermaid-fallback")).toBeNull();
-    expect(mermaidMock.render).toHaveBeenCalledTimes(3);
   });
 
-  it("空源码占位不调用 mermaid，状态保持 pending", async () => {
-    const { hydrateMermaidPlaceholders } = await loadModule();
-    const block = mountBlock("   ");
-
+  it("源码配置不能开启外链、相对导航或覆盖阅读器主题", async () => {
+    const source = 'flowchart LR\n  A[起点] --> B[终点]\n  click A "https://example.org"\n  click B "/details"';
+    const block = mount('%%{init: {"securityLevel":"loose","theme":"dark"}}%%\n' + source);
+    const reference = mount(source);
     await hydrateMermaidPlaceholders(document.body);
-
-    expect(mermaidMock.render).not.toHaveBeenCalled();
-    expect(block.getAttribute("data-biliscript-mermaid")).toBe("pending");
+    expect(svg(block).textContent).toContain("终点");
+    expect(svg(block).getAttribute("style")).toBe(svg(reference).getAttribute("style"));
+    expect(svg(block).querySelector("[href], image, script, foreignObject, [onclick]")).toBeNull();
   });
 
-  it("缓存：同主题同源码再水合一次不重渲染（流式 stable 每增长一次就整体重建）", async () => {
-    const { hydrateMermaidPlaceholders } = await loadModule();
-    mountBlock("graph TD\nA --> B");
-    await hydrateMermaidPlaceholders(document.body);
-
-    mountBlock("graph TD\nA --> B");
-    await hydrateMermaidPlaceholders(document.body);
-
-    expect(mermaidMock.render).toHaveBeenCalledTimes(1);
-    expect(document.body.querySelector(".biliscript-md-mermaid")!.getAttribute("data-biliscript-mermaid")).toBe("done");
+  it("图表内配置不能放宽 500 条边的上限", async () => {
+    const source = '%%{init: {"maxEdges": 9999}}%%\nflowchart TD\n' + "A-->B\n".repeat(501);
+    const block = mount(source);
+    await hydrateMermaidPlaceholders(block);
+    expect(block.dataset.biliscriptMermaid).toBe("error");
+    expect(block.querySelector("svg")).toBeNull();
+    expect(block.querySelector("code")?.textContent).toBe(source);
   });
 
-  it("主题：异主题各自渲染并重配 mermaid；force + 同主题跳过", async () => {
-    const { hydrateMermaidPlaceholders } = await loadModule();
-    const block = mountBlock("graph TD");
-
-    await hydrateMermaidPlaceholders(document.body, { theme: "light" });
-    expect(mermaidMock.render).toHaveBeenCalledTimes(1);
-    expect(mermaidMock.initialize).toHaveBeenLastCalledWith(expect.objectContaining({
-      theme: "default",
-      layout: "dagre",
-      flowchart: { look: "classic" },
-      sequence: { look: "classic" }
-    }));
-
-    await hydrateMermaidPlaceholders(document.body, { theme: "light", force: true });
-    expect(mermaidMock.render).toHaveBeenCalledTimes(1);
-
-    await hydrateMermaidPlaceholders(document.body, { theme: "dark", force: true });
-    expect(mermaidMock.render).toHaveBeenCalledTimes(2);
-    expect(mermaidMock.initialize).toHaveBeenLastCalledWith(expect.objectContaining({
-      theme: "dark",
-      layout: "dagre",
-      flowchart: { look: "classic" },
-      sequence: { look: "classic" }
-    }));
-    expect(mermaidMock.initialize).toHaveBeenCalledTimes(2);
-    expect(block.getAttribute("data-biliscript-mermaid")).toBe("done");
-  });
-
-  it("主题：flyme 与 light 同走 default（Flyme 是浅色档，不另配 mermaid 主题）", async () => {
-    const { hydrateMermaidPlaceholders } = await loadModule();
-    const block = mountBlock("graph TD");
-
-    await hydrateMermaidPlaceholders(document.body, { theme: "flyme" });
-
-    expect(mermaidMock.initialize).toHaveBeenLastCalledWith(expect.objectContaining({
-      theme: "default",
-      layout: "dagre",
-      flowchart: { look: "classic" },
-      sequence: { look: "classic" }
-    }));
-    expect(block.getAttribute("data-biliscript-mermaid")).toBe("done");
-  });
-
-  it("非 force 水合不动已渲染的块（换主题不经 force 不会重做）", async () => {
-    const { hydrateMermaidPlaceholders } = await loadModule();
-    mountBlock("graph TD");
-
-    await hydrateMermaidPlaceholders(document.body, { theme: "light" });
-    await hydrateMermaidPlaceholders(document.body, { theme: "dark" });
-
-    expect(mermaidMock.render).toHaveBeenCalledTimes(1);
-  });
-
-  it("root 自身是占位时也被水合（lazy-mermaid 可见性门控按单块传入）", async () => {
-    const { hydrateMermaidPlaceholders } = await loadModule();
-    const block = mountBlock("graph TD");
-
-    await hydrateMermaidPlaceholders(block, { theme: "light" });
-
-    expect(mermaidMock.render).toHaveBeenCalledTimes(1);
-    expect(block.getAttribute("data-biliscript-mermaid")).toBe("done");
-  });
-
-  it("渲染抛错时在 finally 中移除临时离屏宿主与 #d<id> 孤儿节点", async () => {
-    const { hydrateMermaidPlaceholders } = await loadModule();
-    let capturedId = "";
-    let capturedHost: Element | undefined;
-    mermaidMock.render.mockImplementationOnce(async (id: string, source: string, host?: Element) => {
-      capturedId = id;
-      capturedHost = host;
-      mermaidMock.calls.push({ id, source });
-      const orphan = document.createElement("div");
-      orphan.id = `d${id}`;
-      document.body.appendChild(orphan);
-      throw new Error("Syntax error in diagram");
-    });
-    const block = mountBlock("graph TD\nA --> ???");
-
-    await hydrateMermaidPlaceholders(document.body);
-
-    expect(block.getAttribute("data-biliscript-mermaid")).toBe("error");
-    expect(capturedHost).toBeTruthy();
-    expect(capturedHost?.isConnected).toBe(false);
-    expect(document.querySelector("[data-biliscript-mermaid-host]")).toBeNull();
-    expect(document.getElementById(`d${capturedId}`)).toBeNull();
+  it("过长输入在解析前降级为源码", async () => {
+    const block = mount("graph LR\n A[" + "字".repeat(50000) + "]");
+    await hydrateMermaidPlaceholders(block);
+    expect(block.dataset.biliscriptMermaid).toBe("error");
+    expect(block.querySelector("svg")).toBeNull();
+    expect(block.querySelector("code")?.textContent).toHaveLength(50013);
   });
 });

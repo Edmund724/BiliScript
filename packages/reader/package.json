@@ -18,7 +18,10 @@
   },
   "dependencies": {
     "@biliscript/core": "workspace:*",
-    "katex": "^0.19.1",
-    "mermaid": "12.0.0"
+    "@mermaid-js/core": "13.0.0",
+    "@mermaid-js/diagram-flowchart": "13.0.0",
+    "@mermaid-js/diagram-sequence": "13.0.0",
+    "@mermaid-js/shared": "13.0.0",
+    "katex": "^0.19.1"
   }
 }

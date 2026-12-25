@@ -160,7 +160,27 @@ function diffDualInstanceAllowlist(actualSources, allowlistSources) {
   };
 }
 
+function assertMermaidInputs(metafile) {
+  const required = new Set(["core", "shared", "diagram-flowchart", "diagram-sequence"]);
+  const found = new Set();
+  for (const output of Object.values(metafile.outputs)) {
+    for (const input of Object.keys(output.inputs)) {
+      const source = input.replaceAll("\\", "/");
+      const name = /(?:^|\/)node_modules\/@mermaid-js\/([^/]+)\//.exec(source)?.[1];
+      if (name && required.has(name)) {
+        found.add(name);
+      } else if (name || /(?:^|\/)node_modules\/(?:mermaid|d3|marked)\//.test(source)) {
+        throw new Error("图表产物包含未声明的依赖，请核对 Mermaid 导入路径：" + input);
+      }
+    }
+  }
+  for (const name of required) {
+    if (!found.has(name)) throw new Error("图表产物缺少 @mermaid-js/" + name + "，请核对图表插件注册。");
+  }
+}
+
 module.exports = {
+  assertMermaidInputs,
   createLocalImportGuard,
   sourcesFromMap,
   findForbiddenInputs,

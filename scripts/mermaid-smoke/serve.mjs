@@ -1,29 +1,28 @@
 import http from "node:http";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
+import { build } from "esbuild";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const port = Number(process.env.PORT ?? 8791);
-const mime = {
-  ".html": "text/html; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".map": "application/json; charset=utf-8",
-  ".json": "application/json; charset=utf-8"
-};
-
-const server = http.createServer((req, res) => {
-  const urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname);
-  const full = path.join(root, urlPath === "/" ? "scripts/mermaid-smoke/harness.html" : urlPath);
-  if (!full.startsWith(root) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
-    res.writeHead(404).end("not found");
-    return;
-  }
-  res.writeHead(200, { "content-type": mime[path.extname(full)] ?? "application/octet-stream" });
-  fs.createReadStream(full).pipe(res);
+const page = await readFile(new URL("./harness.html", import.meta.url));
+const { outputFiles } = await build({
+  absWorkingDir: import.meta.dirname,
+  entryPoints: ["../../packages/reader/src/ui/mermaid-render.ts"],
+  bundle: true,
+  format: "esm",
+  write: false
 });
 
-server.listen(port, () => {
-  console.log(`mermaid smoke server: http://localhost:${port}/scripts/mermaid-smoke/harness.html`);
+const server = http.createServer((req, res) => {
+  const { pathname } = new URL(req.url, "http://localhost");
+  if (pathname === "/" || pathname === "/scripts/mermaid-smoke/harness.html") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page);
+  } else if (pathname === "/mermaid-render.mjs") {
+    res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }).end(outputFiles[0].contents);
+  } else {
+    res.writeHead(404).end("not found");
+  }
+});
+
+server.listen(port, "127.0.0.1", () => {
+  console.log(`mermaid smoke server: http://127.0.0.1:${port}/scripts/mermaid-smoke/harness.html`);
 });

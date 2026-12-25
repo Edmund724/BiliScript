@@ -21,12 +21,11 @@ const SLOT_MODULES = [
 ];
 
 describe("跨实例共享槽守卫（构建期接线）", () => {
-  it("build-content.js 声明守卫函数（共享槽 + mermaid 替身）并在 selfCheck 里调用", () => {
+  it("build-content.js 声明守卫函数（共享槽与跨包实例）并在 selfCheck 里调用", () => {
     const text = read(BUILD_CONTENT);
     expect(text.includes("function assertSharedSlotsInBothRegions()")).toBe(true);
-    expect(text.includes("function assertMermaidStubsApplied()")).toBe(true);
     expect(
-      /return\s*\(\s*assertSharedSlotsInBothRegions\(\)\s*&&\s*assertMermaidStubsApplied\(\)\s*&&\s*assertDualInstanceAllowlist\(\)\s*\);/.test(
+      /return\s*\(\s*assertSharedSlotsInBothRegions\(\)\s*&&\s*assertDualInstanceAllowlist\(\)\s*\);/.test(
         text
       )
     ).toBe(true);

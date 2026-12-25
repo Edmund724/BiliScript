@@ -2,8 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const { Script } = require("node:vm");
 const { build, context } = require("esbuild");
-const { mermaidSlimAlias } = require("./vendor-mermaid-plugin.js");
 const {
+  assertMermaidInputs,
   RESIDENT_BYTE_LIMIT,
   createLocalImportGuard,
   sourcesFromMap,
@@ -33,6 +33,7 @@ const targetPlatform = resolveTargetPlatform(process.argv);
 const esbuildTarget = getEsbuildTarget(targetPlatform);
 const targetDefine = getTargetDefine(targetPlatform);
 const watchMode = process.argv.includes("--watch");
+const sourcemap = watchMode ? "linked" : "external";
 const enforceSizeBudget = shouldEnforceSizeBudget(process.argv, process.env);
 
 const extensionDir = path.join(__dirname, "..", "apps", "extension");
@@ -714,44 +715,15 @@ function assertSharedSlotsInBothRegions() {
   return true;
 }
 
-const MERMAID_STUB_SOURCES = ["vendor-marked-stub.mjs", "vendor-d3-slim.mjs"];
-
-function assertMermaidStubsApplied() {
-  const mapFile = path.join(chunksDir, "g-mermaid.iife.js.map");
-  if (!fs.existsSync(mapFile)) {
-    console.error("Self-check failed: 缺少 g-mermaid.iife.js.map");
-    process.exitCode = 1;
-    return false;
-  }
-  const sources = JSON.parse(fs.readFileSync(mapFile, "utf8")).sources ?? [];
-  const basename = (source) => source.split(/[\\/]/).pop() ?? source;
-  for (const stub of MERMAID_STUB_SOURCES) {
-    if (!sources.some((source) => basename(source) === stub)) {
-      console.error(
-        `Self-check failed: g-mermaid 闭包未包含体积替身 ${stub}——marked/d3 alias 可能已失效`
-      );
-      process.exitCode = 1;
-      return false;
-    }
-  }
-  for (const source of sources) {
-    if (/[\\/]marked[\\/]/.test(source) || /[\\/]node_modules[\\/]d3[\\/]/.test(source)) {
-      console.error(
-        `Self-check failed: g-mermaid sourcemap 含 umbrella 依赖 ${source}——marked/d3 体积替身被绕过`
-      );
-      process.exitCode = 1;
-      return false;
-    }
-  }
-  return true;
-}
-
-function assertNoLodashInChunks() {
+function assertChunkDependencies() {
   for (const file of fs.readdirSync(chunksDir)) {
     if (!file.endsWith(".iife.js.map")) continue;
     const { sources } = JSON.parse(fs.readFileSync(path.join(chunksDir, file), "utf8"));
+    if (file !== "g-mermaid.iife.js.map" && sources.some((source) => source.includes("/@mermaid-js/"))) {
+      throw new Error(`分块 ${file} 引入了 Mermaid，图表依赖只能进入 g-mermaid。`);
+    }
     if (sources.some((source) => /[\\/]lodash-es[\\/]/.test(source))) {
-      console.error(`分块 ${file} 引入了 lodash-es，请检查 Dagre 与 Mermaid 是否共用 es-toolkit/compat。`);
+      console.error(`分块 ${file} 引入了 lodash-es，请检查该分块的依赖图。`);
       process.exitCode = 1;
       return false;
     }
@@ -817,7 +789,6 @@ const PLAYER_AI_FORBIDDEN_INPUTS = [
 async function assertStaticSeedGuards(groupResults) {
   const probePlugins = [
     localImportGuard,
-    mermaidSlimAlias,
     ...(targetPlatform === "firefox" ? [firefoxLiveCompanionStubPlugin] : []),
   ];
   const [readerInputs, scriptBtnInputs, playerAiInputs] = await Promise.all([
@@ -941,6 +912,7 @@ function assertNoContentReadableStream(groupResults) {
 }
 
 function selfCheck(groupResults) {
+  assertMermaidInputs(groupResults["g-mermaid"].metafile);
   const residentText = fs.readFileSync(residentOutfile, "utf8");
   new Script(residentText, { filename: residentOutfile });
   if (!residentText.includes("globalThis.__BILISCRIPT_RT__") && !residentText.includes("__BILISCRIPT_RT__")) {
@@ -1011,7 +983,7 @@ function selfCheck(groupResults) {
   }
   if (
     !assertNoContentReadableStream(groupResults) ||
-    !assertNoLodashInChunks() ||
+    !assertChunkDependencies() ||
     !assertFirefoxLivePruned() ||
     !assertCoreGuard(groupResults) ||
     !assertCrossGroupDuplicateGuard(groupResults)
@@ -1020,7 +992,6 @@ function selfCheck(groupResults) {
   }
   return (
     assertSharedSlotsInBothRegions() &&
-    assertMermaidStubsApplied() &&
     assertDualInstanceAllowlist()
   );
 }
@@ -1206,7 +1177,7 @@ import "./entry/content.ts";
     format: "iife",
     platform: "browser",
     minify: true,
-    sourcemap: true,
+    sourcemap,
     metafile: true,
     target: esbuildTarget,
     define: targetDefine,
@@ -1272,13 +1243,12 @@ function getCoreGroupOptions(coreExportsMap, coreModuleMap) {
       platform: "browser",
       minify: true,
       charset: "utf8",
-      sourcemap: true,
+      sourcemap,
       metafile: true,
       target: esbuildTarget,
       define: targetDefine,
       plugins: [
         localImportGuard,
-        mermaidSlimAlias,
         ...(targetPlatform === "firefox" ? [firefoxLiveCompanionStubPlugin] : []),
         createDynamicGroupBridgePlugin("g-core", {
           shimResidentRt: false,
@@ -1316,13 +1286,12 @@ if (!globalThis.__BILISCRIPT_SHARED_READY__) {
       platform: "browser",
       minify: true,
       charset: "utf8",
-      sourcemap: true,
+      sourcemap,
       metafile: true,
       target: esbuildTarget,
       define: targetDefine,
       plugins: [
         localImportGuard,
-        mermaidSlimAlias,
         ...(targetPlatform === "firefox" ? [firefoxLiveCompanionStubPlugin] : []),
         createDynamicGroupBridgePlugin("g-shared", {
           shimResidentRt: false,
@@ -1380,13 +1349,12 @@ ${subtitleExportsSnippet}`;
         platform: "browser",
         minify: true,
         charset: groupName === "g-math" ? "ascii" : "utf8",
-        sourcemap: true,
+        sourcemap,
         metafile: true,
         target: esbuildTarget,
         define: targetDefine,
         plugins: [
           localImportGuard,
-          mermaidSlimAlias,
           ...(targetPlatform === "firefox" ? [firefoxLiveCompanionStubPlugin] : []),
           createDynamicGroupBridgePlugin(groupName, {
             shimResidentRt: true,
@@ -1418,7 +1386,7 @@ const workletOptions = {
   format: "esm",
   platform: "browser",
   minify: true,
-  sourcemap: true,
+  sourcemap,
   target: esbuildTarget,
   define: targetDefine,
   plugins: [localImportGuard],
@@ -1594,8 +1562,6 @@ async function expandCoreAndSharedByActualBundles(closure, initialCoreExportsMap
 
 async function buildContent({ cleanDist } = {}) {
   await assertBuildVersions();
-  const { buildMermaidSlim } = await import("./vendor-mermaid-slim.mjs");
-  await buildMermaidSlim();
   if (cleanDist) cleanDist();
   else if (!watchMode) cleanPreviousOutput();
   cleanLegacyOutput();
@@ -1635,6 +1601,8 @@ if (require.main === module) {
 }
 
 module.exports = {
+  watchMode,
+  sourcemap,
   buildContent,
   createDynamicGroupBridgePlugin,
   findContentReadableStreamViolations,
