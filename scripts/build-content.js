@@ -961,6 +961,11 @@ function selfCheck(groupResults) {
   for (const [gName, gInfo] of Object.entries(groupResults)) {
     const text = fs.readFileSync(gInfo.outfile, "utf8");
     new Script(text, { filename: gInfo.outfile });
+    if (text.includes("\uFFFF")) {
+      console.error(`Chromium 无法注入含 U+FFFF 的分块 ${gInfo.outfile}，请将该分块的 esbuild charset 设为 ascii。`);
+      process.exitCode = 1;
+      return false;
+    }
     if (text.includes("import(")) {
       console.error(`Self-check failed: ${gInfo.outfile} 仍残留 ESM import(`);
       process.exitCode = 1;
@@ -1374,7 +1379,7 @@ ${subtitleExportsSnippet}`;
         format: "iife",
         platform: "browser",
         minify: true,
-        charset: "utf8",
+        charset: groupName === "g-math" ? "ascii" : "utf8",
         sourcemap: true,
         metafile: true,
         target: esbuildTarget,
