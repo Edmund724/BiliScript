@@ -7,6 +7,7 @@ import android.graphics.Paint as AndroidPaint
 import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -21,7 +22,11 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +64,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -67,6 +73,7 @@ import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,6 +94,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -126,6 +134,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -976,6 +986,28 @@ internal fun BiliDangerButton(
 }
 
 @Composable
+private fun InteractionSource.buttonContainerColor(base: Color, interactive: Boolean): Color {
+    if (!interactive) return base
+
+    val fill = BiliScriptTheme.colors.hoverFill
+    val focused by collectIsFocusedAsState()
+    val hovered by collectIsHoveredAsState()
+    val background = if (focused || hovered) fill.compositeOver(base) else base
+    val press = remember { Animatable(0f) }
+    LaunchedEffect(this) {
+        // 滚动容器中的轻点可能在同一帧按下并松开，直接监听事件才能保留反馈。
+        interactions.filterIsInstance<PressInteraction>().collectLatest { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> press.snapTo(1f)
+                is PressInteraction.Release -> press.animateTo(0f, tween(80))
+                is PressInteraction.Cancel -> press.snapTo(0f)
+            }
+        }
+    }
+    return fill.copy(alpha = fill.alpha * press.value).compositeOver(background)
+}
+
+@Composable
 private fun BiliActionButton(
     text: String,
     onClick: () -> Unit,
@@ -988,9 +1020,10 @@ private fun BiliActionButton(
     elevateAccent: Boolean = false,
     minHeight: Dp = BiliScriptTouchMin,
     leadingIcon: (@Composable () -> Unit)? = null
-) {
+) = CompositionLocalProvider(LocalRippleConfiguration provides null) {
     val colors = BiliScriptTheme.colors
     val interactive = enabled && !busy
+    val interactionSource = remember { MutableInteractionSource() }
     val trueDisabled = !enabled && !busy
     val resolvedContainer = if (trueDisabled) colors.surface3 else activeContainer
     val resolvedContent = if (trueDisabled) colors.textFaint else activeContent
@@ -999,6 +1032,7 @@ private fun BiliActionButton(
     Button(
         onClick = onClick,
         enabled = interactive,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(BiliScriptRadius.pill),
         border = resolvedBorder,
         contentPadding = PaddingValues(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.related),
@@ -1010,7 +1044,7 @@ private fun BiliActionButton(
             disabledElevation = 0.dp
         ),
         colors = ButtonDefaults.buttonColors(
-            containerColor = activeContainer,
+            containerColor = interactionSource.buttonContainerColor(activeContainer, interactive),
             contentColor = activeContent,
             disabledContainerColor = resolvedContainer,
             disabledContentColor = resolvedContent
@@ -1068,6 +1102,7 @@ internal fun BiliTouchIconButton(
         else -> Color.Transparent
     }
     val shape = RoundedCornerShape(BiliScriptRadius.sm)
+    val interactionSource = remember { MutableInteractionSource() }
 
     IconControl(
         label = contentDescription,
@@ -1075,13 +1110,19 @@ internal fun BiliTouchIconButton(
         modifier = modifier
             .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
             .clip(shape)
-            .background(backgroundColor, shape)
+            .background(interactionSource.buttonContainerColor(backgroundColor, interactive), shape)
             .semantics {
                 this.contentDescription = contentDescription
                 this.role = Role.Button
                 if (busy) this.stateDescription = "处理中"
             }
-            .clickable(enabled = interactive, role = Role.Button, onClick = onClick)
+            .clickable(
+                enabled = interactive,
+                role = Role.Button,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
     ) {
         if (busy && showBusyIndicator) {
             CircularProgressIndicator(

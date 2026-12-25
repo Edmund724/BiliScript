@@ -24,15 +24,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -71,6 +75,7 @@ import com.biliscript.android.ui.theme.BiliFloatingNavShadow
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTypography
+import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliSegmentOption
 import com.biliscript.android.ui.theme.BiliSegmentedControl
@@ -615,6 +620,43 @@ class DomainAndThemeTest {
         assertEquals(FontFamily.SansSerif, flymeType.material.headlineLarge.fontFamily)
         assertEquals(FontFamily.SansSerif, flymeType.quote.fontFamily)
         assertEquals("tnum", tabularNumberStyle(TextStyle.Default).fontFeatureSettings)
+    }
+
+    @Test
+    fun actionAndIconButtonsClearPressFeedbackPromptly() {
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                Row {
+                    BiliSecondaryButton(text = "放大", onClick = {})
+                    BiliTouchIconButton(onClick = {}, contentDescription = "展开全屏") { Text("↗") }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        assertButtonFeedback(composeRule.onNodeWithText("放大"))
+        assertButtonFeedback(composeRule.onNodeWithContentDescription("展开全屏"))
+    }
+
+    private fun assertButtonFeedback(button: SemanticsNodeInteraction) {
+        fun background() = button.captureToImage().asAndroidBitmap().run { getPixel(width / 6, height / 2) }
+        val idle = background()
+        button.performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeBy(160)
+        composeRule.waitUntil(timeoutMillis = 1000) { background() != idle }
+        button.performTouchInput { up() }
+        composeRule.mainClock.advanceTimeBy(112)
+        assertEquals(idle, background())
+
+        button.performTouchInput { click() }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertNotEquals(idle, background())
+        button.performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeBy(160)
+        button.performTouchInput { cancel() }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals(idle, background())
     }
 
     @Test
