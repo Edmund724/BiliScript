@@ -173,11 +173,11 @@ internal class ChatSessionEngine(
             publish()
             return
         }
+        val additions = queue.takeNext(next).map { userMessage(it.target, it.draft) }
         val turn = ChatTurn(
-            next.target, draft, messages + userMessage(next.target, draft), truncate = false,
+            next.target, draft, messages + additions, truncate = false,
             clearDraft = false, settings = next.settings, queued = true
         )
-        queue.update(next, null)
         submitReady(turn) {}
     }
 

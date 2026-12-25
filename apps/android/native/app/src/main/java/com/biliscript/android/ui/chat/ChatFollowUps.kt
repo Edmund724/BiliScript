@@ -85,6 +85,15 @@ internal class ChatFollowUpQueue {
         return ready.firstOrNull { it.steer } ?: ready.firstOrNull()
     }
 
+    fun takeNext(next: ChatFollowUp): List<ChatFollowUp> {
+        if (next.steer) {
+            val batch = takeSteers(next.settings, next.target)
+            if (batch.isNotEmpty()) return batch
+        }
+        update(next, null)
+        return listOf(next)
+    }
+
     fun takeSteers(settings: ChatTurnSettings, target: ChatTarget): List<ChatFollowUp> {
         val batch = ready().filter { it.steer }.takeWhile { it.compatibleWith(settings, target) }
         if (batch.isNotEmpty()) {
