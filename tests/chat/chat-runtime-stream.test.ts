@@ -138,6 +138,72 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("生成中提交后续消息", () => {
+  it("工具批次只接收同配置的优先消息，按序入历史，普通消息等回答完成", async () => {
+    const { deps, runtime, session } = await makeRuntime("原问题");
+    await runtime.sendManualTurn("稍后回答");
+    await runtime.sendManualTurn("补充一", undefined, true);
+    await runtime.sendManualTurn("补充二", undefined, true);
+    feed(runtime, { type: "steer-request", requestId: "batch", expiresAt: Date.now() + 5000 });
+    expect(session.port.postMessage).toHaveBeenLastCalledWith({
+      action: "steer-result", requestId: "batch", prompts: ["补充一", "补充二"]
+    });
+    expect(deps.ports).toHaveLength(1);
+    feed(runtime, { type: "token", data: "回答" });
+    feed(runtime, { type: "done" });
+    await vi.waitFor(() => expect(deps.ports).toHaveLength(2));
+    expect(chatSessionState.chatHistory.map(message => message.content)).toEqual(["原问题", "补充一", "补充二", "回答"]);
+    expect(deps.ports[1].port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ prompt: "稍后回答" }));
+  });
+
+  it("普通回复完成后把连续补充交给同一次请求，保留各条气泡和当前草稿", async () => {
+    const { deps, runtime } = await makeRuntime("首条");
+    await runtime.sendManualTurn("甲", undefined, true);
+    await runtime.sendManualTurn("乙", undefined, true);
+    deps.input.value = "新的草稿";
+    feed(runtime, { type: "token", data: "第一轮" });
+    feed(runtime, { type: "done" });
+    await vi.waitFor(() => expect(deps.ports).toHaveLength(2));
+    expect(deps.ports[1].port.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: "乙", history: expect.arrayContaining([expect.objectContaining({ role: "user", content: "甲" })])
+    }));
+    feed(runtime, { type: "token", data: "第二轮" });
+    feed(runtime, { type: "done" });
+    expect(chatSessionState.chatHistory.map(message => message.content)).toEqual(["首条", "第一轮", "甲", "乙", "第二轮"]);
+    expect(deps.messages.querySelectorAll(".chat-msg-user")).toHaveLength(3);
+    expect(deps.input.value).toBe("新的草稿");
+  });
+
+  it("切换模型后优先独立发送，保留提交时的配置和附件", async () => {
+    const { deps, runtime, session } = await makeRuntime();
+    const file = { name: "a.txt", mime: "text/plain", content: "abc", byteLength: 3 };
+    deps.getInputAttachments = () => [file];
+    deps.getSelectedModel = () => "second";
+    await runtime.sendManualTurn("读文件", undefined, true);
+    deps.getSelectedModel = () => "third";
+    feed(runtime, { type: "steer-request", requestId: "tools", expiresAt: Date.now() + 5000 });
+    expect(session.port.postMessage).toHaveBeenLastCalledWith({ action: "steer-result", requestId: "tools", prompts: [] });
+    feed(runtime, { type: "done" });
+    await vi.waitFor(() => expect(deps.ports).toHaveLength(2));
+    expect(deps.ports[1].port.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      model: "second", prompt: "读文件", attachments: [file]
+    }));
+  });
+
+  it("停止后新问题不会恢复原队列，显式恢复后按序发送", async () => {
+    const { deps, runtime } = await makeRuntime();
+    await runtime.sendManualTurn("原队列");
+    runtime.stopActiveStream();
+    feed(runtime, { type: "stopped", reason: "用户停止" });
+    await runtime.sendManualTurn("新问题");
+    feed(runtime, { type: "done" });
+    expect(deps.ports).toHaveLength(2);
+    runtime.followUps.resume();
+    await vi.waitFor(() => expect(deps.ports).toHaveLength(3));
+    expect(deps.ports[2].port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ prompt: "原队列" }));
+  });
+});
+
 describe("sendMessage 建流与协议入口", () => {
   it("发送后：chat 消息发起，助手占位（含光标）先于首个 token 建立，进入流式 UI", async () => {
     const { deps, runtime, session } = await makeRuntime("总结一下这个视频");

@@ -104,7 +104,6 @@ export function bindChatFollowUps(
       entry.row.remove();
       rows.delete(id);
     }
-    // 保留正在编辑的节点，避免队列更新打断输入法或重置选区。
     items.forEach((item, index) => {
       const entry = rows.get(item.id) ?? createRow(item.id);
       rows.set(item.id, entry);

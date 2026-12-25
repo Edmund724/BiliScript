@@ -1,6 +1,5 @@
 import type { ImagePart } from "@biliscript/core/ai/types";
 import { base64ToBytes, bytesToBase64 } from "@biliscript/core/shared/bytes";
-import { IMAGE_STREAMING_REJECT_MESSAGE } from "@biliscript/reader/chat/chat-input-images";
 import { IMAGE_MAX_COUNT } from "@biliscript/reader/chat/image-compress";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { focusDetachedWindowHost } from "../reader/window/detached.js";
@@ -26,7 +25,6 @@ export const SCREENSHOT_HIDDEN_ATTR = "data-biliscript-screenshot-hidden";
 export const SCREENSHOT_MAX_IMAGES_REJECT_MESSAGE = `一条消息最多 ${IMAGE_MAX_COUNT} 张图片`;
 
 export interface ScreenshotCaptureSessionDeps {
-  isStreaming: () => boolean;
   getImageCount: () => number;
   onCaptured: (file: File) => void;
   onCapturedImagePart?: (part: ImagePart) => void;
@@ -290,10 +288,6 @@ export function createScreenshotCaptureSession(
 
   async function start(): Promise<void> {
     if (active) {
-      return;
-    }
-    if (deps.isStreaming()) {
-      deps.onNotice(IMAGE_STREAMING_REJECT_MESSAGE, 4000);
       return;
     }
     if (deps.getImageCount() >= IMAGE_MAX_COUNT) {

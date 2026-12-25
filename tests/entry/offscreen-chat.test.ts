@@ -51,7 +51,7 @@ function installChatHost(replies: RuntimeReplies, { offscreen = true }: { offscr
   });
 }
 
-function makeChatPort() {
+function makeChatPort(onPost?: (data: unknown) => void) {
   const listeners: { message: Array<(message: unknown) => unknown>; disconnect: Array<() => void> } = {
     message: [],
     disconnect: []
@@ -73,6 +73,7 @@ function makeChatPort() {
         throw new Error("Attempting to use a disconnected port object");
       }
       postedMessages.push(data);
+      onPost?.(data);
     }),
     disconnect: vi.fn()
   };
@@ -172,9 +173,9 @@ async function importRealOffscreen(
   return { host, fetchMock };
 }
 
-function connectOffscreenPort(host: MinimalChromeHost) {
+function connectOffscreenPort(host: MinimalChromeHost, onPost?: (data: unknown) => void) {
   expect(host.onConnectListeners).toHaveLength(1);
-  const session = makeChatPort();
+  const session = makeChatPort(onPost);
   host.onConnectListeners.at(-1)!(session.port as unknown as chrome.runtime.Port);
   return session;
 }
@@ -1321,7 +1322,14 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
 
   async function startSteeringTurn() {
     const { host, fetchMock } = await importRealOffscreen(PRESET_REPLIES);
-    const session = connectOffscreenPort(host);
+    let onPost!: (data: unknown) => void;
+    const pending = new Promise<ChatSteerRequestEvent>((resolve, reject) => {
+      onPost = data => {
+        if (hasPortMessageType(data, "steer-request")) resolve(data as ChatSteerRequestEvent);
+        if (hasPortMessageType(data, "error")) reject(data.error);
+      };
+    });
+    const session = connectOffscreenPort(host, onPost);
     const toolCalls = [
       { index: 0, id: "a", type: "function", function: { name: "read_transcript_range", arguments: '{"from":0,"to":4}' } },
       { index: 1, id: "b", type: "function", function: { name: "read_transcript_range", arguments: '{"from":4,"to":8}' } }
@@ -1336,8 +1344,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
       context: { title: "样例", subtitleBody: [{ from: 0, to: 8, content: "正文" }] },
       prompt: "核对开头"
     });
-    await vi.waitFor(() => expect(postedTypes(session)).toContain("steer-request"));
-    const request = session.postedMessages.find((msg): msg is ChatSteerRequestEvent => hasPortMessageType(msg, "steer-request"))!;
+    const request = await pending;
     const body = (index: number) => JSON.parse(String(fetchMock.mock.calls[index]![1]?.body));
     return { session, fetchMock, request, body, done };
   }

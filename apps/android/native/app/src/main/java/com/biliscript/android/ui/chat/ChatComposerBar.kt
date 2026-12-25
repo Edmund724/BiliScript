@@ -437,7 +437,7 @@ internal fun ChatComposerBar(
                                 .focusRequester(focusRequester)
                                 .onPreviewKeyEvent {
                                     val key = it.nativeKeyEvent
-                                    if (!showFollowUps || followUps == null ||
+                                    if (!showFollowUps ||
                                         (key.keyCode != KeyEvent.KEYCODE_ENTER && key.keyCode != KeyEvent.KEYCODE_NUMPAD_ENTER) ||
                                         !(key.hasModifiers(KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON) ||
                                             key.hasModifiers(KeyEvent.META_META_ON or KeyEvent.META_SHIFT_ON))
@@ -815,7 +815,7 @@ internal fun ChatComposerBar(
                             }
                         }
                     }
-                    if (showFollowUps && followUps != null) {
+                    if (showFollowUps) {
                         BiliTouchIconButton(
                             onClick = { followUps.submit(!followUps.steerByDefault) },
                             contentDescription = if (followUps.steerByDefault) "排队" else "立即发送",

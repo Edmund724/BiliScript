@@ -363,7 +363,6 @@ export async function runLadderChat(
     return {};
   }
 
-  // 整轮重试和超长内容归并会重建消息，宿主已交付的追加内容只能从本轮记录重放。
   const deliveredSteers: UserChatMessage[] = [];
   const steering = takeSteers && {
     delivered: deliveredSteers,

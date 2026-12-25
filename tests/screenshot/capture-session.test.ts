@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { IMAGE_STREAMING_REJECT_MESSAGE } from "@biliscript/reader/chat/chat-input-images";
 import { isReaderShellIntact } from "../../apps/extension/src/reader/shell-intact.js";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import {
@@ -61,27 +60,11 @@ afterEach(() => {
 });
 
 describe("createScreenshotCaptureSession", () => {
-  it("blocks entry when chat is streaming or already at 4 images", async () => {
+  it("blocks entry when already at 4 images", async () => {
     const onNotice = vi.fn();
     const captureVisibleTab = vi.fn();
 
-    const streamingSession = createScreenshotCaptureSession({
-      isStreaming: () => true,
-      getImageCount: () => 0,
-      onCaptured: vi.fn(),
-      onNotice,
-      focusInput: vi.fn(),
-      getTheme: () => "light",
-      getPalette: () => "flyme",
-      captureVisibleTab
-    });
-    await streamingSession.start();
-    expect(onNotice).toHaveBeenCalledWith(IMAGE_STREAMING_REJECT_MESSAGE, 4000);
-    expect(captureVisibleTab).not.toHaveBeenCalled();
-
-    onNotice.mockClear();
     const fullSession = createScreenshotCaptureSession({
-      isStreaming: () => false,
       getImageCount: () => 4,
       onCaptured: vi.fn(),
       onNotice,
@@ -105,7 +88,6 @@ describe("createScreenshotCaptureSession", () => {
     let shellIntactDuringCapture = false;
 
     const session = createScreenshotCaptureSession({
-      isStreaming: () => false,
       getImageCount: () => 0,
       onCaptured,
       onNotice: vi.fn(),
@@ -158,7 +140,6 @@ describe("createScreenshotCaptureSession", () => {
     const { video, pauseSpy, playSpy } = createFakeVideo(true);
 
     const session = createScreenshotCaptureSession({
-      isStreaming: () => false,
       getImageCount: () => 0,
       onCaptured: vi.fn(),
       onNotice: vi.fn(),
@@ -191,7 +172,6 @@ describe("createScreenshotCaptureSession", () => {
     });
 
     const session = createScreenshotCaptureSession({
-      isStreaming: () => false,
       getImageCount: () => 0,
       onCaptured: vi.fn(),
       onNotice: vi.fn(),
@@ -222,7 +202,6 @@ describe("createScreenshotCaptureSession", () => {
     const onNotice = vi.fn();
 
     const session = createScreenshotCaptureSession({
-      isStreaming: () => false,
       getImageCount: () => 0,
       onCaptured: vi.fn(),
       onNotice,
@@ -254,7 +233,6 @@ describe("createScreenshotCaptureSession", () => {
     });
 
     const session = createScreenshotCaptureSession({
-      isStreaming: () => false,
       getImageCount: () => 0,
       onCaptured: vi.fn(),
       onNotice: vi.fn(),
@@ -296,7 +274,6 @@ describe("createScreenshotCaptureSession", () => {
     const focusInput = vi.fn();
 
     const session = createScreenshotCaptureSession({
-      isStreaming: () => false,
       getImageCount: () => 0,
       onCaptured,
       onNotice,

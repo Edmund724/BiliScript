@@ -350,7 +350,6 @@ describe("Task 221-B 桌面原生侧边栏高阶跨上下文能力", () => {
 
       const focusInput = vi.fn();
       const session = createScreenshotCaptureSession({
-        isStreaming: () => false,
         getImageCount: () => inputImages.count(),
         onCaptured: (file) => inputImages.addFiles([file]),
         onNotice: vi.fn(),
@@ -376,7 +375,6 @@ describe("Task 221-B 桌面原生侧边栏高阶跨上下文能力", () => {
       let releaseRemote!: () => void;
       const cancelSpy = vi.fn(async () => {});
       const pendingSession = createScreenshotCaptureSession({
-        isStreaming: () => false,
         getImageCount: () => 0,
         onCaptured: vi.fn(),
         onNotice: vi.fn(),

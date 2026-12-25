@@ -220,6 +220,9 @@ export interface CreateChatTabDomainDeps {
 }
 
 export interface ChatTabDomain {
+  followUps: ReturnType<typeof createChatRuntime>["followUps"];
+  refreshFollowUps: () => void;
+  sendManualTurn: ReturnType<typeof createChatRuntime>["sendManualTurn"];
   sendTurn: (text: string, options?: SendTurnOptions) => Promise<SendVerdict>;
   stopActiveStream: () => void;
   settleTurn: () => Promise<void>;
@@ -374,6 +377,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     suppressInterruptViewResetDepth += 1;
     try {
       store.detachForRestart(preserveInput ? { preserveStream: true } : undefined);
+      runtime.refreshFollowUps();
     } finally {
       suppressInterruptViewResetDepth -= 1;
     }
@@ -551,6 +555,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     resolveAiConversationRef: (contextRef, purpose) =>
       purpose === "page" ? resolveAiConversationPageRef(contextRef) : resolveConversationContext(contextRef),
     onConversationChanged: (change) => {
+      runtime.refreshFollowUps();
       deps.onConversationChanged(change);
       if (change.resetView) {
         renderInitialState();
@@ -660,6 +665,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     getTimestampNavDeps,
     connectPort: deps.connectPort,
     isCostGuardEnabled: () => deps.settings().enableCostGuard === true,
+    getFollowUpMode: () => deps.settings().chatFollowUpMode,
     getSendOnEnter: () => deps.settings().chatSendOnEnter,
     ...(deps.getSpeechVolume !== undefined ? { getSpeechVolume: deps.getSpeechVolume } : {}),
     ...(deps.onSaveNote !== undefined ? { onSaveNote: deps.onSaveNote } : {}),
@@ -718,6 +724,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     sendGate.cancel();
     beginClipTransition();
     store.detachForRestart();
+    runtime.refreshFollowUps();
     scheduleLiveContextSync({ forceRefresh: true, preserveInput: Boolean(opts?.preserveInput) });
   }
 
@@ -740,6 +747,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     deps.onWaitingChange?.(false);
     replay.invalidate();
     detachConversationIdentity();
+    runtime.refreshFollowUps();
     deps.messages.innerHTML = "";
     deps.messages.scrollTop = 0;
     syncScrollTopRecedeState(deps.messages);
@@ -747,6 +755,12 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   }
 
   return {
+    followUps: runtime.followUps,
+    refreshFollowUps: runtime.refreshFollowUps,
+    sendManualTurn: (text, options, reverse) => {
+      cancelClipTransition();
+      return runtime.sendManualTurn(text, options, reverse);
+    },
     sendTurn: (text, options) => {
       cancelClipTransition();
       return runtime.sendTurn(text, options);

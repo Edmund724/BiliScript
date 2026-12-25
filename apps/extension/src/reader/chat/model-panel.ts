@@ -141,6 +141,7 @@ export interface CreateReaderChatModelPanelDeps {
   openSettings: () => void;
   pickLevel?: (level: ThinkingLevelInput) => void;
   onSelect?: (value: string) => void;
+  onFollowUpMode?: (value: unknown) => void;
 }
 
 export interface ReaderChatModelPanel {
@@ -650,6 +651,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   }
 
   function applyPreferenceChanges(changes: Record<string, chrome.storage.StorageChange>): void {
+    if (changes.chatFollowUpMode) deps.onFollowUpMode?.(changes.chatFollowUpMode.newValue);
     if (changes.aiSystemPrompt) {
       const aiSystemPrompt = normalizeSettingField("aiSystemPrompt", changes.aiSystemPrompt.newValue).trim();
       applyProviderPrefs({
@@ -694,6 +696,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     storedSelectedProviderId = String(storedPrefs[SELECTED_PROVIDER_KEY] || "").trim();
     const providers = providersResp?.ok && Array.isArray(providersResp.providers) ? providersResp.providers : [];
     const settings = settingsResp?.ok ? settingsResp.settings : null;
+    if (settings) deps.onFollowUpMode?.(settings.chatFollowUpMode);
     if (!pendingWrites) {
       savedChatLevel = normalizeChatThinkingLevel(settings?.chatThinkingLevel);
       chatLevel = savedChatLevel;

@@ -392,7 +392,6 @@ const liveBridge = createChatLiveBridge({
 
 const inputImages = createChatInputImages({
   strip: els.imageStrip,
-  isStreaming: () => chatDomain.isStreaming(),
   onReject: (message) => messagesNotice.show(message, 4000),
   onPendingChange: () => composer.updateSendBtnState(),
   focusInput: () => els.input.focus({ preventScroll: true })
@@ -480,10 +479,10 @@ const chatMcpMenu = createChatMcpMenu({
   onNotice: (message, autoHideMs) => messagesNotice.show(message, autoHideMs)
 });
 
-function expandSlashSkillForCurrentContext(skill: SlashSkillMeta, userInput: string) {
+function slashSkillContext() {
   const site = chatSessionState.contextData?.site ?? state.clip.site;
   const caps = getSiteCapabilities(site);
-  return expandSlashSkillTurn(skill, userInput, {
+  return {
     isVideoContext: chatSessionState.contextData?.isVideoContext !== false,
     site,
     supportsHotComments: caps.supportsHotComments,
@@ -494,12 +493,11 @@ function expandSlashSkillForCurrentContext(skill: SlashSkillMeta, userInput: str
     noteCustomPrompt: state.settings?.noteCustomPrompt,
     noteIncludeKeyframes: Boolean(state.settings?.noteIncludeKeyframes),
     customSkills: slashSkillsUi.getCustomSkills()
-  });
+  };
 }
 
 const inputTextFiles = createChatInputTextAttachments({
   strip: els.fileStrip,
-  isStreaming: () => chatDomain.isStreaming(),
   onReject: (message) => messagesNotice.show(message, 4000),
   onPendingChange: () => composer.updateSendBtnState(),
   onChange: () => composer.updateSendBtnState(),
@@ -541,6 +539,12 @@ const composer = createReaderChatComposer({
     sendBtn: els.sendBtn
   },
   chatRuntime: {
+    get followUps() { return chatDomain.followUps; },
+    sendManualTurn: (text, options, reverse) => {
+      clearPendingQuickActionRetry();
+      setupFlow.clearViewHold();
+      return chatDomain.sendManualTurn(text, options, reverse);
+    },
     sendTurn: (text, options) => {
       clearPendingQuickActionRetry();
       setupFlow.clearViewHold();
@@ -581,58 +585,36 @@ const composer = createReaderChatComposer({
     const attachedQuote = chatQuoteUi.getQuote();
     pendingMentionIds = attachedMentions.map((item) => item.id);
     pendingQuote = attachedQuote;
-    if (!attached && !attachedMentions.length && !attachedQuote) {
-      return null;
-    }
-    const rawSupplement = attached ? slashSkillsUi.extractSupplement(rawText) : rawText;
-    const supplement = rawSupplement.trim() ? explainIntentController.buildFollowUpPrompt(rawSupplement) : "";
-    if (attached) {
-      const expanded = expandSlashSkillForCurrentContext(attached, supplement);
-      let outgoingPrompt = attachedMentions.length
-        ? buildMentionInjectedOutgoingPrompt(expanded.outgoingPrompt, attachedMentions)
-        : expanded.outgoingPrompt;
-      if (attachedQuote) {
-        outgoingPrompt = buildQuoteInjectedOutgoingPrompt(outgoingPrompt, attachedQuote);
-      }
-      const displayUserInput = attachedMentions.length
-        ? formatMentionDisplayText(expanded.userInput, attachedMentions)
-        : expanded.userInput;
+    const prefix = explainIntentController.buildFollowUpPrompt("");
+    if (!attached && !attachedMentions.length && !attachedQuote && !prefix) return null;
+    const raw = attached ? slashSkillsUi.extractSupplement(rawText) : rawText;
+    const context = attached ? slashSkillContext() : null;
+    const signature = captureLiveClipSignature();
+    const prepare = (value: string) => {
+      const supplement = value.trim() ? prefix + value : "";
+      const expanded = attached && context ? expandSlashSkillTurn(attached, supplement, context) : null;
+      const userInput = expanded?.userInput ?? (supplement || value.trim());
+      const display = attachedMentions.length ? formatMentionDisplayText(userInput, attachedMentions) : userInput;
+      let outgoingPrompt = expanded?.outgoingPrompt ?? userInput;
+      if (attachedMentions.length) outgoingPrompt = buildMentionInjectedOutgoingPrompt(outgoingPrompt, attachedMentions);
+      if (attachedQuote) outgoingPrompt = buildQuoteInjectedOutgoingPrompt(outgoingPrompt, attachedQuote);
       return {
-        text: expanded.historyContent,
+        text: expanded?.historyContent ?? display,
         options: {
-          slashSkill: expanded.skillMeta,
-          userInput: displayUserInput,
           ...(attachedQuote ? { quote: attachedQuote } : {}),
           outgoingPrompt,
-          turnKind: expanded.turnKind,
-          forceWebSearch: expanded.forceWebSearch,
-          ...(isVideoNoteTurn(expanded.turnKind)
-            ? { expectedClipSignature: captureLiveClipSignature() }
-            : {})
+          ...(expanded ? {
+            slashSkill: expanded.skillMeta,
+            userInput: display,
+            turnKind: expanded.turnKind,
+            forceWebSearch: expanded.forceWebSearch,
+            ...(isVideoNoteTurn(expanded.turnKind) ? { expectedClipSignature: signature } : {})
+          } : {})
         }
       };
-    }
-    if (attachedMentions.length) {
-      let outgoingPrompt = buildMentionInjectedOutgoingPrompt(supplement, attachedMentions);
-      if (attachedQuote) {
-        outgoingPrompt = buildQuoteInjectedOutgoingPrompt(outgoingPrompt, attachedQuote);
-      }
-      return {
-        text: formatMentionDisplayText(supplement || rawText, attachedMentions),
-        options: {
-          ...(attachedQuote ? { quote: attachedQuote } : {}),
-          outgoingPrompt
-        }
-      };
-    }
-    const displayText = supplement || rawText.trim();
-    return {
-      text: displayText,
-      options: {
-        ...(attachedQuote ? { quote: attachedQuote } : {}),
-        outgoingPrompt: buildQuoteInjectedOutgoingPrompt(displayText, attachedQuote)
-      }
     };
+    const prepared = prepare(raw);
+    return { text: prepared.text, options: { ...prepared.options, followUpEdit: { text: raw, prepare } } };
   },
   getManualPromptAnchor: () => explainIntentController.getPendingFollowUpAnchor(),
   onManualPromptAccepted: () => {
@@ -698,7 +680,6 @@ const imageSupportGate = createImageSupportGate({
 });
 
 const screenshotSession = createScreenshotCaptureSession({
-  isStreaming: () => chatDomain.isStreaming(),
   getImageCount: () => inputImages.count(),
   onCaptured: (file) => {
     inputImages.addFiles([file]);
@@ -939,7 +920,7 @@ const chatDomain = createChatTabDomain({
   isLiveActive: () => isLiveCompanionAllowed() && liveBridge.isActive(),
   onAppendToNote: (historyIndex, raw) => noteDraftDrawer.appendReply(historyIndex, raw),
   getNoteExportTarget: () => normalizeNoteExportTarget(state.settings?.noteExportTarget),
-  expandSlashSkill: (skill, userInput) => expandSlashSkillForCurrentContext(skill, userInput),
+  expandSlashSkill: (skill, userInput) => expandSlashSkillTurn(skill, userInput, slashSkillContext()),
   getAvailableSlashSkills: () => slashSkillsUi.getAllSkills(),
   consumeAttachedSlashSkill: (expectedSkillId) => slashSkillsUi.consumeAttachedSkill(expectedSkillId),
   getMcpSelection: () => chatMcpMenu.getSelection(),
@@ -1284,6 +1265,10 @@ const modelPanel = createReaderChatModelPanel({
   webSearchPill: els.webSearchPill,
   storage: chrome.storage.local,
   hidePanel: () => surfaceStack.close("model", { restoreFocus: true }),
+  onFollowUpMode: value => {
+    state.patchSettings({ chatFollowUpMode: normalizeSettingField("chatFollowUpMode", value) });
+    chatDomain.refreshFollowUps();
+  },
   onSelect: (value) => {
     if (value) messagesNotice.clear(MISSING_CHAT_KEY_TAG);
     refreshChatNativeVideoEligibility();
@@ -1426,7 +1411,7 @@ function activateSessionTriggers(): void {
   }));
 
   scope.track(watchStorageKeys(modelPanel.applyPreferenceChanges, {
-    sync: ["aiSystemPrompt", "chatThinkingLevel", "webSearchEnabled"]
+    sync: ["aiSystemPrompt", "chatThinkingLevel", "webSearchEnabled", "chatFollowUpMode"]
   }));
   scope.track(watchStorageKeys(() => {
     void refreshProvidersAfterExternalChange();

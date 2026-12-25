@@ -4159,6 +4159,7 @@
   .chat-follow-ups textarea {
     padding: var(--biliscript-space-sm);
     border-radius: var(--biliscript-radius-sm);
+    corner-shape: var(--biliscript-corner-shape);
     border: 1px solid var(--biliscript-reader-border);
     background: var(--biliscript-reader-surface);
     font: inherit;

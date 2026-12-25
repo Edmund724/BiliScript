@@ -457,6 +457,12 @@ it.each([{ ctrlKey: true }, { metaKey: true }])("生成中反向发送 %o，删�
   expect(panel.querySelectorAll("li")).toHaveLength(1);
   expect(panel.textContent).toContain("等回答结束后再问");
   expect(input.value).toBe("稍后再发");
+  fireStorageChange({ chatFollowUpMode: { oldValue: "queue", newValue: "steer" } }, "sync");
+  await waitFor(() => primary.textContent === "立即发送");
+  enter({ ...modifier, shiftKey: true });
+  await waitFor(() => panel.querySelectorAll("li").length === 2);
+  expect(panel.textContent).not.toContain("优先发送");
+  expect(panel.textContent).toContain("稍后再发");
   chat.closeChatSession();
 });
 

@@ -1,6 +1,7 @@
-import type { SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
+import { createFollowUpQueue, type PendingMessage, type RequestSelection } from "./follow-ups.js";
+import type { ChatFollowUpMode, SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
 export type { SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
-import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
+import { DEFAULT_SETTINGS, type NoteExportTarget } from "@biliscript/core/settings/defaults";
 import type { TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
 import { isTagElement } from "@biliscript/reader/shared/cross-doc";
 import {
@@ -188,6 +189,7 @@ export interface CreateChatRuntimeDeps {
   getTimestampNavDeps: () => TimestampNavDeps;
   connectPort: () => Promise<ChatRuntimePort> | ChatRuntimePort;
   isCostGuardEnabled?: () => boolean;
+  getFollowUpMode?: () => ChatFollowUpMode | undefined;
   getSendOnEnter?: () => boolean | undefined;
   confirmCostGuard?: (message: string) => boolean | Promise<boolean>;
   confirmRegenerationContext?: (message: string) => boolean | Promise<boolean>;
@@ -256,6 +258,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   interface ActiveTurnState {
+    selection: RequestSelection;
+    submitted: PendingMessage[];
+    prefix: ChatSessionMessage[];
+    earlierNodes: HTMLDivElement[];
+    supplements: Array<{ message: ChatSessionMessage; node: HTMLDivElement }>;
     assistant: ChatAssistantTurn;
     port: ChatRuntimePort | null;
     conversationId: string;
@@ -429,6 +436,63 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     return permissionRecovery.recheck();
   }
 
+  const queue = createFollowUpQueue({
+    conversation: () => chatSessionState.currentConversationId,
+    mode: () => deps.getFollowUpMode?.() ?? DEFAULT_SETTINGS.chatFollowUpMode,
+    busy: isTurnActive,
+    notice: message => deps.ui.inputNotice.show(message, 4000),
+    send: batch => {
+      const last = batch.at(-1);
+      if (!last) return Promise.resolve("ignored");
+      return sendTurn(last.prompt, { ...last.options, preserveInputDraft: true }, batch);
+    }
+  });
+
+  function selection(forceWebSearch: boolean): RequestSelection {
+    return {
+      providerId: deps.getProviderId(),
+      model: deps.getSelectedModel(),
+      thinkingLevel: resolveChatThinkingLevel(chatSessionState.chatThinkingLevel),
+      webSearchEnabled: forceWebSearch || chatSessionState.webSearchEnabled === true,
+      mcpSelection: deps.getMcpSelection?.() ?? null,
+      nativeVideo: deps.getNativeVideoPayload?.() ?? null,
+      contextKey: chatSessionState.currentContextKey
+    };
+  }
+
+  async function sendManualTurn(text: string, options: SendTurnOptions = {}, reverse = false): Promise<SendVerdict> {
+    if (!isTurnActive()) return sendTurn(text, options);
+    const conversationId = chatSessionState.currentConversationId;
+    if (!activeTurnState || !conversationId || activeTurnState.conversationId !== conversationId) return "ignored";
+    const snapshot = selection(Boolean(options.forceWebSearch));
+    if (!snapshot.providerId || !snapshot.model) {
+      deps.ui.showSetupBlockedState();
+      return "blocked";
+    }
+    const images = deps.getInputImages?.() ?? [];
+    const attachments = deps.getInputAttachments?.() ?? [];
+    const detail = [
+      options.slashSkill && "/" + options.slashSkill.command,
+      options.quote && "引用",
+      images.length && images.length + " 张图片",
+      ...attachments.map(file => file.name)
+    ].filter(Boolean).join(" · ");
+    queue.enqueue({
+      conversationId, selection: snapshot, options, detail,
+      text: options.followUpEdit?.text ?? text,
+      prompt: text.trim(),
+      context: chatSessionState.contextData ? { ...chatSessionState.contextData } : null,
+      cursor: deps.getPlaybackCursorSeconds?.(),
+      images: images.slice(), attachments: attachments.slice()
+    }, reverse);
+    deps.input.value = "";
+    if (images.length) deps.takeInputImages?.(images);
+    if (attachments.length) deps.takeInputAttachments?.(attachments);
+    if (options.slashSkill) deps.consumeAttachedSlashSkill?.(options.slashSkill.id);
+    deps.ui.autosizeInput();
+    return "accepted";
+  }
+
   function isTurnActive(): boolean {
     return sendInFlight || isStreaming();
   }
@@ -450,6 +514,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   function requestTurnStop(): void {
+    queue.pause();
     if (!isStreaming()) {
       if (sendInFlight) {
         stopWhenPortReady = true;
@@ -496,7 +561,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     return settledPromise;
   }
 
-  async function sendTurnInternal(text: string): Promise<SendVerdict> {
+  async function sendTurnInternal(text: string, batch?: PendingMessage[]): Promise<SendVerdict> {
     const prompt = String(text ?? "").trim();
     if (!prompt || isTurnActive()) {
       return "ignored";
@@ -505,7 +570,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     sendInFlight = true;
     let verdict: SendVerdict;
     try {
-      verdict = await runAcceptance(prompt);
+      verdict = await runAcceptance(prompt, batch);
     } finally {
       sendInFlight = false;
     }
@@ -660,6 +725,26 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
     }
     switch (msg.type) {
+      case "steer-request": {
+        if (Date.now() >= msg.expiresAt) return;
+        const batch = !activeBranch && current.kind === "user" && deps.store.isCurrent(current.conversationId)
+          ? queue.steers(current.selection) : [];
+        port.postMessage({ action: "steer-result", requestId: msg.requestId, prompts: batch.map(item => item.prompt) });
+        if (batch.length) {
+          queue.consume(batch);
+          current.submitted.push(...batch);
+          for (const item of batch) {
+            const message: ChatSessionMessage = { role: "user", content: item.prompt, contextKey: current.contextKey };
+            current.toolMessages.push(message);
+            const node = messageArea.appendUserMessage(item.prompt, { source: "live" });
+            if (node) {
+              current.assistant.node?.before(node);
+              current.supplements.push({ node, message });
+            }
+          }
+        }
+        return;
+      }
       case "video-frame-cancel": {
         const controller = current.pendingVideoFrames.get(msg.requestId);
         current.pendingVideoFrames.delete(msg.requestId);
@@ -945,7 +1030,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           return;
         }
         current.toolGeneration = nextGeneration;
-        current.toolMessages = [];
+        current.toolMessages = current.supplements.map(entry => entry.message);
         current.truncatedNotice = "";
         if (activeBranch) {
           activeBranch.hasNewOutput = false;
@@ -1105,14 +1190,14 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
   }
 
-  async function sendTurn(text: string, options?: SendTurnOptions): Promise<SendVerdict> {
+  async function sendTurn(text: string, options?: SendTurnOptions, batch?: PendingMessage[]): Promise<SendVerdict> {
     const canAttempt = Boolean(String(text ?? "").trim()) && !isTurnActive();
     if (canAttempt) {
       pendingSendOptions = options ?? null;
     }
     messageArea.setRegenerationDisabled(true);
     try {
-      return await sendTurnInternal(text);
+      return await sendTurnInternal(text, batch);
     } finally {
       if (canAttempt) {
         pendingSendOptions = null;
@@ -1467,7 +1552,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     retryFailedTurn(prompt, images, attachments, extra);
   }
 
-  async function runAcceptance(text: string): Promise<SendVerdict> {
+  async function runAcceptance(text: string, batch: PendingMessage[] = []): Promise<SendVerdict> {
+    const queued = batch.at(-1);
     const epoch = acceptanceEpoch;
     const retryDraft = pendingRetryDraft;
     pendingRetryDraft = null;
@@ -1478,8 +1564,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     try {
       deps.ui.hideHistoryPopover();
 
-      const providerId = deps.getProviderId();
-      const selectedModel = deps.getSelectedModel();
+      const snapshot = queued?.selection ?? selection(Boolean(sendOptions?.forceWebSearch ?? retryDraft?.forceWebSearch));
+      const { providerId, model: selectedModel } = snapshot;
       if (!providerId || !selectedModel) {
         deps.ui.showSetupBlockedState();
         return "blocked";
@@ -1493,9 +1579,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             contextKey: branch.contextKey,
             contextMismatched: branch.contextMismatched
           }
+        : queued ? { context: queued.context, contextKey: snapshot.contextKey, contextMismatched: false }
         : (sendOptions?.overrideContext ?? retryDraft?.overrideContext);
       const inputSnapshot = deps.input.value;
-      const overrideImages = sendOptions?.overrideImages;
+      const overrideImages = queued?.images ?? sendOptions?.overrideImages;
       const hasOverrideImages = Array.isArray(overrideImages);
       const imageSnapshot = branched
         ? []
@@ -1504,7 +1591,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : preserveInputDraft
             ? []
             : (retryDraft ? retryDraft.images : (deps.getInputImages?.() ?? []));
-      const attachmentSnapshot = branched || preserveInputDraft || hasOverrideImages
+      const attachmentSnapshot = queued ? queued.attachments : branched || preserveInputDraft || hasOverrideImages
         ? []
         : (retryDraft ? retryDraft.attachments : (deps.getInputAttachments?.() ?? []));
       if (branch?.contextMismatched) {
@@ -1528,6 +1615,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       if (!outcome.pass) {
         return "blocked";
       }
+      if (queued && (!deps.store.isCurrent(queued.conversationId) || snapshot.contextKey !== chatSessionState.currentContextKey)) {
+        deps.ui.inputNotice.show("待发送消息所属的对话或视频已变化，请回到原对话继续发送。", 5000);
+        return "blocked";
+      }
+      if (!queued) snapshot.contextKey = chatSessionState.currentContextKey;
       const currentMeta = chatSessionState.currentConversationMeta;
       if (!branched && !effectiveContextOverride && !currentMeta?.pinnedContext && currentMeta?.contextKey && currentMeta.contextKey !== chatSessionState.currentContextKey) {
         clearConversationIdentity();
@@ -1543,11 +1635,19 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       const effectiveClearSummaryAnchorOnCommit = Boolean(
         sendOptions?.clearSummaryAnchorOnCommit ?? retryDraft?.clearSummaryAnchorOnCommit
       );
-      const webSearchEnabled = effectiveForceWebSearch || chatSessionState.webSearchEnabled === true;
+      const webSearchEnabled = snapshot.webSearchEnabled;
+      const prefix = batch.slice(0, -1).map(item => ({
+        role: "user" as const, content: item.prompt, contextKey: snapshot.contextKey
+      }));
+      const earlierNodes: HTMLDivElement[] = [];
       let preserveSnapshotNotice = false;
       let userNode: HTMLDivElement | null = null;
       if (!branched) {
         messageArea.clearUncommittedFailedTurns?.();
+        for (const message of prefix) {
+          const node = messageArea.appendUserMessage(message.content, { source: "live" });
+          if (node) earlierNodes.push(node);
+        }
         const appendedUserNode = messageArea.appendUserMessage(text, {
           source: "live",
           images: imageSnapshot,
@@ -1611,7 +1711,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             : retryDraft
               ? retryDraft.images
               : deps.takeInputImages?.(imageSnapshot) ?? [];
-      const attachments = branch
+      const attachments = queued ? queued.attachments : branch
         ? (branch.kind !== "continue-append" && branchUserMsg?.role === "user"
             ? branchUserMsg.attachments ?? []
             : [])
@@ -1631,7 +1731,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
       const conversationId = chatSessionState.currentConversationId;
       syncSessionToolApprovalConversation(conversationId);
+      queue.publish();
       const current: ActiveTurnState = {
+        selection: snapshot,
+        submitted: batch.slice(),
+        supplements: [],
+        prefix, earlierNodes,
         assistant: branch?.session.turn ?? messageArea.appendAssistantMessage({ source: "live" }),
         port: null,
         conversationId,
@@ -1710,7 +1815,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       const livePageKey = String(chatSessionState.liveContextKey || "").trim();
       const sameLiveVideo = !livePageKey || !contextKey || contextKey === livePageKey;
       const contextMismatched = Boolean(effectiveContextOverride?.contextMismatched);
-      const liveSnapshot = !contextMismatched && sameLiveVideo ? chatSessionState.liveContextData : null;
+      const liveSnapshot = !queued && !contextMismatched && sameLiveVideo ? chatSessionState.liveContextData : null;
       const isVideoNoteTurn = current.kind === "video-note";
       const context: AiContext = {
         ...baseContext,
@@ -1810,7 +1915,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
       const subtitleCount = Array.isArray(context.subtitleBody) ? context.subtitleBody.length : 0;
       const rawNativeVideo =
-        !contextMismatched && sameLiveVideo ? deps.getNativeVideoPayload?.() ?? null : null;
+        !contextMismatched && sameLiveVideo ? snapshot.nativeVideo : null;
       const nativeVideo: NativeVideoContextPayload | undefined =
         rawNativeVideo?.enabled && rawNativeVideo.videoUrl ? rawNativeVideo : undefined;
       const wasNativeVideoTurn = Boolean(nativeVideo);
@@ -1825,7 +1930,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           delete context.subtitleBody;
         }
       }
-      const rawPlaybackCursor = !contextMismatched && sameLiveVideo ? deps.getPlaybackCursorSeconds?.() : undefined;
+      const rawPlaybackCursor = queued ? queued.cursor : !contextMismatched && sameLiveVideo ? deps.getPlaybackCursorSeconds?.() : undefined;
       const playbackCursorSeconds =
         typeof rawPlaybackCursor === "number" && Number.isFinite(rawPlaybackCursor) && rawPlaybackCursor >= 0
           ? rawPlaybackCursor
@@ -1855,7 +1960,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : persistedTranscriptMode);
       current.transcriptMode = requestedTranscriptMode;
 
-      const requestHistory = branch ? buildBranchRequestHistory(branch) : chatSessionState.chatHistory;
+      const requestHistory = branch ? buildBranchRequestHistory(branch) :
+        prefix.length ? [...chatSessionState.chatHistory, ...prefix] : chatSessionState.chatHistory;
       const rawAnchor =
         chatSessionState.currentConversationMeta?.id === current.conversationId
           ? chatSessionState.currentConversationMeta?.summaryAnchor
@@ -1871,16 +1977,17 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : undefined;
 
       const sessionApprovedTools = getSessionApprovedTools(current.conversationId);
-      const mcpSelection = current.kind === "user" ? (deps.getMcpSelection?.() ?? null) : null;
+      const mcpSelection = current.kind === "user" ? snapshot.mcpSelection : null;
       const noteExportTarget = deps.getNoteExportTarget?.();
       const noteDownloadSubdir = deps.getNoteDownloadSubdir?.();
 
       port.postMessage({
         action: "chat",
+        supportsSteering: !branch && current.kind === "user",
         providerId,
-        model: deps.getSelectedModel() || "",
+        model: selectedModel,
         conversationId: chatSessionState.currentConversationId,
-        thinkingLevel: resolveChatThinkingLevel(chatSessionState.chatThinkingLevel),
+        thinkingLevel: snapshot.thinkingLevel,
         turnKind: current.kind,
         ...(requestedTranscriptMode ? { transcriptMode: requestedTranscriptMode } : {}),
         ...(effectiveSummaryAnchor ? { summaryAnchor: effectiveSummaryAnchor } : {}),
@@ -1924,7 +2031,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     renderStep(current.assistant);
     releaseTurn(current);
     setStreamingUiState(false);
-    if (!deps.input.inert && !deps.input.closest("[inert]")) {
+    if (!deps.input.inert && !deps.input.closest("[inert]") &&
+        !deps.input.ownerDocument.activeElement?.closest(".chat-follow-ups")) {
       deps.input.focus({ preventScroll: true });
     }
     scrollToBottom();
@@ -1941,7 +2049,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   function getActiveAssistantHistoryIndex(current: ActiveTurnState): number {
     const baseIndex = activeBranch
       ? getBranchSliceEnd(activeBranch)
-      : chatSessionState.chatHistory.length + 1;
+      : chatSessionState.chatHistory.length + current.prefix.length + 1;
     return baseIndex + current.toolMessages.length;
   }
 
@@ -2092,7 +2200,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ? {
             conversationId: current.conversationId,
             providerId: current.providerId,
-            model: deps.getSelectedModel() || "",
+            model: current.selection.model,
             history: [...chatSessionState.chatHistory],
             ...(existingAnchor !== undefined ? { summaryAnchor: existingAnchor } : {})
           }
@@ -2153,6 +2261,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (current.userPrompt && deps.store.isCurrent(current.conversationId)) {
       const committedUserIndex = chatSessionState.chatHistory.length;
       appendChatHistory(
+        ...current.prefix,
         {
           role: "user",
           content: current.userPrompt,
@@ -2166,7 +2275,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         assistantMsg
       );
       if (current.userNode) {
-        messageArea.markUserMessageCommitted?.(current.userNode, committedUserIndex);
+        messageArea.markUserMessageCommitted?.(current.userNode, committedUserIndex + current.prefix.length);
+      }
+      current.earlierNodes.forEach((node, index) => messageArea.markUserMessageCommitted?.(node, committedUserIndex + index));
+      for (const { node, message } of current.supplements) {
+        messageArea.markUserMessageCommitted?.(node, chatSessionState.chatHistory.indexOf(message));
       }
       return finalizeCommittedAssistant(
         chatSessionState.chatHistory.length - 1,
@@ -2190,6 +2303,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       const committed = commitAssistantTurn(current, raw, thinking !== undefined ? { thinking } : {});
       settleActiveBranchSession(committed);
     });
+    if (deps.store.isCurrent(current.conversationId)) void queue.drain();
   }
 
   function showAssistantError(
@@ -2197,6 +2311,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     error: unknown,
     opts?: { searchStatus?: "failed" | "cancelled" }
   ): void {
+    queue.pause(current.conversationId);
+    queue.restore(current.submitted);
+    for (const node of current.earlierNodes) node.dataset.uncommittedFailedTurn = "1";
+    for (const { node } of current.supplements) node.dataset.uncommittedFailedTurn = "1";
     current.notified = true;
     const isNewTurn =
       !activeBranch &&
@@ -2246,10 +2364,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ? formatNativeVideoRuntimeError(error, { allowSubtitleRetryAction: isNewTurn })
         : `错误：${rawMessage}`;
       renderedErrorText = displayMessage;
-      const onRetry = isNewTurn && !isSetupError && !isPermissionDenied
+      const onRetry = !current.submitted.length && isNewTurn && !isSetupError && !isPermissionDenied
         ? retryTail
         : undefined;
-      const onRetryWithSubtitle = isNewTurn && isNativeVideoRuntimeFailure
+      const onRetryWithSubtitle = !current.submitted.length && isNewTurn && isNativeVideoRuntimeFailure
         ? () => retryFailedTurnWithSubtitle(failedPrompt, failedImages, failedAttachments, retryExtra)
         : undefined;
       const onGrantPermission = isPermissionDenied ? grantTailPermission : undefined;
@@ -2310,6 +2428,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   function handleAssistantStopped(current: ActiveTurnState, reason: string): void {
+    queue.pause(current.conversationId);
     endStream(current, (turn) => {
       const { raw } = turn.stop(reason, {
         userPrompt: activeBranch?.userPrompt || current.userPrompt,
@@ -2406,6 +2525,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   function resetStreamState(): void {
     const current = activeTurnState;
+    queue.pause();
+    if (current) queue.restore(current.submitted);
     acceptanceEpoch += 1;
     cancelScrollFollow();
     invalidatePermissionRecovery();
@@ -2430,6 +2551,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   return {
     sendTurn,
+    sendManualTurn,
+    followUps: queue.controls,
+    refreshFollowUps: queue.publish,
     stopActiveStream,
     stopSpeech,
     closeImageViewer,
