@@ -16,7 +16,7 @@ import {
   executeDeepSeekNativeSearch,
   resolveNativeWebSearchPlan
 } from "./native-web-search.js";
-import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, ChatToolCall, StreamChatEvent } from "./types.js";
+import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, ChatToolCall, StreamChatEvent, UserChatMessage } from "./types.js";
 import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "../shared/error-helpers.js";
 import { isOverflowError } from "./output-budget.js";
 import { isAgenticMediaProcessingUnsupportedError } from "./youtube-native-video.js";
@@ -456,6 +456,7 @@ export interface RunToolLoopInput {
   onNotice?: (text: string) => void;
   onToolStatus?: (payload: ToolStatusPayload) => void;
   onToolTurn?: (messages: ChatMessage[]) => void;
+  takeSteers?: () => Promise<UserChatMessage[]>;
   chatCompletionFn?: typeof chatCompletion;
 }
 
@@ -581,6 +582,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     onNotice,
     onToolStatus,
     onToolTurn,
+    takeSteers,
     chatCompletionFn = chatCompletion
   } = input;
   const {
@@ -1351,5 +1353,11 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         content: (persistedToolOverrides.get(idx) ?? m.content).slice(0, TOOL_MESSAGE_MAX_CHARS)
       }))
     ]);
+    if (takeSteers) {
+      if (signal?.aborted) throw makeAbortedError();
+      const batch = await takeSteers();
+      if (signal?.aborted) throw makeAbortedError();
+      messages.push(...batch);
+    }
   }
 }

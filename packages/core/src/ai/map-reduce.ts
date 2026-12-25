@@ -18,7 +18,8 @@ import type {
   BudgetPlan,
   BudgetPlanSegment,
   ProviderRequest,
-  SubtitleBodyItem
+  SubtitleBodyItem,
+  UserChatMessage
 } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import type { ChatEventSink, ChatPortMessage } from "./chat-protocol.js";
@@ -279,6 +280,7 @@ async function summarizeSegment({
 
 export interface OrchestrateMapReduceInput {
   provider: ProviderRequest;
+  deliveredSteers?: readonly UserChatMessage[];
   context?: MapReduceContext | null;
   plan?: BudgetPlan | null;
   port?: ChatEventSink | null;
@@ -299,6 +301,7 @@ export interface MapReduceResult {
 
 export async function orchestrateMapReduce({
   provider,
+  deliveredSteers,
   context,
   plan,
   port,
@@ -509,7 +512,8 @@ export async function orchestrateMapReduce({
           provider,
           messages: [
             { role: "system", content: ctx.suggestQuestions ? editorSystemPrompt + "\n\n" + ANSWER_QUESTIONS : editorSystemPrompt },
-            { role: "user", content: [ctx.displayedOverview, notePrompt].filter(Boolean).join("\n\n") }
+            { role: "user", content: [ctx.displayedOverview, notePrompt].filter(Boolean).join("\n\n") },
+            ...(deliveredSteers ?? [])
           ],
           ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
           ...(signal !== undefined ? { signal } : {})

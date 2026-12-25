@@ -23,7 +23,7 @@ import {
   resolveNativeVideoRun,
   type NativeVideoContextPayload
 } from "./youtube-native-video.js";
-import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, ResolvedAiProvider, StreamChatEvent } from "./types.js";
+import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, ResolvedAiProvider, StreamChatEvent, UserChatMessage } from "./types.js";
 import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import type { ChatEventSink, ChatPortMessage, ChatTurnKind } from "./chat-protocol.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
@@ -64,6 +64,10 @@ export interface StreamChatInput {
   readTranscriptRange?: ReadTranscriptRangeFn;
   extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
   requestApproval?: RequestToolApprovalFn;
+  steering?: {
+    delivered: readonly UserChatMessage[];
+    take: () => Promise<UserChatMessage[]>;
+  };
   sessionApprovedKeys?: Set<string>;
   maxToolHops?: number;
   onApprovalPause?: () => void;
@@ -73,7 +77,7 @@ export interface StreamChatInput {
   runToolLoopFn?: typeof runToolLoop;
 }
 
-export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchDanmakuSummary, readTranscriptRange, extraTools, requestApproval, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port, signal, onActivity, thinkingLevel, webSearch, http, chatCompletionFn = chatCompletion, runToolLoopFn = runToolLoop }: StreamChatInput): Promise<{ done: true } | undefined> {
+export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchDanmakuSummary, readTranscriptRange, extraTools, requestApproval, steering, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port, signal, onActivity, thinkingLevel, webSearch, http, chatCompletionFn = chatCompletion, runToolLoopFn = runToolLoop }: StreamChatInput): Promise<{ done: true } | undefined> {
   if (!port) return;
 
   let resolvedProvider: ResolvedAiProvider;
@@ -246,7 +250,8 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
               ...(http !== undefined ? { http } : {}),
               ...streamCallbacks
             },
-            messages: messages.slice(),
+            messages: steering ? [...messages, ...steering.delivered] : messages.slice(),
+            ...(steering ? { takeSteers: steering.take } : {}),
             maxToolCalls: webSearch?.maxToolCalls ?? 1,
             ...(maxToolHops !== undefined ? { maxToolHops } : {}),
             executeSearch: webSearch?.executeSearch ?? (async () => {

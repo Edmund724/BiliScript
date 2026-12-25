@@ -1381,6 +1381,7 @@ export type OffscreenChatMessage = Pick<
   "context" | "history" | "prompt" | "thinkingLevel"
 > & {
   action: "chat";
+  supportsSteering?: boolean;
   providerId?: string;
   model?: string;
   conversationId?: string;
@@ -1421,6 +1422,12 @@ export type OffscreenCompactHistoryMessage = {
 };
 
 export type OffscreenStopMessage = { action: "stop" };
+
+export type OffscreenSteerResultMessage = {
+  action: "steer-result";
+  requestId: string;
+  prompts: string[];
+};
 
 export type OffscreenCostGuardConfirmMessage = {
   action: "cost-guard-confirm";
@@ -1485,6 +1492,7 @@ export type OffscreenChatPortMessage =
   | OffscreenChatMessage
   | OffscreenCompactHistoryMessage
   | OffscreenStopMessage
+  | OffscreenSteerResultMessage
   | OffscreenCostGuardConfirmMessage
   | OffscreenVideoFrameResultMessage
   | OffscreenToolApprovalResultMessage

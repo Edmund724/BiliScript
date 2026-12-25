@@ -45,7 +45,8 @@ import type {
   CapturedVideoFrame,
   ChatMessage,
   ConversationSummaryAnchor,
-  ImagePart
+  ImagePart,
+  UserChatMessage
 } from "./types.js";
 import {
   createTranscriptRangeReader,
@@ -107,6 +108,7 @@ export interface RunLadderChatArgs {
   readTranscriptRange?: ReadTranscriptRangeFn;
   extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
   requestApproval?: RequestToolApprovalFn;
+  takeSteers?: () => Promise<string[]>;
   sessionApprovedKeys?: Set<string>;
   maxToolHops?: number;
 }
@@ -288,6 +290,7 @@ export async function runLadderChat(
     readTranscriptRange: customReadTranscriptRange,
     extraTools,
     requestApproval,
+    takeSteers,
     sessionApprovedKeys,
     maxToolHops
   }: RunLadderChatArgs,
@@ -360,7 +363,18 @@ export async function runLadderChat(
     return {};
   }
 
+  // 整轮重试和超长内容归并会重建消息，宿主已交付的追加内容只能从本轮记录重放。
+  const deliveredSteers: UserChatMessage[] = [];
+  const steering = takeSteers && {
+    delivered: deliveredSteers,
+    take: async () => {
+      const batch = (await takeSteers()).map((content): UserChatMessage => ({ role: "user", content }));
+      deliveredSteers.push(...batch);
+      return batch;
+    }
+  };
   const sharedAgentToolOpts = {
+    ...(steering ? { steering } : {}),
     ...(extraTools?.length ? { extraTools } : {}),
     ...(requestApproval !== undefined ? { requestApproval } : {}),
     ...(sessionApprovedKeys !== undefined ? { sessionApprovedKeys } : {}),
@@ -494,6 +508,7 @@ export async function runLadderChat(
         provider,
         context: msg.context || {},
         plan: null,
+        ...(deliveredSteers.length ? { deliveredSteers } : {}),
         port,
         ...(signal !== undefined ? { signal } : {}),
         ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),

@@ -59,6 +59,7 @@ import type {
   OffscreenCommunityFetchResultMessage,
   OffscreenPlayerControlResultMessage,
   OffscreenNoteToolResultMessage,
+  OffscreenSteerResultMessage,
   OffscreenToolApprovalResultMessage,
   OffscreenVideoFrameResultMessage
 } from "../shared/messaging-protocol.js";
@@ -69,6 +70,7 @@ import type {
 import type { createSubtitleBodySlot } from "./offscreen-subtitle-slot.js";
 
 const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 90_000;
+const STEER_REQUEST_TIMEOUT_MS = 5_000;
 
 interface PostMessagePort {
   postMessage(message: unknown): void;
@@ -166,6 +168,7 @@ function isInteractionAnchorPayload(value: unknown): boolean {
 function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenChatMessage {
   return (
     raw.action === "chat" &&
+    (raw.supportsSteering === undefined || typeof raw.supportsSteering === "boolean") &&
     (raw.context === undefined || isRecord(raw.context)) &&
     (raw.history === undefined || Array.isArray(raw.history)) &&
     (raw.prompt === undefined || typeof raw.prompt === "string") &&
@@ -205,6 +208,13 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
   switch (raw.action) {
     case "stop":
       return { action: "stop" };
+    case "steer-result":
+      if (
+        typeof raw.requestId !== "string" ||
+        !Array.isArray(raw.prompts) ||
+        !raw.prompts.every((prompt) => typeof prompt === "string" && prompt.trim())
+      ) return null;
+      return { action: "steer-result", requestId: raw.requestId, prompts: raw.prompts };
     case "cost-guard-confirm":
       return {
         action: "cost-guard-confirm",
@@ -469,6 +479,7 @@ interface PendingChannelHooks {
 interface PendingPortChannelConfig<TResult, TMsg extends { requestId: string }> {
   mode: "single" | "concurrent";
   cancelType:
+    | null
     | "video-frame-cancel"
     | "tool-approval-cancel"
     | "player-control-cancel"
@@ -561,10 +572,12 @@ class PendingPortChannel<TResult, TMsg extends { requestId: string }> {
     const pendingList = [...this.entries.values()];
     this.entries.clear();
     for (const pending of pendingList) {
-      safePostMessage(pending.port, {
-        type: this.config.cancelType,
-        requestId: pending.requestId
-      });
+      if (this.config.cancelType) {
+        safePostMessage(pending.port, {
+          type: this.config.cancelType,
+          requestId: pending.requestId
+        });
+      }
       pending.reject(this.config.makeAbortError());
     }
   }
@@ -588,6 +601,7 @@ interface TurnHandle {
   armIdleTimeout(targetPort: PostMessagePort): void;
   pauseIdleTimeout(): void;
   askCostGuard(targetPort: PostMessagePort, message: string): Promise<boolean>;
+  takeSteers(targetPort: PostMessagePort): Promise<string[]>;
   requestVideoFrame(
     targetPort: PostMessagePort,
     request?: VideoFrameCaptureRequest
@@ -679,6 +693,7 @@ class TurnSession {
   private idleTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private idleTimeoutGeneration = 0;
   private idlePauseCount = 0;
+  private readonly steerChannel: PendingPortChannel<string[], OffscreenSteerResultMessage>;
   private readonly videoFrameChannel: PendingPortChannel<
     CapturedVideoFrame | CapturedVideoFrame[],
     OffscreenVideoFrameResultMessage
@@ -709,6 +724,16 @@ class TurnSession {
       releaseIdlePause: (generation, port) => this.releaseIdlePause(generation, port),
       armIdleTimeout: (generation, port) => this.armIdleTimeout(generation, port)
     };
+    this.steerChannel = new PendingPortChannel(
+      {
+        mode: "single",
+        cancelType: null,
+        makeUnavailableError: makeAbortedError,
+        makeAbortError: makeAbortedError,
+        parseResult: (msg) => ({ ok: true, value: msg.prompts })
+      },
+      hooks
+    );
     this.videoFrameChannel = new PendingPortChannel(
       {
         mode: "single",
@@ -777,6 +802,7 @@ class TurnSession {
       hooks
     );
     this.channels = [
+      this.steerChannel,
       this.videoFrameChannel,
       this.toolApprovalChannel,
       this.playerControlChannel,
@@ -805,6 +831,7 @@ class TurnSession {
       armIdleTimeout: (targetPort) => this.armIdleTimeout(generation, targetPort),
       pauseIdleTimeout: () => this.pauseIdleTimeout(generation),
       askCostGuard: (targetPort, message) => this.askCostGuard(generation, targetPort, message),
+      takeSteers: (targetPort) => this.takeSteers(generation, targetPort),
       requestVideoFrame: (targetPort, request) => this.requestVideoFrame(generation, targetPort, request),
       requestToolApproval: (targetPort, request) => this.requestToolApproval(generation, targetPort, request),
       requestPlayerControl: (targetPort, command) => this.requestPlayerControl(generation, targetPort, command),
@@ -909,6 +936,26 @@ class TurnSession {
     const { resolve, generation } = this.pendingCostGuard;
     this.pendingCostGuard = null;
     resolve(this.activeTurn?.generation === generation ? ok : false);
+  }
+
+  private async takeSteers(generation: number, targetPort: PostMessagePort): Promise<string[]> {
+    const requestId = `steer-${generation}-${++this.requestSeq}`;
+    const timeout = setTimeout(() => {
+      this.steerChannel.resolve({ action: "steer-result", requestId, prompts: [] });
+    }, STEER_REQUEST_TIMEOUT_MS);
+    try {
+      return await this.steerChannel.request(generation, targetPort, requestId, {
+        type: "steer-request",
+        requestId,
+        expiresAt: Date.now() + STEER_REQUEST_TIMEOUT_MS
+      } satisfies ChatPortMessage);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  resolveSteers(msg: OffscreenSteerResultMessage): void {
+    this.steerChannel.resolve(msg);
   }
 
   requestVideoFrame(
@@ -1114,6 +1161,9 @@ export function attachOffscreenChatPort(
         return;
       case "stop":
         session.abort("user-stop");
+        return;
+      case "steer-result":
+        session.resolveSteers(msg);
         return;
       case "cost-guard-confirm":
         session.resolveCostGuard(msg.ok !== false);
@@ -1337,6 +1387,7 @@ export function attachOffscreenChatPort(
           provider,
           port: ackedPort,
           signal: turn.signal,
+          ...(msg.supportsSteering ? { takeSteers: () => turn.takeSteers(ackedPort) } : {}),
           ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {}),
           ...(!isNativeVideoActive && msg.videoFrameToolEnabled === true && chatCaps.supportsCurrentFrameCapture
             ? { captureCurrentVideoFrame: (request?: VideoFrameCaptureRequest) => turn.requestVideoFrame(ackedPort, request) }

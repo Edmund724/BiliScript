@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerDebugGate } from "@biliscript/core/shared/logging";
+import type { ChatSteerRequestEvent } from "@biliscript/core/ai/chat-protocol";
 import type { ChatEventSink, RunLadderChatArgs, RunLadderChatDeps } from "../../apps/extension/src/ai/ladder.js";
 import {
   HOST_INVALID_ORIGIN_HINT,
@@ -1316,6 +1317,57 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
 
   beforeEach(() => {
     runLadderChatMock.mockReset();
+  });
+
+  async function startSteeringTurn() {
+    const { host, fetchMock } = await importRealOffscreen(PRESET_REPLIES);
+    const session = connectOffscreenPort(host);
+    const toolCalls = [
+      { index: 0, id: "a", type: "function", function: { name: "read_transcript_range", arguments: '{"from":0,"to":4}' } },
+      { index: 1, id: "b", type: "function", function: { name: "read_transcript_range", arguments: '{"from":4,"to":8}' } }
+    ];
+    fetchMock.mockResolvedValueOnce(sseResponse([
+      `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: toolCalls }, finish_reason: "tool_calls" }] })}\n\n`
+    ]));
+    const done = session.send({
+      action: "chat",
+      supportsSteering: true,
+      providerId: "p1",
+      context: { title: "样例", subtitleBody: [{ from: 0, to: 8, content: "正文" }] },
+      prompt: "核对开头"
+    });
+    await vi.waitFor(() => expect(postedTypes(session)).toContain("steer-request"));
+    const request = session.postedMessages.find((msg): msg is ChatSteerRequestEvent => hasPortMessageType(msg, "steer-request"))!;
+    const body = (index: number) => JSON.parse(String(fetchMock.mock.calls[index]![1]?.body));
+    return { session, fetchMock, request, body, done };
+  }
+
+  it("整批工具回填后按序追加用户消息，空正文重试保留追加内容且不重复取出", async () => {
+    const { session, fetchMock, request, body, done } = await startSteeringTurn();
+    fetchMock.mockResolvedValueOnce(sseResponse(['data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n']));
+    expect(postedTypes(session).slice(-2)).toEqual(["tool-turn", "steer-request"]);
+    await session.send({ action: "steer-result", requestId: "stale", prompts: ["过期"] });
+    await session.send({ action: "steer-result", requestId: request.requestId, prompts: ["列出时间", "用中文"] });
+    await done;
+    const steers = [{ role: "user", content: "列出时间" }, { role: "user", content: "用中文" }];
+    expect(body(1).messages.slice(-4)).toMatchObject([
+      { role: "tool", tool_call_id: "a" },
+      { role: "tool", tool_call_id: "b" },
+      ...steers
+    ]);
+    expect(body(1).tools).toEqual(body(0).tools);
+    expect(body(2).messages).toEqual([...body(0).messages, ...steers]);
+    expect(postedTypes(session).filter((type) => type === "steer-request")).toHaveLength(1);
+    expect(postedTypes(session).at(-1)).toBe("done");
+  });
+
+  it("宿主未回应追加请求时，超时后继续本轮生成", async () => {
+    vi.useFakeTimers();
+    const { session, request, body, done } = await startSteeringTurn();
+    await vi.advanceTimersByTimeAsync(request.expiresAt - Date.now());
+    await done;
+    expect(body(1).messages.at(-1)).toMatchObject({ role: "tool", tool_call_id: "b" });
+    expect(postedTypes(session).at(-1)).toBe("done");
   });
 
   it("presetId 穿线、热评工具回填与会话头 x-opencode-session 经 offscreen 入口贯通", async () => {
