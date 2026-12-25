@@ -71,6 +71,7 @@ function nativeBindings(...replies: (string | Uint8Array | null)[]) {
     }
   });
   vi.stubGlobal("__aiEvent", (event: string) => events.push(JSON.parse(event)));
+  vi.stubGlobal("__aiTakeSteers", async () => "[]");
   vi.stubGlobal("__httpLocalNotice", (service: string) => service + "连接失败，请检查局域网。");
   vi.stubGlobal("__httpReserve", () => String(requests.length));
   vi.stubGlobal("__httpOpen", async (id: string, input: string, body: Uint8Array | null) => {
@@ -149,6 +150,26 @@ it("安卓对话保留历史和搜索证据，流式传递思考与正文，禁�
     { type: "chat", event: { type: "done" } }
   ]);
   expect(calls.size).toBe(0);
+});
+
+it("工具结果齐备后才追加补充提问，模型和历史各自保留有序的用户消息", async () => {
+  const { worker, requests, events } = nativeBindings(
+    searchCall(),
+    JSON.stringify({ results: [{ url: "https://example.test/ref", title: "来源", content: "搜索结果" }] }),
+    answer("已补充")
+  );
+  const steers = [
+    { role: "user", id: "first", content: "补充甲" },
+    { role: "user", id: "second", content: "补充乙" }
+  ];
+  vi.stubGlobal("__aiTakeSteers", async () => JSON.stringify(steers));
+  await worker.generate(chat(), clip, config);
+  expect(requests).toHaveLength(3);
+  expect(requests[0]).not.toContain("补充甲");
+  expect(JSON.parse(requests[2]!).messages.slice(-3)).toMatchObject([
+    { role: "tool" }, { role: "user", content: "补充甲" }, { role: "user", content: "补充乙" }
+  ]);
+  expect(events).toContainEqual(expect.objectContaining({ type: "chat", event: { type: "tool-turn", messages: steers } }));
 });
 
 it("按当前视频梗概和段号追问，跨流片段的推荐只出现在终态并能随回答重开", async () => {
