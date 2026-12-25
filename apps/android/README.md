@@ -19,7 +19,7 @@ node apps/android/scripts/init-signing.mjs
 pnpm --dir apps/android build:instrument
 ```
 
-Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器（Compose 编译器与序列化插件 2.2.10），Java 和 Kotlin 均以 JVM 21 为目标。界面采用 Kotlin 与 Jetpack Compose（Compose BOM `2026.08.00`、Material 3、Navigation Compose 2.9.0），局部富媒体沙箱使用 AndroidX WebKit 1.18.0。`compileSdk` 和 `targetSdk` 均为 37，`minSdk` 保持 29。
+Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器（Compose 编译器与序列化插件 2.2.10），Java 和 Kotlin 均以 JVM 21 为目标。界面采用 Kotlin 与 Jetpack Compose（Compose BOM `2026.08.00`、Material 3、Activity Compose 1.13.1、Navigation Compose 2.10.2），局部富媒体沙箱使用 AndroidX WebKit 1.18.0。`compileSdk` 和 `targetSdk` 均为 37，`minSdk` 保持 29。
 
 `preBuild` 自动执行 `bundleAndroidAssets` 任务并运行 `pnpm build`。版本由根 `package.json` 单源派生（`pnpm version:check` 强校验四源一致），构建产物分工如下：
 
@@ -33,7 +33,7 @@ Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器（Compose 编�
 
 通用图标使用 [Material Symbols Outlined](https://github.com/google/material-design-icons) 的本地 24dp 矢量资源，由 Compose 统一着色。新增图标时在 Kotlin 中引用 `R.drawable.ms_<图标名>`，在仓库根目录运行 `pnpm icons:sync` 拉取缺失的 XML 并一同提交。`pnpm icons:check` 离线检查引用、资源版本标记和未使用的图标。品牌与站点图标独立维护。见 [Apache 2.0 许可](../../vendor/material-symbols.LICENSE.txt)。
 
-- **原生界面**：应用主体由 Kotlin + Jetpack Compose 驱动。`MainActivity` 承载首次引导、首页与片单、全屏阅读器、设置中心与 B 站账号登录；`ShareActivity` 作为半透明可拖拽浮层承接系统分享与划词（`ACTION_SEND` / `ACTION_PROCESS_TEXT`）；`BiliLibraryActivity` 运行在独立进程 `:bili_auth`，隔离可选的 B 站登录与网页片单数据。普通手机上请求竖屏，大屏（最小宽度至少 600 dp）自动解锁方向；系统栏与安全区由 `enableEdgeToEdge()` 和 `SyncSystemBars` 统一管理。
+- **原生界面**：应用主体由 Kotlin + Jetpack Compose 驱动。`MainActivity` 承载首次引导、首页与片单、全屏阅读器、设置中心与 B 站账号登录；`ShareActivity` 作为半透明可拖拽浮层承接系统分享与划词（`ACTION_SEND` / `ACTION_PROCESS_TEXT`）；`BiliLibraryActivity` 运行在独立进程 `:bili_auth`，隔离可选的 B 站登录与网页片单数据。普通手机上请求竖屏，大屏（最小宽度至少 600 dp）自动解锁方向；系统栏与安全区由 `WindowCompat.enableEdgeToEdge(window)` 和 `SyncSystemBars` 统一管理。
 - **QuickJS 核心 Worker**：使用 `tsconfig.json` 编译并打包 `src/core-worker/` 与 `@biliscript/core`，输出 `native/app/src/main/assets/biliscript-core.js`。任务、事件与服务商契约定义在 `src/core-worker/host-contracts.ts` 和 `src/settings-contract.ts`。
 - **块级局部富媒体 WebView 沙箱**：使用 `tsconfig.rich-media.json` 编译并打包 `src/rich-media/`，输出 `native/app/src/main/assets/rich-media/`（`index.html`、`main.js`、`styles.css`）。`RichMediaSandboxEngine` 通过 `WebViewAssetLoader` 在固定本地来源 `https://appassets.androidplatform.net/assets/rich-media/` 下离屏渲染单个数学公式（KaTeX MathML）、Mermaid 图表与清洗后的 SVG，执行严格 CSP（`default-src 'none'; connect-src 'none'`）且不接触业务网络、存储或 JS 核心上下文。
 - **静态构建守卫**：`scripts/check-rich-media.mjs`（构建自动执行，亦可单独运行 `pnpm --dir apps/android check:rich-media`）按 esbuild 依赖图限制进入富媒体沙箱的最小模块白名单，校验 CSP 与零外部 URL，并拦截 `chrome`、宿主运行时符号及动态代码求值片段。新增网络、AI 或 ASR 能力均由原生宿主与 QuickJS 核心执行。

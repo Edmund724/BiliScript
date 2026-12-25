@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,9 +32,12 @@ import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.navigation.KeyboardShortcuts
 import com.biliscript.android.ui.navigation.LocalKeyboardShortcuts
 import com.biliscript.android.ui.navigation.MainLaunchRequest
+import com.biliscript.android.ui.navigation.MainLaunchTarget
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -111,6 +115,37 @@ class ChatRecreationTest {
             instrumentation.removeMonitor(picker)
             file.delete()
         }
+    }
+
+    @Test
+    fun restoredSettingsSlideWithoutScalingAndSupportCancellingPredictiveBack() {
+        display(MainLaunchRequest(requestId = 1L, target = MainLaunchTarget.SETTINGS))
+        compose.onNodeWithTag("settings_screen").assertExists()
+        compose.activityRule.scenario.recreate()
+        display()
+
+        val settings = compose.onNodeWithTag("settings_screen")
+        val initial = settings.fetchSemanticsNode().boundsInRoot
+        val back = compose.activity.onBackPressedDispatcher
+        fun swipeHalfway() {
+            compose.runOnIdle {
+                back.dispatchOnBackStarted(BackEventCompat(0f, initial.center.y, 0f, BackEventCompat.EDGE_LEFT))
+                back.dispatchOnBackProgressed(BackEventCompat(initial.center.x, initial.center.y, 0.5f, BackEventCompat.EDGE_LEFT))
+            }
+            compose.waitForIdle()
+        }
+
+        swipeHalfway()
+        val moving = settings.fetchSemanticsNode().boundsInRoot
+        assertTrue(moving.left > initial.left)
+        assertEquals(initial.height, moving.height, 1f)
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        assertEquals(initial, settings.fetchSemanticsNode().boundsInRoot)
+
+        swipeHalfway()
+        compose.runOnIdle { back.onBackPressed() }
+        settings.assertDoesNotExist()
+        compose.onNodeWithTag("home_screen").assertExists()
     }
 
     @Test

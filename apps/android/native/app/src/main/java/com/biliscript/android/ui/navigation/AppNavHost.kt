@@ -404,6 +404,8 @@ internal fun AppNavHost(
                 exitTransition = { exitTransition },
                 popEnterTransition = { popEnterTransition },
                 popExitTransition = { popExitTransition },
+                predictivePopEnterTransition = { popEnterTransition },
+                predictivePopExitTransition = { popExitTransition },
                 builder = screens
             )
         }
