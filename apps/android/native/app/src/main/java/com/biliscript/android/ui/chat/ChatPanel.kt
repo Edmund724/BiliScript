@@ -165,8 +165,8 @@ internal fun ChatPanel(
         displayMessages.isEmpty() -> input.overviewQuestions
         else -> displayMessages.last().takeIf { it.role == "assistant" && !it.stopped }?.questions.orEmpty()
     }
-    val showKeyboardQuestions = questions.isNotEmpty() &&
-        (input.imeVisibleOverride ?: (WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0))
+    val imeVisible = input.imeVisibleOverride ?: (WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0)
+    val showKeyboardQuestions = questions.isNotEmpty() && imeVisible
     var openedFromOverview by rememberSaveable(input.openAtOverview) { mutableStateOf(input.openAtOverview) }
     val readingOverview = input.overview != null && (openedFromOverview || (displayMessages.isEmpty() && !hasStreamingItem))
     val follow = rememberChatFollow(
@@ -548,11 +548,12 @@ internal fun ChatPanel(
 
         ChatComposerBar(
             voice = voice,
+            imeVisible = imeVisible,
             editor = editor,
             attachmentLoader = input.attachmentLoader,
             draft = input.draft,
             onDraftChange = { next ->
-                voice?.warning = null
+                voice?.clearNotices()
                 attachmentWarning = null
                 input.onDraftChange(next)
             },

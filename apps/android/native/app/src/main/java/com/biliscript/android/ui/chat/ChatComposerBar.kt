@@ -45,7 +45,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.DropdownMenuItem
@@ -66,6 +65,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -79,14 +79,18 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -197,6 +201,7 @@ private fun ThinkingOptions(thinking: ThinkingView, onSelect: (ThinkingEntry) ->
 @Composable
 internal fun ChatComposerBar(
     voice: ChatDictation?,
+    imeVisible: Boolean,
     editor: MutableState<TextFieldValue>,
     attachmentLoader: TextAttachmentLoader?,
     draft: ChatComposerDraft,
@@ -220,19 +225,11 @@ internal fun ChatComposerBar(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
+    val haptic = LocalHapticFeedback.current
     val keyboard = LocalSoftwareKeyboardController.current
     val field = editor.value.takeIf { it.text == draft.text }
         ?: TextFieldValue(draft.text, TextRange(draft.text.length))
     SideEffect { editor.value = field }
-    var restoreKeyboard by remember { mutableStateOf(false) }
-    LaunchedEffect(restoreKeyboard) {
-        if (restoreKeyboard) {
-            restoreKeyboard = false
-            focusRequester.requestFocus()
-            keyboard?.show()
-        }
-    }
     var autoFocusConsumed by remember { mutableStateOf(false) }
 
     LaunchedEffect(autoFocus) {
@@ -400,53 +397,96 @@ internal fun ChatComposerBar(
                     }
                 }
 
-                val placeholderText = if (isVideoContext) "问问这个视频" else "输入问题"
-                if (voice != null && voice.active) {
-                    DictationControls(voice)
-                } else BasicTextField(
-                    value = field,
-                    onValueChange = { next ->
-                        editor.value = next
-                        if (next.text != draft.text) onDraftChange(draft.copy(text = next.text))
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 32.dp)
-                        .padding(horizontal = BiliScriptSpacing.detail)
-                        .focusRequester(focusRequester)
-                        .onFocusChanged { state ->
-                            if (state.isFocused && !autoFocus) onRequestFullSheet()
-                        }
-                        .testTag("reader_chat_input"),
-                    maxLines = 6,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
-                    cursorBrush = SolidColor(colors.accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(
-                        onSend = {
-                            if (draft.hasPayload && !busy) onSend()
-                        }
-                    ),
-                    decorationBox = { innerTextField ->
-                        Box(
+                val empty = draft.text.isEmpty()
+                val dictating = voice?.active == true
+                val holdEnabled = voice != null && empty && !imeVisible
+                val placeholderText = when {
+                    voice?.promptAgain == true && imeVisible -> "请再次点麦克风说话"
+                    voice?.promptAgain == true -> "请再次按住输入框说话"
+                    holdEnabled -> "可按住 转文字"
+                    isVideoContext -> "问问这个视频"
+                    else -> "输入问题"
+                }
+                fun startByTap() {
+                    voice?.start(byTap = true) { haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
+                }
+
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    // 保留同一个编辑器和输入连接，点按录音时键盘才不会收起。
+                    Row(
+                        modifier = if (dictating) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BasicTextField(
+                            value = field,
+                            onValueChange = { next ->
+                                if (voice?.active == true) return@BasicTextField
+                                editor.value = next
+                                if (next.text != draft.text) onDraftChange(draft.copy(text = next.text))
+                            },
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = BiliScriptSpacing.detail),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            if (draft.text.isEmpty()) {
-                                Text(
-                                    text = placeholderText,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = colors.textFaint,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                .weight(1f)
+                                .heightIn(min = BiliScriptTouchMin)
+                                .padding(horizontal = BiliScriptSpacing.detail)
+                                .focusRequester(focusRequester)
+                                .onFocusChanged { state ->
+                                    if (state.isFocused && !autoFocus) onRequestFullSheet()
+                                }
+                                .semantics {
+                                    if (holdEnabled) {
+                                        customActions = listOf(CustomAccessibilityAction("开始录音") {
+                                            startByTap()
+                                            true
+                                        })
+                                    }
+                                }
+                                .testTag("reader_chat_input"),
+                            maxLines = 6,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
+                            cursorBrush = SolidColor(colors.accent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(
+                                onSend = {
+                                    if (draft.hasPayload && !busy && voice?.active != true) onSend()
+                                }
+                            ),
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = BiliScriptSpacing.detail),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (empty && !dictating) {
+                                        Text(
+                                            text = placeholderText,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = colors.textFaint,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    innerTextField()
+                                }
                             }
-                            innerTextField()
+                        )
+                        if (voice != null && empty && imeVisible && !dictating) {
+                            BiliTouchIconButton(
+                                contentDescription = "开始录音",
+                                tint = colors.textSecondary,
+                                modifier = Modifier.testTag("chat_dictation_toggle"),
+                                onClick = ::startByTap
+                            ) {
+                                Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(21.dp))
+                            }
                         }
                     }
-                )
+                    if (voice != null && (holdEnabled || dictating)) {
+                        Box(Modifier.matchParentSize().dictationGestures(voice, haptic) {
+                            focusRequester.requestFocus()
+                            keyboard?.show()
+                        })
+                        if (dictating) DictationControls(voice)
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -729,30 +769,6 @@ internal fun ChatComposerBar(
                         }
                     }
 
-                    if (voice != null && (!voice.active || voice.state is DictationState.Ready)) {
-                        val ready = voice.state is DictationState.Ready
-                        BiliTouchIconButton(
-                            contentDescription = if (ready) "切换到键盘" else "语音输入",
-                            tint = colors.textSecondary,
-                            modifier = Modifier.testTag("chat_dictation_toggle"),
-                            onClick = {
-                                if (ready) {
-                                    voice.cancel()
-                                    restoreKeyboard = true
-                                } else {
-                                    focusManager.clearFocus()
-                                    keyboard?.hide()
-                                    voice.enter(field)
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = if (ready) Icons.Outlined.Keyboard else Icons.Outlined.Mic,
-                                contentDescription = null,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                    }
                     if (busy && activeTaskRequestId != null) {
                         IconControl(
                             label = "停止生成",
