@@ -660,6 +660,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     getTimestampNavDeps,
     connectPort: deps.connectPort,
     isCostGuardEnabled: () => deps.settings().enableCostGuard === true,
+    getSendOnEnter: () => deps.settings().chatSendOnEnter,
     ...(deps.getSpeechVolume !== undefined ? { getSpeechVolume: deps.getSpeechVolume } : {}),
     ...(deps.onSaveNote !== undefined ? { onSaveNote: deps.onSaveNote } : {}),
     ...(deps.onAppendToNote !== undefined ? { onAppendToNote: deps.onAppendToNote } : {}),

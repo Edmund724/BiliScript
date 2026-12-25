@@ -633,6 +633,9 @@ class SettingsCenterAndBackupTest {
             composeRule.waitUntil(5_000) { store.settings.value.overviewSummaryMode == "deep" }
             composeRule.onNodeWithTag("settings_overview_comments_toggle").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.summaryIncludeComments }
+            assertTrue(store.settings.value.chatSendOnEnter)
+            composeRule.onNodeWithTag("settings_chat_send_on_enter").performScrollTo().performClick()
+            composeRule.waitUntil(5_000) { !store.settings.value.chatSendOnEnter }
             composeRule.onNodeWithTag("settings_web_search_toggle").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("settings_allow_paid_search_toggle").performScrollTo().assertIsDisplayed()
 

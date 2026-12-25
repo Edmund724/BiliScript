@@ -223,6 +223,7 @@ const SETTINGS_SCHEMA_SPECS = {
   overviewAiChapters: [booleanField(true), true],
   summaryIncludeComments: [boolFalse, true],
   summaryIncludeDanmaku: [boolFalse, true],
+  chatSendOnEnter: [booleanField(true), true],
   shortcuts: [normalizeShortcuts]
 } as const satisfies { readonly [K in KnownSettingKey]: SettingSchemaTuple<K> };
 

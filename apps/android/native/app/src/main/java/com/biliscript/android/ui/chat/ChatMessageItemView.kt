@@ -122,6 +122,7 @@ import kotlinx.coroutines.withContext
 internal fun ChatUserMessageView(
     message: ChatMessageRecord,
     busy: Boolean,
+    sendOnEnter: Boolean,
     onEditAndResend: (ChatMessageRecord, String) -> Unit,
     onPreviewImage: (ChatImageAttachment) -> Unit,
     onPreviewTextAttachment: (ChatTextAttachment) -> Unit,
@@ -224,12 +225,22 @@ internal fun ChatUserMessageView(
                     }
 
                     if (editing) {
+                        val canSubmit = editDraft.isNotBlank() || message.images.isNotEmpty() || message.attachments.isNotEmpty()
+                        fun submitEdit() {
+                            if (!canSubmit || busy) return
+                            editing = false
+                            onEditAndResend(message, editDraft.trim())
+                        }
+                        val sendKeys = ChatSendKeys(sendOnEnter, ::submitEdit)
                         OutlinedTextField(
                             value = editDraft,
                             onValueChange = { editDraft = it },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(sendKeys.modifier)
                                 .testTag("chat_msg_edit_input_${message.id}"),
+                            keyboardOptions = sendKeys.options,
+                            keyboardActions = sendKeys.actions,
                             maxLines = 6,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
                             shape = RoundedCornerShape(colors.multilineInputRadius),
@@ -247,13 +258,9 @@ internal fun ChatUserMessageView(
                             )
                             BiliPrimaryButton(
                                 text = "保存并重发",
-                                enabled = editDraft.isNotBlank() || message.images.isNotEmpty() || message.attachments.isNotEmpty(),
+                                enabled = canSubmit,
                                 busy = busy,
-                                onClick = {
-                                    val trimmed = editDraft.trim()
-                                    editing = false
-                                    onEditAndResend(message, trimmed)
-                                },
+                                onClick = ::submitEdit,
                                 modifier = Modifier.testTag("chat_msg_edit_submit_${message.id}")
                             )
                         }

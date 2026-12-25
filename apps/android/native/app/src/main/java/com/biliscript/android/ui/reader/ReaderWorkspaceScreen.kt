@@ -454,6 +454,7 @@ internal fun ReaderWorkspaceScreen(
                 modifier = Modifier.padding(bottom = LocalBottomOverlayPadding.current),
                 input = ChatPanelInput(
                     attachmentLoader = rememberTextAttachmentLoader(store, settings.options.textAttachments),
+                    sendOnEnter = settings.chatSendOnEnter,
                     overview = {
                         OverviewPanel(
                             speechHost = store.host,

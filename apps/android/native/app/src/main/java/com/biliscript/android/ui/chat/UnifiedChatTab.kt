@@ -363,6 +363,7 @@ internal fun UnifiedChatTab(
                         },
                         input = ChatPanelInput(
                             attachmentLoader = rememberTextAttachmentLoader(store, uiState.settings.options.textAttachments),
+                            sendOnEnter = uiState.settings.chatSendOnEnter,
                             messages = uiState.messages,
                             onConfigureAi = if (modelPicker.active != null) null else {
                                 { onOpenSettings(SettingsSection.AI_PROVIDERS.wireKey) }

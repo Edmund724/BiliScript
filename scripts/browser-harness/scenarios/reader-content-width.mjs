@@ -27,6 +27,7 @@ const { outputFiles } = await build({
       export { buildResultSectionsHtml } from "@biliscript/reader/views/overview-ui";
       export { buildChatTabBodyHtml } from "./apps/extension/src/reader/chat/template";
       export { buildSystemPagesHtml } from "@biliscript/reader/ui/settings/templates/system-pages";
+      export { buildOverviewPreferencesHtml } from "@biliscript/reader/ui/settings/templates/content-pages";
       export { attachSegmentedControl } from "@biliscript/reader/ui/segmented-control";
     `
   },
@@ -289,6 +290,43 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     await screenshot(cdp, path.join(out, `settings-segmented-${panelWidth}.png`));
   }
 
+  await cdp.evaluate(`(() => {
+    window.__segHandle.destroy();
+    const host = document.querySelector(".biliscript-reading-settings-host");
+    host.hidden = false;
+    host.style.padding = "var(--biliscript-space-lg)";
+    host.innerHTML = ContentWidthHarness.buildOverviewPreferencesHtml();
+    const seg = host.querySelector("#chatSendOnEnter");
+    const card = seg.closest(".biliscript-set-card");
+    card.replaceChildren(seg.closest(".biliscript-set-row"));
+    host.replaceChildren(card);
+    window.__segHandle = ContentWidthHarness.attachSegmentedControl({
+      tablist: seg, getTabs: () => [...seg.querySelectorAll('[role="tab"]')], getActiveIndex: () => 0, onSelect: () => {}
+    });
+  })()`);
+  for (const [width, scale] of [[540, 1], [320, 1], [320, 1.6]]) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 400, deviceScaleFactor: 1, mobile: false });
+    const metric = await cdp.evaluate(`(async () => {
+      const view = document.getElementById("biliscript-reading-view");
+      view.style.width = "${width}px";
+      view.style.setProperty("--biliscript-reader-font-scale", "${scale}");
+      const seg = view.querySelector("#chatSendOnEnter");
+      const row = seg.closest(".biliscript-set-row");
+      const tabs = [...seg.querySelectorAll('[role="tab"]')];
+      await document.fonts.ready;
+      window.__segHandle.sync({ animate: false });
+      const label = row.querySelector(".biliscript-entry-copy").getBoundingClientRect();
+      return {
+        stacked: label.bottom <= seg.getBoundingClientRect().top,
+        fits: [row, ...tabs].every(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth)
+      };
+    })()`);
+    const ok = metric.fits && metric.stacked === (width === 320);
+    checks.push({ kind: "chat-send-key", width, scale, ok, ...metric });
+    log(`${ok ? "PASS" : "FAIL"} chat-send-key ${width}px × ${scale} ${JSON.stringify(metric)}`);
+    await screenshot(cdp, path.join(out, `chat-send-key-${width}-${scale}.png`));
+  }
+
   for (const mode of ["standard", "fill"]) {
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false
@@ -296,6 +334,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     await cdp.evaluate(`(() => {
       const view = document.getElementById("biliscript-reading-view");
       view.style.width = "1280px";
+      view.style.removeProperty("--biliscript-reader-font-scale");
       view.dataset.biliscriptContentWidth = "${mode}";
       const host = document.querySelector(".biliscript-reading-settings-host");
       host.style.display = "none";

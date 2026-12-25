@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
@@ -39,6 +40,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
@@ -46,6 +49,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
@@ -578,6 +582,51 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithText("核对时间").assertIsDisplayed()
         composeRule.onNodeWithText("对照资料 [3] 和 [9]。").performFirstLinkClick()
         assertEquals(listOf(second.url), opened)
+    }
+
+    @Test
+    fun enterPreferenceControlsDraftAndEditedMessage() {
+        var sendOnEnter by mutableStateOf(false)
+        var draft by mutableStateOf(ChatComposerDraft())
+        val sent = mutableListOf<String>()
+        val message = ChatMessageRecord(id = "question", role = "user", content = "原文", userInput = "原文")
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.DARK, palette = ReaderPalette.FLYME) {
+                ChatPanel(input = ChatPanelInput(
+                    messages = listOf(message),
+                    sendOnEnter = sendOnEnter,
+                    draft = draft,
+                    onDraftChange = { draft = it },
+                    onSendMessage = {
+                        sent.add(draft.text)
+                        draft = ChatComposerDraft()
+                    },
+                    onEditAndResend = { _, text -> sent.add(text) }
+                ))
+            }
+        }
+
+        val input = composeRule.onNodeWithTag("reader_chat_input")
+        input.performTextInput("首行")
+        input.performKeyInput { pressKey(Key.Enter) }
+        input.performTextInput("次行")
+        composeRule.runOnIdle {
+            assertEquals("首行\n次行", draft.text)
+            assertTrue(sent.isEmpty())
+        }
+        composeRule.onNodeWithTag("reader_chat_send").performClick()
+        composeRule.runOnIdle { sendOnEnter = true }
+        input.performTextInput("软键盘")
+        input.performImeAction()
+        input.performTextInput("实体键盘")
+        input.performKeyInput { pressKey(Key.Enter) }
+        composeRule.onNodeWithTag("chat_msg_user_menu_question").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("chat_msg_edit_question").performClick()
+        val edit = composeRule.onNodeWithTag("chat_msg_edit_input_question")
+        edit.performTextClearance()
+        edit.performTextInput("重发")
+        edit.performImeAction()
+        composeRule.runOnIdle { assertEquals(listOf("首行\n次行", "软键盘", "实体键盘", "重发"), sent) }
     }
 
     @Test

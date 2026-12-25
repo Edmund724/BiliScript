@@ -31,6 +31,7 @@ import type {
   SlashSkillMeta
 } from "./conversation-types.js";
 import { formatChatQuoteSingleLine } from "./message-quote.js";
+import { isChatSendKey } from "./send-options.js";
 import {
   detectLeadingSlashQuery,
   filterSlashSkills,
@@ -83,6 +84,7 @@ export interface UserMessageEditSubmitPayload {
 }
 
 export interface CreateUserMessageEditControllerDeps {
+  getSendOnEnter?: () => boolean | undefined;
   getHistoryMessage: (historyIndex: number) => ChatSessionUserMessage | null;
   getAvailableSkills?: () => SlashSkillDefinition[];
   onSubmit: (payload: UserMessageEditSubmitPayload) => Promise<boolean> | boolean;
@@ -980,7 +982,7 @@ export function createUserMessageEditController(
         cancel({ restoreFocus: true });
         return;
       }
-      if (event.key === "Enter" && !event.shiftKey) {
+      if (isChatSendKey(event, deps.getSendOnEnter?.())) {
         event.preventDefault();
         event.stopPropagation();
         void submitEdit();

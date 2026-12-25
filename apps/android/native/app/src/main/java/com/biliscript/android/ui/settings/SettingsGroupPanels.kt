@@ -469,6 +469,19 @@ internal fun OverviewChatSettingsPanel(
             )
         }
 
+        SettingsGroupCard(title = "AI 对话") {
+            SettingsToggleRow(
+                title = "回车键发送",
+                subtitle = "关闭后按回车键换行",
+                checked = settings.chatSendOnEnter,
+                onCheckedChange = { checked ->
+                    scope.launch { onUpdateSettings(JSONObject().put("chatSendOnEnter", checked)) }
+                },
+                testTag = "settings_chat_send_on_enter",
+                searchKey = "chat.sendOnEnter"
+            )
+        }
+
         ProviderListSection(
             title = "搜索平台",
             family = ProviderFamily.SEARCH,

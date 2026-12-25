@@ -188,6 +188,7 @@ export interface CreateChatRuntimeDeps {
   getTimestampNavDeps: () => TimestampNavDeps;
   connectPort: () => Promise<ChatRuntimePort> | ChatRuntimePort;
   isCostGuardEnabled?: () => boolean;
+  getSendOnEnter?: () => boolean | undefined;
   confirmCostGuard?: (message: string) => boolean | Promise<boolean>;
   confirmRegenerationContext?: (message: string) => boolean | Promise<boolean>;
   speechEngine?: ChatSpeechEngine;
@@ -603,6 +604,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   const userMessageEdit = createUserMessageEditController({
+    getSendOnEnter: () => deps.getSendOnEnter?.(),
     getHistoryMessage: (historyIndex) => {
       const item = chatSessionState.chatHistory[historyIndex];
       return item?.role === "user" ? item : null;

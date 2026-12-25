@@ -1,4 +1,4 @@
-import type { SendTurnOptions, SendVerdict } from "../chat/send-options.js";
+import { isChatSendKey, type SendTurnOptions, type SendVerdict } from "../chat/send-options.js";
 import type { InteractionAnchorHint } from "@biliscript/core/ai/chat-hybrid-retrieval";
 import { onActiveHostChange } from "../shared/active-host.js";
 import {
@@ -53,6 +53,7 @@ export interface ReaderChatComposerBaseDeps {
   chatRuntime: ReaderChatComposerRuntime;
   signal?: AbortSignal;
   supportsShortcuts?: boolean;
+  getSendOnEnter?: () => boolean | undefined;
   onPasteImage?: (event: ClipboardEvent) => void;
   onCancelSubtitleWait?: () => void;
   onNotice?: (message: string, autoHideMs?: number) => void;
@@ -464,10 +465,10 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     }, options);
     if (deps.supportsShortcuts !== false) {
       input.addEventListener("keydown", (e) => {
-        if (deps.onInputKeyDown?.(e)) {
+        if (e.isComposing || e.keyCode === 229 || deps.onInputKeyDown?.(e)) {
           return;
         }
-        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        if (isChatSendKey(e, deps.getSendOnEnter?.())) {
           e.preventDefault();
           void sendFromUi();
         }

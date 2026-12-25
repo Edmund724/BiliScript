@@ -552,6 +552,7 @@ const composer = createReaderChatComposer({
     }
   },
   onPasteImage: (e) => fileIntake.handlePaste(e),
+  getSendOnEnter: () => state.settings.chatSendOnEnter,
   onCancelSubtitleWait: () => chatDomain.cancelSubtitleWait(),
   onNotice: messagesNotice.show,
   isImageProcessing: () => inputImages.isPending(),

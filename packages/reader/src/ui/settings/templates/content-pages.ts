@@ -426,6 +426,16 @@ export function buildOverviewPreferencesHtml(): string {
             </label>
           </div>
           <p id="${ids.summaryIncludeDanmaku}Hint" class="biliscript-set-hint">仅 B 站生效</p>
+          ${renderSettingsSegmented({
+            id: ids.chatSendOnEnter,
+            label: "发送消息",
+            hint: "选择在对话输入框中用于发送消息的按键。",
+            settingKey: "chat.sendOnEnter",
+            items: [
+              { value: "true", label: "Enter" },
+              { value: "false", label: "Ctrl+Enter" }
+            ]
+          })}
         </div>
       </section>`;
 }

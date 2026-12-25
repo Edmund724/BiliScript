@@ -94,6 +94,7 @@ const ANDROID_BACKUP_FIELD_KEYS = [
   "overviewSummaryMode",
   "summaryIncludeComments",
   "summaryIncludeDanmaku",
+  "chatSendOnEnter",
   "enableCostGuard",
   "subtitleTranslateProviderId",
   "subtitleTranslateModel",

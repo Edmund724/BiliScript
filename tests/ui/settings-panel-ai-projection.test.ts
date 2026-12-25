@@ -65,6 +65,21 @@ afterEach(() => {
 });
 
 describe("设置面板概览与模型选择器", () => {
+  it("发送消息默认选中 Enter，切换 Ctrl+Enter 保存布尔偏好", async () => {
+    const sent: BusMessage[] = [];
+    saveSettingsHook = (msg) => {
+      sent.push(msg);
+      return { ok: true };
+    };
+    installBus();
+    const host = await mountPanel();
+    expect(segmentedOptions(host, "chatSendOnEnter")).toEqual([["true", "Enter"], ["false", "Ctrl+Enter"]]);
+    expect(segmentedValue(host, "chatSendOnEnter")).toBe("true");
+    clickSegmentedOption(host, "chatSendOnEnter", "false");
+    await waitForFast(() => expect(sent[0]?.settings).toEqual({ chatSendOnEnter: false }));
+    expect(segmentedValue(host, "chatSendOnEnter")).toBe("false");
+  });
+
   it("概览设置卡片渲染总结默认快速/深入与说明，且不再渲染概览模型与全局思考强度", async () => {
     settingsReply = { overviewSummaryMode: "deep" };
     installBus();

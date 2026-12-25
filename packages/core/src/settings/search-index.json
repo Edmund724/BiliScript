@@ -291,6 +291,16 @@
       }
     },
     {
+      "id": "chat.sendOnEnter",
+      "title": "发送消息",
+      "aliases": ["回车键发送", "回车发送", "换行", "Enter", "Ctrl+Enter"],
+      "path": ["概览、对话与快捷指令", "AI 对话"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" },
+        "android": { "section": "overview_chat", "title": "回车键发送" }
+      }
+    },
+    {
       "id": "overview.videoOpenMode",
       "title": "视频打开方式",
       "aliases": ["打开视频", "打开方式", "内置浏览器", "外部应用"],

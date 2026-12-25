@@ -93,6 +93,7 @@ internal data class ChatPanelInput(
     val transcriptionFraction: Double? = null,
     val chatStream: StateFlow<ActiveTaskItem?>? = null,
     val draft: ChatComposerDraft = ChatComposerDraft(),
+    val sendOnEnter: Boolean = true,
     val onDraftChange: (ChatComposerDraft) -> Unit = {},
     val overview: (@Composable () -> Unit)? = null,
     val conversationReady: Boolean = true,
@@ -382,6 +383,7 @@ internal fun ChatPanel(
                             ChatUserMessageView(
                                 message = message,
                                 busy = busy,
+                                sendOnEnter = input.sendOnEnter,
                                 onEditAndResend = { target, newText ->
                                     resumeConversation()
                                     input.onEditAndResend(target, newText)
@@ -552,6 +554,7 @@ internal fun ChatPanel(
             editor = editor,
             attachmentLoader = input.attachmentLoader,
             draft = input.draft,
+            sendOnEnter = input.sendOnEnter,
             onDraftChange = { next ->
                 voice?.clearNotices()
                 attachmentWarning = null

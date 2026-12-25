@@ -151,6 +151,7 @@ export interface KnownSettings {
   overviewAiChapters: boolean;
   summaryIncludeComments: boolean;
   summaryIncludeDanmaku: boolean;
+  chatSendOnEnter: boolean;
   shortcuts: Partial<ShortcutBindings>;
 }
 
@@ -256,5 +257,6 @@ export const DEFAULT_SETTINGS: Settings = {
   overviewAiChapters: true,
   summaryIncludeComments: false,
   summaryIncludeDanmaku: false,
+  chatSendOnEnter: true,
   shortcuts: {}
 };

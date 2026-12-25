@@ -5,6 +5,11 @@ import type { ChatTranscriptMode, ChatTurnKind } from "@biliscript/core/ai/chat-
 
 export type SendVerdict = "accepted" | "blocked" | "ignored";
 
+export function isChatSendKey(event: KeyboardEvent, sendOnEnter = true): boolean {
+  return event.key === "Enter" && !event.shiftKey && !event.altKey && !event.metaKey &&
+    (sendOnEnter ? !event.ctrlKey : event.ctrlKey);
+}
+
 export interface TurnContextOverride {
   context: AiContext | null;
   contextKey: string;

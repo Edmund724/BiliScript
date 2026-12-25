@@ -420,6 +420,39 @@ describe("模型选择变化只落本地对话键，不覆写 defaultModel", () 
   });
 });
 
+it("切换发送键即时作用于对话和编辑重发，保留换行和输入法选词", async () => {
+  seedReadyContext();
+  const chat = await lazyChat.ensureReaderChatTab();
+  await chat.ensureChatTabActivated();
+  const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
+  const enter = (target: HTMLTextAreaElement, options: KeyboardEventInit = {}) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options }));
+
+  input.value = "第一行\n第二行";
+  expect(enter(input, { shiftKey: true })).toBe(true);
+  expect(enter(input, { isComposing: true })).toBe(true);
+  state.settings.chatSendOnEnter = false;
+  expect(enter(input)).toBe(true);
+  expect(enter(input, { ctrlKey: true, shiftKey: true })).toBe(true);
+  expect(enter(input, { ctrlKey: true, isComposing: true })).toBe(true);
+  expect(enter(input, { ctrlKey: true })).toBe(false);
+  await waitFor(() => ports.length === 1 && ports[0].postMessage.mock.calls.length === 1);
+  expect(ports[0].postMessage).toHaveBeenCalledWith(expect.objectContaining({ prompt: "第一行\n第二行" }));
+  const port = ports[0] as FakePort & { __fire: (msg: unknown) => void };
+  port.__fire({ type: "token", data: "回答" });
+  port.__fire({ type: "done" });
+  await waitFor(() => document.querySelector(".chat-msg-edit-btn") !== null);
+  document.querySelector<HTMLButtonElement>(".chat-msg-edit-btn")!.click();
+  const edit = document.querySelector<HTMLTextAreaElement>(".chat-msg-edit-textarea")!;
+  edit.value = "修改后的消息";
+  edit.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(enter(edit)).toBe(true);
+  expect(enter(edit, { ctrlKey: true })).toBe(false);
+  await waitFor(() => ports.length === 2 && ports[1].postMessage.mock.calls.length === 1);
+  expect(ports[1].postMessage).toHaveBeenCalledWith(expect.objectContaining({ prompt: "修改后的消息" }));
+  chat.closeChatSession();
+});
+
 describe("explain 意图消费（自动发送 + consume 一次）", () => {
   it("激活时渲染引用卡并自动发送解释提示词，发送成功即 consume", async () => {
     seedReadyContext();

@@ -35,8 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -96,7 +94,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -205,6 +202,7 @@ internal fun ChatComposerBar(
     editor: MutableState<TextFieldValue>,
     attachmentLoader: TextAttachmentLoader?,
     draft: ChatComposerDraft,
+    sendOnEnter: Boolean,
     onDraftChange: (ChatComposerDraft) -> Unit,
     busy: Boolean,
     activeTaskRequestId: String?,
@@ -411,6 +409,9 @@ internal fun ChatComposerBar(
                     voice?.start(byTap = true) { haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
                 }
 
+                val sendKeys = ChatSendKeys(sendOnEnter) {
+                    if (draft.hasPayload && !busy && voice?.active != true) onSend()
+                }
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                     // 保留同一个编辑器和输入连接，点按录音时键盘才不会收起。
                     Row(
@@ -429,6 +430,7 @@ internal fun ChatComposerBar(
                                 .heightIn(min = BiliScriptTouchMin)
                                 .padding(horizontal = BiliScriptSpacing.detail)
                                 .focusRequester(focusRequester)
+                                .then(sendKeys.modifier)
                                 .onFocusChanged { state ->
                                     if (state.isFocused && !autoFocus) onRequestFullSheet()
                                 }
@@ -444,12 +446,8 @@ internal fun ChatComposerBar(
                             maxLines = 6,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
                             cursorBrush = SolidColor(colors.accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(
-                                onSend = {
-                                    if (draft.hasPayload && !busy && voice?.active != true) onSend()
-                                }
-                            ),
+                            keyboardOptions = sendKeys.options,
+                            keyboardActions = sendKeys.actions,
                             decorationBox = { innerTextField ->
                                 Box(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = BiliScriptSpacing.detail),

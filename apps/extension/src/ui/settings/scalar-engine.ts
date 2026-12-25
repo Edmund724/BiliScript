@@ -655,6 +655,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     getElement: (el) => el.summaryIncludeDanmaku,
     watchSync: true
   },
+  defineSegmentedBinding({
+    key: "chatSendOnEnter",
+    getElement: (el) => el.chatSendOnEnter,
+    normalize: (value) => value !== "false" && normalizeSettingField("chatSendOnEnter", value),
+    watchSync: true
+  }),
   {
     kind: "toggle",
     key: "enablePlayerAiQuickAction",
