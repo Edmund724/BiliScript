@@ -425,7 +425,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       expect(tablist.getAttribute("data-seg-gl-active")).toBeNull();
       expect(fakeGl.clear).toHaveBeenCalled();
       expect(readLeft(indicator)).toBeCloseTo(105.33, 1);
-      expect(indicator.style.transform).toContain("scaleX(1.0000) scaleY(1.0000)");
+      expect(indicator.style.transform).toContain("scaleX(1) scaleY(1)");
 
       buttons[1]?.dispatchEvent(createPointerEvent("pointerdown", { clientX: 254, pointerId: 9 }));
       tablist.dispatchEvent(createPointerEvent("pointermove", { clientX: 350, pointerId: 9 }));
@@ -575,7 +575,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
 
     const readTransform = (el: HTMLElement): { left: number; scaleX: number; scaleY: number } => {
       const m = el.style.transform.match(
-        /translate3d\((-?[0-9.]+)px,\s*0,\s*0\)\s*scaleX\(([0-9.]+)\)\s*scaleY\(([0-9.]+)\)/
+        /translate3d\((-?[0-9.]+)px,\s*0px,\s*0px\)\s*scaleX\(([0-9.]+)\)\s*scaleY\(([0-9.]+)\)/
       );
       return {
         left: Number(m?.[1]),
@@ -772,7 +772,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       activeIndex = 2;
       handle.sync({ animate: true });
       expect(raf.pendingCount()).toBe(0);
-      expect(indicator.style.transform).toContain("scaleX(1.0000) scaleY(1.0000)");
+      expect(indicator.style.transform).toContain("scaleX(1) scaleY(1)");
       expect(tablist.getAttribute("data-active-index")).toBe("2");
 
       handle.destroy();
@@ -806,7 +806,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       activeIndex = 2;
       handle.sync({ animate: true });
       expect(raf.pendingCount()).toBe(0);
-      expect(indicator?.style.transform).toContain("scaleX(1.0000) scaleY(1.0000)");
+      expect(indicator?.style.transform).toContain("scaleX(1) scaleY(1)");
       expect(tablist.getAttribute("data-active-index")).toBe("2");
 
       root.removeAttribute("data-biliscript-script-resizing");
@@ -814,7 +814,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       activeIndex = 0;
       handle.sync({ animate: true });
       expect(raf.pendingCount()).toBe(0);
-      expect(indicator?.style.transform).toContain("scaleX(1.0000) scaleY(1.0000)");
+      expect(indicator?.style.transform).toContain("scaleX(1) scaleY(1)");
       expect(tablist.getAttribute("data-active-index")).toBe("0");
     } finally {
       root.removeAttribute("data-biliscript-script-resizing");

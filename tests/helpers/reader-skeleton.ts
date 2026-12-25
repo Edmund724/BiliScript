@@ -41,6 +41,15 @@ export function mountPlayerChain(container = document.body) {
   return video;
 }
 
+export function showReaderTab(ids: typeof readerIds, tab: "subtitle" | "overview" | "chat") {
+  const view = document.getElementById(ids.readingView)!;
+  view.hidden = false;
+  view.setAttribute("aria-hidden", "false");
+  document.getElementById(ids.readingTabBodySubtitle)!.hidden = tab !== "subtitle";
+  document.getElementById(ids.readingTabBodyOverview)!.hidden = tab !== "overview";
+  document.getElementById(ids.readingTabBodyChat)!.hidden = tab !== "chat";
+}
+
 export function mountReaderSkeleton(ids: typeof readerIds) {
   const doc = document;
 

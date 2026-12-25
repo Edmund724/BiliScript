@@ -1030,8 +1030,9 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
     const range = thinkingToggle.querySelector<HTMLElement>(".chat-thinking-range")!;
     range.getBoundingClientRect = () => ({ left: 0, width: 300 } as DOMRect);
 
+    const capture = vi.spyOn(track, "setPointerCapture");
     track.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 0, button: 0, pointerId: 1 }));
-    expect(track.hasPointerCapture(1)).toBe(true);
+    expect(capture).toHaveBeenCalledWith(1);
     track.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 200, pointerId: 1 }));
     expect(thinkingRowValue.textContent).toBe("高");
     track.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 200, pointerId: 1 }));

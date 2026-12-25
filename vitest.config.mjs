@@ -1,15 +1,12 @@
 import { configDefaults, defineConfig } from "vitest/config";
 
 const includeInstallerTest = process.argv.some((arg) => arg.includes("install-agent-sh"));
-const nodeMajor = Number(process.versions.node.split(".")[0]);
-const execArgv = nodeMajor >= 25 ? ["--no-experimental-webstorage"] : [];
 const jsdomEnvironmentOptions = {
   jsdom: {
     url: "https://www.bilibili.com/video/BV1test000000/"
   }
 };
 const sharedProjectTestConfig = {
-  execArgv,
   environmentOptions: jsdomEnvironmentOptions,
   setupFiles: ["tests/setup.ts"],
   clearMocks: true,
@@ -21,7 +18,6 @@ const baseExclude = includeInstallerTest
 
 export default defineConfig({
   test: {
-    execArgv,
     clearMocks: true,
     testTimeout: 10000,
     coverage: {

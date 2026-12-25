@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { API } from "typescript/unstable/sync";
-import { SyntaxKind } from "typescript/unstable/ast";
-import { skipTrivia } from "typescript/unstable/ast/scanner";
+import { API } from "typescript/sync";
+import { SyntaxKind } from "typescript/ast";
+import { skipTrivia } from "typescript/ast/scanner";
 
 export const RATCHET_FILE_REL = "scripts/ts-best-practices-ratchet.json";
 export const RATCHET_METRICS = ["doubleAs", "literalAs", "otherAs", "nonNull"];
@@ -288,8 +288,8 @@ export function checkTsBestPractices(options = {}) {
   const api = new API();
   let snap;
   try {
-    snap = api.updateSnapshot({ openProject: tsconfigPath });
-    const project = snap.getProject(tsconfigPath);
+    snap = api.createSnapshot({ openProjects: [tsconfigPath] });
+    const project = snap.getConfiguredProject(tsconfigPath);
     if (!project) {
       throw new Error(`Unable to load TypeScript project: ${tsconfigPath}`);
     }

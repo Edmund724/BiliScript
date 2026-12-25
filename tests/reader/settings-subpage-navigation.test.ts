@@ -1,3 +1,4 @@
+import { showReaderTab } from "../helpers/reader-skeleton.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -81,6 +82,7 @@ beforeEach(async () => {
   } as unknown as Awaited<ReturnType<typeof ensureReaderChatTab>>);
 
   uiRenderer.ensureUiReady({ forceRecreate: true });
+  showReaderTab(ids, "subtitle");
 });
 
 afterEach(() => {

@@ -146,7 +146,9 @@ const checkOnly = process.argv.includes("--check");
 
 async function syncMaterialSymbols() {
   const revision = "10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7";
-  const header = `<!-- Google Material Symbols ${revision}, Apache-2.0. Tint and mirroring adapted for BiliScript. -->`;
+  const { document, XMLSerializer } = new JSDOM().window;
+  const notice = document.createComment(` Google Material Symbols ${revision}, Apache-2.0. Tint and mirroring adapted for BiliScript. `);
+  const header = new XMLSerializer().serializeToString(notice);
   const main = path.join(rootDir, "apps/android/native/app/src/main");
   const drawable = path.join(main, "res/drawable");
   const names = new Set();
@@ -164,7 +166,6 @@ async function syncMaterialSymbols() {
     const url = `https://raw.githubusercontent.com/google/material-design-icons/${revision}/symbols/android/${name}/materialsymbolsoutlined/${name}_24px.xml`;
     const response = await fetch(url);
     if (!response.ok) throw new Error(`无法下载 Material Symbol ${name} (HTTP ${response.status})，请核对图标名和网络。`);
-    // Compose 负责着色。左右翻页键和复制图标保持固定方向。
     let xml = (await response.text()).replace(/\n    android:tint="\?attr\/colorControlNormal"/, "");
     if (["chevron_left", "chevron_right", "content_copy"].includes(name)) {
       xml = xml.replace(/\n    android:autoMirrored="true"/, "");

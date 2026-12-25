@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -7,8 +7,8 @@ import {
   type Diagnostic,
   type Program,
   type Snapshot
-} from "typescript/unstable/sync";
-import type { FileSystem, FileSystemEntries } from "typescript/unstable/fs";
+} from "typescript/sync";
+import { createFileSystemLayer } from "typescript/fs";
 
 const ROOT_DIR = process.cwd();
 const CORE_DIR = resolve(ROOT_DIR, "packages", "core");
@@ -68,62 +68,8 @@ const ALLOWED_WINTERCG_PROBE_SOURCE = [
   ""
 ].join("\n");
 
-function normalizeFsKey(filePath: string): string {
-  const normalized = resolve(filePath).replace(/\\/g, "/");
-  return /^[a-zA-Z]:\//.test(normalized) ? normalized.toLowerCase() : normalized;
-}
-
 function formatDiagnostics(diagnostics: readonly Diagnostic[]): string[] {
   return diagnostics.map((diag) => `${diag.fileName ?? "<global>"} TS${diag.code}: ${diag.text}`);
-}
-
-function readRealDirectoryEntries(dirPath: string): FileSystemEntries {
-  const entries = readdirSync(dirPath, { withFileTypes: true });
-  const files: string[] = [];
-  const directories: string[] = [];
-  for (const entry of entries) {
-    if (entry.isDirectory()) {
-      directories.push(entry.name);
-    } else {
-      files.push(entry.name);
-    }
-  }
-  return { files, directories };
-}
-
-function createVirtualOverlayFs(srcDir: string, virtualFilesByBaseName: ReadonlyMap<string, string>): FileSystem {
-  const srcKey = normalizeFsKey(srcDir);
-  const virtualContentByKey = new Map<string, string>();
-  for (const [baseName, content] of virtualFilesByBaseName.entries()) {
-    virtualContentByKey.set(normalizeFsKey(resolve(srcDir, baseName)), content);
-  }
-  const virtualFileNames = [...virtualFilesByBaseName.keys()];
-
-  return {
-    fileExists(fileName: string): boolean | undefined {
-      if (virtualContentByKey.has(normalizeFsKey(fileName))) {
-        return true;
-      }
-      return undefined;
-    },
-    readFile(fileName: string): string | null | undefined {
-      const content = virtualContentByKey.get(normalizeFsKey(fileName));
-      if (content !== undefined) {
-        return content;
-      }
-      return undefined;
-    },
-    getAccessibleEntries(directoryName: string): FileSystemEntries | undefined {
-      if (normalizeFsKey(directoryName) !== srcKey) {
-        return undefined;
-      }
-      const real = readRealDirectoryEntries(srcDir);
-      return {
-        files: [...new Set([...real.files, ...virtualFileNames])].sort(),
-        directories: real.directories.sort()
-      };
-    }
-  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -138,7 +84,7 @@ function requireRecord(value: unknown, label: string): Record<string, unknown> {
 }
 
 function requireCoreProgram(snapshot: Snapshot): Program {
-  const project = snapshot.getProject(CORE_TSCONFIG_PATH);
+  const project = snapshot.getConfiguredProject(CORE_TSCONFIG_PATH);
   if (!project) {
     throw new Error(`无法加载核心包 TypeScript 工程：${CORE_TSCONFIG_PATH}`);
   }
@@ -158,22 +104,15 @@ describe("@biliscript/core 包契约与编译期无头边界", () => {
   }
 
   beforeAll(() => {
-    const virtualFiles = new Map<string, string>([
-      [ALLOWED_WINTERCG_PROBE_FILE, ALLOWED_WINTERCG_PROBE_SOURCE]
-    ]);
-    for (const item of FORBIDDEN_HOST_GLOBAL_PROBES) {
-      virtualFiles.set(item.fileName, item.source);
-    }
-    probeApi = new API({
-      cwd: ROOT_DIR,
-      fs: createVirtualOverlayFs(CORE_SRC_DIR, virtualFiles)
+    probeApi = new API({ cwd: ROOT_DIR });
+    probeSnapshot = probeApi.createSnapshot({
+      openProjects: [CORE_TSCONFIG_PATH],
+      fileSystem: createFileSystemLayer([
+        [resolve(CORE_SRC_DIR, ALLOWED_WINTERCG_PROBE_FILE), ALLOWED_WINTERCG_PROBE_SOURCE],
+        ...FORBIDDEN_HOST_GLOBAL_PROBES.map(({ fileName, source }) => [resolve(CORE_SRC_DIR, fileName), source] as const)
+      ])
     });
-    probeSnapshot = probeApi.updateSnapshot({ openProject: CORE_TSCONFIG_PATH });
-    const project = probeSnapshot.getProject(CORE_TSCONFIG_PATH);
-    if (!project) {
-      throw new Error(`无法加载核心包 TypeScript 工程：${CORE_TSCONFIG_PATH}`);
-    }
-    probeProgram = project.program;
+    probeProgram = requireCoreProgram(probeSnapshot);
   });
 
   afterAll(() => {
@@ -217,7 +156,7 @@ describe("@biliscript/core 包契约与编译期无头边界", () => {
   it("真实 packages/core/tsconfig.json 下现有全部源文件零编译错误", () => {
     const api = new API({ cwd: ROOT_DIR });
     try {
-      const snapshot = api.updateSnapshot({ openProject: CORE_TSCONFIG_PATH });
+      const snapshot = api.createSnapshot({ openProjects: [CORE_TSCONFIG_PATH] });
       try {
         const program = requireCoreProgram(snapshot);
         const sourceFileNames = program
@@ -280,11 +219,13 @@ it("reader 可访问 DOM 且无法访问扩展全局对象", () => {
   const config = resolve(readerDir, "tsconfig.json");
   const name = "__reader_boundary_probe__.ts";
   const probe = resolve(srcDir, name);
-  const fs = createVirtualOverlayFs(srcDir, new Map([[name, "document.createElement('div'); chrome.runtime;"]]));
-  const api = new API({ cwd: ROOT_DIR, fs });
-  const snapshot = api.updateSnapshot({ openProject: config });
+  const api = new API({ cwd: ROOT_DIR });
+  const snapshot = api.createSnapshot({
+    openProjects: [config],
+    fileSystem: createFileSystemLayer([[probe, "document.createElement('div'); chrome.runtime;"]])
+  });
   try {
-    const program = snapshot.getProject(config)?.program;
+    const program = snapshot.getConfiguredProject(config)?.program;
     expect(program?.getSourceFile(probe)).toBeDefined();
     expect(program?.getSourceFileNames().some((path) => path.endsWith("chrome-types.d.ts"))).toBe(false);
     expect(program?.getSemanticDiagnostics(probe).map(({ code, text }) => ({ code, text }))).toEqual([

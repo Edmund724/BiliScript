@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@biliscript/core": "workspace:*",
-    "katex": "^0.16.47",
-    "mermaid": "^12.0.0"
+    "katex": "^0.19.1",
+    "mermaid": "12.0.0"
   }
 }

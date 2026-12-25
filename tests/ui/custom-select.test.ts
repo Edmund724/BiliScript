@@ -44,6 +44,7 @@ describe("custom-select 键盘语义（settings-ui-coherence/04）", () => {
   it("trigger Enter 展开 → ↓ 漫游 → Enter 选中：select.value 写回并派生一次 bubbling change", async () => {
     installMessageBus();
     const host = await mountPanel();
+    host.querySelector<HTMLButtonElement>("#openSubtitleSettingsBtn")!.click();
     const select = await waitForCustomSelect(host, "downloadFormat");
     const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;
     const trigger = wrapper.querySelector<HTMLElement>(".custom-select-trigger")!;
@@ -194,6 +195,7 @@ describe("custom-select 无障碍接线", () => {
   it("Tab 从展开列表离开：收拢列表、焦点交还 trigger、不吞默认动作", async () => {
     installMessageBus();
     const host = await mountPanel();
+    host.querySelector<HTMLButtonElement>("#openSubtitleSettingsBtn")!.click();
     const select = await waitForCustomSelect(host, "downloadFormat");
     const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;
     const trigger = wrapper.querySelector<HTMLElement>(".custom-select-trigger")!;

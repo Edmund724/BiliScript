@@ -224,7 +224,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
 
     expect(thumb.style.left).toMatch(/^33\.3333.*%$/);
     expect(thumb.style.transition).toContain("transform");
-    expect(thumb.style.transform).toBe("translateX(0)");
+    expect(thumb.style.transform).toBe("translateX(0px)");
 
     thumb.dispatchEvent(new Event("transitionend"));
     expect(thumb.style.transform).toBe("");
@@ -262,7 +262,8 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
       })
     );
 
-    expect(thumb.style.left).toMatch(/^66\.6666.*%$/);
+    expect(thumb.style.left).toMatch(/%$/);
+    expect(parseFloat(thumb.style.left)).toBeCloseTo(200 / 3, 4);
     expect(thumb.style.transition).toBe("");
     expect(thumb.style.transform).toBe("");
   });
@@ -298,7 +299,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
 
     expect(thumb.style.left).toMatch(/^33\.3333.*%$/);
     expect(thumb.style.transition).toContain("transform");
-    expect(thumb.style.transform).toBe("translateX(0)");
+    expect(thumb.style.transform).toBe("translateX(0px)");
 
     thumb.dispatchEvent(new Event("transitionend"));
     expect(thumb.style.transform).toBe("");

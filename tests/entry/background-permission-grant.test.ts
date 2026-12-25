@@ -73,6 +73,7 @@ function installPermissionGrantDom(html: string): void {
 beforeEach(() => {
   resetModuleState();
   vi.unstubAllGlobals();
+  vi.stubGlobal("matchMedia", (media: string) => Object.assign(new EventTarget(), { media, matches: false }));
 });
 
 afterEach(() => {

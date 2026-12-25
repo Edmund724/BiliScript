@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
-import { mountPlayerChain } from "../helpers/reader-skeleton.js";
+import { mountPlayerChain, showReaderTab } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
 import type { TestState } from "./reader-test-env.js";
@@ -100,6 +100,7 @@ async function loadShell() {
   const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
+  showReaderTab(ids, "chat");
   mountPlayerChain();
 }
 

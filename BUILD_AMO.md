@@ -5,8 +5,8 @@
 ## 1. 环境要求
 
 - **操作系统**：Linux（Ubuntu 22.04+）、macOS（13+）或 Windows（10/11）
-- **Node.js**：`22.x` 或 `24.x`（`>= 22.0.0`）
-- **包管理器**：`pnpm 12.x`（`>= 12.0.0 < 13.0.0`，`package.json` 的 `devEngines` 已锁定，禁用 `npm`）
+- **Node.js**：`24.x`，运行构建脚本时使用 pnpm 为项目安装的版本。
+- **包管理器**：`pnpm 12.x`。项目在 `package.json` 的 `devEngines` 中声明 Node.js 和 pnpm 版本范围，具体版本见 `pnpm-lock.yaml`。
 - **Python**：`3.10+`（仅在本地重新打包全部三份发布压缩包时需要）
 
 ## 2. 源码包工作区结构

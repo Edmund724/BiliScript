@@ -139,8 +139,10 @@ describe("直播字幕覆盖层", () => {
     const line = view.stage.querySelector<HTMLButtonElement>(".biliscript-live-caption-text")!;
     const history = view.stage.querySelector<HTMLElement>(".biliscript-live-caption-history")!;
 
+    trigger.focus();
     sizeBtn.focus();
-    view.controls.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.activeElement).toBe(sizeBtn);
+    sizeBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(view.controls.hasAttribute("data-dismissed")).toBe(true);
     expect(document.activeElement).toBe(trigger);
 
@@ -192,8 +194,7 @@ describe("内容脚本直播字幕会话", () => {
       getVideoTracks: () => [],
       getTracks: () => [audioTrack]
     };
-    const video = document.createElement("video");
-    (video as HTMLVideoElement & { captureStream: () => unknown }).captureStream = () => stream;
+    const video = Object.assign(document.createElement("video"), { captureStream: () => stream });
 
     const nodes: Array<{ port: { onmessage: ((event: { data: unknown }) => void) | null } }> = [];
     class FakeAudioContext {

@@ -3,7 +3,7 @@ import type { OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
 import { state } from "@biliscript/reader/state/page-state";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { renderReadingOverview } from "../../apps/extension/src/reader/overview/ui.js";
-import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
+import { mountReaderSkeleton, showReaderTab } from "../helpers/reader-skeleton.js";
 
 const clip = { generatedFor: "current", aiChapters: true };
 const chapter = { from: 12, to: 90, title: "拍摄", summary: "先固定**相机**。" };
@@ -22,6 +22,7 @@ const analysis: OverviewAnalysis = {
 
 beforeEach(() => {
   mountReaderSkeleton(ids);
+  showReaderTab(ids, "overview");
 });
 
 afterEach(() => {

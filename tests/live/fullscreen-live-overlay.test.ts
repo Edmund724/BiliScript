@@ -330,8 +330,8 @@ describe("live/fullscreen-live-overlay 全屏伴看浮窗", () => {
     const audioMenuBtn = root.querySelector<HTMLButtonElement>(".live-overlay-audio-menu-btn")!;
     const popover = root.querySelector<HTMLElement>(".live-overlay-audio-popover")!;
     const volumeSlider = popover.querySelector<HTMLInputElement>(".live-overlay-volume-slider")!;
-    const showPopover = vi.fn();
-    const hidePopover = vi.fn();
+    const showPopover = vi.fn(() => { popover.style.display = "block"; });
+    const hidePopover = vi.fn(() => { popover.style.removeProperty("display"); });
     Object.defineProperty(popover, "showPopover", { configurable: true, value: showPopover });
     Object.defineProperty(popover, "hidePopover", { configurable: true, value: hidePopover });
 

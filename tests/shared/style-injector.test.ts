@@ -384,7 +384,7 @@ describe("style-injector 挂载生命周期", () => {
         if (msg?.type === "content-style-insert" && Array.isArray(msg.files)) {
           calls.push({ type: msg.type, files: [...msg.files] });
           const styles: Record<string, string> = {};
-          for (const f of msg.files) styles[f] = `/* fallback:${f} */`;
+          for (const f of msg.files) styles[f] = ".player-ai { display: flex; }";
           callback?.({ ok: true, styles });
           return undefined;
         }
@@ -397,13 +397,16 @@ describe("style-injector 挂载生命周期", () => {
     );
 
     const injector = await loadInjector();
+    const originalSheets = [...document.adoptedStyleSheets];
     injector.ensurePlayerAiStyles();
     await vi.waitFor(() => {
-      expect(mirroredStylePaths(document)).toEqual([PLAYER_AI_PATH]);
+      expect(document.adoptedStyleSheets).toHaveLength(originalSheets.length + 1);
     });
+    expect(document.adoptedStyleSheets.at(-1)?.cssRules[0]?.cssText).toContain(".player-ai");
     expect(document.querySelectorAll("link")).toHaveLength(0);
 
     injector.removePlayerAiStyles();
+    expect(document.adoptedStyleSheets).toEqual(originalSheets);
     expect(mirroredStylePaths(document)).toEqual([]);
     expect(calls).toEqual([{ type: "content-style-insert", files: [PLAYER_AI_PATH] }]);
   });

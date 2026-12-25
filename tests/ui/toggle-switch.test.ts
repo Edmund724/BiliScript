@@ -338,8 +338,9 @@ describe("拖拽：位置过半 + 松手速度决定吸附侧", () => {
     const { input, track } = mountToggle();
     initToggleSwitch(input);
 
+    const capture = vi.spyOn(track, "setPointerCapture");
     track.dispatchEvent(pointerEvent("pointerdown", 0));
-    expect(track.hasPointerCapture(1)).toBe(true);
+    expect(capture).toHaveBeenCalledWith(1);
     track.dispatchEvent(pointerEvent("pointerup", 0));
 
     for (const name of ["NotFoundError", "InvalidStateError"]) {

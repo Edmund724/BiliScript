@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { API } from "typescript/unstable/sync";
+import { API } from "typescript/sync";
 import {
   SyntaxKind,
   type BindingName,
@@ -9,8 +9,8 @@ import {
   type NodeArray,
   type SourceFile,
   type Statement
-} from "typescript/unstable/ast";
-import * as tsIs from "typescript/unstable/ast/is";
+} from "typescript/ast";
+import * as tsIs from "typescript/ast/is";
 import { describe, expect, it } from "vitest";
 
 const EXTENSION_ROOT = join(process.cwd(), "apps", "extension", "src");
@@ -338,9 +338,9 @@ describe("分层依赖守卫", () => {
     const android = join(process.cwd(), "apps", "android");
     const config = join(android, "tsconfig.json");
     const api = new API();
-    const snapshot = api.updateSnapshot({ openProject: config });
+    const snapshot = api.createSnapshot({ openProjects: [config] });
     try {
-      const program = snapshot.getProject(config)?.program;
+      const program = snapshot.getConfiguredProject(config)?.program;
       if (!program) throw new Error("无法加载 " + config);
       const files = program.getSourceFileNames().map(file => resolve(file));
       expect(files).toContain(join(android, "src", "core-worker", "index.ts"));
@@ -357,9 +357,9 @@ describe("分层依赖守卫", () => {
     const config = join(root, "..", "tsconfig.json");
     const violations: string[] = [];
     const api = new API();
-    const snapshot = api.updateSnapshot({ openProject: config });
+    const snapshot = api.createSnapshot({ openProjects: [config] });
     try {
-      const program = snapshot.getProject(config)?.program;
+      const program = snapshot.getConfiguredProject(config)?.program;
       if (!program) throw new Error("无法加载 " + config);
       for (const file of sources) {
         const sf = program.getSourceFile(file);

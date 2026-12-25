@@ -181,6 +181,7 @@ describe("设置项即时保存与生效", () => {
   it("内容宽度分段控件：点击与方向键即时保存、重复点当前档不落盘并同步呈现 dataset", async () => {
     const sent = installMessageBus();
     const host = await mountPanel();
+    host.querySelector<HTMLButtonElement>("#openAppearanceBtn")!.click();
     const tablist = host.querySelector<HTMLElement>("#readerContentWidth")!;
     const standardBtn = tablist.querySelector<HTMLButtonElement>('[data-value="standard"]')!;
     const fillBtn = tablist.querySelector<HTMLButtonElement>('[data-value="fill"]')!;

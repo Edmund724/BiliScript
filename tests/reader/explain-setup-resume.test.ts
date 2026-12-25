@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
-import { mountPlayerChain } from "../helpers/reader-skeleton.js";
+import { mountPlayerChain, showReaderTab } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";
 import {
   MISSING_PROVIDER_KEY_MESSAGE,
@@ -161,6 +161,7 @@ beforeEach(async () => {
   await loadModules();
   installFakeRaf();
   uiRenderer.ensureUiReady({ forceRecreate: true });
+  showReaderTab(ids, "subtitle");
   mountPlayerChain();
   state.clip.bvid = "BV1explain000";
   state.clip.cid = "2000";

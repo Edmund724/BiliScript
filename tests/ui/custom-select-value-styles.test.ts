@@ -328,6 +328,6 @@ describe("设置抽屉行内下拉菜单（右对齐向左展开防截断与定�
     expect(window.getComputedStyle(wrapper).minWidth).toBe("140px");
     expect(window.getComputedStyle(dropdown).right).toBe("0px");
     expect(window.getComputedStyle(dropdown).left).toBe("auto");
-    expect(window.getComputedStyle(dropdown).transformOrigin).toMatch(/top right|100% 0%/);
+    expect(window.getComputedStyle(dropdown).transformOrigin).toMatch(/top right|right top|100% 0%/);
   });
 });

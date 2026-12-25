@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
-import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
+import { mountPlayerChain, mountReaderSkeleton, showReaderTab } from "../helpers/reader-skeleton.js";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
 import { getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
 import { makeStaleRunError } from "@biliscript/core/shared/error-helpers";
@@ -152,6 +152,7 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   await loadModules();
   mountReaderSkeleton(ids);
+  showReaderTab(ids, "overview");
   mountPlayerChain();
   chromeStub().storage.local.get.mockImplementation(async () => ({}));
   stubRuntimeMessages();

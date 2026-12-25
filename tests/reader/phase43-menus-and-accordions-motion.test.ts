@@ -300,17 +300,17 @@ describe("Phase 4.3: / 与 @ 联想菜单、划词胶囊与工具内嵌手风琴
     raf.step(16);
     const midTransform = indicator.style.transform;
     expect(midTransform).toContain("translate3d(8px,");
-    expect(midTransform).not.toBe("translate3d(8px, 92px, 0)");
+    expect(midTransform).not.toBe("translate3d(8px, 92px, 0px)");
 
     raf.flush(60, 16);
     expect(indicator.dataset.glideState).toBe("idle");
-    expect(indicator.style.transform).toBe("translate3d(8px, 92px, 0)");
+    expect(indicator.style.transform).toBe("translate3d(8px, 92px, 0px)");
 
     items[0]!.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
     expect(indicator.dataset.glideSource).toBe("pointer");
     expect(indicator.dataset.glideState).toBe("idle");
     expect(raf.callbacks.size).toBe(0);
-    expect(indicator.style.transform).toBe("translate3d(8px, 8px, 0)");
+    expect(indicator.style.transform).toBe("translate3d(8px, 8px, 0px)");
 
     simulatedMenuHeight = 96;
     vi.spyOn(menu, "getBoundingClientRect").mockImplementation(() => {

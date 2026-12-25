@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import { mountPlayerChain } from "../helpers/reader-skeleton.js";
+import { mountPlayerChain, showReaderTab } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
 import { SELECTED_PROVIDER_KEY } from "@biliscript/core/shared/selected-provider";
@@ -143,6 +143,7 @@ async function loadShell() {
   setSavedConversations = chatState.setSavedConversations;
   statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
   uiRenderer.ensureUiReady({ forceRecreate: true });
+  showReaderTab(ids, "chat");
   mountPlayerChain();
 }
 

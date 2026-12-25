@@ -192,14 +192,14 @@ function createSandboxBootstrapSession(html: string): SandboxBootstrapSession {
   };
 
   const sandboxDoc = new Proxy(document, {
-    get(target, prop, receiver) {
+    get(target, prop) {
       if (prop === "addEventListener") {
         return (type: string, handler: EventListenerOrEventListenerObject) => {
           docListeners.push({ type, handler });
           target.addEventListener(type, handler);
         };
       }
-      const value = Reflect.get(target, prop, receiver);
+      const value = Reflect.get(target, prop);
       return typeof value === "function" ? value.bind(target) : value;
     }
   });

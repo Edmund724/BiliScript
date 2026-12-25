@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import chatCases from "../fixtures/cross-platform/chat.json";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import { mountPlayerChain } from "../helpers/reader-skeleton.js";
+import { mountPlayerChain, showReaderTab } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
 import { MISSING_PROVIDER_KEY_MESSAGE } from "@biliscript/core/settings/overview-setup-error";
@@ -118,6 +118,7 @@ async function loadShell(): Promise<void> {
   chatSessionState = (await import("@biliscript/reader/chat/chat-state")).chatSessionState;
   setupResume = await import("../../apps/extension/src/reader/setup-resume.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
+  showReaderTab(ids, "chat");
   mountPlayerChain();
 }
 
