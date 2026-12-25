@@ -89,8 +89,8 @@ export function renderAndroidHeroLinks(release) {
   const urls = release
     ? androidDownloadUrls(release)
     : { cnb: CNB_RELEASES_URL, github: RELEASES_URL };
-  return `<a id="hero-android-cnb" class="text-link" href="${escapeAttr(urls.cnb)}" target="_blank" rel="noopener noreferrer">安卓 APK（大陆线路）</a>
-            <a id="hero-android-github" class="text-link" href="${escapeAttr(urls.github)}" target="_blank" rel="noopener noreferrer">安卓 APK（GitHub）</a>`;
+  return `<a class="text-link" href="${escapeAttr(urls.cnb)}" target="_blank" rel="noopener noreferrer">安卓 APK（大陆）</a>
+            <a class="text-link" href="${escapeAttr(urls.github)}" target="_blank" rel="noopener noreferrer">安卓 APK（GitHub）</a>`;
 }
 
 export function renderAndroidDownloadBlock(release) {
@@ -108,8 +108,9 @@ export function renderAndroidDownloadBlock(release) {
   <div class="android-download-actions">
     <a class="btn-primary" href="${escapeAttr(urls.cnb)}" target="_blank" rel="noopener noreferrer">下载安卓 APK（大陆线路）</a>
     <a class="text-link" href="${escapeAttr(urls.github)}" target="_blank" rel="noopener noreferrer">GitHub 下载 ${ICONS.arrowRight}</a>
+    <a class="text-link" href="${escapeAttr(urls.notes)}" target="_blank" rel="noopener noreferrer">SHA-256 校验值</a>
   </div>
-  <p class="android-download-meta">${escapeHtml(release.tag)} · arm64-v8a · Android 10 及以上 · <a href="${escapeAttr(urls.notes)}" target="_blank" rel="noopener noreferrer">SHA-256 校验值</a></p>
+  <p class="android-download-meta">${escapeHtml(release.tag)} · arm64-v8a · Android 10 及以上</p>
 </div>`;
 }
 
@@ -619,7 +620,7 @@ export function renderLandingBody({ siteUrl, basePath, androidRelease }) {
   return `<main id="main-content" class="landing-main">
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-intro">
-        <h1 id="hero-title" class="hero-title">把长视频读成可追问的知识手稿</h1>
+        <h1 id="hero-title" class="hero-title">把长视频读成<span>可追问的知识手稿</span></h1>
         <p class="hero-copy">在电脑上，边看 B 站或 YouTube 边读双语字幕、看章节概览。在安卓上，把 B 站字幕发给常用 AI，或在应用内看总结、继续追问。</p>
         <div class="hero-cta-area">
           <div class="hero-install">
@@ -630,14 +631,16 @@ export function renderLandingBody({ siteUrl, basePath, androidRelease }) {
               data-chrome-url="${escapeAttr(CHROME_STORE_URL)}"
               data-edge-url="${escapeAttr(EDGE_STORE_URL)}"
               data-firefox-url="${escapeAttr(FIREFOX_AMO_URL)}"
-            >安装桌面扩展</a>
+            >桌面扩展安装指南</a>
             ${renderAndroidHeroLinks(androidRelease)}
           </div>
           <p class="hero-channels">
-            <a href="${escapeAttr(CHROME_STORE_URL)}" target="_blank" rel="noopener noreferrer">Chrome</a>
-            <a href="${escapeAttr(EDGE_STORE_URL)}" target="_blank" rel="noopener noreferrer">Edge</a>
-            <a href="${escapeAttr(FIREFOX_AMO_URL)}" target="_blank" rel="noopener noreferrer">Firefox 桌面端</a>
-            <a href="${escapeAttr(RELEASES_URL)}" target="_blank" rel="noopener noreferrer">全部版本与离线包</a>
+            <span class="hero-stores">
+              <a href="${escapeAttr(CHROME_STORE_URL)}" target="_blank" rel="noopener noreferrer">Chrome</a>
+              <a href="${escapeAttr(EDGE_STORE_URL)}" target="_blank" rel="noopener noreferrer">Edge</a>
+              <a href="${escapeAttr(FIREFOX_AMO_URL)}" target="_blank" rel="noopener noreferrer">Firefox 桌面端</a>
+            </span>
+            <a href="${escapeAttr(RELEASES_URL)}" target="_blank" rel="noopener noreferrer">全部版本<span>与离线包</span></a>
             <a href="${escapeAttr(DEMO_VIDEO_URL)}" target="_blank" rel="noopener noreferrer">观看演示视频</a>
           </p>
         </div>

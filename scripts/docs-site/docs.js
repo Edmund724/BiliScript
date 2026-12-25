@@ -148,17 +148,18 @@ import { attachSegmentedControl } from "@biliscript/reader/ui/segmented-control"
   }
 
   const installCta = document.getElementById("hero-install-cta");
-  const androidCta = document.getElementById("hero-android-cnb");
-  const androidGithubCta = document.getElementById("hero-android-github");
-  if (installCta instanceof HTMLAnchorElement && androidCta instanceof HTMLAnchorElement) {
+  if (installCta instanceof HTMLAnchorElement) {
     const ua = navigator.userAgent || "";
     if (/\bAndroid\b/i.test(ua) || navigator.userAgentData?.platform === "Android") {
-      androidCta.className = "btn-primary";
-      installCta.className = "text-link";
-      installCta.before(androidCta);
-      if (androidGithubCta instanceof HTMLAnchorElement) androidCta.after(androidGithubCta);
       const androidSection = document.getElementById("android");
-      if (androidSection) document.querySelector(".workbench-wrap")?.before(androidSection);
+      const download = androidSection?.querySelector(".android-download");
+      const channels = document.querySelector(".hero-channels");
+      if (download && channels) {
+        installCta.classList.remove("btn-primary");
+        channels.prepend(installCta);
+        document.querySelector(".hero-install").replaceWith(download);
+        document.querySelector(".workbench-wrap").before(androidSection);
+      }
     } else {
       const store = [
         [/\bEdg\//, "Edge", installCta.dataset.edgeUrl],
@@ -258,6 +259,13 @@ import { attachSegmentedControl } from "@biliscript/reader/ui/segmented-control"
     });
   }
 
+  for (const image of document.querySelectorAll(".markdown-body p > img:only-child")) {
+    const link = document.createElement("a");
+    link.href = image.src;
+    image.replaceWith(link);
+    link.append(image);
+  }
+
   const lightbox = document.getElementById("shot-lightbox");
   const lightboxImg = document.getElementById("lightbox-img");
   const lightboxCaption = document.getElementById("lightbox-caption");
@@ -274,6 +282,7 @@ import { attachSegmentedControl } from "@biliscript/reader/ui/segmented-control"
         lightboxImg.setAttribute("alt", alt);
         if (lightboxCaption) lightboxCaption.textContent = caption;
         lightbox.showModal();
+        lightbox.scrollTop = 0;
       });
     });
     enhanceModalDialog(lightbox, lightboxClose);
