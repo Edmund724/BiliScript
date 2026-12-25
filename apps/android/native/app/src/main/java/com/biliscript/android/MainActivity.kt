@@ -14,7 +14,6 @@ import androidx.activity.ComponentActivity
 import com.biliscript.android.ui.navigation.KeyboardShortcuts
 import com.biliscript.android.ui.navigation.LocalKeyboardShortcuts
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
 import com.biliscript.android.auth.clearLoginReturnNotification
@@ -175,7 +175,7 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyResponsiveOrientation()
-        enableEdgeToEdge()
+        WindowCompat.enableEdgeToEdge(window)
         val app = application as ReaderApplication
         notificationPermissionLauncher = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
@@ -225,7 +225,7 @@ open class MainActivity : ComponentActivity() {
                 palette = settings.readerPalette,
                 fontSizeScale = settings.readerFontSizeScale
             ) {
-                SyncSystemBars(isDark = BiliScriptTheme.isDark, protectsNavigationBar = true)
+                SyncSystemBars(isDark = BiliScriptTheme.isDark)
                 BiliRiskDialog(app.authManager.requests)
                 CompositionLocalProvider(
                     LocalKeyboardShortcuts provides shortcuts,

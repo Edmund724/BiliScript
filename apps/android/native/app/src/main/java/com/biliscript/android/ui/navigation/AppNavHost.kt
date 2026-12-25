@@ -3,10 +3,7 @@ package com.biliscript.android.ui.navigation
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.graphics.Color
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -29,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
@@ -68,11 +66,11 @@ internal tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 @Composable
-internal fun ComponentActivity.SyncSystemBars(isDark: Boolean, protectsNavigationBar: Boolean = false) {
-    LaunchedEffect(isDark, protectsNavigationBar) {
-        val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { isDark }
-        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-        if (protectsNavigationBar) window.isNavigationBarContrastEnforced = false
+internal fun ComponentActivity.SyncSystemBars(isDark: Boolean) {
+    LaunchedEffect(isDark) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !isDark
+        controller.isAppearanceLightNavigationBars = !isDark
     }
 }
 

@@ -16,7 +16,6 @@ import com.biliscript.android.ui.navigation.LocalKeyboardShortcuts
 import com.biliscript.android.ui.navigation.handleKeyboardShortcuts
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -46,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.biliscript.android.ui.chat.ChatDrafts
 import com.biliscript.android.ui.chat.ChatHistorySubpage
@@ -118,7 +118,7 @@ class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyResponsiveOrientation()
-        enableEdgeToEdge()
+        WindowCompat.enableEdgeToEdge(window)
         // Compose renders the animated scrim tied to sheet drag progress; disable static window dim.
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
 
@@ -189,7 +189,7 @@ class ShareActivity : ComponentActivity() {
                 palette = settings.readerPalette,
                 fontSizeScale = settings.readerFontSizeScale
             ) {
-                SyncSystemBars(isDark = BiliScriptTheme.isDark, protectsNavigationBar = true)
+                SyncSystemBars(isDark = BiliScriptTheme.isDark)
                 BiliRiskDialog(app.authManager.requests)
                 val drafts = viewModel<ChatDrafts>().reader
                 val requested = incomingLaunch.second

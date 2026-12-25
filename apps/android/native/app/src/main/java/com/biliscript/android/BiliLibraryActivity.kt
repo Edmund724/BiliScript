@@ -21,7 +21,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ReaderFontScale
 import com.biliscript.android.model.ReaderPalette
@@ -334,7 +334,8 @@ class BiliLibraryActivity : ComponentActivity() {
         browser = web
         activeBrowser.value = web
 
-        enableEdgeToEdge()
+        WindowCompat.enableEdgeToEdge(window)
+        window.isNavigationBarContrastEnforced = true
         setContent {
             var showClearConfirm by remember { mutableStateOf(false) }
 
