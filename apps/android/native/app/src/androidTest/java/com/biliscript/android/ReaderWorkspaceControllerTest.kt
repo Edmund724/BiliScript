@@ -712,6 +712,63 @@ class ReaderWorkspaceControllerTest {
     }
 
     @Test
+    fun followUpsBatchCompatibleSteersBeforeWaitingQuestionsWhenNoToolsRun(): Unit = runBlocking {
+        val pipe = okio.Pipe(4096)
+        val replies = ArrayDeque(listOf("补充回复", "排队回复"))
+        val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val client = PublicVideoServer().client.newBuilder().apply {
+            interceptors().add(0) { chain ->
+                val request = chain.request()
+                if (request.url.host != "service.test") return@add chain.proceed(request)
+                val buffer = okio.Buffer()
+                request.body!!.writeTo(buffer)
+                bodies.add(buffer.readUtf8())
+                if (bodies.size == 1) return@add pipe.chatStream(request)
+                val data = sse(replies.removeFirst()) + CHAT_DONE
+                request.reply(200, data.toByteArray(), "Content-Type", "text/event-stream")
+            }
+        }.build()
+        val database = "workspace-steers-${UUID.randomUUID()}.db"
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        try {
+            host.configureAi()
+            store.updateSettings(JSONObject().put("autoGenerateOverview", false)).getOrThrow()
+            val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
+            withTimeout(15_000L) { reader.state.first { it.effectiveSubtitles.isNotEmpty() && it.conversationReady } }
+            reader.updateChatDraft(ChatComposerDraft(text = "第一问"))
+            reader.sendChatMessage()
+            withTimeout(15_000L) { reader.chatStream.first { it?.partialText == "部分回答" } }
+            reader.updateChatDraft(ChatComposerDraft(text = "排队提问"))
+            checkNotNull(reader.followUpActions()).submit(false)
+            reader.updateChatDraft(ChatComposerDraft(text = "补充甲"))
+            checkNotNull(reader.followUpActions()).submit(true)
+            reader.updateChatDraft(ChatComposerDraft(text = "补充乙"))
+            checkNotNull(reader.followUpActions()).submit(true)
+            pipe.sink.buffer().use { it.writeUtf8(CHAT_DONE) }
+            val done = withTimeout(20_000L) {
+                reader.state.first { it.activeChatTask == null && it.chatMessages.lastOrNull()?.content == "排队回复" }
+            }
+            assertEquals(3, bodies.size)
+            assertTrue(bodies[1].contains("补充甲"))
+            assertTrue(bodies[1].contains("补充乙"))
+            assertFalse(bodies[1].contains("排队提问"))
+            assertEquals(
+                listOf("第一问", "部分回答", "补充甲", "补充乙", "补充回复", "排队提问", "排队回复"),
+                done.chatMessages.map { it.content }
+            )
+            reader.close()
+        } finally {
+            pipe.cancel()
+            scope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
     fun chatEditRegenerateTruncationAndCostGuardRetry(): Unit = runBlocking {
         val aiCalls = AtomicInteger(0)
         val server = PublicVideoServer()
