@@ -2005,9 +2005,9 @@ export function isInterpretSubtitleMenuInteracting(): boolean {
 }
 
 export function closeInterpretSubtitleMenu(restoreFocus = false): void {
-  disposeScrollbars?.();
-  disposeScrollbars = undefined;
   const closingMenu = menuEl;
+  const disposeClosingScrollbars = disposeScrollbars;
+  disposeScrollbars = undefined;
   const savedTrigger = triggerEl ?? anchorEl;
   const triggerToFocus = restoreFocus ? triggerEl : null;
   openGeneration += 1;
@@ -2024,8 +2024,12 @@ export function closeInterpretSubtitleMenu(restoreFocus = false): void {
   window.removeEventListener("resize", handleWindowResize);
   triggerToFocus?.focus();
   if (closingMenu) {
-    if (closingMenu.style.opacity === "0") {
+    const removeMenu = () => {
       closingMenu.remove();
+      disposeClosingScrollbars?.();
+    };
+    if (closingMenu.style.opacity === "0") {
+      removeMenu();
     } else {
       animateTriggerExit({
         target: closingMenu,
@@ -2033,7 +2037,7 @@ export function closeInterpretSubtitleMenu(restoreFocus = false): void {
         fallbackOrigin: "bottom center",
         toScale: 0.95,
         durationMs: 120,
-        onFinish: () => closingMenu.remove()
+        onFinish: removeMenu
       });
     }
   }
