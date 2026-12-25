@@ -470,6 +470,18 @@ internal fun OverviewChatSettingsPanel(
         }
 
         SettingsGroupCard(title = "AI 对话") {
+            SettingsSegmentedField(
+                title = "排队消息",
+                subtitle = "生成回复时，按 Ctrl + Shift + Enter 或 ⌘ + Shift + Enter 临时切换发送方式",
+                options = listOf(BiliSegmentOption("queue", "排队"), BiliSegmentOption("steer", "立即发送")),
+                selected = settings.chatFollowUpMode,
+                onSelect = { mode ->
+                    scope.launch { onUpdateSettings(JSONObject().put("chatFollowUpMode", mode)) }
+                },
+                testTag = "settings_chat_follow_up_mode",
+                searchKey = "chat.followUpMode"
+            )
+            SettingsDivider()
             SettingsToggleRow(
                 title = "回车键发送",
                 subtitle = "关闭后按回车键换行",

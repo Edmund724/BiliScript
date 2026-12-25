@@ -136,9 +136,15 @@ internal class ReaderHost(
         application, http, runtimeAccess, current, ::evaluate, ::publish
     )
 
+    private val steerSources = mutableMapOf<String, () -> JSONArray>()
     private val generations = ReaderGenerations(
-        application, storage, http, keepAlive, runtimeAccess, current, ::evaluate, ::publish
+        application, storage, http, keepAlive, runtimeAccess, current, ::evaluate, ::publish,
+        takeSteers = { id -> steerSources[id]?.invoke() }
     )
+
+    fun bindChatSteers(requestId: String, source: (() -> JSONArray)?) {
+        if (source == null) steerSources.remove(requestId) else steerSources[requestId] = source
+    }
 
     val state = current.asStateFlow()
     val events = updates.asSharedFlow()

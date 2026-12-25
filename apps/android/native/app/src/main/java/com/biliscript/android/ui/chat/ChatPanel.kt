@@ -94,6 +94,7 @@ internal data class ChatPanelInput(
     val chatStream: StateFlow<ActiveTaskItem?>? = null,
     val draft: ChatComposerDraft = ChatComposerDraft(),
     val sendOnEnter: Boolean = true,
+    val followUps: ChatFollowUpActions? = null,
     val onDraftChange: (ChatComposerDraft) -> Unit = {},
     val overview: (@Composable () -> Unit)? = null,
     val conversationReady: Boolean = true,
@@ -210,10 +211,14 @@ internal fun ChatPanel(
         input.onNewConversation()
     }
 
+    val followUps = input.followUps?.takeIf {
+        input.activeChatTask != null && input.transcription == null && voice?.active != true && input.conversationReady
+    }
+
     fun send() {
         attachmentWarning = null
         resumeConversation()
-        input.onSendMessage()
+        if (followUps == null) input.onSendMessage() else followUps.submit(followUps.steerByDefault)
     }
 
     fun sendQuestion(question: String) {
@@ -223,7 +228,7 @@ internal fun ChatPanel(
     }
 
     CtrlShortcut(KeyEvent.KEYCODE_N, "新建对话", ::newConversation)
-    if (!busy && input.draft.hasPayload) CtrlShortcut(KeyEvent.KEYCODE_ENTER, "发送提问", ::send)
+    if ((!busy || followUps != null) && input.draft.hasPayload) CtrlShortcut(KeyEvent.KEYCODE_ENTER, "发送提问", ::send)
     BackHandler(enabled = selectingMessageId != null) { exitSelection() }
 
     val activeSpeechId = speech.activeMessageId
@@ -548,7 +553,10 @@ internal fun ChatPanel(
             )
         }
 
+        input.followUps?.let { ChatFollowUpList(it) }
+
         ChatComposerBar(
+            followUps = followUps,
             voice = voice,
             imeVisible = imeVisible,
             editor = editor,
@@ -560,7 +568,7 @@ internal fun ChatPanel(
                 attachmentWarning = null
                 input.onDraftChange(next)
             },
-            busy = busy || !input.conversationReady,
+            busy = (busy && followUps == null) || !input.conversationReady,
             activeTaskRequestId = input.activeChatTask?.requestId ?: input.transcription?.requestId,
             modelPicker = input.modelPicker,
             onModelSelect = input.onModelSelect,

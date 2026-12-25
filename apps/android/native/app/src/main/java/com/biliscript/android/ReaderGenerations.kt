@@ -29,7 +29,8 @@ internal class ReaderGenerations(
     private val runtimeAccess: Mutex,
     private val current: MutableStateFlow<ReaderEvent?>,
     private val evaluate: suspend (String, String, String) -> String,
-    private val publish: suspend (ReaderEvent) -> Unit
+    private val publish: suspend (ReaderEvent) -> Unit,
+    private val takeSteers: (String) -> JSONArray?
 ) {
     private val lifetime = SupervisorJob()
     private val scope = CoroutineScope(lifetime + Dispatchers.Default)
@@ -42,6 +43,12 @@ internal class ReaderGenerations(
         function("__aiEvent") { args ->
             current().events.trySend(args.single() as String)
             Unit
+        }
+        asyncFunction("__aiTakeSteers") {
+            val task = current().task
+            withContext(Dispatchers.Main.immediate) {
+                if (task.finished.isCompleted) "[]" else takeSteers(task.id)?.toString() ?: "[]"
+            }
         }
         asyncFunction("__aiWaitStop") { current().task.finished.await() }
         function("__aiTranscriptMode") { args ->
@@ -99,7 +106,8 @@ internal class ReaderGenerations(
             available()
             generalChatClipJson()
         } else {
-            checkNotNull(available()).payload.getJSONObject("snapshot").getJSONObject("clip")
+            val currentClip = checkNotNull(available()).payload.getJSONObject("snapshot").getJSONObject("clip")
+            if (kind == "chat") input.remove("chatClip") as? JSONObject ?: currentClip else currentClip
         }
         if (kind == "chat" && !isGeneralChat) {
             require((clip.optJSONArray("subtitleBody")?.length() ?: 0) > 0) {

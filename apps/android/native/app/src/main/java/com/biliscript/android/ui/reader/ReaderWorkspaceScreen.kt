@@ -455,6 +455,7 @@ internal fun ReaderWorkspaceScreen(
                 input = ChatPanelInput(
                     attachmentLoader = rememberTextAttachmentLoader(store, settings.options.textAttachments),
                     sendOnEnter = settings.chatSendOnEnter,
+                    followUps = activeController.followUpActions(),
                     overview = {
                         OverviewPanel(
                             speechHost = store.host,

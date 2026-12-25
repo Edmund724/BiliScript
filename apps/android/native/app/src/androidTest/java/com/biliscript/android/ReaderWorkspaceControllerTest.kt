@@ -620,6 +620,98 @@ class ReaderWorkspaceControllerTest {
     }
 
     @Test
+    fun followUpsSteerAfterToolsAndRespectEditOrderAndUnsentDraft(): Unit = runBlocking {
+        val requested = CompletableDeferred<Unit>()
+        val pipe = okio.Pipe(4096)
+        val responses = ArrayDeque(listOf("补充后的回答", "独立回答", "末条回答"))
+        val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val client = PublicVideoServer().client.newBuilder().apply {
+            interceptors().add(0) { chain ->
+                val request = chain.request()
+                when (request.url.host) {
+                    "service.test" -> {
+                        val buffer = okio.Buffer()
+                        request.body!!.writeTo(buffer)
+                        bodies.add(buffer.readUtf8())
+                        if (requested.complete(Unit)) {
+                            request.reply(200, headers = arrayOf("Content-Type", "text/event-stream"))
+                                .newBuilder().body(pipe.source.buffer().asResponseBody("text/event-stream".toMediaType())).build()
+                        } else {
+                            val data = sse(responses.removeFirst()) + CHAT_DONE
+                            request.reply(200, data.toByteArray(), "Content-Type", "text/event-stream")
+                        }
+                    }
+                    "search.test" -> request.reply(200, """{"results":[]}""".toByteArray(), "Content-Type", "application/json")
+                    else -> chain.proceed(request)
+                }
+            }
+        }.build()
+        val database = "workspace-follow-ups-${UUID.randomUUID()}.db"
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        try {
+            host.configureAi()
+            val search = JSONObject("""
+                {"id":"search","name":"Search","presetId":"tavily","type":"tavily",
+                 "baseUrl":"https://search.test","enabled":true,"apiKey":"fixture"}
+            """)
+            host.dispatch("saveProviders", JSONArray().put("search").put(JSONArray().put(search)))
+            store.updateSettings(JSONObject().put("autoGenerateOverview", false).put("activeSearchProviderId", "search")).getOrThrow()
+            val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
+            withTimeout(15_000L) { reader.state.first { it.effectiveSubtitles.isNotEmpty() && it.conversationReady } }
+            reader.updateChatDraft(ChatComposerDraft(text = "查一下资料"))
+            reader.sendChatMessage()
+            withTimeout(15_000L) { requested.await() }
+            reader.updateChatDraft(ChatComposerDraft(text = "待修改"))
+            val actions = checkNotNull(reader.followUpActions())
+            actions.submit(false)
+            reader.updateChatDraft(ChatComposerDraft(text = "补充限定条件"))
+            checkNotNull(reader.followUpActions()).submit(true)
+            reader.updateChatDraft(ChatComposerDraft(text = "另一个问题"))
+            checkNotNull(reader.followUpActions()).submit(false)
+            assertFalse(reader.state.value.currentChatDraft.hasPayload)
+            reader.updateChatDraft(ChatComposerDraft(text = "保留未发草稿"))
+            val last = actions.queue.items.last()
+            actions.update(last, last.copy(editing = last.draft.text))
+            val first = actions.queue.items.first()
+            actions.update(first, first.copy(draft = first.draft.copy(text = "已修改的问题")))
+            pipe.sink.buffer().use { stream ->
+                stream.writeUtf8("""data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"search1","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"资料\"}"}}]}}]}""" + "\n\n")
+                stream.writeUtf8("""data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""" + "\n\ndata: [DONE]\n\n")
+            }
+            withTimeout(20_000L) {
+                reader.state.first { it.activeChatTask == null && it.chatMessages.lastOrNull()?.content == "独立回答" }
+            }
+            assertEquals(3, bodies.size)
+            val editing = actions.queue.items.single()
+            actions.update(editing, editing.copy(editing = null))
+            val done = withTimeout(20_000L) {
+                reader.state.first { it.activeChatTask == null && it.chatMessages.lastOrNull()?.content == "末条回答" }
+            }
+            assertEquals(4, bodies.size)
+            assertTrue(bodies[1].contains("补充限定条件"))
+            assertFalse(bodies[1].contains("已修改的问题"))
+            assertTrue(bodies[2].contains("已修改的问题"))
+            assertFalse(bodies[2].contains("另一个问题"))
+            assertTrue(bodies[3].contains("另一个问题"))
+            assertEquals(
+                listOf("查一下资料", "补充限定条件", "已修改的问题", "另一个问题"),
+                done.chatMessages.filter { it.role == "user" }.map { it.content }
+            )
+            assertEquals("保留未发草稿", done.currentChatDraft.text)
+            assertTrue(actions.queue.items.isEmpty())
+            reader.close()
+        } finally {
+            pipe.cancel()
+            scope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
     fun chatEditRegenerateTruncationAndCostGuardRetry(): Unit = runBlocking {
         val aiCalls = AtomicInteger(0)
         val server = PublicVideoServer()

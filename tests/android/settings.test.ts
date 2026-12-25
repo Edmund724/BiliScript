@@ -621,6 +621,7 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
   await source.settings.saveSettings({
     onboarded: true,
     chatThinkingLevel: "low",
+    chatFollowUpMode: "steer",
     chatSendOnEnter: false,
     overviewSummaryMode: "deep",
     asrSiliconFlowPaidConfirmed: true,
@@ -664,6 +665,7 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
   await target.settings.importSettings(exported);
   expect(await target.settings.getSettings()).toMatchObject({
     chatThinkingLevel: "low",
+    chatFollowUpMode: "steer",
     chatSendOnEnter: false,
     overviewSummaryMode: "deep",
     readerTheme: "dark",

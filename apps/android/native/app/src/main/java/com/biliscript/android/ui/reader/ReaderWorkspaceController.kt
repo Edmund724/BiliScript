@@ -192,7 +192,7 @@ internal class ReaderWorkspaceController(
     private var conversations: List<ConversationSummaryModel> = emptyList()
     private var conversationsLoading: Boolean = false
     private val chat = ChatSessionEngine(
-        store, scope,
+        store, scope, drafts.followUps,
         isCurrent = { key, id ->
             currentMatchedSnapshot()?.clipKey == key && session.conversationId == id && !session.isNewConversation
         },
@@ -283,6 +283,7 @@ internal class ReaderWorkspaceController(
     }
 
     fun close() {
+        chat.pauseFollowUps()
         scope.cancel()
     }
 
@@ -605,6 +606,7 @@ internal class ReaderWorkspaceController(
     }
 
     fun cancelTask(requestId: String) {
+        if (chat.requestId == requestId) chat.pauseFollowUps()
         val clipKey = currentMatchedSnapshot()?.clipKey ?: return
         if (pendingTranscription?.requestId == requestId) {
             finishTranscription(requestId, null)
@@ -684,6 +686,14 @@ internal class ReaderWorkspaceController(
     fun updateChatDraft(next: ChatComposerDraft) {
         drafts.chatByClip[activeDraftClipKey()] = next
         publishState()
+    }
+
+    fun followUpActions() = currentMatchedSnapshot()?.takeIf { pendingTranscription == null }?.let { current ->
+        chat.followUpActions(
+            ChatTarget(current.clipKey, session.conversationId, current.clip, effectiveOverview(current)?.rawJson),
+            currentChatDraft(),
+            ::updateChatDraft
+        )
     }
 
     private fun chatTarget(): ChatTarget? {
@@ -774,6 +784,7 @@ internal class ReaderWorkspaceController(
                 return@launch
             }
             if (currentMatchedSnapshot()?.clipKey != clipKey) return@launch
+            drafts.followUps.delete(clipKey, conversationId)
             conversations = conversations.filterNot { it.id == conversationId }
             if (session.conversationId == conversationId) {
                 session = session.copy(conversationId = "", isNewConversation = true)
@@ -1207,7 +1218,7 @@ internal class ReaderWorkspaceController(
                         if (currentMatchedSnapshot()?.clipKey == clipKey) conversations = list
                     }
                 }
-                if (chat.requestId == event.requestId) chat.preview.replace(null)
+                chat.finish(event.requestId, cancelled = false)
             }
             is ReaderUiEvent.Cancelled, is ReaderUiEvent.Failed -> {
                 val requestId = event.requestId
@@ -1231,7 +1242,7 @@ internal class ReaderWorkspaceController(
                                 publishState()
                                 reloadConversation(clipKey, convId)
                             }
-                            if (chat.requestId == requestId) chat.preview.replace(null)
+                            chat.finish(requestId, cancelled = true)
                         } else if (chat.matchesTerminal(requestId)) {
                             if (!chat.isLoaded(session.conversationId)) startNewConversation()
                             chat.fail(failure.error, failure.isCostGuardError)
