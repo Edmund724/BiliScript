@@ -4,8 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,15 +24,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -46,7 +43,24 @@ import com.biliscript.android.ui.theme.tabularNumberStyle
 internal fun DictationControls(voice: ChatDictation) {
     val colors = BiliScriptTheme.colors
     when (val state = voice.state) {
-        is DictationState.Ready, is DictationState.Recording -> HoldToSpeak(voice, state as? DictationState.Recording)
+        is DictationState.Recording -> Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = BiliScriptTouchMin).background(
+                if (state.cancelling) colors.dangerSoft else colors.accentSoft,
+                RoundedCornerShape(BiliScriptRadius.md)
+            ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RecordingMeter(state, voice.byTap, Modifier.weight(1f))
+            if (voice.byTap) {
+                BiliTouchIconButton(
+                    onClick = { voice.release(discard = false) },
+                    contentDescription = "停止录音并转写",
+                    tint = colors.tintedAccentText
+                ) {
+                    Icon(Icons.Outlined.Stop, contentDescription = null, modifier = Modifier.size(21.dp))
+                }
+            }
+        }
         is DictationState.Review -> Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)) {
             Text(
                 text = state.error ?: "已录满 ${state.platform.maxSeconds} 秒，确认后转写。",
@@ -72,7 +86,7 @@ internal fun DictationControls(voice: ChatDictation) {
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f)
             )
-            BiliTouchIconButton(
+            if (!voice.byTap) BiliTouchIconButton(
                 onClick = voice::cancel,
                 contentDescription = "取消语音输入",
                 modifier = Modifier.testTag("chat_dictation_cancel")
@@ -83,76 +97,59 @@ internal fun DictationControls(voice: ChatDictation) {
     }
 }
 
-@Composable
-private fun HoldToSpeak(voice: ChatDictation, recording: DictationState.Recording?) {
-    val colors = BiliScriptTheme.colors
-    val haptic = LocalHapticFeedback.current
-    fun startRecording() = voice.press { haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
-
-    val cancelling = recording?.cancelling == true
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = BiliScriptTouchMin)
-            .background(
-                if (cancelling) colors.dangerSoft else colors.accentSoft,
-                RoundedCornerShape(BiliScriptRadius.md)
-            )
-            .testTag("chat_dictation_hold")
-            .semantics(mergeDescendants = true) {
-                role = Role.Button
-                onClick(if (recording == null) "开始录音" else "结束录音并转写") {
-                    if (recording == null) startRecording() else voice.release(recording, false)
-                    true
+internal fun Modifier.dictationGestures(
+    voice: ChatDictation,
+    haptic: HapticFeedback,
+    onTap: () -> Unit
+): Modifier = pointerInput(voice) {
+    val threshold = BiliScriptTouchMin.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        down.consume()
+        if (voice.active) return@awaitEachGesture
+        val tapped = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            val up = waitForUpOrCancellation()
+            up?.consume()
+            up != null
+        }
+        if (tapped != null) {
+            if (tapped) onTap()
+            return@awaitEachGesture
+        }
+        voice.start(byTap = false) { haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
+        var discard = true
+        try {
+            while (true) {
+                val pointer = awaitPointerEvent().changes.singleOrNull() ?: break
+                if (pointer.id != down.id || pointer.isConsumed) break
+                pointer.consume()
+                val cancel = down.position.y - pointer.position.y >= threshold
+                val recording = voice.state as? DictationState.Recording
+                if (recording != null && recording.cancelling != cancel) {
+                    recording.cancelling = cancel
+                    haptic.performHapticFeedback(
+                        if (cancel) HapticFeedbackType.GestureThresholdActivate else HapticFeedbackType.SegmentTick
+                    )
+                }
+                if (!pointer.pressed) {
+                    discard = cancel
+                    break
                 }
             }
-            .pointerInput(voice) {
-                val threshold = BiliScriptTouchMin.toPx()
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    down.consume()
-                    val current = startRecording() ?: return@awaitEachGesture
-                    var discard = true
-                    try {
-                        while (true) {
-                            val pointer = awaitPointerEvent().changes.singleOrNull() ?: break
-                            if (pointer.id != down.id || pointer.isConsumed) break
-                            pointer.consume()
-                            val cancel = down.position.y - pointer.position.y >= threshold
-                            if (current.cancelling != cancel) {
-                                current.cancelling = cancel
-                                haptic.performHapticFeedback(
-                                    if (cancel) HapticFeedbackType.GestureThresholdActivate else HapticFeedbackType.SegmentTick
-                                )
-                            }
-                            if (!pointer.pressed) {
-                                discard = current.cancelling
-                                break
-                            }
-                        }
-                    } finally {
-                        voice.release(current, discard)
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        if (recording == null) {
-            Text("按住 说话", color = colors.tintedAccentText, style = MaterialTheme.typography.titleMedium)
-        } else {
-            RecordingMeter(recording)
+        } finally {
+            voice.release(discard)
         }
     }
 }
 
 @Composable
-private fun RecordingMeter(recording: DictationState.Recording) {
+private fun RecordingMeter(recording: DictationState.Recording, byTap: Boolean, modifier: Modifier) {
     val colors = BiliScriptTheme.colors
     val tint = if (recording.cancelling) colors.danger else colors.tintedAccentText
     val elapsed = recording.seconds
     val remaining = recording.platform.maxSeconds - elapsed
     Column(
-        modifier = Modifier.padding(horizontal = BiliScriptSpacing.item),
+        modifier = modifier.padding(horizontal = BiliScriptSpacing.item),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -177,7 +174,7 @@ private fun RecordingMeter(recording: DictationState.Recording) {
                 color = if (remaining <= 10) colors.warn else tint
             )
         }
-        Text(
+        if (!byTap) Text(
             text = if (recording.cancelling) "松手取消" else "松手转写，上滑取消",
             style = MaterialTheme.typography.bodySmall,
             color = tint

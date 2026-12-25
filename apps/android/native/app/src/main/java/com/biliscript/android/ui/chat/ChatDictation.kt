@@ -48,8 +48,7 @@ internal sealed interface DictationState {
     data object Text : DictationState
     data object Preparing : DictationState
     data class Consent(val platform: DictationPlatform, val notice: String) : DictationState
-    data class Permission(val platform: DictationPlatform) : DictationState
-    data class Ready(val platform: DictationPlatform) : DictationState
+    data object Permission : DictationState
     class Recording(val platform: DictationPlatform) : DictationState {
         val released = CompletableDeferred<Unit>()
         var cancelling by mutableStateOf(false)
@@ -62,11 +61,6 @@ internal sealed interface DictationState {
 
 private class DictationNotice(val text: String) : Exception()
 
-internal fun TextFieldValue.insertSpeech(text: String): TextFieldValue {
-    val next = this.text.replaceRange(selection.min, selection.max, text)
-    return TextFieldValue(next, TextRange(selection.min + text.length))
-}
-
 internal class ChatDictation(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -76,15 +70,23 @@ internal class ChatDictation(
     var state by mutableStateOf<DictationState>(DictationState.Text)
         private set
     var warning by mutableStateOf<String?>(null)
+        private set
     val active get() = state != DictationState.Text
     private var job: Job? = null
-    private var original = TextFieldValue()
+    var byTap by mutableStateOf(false)
+        private set
+    var promptAgain by mutableStateOf(false)
+        private set
 
     fun cancel() {
         job?.cancel()
         job = null
         state = DictationState.Text
-        original = TextFieldValue()
+        clearNotices()
+    }
+
+    fun clearNotices() {
+        promptAgain = false
         warning = null
     }
 
@@ -108,15 +110,18 @@ internal class ChatDictation(
         }
     }
 
-    fun enter(field: TextFieldValue) {
-        if (active) return
-        warning = null
-        original = field.copy(composition = null)
+    fun start(byTap: Boolean, onStarted: () -> Unit) {
+        if (active || target.currentDraft()?.text?.isEmpty() != true) return
+        this.byTap = byTap
+        clearNotices()
         prepare {
             val config = command("prepareDictation", JSONArray()) as JSONObject
             val platform = DictationPlatform(config.getString("key"), config.getInt("maxSeconds"))
-            if (config.getBoolean("confirmed")) checkPermission(platform)
-            else state = DictationState.Consent(platform, config.getString("notice"))
+            when {
+                !config.getBoolean("confirmed") -> state = DictationState.Consent(platform, config.getString("notice"))
+                !target.microphone.hasPermission(context) -> state = DictationState.Permission
+                else -> record(platform, onStarted)
+            }
         }
     }
 
@@ -124,35 +129,32 @@ internal class ChatDictation(
         if (state !is DictationState.Consent) return
         prepare {
             check(command("confirmDictation", JSONArray().put(platform.key)) == true)
-            checkPermission(platform)
+            if (target.microphone.hasPermission(context)) {
+                promptAfterAuthorization()
+            } else state = DictationState.Permission
         }
     }
 
-    private fun checkPermission(platform: DictationPlatform) {
-        state = if (target.microphone.hasPermission(context)) {
-            DictationState.Ready(platform)
-        } else DictationState.Permission(platform)
+    private fun promptAfterAuthorization() {
+        state = DictationState.Text
+        promptAgain = true
     }
 
     fun permissionResult(granted: Boolean) {
-        val request = state as? DictationState.Permission ?: return
-        if (granted) {
-            state = DictationState.Ready(request.platform)
-        } else {
-            cancel()
-            warning = "语音输入需要麦克风权限，请在系统设置中允许 BiliScript 使用麦克风后重试。"
-        }
+        if (state != DictationState.Permission) return
+        if (granted) return promptAfterAuthorization()
+        cancel()
+        warning = "语音输入需要麦克风权限，请在系统设置中允许 BiliScript 使用麦克风后重试。"
     }
 
-    fun press(onStarted: () -> Unit): DictationState.Recording? {
-        val ready = state as? DictationState.Ready ?: return null
+    private fun record(platform: DictationPlatform, onStarted: () -> Unit) {
         ChatSpeech.stopActive()
-        val recording = DictationState.Recording(ready.platform)
+        val recording = DictationState.Recording(platform)
         state = recording
         job = scope.launch {
             var firstFrame = true
             val speech = try {
-                target.microphone.record(context, ready.platform.maxSeconds, recording.released) { seconds, level ->
+                target.microphone.record(context, platform.maxSeconds, recording.released) { seconds, level ->
                     if (firstFrame) {
                         firstFrame = false
                         if (!recording.released.isCompleted && !recording.cancelling) onStarted()
@@ -167,37 +169,31 @@ internal class ChatDictation(
                 throw e
             } catch (_: Exception) {
                 cancel()
-                warning = "录音已取消，请检查麦克风连接和权限，按住说话后再松手。"
+                warning = "录音已取消，请检查麦克风连接和权限后重试。"
                 return@launch
             }
-            if (speech.atLimit) {
-                state = DictationState.Review(ready.platform, speech.pcm, null)
+            if (speech.atLimit && !byTap) {
+                state = DictationState.Review(platform, speech.pcm, null)
             } else {
-                transcribe(ready.platform, speech.pcm)
+                transcribe(platform, speech.pcm)
             }
         }
-        return recording
     }
 
-    fun release(recording: DictationState.Recording, discard: Boolean) {
-        if (state !== recording) return
-        if (discard) {
-            job?.cancel()
-            state = DictationState.Ready(recording.platform)
-        } else recording.released.complete(Unit)
+    fun release(discard: Boolean) {
+        if (state == DictationState.Preparing) return cancel()
+        val recording = state as? DictationState.Recording ?: return
+        if (discard) cancel() else recording.released.complete(Unit)
     }
 
     fun transcribe(platform: DictationPlatform, pcm: ByteArray) {
         if (state !is DictationState.Recording && state !is DictationState.Review) return
-        if (target.currentDraft()?.text != original.text) return cancel()
+        if (target.currentDraft()?.text?.isEmpty() != true) return cancel()
         state = DictationState.Transcribing
         job = scope.launch {
             val text = try {
                 val encoded = withContext(Dispatchers.Default) { Base64.encodeToString(pcm, Base64.NO_WRAP) }
-                val selection = original.selection
-                val before = original.text.take(selection.min).takeLast(2)
-                val after = original.text.drop(selection.max).take(2)
-                command("transcribeDictation", JSONArray().put(platform.key).put(encoded).put(before).put(after)) as String
+                command("transcribeDictation", JSONArray().put(platform.key).put(encoded).put("").put("")) as String
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -206,7 +202,7 @@ internal class ChatDictation(
                 return@launch
             }
             val draft = target.currentDraft()
-            if (draft != null && draft.text == original.text) insert(original.insertSpeech(text), draft)
+            if (draft != null && draft.text.isEmpty()) insert(TextFieldValue(text, TextRange(text.length)), draft)
             cancel()
         }
     }
@@ -241,7 +237,7 @@ internal fun rememberChatDictation(
             voice.cancel()
         }
     }
-    BackHandler(enabled = voice.active, onBack = voice::cancel)
+    BackHandler(enabled = voice.active && !voice.byTap, onBack = voice::cancel)
     if (state is DictationState.Consent) {
         BiliConfirmDialog(
             title = "使用语音输入",

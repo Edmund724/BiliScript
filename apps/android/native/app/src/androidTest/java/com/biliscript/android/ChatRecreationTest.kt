@@ -128,6 +128,9 @@ class ChatRecreationTest {
             keyUp(Key.CtrlLeft)
         }
         compose.onNodeWithTag("home_video_input").assertExists()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("main_tab_chat").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithTag("main_tab_chat").performClick()
         compose.onNodeWithTag("reader_chat_input").assertTextContains("未发送")
     }

@@ -430,7 +430,7 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.waitForIdle()
             assertEquals(listOf(HapticFeedbackType.SegmentTick), haptics)
             composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
-            composeRule.onNodeWithText("输入问题").assertIsDisplayed()
+            composeRule.onNodeWithText("可按住 转文字").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_quick_prompts_column").assertDoesNotExist()
             composeRule.onNodeWithTag("chat_quick_prompts_row").assertDoesNotExist()
 
@@ -962,7 +962,7 @@ class ThreeTabUnifiedChatAndShareTest {
                 composeRule.onAllNodesWithTag("reader_chat_input").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
-            composeRule.onNodeWithText("问问这个视频").assertIsDisplayed()
+            composeRule.onNodeWithText("可按住 转文字").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_chat_input").assertIsNotFocused()
             composeRule.onNodeWithTag("reader_overview_panel").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_quick_prompt_0").assertDoesNotExist()
