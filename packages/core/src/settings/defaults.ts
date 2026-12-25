@@ -42,6 +42,8 @@ export const DOWNLOAD_FORMAT_VALUES = [
 ] as const;
 export type DownloadFormat = (typeof DOWNLOAD_FORMAT_VALUES)[number];
 export type PlayerAiActionMode = "summary" | "note" | "overview";
+export const CHAT_FOLLOW_UP_MODES = ["queue", "steer"] as const;
+export type ChatFollowUpMode = (typeof CHAT_FOLLOW_UP_MODES)[number];
 export const OVERVIEW_SUMMARY_MODES = ["fast", "deep"] as const;
 export type OverviewSummaryMode = (typeof OVERVIEW_SUMMARY_MODES)[number];
 export type NotePromptPreset = "general" | "tutorial" | "course" | "opinion" | "custom";
@@ -151,6 +153,7 @@ export interface KnownSettings {
   overviewAiChapters: boolean;
   summaryIncludeComments: boolean;
   summaryIncludeDanmaku: boolean;
+  chatFollowUpMode: ChatFollowUpMode;
   chatSendOnEnter: boolean;
   shortcuts: Partial<ShortcutBindings>;
 }
@@ -257,6 +260,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overviewAiChapters: true,
   summaryIncludeComments: false,
   summaryIncludeDanmaku: false,
+  chatFollowUpMode: "queue",
   chatSendOnEnter: true,
   shortcuts: {}
 };

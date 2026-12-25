@@ -1,4 +1,5 @@
-import { isChatSendKey, type SendTurnOptions, type SendVerdict } from "../chat/send-options.js";
+import { isChatSendKey, type ChatFollowUps, type SendTurnOptions, type SendVerdict } from "../chat/send-options.js";
+import { bindChatFollowUps } from "./chat-follow-ups.js";
 import type { InteractionAnchorHint } from "@biliscript/core/ai/chat-hybrid-retrieval";
 import { onActiveHostChange } from "../shared/active-host.js";
 import {
@@ -35,6 +36,8 @@ export interface ReaderChatComposerEls {
 
 export interface ReaderChatComposerRuntime {
   sendTurn: (text: string, options?: SendTurnOptions) => Promise<SendVerdict | string>;
+  sendManualTurn?: (text: string, options: SendTurnOptions | undefined, reverse: boolean) => Promise<SendVerdict>;
+  followUps?: ChatFollowUps;
   isTurnActive: () => boolean;
   stopActiveStream: () => void;
 }
@@ -107,6 +110,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
   const waitStripMotion: ComposerStripMotion | null = waitCard ? createComposerStripMotion(waitCard) : null;
 
   let stopInFlight = false;
+  let syncFollowUpActions: ReturnType<typeof bindChatFollowUps> | undefined;
   let subtitleWaitActive = false;
   let cancelRequested = false;
   let lastObservedEditorHeight = 0;
@@ -126,6 +130,10 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     const imageProcessing = deps.isImageProcessing?.() ?? false;
     const attachmentProcessing = deps.isAttachmentProcessing?.() ?? false;
     const anyMedia = hasImages || hasAttachments || hasQuote;
+    syncFollowUpActions?.(
+      isStreaming && canSend && !input.readOnly,
+      stopInFlight || subtitleWaitActive || imageProcessing || attachmentProcessing
+    );
     sendBtn.removeAttribute("aria-busy");
 
     if (isStreaming) {
@@ -418,8 +426,8 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     return verdict === "accepted";
   }
 
-  async function sendFromUi(): Promise<void> {
-    if (input.readOnly) return;
+  async function sendFromUi(reverse = false): Promise<void> {
+    if (input.readOnly || stopInFlight) return;
     const blockReason = imageSendBlockReason(input.value);
     if (blockReason) {
       deps.onNotice?.(blockReason, 3000);
@@ -444,9 +452,11 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
           }
         : undefined;
     snapshotEditorHeight();
-    const verdict = sendOptions
-      ? await chatRuntime.sendTurn(outgoing, sendOptions)
-      : await chatRuntime.sendTurn(outgoing);
+    const verdict = chatRuntime.sendManualTurn
+      ? await chatRuntime.sendManualTurn(outgoing, sendOptions, reverse)
+      : sendOptions
+        ? await chatRuntime.sendTurn(outgoing, sendOptions)
+        : await chatRuntime.sendTurn(outgoing);
     if (verdict === "accepted") {
       deps.onManualPromptAccepted?.();
     } else if (verdict === "ignored" && subtitleWaitActive) {
@@ -456,6 +466,12 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
 
   function bind(): void {
     const options = deps.signal ? { signal: deps.signal } : undefined;
+    if (inputCard && chatRuntime.followUps && chatRuntime.sendManualTurn) {
+      syncFollowUpActions = bindChatFollowUps(
+        inputCard, sendBtn, chatRuntime.followUps, (reverse) => void sendFromUi(reverse), deps.signal
+      );
+      updateSendBtnState();
+    }
     waitCancel?.addEventListener("click", () => {
       if (!subtitleWaitActive) {
         return;
@@ -468,9 +484,11 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
         if (e.isComposing || e.keyCode === 229 || deps.onInputKeyDown?.(e)) {
           return;
         }
-        if (isChatSendKey(e, deps.getSendOnEnter?.())) {
+        const reverse = Boolean(chatRuntime.sendManualTurn) && sendBtn.classList.contains("is-stop") &&
+          e.key === "Enter" && e.shiftKey && !e.altKey && (e.ctrlKey || e.metaKey);
+        if (reverse || isChatSendKey(e, deps.getSendOnEnter?.())) {
           e.preventDefault();
-          void sendFromUi();
+          void sendFromUi(reverse);
         }
       }, options);
     }

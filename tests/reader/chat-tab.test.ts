@@ -420,6 +420,46 @@ describe("模型选择变化只落本地对话键，不覆写 defaultModel", () 
   });
 });
 
+it.each([{ ctrlKey: true }, { metaKey: true }])("生成中反向发送 %o，删除补充消息后保留排队项和草稿", async (modifier) => {
+  seedReadyContext();
+  const chat = await lazyChat.ensureReaderChatTab();
+  await chat.ensureChatTabActivated();
+  const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
+  const type = (value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const enter = (options: KeyboardEventInit = {}) =>
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options }));
+  type("第一问");
+  enter();
+  await waitFor(() => ports.length === 1 && ports[0].postMessage.mock.calls.length === 1);
+  const actions = document.querySelector<HTMLElement>(".chat-follow-up-actions")!;
+  const panel = document.querySelector<HTMLElement>(".chat-follow-ups")!;
+  expect(actions.hidden).toBe(true);
+  type("等回答结束后再问");
+  expect(actions.hidden).toBe(false);
+  expect(document.getElementById(ids.readingChatSendBtn)?.getAttribute("aria-label")).toBe("停止");
+  const primary = actions.querySelector<HTMLButtonElement>("button:last-child")!;
+  expect(primary.textContent).toBe("排队");
+  primary.click();
+  await waitFor(() => panel.querySelectorAll("li").length === 1);
+  type("补充要求");
+  expect(enter({ ...modifier, shiftKey: true, isComposing: true })).toBe(true);
+  expect(enter({ ...modifier, shiftKey: true })).toBe(false);
+  await waitFor(() => panel.querySelectorAll("li").length === 2);
+  expect(ports).toHaveLength(1);
+  expect(input.value).toBe("");
+  type("稍后再发");
+  const priority = Array.from(panel.querySelectorAll("li")).find(row => row.textContent?.includes("补充要求"))!;
+  expect(priority.textContent).toContain("优先发送");
+  priority.querySelector<HTMLButtonElement>('button[aria-label="删除待发消息"]')!.click();
+  expect(panel.querySelectorAll("li")).toHaveLength(1);
+  expect(panel.textContent).toContain("等回答结束后再问");
+  expect(input.value).toBe("稍后再发");
+  chat.closeChatSession();
+});
+
 it("切换发送键即时作用于对话和编辑重发，保留换行和输入法选词", async () => {
   seedReadyContext();
   const chat = await lazyChat.ensureReaderChatTab();

@@ -427,6 +427,16 @@ export function buildOverviewPreferencesHtml(): string {
           </div>
           <p id="${ids.summaryIncludeDanmaku}Hint" class="biliscript-set-hint">仅 B 站生效</p>
           ${renderSettingsSegmented({
+            id: ids.chatFollowUpMode,
+            label: "排队消息",
+            hint: "回答时按 Ctrl / ⌘ + Shift + Enter 用另一种方式发送。",
+            settingKey: "chat.followUpMode",
+            items: [
+              { value: "queue", label: "排队", title: "等当前回答结束后依次发送" },
+              { value: "steer", label: "立即发送", title: "补充到当前回答，无法补充时作为下一问优先发送" }
+            ]
+          })}
+          ${renderSettingsSegmented({
             id: ids.chatSendOnEnter,
             label: "发送消息",
             hint: "选择在对话输入框中用于发送消息的按键。",

@@ -265,20 +265,23 @@ describe("粘贴图片（真实压缩管线 + 组合根接线）", () => {
     expect("images" in posted).toBe(false);
   });
 
-  it("流式中粘贴图片：拒绝并给出可见提示（不产出附件项）", async () => {
+  it("生成中粘贴的图片随追问入队，首轮请求保持不变", async () => {
     await activateChat();
     const input = inputEl();
     const strip = imageStrip();
-    const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
 
     input.value = "先问一句";
     sendEnter();
-    await waitFor(() => ports.length === 1);
+    await waitFor(() => ports.length === 1 && ports[0].postMessage.mock.calls.length === 1);
 
     dispatchPaste(input, [imageItem()]);
-
-    await waitFor(() => Boolean(messages.querySelector(".chat-context-notice")));
-    expect(messages.querySelector(".chat-context-notice")?.textContent).toContain("正在生成回答");
+    await waitForImageReady(strip);
+    input.value = "再看这张图";
+    sendEnter();
+    await waitFor(() => Boolean(document.querySelector(".chat-follow-ups li")));
+    expect(ports).toHaveLength(1);
+    expect(ports[0].postMessage.mock.calls[0][0]).not.toHaveProperty("images");
+    expect(input.value).toBe("");
     expect(strip.hidden).toBe(true);
     expect(strip.querySelectorAll(".chat-image-item")).toHaveLength(0);
   });

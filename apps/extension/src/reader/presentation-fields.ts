@@ -162,6 +162,7 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "timestampSeekAutoPlay",
   "summaryIncludeComments",
   "summaryIncludeDanmaku",
+  "chatFollowUpMode",
   "chatSendOnEnter",
   "enableCostGuard",
   "shortcuts"

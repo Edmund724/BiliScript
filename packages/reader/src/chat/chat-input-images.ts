@@ -29,7 +29,6 @@ export interface PasteEventLike {
 export interface ChatInputImagesDeps {
   strip: HTMLElement | null;
   compress?: (blob: Blob) => Promise<CompressedImage>;
-  isStreaming?: () => boolean;
   onReject: (message: string) => void;
   onPendingChange?: (pending: boolean) => void;
   focusInput?: () => void;
@@ -57,8 +56,6 @@ const REJECT_MESSAGES: Record<ImageRejectReason, string> = {
   "decode-failed": "图片解码失败，请换一张图片重试",
   "encode-failed": "图片处理失败，请换一张图片重试"
 };
-
-export const IMAGE_STREAMING_REJECT_MESSAGE = "正在生成回答，暂不支持添加图片";
 
 interface Attachment {
   id: number;
@@ -215,10 +212,6 @@ export function createChatInputImages(deps: ChatInputImagesDeps): ChatInputImage
   function addFiles(files: readonly File[]): void {
     const imageFiles = files.filter((file) => /^image\//i.test(String(file.type || "")));
     if (!imageFiles.length) {
-      return;
-    }
-    if (deps.isStreaming?.()) {
-      deps.onReject(IMAGE_STREAMING_REJECT_MESSAGE);
       return;
     }
     acceptFiles(imageFiles);

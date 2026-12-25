@@ -656,6 +656,11 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     watchSync: true
   },
   defineSegmentedBinding({
+    key: "chatFollowUpMode",
+    getElement: (el) => el.chatFollowUpMode,
+    watchSync: true
+  }),
+  defineSegmentedBinding({
     key: "chatSendOnEnter",
     getElement: (el) => el.chatSendOnEnter,
     normalize: (value) => value !== "false" && normalizeSettingField("chatSendOnEnter", value),

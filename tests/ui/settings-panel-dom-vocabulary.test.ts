@@ -71,8 +71,10 @@ describe("设置抽屉 DOM 词汇表：声明表 ↔ 模板", () => {
     const settings = Array.from(host.querySelectorAll("[id]:not(svg mask)"), el => el.id);
     const hint = `${SETTINGS_PANEL_DOM_IDS.summaryIncludeDanmaku}Hint`;
     const sendHint = `${SETTINGS_PANEL_DOM_IDS.chatSendOnEnter}Hint`;
+    const followUpHint = `${SETTINGS_PANEL_DOM_IDS.chatFollowUpMode}Hint`;
 
-    expect(new Set(settings)).toEqual(new Set([...declared, hint, sendHint]));
+    expect(new Set(settings)).toEqual(new Set([...declared, hint, sendHint, followUpHint]));
+    expect(host.querySelector("#chatFollowUpMode")?.getAttribute("aria-describedby")).toBe(followUpHint);
     expect(host.querySelector("#summaryIncludeDanmaku")?.getAttribute("aria-describedby")).toBe(hint);
     expect(host.querySelector("#chatSendOnEnter")?.getAttribute("aria-describedby")).toBe(sendHint);
     expect(host.querySelector("#ocrEnabled")?.getAttribute("aria-describedby")).toBe(SETTINGS_PANEL_DOM_IDS.ocrHint);

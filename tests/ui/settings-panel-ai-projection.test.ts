@@ -65,6 +65,21 @@ afterEach(() => {
 });
 
 describe("设置面板概览与模型选择器", () => {
+  it("默认排队，切换立即发送只保存后续消息偏好", async () => {
+    const sent: BusMessage[] = [];
+    saveSettingsHook = (msg) => {
+      sent.push(msg);
+      return { ok: true };
+    };
+    installBus();
+    const host = await mountPanel();
+    expect(segmentedOptions(host, "chatFollowUpMode")).toEqual([["queue", "排队"], ["steer", "立即发送"]]);
+    expect(segmentedValue(host, "chatFollowUpMode")).toBe("queue");
+    clickSegmentedOption(host, "chatFollowUpMode", "steer");
+    await waitForFast(() => expect(sent[0]?.settings).toEqual({ chatFollowUpMode: "steer" }));
+    expect(segmentedValue(host, "chatFollowUpMode")).toBe("steer");
+  });
+
   it("发送消息默认选中 Enter，切换 Ctrl+Enter 保存布尔偏好", async () => {
     const sent: BusMessage[] = [];
     saveSettingsHook = (msg) => {

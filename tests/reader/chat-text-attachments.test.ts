@@ -162,6 +162,46 @@ afterEach(() => {
 });
 
 describe("对话输入栏本地纯文本附件（选择/拖拽/粘贴/预览/共存/回放/独立窗口）", () => {
+  it("生成中追加图文，编辑待发消息时本轮结束，保存后按修改内容携附件发送且保留新草稿", async () => {
+    await activateChat();
+    const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
+    const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    input.value = "第一问";
+    enter();
+    await vi.waitFor(() => expect(ports[0]?.postMessage).toHaveBeenCalledTimes(1));
+    dispatchPasteFiles(input, [
+      new File(["文件内容"], "note.txt", { type: "text/plain" }),
+      new File([new Uint8Array([1, 2, 3])], "screen.png", { type: "image/png" })
+    ]);
+    await vi.waitFor(() => {
+      expect(document.querySelector(".chat-file-chip:not(.is-pending)")).not.toBeNull();
+      expect(document.querySelector(".chat-image-open .chat-image-thumb")).not.toBeNull();
+    });
+    input.value = "原始追问";
+    enter();
+    await vi.waitFor(() => expect(document.querySelector(".chat-follow-ups li")).not.toBeNull());
+    const panel = document.querySelector<HTMLElement>(".chat-follow-ups")!;
+    panel.querySelector<HTMLButtonElement>('button[aria-label="编辑待发消息"]')!.click();
+    const editor = panel.querySelector("textarea")!;
+    expect(editor.value).toBe("原始追问");
+    editor.value = "对比笔记和图片";
+    input.value = "保留新草稿";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    ports[0]!.emit({ type: "token", data: "首轮回答" });
+    ports[0]!.emit({ type: "done" });
+    await vi.waitFor(() => expect(document.getElementById(ids.readingChatSendBtn)?.getAttribute("aria-label")).toBe("发送"));
+    expect(ports).toHaveLength(1);
+    expect(editor.value).toBe("对比笔记和图片");
+    panel.querySelector<HTMLButtonElement>("li button:last-child")!.click();
+    await vi.waitFor(() => expect(ports[1]?.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: "对比笔记和图片",
+      images: [expect.objectContaining({ mime: "image/webp" })],
+      attachments: [expect.objectContaining({ name: "note.txt", content: "文件内容" })]
+    })));
+    expect(input.value).toBe("保留新草稿");
+    expect(panel.hidden).toBe(true);
+  });
+
   it("支持点击附件按钮、拖拽与粘贴导入纯文本文件，与图片并存发送并弹出原文预览", async () => {
     await activateChat();
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;

@@ -3885,6 +3885,7 @@
 
   .chat-input-card[data-dictating] :is(
     .chat-input-editor,
+    .chat-follow-up-actions,
     .chat-tools-anchor,
     .chat-model-anchor,
     .chat-composer-strip,
@@ -4108,6 +4109,148 @@
     opacity: 1;
     transform: scale(1);
     filter: none;
+  }
+
+  .chat-follow-ups {
+    margin-bottom: var(--bs-gap-related);
+    padding-bottom: var(--bs-gap-detail);
+    border-bottom: 1px solid var(--biliscript-reader-border);
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+  }
+
+  .chat-follow-ups ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-height: min(14em, 25vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .chat-follow-ups > div,
+  .chat-follow-ups li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--bs-gap-detail);
+    padding-block: var(--biliscript-space-xs);
+  }
+
+  .chat-follow-ups li > div,
+  .chat-follow-ups textarea {
+    min-width: 0;
+    flex: 1;
+    color: var(--biliscript-reader-text);
+  }
+
+  .chat-follow-ups li :is(span, small) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-follow-ups small {
+    color: var(--biliscript-reader-muted);
+    font-size: inherit;
+  }
+
+  .chat-follow-ups textarea {
+    padding: var(--biliscript-space-sm);
+    border-radius: var(--biliscript-radius-sm);
+    border: 1px solid var(--biliscript-reader-border);
+    background: var(--biliscript-reader-surface);
+    font: inherit;
+    resize: vertical;
+    max-height: 16vh;
+  }
+
+  .chat-follow-up-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(max-content, 1fr));
+    gap: var(--bs-gap-detail);
+    font-size: var(--biliscript-font-size-sm);
+  }
+
+  .chat-follow-up-actions:not([hidden]) + .chat-send-btn.is-stop {
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+  }
+
+  :is(.chat-follow-ups, .chat-follow-up-actions) button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0 var(--biliscript-space-sm);
+    border: 0;
+    border-radius: var(--btn-radius);
+    background: transparent;
+    color: var(--biliscript-reader-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .chat-follow-ups button[aria-label] {
+    padding: 0;
+  }
+
+  :is(.chat-follow-ups, .chat-follow-up-actions) button:hover:not(:disabled) {
+    background: var(--biliscript-reader-fill-hover);
+    color: var(--biliscript-reader-text);
+  }
+
+  .chat-follow-up-actions button:last-child:not(:disabled) {
+    background: var(--chat-input-send-bg, var(--biliscript-reader-accent));
+    color: var(--chat-input-send-color, var(--biliscript-reader-on-fill));
+  }
+
+  .chat-follow-up-actions button:disabled {
+    color: var(--biliscript-reader-disabled-text);
+    cursor: not-allowed;
+  }
+
+  :is(.chat-follow-ups, .chat-follow-up-actions) :is(button, textarea):focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: -2px;
+  }
+
+  .chat-follow-ups[hidden],
+  .chat-follow-up-actions[hidden],
+  .chat-follow-ups [hidden] {
+    display: none;
+  }
+
+  @container (max-width: 440px) {
+    .chat-input-bar:has(.chat-follow-up-actions:not([hidden])) {
+      flex-wrap: wrap;
+    }
+
+    .chat-follow-up-actions {
+      order: 1;
+      flex-basis: 100%;
+    }
+  }
+
+  @container (max-width: 320px) {
+    .chat-follow-ups li {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .chat-follow-ups li > :is(div, textarea) {
+      flex-basis: 100%;
+    }
+  }
+
+  @media (pointer: coarse) {
+    :is(.chat-follow-ups, .chat-follow-up-actions) button {
+      min-height: 44px;
+      min-width: 44px;
+    }
   }
 
   .chat-model-panel {

@@ -291,6 +291,16 @@
       }
     },
     {
+      "id": "chat.followUpMode",
+      "title": "排队消息",
+      "aliases": ["立即发送", "后续消息", "消息队列", "追问", "补充消息"],
+      "path": ["概览、对话与快捷指令", "AI 对话"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" },
+        "android": { "section": "overview_chat" }
+      }
+    },
+    {
       "id": "chat.sendOnEnter",
       "title": "发送消息",
       "aliases": ["回车键发送", "回车发送", "换行", "Enter", "Ctrl+Enter"],
