@@ -55,7 +55,7 @@ export const captionStyles = `
   align-items: center;
   white-space: nowrap;
 }
-.biliscript-live-caption-controls:not([data-dismissed]):is(:hover,:has(:focus-visible),:has(.biliscript-live-caption-options:focus-within)) .biliscript-live-caption-options {
+.biliscript-live-caption-controls:not([data-dismissed]):is(:hover,[data-focus-open]) .biliscript-live-caption-options {
   display: flex;
 }
 .biliscript-live-caption-stage {

@@ -39,6 +39,12 @@ async function click(cdp, selector) {
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
 }
 
+async function pressKey(cdp, key, windowsVirtualKeyCode) {
+  const event = { key, code: key, windowsVirtualKeyCode };
+  await cdp.send("Input.dispatchKeyEvent", { ...event, type: "keyDown" });
+  await cdp.send("Input.dispatchKeyEvent", { ...event, type: "keyUp" });
+}
+
 async function verify(ctx, distDir) {
   const { cdp } = await attachPage(ctx.browser);
   ctx.cdps = [cdp];
@@ -70,6 +76,23 @@ async function verify(ctx, distDir) {
     `));
     assert.equal(await cdp.evaluate('document.querySelectorAll(".biliscript-live-caption-toggle").length'), 1);
     assert.equal(await cdp.evaluate('document.querySelector(".biliscript-live-room-toggle") === null'), true);
+    await cdp.send("Page.bringToFront");
+    const triggerFocused = 'document.activeElement.matches(".biliscript-live-caption-toggle")';
+    const sizeFocused = 'document.activeElement === document.querySelector(".biliscript-live-caption-size")';
+    const optionsVisible = 'document.querySelector(".biliscript-live-caption-options").getClientRects().length > 0';
+    await pressKey(cdp, "Tab", 9);
+    assert.equal(await cdp.evaluate(triggerFocused), true);
+    await pressKey(cdp, "Tab", 9);
+    assert.equal(await cdp.evaluate(sizeFocused), true);
+    await pressKey(cdp, "Escape", 27);
+    assert.equal(await cdp.evaluate(triggerFocused), true);
+    assert.equal(await cdp.evaluate(optionsVisible), false);
+    await pressKey(cdp, "ArrowDown", 40);
+    assert.equal(await cdp.evaluate(sizeFocused), true);
+    assert.equal(await cdp.evaluate(optionsVisible), true);
+    evidence.keyboardReopen = true;
+    await cdp.evaluate('document.activeElement.blur()');
+    assert.equal(await cdp.evaluate(optionsVisible), false);
     await cdp.evaluate(`(async () => {
       const video = document.querySelector("video");
       const canvas = document.createElement("canvas");

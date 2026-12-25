@@ -126,6 +126,7 @@ export function createCaptionView(
     if (event.key === "ArrowDown" || event.key === "ArrowRight" || event.key === "ArrowUp" || event.key === "ArrowLeft") {
       event.preventDefault();
       controls.removeAttribute("data-dismissed");
+      controls.setAttribute("data-focus-open", "");
       options.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
     }
   });
@@ -135,8 +136,13 @@ export function createCaptionView(
     trigger.focus({ preventScroll: true });
   });
   controls.addEventListener("mouseenter", () => controls.removeAttribute("data-dismissed"));
+  controls.addEventListener("focusin", (event) => {
+    controls.toggleAttribute("data-focus-open", event.target !== trigger || trigger.matches(":focus-visible"));
+  });
   controls.addEventListener("focusout", (event) => {
-    if (!(event.relatedTarget instanceof Node) || !controls.contains(event.relatedTarget)) controls.removeAttribute("data-dismissed");
+    if (event.relatedTarget instanceof Node && controls.contains(event.relatedTarget)) return;
+    controls.removeAttribute("data-focus-open");
+    controls.removeAttribute("data-dismissed");
   });
 
   const setReduced = (value: unknown) => panel.toggleAttribute("data-reduced", value === true);
