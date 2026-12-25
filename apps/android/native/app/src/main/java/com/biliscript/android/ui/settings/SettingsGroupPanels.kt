@@ -20,11 +20,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.FileUpload
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,10 +36,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderFamily
@@ -845,7 +842,7 @@ internal fun StorageAccountSettingsPanel(
                 busy = clearingCache,
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Outlined.DeleteSweep,
+                        painter = painterResource(R.drawable.ms_delete_sweep),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -876,7 +873,7 @@ internal fun StorageAccountSettingsPanel(
                 busy = backupBusy,
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Outlined.Share,
+                        painter = painterResource(R.drawable.ms_share),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -897,7 +894,7 @@ internal fun StorageAccountSettingsPanel(
                     enabled = !backupBusy,
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.FileDownload,
+                            painter = painterResource(R.drawable.ms_download),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -913,7 +910,7 @@ internal fun StorageAccountSettingsPanel(
                     enabled = !backupBusy,
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.FileUpload,
+                            painter = painterResource(R.drawable.ms_upload),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )

@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,7 +26,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -57,7 +56,7 @@ internal fun DictationControls(voice: ChatDictation) {
                     contentDescription = "停止录音并转写",
                     tint = colors.tintedAccentText
                 ) {
-                    Icon(Icons.Outlined.Stop, contentDescription = null, modifier = Modifier.size(21.dp))
+                    Icon(painterResource(R.drawable.ms_stop), contentDescription = null, modifier = Modifier.size(21.dp))
                 }
             }
         }
@@ -91,7 +90,7 @@ internal fun DictationControls(voice: ChatDictation) {
                 contentDescription = "取消语音输入",
                 modifier = Modifier.testTag("chat_dictation_cancel")
             ) {
-                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(painterResource(R.drawable.ms_close), contentDescription = null, modifier = Modifier.size(18.dp))
             }
         }
     }

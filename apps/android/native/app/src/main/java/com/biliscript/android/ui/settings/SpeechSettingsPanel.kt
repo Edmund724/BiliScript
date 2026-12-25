@@ -18,13 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -44,9 +37,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.SpeechFailure
 import com.biliscript.android.ui.chat.ChatSpeech
@@ -185,7 +180,7 @@ internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier
                     enabled = !busy,
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.Add,
+                            painter = painterResource(R.drawable.ms_add),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -263,7 +258,7 @@ internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier
             SettingsDivider()
             val playing = speech.activeMessageId != null
             SettingsEntryRow(
-                icon = if (playing) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
+                icon = if (playing) R.drawable.ms_stop_circle else R.drawable.ms_volume_up,
                 title = if (playing) "停止试听" else "试听",
                 subtitle = selected?.let { "朗读文字会发送给所选平台。" + preset(it).getString("quota") }
                     ?: "由设备的语音引擎合成，部分音色需要联网。",
@@ -390,7 +385,7 @@ private fun SpeechProviderRow(
                 enabled = enabled,
                 tint = colors.textSecondary
             ) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = null)
+                Icon(painterResource(R.drawable.ms_more_vert), contentDescription = null)
             }
             DropdownMenu(
                 expanded = showActions,
@@ -399,7 +394,7 @@ private fun SpeechProviderRow(
             ) {
                 DropdownMenuItem(
                     text = { Text("编辑", color = colors.textPrimary) },
-                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null, tint = colors.textSecondary) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ms_edit), contentDescription = null, tint = colors.textSecondary) },
                     onClick = {
                         showActions = false
                         onEdit()
@@ -408,7 +403,7 @@ private fun SpeechProviderRow(
                 )
                 DropdownMenuItem(
                     text = { Text("删除", color = colors.danger) },
-                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.danger) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ms_delete), contentDescription = null, tint = colors.danger) },
                     onClick = {
                         showActions = false
                         confirmDelete = true
@@ -574,7 +569,7 @@ private fun SpeechEditor(
                     enabled = !busy,
                     leadingIcon = {
                         Icon(
-                            imageVector = if (previewing) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
+                            painter = painterResource(if (previewing) R.drawable.ms_stop_circle else R.drawable.ms_volume_up),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )

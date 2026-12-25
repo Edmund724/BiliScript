@@ -11,13 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -33,12 +26,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.biliscript.android.R
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.ui.modelLabel
@@ -99,7 +94,7 @@ internal fun ProviderListSection(
                 },
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Outlined.Add,
+                        painter = painterResource(R.drawable.ms_add),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -263,7 +258,7 @@ private fun ProviderListRow(
                 contentDescription = "$name 的更多操作",
                 tint = colors.textSecondary
             ) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = null)
+                Icon(painterResource(R.drawable.ms_more_vert), contentDescription = null)
             }
             DropdownMenu(
                 expanded = showActions,
@@ -272,7 +267,7 @@ private fun ProviderListRow(
             ) {
                 DropdownMenuItem(
                     text = { Text("编辑", color = colors.textPrimary) },
-                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null, tint = colors.textSecondary) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ms_edit), contentDescription = null, tint = colors.textSecondary) },
                     onClick = {
                         showActions = false
                         onEdit()
@@ -281,7 +276,7 @@ private fun ProviderListRow(
                 )
                 DropdownMenuItem(
                     text = { Text("删除", color = colors.danger) },
-                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.danger) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ms_delete), contentDescription = null, tint = colors.danger) },
                     onClick = {
                         showActions = false
                         onRequestDelete()
@@ -332,7 +327,7 @@ private fun PresetPickerDialog(
                         contentDescription = "关闭",
                         tint = colors.textSecondary
                     ) {
-                        Icon(Icons.Outlined.Close, contentDescription = null)
+                        Icon(painterResource(R.drawable.ms_close), contentDescription = null)
                     }
                 }
                 HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
@@ -358,7 +353,7 @@ private fun PresetPickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Add,
+                        painter = painterResource(R.drawable.ms_add),
                         contentDescription = null,
                         tint = colors.tintedAccentText,
                         modifier = Modifier.size(BiliMenuIconSize)
@@ -408,7 +403,7 @@ private fun PresetRowItem(preset: ProviderItem, onClick: () -> Unit) {
             }
         }
         Icon(
-            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            painter = painterResource(R.drawable.ms_keyboard_arrow_right),
             contentDescription = null,
             tint = colors.textFaint,
             modifier = Modifier.size(SettingsPickerChevronSize)

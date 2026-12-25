@@ -3,6 +3,7 @@ package com.biliscript.android.ui.chat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,17 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.rememberSelectionState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FormatQuote
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.StopCircle
-import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -66,7 +56,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -76,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -90,6 +80,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.PopupPositionProvider
+import com.biliscript.android.R
 import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatSearchSourceItem
@@ -283,7 +274,7 @@ internal fun ChatUserMessageView(
                     text = { Text("复制", color = if (hasText) colors.textPrimary else colors.textFaint) },
                     leadingIcon = {
                         Icon(
-                            Icons.Outlined.ContentCopy,
+                            painterResource(R.drawable.ms_content_copy),
                             null,
                             tint = if (hasText) colors.textSecondary else colors.textFaint
                         )
@@ -299,7 +290,7 @@ internal fun ChatUserMessageView(
                     text = { Text("选择文本", color = if (hasText) colors.textPrimary else colors.textFaint) },
                     leadingIcon = {
                         Icon(
-                            Icons.Outlined.TextFields,
+                            painterResource(R.drawable.ms_text_fields),
                             null,
                             tint = if (hasText) colors.textSecondary else colors.textFaint
                         )
@@ -313,7 +304,7 @@ internal fun ChatUserMessageView(
                 )
                 DropdownMenuItem(
                     text = { Text("修改", color = if (busy) colors.textFaint else colors.textPrimary) },
-                    leadingIcon = { Icon(Icons.Outlined.Edit, null, tint = colors.textSecondary) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ms_edit), null, tint = colors.textSecondary) },
                     enabled = !busy,
                     onClick = {
                         menuOpen = false
@@ -462,7 +453,7 @@ internal fun ChatAssistantMessageView(
                             text = { Text("复制", color = if (hasText) colors.textPrimary else colors.textFaint) },
                             leadingIcon = {
                                 Icon(
-                                    Icons.Outlined.ContentCopy,
+                                    painterResource(R.drawable.ms_content_copy),
                                     null,
                                     tint = if (hasText) colors.textSecondary else colors.textFaint
                                 )
@@ -481,7 +472,7 @@ internal fun ChatAssistantMessageView(
                             text = { Text("选择文本", color = if (hasText) colors.textPrimary else colors.textFaint) },
                             leadingIcon = {
                                 Icon(
-                                    Icons.Outlined.TextFields,
+                                    painterResource(R.drawable.ms_text_fields),
                                     null,
                                     tint = if (hasText) colors.textSecondary else colors.textFaint
                                 )
@@ -496,7 +487,7 @@ internal fun ChatAssistantMessageView(
                         HorizontalDivider(color = colors.border)
                         DropdownMenuItem(
                             text = { Text("重新生成", color = if (busy) colors.textFaint else colors.textPrimary) },
-                            leadingIcon = { Icon(Icons.Outlined.Refresh, null, tint = colors.textSecondary) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ms_refresh), null, tint = colors.textSecondary) },
                             enabled = !busy,
                             onClick = {
                                 menuOpen = false
@@ -508,7 +499,7 @@ internal fun ChatAssistantMessageView(
                             text = { Text(if (isReading) "停止朗读" else "朗读", color = colors.textPrimary) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = if (isReading) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
+                                    painter = painterResource(if (isReading) R.drawable.ms_stop_circle else R.drawable.ms_volume_up),
                                     contentDescription = null,
                                     tint = colors.textSecondary
                                 )
@@ -550,7 +541,7 @@ internal fun ChatAssistantMessageView(
                             modifier = Modifier.testTag("chat_msg_copy_${message.id}")
                         ) {
                             Icon(
-                                imageVector = if (copiedLabel != null) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                painter = painterResource(if (copiedLabel != null) R.drawable.ms_check else R.drawable.ms_content_copy),
                                 contentDescription = null,
                                 modifier = Modifier.size(17.dp)
                             )
@@ -604,7 +595,7 @@ internal fun ChatAssistantMessageView(
                         modifier = Modifier.testTag("chat_msg_read_${message.id}")
                     ) {
                         Icon(
-                            imageVector = if (isReading) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
+                            painter = painterResource(if (isReading) R.drawable.ms_stop_circle else R.drawable.ms_volume_up),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -619,7 +610,7 @@ internal fun ChatAssistantMessageView(
                         modifier = Modifier.testTag("chat_msg_regenerate_${message.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Refresh,
+                            painter = painterResource(R.drawable.ms_refresh),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -779,9 +770,9 @@ private fun SelectionToolbarPopup(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
-                SelectionToolbarAction(Icons.Outlined.ContentCopy, "复制", "chat_selection_copy", onCopy)
-                SelectionToolbarAction(Icons.Outlined.FormatQuote, "引用", "chat_selection_quote", onQuote)
-                SelectionToolbarAction(Icons.AutoMirrored.Outlined.VolumeUp, "朗读", "chat_selection_read", onRead)
+                SelectionToolbarAction(R.drawable.ms_content_copy, "复制", "chat_selection_copy", onCopy)
+                SelectionToolbarAction(R.drawable.ms_format_quote, "引用", "chat_selection_quote", onQuote)
+                SelectionToolbarAction(R.drawable.ms_volume_up, "朗读", "chat_selection_read", onRead)
             }
         }
     }
@@ -789,7 +780,7 @@ private fun SelectionToolbarPopup(
 
 @Composable
 private fun SelectionToolbarAction(
-    imageVector: ImageVector,
+    @DrawableRes icon: Int,
     label: String,
     testTag: String,
     onClick: () -> Unit
@@ -807,7 +798,7 @@ private fun SelectionToolbarAction(
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail, Alignment.CenterVertically)
     ) {
         Icon(
-            imageVector = imageVector,
+            painter = painterResource(icon),
             contentDescription = null,
             tint = colors.textPrimary,
             modifier = Modifier.size(20.dp)
@@ -871,7 +862,7 @@ internal fun ChatQuoteCapsule(
                 modifier = Modifier.testTag("reader_chat_quote_clear")
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Close,
+                    painter = painterResource(R.drawable.ms_close),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -936,7 +927,7 @@ internal fun ChatTextAttachmentPill(
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         Icon(
-            imageVector = Icons.Outlined.Description,
+            painter = painterResource(R.drawable.ms_description),
             contentDescription = null,
             tint = colors.textSecondary,
             modifier = Modifier.size(16.dp)
@@ -1074,7 +1065,7 @@ internal fun ChatImagePreviewDialog(
                         contentDescription = "关闭图片预览",
                         modifier = Modifier.testTag("chat_image_preview_close")
                     ) {
-                        Icon(imageVector = Icons.Outlined.Close, contentDescription = null)
+                        Icon(painter = painterResource(R.drawable.ms_close), contentDescription = null)
                     }
                 }
                 HorizontalDivider(color = colors.border, thickness = 1.dp)

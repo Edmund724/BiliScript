@@ -29,8 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,9 +57,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatImageAttachment
@@ -514,7 +514,7 @@ internal fun ChatPanel(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            painter = painterResource(R.drawable.ms_keyboard_arrow_down),
                             contentDescription = if (follow.hasNewContent) "有新内容，回到底部" else "回到底部",
                             tint = if (follow.hasNewContent) colors.accent else colors.textSecondary,
                             modifier = Modifier.size(22.dp)

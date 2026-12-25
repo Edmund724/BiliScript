@@ -5,8 +5,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.view.KeyEvent
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
+import com.biliscript.android.R
 import com.biliscript.android.ui.navigation.CtrlShortcut
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
@@ -36,21 +39,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.BookmarkRemove
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -78,7 +66,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -612,7 +599,7 @@ internal fun SubtitlePanel(
                     },
                     leading = {
                         Icon(
-                            imageVector = Icons.Outlined.Search,
+                            painter = painterResource(R.drawable.ms_search),
                             contentDescription = null,
                             tint = colors.textFaint,
                             modifier = Modifier.size(18.dp)
@@ -626,7 +613,7 @@ internal fun SubtitlePanel(
                                 tint = colors.textSecondary
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Close,
+                                    painter = painterResource(R.drawable.ms_close),
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -652,7 +639,7 @@ internal fun SubtitlePanel(
                         modifier = Modifier.testTag("subtitle_search_prev")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowUp,
+                            painter = painterResource(R.drawable.ms_keyboard_arrow_up),
                             contentDescription = null,
                             modifier = Modifier.size(22.dp)
                         )
@@ -671,7 +658,7 @@ internal fun SubtitlePanel(
                         modifier = Modifier.testTag("subtitle_search_next")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            painter = painterResource(R.drawable.ms_keyboard_arrow_down),
                             contentDescription = null,
                             modifier = Modifier.size(22.dp)
                         )
@@ -698,7 +685,7 @@ internal fun SubtitlePanel(
                         modifier = Modifier.testTag("subtitle_translation_toggle")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Translate,
+                            painter = painterResource(R.drawable.ms_translate),
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
@@ -712,7 +699,7 @@ internal fun SubtitlePanel(
                         modifier = Modifier.testTag("subtitle_export_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Download,
+                            painter = painterResource(R.drawable.ms_download),
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
@@ -727,7 +714,7 @@ internal fun SubtitlePanel(
                             modifier = Modifier.testTag("subtitle_options_menu_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Tune,
+                                painter = painterResource(R.drawable.ms_tune),
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -829,7 +816,7 @@ internal fun SubtitlePanel(
                         tint = colors.accent
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Close,
+                            painter = painterResource(R.drawable.ms_close),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -1238,7 +1225,7 @@ private fun SubtitleSelectionCapsule(
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Link,
+                            painter = painterResource(R.drawable.ms_link),
                             contentDescription = null,
                             tint = colors.accent,
                             modifier = Modifier.size(16.dp)
@@ -1257,7 +1244,7 @@ private fun SubtitleSelectionCapsule(
                         modifier = Modifier.testTag("subtitle_selection_clear")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Close,
+                            painter = painterResource(R.drawable.ms_close),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1273,7 +1260,7 @@ private fun SubtitleSelectionCapsule(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CapsuleActionButton(
-                    icon = if (allHighlighted) Icons.Outlined.BookmarkRemove else Icons.Outlined.BookmarkAdd,
+                    icon = if (allHighlighted) R.drawable.ms_bookmark_remove else R.drawable.ms_bookmark_add,
                     label = if (allHighlighted) "取消高亮" else "高亮",
                     highlighted = allHighlighted,
                     onClick = onToggleHighlight,
@@ -1282,7 +1269,7 @@ private fun SubtitleSelectionCapsule(
                         .testTag("subtitle_action_highlight")
                 )
                 CapsuleActionButton(
-                    icon = Icons.Outlined.AutoAwesome,
+                    icon = R.drawable.ms_auto_awesome,
                     label = "引用问 AI",
                     highlighted = false,
                     onClick = onQuoteToChat,
@@ -1291,7 +1278,7 @@ private fun SubtitleSelectionCapsule(
                         .testTag("subtitle_action_ask_ai")
                 )
                 CapsuleActionButton(
-                    icon = Icons.Outlined.ContentCopy,
+                    icon = R.drawable.ms_content_copy,
                     label = "复制",
                     highlighted = false,
                     onClick = onCopySubtitle,
@@ -1300,7 +1287,7 @@ private fun SubtitleSelectionCapsule(
                         .testTag("subtitle_action_copy")
                 )
                 CapsuleActionButton(
-                    icon = Icons.Outlined.Image,
+                    icon = R.drawable.ms_image,
                     label = "金句卡",
                     highlighted = false,
                     onClick = onOpenQuoteCard,
@@ -1315,7 +1302,7 @@ private fun SubtitleSelectionCapsule(
 
 @Composable
 private fun CapsuleActionButton(
-    icon: ImageVector,
+    @DrawableRes icon: Int,
     label: String,
     highlighted: Boolean,
     onClick: () -> Unit,
@@ -1337,7 +1324,7 @@ private fun CapsuleActionButton(
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
         Icon(
-            imageVector = icon,
+            painter = painterResource(icon),
             contentDescription = null,
             tint = contentColor,
             modifier = Modifier.size(18.dp)
@@ -1549,7 +1536,7 @@ private fun SubtitleExportDialog(
                         busy = busy,
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Outlined.Share,
+                                painter = painterResource(R.drawable.ms_share),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1742,7 +1729,7 @@ private fun QuoteCardPreviewDialog(
                         busy = busy,
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Outlined.Share,
+                                painter = painterResource(R.drawable.ms_share),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )

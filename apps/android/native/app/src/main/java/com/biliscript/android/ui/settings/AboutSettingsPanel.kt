@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -284,7 +282,7 @@ internal fun AboutSettingsPanel(
                             }
                         }
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            painter = painterResource(R.drawable.ms_open_in_new),
                             contentDescription = null,
                             tint = colors.textFaint,
                             modifier = Modifier.size(18.dp)

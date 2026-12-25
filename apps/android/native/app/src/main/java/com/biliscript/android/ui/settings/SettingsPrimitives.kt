@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.settings
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -27,13 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,9 +46,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -65,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliMenuIconSize
 import com.biliscript.android.ui.theme.BiliMenuTextIndent
@@ -106,7 +101,7 @@ internal fun SettingsTopBar(
                 modifier = if (backTestTag != null) Modifier.testTag(backTestTag) else Modifier
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    painter = painterResource(R.drawable.ms_arrow_back),
                     contentDescription = null
                 )
             }
@@ -160,7 +155,7 @@ internal fun SettingsRowDivider(
 
 @Composable
 internal fun SettingsEntryRow(
-    icon: ImageVector,
+    @DrawableRes icon: Int,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
@@ -183,7 +178,7 @@ internal fun SettingsEntryRow(
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         Icon(
-            imageVector = icon,
+            painter = painterResource(icon),
             contentDescription = null,
             tint = if (enabled) colors.textSecondary else colors.textFaint,
             modifier = Modifier.size(BiliMenuIconSize)
@@ -230,7 +225,7 @@ internal fun SettingsEntryRow(
                 }
             }
             Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                painter = painterResource(R.drawable.ms_keyboard_arrow_right),
                 contentDescription = null,
                 tint = colors.textFaint,
                 modifier = Modifier.size(20.dp)
@@ -300,7 +295,7 @@ internal fun SettingsCollapsibleCard(
                     )
                 }
                 Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    painter = painterResource(R.drawable.ms_keyboard_arrow_down),
                     contentDescription = null,
                     tint = colors.textFaint,
                     modifier = Modifier
@@ -449,7 +444,7 @@ internal fun <T> SettingsPickerRow(
                 )
             }
             Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                painter = painterResource(R.drawable.ms_keyboard_arrow_right),
                 contentDescription = null,
                 tint = colors.textFaint,
                 modifier = Modifier.size(SettingsPickerChevronSize)
@@ -536,7 +531,7 @@ internal fun <T> SettingsOptionPickerDialog(
                         }
                         if (isSelected) {
                             Icon(
-                                imageVector = Icons.Outlined.Check,
+                                painter = painterResource(R.drawable.ms_check),
                                 contentDescription = null,
                                 tint = colors.tintedAccentText,
                                 modifier = Modifier.size(18.dp)
@@ -719,7 +714,7 @@ internal fun SettingsTextField(
                         enabled = enabled
                     ) {
                         Icon(
-                            imageVector = if (secretVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            painter = painterResource(if (secretVisible) R.drawable.ms_visibility_off else R.drawable.ms_visibility),
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )

@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,8 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import com.biliscript.android.R
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.PersonalFolderItem
@@ -389,7 +389,7 @@ private fun FolderPreviewCard(
                 style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
                 color = colors.textSecondary
             )
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = colors.textFaint)
+            Icon(painterResource(R.drawable.ms_keyboard_arrow_right), contentDescription = null, tint = colors.textFaint)
         }
         if (folder.count == 0 || videos?.isEmpty() == true) return@BiliSurfaceCard
         Row(

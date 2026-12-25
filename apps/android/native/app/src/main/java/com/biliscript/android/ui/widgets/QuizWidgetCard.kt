@@ -15,11 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,11 +36,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -301,14 +298,14 @@ internal fun QuizWidgetCard(
                                 )
                                 if (isSubmitted && isAnswer) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Check,
+                                        painter = painterResource(R.drawable.ms_check),
                                         contentDescription = "正确答案",
                                         tint = colors.success,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 } else if (isSubmitted && isSelected) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Close,
+                                        painter = painterResource(R.drawable.ms_close),
                                         contentDescription = "错误选项",
                                         tint = colors.danger,
                                         modifier = Modifier.size(18.dp)
@@ -372,11 +369,7 @@ internal fun QuizWidgetCard(
                                     )
                                     Spacer(modifier = Modifier.width(BiliScriptSpacing.detail))
                                     Icon(
-                                        imageVector = if (isExpanded) {
-                                            Icons.Outlined.ExpandLess
-                                        } else {
-                                            Icons.Outlined.ExpandMore
-                                        },
+                                        painter = painterResource(if (isExpanded) R.drawable.ms_expand_less else R.drawable.ms_expand_more),
                                         contentDescription = null,
                                         tint = colors.textSecondary,
                                         modifier = Modifier.size(18.dp)

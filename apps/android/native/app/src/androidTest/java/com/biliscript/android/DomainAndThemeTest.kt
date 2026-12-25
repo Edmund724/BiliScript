@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.derivedStateOf
@@ -978,14 +976,14 @@ class DomainAndThemeTest {
                                 onClick = { disabledClicks++ },
                                 contentDescription = "不可用操作",
                                 enabled = false,
-                                icon = Icons.Outlined.Refresh,
+                                icon = R.drawable.ms_refresh,
                                 modifier = Modifier.testTag("subpage_disabled_btn")
                             )
                             BiliFloatingNavCircleButton(
                                 onClick = { busyClicks++ },
                                 contentDescription = "刷新列表",
                                 busy = true,
-                                icon = Icons.Outlined.Refresh,
+                                icon = R.drawable.ms_refresh,
                                 modifier = Modifier.testTag("subpage_busy_btn")
                             )
                         }

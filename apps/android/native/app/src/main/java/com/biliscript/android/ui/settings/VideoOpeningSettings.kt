@@ -4,9 +4,6 @@ import android.content.ComponentName
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -22,8 +19,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import com.biliscript.android.R
 import com.biliscript.android.VideoDelivery
 import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.export.TargetApp
@@ -65,7 +64,7 @@ private fun VideoTargetIcon(component: ComponentName?) {
     val modifier = Modifier.size(size)
     val tint = BiliScriptTheme.colors.textSecondary
     if (component == null) {
-        Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, modifier = modifier, tint = tint)
+        Icon(painterResource(R.drawable.ms_help), contentDescription = null, modifier = modifier, tint = tint)
         return
     }
     val packageManager = LocalContext.current.packageManager
@@ -79,7 +78,7 @@ private fun VideoTargetIcon(component: ComponentName?) {
     }
     val bitmap = icon
     if (bitmap == null) {
-        Icon(Icons.Outlined.Apps, contentDescription = null, modifier = modifier, tint = tint)
+        Icon(painterResource(R.drawable.ms_apps), contentDescription = null, modifier = modifier, tint = tint)
     } else {
         Image(bitmap, contentDescription = null, modifier = modifier.testTag("video_target_icon"))
     }

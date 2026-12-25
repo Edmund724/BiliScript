@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -54,6 +52,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
 import com.biliscript.android.ui.richmedia.RichMediaSegment
@@ -110,7 +109,7 @@ internal fun OverviewIntro(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
-                Icon(Icons.Outlined.Lightbulb, null, tint = colors.accent, modifier = Modifier.size(19.dp))
+                Icon(painterResource(R.drawable.ms_lightbulb), null, tint = colors.accent, modifier = Modifier.size(19.dp))
                 Text("核心结论", color = colors.textPrimary, style = BiliScriptTheme.typography.strongTitle)
             }
             OverviewText(text, tag, streaming = streaming)
@@ -141,7 +140,7 @@ internal fun OverviewTime(seconds: Double, onJump: (Double) -> Unit, modifier: M
                 .padding(vertical = BiliScriptSpacing.detail).padding(end = BiliScriptSpacing.related),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Outlined.PlayArrow, null, tint = color, modifier = Modifier.size(19.dp))
+            Icon(painterResource(R.drawable.ms_play_arrow), null, tint = color, modifier = Modifier.size(19.dp))
             Text(label, style = tabularNumberStyle(BiliScriptTheme.typography.strongTitle), color = color, maxLines = 1)
         }
     }

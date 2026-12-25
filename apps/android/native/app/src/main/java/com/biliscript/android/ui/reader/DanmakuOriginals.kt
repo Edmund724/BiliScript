@@ -6,9 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,10 +16,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.model.optDoubleOrNull
 import com.biliscript.android.model.optNullableInt
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -81,7 +80,7 @@ internal fun DanmakuOriginals(digest: JSONObject, onJumpToBilibili: (Double) -> 
         ) {
             Text("合并弹幕原文", color = colors.textSecondary, style = MaterialTheme.typography.labelLarge)
             Icon(
-                if (expanded) Icons.Outlined.ExpandMore else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                painterResource(if (expanded) R.drawable.ms_expand_more else R.drawable.ms_keyboard_arrow_right),
                 contentDescription = null,
                 tint = colors.textSecondary,
                 modifier = Modifier.size(18.dp)

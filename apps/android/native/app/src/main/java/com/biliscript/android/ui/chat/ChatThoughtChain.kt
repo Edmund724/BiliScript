@@ -22,10 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -53,6 +50,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.model.ChatToolStep
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -197,14 +195,14 @@ internal fun ChatProcess(
                 ChatProcessDuration(seconds, running = elapsedMs == null)
             } else {
                 Icon(
-                    imageVector = Icons.Outlined.Schedule,
+                    painter = painterResource(R.drawable.ms_schedule),
                     contentDescription = "处理过程",
                     tint = colors.textSecondary,
                     modifier = Modifier.size(16.dp)
                 )
             }
             Icon(
-                imageVector = if (expanded) Icons.Outlined.ExpandMore else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                painter = painterResource(if (expanded) R.drawable.ms_expand_more else R.drawable.ms_keyboard_arrow_right),
                 contentDescription = null,
                 tint = colors.textSecondary,
                 modifier = Modifier.size(16.dp)

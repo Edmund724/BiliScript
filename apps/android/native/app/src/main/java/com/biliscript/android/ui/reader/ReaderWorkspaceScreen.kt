@@ -1,6 +1,7 @@
 package com.biliscript.android.ui.reader
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -15,6 +16,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
@@ -22,6 +24,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import com.biliscript.android.R
 import com.biliscript.android.ui.theme.LocalWindowFold
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -43,17 +46,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ClosedCaption
-import androidx.compose.material.icons.outlined.CloseFullscreen
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Subtitles
-import androidx.compose.material.icons.outlined.OpenInFull
-import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -773,7 +765,7 @@ private fun ShareFocusChatHeaderBar(
                 contentDescription = "关闭伴读",
                 modifier = Modifier.testTag("share_close_button")
             ) {
-                Icon(Icons.Outlined.Close, contentDescription = null)
+                Icon(painterResource(R.drawable.ms_close), contentDescription = null)
             }
             val context = LocalContext.current
             BiliTouchIconButton(
@@ -781,7 +773,7 @@ private fun ShareFocusChatHeaderBar(
                 contentDescription = "实时字幕",
                 modifier = Modifier.testTag("share_live_caption_button")
             ) {
-                Icon(Icons.Outlined.ClosedCaption, contentDescription = null)
+                Icon(painterResource(R.drawable.ms_closed_caption), contentDescription = null)
             }
             if (sheetIsFullscreen) {
                 BiliTouchIconButton(
@@ -791,7 +783,7 @@ private fun ShareFocusChatHeaderBar(
                     modifier = Modifier.testTag("reader_chat_history_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.History,
+                        painter = painterResource(R.drawable.ms_history),
                         contentDescription = null,
                         modifier = Modifier.size(20.dp)
                     )
@@ -834,11 +826,7 @@ private fun SheetFullscreenOrTransferButton(
             modifier = Modifier.testTag("reader_toggle_fullscreen_button")
         ) {
             Icon(
-                imageVector = if (sheetIsFullscreen) {
-                    Icons.Outlined.CloseFullscreen
-                } else {
-                    Icons.Outlined.OpenInFull
-                },
+                painter = painterResource(if (sheetIsFullscreen) R.drawable.ms_close_fullscreen else R.drawable.ms_open_in_full),
                 contentDescription = null,
                 modifier = Modifier.size(iconSize)
             )
@@ -850,7 +838,7 @@ private fun SheetFullscreenOrTransferButton(
             modifier = Modifier.testTag("reader_transfer_main_button")
         ) {
             Icon(
-                imageVector = Icons.Outlined.OpenInFull,
+                painter = painterResource(R.drawable.ms_open_in_full),
                 contentDescription = null,
                 modifier = Modifier.size(iconSize)
             )
@@ -874,7 +862,7 @@ private fun VideoChatActions(
         Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
             VideoChatAction(
                 label = "原视频",
-                icon = Icons.Outlined.SmartDisplay,
+                icon = R.drawable.ms_smart_display,
                 showLabel = showLabels,
                 enabled = enabled,
                 tag = "reader_open_bilibili_button",
@@ -883,7 +871,7 @@ private fun VideoChatActions(
             if (showSwitch) {
                 VideoChatAction(
                     label = if (showingSubtitles) "对话" else "字幕",
-                    icon = if (showingSubtitles) Icons.Outlined.Forum else Icons.Outlined.Subtitles,
+                    icon = if (showingSubtitles) R.drawable.ms_forum else R.drawable.ms_subtitles,
                     showLabel = showLabels,
                     enabled = enabled,
                     tag = "reader_switch_tab_button",
@@ -897,7 +885,7 @@ private fun VideoChatActions(
 @Composable
 private fun VideoChatAction(
     label: String,
-    icon: ImageVector,
+    @DrawableRes icon: Int,
     showLabel: Boolean,
     enabled: Boolean,
     tag: String,
@@ -914,7 +902,7 @@ private fun VideoChatAction(
             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null)
+            Icon(painterResource(icon), contentDescription = null)
             if (showLabel) Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
@@ -951,7 +939,7 @@ private fun MultiPageChip(
                 maxLines = 1
             )
             Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
+                painter = painterResource(R.drawable.ms_keyboard_arrow_down),
                 contentDescription = null,
                 tint = colors.accent,
                 modifier = Modifier.size(16.dp)

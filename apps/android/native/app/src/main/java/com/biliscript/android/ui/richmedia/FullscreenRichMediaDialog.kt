@@ -13,9 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,11 +33,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.biliscript.android.R
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliTouchIconButton
@@ -141,7 +140,7 @@ fun FullscreenRichMediaDialog(
                             modifier = Modifier.testTag(TAG_FULLSCREEN_RICH_MEDIA_RESET)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.RestartAlt,
+                                painter = painterResource(R.drawable.ms_restart_alt),
                                 contentDescription = null
                             )
                         }
@@ -151,7 +150,7 @@ fun FullscreenRichMediaDialog(
                             modifier = Modifier.testTag(TAG_FULLSCREEN_RICH_MEDIA_CLOSE)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Close,
+                                painter = painterResource(R.drawable.ms_close),
                                 contentDescription = null
                             )
                         }

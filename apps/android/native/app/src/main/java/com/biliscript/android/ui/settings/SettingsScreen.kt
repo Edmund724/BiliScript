@@ -3,6 +3,7 @@ package com.biliscript.android.ui.settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,15 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -58,9 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -69,6 +61,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.biliscript.android.R
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.export.BackupInspection
 import com.biliscript.android.export.CONFIG_BACKUP_MIME_TYPE
@@ -638,15 +631,16 @@ internal fun SettingsScreen(
     }
 }
 
-private fun settingsSectionIcon(section: SettingsSection): ImageVector = when (section) {
-    SettingsSection.AI_PROVIDERS -> Icons.Outlined.AutoAwesome
-    SettingsSection.SUBTITLE_RECOGNITION -> Icons.Outlined.GraphicEq
-    SettingsSection.APPEARANCE -> Icons.Outlined.Palette
-    SettingsSection.OVERVIEW_CHAT -> Icons.Outlined.Forum
-    SettingsSection.SUBTITLE -> Icons.Outlined.Subtitles
-    SettingsSection.STORAGE -> Icons.Outlined.Storage
-    SettingsSection.TRANSFER -> Icons.Outlined.QrCodeScanner
-    SettingsSection.ABOUT -> Icons.Outlined.Info
+@DrawableRes
+private fun settingsSectionIcon(section: SettingsSection): Int = when (section) {
+    SettingsSection.AI_PROVIDERS -> R.drawable.ms_auto_awesome
+    SettingsSection.SUBTITLE_RECOGNITION -> R.drawable.ms_graphic_eq
+    SettingsSection.APPEARANCE -> R.drawable.ms_palette
+    SettingsSection.OVERVIEW_CHAT -> R.drawable.ms_forum
+    SettingsSection.SUBTITLE -> R.drawable.ms_subtitles
+    SettingsSection.STORAGE -> R.drawable.ms_storage
+    SettingsSection.TRANSFER -> R.drawable.ms_qr_code_scanner
+    SettingsSection.ABOUT -> R.drawable.ms_info
 }
 
 @Composable
@@ -743,7 +737,7 @@ private fun SettingsMasterRail(
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
                         Icon(
-                            imageVector = settingsSectionIcon(section),
+                            painter = painterResource(settingsSectionIcon(section)),
                             contentDescription = null,
                             tint = if (isSelected) colors.tintedAccentText else colors.textSecondary,
                             modifier = Modifier.size(18.dp)

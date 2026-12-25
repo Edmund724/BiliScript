@@ -22,11 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,10 +51,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
 import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -365,11 +362,7 @@ private fun MarkdownBlockView(
                     ) {
                         DisableSelection {
                             Icon(
-                                imageVector = if (task.checked) {
-                                    Icons.Outlined.CheckBox
-                                } else {
-                                    Icons.Outlined.CheckBoxOutlineBlank
-                                },
+                                painter = painterResource(if (task.checked) R.drawable.ms_check_box else R.drawable.ms_check_box_outline_blank),
                                 contentDescription = if (task.checked) "已完成" else "未完成",
                                 tint = if (task.checked) colors.success else colors.textFaint,
                                 modifier = Modifier
@@ -586,7 +579,7 @@ internal fun CodeBlockView(
                             modifier = Modifier.testTag(TAG_MARKDOWN_CODE_COPY)
                         ) {
                             Icon(
-                                imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                painter = painterResource(if (copied) R.drawable.ms_check else R.drawable.ms_content_copy),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )

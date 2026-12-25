@@ -11,12 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,8 +21,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -69,7 +65,7 @@ private fun FollowUpRow(item: ChatFollowUp, actions: ChatFollowUpActions) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            if (item.steer) Icons.Outlined.ArrowUpward else Icons.Outlined.Schedule,
+            painterResource(if (item.steer) R.drawable.ms_arrow_upward else R.drawable.ms_schedule),
             contentDescription = if (item.paused) "已暂停" else if (item.steer) "立即发送" else "排队",
             tint = if (item.paused) colors.textFaint else colors.textSecondary,
             modifier = Modifier.size(16.dp)
@@ -104,26 +100,26 @@ private fun FollowUpRow(item: ChatFollowUp, actions: ChatFollowUpActions) {
             BiliTouchIconButton(
                 onClick = { actions.update(item, item.copy(draft = edited, editing = null)) },
                 contentDescription = "保存修改", enabled = edited.hasPayload, tint = colors.accent
-            ) { Icon(Icons.Outlined.Check, null, Modifier.size(18.dp)) }
+            ) { Icon(painterResource(R.drawable.ms_check), null, Modifier.size(18.dp)) }
             BiliTouchIconButton(
                 onClick = { actions.update(item, item.copy(editing = null)) },
                 contentDescription = "取消修改", tint = colors.textSecondary
-            ) { Icon(Icons.Outlined.Close, null, Modifier.size(18.dp)) }
+            ) { Icon(painterResource(R.drawable.ms_close), null, Modifier.size(18.dp)) }
         } else {
             if (!item.steer || item.paused) {
                 BiliTouchIconButton(
                     onClick = { actions.update(item, item.copy(steer = true, paused = false)) },
                     contentDescription = "改为立即发送", tint = colors.accent
-                ) { Icon(Icons.Outlined.ArrowUpward, null, Modifier.size(18.dp)) }
+                ) { Icon(painterResource(R.drawable.ms_arrow_upward), null, Modifier.size(18.dp)) }
             }
             BiliTouchIconButton(
                 onClick = { actions.update(item, item.copy(editing = draft.text)) },
                 contentDescription = "编辑待发消息", tint = colors.textSecondary
-            ) { Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp)) }
+            ) { Icon(painterResource(R.drawable.ms_edit), null, Modifier.size(18.dp)) }
             BiliTouchIconButton(
                 onClick = { actions.update(item, null) },
                 contentDescription = "删除待发消息", tint = colors.textSecondary
-            ) { Icon(Icons.Outlined.Close, null, Modifier.size(18.dp)) }
+            ) { Icon(painterResource(R.drawable.ms_close), null, Modifier.size(18.dp)) }
         }
     }
 }

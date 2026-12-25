@@ -1,6 +1,8 @@
 package com.biliscript.android.ui.home
 
 import android.view.KeyEvent
+import androidx.compose.ui.res.painterResource
+import com.biliscript.android.R
 import com.biliscript.android.ui.navigation.CtrlShortcut
 
 import androidx.activity.compose.BackHandler
@@ -48,15 +50,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -540,7 +533,7 @@ private fun HomeOmniBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Outlined.Link,
+                painter = painterResource(R.drawable.ms_link),
                 contentDescription = null,
                 tint = colors.textFaint,
                 modifier = Modifier.size(20.dp)
@@ -641,7 +634,7 @@ private fun HomeOmniBar(
                             tint = colors.textSecondary
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Close,
+                                painter = painterResource(R.drawable.ms_close),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -681,7 +674,7 @@ private fun HomeOmniBar(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = Icons.Outlined.ArrowUpward,
+                                    painter = painterResource(R.drawable.ms_arrow_upward),
                                     contentDescription = null,
                                     tint = colors.onAccent,
                                     modifier = Modifier.size(20.dp)
@@ -756,7 +749,7 @@ private fun HomeHistorySectionBar(
                         tint = colors.textSecondary,
                         modifier = Modifier.testTag("home_history_search_toggle")
                     ) {
-                        Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(painterResource(R.drawable.ms_search), contentDescription = null, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -781,11 +774,7 @@ private fun HomeHistorySectionBar(
             modifier = Modifier.testTag("home_view_mode_toggle")
         ) {
             Icon(
-                imageVector = if (isBookshelfView) {
-                    Icons.AutoMirrored.Outlined.FormatListBulleted
-                } else {
-                    Icons.Outlined.GridView
-                },
+                painter = painterResource(if (isBookshelfView) R.drawable.ms_format_list_bulleted else R.drawable.ms_grid_view),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp)
             )
@@ -820,7 +809,7 @@ private fun HistorySearchField(
             contentDescription = "退出搜索",
             tint = colors.textSecondary
         ) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(painterResource(R.drawable.ms_arrow_back), contentDescription = null, modifier = Modifier.size(20.dp))
         }
         BasicTextField(
             value = keyword,
@@ -860,7 +849,7 @@ private fun HistorySearchField(
                 tint = colors.textSecondary,
                 modifier = Modifier.testTag("home_history_filter_clear")
             ) {
-                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(painterResource(R.drawable.ms_close), contentDescription = null, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -1085,7 +1074,7 @@ internal fun VideoCoverThumbnail(
                 modifier = Modifier.padding(horizontal = BiliScriptSpacing.related)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Tv,
+                    painter = painterResource(R.drawable.ms_tv),
                     contentDescription = null,
                     tint = colors.textFaint,
                     modifier = Modifier.size(if (fallbackCode != null) 24.dp else 18.dp)

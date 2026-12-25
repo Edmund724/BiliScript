@@ -32,10 +32,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,6 +70,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -84,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
@@ -217,7 +215,7 @@ internal fun UnifiedChatTab(
                             minHeight = 46.dp,
                             leading = {
                                 Icon(
-                                    imageVector = Icons.Outlined.Search,
+                                    painter = painterResource(R.drawable.ms_search),
                                     contentDescription = null,
                                     tint = colors.textFaint,
                                     modifier = Modifier.size(19.dp)
@@ -232,7 +230,7 @@ internal fun UnifiedChatTab(
                                         modifier = Modifier.testTag("unified_chat_drawer_search_clear")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.Close,
+                                            painter = painterResource(R.drawable.ms_close),
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -685,7 +683,7 @@ private fun UnifiedConversationDrawerRow(
                 modifier = Modifier.testTag("unified_chat_delete_${item.id}")
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
+                    painter = painterResource(R.drawable.ms_delete),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )

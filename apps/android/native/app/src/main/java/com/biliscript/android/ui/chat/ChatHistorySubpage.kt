@@ -14,9 +14,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,9 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.BiliEmptyStateText
@@ -82,7 +81,7 @@ internal fun ChatHistorySubpage(
                 onClick = onNewConversation,
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Outlined.Add,
+                        painter = painterResource(R.drawable.ms_add),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -180,7 +179,7 @@ internal fun ChatHistorySubpage(
                             modifier = Modifier.testTag("reader_conversation_delete_${item.id}")
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
+                                painter = painterResource(R.drawable.ms_delete),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )

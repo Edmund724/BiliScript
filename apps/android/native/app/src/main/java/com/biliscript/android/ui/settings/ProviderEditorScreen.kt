@@ -2,6 +2,8 @@ package com.biliscript.android.ui.settings
 
 import android.os.SystemClock
 import android.view.KeyEvent
+import androidx.compose.ui.res.painterResource
+import com.biliscript.android.R
 import com.biliscript.android.ui.navigation.CtrlShortcut
 
 import android.widget.Toast
@@ -28,10 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -1031,7 +1029,7 @@ internal fun ProviderEditorScreenContent(
                                         busy = fetchingModels,
                                         leadingIcon = {
                                             Icon(
-                                                imageVector = Icons.Outlined.Refresh,
+                                                painter = painterResource(R.drawable.ms_refresh),
                                                 contentDescription = null,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -1066,7 +1064,7 @@ internal fun ProviderEditorScreenContent(
                                         },
                                         leadingIcon = {
                                             Icon(
-                                                imageVector = Icons.Outlined.Add,
+                                                painter = painterResource(R.drawable.ms_add),
                                                 contentDescription = null,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -1129,7 +1127,7 @@ internal fun ProviderEditorScreenContent(
                                                         modifier = Modifier.weight(1f, fill = false)
                                                     )
                                                     Icon(
-                                                        imageVector = Icons.Outlined.Close,
+                                                        painter = painterResource(R.drawable.ms_close),
                                                         contentDescription = "移除 $modelId",
                                                         tint = colors.textSecondary,
                                                         modifier = Modifier.size(16.dp)

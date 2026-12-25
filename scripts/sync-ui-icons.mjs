@@ -143,6 +143,36 @@ function entries(sources) {
 }
 
 const checkOnly = process.argv.includes("--check");
+
+async function syncMaterialSymbols() {
+  const revision = "10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7";
+  const header = `<!-- Google Material Symbols ${revision}, Apache-2.0. Tint and mirroring adapted for BiliScript. -->`;
+  const main = path.join(rootDir, "apps/android/native/app/src/main");
+  const drawable = path.join(main, "res/drawable");
+  const names = new Set();
+  for (const file of fs.globSync("java/**/*.kt", { cwd: main })) {
+    const source = fs.readFileSync(path.join(main, file), "utf8");
+    for (const match of source.matchAll(/\bR\.drawable\.ms_(\w+)/g)) names.add(match[1]);
+  }
+  for (const file of fs.globSync("ms_*.xml", { cwd: drawable })) {
+    if (!names.has(file.slice(3, -4))) throw new Error(`Android 未引用 ${file}，请核对并移除多余的图标资源。`);
+  }
+  for (const name of names) {
+    const file = path.join(drawable, `ms_${name}.xml`);
+    if (fs.existsSync(file) && fs.readFileSync(file, "utf8").startsWith(header)) continue;
+    if (checkOnly) throw new Error(`Android 缺少当前版本的 ms_${name}.xml，请运行 pnpm icons:sync。`);
+    const url = `https://raw.githubusercontent.com/google/material-design-icons/${revision}/symbols/android/${name}/materialsymbolsoutlined/${name}_24px.xml`;
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`无法下载 Material Symbol ${name} (HTTP ${response.status})，请核对图标名和网络。`);
+    // Compose 负责着色。左右翻页键和复制图标保持固定方向。
+    let xml = (await response.text()).replace(/\n    android:tint="\?attr\/colorControlNormal"/, "");
+    if (["chevron_left", "chevron_right", "content_copy"].includes(name)) {
+      xml = xml.replace(/\n    android:autoMirrored="true"/, "");
+    }
+    syncFile(file, `${header}\n${xml.trim()}\n`);
+  }
+}
+
 function syncFile(file, expected) {
   if (!checkOnly) {
     fs.writeFileSync(file, expected, "utf8");
@@ -186,4 +216,5 @@ ${Object.entries(SOURCE_SITE_ICON_PATHS).map(([site, data]) => `    "${site}" to
 )
 `
 );
+await syncMaterialSymbols();
 console.log("UI icons are in sync.");

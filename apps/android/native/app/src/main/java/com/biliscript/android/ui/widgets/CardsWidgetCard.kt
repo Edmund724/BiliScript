@@ -18,12 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Autorenew
-import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.SaveAlt
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,9 +40,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.ReaderApplication
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
@@ -346,7 +342,7 @@ internal fun CardsWidgetCard(
                         modifier = Modifier.testTag(TAG_WIDGET_CARDS_PREV)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.ChevronLeft,
+                            painter = painterResource(R.drawable.ms_chevron_left),
                             contentDescription = null
                         )
                     }
@@ -362,7 +358,7 @@ internal fun CardsWidgetCard(
                             .testTag(TAG_WIDGET_CARDS_FLIP)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Autorenew,
+                            painter = painterResource(R.drawable.ms_autorenew),
                             contentDescription = null,
                             tint = colors.accent,
                             modifier = Modifier.size(18.dp)
@@ -386,7 +382,7 @@ internal fun CardsWidgetCard(
                         modifier = Modifier.testTag(TAG_WIDGET_CARDS_NEXT)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.ChevronRight,
+                            painter = painterResource(R.drawable.ms_chevron_right),
                             contentDescription = null
                         )
                     }
@@ -425,7 +421,7 @@ internal fun CardsWidgetCard(
                         },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Outlined.Share,
+                                painter = painterResource(R.drawable.ms_share),
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -449,7 +445,7 @@ internal fun CardsWidgetCard(
                         },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Outlined.SaveAlt,
+                                painter = painterResource(R.drawable.ms_download),
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )

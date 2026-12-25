@@ -10,11 +10,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -26,10 +21,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.biliscript.android.R
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliTouchIconButton
@@ -50,7 +47,7 @@ internal fun DiagramCard(title: String, content: @Composable (expanded: Boolean)
                 contentDescription = if (fullscreen) "关闭图解" else "放大图解",
                 tint = colors.textSecondary
             ) {
-                Icon(if (fullscreen) Icons.Outlined.Close else Icons.Outlined.OpenInFull, null)
+                Icon(painterResource(if (fullscreen) R.drawable.ms_close else R.drawable.ms_open_in_full), null)
             }
         }
     }
@@ -100,7 +97,7 @@ internal fun DiagramSelection(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (count > 1) {
             BiliTouchIconButton(onClick = { onSelect(index - 1) }, contentDescription = "上一项", enabled = index > 0) {
-                Icon(Icons.Outlined.ChevronLeft, null)
+                Icon(painterResource(R.drawable.ms_chevron_left), null)
             }
         }
         Text(
@@ -112,7 +109,7 @@ internal fun DiagramSelection(
         if (timestamp != null && seekLimit != null && timestamp <= seekLimit) WidgetTimestampPill(timestamp, onJumpToTime)
         if (count > 1) {
             BiliTouchIconButton(onClick = { onSelect(index + 1) }, contentDescription = "下一项", enabled = index < count - 1) {
-                Icon(Icons.Outlined.ChevronRight, null)
+                Icon(painterResource(R.drawable.ms_chevron_right), null)
             }
         }
     }

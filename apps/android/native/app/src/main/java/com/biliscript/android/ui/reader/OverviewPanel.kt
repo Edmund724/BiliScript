@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.reader
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -16,15 +17,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.painterResource
+import com.biliscript.android.R
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.ui.chat.speechTextFromMarkdown
 import com.biliscript.android.ui.chat.rememberChatSpeech
@@ -39,7 +38,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ActiveTaskItem
@@ -333,13 +331,13 @@ internal fun OverviewPanel(
                     ) {
                         OverviewTextAction(
                             text = "深入总结一次",
-                            icon = Icons.Outlined.Lightbulb,
+                            icon = R.drawable.ms_lightbulb,
                             onClick = onDeepGenerate,
                             modifier = Modifier.testTag("reader_overview_deep_generate")
                         )
                         OverviewTextAction(
                             text = if (hasSubtitles) "重新生成概览" else "转写并重新生成概览",
-                            icon = Icons.Outlined.Refresh,
+                            icon = R.drawable.ms_refresh,
                             onClick = onForceRefresh,
                             modifier = Modifier.testTag("reader_overview_refresh")
                         )
@@ -353,7 +351,7 @@ internal fun OverviewPanel(
 @Composable
 private fun OverviewTextAction(
     text: String,
-    icon: ImageVector,
+    @DrawableRes icon: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -368,7 +366,7 @@ private fun OverviewTextAction(
             .padding(horizontal = BiliScriptSpacing.related)
     ) {
         Icon(
-            imageVector = icon,
+            painter = painterResource(icon),
             contentDescription = null,
             tint = colors.textSecondary,
             modifier = Modifier.size(18.dp)
@@ -462,7 +460,7 @@ internal fun OverviewStop(isChainingAsr: Boolean, onCancel: () -> Unit) {
         onClick = onCancel,
         modifier = Modifier.testTag("reader_overview_cancel")
     ) {
-        Icon(Icons.Outlined.StopCircle, contentDescription = null, modifier = Modifier.size(26.dp))
+        Icon(painterResource(R.drawable.ms_stop_circle), contentDescription = null, modifier = Modifier.size(26.dp))
     }
 }
 

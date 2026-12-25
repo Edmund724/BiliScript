@@ -15,10 +15,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +38,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -52,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.ui.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -75,7 +73,7 @@ internal fun SettingsSearchButton(
         active = active
     ) {
         Icon(
-            imageVector = Icons.Outlined.Search,
+            painter = painterResource(R.drawable.ms_search),
             contentDescription = null
         )
     }
@@ -92,7 +90,7 @@ internal fun SettingsSearchCloseButton(
         modifier = modifier.testTag("settings_search_close_button")
     ) {
         Icon(
-            imageVector = Icons.Outlined.Close,
+            painter = painterResource(R.drawable.ms_close),
             contentDescription = null
         )
     }
@@ -178,7 +176,7 @@ internal fun SettingsSearchView(
             focusRequester = focusRequester,
             leading = {
                 Icon(
-                    imageVector = Icons.Outlined.Search,
+                    painter = painterResource(R.drawable.ms_search),
                     contentDescription = null,
                     tint = colors.textFaint,
                     modifier = Modifier.size(18.dp)
@@ -195,7 +193,7 @@ internal fun SettingsSearchView(
                         modifier = Modifier.testTag("settings_search_clear")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Close,
+                            painter = painterResource(R.drawable.ms_close),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -287,7 +285,7 @@ private fun SettingsSearchResultRow(
             )
         }
         Icon(
-            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            painter = painterResource(R.drawable.ms_keyboard_arrow_right),
             contentDescription = null,
             tint = if (selected) colors.accent else colors.textFaint,
             modifier = Modifier.size(18.dp)

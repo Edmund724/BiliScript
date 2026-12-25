@@ -2,6 +2,7 @@ package com.biliscript.android.ui.me
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,14 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.PersonOutline
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,12 +36,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.model.AuthAccountState
@@ -184,28 +178,28 @@ internal fun MeTabContent(
                 contentPadding = PaddingValues(0.dp)
             ) {
                 MeMenuRow(
-                    icon = Icons.Outlined.History,
+                    icon = R.drawable.ms_history,
                     title = "历史记录",
                     onClick = onOpenWatchHistory,
                     modifier = Modifier.testTag("me_item_history")
                 )
                 MeMenuDivider()
                 MeMenuRow(
-                    icon = Icons.Outlined.BookmarkBorder,
+                    icon = R.drawable.ms_bookmark,
                     title = "我的收藏",
                     onClick = onOpenFavorites,
                     modifier = Modifier.testTag("me_item_favorites")
                 )
                 MeMenuDivider()
                 MeMenuRow(
-                    icon = Icons.Outlined.Schedule,
+                    icon = R.drawable.ms_schedule,
                     title = "稍后再看",
                     onClick = onOpenWatchLater,
                     modifier = Modifier.testTag("me_item_watchlater")
                 )
                 MeMenuDivider()
                 MeMenuRow(
-                    icon = Icons.Outlined.Settings,
+                    icon = R.drawable.ms_settings,
                     title = "设置",
                     onClick = onOpenSettings,
                     modifier = Modifier.testTag("me_item_settings")
@@ -213,7 +207,7 @@ internal fun MeTabContent(
                 if (accountState is AuthAccountState.Authenticated) {
                     MeMenuDivider()
                     MeMenuRow(
-                        icon = Icons.AutoMirrored.Outlined.Logout,
+                        icon = R.drawable.ms_logout,
                         title = "退出登录",
                         onClick = onRequestLogout,
                         iconTint = colors.danger,
@@ -302,7 +296,7 @@ private fun MeAccountHeader(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.PersonOutline,
+                            painter = painterResource(R.drawable.ms_person),
                             contentDescription = null,
                             tint = colors.textSecondary,
                             modifier = Modifier.size(26.dp)
@@ -328,7 +322,7 @@ private fun MeAccountHeader(
                         )
                     }
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        painter = painterResource(R.drawable.ms_keyboard_arrow_right),
                         contentDescription = null,
                         tint = colors.textFaint,
                         modifier = Modifier.size(20.dp)
@@ -341,7 +335,7 @@ private fun MeAccountHeader(
 
 @Composable
 private fun MeMenuRow(
-    icon: ImageVector,
+    @DrawableRes icon: Int,
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -360,7 +354,7 @@ private fun MeMenuRow(
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         Icon(
-            imageVector = icon,
+            painter = painterResource(icon),
             contentDescription = null,
             tint = iconTint,
             modifier = Modifier.size(BiliMenuIconSize)
@@ -376,7 +370,7 @@ private fun MeMenuRow(
         if (showChevron) {
             Spacer(modifier = Modifier.size(BiliScriptSpacing.detail))
             Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                painter = painterResource(R.drawable.ms_keyboard_arrow_right),
                 contentDescription = null,
                 tint = colors.textFaint,
                 modifier = Modifier.size(20.dp)

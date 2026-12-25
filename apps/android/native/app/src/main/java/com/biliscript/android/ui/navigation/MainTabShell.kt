@@ -3,6 +3,7 @@ package com.biliscript.android.ui.navigation
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import android.view.KeyEvent
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.background
@@ -36,10 +37,6 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,18 +60,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.UnifiedChatController
 import com.biliscript.android.ui.chat.UnifiedChatTab
@@ -271,10 +269,11 @@ internal fun MainTabShell(
     }
 }
 
-private fun MainTab.icon(): ImageVector = when (this) {
-    MainTab.COMPANION -> Icons.Outlined.SmartDisplay
-    MainTab.CHAT -> Icons.Outlined.Forum
-    MainTab.ME -> Icons.Outlined.Person
+@DrawableRes
+private fun MainTab.icon(): Int = when (this) {
+    MainTab.COMPANION -> R.drawable.ms_smart_display
+    MainTab.CHAT -> R.drawable.ms_forum
+    MainTab.ME -> R.drawable.ms_person
 }
 
 private fun MainTab.testTagName(): String = when (this) {
@@ -375,7 +374,7 @@ private fun FloatingBottomNavItem(
         verticalArrangement = Arrangement.Center
     ) {
         Icon(
-            imageVector = tab.icon(),
+            painter = painterResource(tab.icon()),
             contentDescription = tab.label,
             tint = iconTint,
             modifier = Modifier.size(21.dp)
@@ -458,7 +457,7 @@ private fun MainTabNavItem(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = tab.icon(),
+                painter = painterResource(tab.icon()),
                 contentDescription = tab.label,
                 tint = contentColor,
                 modifier = Modifier.size(22.dp)

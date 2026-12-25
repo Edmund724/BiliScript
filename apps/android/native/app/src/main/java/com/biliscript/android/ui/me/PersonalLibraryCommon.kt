@@ -25,11 +25,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -55,6 +50,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.res.painterResource
+import com.biliscript.android.R
 import com.biliscript.android.ui.navigation.CtrlShortcut
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
@@ -170,7 +167,7 @@ internal fun MeSubpageScaffold(
                     contentDescription = refreshContentDescription,
                     enabled = !refreshing,
                     busy = refreshing,
-                    icon = Icons.Outlined.Refresh,
+                    icon = R.drawable.ms_refresh,
                     modifier = if (!refreshTestTag.isNullOrEmpty()) {
                         Modifier.testTag(refreshTestTag)
                     } else {
@@ -323,7 +320,7 @@ internal fun MeLoginRequiredContent(
             onClick = onOpenOfficialWeb,
             leadingIcon = {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                    painter = painterResource(R.drawable.ms_open_in_new),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
@@ -372,7 +369,7 @@ internal fun MeLibrarySearchField(
         minHeight = 46.dp,
         leading = {
             Icon(
-                imageVector = Icons.Outlined.Search,
+                painter = painterResource(R.drawable.ms_search),
                 contentDescription = null,
                 tint = colors.textFaint,
                 modifier = Modifier.size(19.dp)
@@ -387,7 +384,7 @@ internal fun MeLibrarySearchField(
                     modifier = Modifier.testTag(clearTestTag)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Close,
+                        painter = painterResource(R.drawable.ms_close),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )

@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -60,7 +58,7 @@ internal fun ProviderLogo(
         .size(boxSize)
         .padding((boxSize - markSize) / 2)
     when (logo) {
-        null -> Icon(Icons.Outlined.Language, contentDescription = null, modifier = modifier, tint = colors.textSecondary)
+        null -> Icon(painterResource(R.drawable.ms_language), contentDescription = null, modifier = modifier, tint = colors.textSecondary)
         R.drawable.provider_kimi -> Box(modifier) {
             Icon(painterResource(logo), null, Modifier.fillMaxSize(), tint = colors.textPrimary)
             Icon(painterResource(R.drawable.provider_kimi_dot), null, Modifier.fillMaxSize(), tint = Color.Unspecified)

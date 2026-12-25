@@ -36,17 +36,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -87,6 +76,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -108,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.biliscript.android.R
 import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
@@ -349,7 +340,7 @@ internal fun ChatComposerBar(
                                     modifier = Modifier.testTag("chat_composer_image_remove_${img.id}")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Close,
+                                        painter = painterResource(R.drawable.ms_close),
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -390,7 +381,7 @@ internal fun ChatComposerBar(
                                     modifier = Modifier.testTag("chat_composer_file_remove_${file.id}")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Close,
+                                        painter = painterResource(R.drawable.ms_close),
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -490,7 +481,7 @@ internal fun ChatComposerBar(
                                 modifier = Modifier.testTag("chat_dictation_toggle"),
                                 onClick = ::startByTap
                             ) {
-                                Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(21.dp))
+                                Icon(painterResource(R.drawable.ms_mic), contentDescription = null, modifier = Modifier.size(21.dp))
                             }
                         }
                     }
@@ -535,7 +526,7 @@ internal fun ChatComposerBar(
                                     .background(if (toolsMenuOpen) colors.hoverFill else Color.Transparent)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Add,
+                                    painter = painterResource(R.drawable.ms_add),
                                     contentDescription = null,
                                     tint = when {
                                         hasActiveTools -> colors.accent
@@ -557,7 +548,7 @@ internal fun ChatComposerBar(
                             DropdownMenuItem(
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Outlined.Image,
+                                        painter = painterResource(R.drawable.ms_image),
                                         contentDescription = null,
                                         tint = if (draft.images.isNotEmpty()) colors.accent else colors.textSecondary,
                                         modifier = Modifier.size(18.dp)
@@ -586,7 +577,7 @@ internal fun ChatComposerBar(
                             DropdownMenuItem(
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Outlined.AttachFile,
+                                        painter = painterResource(R.drawable.ms_attach_file),
                                         contentDescription = null,
                                         tint = if (draft.attachments.isNotEmpty()) colors.accent else colors.textSecondary,
                                         modifier = Modifier.size(18.dp)
@@ -666,7 +657,7 @@ internal fun ChatComposerBar(
                                     )
                                 }
                                 Icon(
-                                    imageVector = Icons.Outlined.ExpandMore,
+                                    painter = painterResource(R.drawable.ms_expand_more),
                                     contentDescription = null,
                                     tint = colors.textFaint,
                                     modifier = Modifier
@@ -743,7 +734,7 @@ internal fun ChatComposerBar(
                                                         )
                                                         if (isSelected) {
                                                             Icon(
-                                                                imageVector = Icons.Outlined.Check,
+                                                                painter = painterResource(R.drawable.ms_check),
                                                                 contentDescription = null,
                                                                 tint = colors.accent,
                                                                 modifier = Modifier
@@ -807,7 +798,7 @@ internal fun ChatComposerBar(
                                     .background(colors.dangerSoft)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Stop,
+                                    painter = painterResource(R.drawable.ms_stop),
                                     contentDescription = null,
                                     tint = colors.danger,
                                     modifier = Modifier.size(18.dp)
@@ -823,7 +814,7 @@ internal fun ChatComposerBar(
                             modifier = Modifier.testTag("reader_chat_send_opposite")
                         ) {
                             Icon(
-                                if (followUps.steerByDefault) Icons.Outlined.Schedule else Icons.Outlined.ArrowUpward,
+                                painterResource(if (followUps.steerByDefault) R.drawable.ms_schedule else R.drawable.ms_arrow_upward),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -862,7 +853,7 @@ internal fun ChatComposerBar(
                                     .background(circleBg)
                             ) {
                                 Icon(
-                                    imageVector = if (queue) Icons.Outlined.Schedule else Icons.Outlined.ArrowUpward,
+                                    painter = painterResource(if (queue) R.drawable.ms_schedule else R.drawable.ms_arrow_upward),
                                     contentDescription = null,
                                     tint = iconTint,
                                     modifier = Modifier.size(18.dp)
