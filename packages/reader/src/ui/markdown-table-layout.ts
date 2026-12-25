@@ -199,7 +199,6 @@ function resolveShellMetrics(shell: HTMLElement, table: HTMLTableElement): { wid
       }
     }
   }
-  // 弹窗随内容收窄，用可展开的宽度判断是否需要卡片，避免短表因自身宽度小而切换布局。
   const card = shell.closest<HTMLElement>(TABLE_DIALOG_CARD_SELECTOR);
   const dialog = card?.parentElement;
   if (view && card && dialog?.clientWidth) {
