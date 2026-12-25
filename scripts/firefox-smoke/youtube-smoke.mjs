@@ -1524,7 +1524,7 @@ export async function runYoutubeSmoke({
       closedState
     );
 
-    const allOk = checks.length === 6 && checks.every((c) => c.ok);
+    const allOk = checks.length === 7 && checks.every((c) => c.ok);
     return {
       ok: allOk,
       status: allOk ? "passed" : "failed",

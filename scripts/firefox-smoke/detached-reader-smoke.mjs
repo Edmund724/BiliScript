@@ -850,7 +850,7 @@ async function toggleBrowserPip(client) {
       type: "key",
       actions: [
         { type: "keyDown", value: accel }, { type: "keyDown", value: "\uE008" },
-        { type: "keyDown", value: "}" }, { type: "keyUp", value: "}" },
+        { type: "keyDown", value: "]" }, { type: "keyUp", value: "]" },
         { type: "keyUp", value: "\uE008" }, { type: "keyUp", value: accel }
       ]
     }] });
@@ -868,12 +868,16 @@ async function waitForPipClosed(client) {
   }
 }
 
+function waitForReaderSubtitles(client, label) {
+  return waitFor(label, () => client.executeSync(`
+    return document.getElementById("biliscript-reading-view")?.textContent.includes("Firefox独立窗口冒烟字幕第一句");
+  `));
+}
+
 async function checkVideoPip(client) {
   await client.send("WebDriver:Navigate", { url: `https://www.bilibili.com/video/${PIP_BVID}/` });
   await findAndClick(client, "#biliscript-script-button", "F6-prepare");
-  await waitFor("F6 subtitle ready", () => client.executeSync(`
-    return document.getElementById("biliscript-reading-view")?.textContent.includes("Firefox 独立窗口冒烟字幕第一句");
-  `));
+  await waitForReaderSubtitles(client, "F6 subtitle ready");
   await findAndClick(client, "#biliscript-reading-close-btn", "F6-close-reader");
   await client.executeSync(`
     const video = document.querySelector("video");
@@ -899,7 +903,24 @@ async function checkVideoPip(client) {
     native.mode = "showing";
   `);
   await findAndClick(client, ".bpx-player-ctrl-subtitle-result", "F6-player");
-  await findAndClick(client, ".biliscript-interpret-menu-switch", "F6-dual");
+  const point = await waitFor("F6 bilingual switch ready", () => client.executeSync(`
+    const el = document.querySelector('.biliscript-interpret-menu-switch[aria-checked="false"] > span');
+    if (!el || !document.querySelector('[data-biliscript-subtitle-active="true"]')) return null;
+    const menu = el.closest(".biliscript-interpret-menu");
+    if (menu?.getAnimations().some(a => a.playState === "running")) return null;
+    const box = el.getBoundingClientRect();
+    const x = Math.round(box.left + box.width / 4);
+    const y = Math.round(box.top + box.height / 2);
+    return box.width > 0 && box.height > 0 && el.contains(document.elementFromPoint(x, y)) && { x, y };
+  `));
+  await client.send("WebDriver:PerformActions", { actions: [{
+    type: "pointer", id: "fx-bilingual", parameters: { pointerType: "mouse" },
+    actions: [
+      { type: "pointerMove", origin: "viewport", ...point },
+      { type: "pointerDown", button: 0 },
+      { type: "pointerUp", button: 0 }
+    ]
+  }] });
   await waitFor("F6 active pair before PiP", () => client.executeSync(`
     const video = document.querySelector("video");
     const track = Array.from(video.textTracks).find(t => t.label === "BiliScript");
@@ -1057,12 +1078,7 @@ export async function runDetachedReaderSmoke({
     record("fx-content-script-and-reader-open-on-bilibili-scope", Boolean(f1State?.ready), f1State);
 
     stepTag = "F1b-stream-overview";
-    await waitFor("F1b subtitles ready", async () =>
-      client.executeSync(`
-        const v = document.getElementById("biliscript-reading-view");
-        return Boolean(v && (v.textContent || "").includes("Firefox 独立窗口冒烟字幕第一句"));
-      `)
-    );
+    await waitForReaderSubtitles(client, "F1b subtitles ready");
     await findAndClick(client, "#biliscript-reading-tab-overview", "F1b-overview-tab");
     const overviewState = await waitFor("F1b overview stream result", async () =>
       client.executeSync(`
