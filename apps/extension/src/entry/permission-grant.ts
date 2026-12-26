@@ -158,6 +158,57 @@ function describeOptionalPermission(permission: OptionalApiPermission): string {
   return OPTIONAL_PERMISSION_LABELS[permission] || permission;
 }
 
+function bindMicrophoneGrant(allow: HTMLButtonElement, cancel: HTMLButtonElement, reason: Element): void {
+  const close = () => window.close();
+  cancel.addEventListener("click", close);
+  window.addEventListener("keydown", event => {
+    if (event.key === "Escape") close();
+  });
+
+  function showBlocked(): void {
+    reason.textContent = "麦克风已被阻止。请在设置中允许访问，再回到侧栏录音。";
+    allow.textContent = "打开设置";
+    allow.onclick = async () => {
+      const url = "chrome://settings/content/siteDetails?site=" + encodeURIComponent(location.origin);
+      try {
+        await chrome.tabs.create({ url });
+        close();
+      } catch {
+        reason.textContent = "无法打开设置，请在浏览器的麦克风设置中允许 BiliScript 使用麦克风。";
+      }
+    };
+  }
+
+  const permission = navigator.permissions.query({ name: "microphone" });
+  void permission.then(status => {
+    if (status.state === "denied") showBlocked();
+  });
+  reason.textContent = "授权后，回到侧栏再点一次麦克风开始录音。";
+  allow.textContent = "申请权限";
+  allow.onclick = async event => {
+    if (!event.isTrusted) return;
+    allow.disabled = true;
+    allow.setAttribute("aria-busy", "true");
+    allow.textContent = "等待授权…";
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      for (const track of stream.getTracks()) track.stop();
+      close();
+    } catch (error) {
+      allow.disabled = false;
+      allow.removeAttribute("aria-busy");
+      if ((await permission).state === "denied") {
+        showBlocked();
+        return;
+      }
+      reason.textContent = error instanceof DOMException && error.name === "NotAllowedError"
+        ? "未获得麦克风权限，请重试并在浏览器提示中选择「允许」。"
+        : "无法使用麦克风，请检查设备连接和系统麦克风权限后重试。";
+      allow.textContent = "重试";
+    }
+  };
+}
+
 export function initPermissionGrantPage(search = globalThis.location?.search ?? ""): void {
   syncPermissionGrantAppearance(document);
 
@@ -170,6 +221,14 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
   const cancelBtn = isHtmlButton(cancelNode) ? cancelNode : null;
   const statusEl = document.getElementById("permissionGrantStatus");
   if (!originsList || !allowBtn || !cancelBtn) {
+    return;
+  }
+
+  if (search === "?microphone=1" && __BILISCRIPT_TARGET__ === "chromium" && titleEl && reasonEl) {
+    document.title = "BiliScript｜麦克风授权";
+    titleEl.textContent = "允许 BiliScript 使用麦克风";
+    originsList.remove();
+    bindMicrophoneGrant(allowBtn, cancelBtn, reasonEl);
     return;
   }
 

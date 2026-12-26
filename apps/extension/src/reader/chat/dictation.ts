@@ -3,6 +3,8 @@ import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { dispatchCrossDocEvent } from "@biliscript/reader/shared/cross-doc";
 import { confirmDialog, dismissConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { prepareDictation, confirmDictation, transcribeDictation } from "../../asr/dictation-client.js";
+import { PERMISSION_GRANT_PAGE_PATH } from "../../core/host-permissions.js";
+import { generalPanel } from "../../general/panel-link.js";
 import { recordDictation } from "../window/dictation-bridge.js";
 import { LIVE_BUSY, type CaptureUpdate } from "./dictation-capture.js";
 import { stopReadingSpeech } from "../speech.js";
@@ -35,6 +37,21 @@ interface Session {
 function formatTime(seconds: number): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   return pad(Math.floor(seconds / 60)) + ":" + pad(seconds % 60);
+}
+
+async function openMicrophoneGrant(signal: AbortSignal): Promise<void> {
+  const url = chrome.runtime.getURL(PERMISSION_GRANT_PAGE_PATH + "?microphone=1");
+  try {
+    const [existing] = await chrome.tabs.query({ url });
+    if (signal.aborted) return;
+    if (existing?.windowId !== undefined) {
+      await chrome.windows.update(existing.windowId, { focused: true });
+      return;
+    }
+    await chrome.windows.create({ url, type: "popup", width: 460, height: 320, focused: true });
+  } catch {
+    throw new Error("无法打开麦克风授权窗口，请重新打开侧栏后重试。");
+  }
 }
 
 async function decodeClip(audio: Blob, seconds: number): Promise<Float32Array> {
@@ -222,6 +239,15 @@ export function createChatDictation(deps: DictationDeps) {
           return;
         }
         await permission;
+      }
+      if (generalPanel() && __BILISCRIPT_TARGET__ === "chromium") {
+        const permission = await navigator.permissions.query({ name: "microphone" });
+        if (!ownsDraft(session)) return;
+        if (permission.state !== "granted") {
+          await openMicrophoneGrant(signal);
+          if (current === session) close();
+          return;
+        }
       }
       if (!ownsDraft(session)) return;
       if (deps.isLive()) throw new Error(LIVE_BUSY);

@@ -57,8 +57,76 @@ async function click(cdp, selector, label = "") {
     return r.width && r.height && el.contains(d.elementFromPoint(x,y)) &&
       document.elementFromPoint(x,y) === frame ? {x, y} : null;
   })()`)), { timeoutMs: 8000 });
+  await clickPoint(cdp, point);
+}
+
+async function clickPoint(cdp, point) {
   await cdp.send("Input.dispatchMouseEvent", { ...point, type: "mousePressed", button: "left", clickCount: 1 });
   await cdp.send("Input.dispatchMouseEvent", { ...point, type: "mouseReleased", button: "left", clickCount: 1 });
+}
+
+async function checkMicrophone(ctx, panel) {
+  const mic = ".chat-dictate";
+  const grantPath = "/entry/permission-grant.html?microphone=1";
+  const origin = await panel.evaluate("location.origin");
+  const idle = () => panel.evaluate(child('!input.readOnly && !d.querySelector("[data-dictating]")'));
+  const closed = () => panel.evaluate(`chrome.tabs.query({}).then(tabs => !tabs.some(tab => tab.url?.endsWith("${grantPath}")))`);
+  const setPermission = (origin, setting) => panel.send("Browser.setPermission", { permission: { name: "microphone" }, origin, setting });
+  async function grantWindow() {
+    await waitFor("为扩展单独申请麦克风", async () => !await closed(), { timeoutMs: 5000 });
+    const grant = await attach(ctx, grantPath);
+    await grant.send("Emulation.setDeviceMetricsOverride", { width: 460, height: 240, deviceScaleFactor: 1, mobile: false });
+    await waitFor("授权窗口就绪", () => grant.evaluate('document.title.includes("麦克风")'));
+    await waitFor("授权期间恢复编辑", idle);
+    return grant;
+  }
+  async function clickGrant(grant, id) {
+    const point = await waitFor("命中授权窗口按钮", () => grant.evaluate(`(() => {
+      const button = document.getElementById("${id}");
+      const r = button.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return r.width && r.height && !button.disabled && button.contains(document.elementFromPoint(x, y)) ? {x, y} : null;
+    })()`));
+    await clickPoint(grant, point);
+  }
+  await setPermission(new URL(source).origin, "granted");
+  await click(panel, "#biliscript-reading-chat-input");
+  await panel.send("Input.insertText", { text: "录音前的草稿" });
+  await click(panel, mic);
+  await click(panel, ".confirm-dialog-confirm");
+  const first = await grantWindow();
+  await screenshot(first, path.join(out, "microphone-grant.png"));
+  await clickGrant(first, "permissionGrantCancelBtn");
+  await waitFor("取消授权", closed);
+  check("网页获准后仍需单独授权，取消保留草稿", await panel.evaluate(child('input.value === "录音前的草稿" && !input.readOnly')));
+
+  await click(panel, mic);
+  const grant = await grantWindow();
+  await setPermission(origin, "denied");
+  await clickGrant(grant, "permissionGrantAllowBtn");
+  await waitFor("拒绝后提供设置入口", () => grant.evaluate('document.getElementById("permissionGrantAllowBtn").textContent === "打开设置"'));
+  await screenshot(grant, path.join(out, "microphone-blocked.png"));
+  await clickGrant(grant, "permissionGrantCancelBtn");
+  await waitFor("关闭拒绝提示", closed);
+  check("拒绝授权后保持待机", await idle());
+
+  await panel.send("Browser.resetPermissions");
+  await click(panel, mic);
+  const retry = await grantWindow();
+  await setPermission(origin, "granted");
+  await clickGrant(retry, "permissionGrantAllowBtn");
+  await waitFor("授权完成后关闭窗口", closed);
+  check("授权完成后不会自动录音", await idle());
+  await click(panel, mic);
+  await waitFor("再次点击后开始录音", () => panel.evaluate(child('!!d.querySelector("[data-dictating=recording]")')));
+  check("已授权时不再打开窗口", await closed());
+  await click(panel, ".chat-dictation-cancel");
+  await waitFor("取消录音后恢复编辑", idle);
+  check("取消录音保留原草稿", await panel.evaluate(child('input.value === "录音前的草稿"')));
+  await panel.evaluate(child("input.select()"));
+  await panel.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+  await panel.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+  await panel.send("Browser.resetPermissions");
 }
 
 async function send(cdp, text, n) {
@@ -232,7 +300,7 @@ async function checkMultiplePages(ctx, panel, worker) {
 }
 
 try {
-  await withBrowser({ muted: true }, async ctx => {
+  await withBrowser({ muted: true, extraArgs: ["--use-fake-device-for-media-stream"] }, async ctx => {
     const { cdp: initial } = await attachPage(ctx.browser);
     const worker = createWorkerSession({ pageCdp: initial, browser: ctx.browser });
     await worker.ensureAlive();
@@ -281,6 +349,7 @@ try {
       await waitFor("网页共享", () => panel.evaluate(child('d.querySelector(".general-page-chip")?.textContent.includes("海洋观察")')));
       check("原生侧栏宿主直接打开通用对话", await panel.evaluate(child('input && !d.querySelector(".biliscript-reading-tabs").getClientRects().length')));
       await screenshot(panel, path.join(out, "ready.png"));
+      await checkMicrophone(ctx, panel);
       await checkCrop(panel, cdp);
       const offscreen = await attach(ctx, "/entry/offscreen.html");
       await offscreen.send("Fetch.enable", { patterns: [{ urlPattern: "https://api.openai.com/*" }] });
