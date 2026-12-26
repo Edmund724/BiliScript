@@ -139,16 +139,34 @@ async function openSubtitles(cdp) {
   await click(cdp, "#biliscript-reading-tab-subtitle");
 }
 
-async function fonts(cdp) {
-  await waitFor("字幕可见", () => cdp.evaluate(`document.querySelector('${han}')?.offsetWidth > 0`));
+async function renderedFonts(cdp) {
   await cdp.evaluate("document.fonts.ready.then(() => true)");
   const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
-  async function rendered(selector) {
+  return async selector => {
     const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
     const { fonts } = await cdp.send("CSS.getPlatformFontsForNode", { nodeId });
     assert.ok(fonts.some(font => font.glyphCount > 0), "缺少字形 " + selector);
     return fonts;
-  }
+  };
+}
+
+async function settingsFonts(cdp) {
+  const rendered = await renderedFonts(cdp);
+  return {
+    label: await rendered('[data-setting-key="appearance.readingFont"] .biliscript-set-label'),
+    button: await rendered(system),
+    latin: await rendered(misans)
+  };
+}
+
+function assertMiSans(fonts) {
+  assert.ok(fonts.every(font => font.isCustomFont && /MiSans/i.test(font.familyName + font.postScriptName)),
+    "中文未使用 MiSans，实际字体为 " + fonts.map(font => font.familyName).join(", "));
+}
+
+async function fonts(cdp) {
+  await waitFor("字幕可见", () => cdp.evaluate(`document.querySelector('${han}')?.offsetWidth > 0`));
+  const rendered = await renderedFonts(cdp);
   return {
     chinese: await rendered(han),
     latin: await rendered(latin),
@@ -228,6 +246,7 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   const { cdp, traffic } = session;
   const baseline = await fonts(cdp);
   await appearance(cdp);
+  const settingsBaseline = await settingsFonts(cdp);
   await click(cdp, misans);
   assert.deepEqual(traffic.requests, []);
   const message = await failedDownload(cdp);
@@ -252,11 +271,15 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   assert.ok(progress.some(label => /^下载中 [1-9]\d?%$/.test(label)), "未显示实际下载百分比");
   assert.equal(progress.at(-1), "校验中");
   await assertSelectedFont(cdp, "misans");
+  const settingsEnabled = await settingsFonts(cdp);
+  assertMiSans(settingsEnabled.label);
+  assertMiSans(settingsEnabled.button);
+  assert.deepEqual(settingsEnabled.latin, settingsBaseline.latin);
   traffic.live = false;
   assert.ok(traffic.responses.includes(206));
   await click(cdp, settings);
   const enabled = await fonts(cdp);
-  assert.ok(enabled.chinese.every(font => font.isCustomFont && /MiSans/i.test(font.familyName + font.postScriptName)), "中文未使用 MiSans");
+  assertMiSans(enabled.chinese);
   assert.deepEqual(enabled.latin, baseline.latin);
   assert.deepEqual(enabled.timestamp, baseline.timestamp);
   assert.deepEqual(enabled.control, baseline.control);
@@ -277,11 +300,15 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   await click(cdp, system);
   await state(session, "disabled");
   await assertSelectedFont(cdp, "system");
+  assert.deepEqual(await settingsFonts(cdp), settingsBaseline);
+  await screenshot(cdp, path.join(output, "settings-system.png"));
   await click(cdp, settings);
   assert.deepEqual(await fonts(cdp), baseline);
   await appearance(cdp);
   await click(cdp, misans);
   await state(session, "misans");
+  assert.deepEqual(await settingsFonts(cdp), settingsEnabled);
+  await screenshot(cdp, path.join(output, "settings-misans.png"));
   await click(cdp, settings);
   assert.deepEqual(await fonts(cdp), enabled);
   await screenshot(cdp, path.join(output, "editorial.png"));
@@ -289,13 +316,14 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   await click(cdp, "#readerFontDelete");
   await state(session, "system");
   await assertSelectedFont(cdp, "system");
+  assert.deepEqual(await settingsFonts(cdp), settingsBaseline);
   await click(cdp, misans);
   await waitFor("移除后重新显示下载", () => cdp.evaluate(`document.querySelector('#readerFontDownload')?.offsetWidth > 0`));
   await click(cdp, settings);
   assert.deepEqual(await fonts(cdp), baseline);
   assert.equal(traffic.requests.length, 2);
   assert.deepEqual(traffic.requests[0], traffic.requests[1]);
-  return { message, traffic, progress, baseline, enabled, restored };
+  return { message, traffic, progress, baseline, enabled, restored, settingsBaseline, settingsEnabled };
 });
 
 await writeEvidence(output, { rejected, granted });

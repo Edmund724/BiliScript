@@ -30,6 +30,12 @@
 }
 
 #biliscript-reading-view[data-biliscript-reading-font="misans"] {
+  .biliscript-reading-settings-panel {
+    --biliscript-reader-font-sans: var(--biliscript-reader-font-prose);
+    font-family: var(--biliscript-reader-font-sans);
+    font-synthesis-weight: none;
+  }
+
   :is(.biliscript-reading-text, .biliscript-reading-ov-summary:not(.is-empty), .biliscript-reading-ov-chapter-desc:not(.is-missing)),
   .biliscript-reading-explain-card-answer :is(p, li, blockquote):not(table *) {
     font-family: var(--biliscript-reader-font-prose);
