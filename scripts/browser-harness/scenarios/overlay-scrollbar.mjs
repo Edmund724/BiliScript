@@ -49,9 +49,11 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await cdp.send("Page.setDocumentContent", {
       frameId: target.id,
       html: `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>${css}</style>
-        <body style="margin:0">
-          <div id="biliscript-reading-view" data-theme="light" data-palette="flyme" class="open"
-            style="position:static;display:block;translate:none;transition:none;width:900px;height:550px">
+      <body data-biliscript-reader-mode="1" style="margin:0">
+        <div id="biliscript-reading-view" data-theme="light" data-palette="flyme" class="open"
+          data-biliscript-reader-restore="1" data-biliscript-reader-ready="1"
+          style="--biliscript-script-left:0px;--biliscript-script-top:0px;--biliscript-script-width:900px;--biliscript-script-height:550px">
+          <div class="biliscript-reading-script-panel">
             <div style="display:flex;gap:32px;align-items:start">
               <div class="biliscript-reading-chat" style="height:300px;width:370px;flex:none">
                 <main class="chat-messages" style="margin:0"><div style="flex:none;height:2100px">对话记录</div></main>
@@ -71,7 +73,8 @@ await withBrowser({ loadExtension: false }, async ctx => {
               <pre tabindex="0"><code>${"abcdefgh ".repeat(40)}</code></pre>
             </div>
           </div>
-        </body>`
+        </div>
+      </body>`
     });
     await run(outputFiles[0].text);
     await run(`
@@ -150,7 +153,7 @@ await withBrowser({ loadExtension: false }, async ctx => {
       const reply = body => '<div class="chat-msg chat-msg-assistant" style="flex:none"><div class="markdown-body">'+body+'</div></div>';
       chat.innerHTML = user("中国大学的 QS 排名前三") +
         reply('<div class="biliscript-md-code"><pre><code>'+('abcdefgh '.repeat(18)+'\\n').repeat(50)+'</code></pre></div>') +
-        user("前十") + reply('<div class="biliscript-md-table-scroll"><table style="width:1200px;height:900px"><tbody><tr><td>大学排名</td></tr></tbody></table></div>') +
+        user("前十") + reply('<div class="biliscript-md-table" data-table-layout="scroll"><div class="biliscript-md-table-scroll"><table style="width:1200px;height:900px"><tbody><tr><td>大学排名</td></tr></tbody></table></div></div>') +
         user("上海大学在中国大学里排名第几？") + reply('<p style="height:500px">最后一轮</p>');
       const block = chat.querySelector("pre"), table = chat.querySelector(".biliscript-md-table-scroll");
       const gap = el => Math.round(chat.getBoundingClientRect().bottom - el.nextElementSibling.getBoundingClientRect().bottom);

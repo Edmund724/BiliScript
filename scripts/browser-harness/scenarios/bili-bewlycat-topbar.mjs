@@ -8,6 +8,7 @@ import {
   attachPage,
   log,
   screenshot,
+  waitFor,
   withBrowser,
   writeEvidence
 } from "../harness.mjs";
@@ -20,12 +21,11 @@ const css = ["tokens-primitive.css", "reader.css", "reader-gate.css"]
 
 const controller = await build({
   stdin: {
-    contents: `import { bindHostYieldController } from "./reader/host-yield.ts";
-      import { createDisposableContext } from "./shared/disposable-context.ts";
-      bindHostYieldController(createDisposableContext());`,
+    contents: `import { openScriptHost } from "./reader/script-host.ts";
+      openScriptHost();`,
     resolveDir: path.resolve("apps/extension/src")
   },
-  bundle: true, write: false, platform: "browser"
+  bundle: true, write: false, platform: "browser", minify: true
 });
 
 const html = `<!doctype html>
@@ -35,14 +35,17 @@ const html = `<!doctype html>
 <style>${css}</style>
 <style>
   html, body { margin: 0; height: 100%; background: #eef1f5; }
+  .right-container { position: absolute; left: 860px; right: 0; top: 72px; height: 2400px; }
 </style>
 </head>
 <body data-biliscript-reader-mode="1">
+  <div class="right-container"></div>
   <div id="bewly"></div><template id="topbar">
 <style>
   .closed { display: none; }
   .top-bar-layer { position: relative; z-index: 1004; }
   .top-bar { position: fixed; top: 0; left: 0; right: 0; height: 64px; z-index: 999; background: #fff; }
+  .top-bar.hide { transform: translateY(-125%); }
   .right-side-item { position: absolute; top: 8px; width: 46px; height: 46px; }
   .bew-popover { position: absolute; top: 50px; right: 0; width: 420px; height: 360px; background: #fafafa; }
   .search-wrap { position: fixed; top: 8px; left: 50%; width: 500px; margin-left: -250px; }
@@ -76,8 +79,7 @@ const html = `<!doctype html>
     </header>
   </div>
   </template>
-  <div id="biliscript-reading-view" class="open" data-biliscript-reader-ready="1" data-biliscript-reader-restore="1"
-    style="--biliscript-script-left:860px;--biliscript-script-top:72px;--biliscript-script-width:700px;--biliscript-script-height:800px">
+  <div id="biliscript-reading-view" class="open" data-biliscript-reader-ready="1" data-biliscript-reader-restore="1">
     <div class="biliscript-reading-script-panel">
       <div id="biliscript-reading-tabbody-subtitle" class="biliscript-reading-tab-body is-active">
         <div class="biliscript-reading-main">
@@ -90,6 +92,22 @@ const html = `<!doctype html>
 </body>
 </html>`;
 
+async function clickFavorites(cdp, { x, y, hit }) {
+  if (!hit) return false;
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+  return cdp.evaluate(`(() => {
+    const host = document.getElementById("bewly");
+    const root = host.shadowRoot;
+    const popup = root.getElementById("favoritesPop");
+    const rect = popup.getBoundingClientRect();
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    return rect.width > 0 && rect.height > 0 && document.elementFromPoint(x, y) === host &&
+      popup.contains(root.elementFromPoint(x, y));
+  })()`);
+}
+
 await withBrowser({ loadExtension: false, muted: true }, async (ctx) => {
   const { cdp, target } = await attachPage(ctx.browser);
   ctx.cdps = [cdp];
@@ -99,6 +117,15 @@ await withBrowser({ loadExtension: false, muted: true }, async (ctx) => {
   await cdp.evaluate(`(() => {
     const root = document.getElementById("bewly").attachShadow({ mode: "open" });
     root.append(document.getElementById("topbar").content);
+    const bar = root.querySelector(".top-bar");
+    let previous = scrollY;
+    window.addEventListener("scroll", () => {
+      bar.classList.toggle("hide", scrollY > previous);
+      previous = scrollY;
+    });
+    root.getElementById("favoritesButton").addEventListener("click", event => {
+      if (event.isTrusted) root.getElementById("favoritesPop").style.removeProperty("display");
+    });
   })()`);
 
   await cdp.evaluate(controller.outputFiles[0].text);
@@ -212,7 +239,50 @@ await withBrowser({ loadExtension: false, muted: true }, async (ctx) => {
   checks.push({ name: "reader-layout", ok, ...layout });
   log(`${ok ? "PASS" : "FAIL"} reader-layout ${JSON.stringify(layout)}`);
 
+  const scrollPage = async top => cdp.evaluate(`(async () => {
+    const end = new Promise(resolve => document.addEventListener("scrollend", resolve, { once: true }));
+    scrollTo(0, ${top});
+    await end;
+    await new Promise(requestAnimationFrame);
+    const host = document.getElementById("bewly");
+    const root = host.shadowRoot;
+    const bar = root.querySelector(".top-bar").getBoundingClientRect();
+    const view = document.getElementById("biliscript-reading-view").getBoundingClientRect();
+    const button = root.getElementById("favoritesButton");
+    const rect = button.getBoundingClientRect();
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    return {
+      scrollY, barBottom: bar.bottom, panelTop: view.top, panelBottom: view.bottom, height: innerHeight,
+      x, y, hit: rect.width > 0 && rect.height > 0 && document.elementFromPoint(x, y) === host &&
+        button.contains(root.elementFromPoint(x, y))
+    };
+  })()`);
+  const down = await scrollPage(720);
+  const up = await scrollPage(180);
+  const aligned = down.scrollY === 720 && down.barBottom <= 0 && down.panelTop === 0 && down.panelBottom === down.height &&
+    up.scrollY === 180 && up.barBottom > 0 && up.panelTop === up.barBottom && up.panelBottom === up.height && up.hit;
+  checks.push({ name: "scroll-reveal", ok: aligned, down, up });
+  log(`${aligned ? "PASS" : "FAIL"} scroll-reveal ${JSON.stringify({ down, up })}`);
+  const hit = await clickFavorites(cdp, up);
+  checks.push({ name: "scroll-reveal-click", ok: hit });
+  log(`${hit ? "PASS" : "FAIL"} scroll-reveal-click`);
+
   await screenshot(cdp, path.join(OUT_DIR, "bewlycat-topbar.png"));
+  const checkTop = async (name, setup, expected) => {
+    await cdp.evaluate(setup);
+    const measure = () => cdp.evaluate('document.getElementById("biliscript-reading-view").getBoundingClientRect().top');
+    const matched = await waitFor(name, async () => await measure() === expected, { timeoutMs: 1500, intervalMs: 30 })
+      .catch(() => false);
+    const actual = await measure();
+    checks.push({ name, ok: matched, expected, actual });
+    log(`${matched ? "PASS" : "FAIL"} ${name} expected=${expected} actual=${actual}`);
+  };
+  await cdp.evaluate(`const layer = document.getElementById("bewly").shadowRoot.querySelector(".top-bar-layer");
+    const header = layer.querySelector(".top-bar");`);
+  await checkTop("header-resize", 'header.style.height = "80px"', 80);
+  await checkTop("header-remove", "header.remove()", 0);
+  await checkTop("header-remount", "layer.append(header)", 80);
+
   await writeEvidence(OUT_DIR, { failed: checks.filter((entry) => !entry.ok).map((entry) => entry.name), checks });
   if (checks.some((entry) => !entry.ok)) process.exitCode = 1;
 });

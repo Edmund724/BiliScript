@@ -124,6 +124,7 @@ let lastObservedInnerWidth = 0;
 let observedAnchor: Element | null = null;
 let pinnedAnchor: { left: number; width: number; rightBound: number; custom: number | null } | null = null;
 let recheckHostYield: (() => void) | null = null;
+let bewlyHeaderHeight: number | null = null;
 let observedYoutubePlayer: Element | null = null;
 let observedYoutubeFlexy: Element | null = null;
 let youtubeFlexyObserver: MutationObserver | null = null;
@@ -358,6 +359,7 @@ export function closeScriptHost(): void {
   observedAnchor = null;
   pinnedAnchor = null;
   recheckHostYield = null;
+  bewlyHeaderHeight = null;
   observedYoutubePlayer = null;
   observedYoutubeFlexy = null;
   youtubeFlexyObserver = null;
@@ -498,7 +500,11 @@ function bindScriptHostListeners(scope: DisposableContext): void {
     bindYoutubeWatchFlexyObserver(scope);
   } else {
     bindBiliPlayerObserver(scope);
-    recheckHostYield = bindHostYieldController(scope);
+    recheckHostYield = bindHostYieldController(scope, height => {
+      if (height === bewlyHeaderHeight) return;
+      bewlyHeaderHeight = height;
+      scheduleScriptLayout();
+    });
     scope.addListener(document.getElementById(ids.readingView), "scroll", markScriptScrolling, { capture: true, passive: true });
   }
   scope.addListener(document, "fullscreenchange", onFullscreenChange);
@@ -517,7 +523,7 @@ function requestScriptLayout(): void {
 
 function onScriptScroll(event: Event): void {
   if (event.target instanceof Element) return;
-  const stable = layoutRafId || (lastSnapshot?.values[1] === "0px" && stablePinnedAnchor());
+  const stable = layoutRafId || (lastSnapshot?.values[1] === `${bewlyHeaderHeight ?? 0}px` && stablePinnedAnchor());
   markScriptScrolling();
   if (!stable) requestScriptLayout();
 }
@@ -526,7 +532,7 @@ function stablePinnedAnchor(): boolean {
   if (!pinnedAnchor || !observedAnchor?.isConnected || lastSnapshot?.mode !== "pinned" ||
       !canPinInViewport() || isBiliWidescreenMode() || isFestivalPage()) return false;
   const rect = observedAnchor.getBoundingClientRect();
-  const top = clampTopIntoViewport(rect.top);
+  const top = clampPinnedTop(rect.top);
   return rect.left === pinnedAnchor.left && rect.width === pinnedAnchor.width &&
     getViewportRightBound() === pinnedAnchor.rightBound && getCustomPanelWidth() === pinnedAnchor.custom &&
     lastSnapshot.values[1] === `${Math.round(top)}px` &&
@@ -818,7 +824,8 @@ function clampTopIntoViewport(rawTop: number): number {
   );
 }
 
-function findVisibleTopHeaderBottom(youtubeSite: boolean): number | null {
+function resolveTopBelowHeader(youtubeSite: boolean): number {
+  if (!youtubeSite && bewlyHeaderHeight !== null) return clampTopIntoViewport(bewlyHeaderHeight);
   const selectors = youtubeSite ? YOUTUBE_TOP_HEADER_SELECTORS : TOP_HEADER_SELECTORS;
   for (const selector of selectors) {
     const candidate = document.querySelector(selector);
@@ -827,10 +834,10 @@ function findVisibleTopHeaderBottom(youtubeSite: boolean): number | null {
     }
     const rect = candidate.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.bottom <= TOP_HEADER_MAX_BOTTOM) {
-      return Math.round(rect.bottom);
+      return clampTopIntoViewport(Math.round(rect.bottom) + DRAWER_HEADER_GAP);
     }
   }
-  return null;
+  return 0;
 }
 
 function findFestivalHeaderBottom(): number | null {
@@ -850,11 +857,15 @@ function findFestivalHeaderBottom(): number | null {
   return null;
 }
 
+function clampPinnedTop(rawTop: number): number {
+  return clampTopIntoViewport(Math.max(rawTop, bewlyHeaderHeight ?? 0));
+}
+
 function resolvePinnedTop(rawTop: number): number {
   const headerBottom = findFestivalHeaderBottom();
   const effectiveTop =
     headerBottom === null ? rawTop : Math.min(rawTop, headerBottom + FESTIVAL_HEADER_GAP);
-  return clampTopIntoViewport(effectiveTop);
+  return clampPinnedTop(effectiveTop);
 }
 
 function resolveDefaultAnchorLeft(
@@ -890,9 +901,7 @@ function resolveBiliWidePinnedRect(): { left: number; top: number; width: number
     custom == null
       ? getDefaultBiliWidePanelWidth(right)
       : Math.min(custom, getMaxPinnedPanelWidth(right));
-  const headerBottom = findVisibleTopHeaderBottom(false);
-  const rawTop = headerBottom === null ? 0 : headerBottom + DRAWER_HEADER_GAP;
-  const top = clampTopIntoViewport(rawTop);
+  const top = resolveTopBelowHeader(false);
   return {
     left: Math.max(0, right - width),
     top,
@@ -1017,9 +1026,7 @@ function resolveNarrowDrawerRect(
   const custom = getCustomPanelWidth(CUSTOM_PANEL_WIDTH_STORAGE_MIN);
   const width =
     custom == null ? getDefaultNarrowDrawerWidth(right) : Math.min(custom, maxWidth);
-  const headerBottom = findVisibleTopHeaderBottom(youtubeSite);
-  const rawTop = headerBottom === null ? 0 : headerBottom + DRAWER_HEADER_GAP;
-  const top = clampTopIntoViewport(rawTop);
+  const top = resolveTopBelowHeader(youtubeSite);
   return {
     left: Math.max(0, right - width),
     top,

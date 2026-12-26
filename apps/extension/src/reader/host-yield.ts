@@ -34,7 +34,10 @@ function noteOpen(node: HTMLElement): boolean {
   return !!content && visible(content) && visible(node);
 }
 
-export function bindHostYieldController(scope: DisposableContext): () => void {
+export function bindHostYieldController(
+  scope: DisposableContext,
+  onBewlyHeaderHeight?: (height: number | null) => void
+): () => void {
   const body = document.body;
   let bindings: DisposableContext;
   let targets: (Node | null)[] = [];
@@ -59,6 +62,7 @@ export function bindHostYieldController(scope: DisposableContext): () => void {
     const host = document.getElementById("bewly");
     const root = host?.shadowRoot ?? host;
     const bar = (root ?? document).querySelector<HTMLElement>(TOPBAR);
+    const bewlyHeader = root?.querySelector<HTMLElement>(".top-bar") ?? null;
     const header = document.querySelector<HTMLElement>(".bili-header__bar");
     const tools = Array.from(document.querySelectorAll<HTMLElement>(TOOLBAR));
     const more = document.querySelector<HTMLElement>(".video-tool-more-popover");
@@ -66,7 +70,7 @@ export function bindHostYieldController(scope: DisposableContext): () => void {
     const parent = bar?.parentElement ?? null;
     const drawers = root ? Array.from(root.querySelectorAll(`${DRAWERS}, dialog`)) : [];
     const containers = host && !host.shadowRoot && !bar ? Array.from(host.children) : [];
-    const next = [host, root, bar, parent, header, more, ...tools, ...notes, ...containers, ...drawers];
+    const next = [host, root, bar, bewlyHeader, parent, header, more, ...tools, ...notes, ...containers, ...drawers];
     if (next.length === targets.length && next.every((node, i) => node === targets[i])) {
       schedule();
       return;
@@ -76,11 +80,30 @@ export function bindHostYieldController(scope: DisposableContext): () => void {
     bindings = scope.createChild();
     const mount = new MutationObserver(recheckHostYield);
     bindings.track(mount);
+    const syncHeaderHeight = () => {
+      if (!onBewlyHeaderHeight) return;
+      if (!bewlyHeader) return onBewlyHeaderHeight(null);
+      const hidden = bewlyHeader.classList.contains("hide") || !visible(bewlyHeader);
+      onBewlyHeaderHeight(hidden ? 0 : bewlyHeader.offsetHeight);
+    };
+    syncHeaderHeight();
+    if (bewlyHeader && onBewlyHeaderHeight && typeof ResizeObserver !== "undefined") {
+      const size = new ResizeObserver(syncHeaderHeight);
+      size.observe(bewlyHeader, { box: "border-box" });
+      bindings.track(size);
+    }
     const changes = new MutationObserver(records => {
       if (records.some(({ type, target }) =>
-        type === "childList" && isElementNode(target) && target.matches(".video-note-sidebar-panel")
-      )) recheckHostYield();
-      else schedule();
+        type === "childList" && isElementNode(target) &&
+          (target.matches(".video-note-sidebar-panel") || (root && !bewlyHeader?.isConnected && bar?.contains(target)))
+      )) {
+        recheckHostYield();
+        return;
+      }
+      if (records.some(({ target, attributeName }) => target === bewlyHeader && attributeName === "class")) {
+        syncHeaderHeight();
+      }
+      schedule();
     });
     bindings.track(changes);
     const focus = (node: EventTarget) => {
