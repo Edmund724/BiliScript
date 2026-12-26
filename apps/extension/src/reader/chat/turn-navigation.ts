@@ -1,5 +1,12 @@
+import { normalizeSettingField } from "@biliscript/core/settings/schema";
 import { dispatchCrossDocEvent, isHtmlElement, isNode } from "@biliscript/reader/shared/cross-doc";
+import { state } from "@biliscript/reader/state/page-state";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { SCROLLBAR_START } from "@biliscript/reader/ui/overlay-scrollbar";
+import { prefersReducedMotion } from "@biliscript/reader/ui/spring-motion";
+import { watchStorageKeys } from "../../shared/watch-storage-keys.js";
+import { persistReaderSettingsThroughSeam } from "../event-bus.js";
+import { CHAT_TIMELINE_KEYS } from "../presentation-fields.js";
 
 function question(turn: HTMLElement): string {
   const body = turn.querySelector(".chat-msg-user-body");
@@ -13,8 +20,8 @@ function question(turn: HTMLElement): string {
 
 export function bindTurnNavigation(messages: HTMLElement, followThreshold: number): () => void {
   const doc = messages.ownerDocument;
+  if (!doc.defaultView?.ResizeObserver || !messages.parentElement) return () => {};
   const win = doc.defaultView;
-  if (!win?.ResizeObserver || !messages.parentElement) return () => {};
   const controller = new win.AbortController();
   const { signal } = controller;
   const nav = doc.createElement("nav");
@@ -22,14 +29,35 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   nav.setAttribute("aria-label", "对话轮次");
   const list = doc.createElement("div");
   list.className = "chat-turn-list";
-  nav.append(list);
+  const header = doc.createElement("div");
+  header.className = "chat-turn-header";
+  const progress = doc.createElement("span");
+  const compact = doc.createElement("button");
+  compact.type = "button";
+  compact.textContent = "紧凑索引";
+  const side = doc.createElement("button");
+  side.type = "button";
+  side.innerHTML = renderUiIcon("arrowLeft", { size: 24 });
+  header.append(progress, compact, side);
+  const counter = doc.createElement("div");
+  counter.className = "chat-turn-counter";
+  const number = doc.createElement("strong");
+  const total = doc.createElement("span");
+  counter.append(number, total);
+  nav.append(counter, list, header);
   messages.after(nav);
 
   let turns: HTMLElement[] = [];
   let current = -1;
+  let motion: AbortController | undefined;
+
+  function center(index: number): void {
+    const item = list.children[index];
+    if (isHtmlElement(item)) list.scrollTop = item.offsetTop - (list.clientHeight - item.offsetHeight) / 2;
+  }
 
   function markCurrent(): void {
-    if (!turns.length) return;
+    if (nav.hidden || !turns.length) return;
     const top = messages.scrollTop;
     let index = turns.length - 1;
     if (top + messages.clientHeight < messages.scrollHeight - followThreshold) {
@@ -45,18 +73,55 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     list.children[current]?.removeAttribute("aria-current");
     current = index;
     list.children[index]?.setAttribute("aria-current", "true");
+    number.textContent = String(current + 1);
+    progress.textContent = `${current + 1} / ${turns.length}`;
+    if (!nav.hasAttribute("data-open")) center(current);
   }
 
   function close(): void {
     nav.removeAttribute("data-open");
     nav.tabIndex = 0;
+    center(current);
+  }
+
+  function stopJump(): void {
+    motion?.abort();
+    motion = undefined;
+  }
+
+  function jump(turn: HTMLElement): void {
+    dispatchCrossDocEvent(messages, SCROLLBAR_START);
+    const start = messages.scrollTop;
+    const readTargetTop = () => Math.max(0, Math.min(turn.offsetTop - 12, messages.scrollHeight - messages.clientHeight));
+    const distance = readTargetTop() - start;
+    if (prefersReducedMotion(messages) || Math.abs(distance) < 2) {
+      messages.scrollTo({ top: readTargetTop(), behavior: "instant" });
+      markCurrent();
+      return;
+    }
+    const duration = Math.min(280, 140 + Math.abs(distance) / 10);
+    const began = win.performance.now();
+    motion = new win.AbortController();
+    for (const type of ["wheel", "pointerdown", "keydown", "touchstart"]) {
+      doc.addEventListener(type, stopJump, { signal: motion.signal, capture: true, passive: true });
+    }
+    function step(now: number): void {
+      const t = Math.max(0, Math.min(1, (now - began) / duration));
+      messages.scrollTo({ top: start + (readTargetTop() - start) * (1 - (1 - t) ** 3), behavior: "instant" });
+      if (t < 1) frame = win.requestAnimationFrame(step);
+      else stopJump();
+    }
+    let frame = win.requestAnimationFrame(step);
+    motion.signal.addEventListener("abort", () => win.cancelAnimationFrame(frame), { once: true });
   }
 
   function syncTurns(): void {
     const next = Array.from(messages.querySelectorAll<HTMLElement>(":scope > .chat-msg-user"));
     if (next.length === turns.length && next.every((turn, i) => turn === turns[i])) return;
+    stopJump();
     close();
     turns = next;
+    total.textContent = String(turns.length);
     current = -1;
     const items = turns.map((turn, index) => {
       const button = doc.createElement("button");
@@ -70,9 +135,7 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
       button.addEventListener("click", () => {
         if (!messages.contains(turn)) return;
         const keyboard = button.matches(":focus-visible");
-        dispatchCrossDocEvent(messages, SCROLLBAR_START);
-        messages.scrollTo({ top: turn.offsetTop - 12, behavior: "instant" });
-        markCurrent();
+        jump(turn);
         if (keyboard) focusTarget(turn);
         else button.blur();
       });
@@ -92,22 +155,52 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     const item = list.children[index];
     if (!isHtmlElement(item)) return;
     nav.setAttribute("data-open", "");
-    list.scrollTop = item.offsetTop - (list.clientHeight - item.offsetHeight) / 2;
-    if (focus) {
-      nav.tabIndex = -1;
-      item.focus({ preventScroll: true });
-    }
+    if (focus || state.settings.chatTimelineCompact) center(index);
+    if (!focus) return;
+    nav.tabIndex = -1;
+    item.focus({ preventScroll: true });
   }
 
   function layout(): void {
-    nav.hidden = turns.length < 2 || !messages.clientHeight;
-    nav.style.left = `${messages.offsetLeft + messages.clientWidth - 12}px`;
-    nav.style.top = `${messages.offsetTop + messages.clientHeight / 2}px`;
-    nav.style.maxWidth = `${Math.min(240, Math.max(0, messages.clientWidth - 20))}px`;
-    list.style.maxHeight = `${Math.max(0, messages.clientHeight - 36)}px`;
-    if (nav.hidden) close();
-    else markCurrent();
+    nav.hidden = !state.settings.showChatTimeline || turns.length < 2 || !messages.clientHeight;
+    if (nav.hidden) {
+      close();
+      return;
+    }
+    nav.style.top = `${messages.offsetTop + Math.max(60, messages.clientHeight / 2)}px`;
+    nav.style.maxWidth = `${Math.min(264, Math.max(0, messages.clientWidth - 24))}px`;
+    list.style.maxHeight = `${Math.max(36, messages.clientHeight - 96)}px`;
+    markCurrent();
+    if (!nav.hasAttribute("data-open")) center(current);
   }
+
+  function applyPreferences(): void {
+    const { chatTimelineRight, chatTimelineCompact } = state.settings;
+    nav.toggleAttribute("data-right", chatTimelineRight);
+    nav.toggleAttribute("data-compact", chatTimelineCompact);
+    compact.setAttribute("aria-pressed", String(chatTimelineCompact));
+    compact.title = chatTimelineCompact ? "切换为节点" : "切换为紧凑索引";
+    side.title = chatTimelineRight ? "将时间线移到左侧" : "将时间线移到右侧";
+    side.setAttribute("aria-label", side.title);
+    layout();
+  }
+
+  function toggle(key: "chatTimelineRight" | "chatTimelineCompact"): void {
+    const patch = { [key]: !state.settings[key] };
+    state.patchSettings(patch);
+    applyPreferences();
+    close();
+    void persistReaderSettingsThroughSeam(patch);
+  }
+
+  compact.addEventListener("click", () => toggle("chatTimelineCompact"));
+  side.addEventListener("click", () => toggle("chatTimelineRight"));
+  const unwatch = watchStorageKeys(changes => {
+    for (const key of CHAT_TIMELINE_KEYS) {
+      if (key in changes) state.patchSettings({ [key]: normalizeSettingField(key, changes[key]?.newValue) });
+    }
+    applyPreferences();
+  }, { sync: CHAT_TIMELINE_KEYS });
 
   function refresh(): void {
     syncTurns();
@@ -118,19 +211,23 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   resize.observe(messages);
   const mutations = new win.MutationObserver(refresh);
   mutations.observe(messages, { childList: true });
-  refresh();
+  syncTurns();
+  applyPreferences();
 
   messages.addEventListener("pointermove", (event) => {
     if (event.pointerType !== "mouse" || event.buttons || nav.hidden || nav.hasAttribute("data-open")) return;
-    const { left, right, top, bottom } = list.getBoundingClientRect();
+    const { left, right, top, bottom } = nav.getBoundingClientRect();
     if (event.clientX >= left && event.clientX < right && event.clientY >= top && event.clientY < bottom) {
       reveal(current, false);
     }
   }, { signal });
   messages.addEventListener("scroll", markCurrent, { passive: true, signal });
-  messages.addEventListener(SCROLLBAR_START, close, { signal });
+  messages.addEventListener(SCROLLBAR_START, () => {
+    stopJump();
+    close();
+  }, { signal });
   nav.addEventListener("pointerleave", () => {
-    if (!nav.contains(doc.activeElement)) close();
+    if (!doc.activeElement?.matches(":focus-visible") || !nav.contains(doc.activeElement)) close();
   }, { signal });
   nav.addEventListener("focus", () => reveal(current, true), { signal });
   nav.addEventListener("focusout", (event) => {
@@ -156,6 +253,8 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   }, { signal });
 
   return () => {
+    stopJump();
+    unwatch();
     controller.abort();
     mutations.disconnect();
     resize.disconnect();

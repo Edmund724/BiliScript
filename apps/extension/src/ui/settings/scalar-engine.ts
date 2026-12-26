@@ -596,6 +596,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   },
   {
     kind: "toggle",
+    key: "showChatTimeline",
+    getElement: (el) => el.showChatTimeline,
+    watchSync: true
+  },
+  {
+    kind: "toggle",
     key: "summaryIncludeComments",
     getElement: (el) => el.summaryIncludeComments,
     watchSync: true

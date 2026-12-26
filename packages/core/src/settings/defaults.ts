@@ -152,6 +152,9 @@ export interface KnownSettings {
   overviewAiSummary: boolean;
   overviewAiChapters: boolean;
   autoGenerateQuestions: boolean;
+  showChatTimeline: boolean;
+  chatTimelineCompact: boolean;
+  chatTimelineRight: boolean;
   summaryIncludeComments: boolean;
   summaryIncludeDanmaku: boolean;
   chatFollowUpMode: ChatFollowUpMode;
@@ -260,6 +263,9 @@ export const DEFAULT_SETTINGS: Settings = {
   overviewAiSummary: true,
   overviewAiChapters: true,
   autoGenerateQuestions: true,
+  showChatTimeline: true,
+  chatTimelineCompact: false,
+  chatTimelineRight: false,
   summaryIncludeComments: false,
   summaryIncludeDanmaku: false,
   chatFollowUpMode: "queue",

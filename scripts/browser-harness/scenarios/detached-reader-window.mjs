@@ -773,6 +773,40 @@ async function main() {
     );
     await captureTargetPng(browserCdp, pipChild.sessionId, "01-d1-pip-detached.png").catch(() => {});
 
+    const inPip = expr => browserCdp.evaluate(expr, { sessionId: pipChild.sessionId });
+    const clickInPip = (label, selector) => clickInTarget(browserCdp, pipChild.sessionId, label, `document.querySelector('${selector}')`);
+    const openChat = await clickInPip("对话", "#biliscript-reading-tab-chat");
+    await waitFor("独立窗口对话就绪", () => inPip("document.querySelector('.chat-messages')?.clientHeight && !!document.querySelector('.chat-turns')"));
+    await inPip(`(() => {
+      const messages = document.querySelector(".chat-messages");
+      messages.insertAdjacentHTML("beforeend", ["概括视频内容", "第二段的重点是什么？", "列出关键时间点"].map(text =>
+        '<div class="chat-msg chat-msg-user"><div class="chat-msg-user-body">'+text+'</div></div>'
+      ).join(""));
+    })()`);
+    const hoverTimeline = async () => {
+      const point = await waitFor("时间线可见", () => inPip(`(() => {
+        const r = document.querySelector(".chat-turns")?.getBoundingClientRect();
+        return r?.width && r.height ? { x:r.left+r.width/2, y:r.top+r.height/2 } : null;
+      })()`));
+      await browserCdp.send("Input.dispatchMouseEvent", {type:"mouseMoved", ...point}, pipChild.sessionId);
+      await waitFor("独立窗口展开时间线", () => inPip("!!document.querySelector('.chat-turns[data-open]')"));
+    };
+    await hoverTimeline();
+    await captureTargetPng(browserCdp, pipChild.sessionId, "01-d1-timeline.png");
+    const compact = await clickInPip("紧凑索引", ".chat-turn-header button[aria-pressed]");
+    await hoverTimeline();
+    const right = await clickInPip("移到右侧", ".chat-turn-header button[aria-label]");
+    const storedTimeline = await waitFor("保存索引和位置偏好", async () => {
+      const prefs = await worker.evaluate("chrome.storage.sync.get(['chatTimelineRight','chatTimelineCompact'])");
+      return prefs.chatTimelineRight && prefs.chatTimelineCompact;
+    });
+    await worker.evaluate("chrome.storage.sync.set({showChatTimeline:false})");
+    await waitFor("关闭时间线", () => inPip("document.querySelector('.chat-turns')?.hidden"));
+    await worker.evaluate("chrome.storage.sync.remove('showChatTimeline')");
+    await waitFor("恢复默认显示并保留右侧索引", () => inPip("document.querySelector('.chat-turns[data-right] .chat-turn-counter')?.offsetWidth > 0"));
+    check("D1-pip-timeline", openChat.ok && compact.ok && right.ok && storedTimeline);
+    await clickInPip("字幕", "#biliscript-reading-tab-subtitle");
+
     await browserCdp.evaluate("window.focus()", { sessionId: pipChild.sessionId });
     const focusClick = await clickInTarget(
       browserCdp,
@@ -1046,54 +1080,14 @@ async function main() {
       { timeoutMs: 4000, intervalMs: 100 }
     );
 
-    const modeUi = await browserCdp.evaluate(
-      `(() => {
-        const sub = document.getElementById("biliscriptSettingsSubpageAppearance");
-        if (!sub) return null;
-        const sel =
-          sub.querySelector("#detachedWindowMode") ||
-          sub.querySelector("select[id*='detached' i]") ||
-          Array.from(sub.querySelectorAll(".biliscript-set-row")).find((r) => /独立窗口/.test(r.textContent || ""))?.querySelector("select");
-        if (!sel) return null;
-        const wrap = sel.closest(".custom-select-wrapper");
-        return { id: sel.id, hasCustomSelect: Boolean(wrap) };
-      })()`,
-      { sessionId: activeDetached.sessionId }
+    const modeUi = await clickInTarget(
+      browserCdp,
+      activeDetached.sessionId,
+      "detached-mode-popup-option",
+      `document.querySelector('#detachedWindowMode button[data-value="popup"]')`
     );
-
     let modeSwitchedOrNoticed = false;
     let d3Outcome = { modeUi };
-    if (modeUi?.hasCustomSelect) {
-      await clickInTarget(
-        browserCdp,
-        activeDetached.sessionId,
-        "detached-mode-trigger",
-        `document.getElementById(${JSON.stringify(modeUi.id)}).closest('.custom-select-wrapper').querySelector('.custom-select-trigger')`
-      );
-      await waitFor(
-        "detached mode option visible",
-        async () =>
-          browserCdp.evaluate(
-            `Boolean(document.getElementById(${JSON.stringify(modeUi.id)}).closest('.custom-select-wrapper').querySelector('.custom-select-option[data-value="popup"]'))`,
-            { sessionId: activeDetached.sessionId }
-          ),
-        { timeoutMs: 3000, intervalMs: 100 }
-      );
-      await clickInTarget(
-        browserCdp,
-        activeDetached.sessionId,
-        "detached-mode-popup-option",
-        `document.getElementById(${JSON.stringify(modeUi.id)}).closest('.custom-select-wrapper').querySelector('.custom-select-option[data-value="popup"]')`
-      );
-    } else if (modeUi?.id) {
-      await browserCdp.evaluate(
-        `(() => {
-          const sel = document.getElementById(${JSON.stringify(modeUi.id)});
-          if (sel) { sel.value = "popup"; sel.dispatchEvent(new Event("change", { bubbles: true })); }
-        })()`,
-        { sessionId: activeDetached.sessionId }
-      );
-    }
 
     const syncedModeD3 = await waitFor(
       "detachedWindowMode synced to popup",
@@ -1183,6 +1177,13 @@ async function main() {
     );
     const popupChild = await tracker.waitForNewDetachedTarget(beforePopupRepop, "D4 popup repop target");
     activeDetached = popupChild;
+
+    const popupTimeline = await waitFor("普通窗口恢复时间线偏好", () => browserCdp.evaluate(
+      "document.querySelectorAll('.chat-turns').length === 1 && !!document.querySelector('.chat-turns[data-right][data-compact]')",
+      { sessionId: popupChild.sessionId }
+    ));
+    check("D4-popup-timeline", popupTimeline);
+    await worker.evaluate("chrome.storage.sync.remove(['chatTimelineRight','chatTimelineCompact'])");
 
     const popupWinInfo = await browserCdp
       .send("Browser.getWindowForTarget", { targetId: popupChild.targetId })

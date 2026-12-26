@@ -54,10 +54,11 @@ await withBrowser({ loadExtension: false }, async ctx => {
         <div id="biliscript-reading-view" data-theme="light" data-palette="flyme" class="open"
           data-biliscript-reader-restore="1" data-biliscript-reader-ready="1"
           style="--biliscript-script-left:0px;--biliscript-script-top:0px;--biliscript-script-width:900px;--biliscript-script-height:550px">
+          <div class="biliscript-reading-resize-handle"></div>
           <div class="biliscript-reading-script-panel">
-            <div style="display:flex;gap:32px;align-items:start">
-              <div class="biliscript-reading-chat" style="height:300px;width:370px;flex:none">
-                <main class="chat-messages" style="margin:0"><div style="flex:none;height:2100px">对话记录</div></main>
+            <div style="display:flex;gap:32px;align-items:start;padding-left:var(--bs-gutter)">
+              <div class="biliscript-reading-chat" style="height:300px;width:354px;flex:none">
+                <main class="chat-messages"><div style="flex:none;height:2100px">对话记录</div></main>
               </div>
               <div style="position:relative;width:220px">
                 <div class="custom-select-dropdown" style="top:0;width:220px;box-sizing:border-box">
@@ -178,44 +179,48 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await run(`
       const nav = root.querySelector(".chat-turns");
       const activeTurn = () => nav.querySelector("[aria-current]")?.textContent;
-      const marksOnly = () => nav.offsetWidth === 32 && getComputedStyle(nav).opacity === "1" &&
-        nav.querySelectorAll("button").length === 3 &&
-        getComputedStyle(nav.querySelector("button[aria-current]"), "::after").height === "3px" &&
-        getComputedStyle(nav.querySelector("button:not([aria-current])"), "::after").height === "2px" &&
-        getComputedStyle(nav.querySelector("button span")).display === "none";
-      const center = (el) => {
+      const turns = nav.querySelector(".chat-turn-list");
+      const marksOnly = () => !nav.hidden && !nav.hasAttribute("data-open") &&
+        turns.children.length === 3 && turns.offsetHeight > 0 &&
+        getComputedStyle(turns.querySelector("[aria-current]"), "::after").scale > 1 &&
+        !turns.querySelector("span").offsetWidth;
+      const center = el => {
         const r = el.getBoundingClientRect();
-        return { x: r.right - 16, y: r.y + r.height/2 };
+        return { x:r.left+r.width/2, y:r.top+r.height/2 };
       };
+      const hitAt = (el,x,y) => el.offsetWidth > 0 && el.offsetHeight > 0 && el.contains(document.elementFromPoint(x,y));
       const firstQuestion = chat.querySelector(".chat-msg-user");
       const idleTop = chat.scrollTop;
     `);
-    check("常态显示刻度，隐藏摘要且保留滚动条", await run("marksOnly() && !!bar(chat)"));
+    check("左侧节点避开调宽手柄和正文，右侧保留滚动条", await run(`marksOnly() && !!bar(chat) &&
+      nav.getBoundingClientRect().left >= root.querySelector(".biliscript-reading-resize-handle").getBoundingClientRect().right &&
+      nav.getBoundingClientRect().right <= table.getBoundingClientRect().left`));
     await screenshot(cdp, path.join(out, "turns.png"));
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-    const touch = {x:chatBar.x - 20, y:chatBar.y + 75};
+    const touch = await run("center(turns.children[0])");
     await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[touch]});
     await cdp.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[{...touch, y:touch.y+4}]});
     await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
     check("触屏操作不展开摘要", await run("marksOnly() && chat.scrollTop === idleTop"));
     await pointer("mouseMoved", chatBar.x - 40, chatBar.y + 45);
-    check("轮次仅显示三条刻度，当前为第二轮", await run("marksOnly() && activeTurn() === '前十'"));
+    check("显示三个节点，当前为第二轮", await run("marksOnly() && activeTurn() === '前十'"));
     const dot = await run("center(nav.querySelector('button'))");
     await pointer("mouseMoved", dot.x, dot.y);
     await until("展开预览", "nav.hasAttribute('data-open')");
     check("鼠标预览保留阅读位置", await run("chat.scrollTop === idleTop && nav.offsetWidth > 160 && nav.textContent.includes('上海大学')"));
     await screenshot(cdp, path.join(out, "preview.png"));
-    await pointer("mouseMoved", 30, dot.y);
-    check("移出预览后保留刻度且不改变阅读位置", await run("marksOnly() && chat.scrollTop === idleTop"));
+    await pointer("mouseMoved", chatBar.x - 24, dot.y);
+    check("移出预览后保留节点且不改变阅读位置", await run("marksOnly() && chat.scrollTop === idleTop"));
     await pointer("mouseMoved", dot.x, dot.y);
     await until("再次预览", "nav.hasAttribute('data-open')");
+    check("展开后原节点仍命中第一轮", await run(`hitAt(turns.children[0], ${dot.x}, ${dot.y})`));
     await run("auto = true");
     await pointer("mousePressed", dot.x, dot.y, 1);
     await pointer("mouseReleased", dot.x, dot.y);
     await until("点击跳转", "Math.abs(chat.scrollTop - Math.max(0, firstQuestion.offsetTop - 12)) < 2");
-    await until("跳转后更新当前刻度", "activeTurn() === firstQuestion.textContent");
-    check("跳转暂停跟随且保留刻度", await run("!auto && marksOnly()"), await run("({ auto, active:activeTurn(), width:nav.offsetWidth })"));
+    await until("跳转后更新当前节点", "activeTurn() === firstQuestion.textContent");
+    check("跳转暂停跟随且保留节点", await run("!auto && marksOnly()"), await run("({ auto, active:activeTurn(), width:nav.offsetWidth })"));
     await pointer("mouseMoved", 2, 2);
     await run("nav.focus()");
     await key("End", 35);
@@ -226,6 +231,24 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await run("nav.focus()");
     await key("Escape", 27);
     check("键盘退出后保留第二轮高亮并恢复对话焦点", await run("marksOnly() && activeTurn() === '前十' && document.activeElement === chat"), await run("({focus:document.activeElement.className, active:activeTurn(), width:nav.offsetWidth})"));
+    await run("nav.focus()");
+    await key("Home", 36);
+    await run("const started = new Promise(resolve => chat.addEventListener('scroll', () => resolve(true), {once:true}))");
+    await key("Enter", 13);
+    await run("started");
+    await pointer("mousePressed", chatBar.x - 60, chatBar.y + 65, 1);
+    await pointer("mouseReleased", chatBar.x - 60, chatBar.y + 65);
+    const interrupted = await run(`new Promise(resolve => {
+      const top = chat.scrollTop;
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve({top, after:chat.scrollTop})));
+    })`);
+    check("指针操作中断跳转动画", interrupted.top > 0 && interrupted.top === interrupted.after, interrupted);
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{name:"prefers-reduced-motion",value:"reduce"}] });
+    await run("nav.focus()");
+    await key("Home", 36);
+    await key("Enter", 13);
+    check("减少动态时直接定位", await run("chat.scrollTop === 0 && activeTurn() === firstQuestion.textContent"));
+    await cdp.send("Emulation.setEmulatedMedia", { features: [] });
     await run(`
       chat.innerHTML = Array.from({length:42}, (_, i) => user("提问" + (i+1)) + reply("<p>回答</p>")).join("");
       chat.scrollTo({ top:chat.scrollHeight, behavior:"instant" });
@@ -233,7 +256,7 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await until("长会话加载", "chat.scrollTop > 0 && !nav.hidden");
     await run("nav.focus()");
     const longChat = await run(`({
-      current: activeTurn(), scroll: nav.querySelector('div').scrollTop,
+      current: activeTurn(), scroll: turns.scrollTop,
       bottom: nav.getBoundingClientRect().bottom, viewport: chat.getBoundingClientRect().bottom,
       currentBottom: nav.querySelector('[aria-current]')?.getBoundingClientRect().bottom,
       last: chat.scrollHeight - chat.clientHeight - chat.scrollTop
@@ -241,40 +264,79 @@ await withBrowser({ loadExtension: false }, async ctx => {
     check("当前轮次在长会话预览中可见", longChat.current === "提问42" && longChat.scroll > 0 &&
       longChat.bottom <= longChat.viewport && longChat.currentBottom <= longChat.bottom, longChat);
     await screenshot(cdp, path.join(out, "long.png"));
+    await key("Escape", 27);
+    const hoverPoint = await run("center(turns.children[39])");
+    await pointer("mouseMoved", hoverPoint.x, hoverPoint.y);
+    await until("长会话展开预览", "nav.hasAttribute('data-open')");
+    check("长会话展开前后指针下轮次一致", await run(`hitAt(turns.children[39],${hoverPoint.x},${hoverPoint.y})`));
+    const clickControl = async (name, selector) => {
+      const point = await run(`(() => {
+        const button = nav.querySelector('${selector}');
+        const {x,y} = center(button);
+        return {x,y,hit:hitAt(button,x,y)};
+      })()`);
+      check(name, point.hit, point);
+      await pointer("mouseMoved", point.x, point.y);
+      await pointer("mousePressed", point.x, point.y, 1);
+      await pointer("mouseReleased", point.x, point.y);
+    };
+    await clickControl("切换紧凑索引", ".chat-turn-header button[aria-pressed]");
+    await until("显示紧凑索引", "nav.querySelector('.chat-turn-counter').offsetHeight > 0");
+    check("紧凑索引显示当前轮和总数", await run("nav.querySelector('.chat-turn-counter strong').textContent === '42' && nav.querySelector('.chat-turn-counter span').textContent === '42' && !turns.offsetHeight"));
+    await screenshot(cdp, path.join(out, "compact.png"));
+    const indexPoint = await run("center(nav)");
+    await pointer("mouseMoved", indexPoint.x, indexPoint.y);
+    await until("紧凑索引展开到当前轮", "turns.scrollTop > 0 && nav.hasAttribute('data-open')");
+    await clickControl("换到右侧", ".chat-turn-header button[aria-label]");
+    await until("右侧紧凑索引", "nav.hasAttribute('data-right') && !nav.hasAttribute('data-open')");
+    check("右侧紧凑索引避开滚动条", await run("nav.getBoundingClientRect().right === chat.getBoundingClientRect().right - 12 && bar(chat).hit"));
+    const rightPoint = await run("center(nav)");
+    await pointer("mouseMoved", rightPoint.x, rightPoint.y);
+    await until("右侧预览", "nav.hasAttribute('data-open')");
+    await screenshot(cdp, path.join(out, "right.png"));
+    await clickControl("切换回节点", ".chat-turn-header button[aria-pressed]");
+    await pointer("mouseMoved", 2, 2);
+    const rightDot = await run("center(turns.children[40])");
+    await pointer("mouseMoved", rightDot.x, rightDot.y);
+    await until("展开右侧节点", "nav.hasAttribute('data-open')");
+    check("右侧预览保持节点命中", await run(`hitAt(turns.children[40],${rightDot.x},${rightDot.y})`));
+    await clickControl("换到左侧", ".chat-turn-header button[aria-label]");
     await run("chat.replaceChildren()");
     await until("清空轮次", "nav.hidden");
-    check("切换会话清除历史预览", await run("!nav.textContent"));
+    check("切换会话清除历史预览", await run("!turns.textContent"));
     await run(`chat.innerHTML = user("WASM是什么") + reply("<p>回答</p>")`);
-    await until("单轮消息同步", "nav.querySelectorAll('button').length === 1");
-    check("单轮消息隐藏刻度条", await run("nav.hidden && nav.offsetWidth === 0"));
+    await until("单轮消息同步", "turns.children.length === 1");
+    check("单轮消息隐藏时间线", await run("nav.hidden && nav.offsetWidth === 0"));
     await run(`chat.insertAdjacentHTML("beforeend", user("S3又是什么") + reply("<p>回答</p>"))`);
-    await until("双轮消息显示刻度条", "!nav.hidden && nav.querySelectorAll('button').length === 2");
-    check("双轮消息显示刻度条", await run("nav.offsetWidth === 32 && !!nav.querySelector('[aria-current]')"));
+    await until("双轮消息显示时间线", "!nav.hidden && turns.children.length === 2");
+    check("双轮消息显示时间线", await run("turns.offsetHeight > 0 && !!turns.querySelector('[aria-current]')"));
     const shortDot = await run("center(nav.querySelector('button'))");
     await pointer("mouseMoved", shortDot.x, shortDot.y);
     await until("展开短问题预览", "nav.hasAttribute('data-open')");
     const short = await run(`
       const labels = [...nav.querySelectorAll("button span")];
       const first = labels[0].parentElement;
-      const start = first.getBoundingClientRect().left + parseFloat(getComputedStyle(first).paddingLeft);
       ({
         width: nav.offsetWidth,
-        extra: Math.min(...labels.map(el => el.getBoundingClientRect().left)) - start,
         fits: labels.every(el => el.scrollWidth === el.clientWidth),
         hit: first.contains(document.elementFromPoint(${shortDot.x}, ${shortDot.y}))
       })
     `);
-    check("短问题预览按内容收窄且保留右侧热区", Math.abs(short.extra) < 1 && short.fits && short.hit, short);
+    check("短问题预览按内容收窄且保留左侧热区", short.width < 264 && short.fits && short.hit, short);
     await screenshot(cdp, path.join(out, "short-turns.png"));
     await pointer("mouseMoved", 2, 2);
     await run(`chat.insertAdjacentHTML("beforeend", user("请详细说明".repeat(12)))`);
-    await until("长问题同步", "nav.querySelectorAll('button').length === 3");
+    await until("长问题同步", "turns.children.length === 3");
     await run("nav.focus()");
     const wide = await run(`
       const lastLabel = nav.querySelector("button:last-child span");
       ({ width: nav.offsetWidth, clipped: lastLabel.scrollWidth > lastLabel.clientWidth })
     `);
-    check("长问题预览限制宽度并截断文本", wide.width === 240 && wide.clipped, wide);
+    check("长问题预览限制宽度并截断文本", wide.width === 264 && wide.clipped, wide);
+    await run("chat.parentElement.style.width = '216px'");
+    await until("窄面板预览收窄", "nav.offsetWidth < 240");
+    check("窄面板预览不超出对话区", await run("nav.getBoundingClientRect().right <= chat.getBoundingClientRect().right && nav.scrollWidth === nav.clientWidth && turns.scrollWidth === turns.clientWidth"));
+    await run("chat.parentElement.style.width = '354px'");
     await key("Escape", 27);
     const stamp = await run(`
       chat.innerHTML = reply('<p style="padding:130px 0 500px">重点见 [01:15]</p>');

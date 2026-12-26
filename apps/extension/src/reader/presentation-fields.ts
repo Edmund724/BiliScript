@@ -64,6 +64,8 @@ function makeField(
   };
 }
 
+const guardedAttributes = { watchedByGuard: true, clearOnGuard: true, clearOnClose: true };
+
 export const READER_PRESENTATION_FIELDS: ReaderPresentationField[] = [
   makeField(
     "theme",
@@ -72,9 +74,7 @@ export const READER_PRESENTATION_FIELDS: ReaderPresentationField[] = [
     [DATA_PREFIX + "Theme", DATA_PREFIX + "Theme", "theme"],
     {
       storageKey: "readerTheme",
-      watchedByGuard: true,
-      clearOnGuard: true,
-      clearOnClose: true,
+      ...guardedAttributes,
       writtenByApply: true,
       readValue: (reader) => reader.readingTheme
     }
@@ -86,9 +86,7 @@ export const READER_PRESENTATION_FIELDS: ReaderPresentationField[] = [
     [DATA_PREFIX + "Palette", DATA_PREFIX + "Palette", "palette"],
     {
       storageKey: "readerPalette",
-      watchedByGuard: true,
-      clearOnGuard: true,
-      clearOnClose: true,
+      ...guardedAttributes,
       writtenByApply: true,
       readValue: (reader) => reader.readingPalette
     }
@@ -98,14 +96,14 @@ export const READER_PRESENTATION_FIELDS: ReaderPresentationField[] = [
     "enter-flag",
     [ATTR_PREFIX + "mode", ATTR_PREFIX + "mode", null],
     [DATA_PREFIX + "Mode", DATA_PREFIX + "Mode", null],
-    { watchedByGuard: true, clearOnGuard: true, clearOnClose: true }
+    guardedAttributes
   ),
   makeField(
     "readingActive",
     "enter-flag",
     [null, "data-biliscript-reading-active", null],
     [null, "biliscriptReadingActive", null],
-    { watchedByGuard: true, clearOnGuard: true, clearOnClose: true }
+    guardedAttributes
   ),
   makeField(
     "follow",
@@ -121,6 +119,8 @@ export const READER_PRESENTATION_FIELDS: ReaderPresentationField[] = [
     [null, null, DATA_PREFIX + "Ready"]
   )
 ];
+
+export const CHAT_TIMELINE_KEYS = ["showChatTimeline", "chatTimelineCompact", "chatTimelineRight"] as const;
 
 export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.freeze([
   "asrAutoFallback",
@@ -161,6 +161,7 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "showVideoPageReaderButton",
   "timestampSeekAutoPlay",
   "autoGenerateQuestions",
+  ...CHAT_TIMELINE_KEYS,
   "summaryIncludeComments",
   "summaryIncludeDanmaku",
   "chatSendOnEnter",

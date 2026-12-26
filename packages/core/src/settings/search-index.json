@@ -281,6 +281,15 @@
       }
     },
     {
+      "id": "chat.showTimeline",
+      "title": "显示时间线",
+      "aliases": ["对话轮次", "节点", "紧凑索引", "刻度条"],
+      "path": ["总结与对话", "AI 对话"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" }
+      }
+    },
+    {
       "id": "overview.includeComments",
       "title": "开始对话时附带评论",
       "aliases": ["评论", "热门评论", "高赞评论", "参考评论"],

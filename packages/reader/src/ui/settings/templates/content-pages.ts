@@ -8,6 +8,7 @@ import {
   isChromeBuiltInTranslatorSupported
 } from "@biliscript/core/ai/subtitle-translate-config";
 import { SILICONFLOW_API_KEY_URL } from "@biliscript/core/settings/presets";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { NOTE_PROMPT_PRESET_OPTIONS } from "@biliscript/core/notes/note-prompts";
 import { NOTE_TEMPLATE_VARIABLES_HELP } from "@biliscript/core/notes/template-defaults";
 import { DOWNLOAD_FORMAT_VALUES, SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS } from "@biliscript/core/settings/defaults";
@@ -369,18 +370,25 @@ function buildSearchPreferencesHtml(reorder: boolean): string {
         </section>`;
 }
 
+function renderToggle(id: string, key: string, label: string, title?: string, hint?: string): string {
+  const text = escapeHtml(label);
+  const tooltip = title ? ` title="${escapeHtml(title)}"` : "";
+  const description = hint ? ` aria-describedby="${id}Hint"` : "";
+  return `<div class="biliscript-set-check biliscript-toggle-row" data-setting-key="${key}"${tooltip}>
+    <span class="biliscript-toggle-text">${text}</span>
+    <label class="biliscript-toggle-switch">
+      <input id="${id}" type="checkbox" class="biliscript-toggle-input" aria-label="${text}"${description} />
+      <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+    </label>
+  </div>${hint ? `<p id="${id}Hint" class="biliscript-set-hint">${escapeHtml(hint)}</p>` : ""}`;
+}
+
 export function buildOverviewPreferencesHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
   return `<section class="biliscript-set-group" data-settings-section="overview">
         <div class="biliscript-set-h">视频概览</div>
         <div class="biliscript-set-card">
-          <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="overview.autoGenerate">
-            <span class="biliscript-toggle-text">进入视频自动生成概览</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.autoGenerateOverview}" type="checkbox" class="biliscript-toggle-input" aria-label="进入视频自动生成概览" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
+          ${renderToggle(ids.autoGenerateOverview, "overview.autoGenerate", "进入视频自动生成概览")}
           ${renderSettingsSegmented({
             id: ids.overviewSummaryMode,
             label: "总结默认",
@@ -391,48 +399,18 @@ export function buildOverviewPreferencesHtml(): string {
             ]
           })}
           <p class="biliscript-set-hint">深入的档位跟随对话</p>
-          <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="overview.aiSummary">
-            <span class="biliscript-toggle-text">AI 生成全片简介</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.overviewAiSummary}" type="checkbox" class="biliscript-toggle-input" aria-label="AI 生成全片简介" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-          <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="overview.aiChapters">
-            <span class="biliscript-toggle-text">AI 生成章节与小结</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.overviewAiChapters}" type="checkbox" class="biliscript-toggle-input" aria-label="AI 生成章节与小结" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
+          ${renderToggle(ids.overviewAiSummary, "overview.aiSummary", "AI 生成全片简介")}
+          ${renderToggle(ids.overviewAiChapters, "overview.aiChapters", "AI 生成章节与小结")}
         </div>
       </section>
 
       <section class="biliscript-set-group" data-settings-section="chat">
         <div class="biliscript-set-h">AI 对话</div>
         <div class="biliscript-set-card">
-          <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="chat.autoGenerateQuestions" title="随视频概览和每轮回答生成推荐问题。关闭后，仅在新对话中显示固定提问。">
-            <span class="biliscript-toggle-text">自动生成推荐问题</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.autoGenerateQuestions}" type="checkbox" class="biliscript-toggle-input" aria-label="自动生成推荐问题" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-          <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="overview.includeComments" title="关闭后，AI 仍可按需查询评论">
-            <span class="biliscript-toggle-text">开始对话时附带评论</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.summaryIncludeComments}" type="checkbox" class="biliscript-toggle-input" aria-label="开始对话时附带评论" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-          <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="overview.includeDanmaku" title="仅附带 UP 主与精选弹幕。关闭后，AI 仍可按需查询弹幕">
-            <span class="biliscript-toggle-text">开始对话时附带弹幕</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.summaryIncludeDanmaku}" type="checkbox" class="biliscript-toggle-input" aria-label="开始对话时附带弹幕" aria-describedby="${ids.summaryIncludeDanmaku}Hint" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-          <p id="${ids.summaryIncludeDanmaku}Hint" class="biliscript-set-hint">仅 B 站生效</p>
+          ${renderToggle(ids.autoGenerateQuestions, "chat.autoGenerateQuestions", "自动生成推荐问题", "随视频概览和每轮回答生成推荐问题。关闭后，仅在新对话中显示固定提问。")}
+          ${renderToggle(ids.showChatTimeline, "chat.showTimeline", "显示时间线")}
+          ${renderToggle(ids.summaryIncludeComments, "overview.includeComments", "开始对话时附带评论", "关闭后，AI 仍可按需查询评论")}
+          ${renderToggle(ids.summaryIncludeDanmaku, "overview.includeDanmaku", "开始对话时附带弹幕", "仅附带 UP 主与精选弹幕。关闭后，AI 仍可按需查询弹幕", "仅 B 站生效")}
           ${renderSettingsSegmented({
             id: ids.chatFollowUpMode,
             label: "排队消息",
