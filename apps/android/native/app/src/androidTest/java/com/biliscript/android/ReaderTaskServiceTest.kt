@@ -1,11 +1,15 @@
 package com.biliscript.android
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.app.ActivityOptions
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,7 +20,13 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import java.security.KeyStore
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -46,11 +56,19 @@ class ReaderTaskServiceTest {
     private val app = instrumentation.targetContext.applicationContext as ReaderApplication
     private val manager = app.getSystemService(NotificationManager::class.java)!!
     private val audio = AsrServer().apply { pauseHost = "upos-b.bilivideo.com" }
+    private val firstUpload = AtomicBoolean(true)
+    private val background = CountDownLatch(1)
+    private val locked = CountDownLatch(1)
     private val stream = Pipe(4096)
     private val client = audio.client.newBuilder().apply {
         interceptors().add(0) { chain ->
             val request = chain.request()
             when {
+                request.url.host == "asr.cloud.tencent.com" -> {
+                    val gate = if (firstUpload.getAndSet(false)) background else locked
+                    check(gate.await(30, TimeUnit.SECONDS))
+                    chain.proceed(request)
+                }
                 request.url.host == "service.test" -> stream.chatStream(request)
                 request.url.encodedPath == "/x/web-interface/view" && request.url.queryParameter("bvid") == VIDEO -> request.reply(200, """
                     {"code":0,"data":{"aid":43,"bvid":"$VIDEO","title":"访谈","owner":{"name":"作者"},
@@ -68,13 +86,15 @@ class ReaderTaskServiceTest {
 
     private fun exercise(mode: String, verify: suspend ReaderHost.() -> Unit) = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("readerService") == mode)
-        assertEquals(mode != "denied", manager.areNotificationsEnabled())
+        if (mode != "asr") assertEquals(mode != "denied", manager.areNotificationsEnabled())
         val original = manager.activeNotifications.map { it.key }.toSet()
         val database = "service-${UUID.randomUUID()}.db"
         val host = ReaderHost(app, NativeStorage(app, database), NativeHttp(client), keepAlive = app.keepAlive)
         try {
-            withTimeout(30_000) { host.withApplicationReader(verify) }
+            withTimeout(if (mode == "asr") 180_000 else 30_000) { host.withApplicationReader(verify) }
         } finally {
+            background.countDown()
+            locked.countDown()
             stream.cancel()
             host.close()
             manager.activeNotifications.filterNot { it.key in original }.forEach { manager.cancel(it.tag, it.id) }
@@ -99,10 +119,10 @@ class ReaderTaskServiceTest {
         }
     }
 
-    private suspend fun <T> inActivity(type: Class<out ComponentActivity>, run: suspend () -> T): T {
+    private suspend fun <T> inActivity(type: Class<out ComponentActivity>, run: suspend (Activity) -> T): T {
         val activity = instrumentation.startActivitySync(Intent(app, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         try {
-            return run()
+            return run(activity)
         } finally {
             val automatic = Settings.Global.getInt(app.contentResolver, Settings.Global.ALWAYS_FINISH_ACTIVITIES, 0) == 1
             instrumentation.runOnMainSync {
@@ -116,6 +136,79 @@ class ReaderTaskServiceTest {
         while (!ready()) {
             instrumentation.waitForIdleSync()
             yield()
+        }
+    }
+
+    private fun shell(command: String): String {
+        val fd = instrumentation.uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText().trim() }
+    }
+
+    private suspend fun moveToBackground(activity: Activity) {
+        val stopped = CompletableDeferred<Unit>()
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        val callback = ActivityLifecycleCallback { target, stage ->
+            if (target === activity && stage == Stage.STOPPED) stopped.complete(Unit)
+        }
+        monitor.addLifecycleCallback(callback)
+        try {
+            instrumentation.runOnMainSync { check(activity.moveTaskToBack(true)) }
+            stopped.await()
+        } finally {
+            monitor.removeLifecycleCallback(callback)
+        }
+    }
+
+    private suspend fun withScreenLocked(verify: suspend () -> Unit) {
+        val power = checkNotNull(app.getSystemService(PowerManager::class.java))
+        val keyguard = checkNotNull(app.getSystemService(KeyguardManager::class.java))
+        check(power.isInteractive && !keyguard.isKeyguardLocked && !keyguard.isDeviceSecure) {
+            "请使用已亮屏、已解锁且仅设滑动锁屏的专用测试机。"
+        }
+        val disabled = shell("locksettings get-disabled").toBooleanStrict()
+        try {
+            if (disabled) shell("locksettings set-disabled false")
+            shell("input keyevent KEYCODE_SLEEP")
+            withTimeout(10_000) { awaitCondition { !power.isInteractive && keyguard.isKeyguardLocked } }
+            verify()
+            assertFalse(power.isInteractive)
+            assertTrue(keyguard.isKeyguardLocked)
+        } finally {
+            shell("input keyevent KEYCODE_WAKEUP")
+            shell("wm dismiss-keyguard")
+            if (disabled) shell("locksettings set-disabled true")
+            assertEquals(disabled, shell("locksettings get-disabled").toBooleanStrict())
+        }
+        awaitCondition { power.isInteractive && !keyguard.isKeyguardLocked }
+    }
+
+    @Test
+    fun longTranscriptionFinishesWhileBackgroundedAndLocked() = exercise("asr") {
+        audio.pauseHost = null
+        audio.seconds = 601
+        inActivity(MainActivity::class.java) { activity ->
+            configureAsr()
+            assertEquals(AUDIO_KEY, open(AUDIO).clipKey)
+            dispatch("startTask", JSONArray("""[{"kind":"asr","providerId":"tencent","clipKey":"$AUDIO_KEY","requestId":"long"}]"""))
+            awaitCondition { service()?.foreground == true }
+            moveToBackground(activity)
+            background.countDown()
+            subscribe(AUDIO_KEY).first { it.payload.has("preview") }
+            assertEquals(1, audio.uploads.size)
+            assertTrue(service()?.foreground == true)
+            withScreenLocked {
+                coroutineScope {
+                    val terminal = async(start = CoroutineStart.UNDISPATCHED) {
+                        events.first { it.requestId == "long" && it.type != "progress" }
+                    }
+                    locked.countDown()
+                    assertEquals("asr-ready", terminal.await().type)
+                }
+                awaitCondition { service() == null }
+                assertEquals(601.6, audio.uploads.sum(), 0.001)
+                val body = JSONObject(loadSubtitles(AUDIO_KEY)).getJSONArray("body")
+                assertEquals(601.6, body.getJSONObject(body.length() - 1).getDouble("to"), 0.002)
+            }
         }
     }
 

@@ -8,12 +8,15 @@ import {
   isKnownTimestamplessAsrModel,
   isOpenRouterAsrProvider,
   normalizeTencentFlashExhaustedMonth,
+  parseAsrChunkResult,
   readAsrFailureSummary,
   resolveAsrConcurrency,
+  resolveTencentFreeEngine,
   resolveVadCloudScheduling,
   runHeadlessAsrPipeline,
   shouldRequireSiliconFlowManualConfirm,
-  type AsrPreviewSessionSnapshot
+  type AsrPreviewSessionSnapshot,
+  type AsrTranscribeArgs
 } from "@biliscript/core/asr";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import { formatDictation } from "@biliscript/core/asr/dictation-format";
@@ -21,6 +24,8 @@ import { describeDictation, dictationArgs, dictationFailure, dictationText } fro
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { formatAsrFailureNoticeMessage } from "@biliscript/core/settings/asr-failure-notice";
 import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
+import { isRecord } from "@biliscript/core/shared/record";
 import {
   ASR_SUBTITLE_TRACK_ID,
   getLangFamily,
@@ -37,6 +42,7 @@ declare function __subtitleProgress(json: string): void;
 export class AsrNotice extends Error {}
 
 const FIXED_MAX_PENDING_CHUNKS = 4;
+const ASR_CHUNK_FAMILY = "asr-chunk";
 
 interface AsrTask {
   clipKey: string;
@@ -70,7 +76,8 @@ function formatMinutes(seconds: number): string {
 }
 
 function createPreview(
-  task: AsrTask, storage: StoragePort, signal: AbortSignal, language: string, duration: number, strategy: unknown
+  task: AsrTask, storage: StoragePort, signal: AbortSignal, language: string, duration: number, strategy: unknown,
+  recovery: { reused: number }
 ) {
   let nextSaveMs = 0;
   let completed = 0;
@@ -98,11 +105,12 @@ function createPreview(
             ? Math.min(completed / totalChunks, 0.99)
             : undefined;
       const percent = fraction === undefined ? undefined : Math.round(fraction * 100);
-      const message = duration > 0
+      const status = duration > 0
         ? `已转写 ${formatMinutes(coveredDurationSec)}/${formatMinutes(duration)} 分钟${percent !== undefined ? `（${percent}%）` : ""}`
         : hasTotal
           ? `已转写 ${completed}/${totalChunks} 个音频片段（${percent ?? 0}%）`
           : `已转写 ${completed} 个音频片段`;
+      const message = recovery.reused ? `已复用 ${recovery.reused} 片 · ${status}` : status;
       const preview = { islands, coveredDurationSec, completedChunkIndices, totalChunks } satisfies Pick<
         AsrPreviewSessionSnapshot, "islands" | "coveredDurationSec" | "completedChunkIndices" | "totalChunks"
       >;
@@ -145,6 +153,51 @@ function cloudTranscriber(http: HttpStreamPort, storage: StoragePort): ReturnTyp
     });
     return upload(args).catch(error => { throw local ?? error; });
   };
+}
+
+async function digest(data: BufferSource) {
+  return bytesToBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", data)));
+}
+
+function videoTranscriber(task: AsrTask, http: HttpStreamPort, storage: StoragePort) {
+  const upload = cloudTranscriber(http, storage);
+  const keys: string[] = [];
+  let reused = 0;
+  let config: string | undefined;
+  return {
+    get reused() { return reused; },
+    discardEmptyResults: () => storage.remove("cache", keys),
+    async transcribe(args: AsrTranscribeArgs) {
+      if (!task.previewKey) return upload(args);
+      const { provider, startSec, durationSec, wavBlob, signal } = args;
+      const { id, type, presetId, model, baseUrl, language, supportsTimestamps } = provider;
+      config ??= await digest(new TextEncoder().encode(JSON.stringify([
+        id, type, presetId, baseUrl, model, language, supportsTimestamps,
+        type === "tencent-asr" ? resolveTencentFreeEngine(model, args.videoMeta) : null
+      ])));
+      const audio = await digest(await wavBlob.arrayBuffer());
+      const key = `${ASR_CHUNK_FAMILY}:${task.clipKey}:${config}:${startSec}:${durationSec}:${audio}`;
+      keys.push(key);
+      const cached = await storage.get("cache", key).catch(() => null);
+      signal?.throwIfAborted();
+      const saved = isRecord(cached) && typeof cached.text === "string" ? parseAsrChunkResult(cached) : null;
+      if (saved?.text !== undefined) {
+        reused++;
+        return { ...saved, text: saved.text };
+      }
+      const result = await upload(args);
+      const { text, segments, words } = result;
+      await storage.writeCacheEntry(key, { text, segments, words }, {
+        family: ASR_CHUNK_FAMILY, clipKey: task.clipKey
+      }).catch(() => {});
+      return result;
+    }
+  };
+}
+
+export async function clearAsrChunks(storage: StoragePort, clipKey: string) {
+  const entries = await storage.listCacheEntries(ASR_CHUNK_FAMILY);
+  await storage.remove("cache", entries.filter(entry => entry.clipKey === clipKey).map(entry => entry.key));
 }
 
 const DICTATION_CONSENT = "dictationConsent";
@@ -198,7 +251,8 @@ export async function runAndroidAsr(
     __subtitleProgress(JSON.stringify({ message: "正在获取 B 站音轨", fraction: 0 }));
     const urls = await getMediaUrls(clip, http, signal);
     signal.throwIfAborted();
-    const preview = createPreview(task, storage, signal, language, clip.videoDuration ?? 0, segmentation);
+    const recovery = videoTranscriber(task, http, storage);
+    const preview = createPreview(task, storage, signal, language, clip.videoDuration ?? 0, segmentation, recovery);
     const vadMode =
       !provider.supportsTimestamps ||
       isKnownTimestamplessAsrModel(provider) ||
@@ -212,7 +266,7 @@ export async function runAndroidAsr(
       source: { kind: "url", urls, signal },
       signal,
       provider,
-      transcribe: cloudTranscriber(http, storage),
+      transcribe: recovery.transcribe,
       videoMeta: { title: clip.title ?? "", description: clip.description ?? "" },
       vadMode: vadMode ? "vad" : "fixed",
       concurrency: scheduling.concurrency,
@@ -233,7 +287,10 @@ export async function runAndroidAsr(
       onStreamEvent: preview.handleStreamEvent
     });
     signal.throwIfAborted();
-    if (!body.length) throw new AsrNotice(formatAsrFailureNoticeMessage("asr-empty"));
+    if (!body.length) {
+      await recovery.discardEmptyResults().catch(() => {});
+      throw new AsrNotice(formatAsrFailureNoticeMessage("asr-empty"));
+    }
     const resolvedTrackLan = resolveAsrTrackLan({ configuredLanguage: language, items: body });
     const resolvedLanguage = getLangFamily(resolvedTrackLan) || language;
     return { body, trackId: ASR_SUBTITLE_TRACK_ID, language: resolvedLanguage, sourceKey };

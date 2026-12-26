@@ -1,5 +1,6 @@
 package com.biliscript.android
 
+import android.os.Process
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,7 +32,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -53,6 +56,7 @@ internal class AsrServer : EventListener() {
     var pauseHost: String? = null
     val requestsBeforePause = AtomicInteger()
     var seconds = 3
+    var sampleRate = 48_000
     var denyUpload = false
     var subtitleData = """{"subtitle":{"subtitles":[]}}"""
     val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).eventListener(this).addInterceptor {
@@ -132,7 +136,7 @@ internal class AsrServer : EventListener() {
         else -> {
             downloads += url.encodedPath
             when (url.encodedPath) {
-                "/low.m4s" -> reply(200, aacFixture(seconds = seconds))
+                "/low.m4s" -> reply(200, aacFixture(sampleRate, seconds))
                 else -> reply(403)
             }
         }
@@ -206,19 +210,77 @@ class AsrTaskTest {
         } finally {
             observer.close()
             reader.close()
-            context.deleteDatabase(database)
-            KeyStore.getInstance("AndroidKeyStore").apply {
-                load(null)
-                if (containsAlias(database)) deleteEntry(database)
+            disposeDatabase(database)
+        }
+    }
+
+    private fun disposeDatabase(name: String) {
+        context.deleteDatabase(name)
+        KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            if (containsAlias(name)) deleteEntry(name)
+        }
+    }
+
+    private suspend fun ReaderHost.start(provider: String?, requestId: String = REQUEST) = dispatch("startTask", JSONArray().put(JSONObject()
+        .put("kind", "asr").put("providerId", provider).put("clipKey", CLIP).put("requestId", requestId)))
+
+    private suspend fun ReaderHost.cancel(clipKey: String, requestId: String) = dispatch("cancelTask",
+        JSONArray().put(JSONObject().put("clipKey", clipKey).put("requestId", requestId)))
+
+    // 仪器进程结束会同时终止宿主。用显式指定的独立数据库跨两次启动验证未执行 finally 的路径。
+    @Test
+    fun processRestartProbe() = runBlocking {
+        val args = InstrumentationRegistry.getArguments()
+        val stage = args.getString("asrProcess")
+        assumeTrue(stage != null)
+        val name = "asr-probe-${UUID.fromString(args.getString("probeId"))}.db"
+        server.seconds = 601
+        runProcessProbe(name, requireNotNull(stage))
+    }
+
+    private suspend fun runProcessProbe(name: String, stage: String) {
+        require(stage == "interrupt" || stage == "resume")
+        if (stage == "interrupt") check(!context.getDatabasePath(name).exists())
+        val reader = ReaderHost(context, NativeStorage(context, name), NativeHttp(server.client))
+        var leaveRunning = false
+        try {
+            withTimeout(90_000) {
+                if (stage == "interrupt") {
+                    reader.configureAsr()
+                    reader.pauseAfterFirstChunk("tencent", "asr.cloud.tencent.com", Process.myPid().toString())
+                } else {
+                    reader.verifyProcessRestart()
+                }
+            }
+            leaveRunning = stage == "interrupt"
+        } finally {
+            if (!leaveRunning) {
+                reader.close()
+                disposeDatabase(name)
             }
         }
     }
 
-    private suspend fun ReaderHost.start(provider: String?) = dispatch("startTask", JSONArray().put(JSONObject()
-        .put("kind", "asr").put("providerId", provider).put("clipKey", CLIP).put("requestId", REQUEST)))
-
-    private suspend fun ReaderHost.cancel(clipKey: String, requestId: String) = dispatch("cancelTask",
-        JSONArray().put(JSONObject().put("clipKey", clipKey).put("requestId", requestId)))
+    private suspend fun ReaderHost.verifyProcessRestart() = coroutineScope {
+        val stale = JSONObject(checkNotNull(storage.readCacheEntry("asr-preview:$CLIP")))
+        assertNotEquals(Process.myPid().toString(), stale.getString("requestId"))
+        val completed = stale.getJSONObject("preview").getDouble("coveredDurationSec")
+        assertTrue(completed > 0)
+        val snapshot = open(VIDEO).payload.getJSONObject("snapshot")
+        assertEquals(0, snapshot.getJSONArray("activeTasks").length())
+        assertTrue(snapshot.getBoolean("asrEligible"))
+        assertEquals(0, server.playRequests.get())
+        val terminal = async(start = CoroutineStart.UNDISPATCHED) {
+            events.first { it.requestId == REQUEST && it.type != "progress" }
+        }
+        start("tencent")
+        assertEquals("asr-ready", terminal.await().type)
+        assertEquals(601.6, completed + server.uploads.sum(), 0.001)
+        val body = JSONObject(loadSubtitles(CLIP)).getJSONArray("body")
+        assertEquals(0.25, body.getJSONObject(0).getDouble("from"), 0.001)
+        assertEquals(601.6, body.getJSONObject(body.length() - 1).getDouble("to"), 0.002)
+    }
 
     private suspend fun ReaderHost.runTask(
         provider: String?,
@@ -300,6 +362,117 @@ class AsrTaskTest {
         assertEquals(601.6, server.uploads.sum(), 0.001)
     }
 
+    private suspend fun ReaderHost.pauseAfterFirstChunk(provider: String, host: String, requestId: String) {
+        server.pauseHost = host
+        server.requestsBeforePause.set(1)
+        open(VIDEO)
+        start(provider, requestId)
+        server.paused.await()
+        subscribe(CLIP).first { it.payload.has("preview") }
+        assertEquals(1, server.uploads.size)
+    }
+
+    private suspend fun interruptAfterFirstChunk(provider: String, host: String) {
+        val previous = ReaderHost(context, NativeStorage(context, database), NativeHttp(server.client))
+        try {
+            previous.pauseAfterFirstChunk(provider, host, "interrupted")
+        } finally {
+            previous.close()
+            server.pauseHost = null
+        }
+    }
+
+    @Test
+    fun retryAfterHostRestartUploadsOnlyMissingAudioAndSavesTheWholeTimeline() = exercise {
+        server.seconds = 601
+        interruptAfterFirstChunk("tencent", "asr.cloud.tencent.com")
+        val (event, previews) = runTask("tencent") {
+            val update = subscribe(CLIP).first { it.payload.has("preview") }
+            assertTrue(update.payload.getString("message").contains("已复用 1 片"))
+        }
+        assertEquals("asr-ready", event.type)
+        assertEquals(601.6, server.uploads.sum(), 0.001)
+        val body = JSONObject(loadSubtitles(CLIP)).getJSONArray("body")
+        assertTrue(body.getJSONObject(0).getString("content").contains("语音片段 1"))
+        assertEquals(0.25, body.getJSONObject(0).getDouble("from"), 0.001)
+        assertEquals(601.6, body.getJSONObject(body.length() - 1).getDouble("to"), 0.002)
+        assertEquals(server.uploads.size, previews.last().getJSONArray("completedChunkIndices").length())
+        assertEquals("[]", observer.evaluate("biliscriptCore.storage.listCacheEntries('asr-chunk').then(JSON.stringify)"))
+    }
+
+    @Test
+    fun manualCancellationKeepsVadResultsForANewRequest() = exercise {
+        server.seconds = 32
+        pauseAfterFirstChunk("router", "openrouter.ai", "cancel-me")
+        coroutineScope {
+            val cancelled = async(start = CoroutineStart.UNDISPATCHED) { events.first { it.type == "cancelled" } }
+            cancel(CLIP, "cancel-me")
+            assertEquals("cancel-me", cancelled.await().requestId)
+        }
+        assertEquals(0, JSONObject(loadSubtitles(CLIP)).getJSONArray("body").length())
+        server.pauseHost = null
+        val (event, previews) = runTask("router")
+        assertEquals("asr-ready", event.type)
+        assertEquals(server.uploads.size, previews.last().getJSONArray("completedChunkIndices").length())
+        assertTrue(event.json.contains("语音片段 1"))
+    }
+
+    @Test
+    fun changingProviderDoesNotReuseTheInterruptedTranscript() = exercise {
+        server.seconds = 20
+        interruptAfterFirstChunk("groq", "api.groq.com")
+        server.uploads.clear()
+        val (event, _) = runTask("tencent")
+        assertEquals("asr-ready", event.type)
+        assertEquals(22.4, server.uploads.sum(), 0.001)
+        assertFalse(event.json.contains("语音片段 1"))
+    }
+
+    @Test
+    fun changedAudioOnTheSameClipIsTranscribedAgain() = exercise {
+        server.seconds = 20
+        interruptAfterFirstChunk("groq", "api.groq.com")
+        server.sampleRate = 44_100
+        server.uploads.clear()
+        val (event, previews) = runTask("groq")
+        assertEquals("asr-ready", event.type)
+        assertEquals(server.uploads.size, previews.last().getJSONArray("completedChunkIndices").length())
+        assertFalse(event.json.contains("语音片段 1"))
+    }
+
+    @Test
+    fun checkpointWriteFailureDoesNotRepeatPaidRequests() = exercise {
+        context.openOrCreateDatabase(database, 0, null).use { db ->
+            db.execSQL("""
+                CREATE TRIGGER block_chunk_write BEFORE INSERT ON cache
+                WHEN NEW.family = 'asr-chunk' BEGIN SELECT RAISE(ABORT, 'cache full'); END
+            """)
+        }
+        server.seconds = 20
+        val (event, _) = runTask("groq")
+        assertEquals("uploads=${server.uploads} error=${event.payload.optString("error")}", "asr-ready", event.type)
+        assertEquals(22.4, server.uploads.sum(), 0.001)
+    }
+
+    @Test
+    fun failedFinalSaveRetriesWithoutUploadingAgain() = exercise {
+        context.openOrCreateDatabase(database, 0, null).use { db ->
+            db.execSQL("""
+                CREATE TRIGGER block_subtitle_write BEFORE INSERT ON cache
+                WHEN NEW.family = 'biliscript_subtitle_cache_' BEGIN SELECT RAISE(ABORT, 'full'); END
+            """)
+            val (failure, _) = runTask("groq")
+            assertEquals("failed", failure.type)
+            assertTrue(failure.payload.getString("error").contains("存储空间"))
+            assertEquals(0, JSONObject(loadSubtitles(CLIP)).getJSONArray("body").length())
+            db.execSQL("DROP TRIGGER block_subtitle_write")
+        }
+        val (event, _) = runTask("groq")
+        assertEquals("asr-ready", event.type)
+        assertEquals(1, server.uploads.size)
+        assertEquals("[]", observer.evaluate("biliscriptCore.storage.listCacheEntries('asr-chunk').then(JSON.stringify)"))
+    }
+
     @Test
     fun senseVoiceUploadsEightChunksConcurrentlyAndMergesShortSpeech() = exercise {
         server.seconds = 96
@@ -320,7 +493,7 @@ class AsrTaskTest {
         context.openOrCreateDatabase(database, 0, null).use { db ->
             db.execSQL("""
                 CREATE TRIGGER block_preview_delete BEFORE DELETE ON cache
-                WHEN OLD.family = 'asr-preview' BEGIN SELECT RAISE(ABORT, 'preview in use'); END
+                WHEN OLD.family IN ('asr-preview', 'asr-chunk') BEGIN SELECT RAISE(ABORT, 'in use'); END
             """)
         }
         open(VIDEO)
@@ -335,6 +508,7 @@ class AsrTaskTest {
         assertEquals(0, JSONObject(checkNotNull(state.value).json).getJSONObject("snapshot").getJSONArray("activeTasks").length())
         assertTrue(JSONObject(loadSubtitles(CLIP)).getJSONArray("body").length() > 0)
         assertEquals("1", observer.evaluate("biliscriptCore.storage.listCacheEntries('asr-preview').then(r => String(r.length))"))
+        assertEquals("1", observer.evaluate("biliscriptCore.storage.listCacheEntries('asr-chunk').then(r => String(r.length))"))
     }
 
     @Test

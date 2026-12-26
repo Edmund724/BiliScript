@@ -32,8 +32,8 @@ declare const __bsStorage: {
   releaseClip(clipKey: string): void;
   activeClips(): string;
   read(scope: StorageScope, key: string): string | null;
-  write(scope: StorageScope, rows: string, evicted: string): void;
-  remove(scope: StorageScope, keys: string): void;
+  write(scope: StorageScope, rows: string, evicted: string): string | null;
+  remove(scope: StorageScope, keys: string): string | null;
   keys(scope: StorageScope): string;
   metadata(): string;
   touch(key: string, nowMs: number): void;
@@ -62,6 +62,11 @@ function serialize(value: unknown): string {
 function read(scope: StorageScope, key: string): unknown {
   const json = __bsStorage.read(scope, key);
   return json == null ? undefined : JSON.parse(json);
+}
+
+function removeRows(scope: StorageScope, keys: readonly string[]) {
+  const error = __bsStorage.remove(scope, serialize(keys));
+  if (error) throw new Error(error);
 }
 
 function metadata(): CacheEntryMetadata[] {
@@ -137,7 +142,7 @@ export function createStoragePort(): StoragePort {
   function evict(maxBytes?: number): CacheEvictionReport {
     const report = withCacheLock(() => {
       const { evictedKeys, freedBytes, remainingBytes, protectedClipKeys } = plan(metadata(), maxBytes);
-      if (evictedKeys.length) __bsStorage.remove("cache", serialize(evictedKeys));
+      if (evictedKeys.length) removeRows("cache", evictedKeys);
       return { evictedKeys, freedBytes, remainingBytes, protectedClipKeys };
     });
     notify("cache", report.evictedKeys);
@@ -164,7 +169,8 @@ export function createStoragePort(): StoragePort {
     });
     const evicted = scope === "cache" ? plan([...index.values()]).evictedKeys : [];
     const discarded = new Set(evicted);
-    __bsStorage.write(scope, serialize(rows.filter(({ key }) => !discarded.has(key))), serialize(evicted));
+    const error = __bsStorage.write(scope, serialize(rows.filter(({ key }) => !discarded.has(key))), serialize(evicted));
+    if (error) throw new Error(error);
     return [...new Set([...keys, ...evicted])];
   }
 
@@ -197,7 +203,7 @@ export function createStoragePort(): StoragePort {
     async remove(scope, keys) {
       const list = typeof keys === "string" ? [keys] : keys;
       if (!list.length) return;
-      const remove = () => __bsStorage.remove(scope, serialize(list));
+      const remove = () => removeRows(scope, list);
       if (scope === "cache") withCacheLock(remove);
       else remove();
       notify(scope, list);
@@ -206,8 +212,8 @@ export function createStoragePort(): StoragePort {
       const keys: string[] = JSON.parse(__bsStorage.keys(scope));
       return keys.filter((key) => key.startsWith(prefix));
     },
-    async writeCacheEntry(key, value, options) {
-      write("cache", { [key.trim()]: value }, options);
+    writeCacheEntry(key, value, options) {
+      return Promise.resolve().then(() => write("cache", { [key.trim()]: value }, options));
     },
     async touchCacheEntry(key, nowMs) {
       withCacheLock(() => __bsStorage.touch(key, timestamp(nowMs)));

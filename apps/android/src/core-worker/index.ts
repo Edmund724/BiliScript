@@ -10,7 +10,7 @@ import { translate } from "./translation";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru";
-import { AsrNotice, confirmDictation, prepareDictation, runAndroidAsr, transcribeDictation } from "./asr";
+import { AsrNotice, clearAsrChunks, confirmDictation, prepareDictation, runAndroidAsr, transcribeDictation } from "./asr";
 import { createAboutService } from "./about";
 import { createBiliAuthService } from "./auth";
 import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
@@ -88,7 +88,11 @@ const biliscriptCore = {
       const result = await runAndroidAsr(task, clip, this.http, this.storage, signal);
       signal?.throwIfAborted();
       if (!__subtitleBeginSave()) throw new Error("语音转写已取消。");
-      return saveAsr(this.storage, task.clipKey, clip, result);
+      const fields = await saveAsr(this.storage, task.clipKey, clip, result).catch(() => {
+        throw new AsrNotice("转写字幕保存失败，请检查设备存储空间后重试。");
+      });
+      await clearAsrChunks(this.storage, task.clipKey).catch(() => {});
+      return fields;
     }).catch((error: unknown) => {
       if (error instanceof AsrNotice || error instanceof MediaNotice) return { error: error.message };
       throw error;

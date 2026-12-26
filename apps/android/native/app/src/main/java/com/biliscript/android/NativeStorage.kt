@@ -129,6 +129,14 @@ internal class NativeStorage(
         }
     }
 
+    // 原生绑定抛异常会中断整次 QuickJS 求值，交给 JS 调用方决定是否允许缓存失败。
+    private inline fun mutationError(commit: () -> Unit): String? = try {
+        commit()
+        null
+    } catch (_: Exception) {
+        "本机存储更新失败，请检查设备存储空间和系统密钥状态。"
+    }
+
     private fun listMetadata(): JSONArray {
         val result = JSONArray()
         db.rawQuery("SELECT name, family, clipKey, bytes, updatedAtMs, lastUsedAtMs FROM cache", null)
@@ -172,14 +180,12 @@ internal class NativeStorage(
                 }
             }
             function("write") { args ->
-                try {
+                mutationError {
                     write(args[0] as String, JSONArray(args[1] as String), JSONArray(args[2] as String))
-                } catch (_: Exception) {
-                    throw IllegalStateException("本机存储写入失败，请检查设备存储空间和系统密钥状态。")
                 }
             }
             function("remove") { args ->
-                transaction { deleteKeys(table(args[0] as String), JSONArray(args[1] as String)) }
+                mutationError { transaction { deleteKeys(table(args[0] as String), JSONArray(args[1] as String)) } }
             }
             function("keys") { args ->
                 val result = JSONArray()

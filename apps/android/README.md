@@ -193,7 +193,9 @@ pnpm --dir apps/android test:instrument -- --serial $serial --install --classes 
 pnpm --dir apps/android test:instrument -- --install --classes 'NativeAudioTest,AsrTaskTest'
 ```
 
-`NativeAudioTest` 通过系统解码器读取 44.1 和 48 kHz 双声道 AAC，核对混音、抗混叠和 16 kHz 单声道 PCM 帧数。`AsrTaskTest` 使用 601.6 秒音轨验证腾讯云极速版的服务端时间戳和 OpenRouter 的客户端 VAD 时间轴，另用短音轨验证 Groq 的 multipart 上传。测试还检查 WAV 格式和请求体大小、字幕预览和重读、取消与失败后的缓存清理。
+`NativeAudioTest` 通过系统解码器读取 44.1 和 48 kHz 双声道 AAC，核对混音、抗混叠和 16 kHz 单声道 PCM 帧数。`AsrTaskTest` 使用 601.6 秒音轨验证腾讯云极速版的服务端时间戳和 OpenRouter 的客户端 VAD 时间轴，另用短音轨验证 Groq 的 multipart 上传。测试还检查 WAV 格式和请求体大小、字幕预览和重读、取消后重试与存储失败。
+
+系统中断或手动取消后，重新打开同一分 P 并再次发起转写，可复用已缓存且与音频、平台配置相符的片段。仍需重新获取和解码音轨。成稿保存后清理片段，清理派生缓存也会移除恢复进度。跨进程和锁屏专项需显式启用，见[复测步骤与厂商真机验收表](../../docs/regressions/android/2026-12-26-asr-recovery.md)。
 
 显式传入 `publicVideo` 可用真实 B 站短链检查稿件元信息和字幕列表。仅传入公开链接或 BV 号。
 
