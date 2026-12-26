@@ -79,6 +79,7 @@ export interface RequestOriginPermissionOptions {
   origins: readonly string[];
   deniedError?: string;
   timeoutPrefix?: string;
+  browserTask?: AbortSignal;
 }
 
 export type RequestOriginPermissionResult =
@@ -112,6 +113,7 @@ type Reply<T extends HandledPermissionMessageType> = (response: BackgroundRespon
 interface PopupPermissionRequestSpec {
   origins: string[];
   permissions: OptionalApiPermission[];
+  browserTask?: AbortSignal;
   deniedError: string;
   timeoutError: string;
   formatError: (error: unknown) => string;
@@ -189,7 +191,7 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
     }
     const reqId = nextReqId();
     const query = buildPermissionGrantQuery(reqId, spec.origins, spec.permissions);
-    const url = host.getRuntimeUrl(`${PERMISSION_GRANT_PAGE_PATH}?${query}`);
+    const url = host.getRuntimeUrl(`${PERMISSION_GRANT_PAGE_PATH}?${query}${spec.browserTask ? "&browser=1" : ""}`);
     const deniedError = spec.deniedError;
 
     return new Promise((resolve) => {
@@ -206,6 +208,7 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
           }
           settled = true;
           pendingPermissionGrants.delete(reqId);
+          spec.browserTask?.removeEventListener("abort", abort);
           if (timer !== undefined) {
             clearTimeout(timer);
           }
@@ -218,16 +221,17 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
 
       pendingPermissionGrants.set(reqId, entry);
 
-      timer = setTimeout(() => {
+      const dismiss = (error: string) => {
         const winId = entry.windowId;
-        entry.settle({
-          ok: false,
-          error: spec.timeoutError
-        });
+        entry.settle({ ok: false, error });
         if (winId !== null && typeof windowsApi.remove === "function") {
           void Promise.resolve(windowsApi.remove(winId)).catch(() => {});
         }
-      }, timeoutMs);
+      };
+      const abort = () => dismiss(deniedError);
+      if (spec.browserTask?.aborted) return abort();
+      spec.browserTask?.addEventListener("abort", abort, { once: true });
+      timer = setTimeout(() => dismiss(spec.timeoutError), timeoutMs);
 
       if (typeof windowsApi.onRemoved?.addListener === "function") {
         onWindowRemoved = (closedWindowId: number) => {
@@ -254,6 +258,9 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
         ).then(
           (createdWindow) => {
             if (settled) {
+              if (spec.browserTask?.aborted && typeof createdWindow?.id === "number") {
+                void Promise.resolve(windowsApi.remove?.(createdWindow.id)).catch(() => {});
+              }
               return;
             }
             const winId = createdWindow?.id;
@@ -362,29 +369,30 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
     if (!hasPermissionRequest(permissions)) {
       return { ok: false, error: "当前环境不支持申请权限" };
     }
-    try {
-      const granted = await permissions.request({ origins: missing });
-      return granted ? { ok: true, alreadyGranted: false } : { ok: false, error: deniedError };
-    } catch (error) {
-      if (!isUserGesturePermissionError(error)) {
-        return { ok: false, error: formatPermissionRequestError(error) };
+    const windowsApi = host.windows;
+    if (!options.browserTask) {
+      try {
+        const granted = await permissions.request({ origins: missing });
+        return granted ? { ok: true, alreadyGranted: false } : { ok: false, error: deniedError };
+      } catch (error) {
+        if (!isUserGesturePermissionError(error) || !windowsApi?.create) {
+          return { ok: false, error: formatPermissionRequestError(error) };
+        }
       }
-      const windowsApi = host.windows;
-      if (typeof windowsApi?.create !== "function") {
-        return { ok: false, error: formatPermissionRequestError(error) };
-      }
-      const popupResult = await requestPermissionViaPopup(
-        {
-          origins: missing,
-          permissions: [],
-          deniedError,
-          timeoutError: `${timeoutPrefix}：授权超时（${missing.join("、")}）`,
-          formatError: formatPermissionRequestError
-        },
-        windowsApi
-      );
-      return popupResult.ok ? { ok: true, alreadyGranted: false } : popupResult;
     }
+    if (!windowsApi?.create) return { ok: false, error: "当前环境不支持弹窗授权" };
+    const popupResult = await requestPermissionViaPopup(
+      {
+        origins: missing,
+        permissions: [],
+        ...(options.browserTask ? { browserTask: options.browserTask } : {}),
+        deniedError,
+        timeoutError: `${timeoutPrefix}：授权超时（${missing.join("、")}）`,
+        formatError: formatPermissionRequestError
+      },
+      windowsApi
+    );
+    return popupResult.ok ? { ok: true, alreadyGranted: false } : popupResult;
   }
 
   function handleRequestProviderOrigins(

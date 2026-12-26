@@ -178,6 +178,8 @@ declare namespace chrome {
       windowId?: number;
       active?: boolean;
       incognito?: boolean;
+      pinned?: boolean;
+      mutedInfo?: { muted: boolean; extensionId?: string };
       discarded?: boolean;
       status?: string;
       pendingUrl?: string;
@@ -188,6 +190,7 @@ declare namespace chrome {
     interface CreateProperties {
       url?: string;
       active?: boolean;
+      windowId?: number;
     }
 
     interface UpdateProperties {
@@ -228,8 +231,12 @@ declare namespace chrome {
       options?: { format?: "jpeg" | "png"; quality?: number }
     ): Promise<string>;
     function sendMessage(tabId: number, message: unknown, responseCallback?: (response: unknown) => void): void;
+    function sendMessage(tabId: number, message: unknown, options: { frameId: number }): Promise<unknown>;
 
     const onActivated: OnActivatedEvent;
+    const onDetached: {
+      addListener(listener: (tabId: number) => void): void;
+    };
     const onUpdated: OnUpdatedEvent;
     const onRemoved: OnRemovedEvent;
   }

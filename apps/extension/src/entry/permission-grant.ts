@@ -198,6 +198,14 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
       reasonEl.textContent = "用于「截图提问」截取当前视频标签页可视区域画面，仅在主动触发截图时生效，不会扫描或修改其他网站。";
     }
     allowBtn.textContent = "允许截图";
+  } else if (new URLSearchParams(search).get("browser") === "1") {
+    document.title = "BiliScript｜网页查阅授权";
+    if (titleEl) titleEl.textContent = "允许 AI 在以下网站查阅网页";
+    if (reasonEl) {
+      reasonEl.textContent = "AI 可读取网页并展开、翻页或站内搜索。页面内容可能包含登录后信息，将发给当前模型。浏览器会保留网站权限，可在扩展设置中撤销。";
+    }
+    allowBtn.textContent = "允许访问";
+    cancelBtn.textContent = "跳过此站";
   }
 
   originsList.textContent = "";

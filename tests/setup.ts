@@ -79,6 +79,8 @@ function stubChromeApi() {
       getAll: vi.fn(async () => [])
     },
     tabs: {
+      onActivated: createChromeEventStub(),
+      onDetached: createChromeEventStub(),
       onUpdated: createChromeEventStub(),
       onRemoved: createChromeEventStub(),
       query: vi.fn(async () => []),
