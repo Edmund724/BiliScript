@@ -112,7 +112,7 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
     stableEl.className = "chat-stream-stable markdown-body";
     const tailEl = doc.createElement("div");
     tailEl.className = "chat-stream-tail markdown-body";
-    const sources = node.querySelector(":scope > .chat-sources-button");
+    const sources = node.querySelector(":scope > .chat-sources-row");
     node.insertBefore(stableEl, sources);
     node.insertBefore(tailEl, sources);
     state.stableEl = stableEl;

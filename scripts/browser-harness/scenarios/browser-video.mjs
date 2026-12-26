@@ -125,7 +125,16 @@ await withBrowser({ muted:true }, async ctx => {
     check("原视频地址与播放器保留", await cdp.evaluate(`location.href === ${JSON.stringify(initialPage)} &&
       !!window.originalVideo && document.querySelector("video") === window.originalVideo`));
     await waitFor("回收检索页", () => worker.evaluate('chrome.tabs.query({url:"https://www.youtube.com/*"}).then(t=>!t.length)'));
-    await click(cdp, ".chat-msg-actions .chat-sources-button");
+    const sourceButton = ".chat-msg-actions .chat-sources-button";
+    await waitFor("来源入口", () => cdp.evaluate(`!!document.querySelector("${sourceButton}")`));
+    check("来源独占一行，下一行操作按钮靠左排列", await cdp.evaluate(`(() => {
+      const source = document.querySelector("${sourceButton}");
+      const bar = source.closest(".chat-msg-actions");
+      const first = bar.querySelector(".chat-msg-action-btn").getBoundingClientRect();
+      return source.getBoundingClientRect().bottom <= first.top && Math.abs(first.left - bar.getBoundingClientRect().left) < 1;
+    })()`));
+    await screenshot(cdp, path.join(out, "source-actions.png"));
+    await click(cdp, sourceButton);
     await waitFor("展开来源", () => cdp.evaluate('!document.querySelector(".chat-sources-sheet").getAnimations().length'));
     const links = await cdp.evaluate(`[...document.querySelectorAll(".chat-sources-sheet a.chat-search-source-row")].map(row =>
       ({href: row.href, index: row.querySelector(".chat-source-indices").textContent}))`);

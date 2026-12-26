@@ -1127,6 +1127,11 @@
     white-space: nowrap;
   }
 
+  .chat-sources-row {
+    display: flex;
+    flex-basis: 100%;
+  }
+
   .chat-sources-button {
     display: inline-flex;
     align-items: center;

@@ -150,10 +150,10 @@ export function createSourceSheet(messages: HTMLElement, preview: SourcePreviewC
   }
 
   function bindTurn(node: HTMLDivElement) {
-    let button: HTMLButtonElement | undefined;
+    let entry: { row: HTMLDivElement; button: HTMLButtonElement } | undefined;
     let sources: SourceRow[] = [];
     return (results: ChatSearchSource[], pages: ReadonlyMap<number, WebSource>) => {
-      if (!results.length && !pages.size && !button) return;
+      if (!results.length && !pages.size && !entry) return;
       const next = uniqueSources(results, pages);
       const changed = next.length !== sources.length || next.some(({ source, indices }, i) => {
         const prev = sources[i];
@@ -162,22 +162,26 @@ export function createSourceSheet(messages: HTMLElement, preview: SourcePreviewC
       });
       sources = next;
       if (!sources.length) {
-        if (button && activeButton === button) close(false);
-        button?.remove();
+        if (entry && activeButton === entry.button) close(false);
+        entry?.row.remove();
         return;
       }
       const doc = resolveNodeDocument(node);
-      if (!button) {
+      if (!entry) {
+        const row = doc.createElement("div");
+        row.className = "chat-sources-row";
         const trigger = doc.createElement("button");
         trigger.type = "button";
         trigger.className = "chat-sources-button";
         trigger.setAttribute("aria-haspopup", "dialog");
         trigger.addEventListener("click", () => open(trigger, sources));
-        button = trigger;
+        row.appendChild(trigger);
+        entry = { row, button: trigger };
       }
+      const { row, button } = entry;
       const actions = node.querySelector(":scope > .chat-msg-actions");
-      if (actions && button.parentNode !== actions) actions.prepend(button);
-      if (!actions && button.parentNode !== node) node.appendChild(button);
+      if (actions && row.parentNode !== actions) actions.prepend(row);
+      if (!actions && row.parentNode !== node) node.appendChild(row);
       if (!changed) return;
       const stack = doc.createElement("span");
       stack.className = "chat-source-stack";
