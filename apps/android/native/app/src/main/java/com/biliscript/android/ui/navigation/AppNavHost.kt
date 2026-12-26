@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -28,14 +29,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.NavHostController
-import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
-import androidx.navigation.toRoute
+import androidx.navigation3.ui.NavDisplay
 import com.biliscript.android.AndroidKeepAlive
 import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
@@ -87,7 +81,6 @@ internal fun AppNavHost(
     launchRequest: MainLaunchRequest?,
     onLaunchRequestConsumed: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    navController: NavHostController = rememberNavController(),
     navigationMutex: Mutex = remember { Mutex() },
     keepAlive: AndroidKeepAlive? = null,
     onActiveReaderChange: (ActiveReaderObserverState) -> Unit = {},
@@ -98,10 +91,10 @@ internal fun AppNavHost(
     val settings by store.settings.collectAsState()
     val settingsLoaded by store.settingsLoaded.collectAsState()
 
+    val navigator = rememberMainNavigator(initialOnboarded)
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.COMPANION) }
 
-    // Hoisted across NavHost destinations so switching to subpages (video details, Me lists, Settings)
-    // preserves active chat drafts, streaming responses, and conversation history state.
+    // 子页遮住首页时仍需保留对话草稿并接收流式回答。
     val drafts = viewModel<ChatDrafts>()
     val unifiedChatController = remember(store, drafts) {
         UnifiedChatController(
@@ -118,8 +111,7 @@ internal fun AppNavHost(
 
     val workspace by unifiedChatController.videoWorkspace.collectAsState()
     val video = workspace?.state?.collectAsState()?.value
-    val currentBackStackEntry by navController.currentBackStackEntryAsState()
-    val chatVisible = currentBackStackEntry?.destination?.hasRoute<HomeRoute>() == true && selectedTab == MainTab.CHAT
+    val chatVisible = navigator.current == HomeRoute && selectedTab == MainTab.CHAT
     LaunchedEffect(chatVisible, launchRequest) {
         if (chatVisible && launchRequest == null && workspace == null) {
             drafts.reader.session?.let { unifiedChatController.openVideoForChat(it.toRoute()) }
@@ -145,38 +137,23 @@ internal fun AppNavHost(
         onDispose { keepAlive?.watch(chatWatchOwner, null) }
     }
 
-    fun navigateBackToHomeAndChat(
-        input: String,
-        clipKey: String = "",
-        conversationId: String = "",
-        isNewConversation: Boolean = false,
-        initialTab: String = READER_TAB_CHAT,
-        skipAutoOverview: Boolean = false
-    ) {
-        unifiedChatController.openVideoForChat(
-            ReaderRoute(input, clipKey, initialTab, conversationId, isNewConversation, skipAutoOverview)
-        )
+    fun navigateBackToHomeAndChat(route: ReaderRoute, saveFavorites: Boolean) {
+        unifiedChatController.openVideoForChat(route)
         selectedTab = MainTab.CHAT
-        if (navController.currentBackStackEntry?.destination?.hasRoute<HomeRoute>() != true) {
-            if (!navController.popBackStack<HomeRoute>(inclusive = false)) {
-                navController.navigate(HomeRoute) {
-                    popUpTo(navController.graph.id) { inclusive = true }
-                    launchSingleTop = true
-                }
-            }
-        }
+        navigator.returnToHome(saveFavorites)
     }
 
     var pendingInput by remember { mutableStateOf<String?>(null) }
     val opening by store.videoOpening.collectAsState()
     fun openInReader(input: String, clipKey: String = "", fallback: Boolean = false) {
-        if (navController.currentBackStackEntry?.destination?.hasRoute<FavoritesRoute>() == true) {
-            navController.popBackStack<FavoritesRoute>(inclusive = true, saveState = true)
-        }
         navigateBackToHomeAndChat(
-            input, clipKey,
-            initialTab = if (fallback) READER_TAB_SUBTITLES else READER_TAB_CHAT,
-            skipAutoOverview = fallback
+            ReaderRoute(
+                input = input,
+                clipKey = clipKey,
+                initialTab = if (fallback) READER_TAB_SUBTITLES else READER_TAB_CHAT,
+                skipAutoOverview = fallback
+            ),
+            saveFavorites = true
         )
     }
 
@@ -221,17 +198,15 @@ internal fun AppNavHost(
         }
     }
 
-    // Upgrade path: if persisted settings indicate onboarding was already completed before UiBootstrapPrefs existed.
+    fun completeOnboarding() {
+        if (navigator.current != OnboardingRoute) return
+        selectedTab = MainTab.COMPANION
+        navigator.completeOnboarding()
+    }
+
+    // 已完成引导的旧配置可能还没有写入 UiBootstrapPrefs。
     LaunchedEffect(settingsLoaded, settings.onboarded) {
-        if (settingsLoaded && settings.onboarded &&
-            navController.currentBackStackEntry?.destination?.hasRoute<OnboardingRoute>() == true
-        ) {
-            selectedTab = MainTab.COMPANION
-            navController.navigate(HomeRoute) {
-                popUpTo<OnboardingRoute> { inclusive = true }
-                launchSingleTop = true
-            }
-        }
+        if (settingsLoaded && settings.onboarded) completeOnboarding()
     }
 
     LaunchedEffect(launchRequest) {
@@ -239,29 +214,20 @@ internal fun AppNavHost(
         pendingInput = null
         when (request.target) {
             MainLaunchTarget.READER -> navigateBackToHomeAndChat(
-                input = request.input,
-                clipKey = request.clipKey,
-                conversationId = if (request.isNewConversation) "" else request.conversationId,
-                isNewConversation = request.isNewConversation,
-                initialTab = request.initialTab,
-                skipAutoOverview = request.skipAutoOverview
+                ReaderRoute(
+                    input = request.input,
+                    clipKey = request.clipKey,
+                    conversationId = if (request.isNewConversation) "" else request.conversationId,
+                    isNewConversation = request.isNewConversation,
+                    initialTab = request.initialTab,
+                    skipAutoOverview = request.skipAutoOverview
+                ),
+                saveFavorites = false
             )
-            MainLaunchTarget.SETTINGS -> {
-                navController.navigate(SettingsRoute(initialGroup = request.settingsGroup)) {
-                    launchSingleTop = true
-                }
-            }
-            MainLaunchTarget.AUTH_LOGIN -> {
-                navController.navigate(BiliAuthLoginRoute) {
-                    launchSingleTop = true
-                }
-            }
+            MainLaunchTarget.SETTINGS -> navigator.navigateSingleTop(SettingsRoute(request.settingsGroup))
+            MainLaunchTarget.AUTH_LOGIN -> navigator.navigateSingleTop(BiliAuthLoginRoute)
         }
         onLaunchRequestConsumed(request.requestId)
-    }
-
-    val startDestination: Any = remember(initialOnboarded) {
-        if (initialOnboarded) HomeRoute else OnboardingRoute
     }
 
     val enterTransition: EnterTransition = fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 12 }
@@ -269,126 +235,57 @@ internal fun AppNavHost(
     val popEnterTransition: EnterTransition = fadeIn(tween(180))
     val popExitTransition: ExitTransition = fadeOut(tween(150)) + slideOutHorizontally(tween(200)) { it / 12 }
 
-    val screens: NavGraphBuilder.() -> Unit = {
-        composable<OnboardingRoute> {
-            OnboardingScreen(
-                store = store,
-                onCompleted = {
-                    selectedTab = MainTab.COMPANION
-                    navController.navigate(HomeRoute) {
-                        popUpTo<OnboardingRoute> { inclusive = true }
-                        launchSingleTop = true
-                    }
-                }
-            )
-        }
-
-        composable<HomeRoute> {
-            MainTabShell(
+    val entries = navigator.entries { route ->
+        when (route) {
+            OnboardingRoute -> OnboardingScreen(store = store, onCompleted = ::completeOnboarding)
+            HomeRoute -> MainTabShell(
                 selectedTab = selectedTab,
                 onSelectTab = { nextTab -> selectedTab = nextTab },
                 store = store,
                 chatController = unifiedChatController,
                 onOpenVideoInChat = ::openVideo,
-                onOpenAuthLogin = {
-                    navController.navigate(BiliAuthLoginRoute) {
-                        launchSingleTop = true
-                    }
-                },
-                onOpenWatchHistory = {
-                    navController.navigate(WatchHistoryRoute) {
-                        launchSingleTop = true
-                    }
-                },
-                onOpenFavorites = {
-                    navController.navigate(FavoritesRoute) {
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
-                onOpenWatchLater = {
-                    navController.navigate(WatchLaterRoute) {
-                        launchSingleTop = true
-                    }
-                },
-                onOpenSettings = { group ->
-                    navController.navigate(SettingsRoute(initialGroup = group)) {
-                        launchSingleTop = true
-                    }
-                },
+                onOpenAuthLogin = { navigator.navigateSingleTop(BiliAuthLoginRoute) },
+                onOpenWatchHistory = { navigator.navigateSingleTop(WatchHistoryRoute) },
+                onOpenFavorites = navigator::openFavorites,
+                onOpenWatchLater = { navigator.navigateSingleTop(WatchLaterRoute) },
+                onOpenSettings = { group -> navigator.navigateSingleTop(SettingsRoute(group)) },
                 imeVisibleOverride = imeVisibleOverride
             )
-        }
-
-        composable<WatchHistoryRoute> {
-            WatchHistoryScreen(
+            WatchHistoryRoute -> WatchHistoryScreen(
                 store = store,
-                onBack = { navController.popBackStack() },
+                onBack = navigator::back,
                 onOpenVideo = { openVideo(it) },
-                onOpenAuthLogin = {
-                    navController.navigate(BiliAuthLoginRoute) {
-                        launchSingleTop = true
-                    }
-                }
+                onOpenAuthLogin = { navigator.navigateSingleTop(BiliAuthLoginRoute) }
             )
-        }
-
-        composable<FavoritesRoute> {
-            FavoritesScreen(
+            FavoritesRoute -> FavoritesScreen(
                 store = store,
-                onBack = { navController.popBackStack() },
+                onBack = navigator::back,
                 onOpenVideo = { openVideo(it) },
-                onOpenAuthLogin = {
-                    navController.navigate(BiliAuthLoginRoute) {
-                        launchSingleTop = true
-                    }
-                }
+                onOpenAuthLogin = { navigator.navigateSingleTop(BiliAuthLoginRoute) }
             )
-        }
-
-        composable<WatchLaterRoute> {
-            WatchLaterScreen(
+            WatchLaterRoute -> WatchLaterScreen(
                 store = store,
-                onBack = { navController.popBackStack() },
+                onBack = navigator::back,
                 onOpenVideo = { openVideo(it) },
-                onOpenAuthLogin = {
-                    navController.navigate(BiliAuthLoginRoute) {
-                        launchSingleTop = true
-                    }
-                }
+                onOpenAuthLogin = { navigator.navigateSingleTop(BiliAuthLoginRoute) }
             )
-        }
-
-        composable<SettingsRoute> { backStackEntry ->
-            val route = backStackEntry.toRoute<SettingsRoute>()
-            SettingsScreen(
+            is SettingsRoute -> SettingsScreen(
                 route = route,
                 store = store,
-                onBack = { navController.popBackStack() },
+                onBack = navigator::back,
                 onOpenProviderEditor = { family, providerId ->
-                    navController.navigate(ProviderEditorRoute(family = family, providerId = providerId))
+                    navigator.navigate(ProviderEditorRoute(family = family, providerId = providerId))
                 },
-                onOpenAuthLogin = {
-                    navController.navigate(BiliAuthLoginRoute) {
-                        launchSingleTop = true
-                    }
-                }
+                onOpenAuthLogin = { navigator.navigateSingleTop(BiliAuthLoginRoute) }
             )
-        }
-
-        composable<ProviderEditorRoute> { backStackEntry ->
-            val route = backStackEntry.toRoute<ProviderEditorRoute>()
-            ProviderEditorScreen(
+            is ProviderEditorRoute -> ProviderEditorScreen(
                 route = route,
                 store = store,
-                onBack = { navController.popBackStack() }
+                onBack = navigator::back
             )
-        }
-
-        composable<BiliAuthLoginRoute> {
-            BiliAuthLoginScreen(
+            BiliAuthLoginRoute -> BiliAuthLoginScreen(
                 store = store,
-                onBack = { navController.popBackStack() }
+                onBack = navigator::back
             )
         }
     }
@@ -396,17 +293,13 @@ internal fun AppNavHost(
         else { input -> openInReader(input) }
     CompositionLocalProvider(LocalOpenInReader provides openInReaderAction) {
         EdgeToEdgeContent(modifier) {
-            NavHost(
-                navController = navController,
-                startDestination = startDestination,
+            NavDisplay(
+                entries = entries,
+                onBack = navigator::back,
                 modifier = Modifier.handleKeyboardShortcuts().avoidWindowFold(spanVertical = chatVisible && workspace != null),
-                enterTransition = { enterTransition },
-                exitTransition = { exitTransition },
-                popEnterTransition = { popEnterTransition },
-                popExitTransition = { popExitTransition },
-                predictivePopEnterTransition = { popEnterTransition },
-                predictivePopExitTransition = { popExitTransition },
-                builder = screens
+                transitionSpec = { enterTransition togetherWith exitTransition },
+                popTransitionSpec = { popEnterTransition togetherWith popExitTransition },
+                predictivePopTransitionSpec = { popEnterTransition togetherWith popExitTransition }
             )
         }
     }

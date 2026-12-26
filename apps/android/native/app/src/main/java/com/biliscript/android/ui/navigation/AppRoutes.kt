@@ -11,10 +11,13 @@ import kotlin.math.floor
 internal const val OPEN_MAIN_READER = "com.biliscript.android.OPEN_MAIN_READER"
 
 @Serializable
-internal data object OnboardingRoute
+internal sealed interface MainRoute
 
 @Serializable
-internal data object HomeRoute
+internal data object OnboardingRoute : MainRoute
+
+@Serializable
+internal data object HomeRoute : MainRoute
 
 internal enum class MainTab(val label: String) {
     COMPANION("伴读"),
@@ -23,13 +26,13 @@ internal enum class MainTab(val label: String) {
 }
 
 @Serializable
-internal data object WatchHistoryRoute
+internal data object WatchHistoryRoute : MainRoute
 
 @Serializable
-internal data object FavoritesRoute
+internal data object FavoritesRoute : MainRoute
 
 @Serializable
-internal data object WatchLaterRoute
+internal data object WatchLaterRoute : MainRoute
 
 @Serializable
 internal data class ReaderRoute(
@@ -44,16 +47,16 @@ internal data class ReaderRoute(
 @Serializable
 internal data class SettingsRoute(
     val initialGroup: String = ""
-)
+) : MainRoute
 
 @Serializable
 internal data class ProviderEditorRoute(
     val family: String,
     val providerId: String = ""
-)
+) : MainRoute
 
 @Serializable
-internal data object BiliAuthLoginRoute
+internal data object BiliAuthLoginRoute : MainRoute
 
 internal enum class MainLaunchTarget(val wireValue: String) {
     READER("reader"),

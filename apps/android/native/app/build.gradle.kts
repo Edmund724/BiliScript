@@ -216,8 +216,12 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
-    implementation("androidx.navigation:navigation-compose:2.10.2")
+    val lifecycleVersion = "2.11.1"
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:$lifecycleVersion")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-navigation3:$lifecycleVersion")
+    val navigationVersion = "1.2.2"
+    implementation("androidx.navigation3:navigation3-runtime:$navigationVersion")
+    implementation("androidx.navigation3:navigation3-ui:$navigationVersion")
     implementation("androidx.window:window:1.5.1")
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.webkit:webkit:1.18.0")

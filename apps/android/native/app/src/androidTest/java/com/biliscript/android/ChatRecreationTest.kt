@@ -131,6 +131,29 @@ class ChatRecreationTest {
     }
 
     @Test
+    fun settingsHandoffsUpdateTheTopPageAndPreserveTheReturnTarget() {
+        display()
+        compose.onNodeWithTag("main_tab_me").performClick()
+        compose.onNodeWithTag("me_item_settings").performScrollTo().performClick()
+        compose.onNodeWithTag("settings_root_view").assertExists()
+        compose.runOnIdle {
+            launchRequest.value = MainLaunchRequest(1L, MainLaunchTarget.SETTINGS, settingsGroup = "storage")
+        }
+        awaitTag("settings_panel_storage")
+        compose.runOnIdle {
+            launchRequest.value = MainLaunchRequest(2L, MainLaunchTarget.SETTINGS, settingsGroup = "ai")
+        }
+        awaitTag("settings_panel_ai")
+        compose.activityRule.scenario.recreate()
+        display()
+        compose.onNodeWithTag("settings_panel_ai").assertExists()
+        compose.onNodeWithTag("settings_back_button").performClick()
+        compose.onNodeWithTag("settings_root_view").assertExists()
+        compose.onNodeWithTag("settings_back_button").performClick()
+        compose.onNodeWithTag("me_tab_screen").assertExists()
+    }
+
+    @Test
     fun videoHandoffClearsSubpagesAndDoesNotReopenThemOnBack() {
         val snapshot = runBlocking { store.openVideo("av42").getOrThrow() }
         display(MainLaunchRequest(1L, MainLaunchTarget.SETTINGS, settingsGroup = "ai"))
