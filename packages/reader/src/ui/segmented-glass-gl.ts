@@ -34,6 +34,8 @@ export interface SegmentedGlassScene {
 export interface SegmentedGlassFrame {
   centerX: number;
   centerY: number;
+  activeCenterX: number;
+  activeWidth: number;
   halfWidth: number;
   halfHeight: number;
   velocityNorm: number;
@@ -73,6 +75,7 @@ const GLASS_LENS_FS = `#version 300 es
   uniform vec2 u_res;
   uniform vec2 u_center;
   uniform vec2 u_halfSize;
+  uniform vec3 u_activeSlot;
   uniform float u_vel;
   uniform float u_scale;
   uniform float u_dpr;
@@ -185,8 +188,11 @@ const GLASS_LENS_FS = `#version 300 es
     glass = mix(glass, mix(contourLight, contourDark, u_dark), bevel * mix(0.56, 0.48, u_dark) * g);
 
     glass = mix(glass, u_restColor, frost);
-    vec4 fg = texture(u_fgTex, v_uv);
-    glass = mix(glass, fg.rgb, fg.a * frost);
+    // The Y flip puts the selected row at v=0. Apply lighting before the premultiplied text to retain the theme colour.
+    float row = step(u_activeSlot.y, abs(uv.x * u_res.x - u_activeSlot.x));
+    float labelY = clamp((uv.y * u_res.y - u_center.y) / u_activeSlot.z + 0.5, 0.0, 1.0);
+    vec4 fg = texture(u_fgTex, vec2(uv.x, (labelY + row) * 0.5));
+    glass = fg.rgb + glass * (1.0 - fg.a);
     glass = clamp(glass, 0.0, 1.0);
 
     vec4 finalPremul = vec4(glass * inside, inside) + outerPremul * (1.0 - inside);
@@ -258,7 +264,8 @@ function isTransparentPaint(color: string): boolean {
 function drawTabLabels(
   ctx: CanvasRenderingContext2D,
   scene: SegmentedGlassScene,
-  fillColor: string = scene.textColor
+  fillColor: string,
+  rowOffset: number
 ): void {
   ctx.font = scene.font;
   ctx.fillStyle = fillColor;
@@ -270,7 +277,7 @@ function drawTabLabels(
     ctx.fillText(
       tab.label,
       SEGMENTED_GLASS_BLEED.left + tab.centerX,
-      SEGMENTED_GLASS_BLEED.top + tab.centerY + textYOffset
+      rowOffset + tab.centerY + textYOffset
     );
   }
 }
@@ -340,6 +347,7 @@ export function createSegmentedGlassRenderer(
   let uRes: WebGLUniformLocation | null = null;
   let uCenter: WebGLUniformLocation | null = null;
   let uHalfSize: WebGLUniformLocation | null = null;
+  let uActiveSlot: WebGLUniformLocation | null = null;
   let uVel: WebGLUniformLocation | null = null;
   let uScale: WebGLUniformLocation | null = null;
   let uDpr: WebGLUniformLocation | null = null;
@@ -384,6 +392,7 @@ export function createSegmentedGlassRenderer(
         uRes = gl.getUniformLocation(program, "u_res");
         uCenter = gl.getUniformLocation(program, "u_center");
         uHalfSize = gl.getUniformLocation(program, "u_halfSize");
+        uActiveSlot = gl.getUniformLocation(program, "u_activeSlot");
         uVel = gl.getUniformLocation(program, "u_vel");
         uScale = gl.getUniformLocation(program, "u_scale");
         uDpr = gl.getUniformLocation(program, "u_dpr");
@@ -417,6 +426,7 @@ export function createSegmentedGlassRenderer(
     if (!tex) return null;
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -488,19 +498,18 @@ export function createSegmentedGlassRenderer(
       ctx.stroke();
     }
 
-    drawTabLabels(ctx, scene, scene.textColor);
     ctx.restore();
 
+    const labelDpr = Math.max(2, dpr * 1.5);
     const fgOffscreen = doc.createElement("canvas");
-    fgOffscreen.width = targetPxW;
-    fgOffscreen.height = targetPxH;
+    fgOffscreen.width = Math.round(totalCssW * labelDpr);
+    fgOffscreen.height = 2 * Math.round(scene.trackHeight * labelDpr);
     const fgCtx = fgOffscreen.getContext("2d");
     if (!fgCtx) return false;
 
-    fgCtx.save();
-    fgCtx.scale(dpr, dpr);
-    drawTabLabels(fgCtx, scene, scene.activeTextColor || scene.textColor);
-    fgCtx.restore();
+    fgCtx.scale(fgOffscreen.width / totalCssW, fgOffscreen.height / (2 * scene.trackHeight));
+    drawTabLabels(fgCtx, scene, scene.textColor, 0);
+    drawTabLabels(fgCtx, scene, scene.activeTextColor || scene.textColor, scene.trackHeight);
 
     gl.viewport(0, 0, pixelWidth, pixelHeight);
     const nextBgTex = createUploadedTexture(offscreen);
@@ -543,6 +552,12 @@ export function createSegmentedGlassRenderer(
     gl.uniform2f(uRes, pixelWidth, pixelHeight);
     gl.uniform2f(uCenter, lensX, lensY);
     gl.uniform2f(uHalfSize, halfW, halfH);
+    gl.uniform3f(
+      uActiveSlot,
+      (SEGMENTED_GLASS_BLEED.left + frame.activeCenterX) * currentDpr,
+      frame.activeWidth * currentDpr * 0.5,
+      currentTrackHeightPx
+    );
     gl.uniform1f(uVel, frame.velocityNorm);
     gl.uniform1f(uScale, scale);
     gl.uniform1f(uDpr, currentDpr);

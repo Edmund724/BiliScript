@@ -426,10 +426,11 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const fontSizePx = Number.isFinite(parsedFontSize) && parsedFontSize > 0 ? parsedFontSize : 14;
     const fontFamily = tabStyle.fontFamily || "sans-serif";
     const textColor =
+      trackStyle.getPropertyValue("--pill-text").trim() ||
       rootColor ||
       tabStyle.color ||
       (dark ? "rgb(234, 236, 239)" : "rgb(11, 12, 16)");
-    const activeTextColor = tabStyle.color || textColor;
+    const activeTextColor = trackStyle.getPropertyValue("--pill-active-text").trim() || tabStyle.color || textColor;
     const trackFill = resolvedTrackFill;
     const trackStroke =
       trackStyle.borderTopColor && trackStyle.borderTopWidth !== "0px"
@@ -501,12 +502,15 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
             glSceneDirty = false;
           }
         }
-        if (ready) {
+        const activeCenterX = previewIndex === null ? targetX : m.slotCenters[previewIndex];
+        if (ready && activeCenterX !== undefined) {
           const baseHalfW = currentW * 0.5;
           const baseHalfH = Math.max(4, m.slotHeight * 0.5);
           const ok = renderer.render({
             centerX: currentX,
             centerY: m.slotCenterYs[0] ?? m.trackHeight * 0.5,
+            activeCenterX,
+            activeWidth: targetW,
             halfWidth: Math.max(4, baseHalfW * (1 + 0.10 * g) * (1 + 0.12 * absV * g)),
             halfHeight: Math.max(4, baseHalfH * (1 + 0.30 * g) * (1 - 0.04 * absV * g)),
             velocityNorm: vNorm,
