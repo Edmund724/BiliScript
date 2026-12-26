@@ -4,7 +4,6 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,7 +22,6 @@ import com.biliscript.android.BallMode
 import com.biliscript.android.QuickCompanion
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSecondaryButton
 
 @Composable
 internal fun QuickCompanionSettings() {
@@ -56,7 +54,7 @@ internal fun QuickCompanionSettings() {
 
     val spacing = BiliScriptSpacing.group
     val row = Modifier.padding(horizontal = spacing, vertical = BiliScriptSpacing.related)
-    SettingsGroupCard(title = "快捷伴读", contentPadding = PaddingValues(0.dp)) {
+    SettingsGroupCard(title = "快捷伴读", contentPadding = PaddingValues(0.dp), subtle = true) {
         SettingsToggleRow(
             title = "伴读悬浮球",
             subtitle = if (mode == BallMode.OFF) "分享视频后，收起面板可用悬浮球返回伴读。需要悬浮窗权限。"
@@ -80,10 +78,9 @@ internal fun QuickCompanionSettings() {
             )
         }
         if (Build.VERSION.SDK_INT >= 33 && activity != null) {
-            BiliSecondaryButton(
-                text = "添加到系统快捷设置",
+            AddQuickSettingsTileButton(
                 onClick = { QuickCompanion.addTile(activity) },
-                modifier = Modifier.fillMaxWidth().padding(start = spacing, end = spacing, bottom = spacing)
+                modifier = Modifier.padding(start = spacing, end = spacing, bottom = BiliScriptSpacing.related)
             )
         } else {
             Text(

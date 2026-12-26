@@ -4,19 +4,26 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,18 +31,28 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import com.biliscript.android.R
 import com.biliscript.android.ReadingFontStore
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.ui.theme.BiliConfirmDialog
@@ -61,21 +78,16 @@ internal fun ReadingFontSettings(store: ReadingFontStore = readingFontStore()) {
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     SettingsGroupCard(
         title = "阅读字体",
+        subtle = true,
         modifier = Modifier.settingsSearchAnchor("appearance.readingFont")
     ) {
-        BiliSegmentedControl(
-            options = listOf(BiliSegmentOption(false, "系统默认"), BiliSegmentOption(true, "MiSans")),
-            selected = store.activeFamily != null,
-            enabled = !store.busy,
-            onSelect = { useMiSans ->
-                when {
-                    !useMiSans -> store.useSystem()
-                    store.installed -> store.useMiSans()
-                    else -> preview = true
-                }
-            },
-            modifier = Modifier.testTag("settings_reading_font")
-        )
+        ReadingFontChoices(useMiSans = store.activeFamily != null, enabled = !store.busy) { useMiSans ->
+            when {
+                !useMiSans -> store.useSystem()
+                store.installed -> store.useMiSans()
+                else -> preview = true
+            }
+        }
         if (store.installed) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = BiliScriptSpacing.detail),
@@ -115,6 +127,65 @@ internal fun ReadingFontSettings(store: ReadingFontStore = readingFontStore()) {
             onDismiss = { confirmDelete = false },
             destructive = true
         )
+    }
+}
+
+@Composable
+private fun ReadingFontChoices(useMiSans: Boolean, enabled: Boolean, onSelect: (Boolean) -> Unit) {
+    val colors = BiliScriptTheme.colors
+    val haptic = LocalHapticFeedback.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val select by rememberUpdatedState(onSelect)
+    var preview by remember(enabled, useMiSans) { mutableStateOf<Boolean?>(null) }
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth().testTag("settings_reading_font").selectableGroup()
+            .pointerInput(enabled, useMiSans, rtl) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragCancel = { preview = null },
+                    onDragEnd = {
+                        preview?.takeIf { it != useMiSans }?.let(select)
+                        preview = null
+                    }
+                ) { change, _ ->
+                    val next = (change.position.x >= size.width / 2f) != rtl
+                    if (next != (preview ?: useMiSans)) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    preview = next
+                }
+            },
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+    ) {
+        listOf(false, true).forEach { miSans ->
+            val selected = miSans == useMiSans
+            val active = miSans == (preview ?: useMiSans)
+            Surface(
+                modifier = Modifier.weight(1f).clip(shape)
+                    .selectable(selected, enabled = enabled, role = Role.RadioButton) {
+                        if (!selected) onSelect(miSans)
+                    },
+                shape = shape,
+                color = if (active) colors.accentSoft else colors.card,
+                border = if (active) null else BorderStroke(1.dp, colors.border),
+                contentColor = when {
+                    !enabled -> colors.textFaint
+                    active -> colors.tintedAccentText
+                    else -> colors.textSecondary
+                }
+            ) {
+                Row(
+                    modifier = Modifier.heightIn(min = BiliScriptTouchMin).padding(horizontal = BiliScriptSpacing.detail),
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (active) Icon(painterResource(R.drawable.ms_check), null, Modifier.size(18.dp))
+                    Text(
+                        text = if (miSans) "MiSans" else "系统默认",
+                        style = BiliScriptTheme.typography.segment(active, compact = false)
+                    )
+                }
+            }
+        }
     }
 }
 

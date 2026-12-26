@@ -37,6 +37,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -280,6 +283,7 @@ internal fun AppearanceSettingsPanel(
         ReadingFontSettings()
 
         SettingsGroupCard(title = "阅读字号") {
+            val scaleLabel = "阅读字号缩放"
             val canReset = localFontScale != ReaderFontScale.DEFAULT || settings.readerFontSizeScale != ReaderFontScale.DEFAULT
             Row(
                 modifier = Modifier
@@ -289,7 +293,7 @@ internal fun AppearanceSettingsPanel(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "阅读字号缩放",
+                    text = scaleLabel,
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.textPrimary
                 )
@@ -349,7 +353,11 @@ internal fun AppearanceSettingsPanel(
                 },
                 valueRange = ReaderFontScale.range.first.toFloat()..ReaderFontScale.range.last.toFloat(),
                 steps = 11,
-                modifier = Modifier.testTag("settings_font_scale_slider")
+                insetThumb = true,
+                modifier = Modifier.testTag("settings_font_scale_slider").semantics {
+                    contentDescription = scaleLabel
+                    stateDescription = "$localFontScale%"
+                }
             )
             Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             Row(

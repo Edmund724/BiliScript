@@ -32,6 +32,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -809,6 +810,7 @@ class DomainAndThemeTest {
         composeRule.onNodeWithTag("bili_switch_test")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(44.dp)
+            .assertTouchHeightIsEqualTo(48.dp)
             .performClick()
         composeRule.waitForIdle()
         assertTrue(switchVal)

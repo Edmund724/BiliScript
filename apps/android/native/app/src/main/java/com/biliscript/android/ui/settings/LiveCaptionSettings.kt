@@ -115,11 +115,7 @@ internal fun LiveCaptionSettings(
         }
         Spacer(Modifier.height(BiliScriptSpacing.related))
         if (Build.VERSION.SDK_INT >= 33 && activity != null) {
-            BiliSecondaryButton(
-                text = "添加到系统快捷设置",
-                onClick = { LiveCaptionTileService.add(activity) },
-                modifier = Modifier.fillMaxWidth()
-            )
+            AddQuickSettingsTileButton(onClick = { LiveCaptionTileService.add(activity) })
         } else {
             Text(
                 text = "下拉系统快捷设置，点「编辑」添加实时字幕。",

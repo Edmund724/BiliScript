@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -97,6 +98,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -134,6 +136,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -895,15 +898,18 @@ internal fun BiliSurfaceCard(
     contentPadding: PaddingValues = PaddingValues(BiliScriptSpacing.group),
     elevated: Boolean = false,
     onClick: (() -> Unit)? = null,
+    subtle: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val containerColor = if (elevated) colors.elevated else colors.card
-    val shape = RoundedCornerShape(cornerRadius)
-    val border = biliSurfaceBorder(colors = colors)
+    val radius = if (subtle) cornerRadius.coerceAtMost(BiliScriptRadius.xl) else cornerRadius
+    val shape = RoundedCornerShape(radius)
+    val border = if (subtle && !rememberBiliHighContrastEnabled()) null else biliSurfaceBorder(colors)
     val decoratedModifier = modifier.biliSurfaceShadow(
-        cornerRadius = cornerRadius,
-        elevated = elevated
+        cornerRadius = radius,
+        elevated = elevated,
+        subtle = subtle
     )
     if (onClick != null) {
         Surface(
@@ -1281,6 +1287,27 @@ internal fun <T> BiliSegmentedControl(
     }
 }
 
+private val InsetSliderDiameter = 30.dp
+
+@Composable
+private fun InsetSliderTrack(state: SliderState, enabled: Boolean) {
+    val colors = BiliScriptTheme.colors
+    val background = if (colors.isDark) colors.surface3 else colors.surface2
+    val fill = if (enabled) colors.accent else colors.textFaint.copy(alpha = 0.35f)
+    Spacer(
+        Modifier.fillMaxWidth().height(InsetSliderDiameter).drawBehind {
+            // Material 的轨道只覆盖滑块中心可移动的范围，两端各补半个滑块。
+            val radius = size.height / 2
+            val corners = CornerRadius(radius)
+            val width = size.width + size.height
+            val filled = size.height + size.width * state.coercedValueAsFraction
+            val start = if (layoutDirection == LayoutDirection.Rtl) width - filled else 0f
+            drawRoundRect(background, Offset(-radius, 0f), Size(width, size.height), corners)
+            drawRoundRect(fill, Offset(start - radius, 0f), Size(filled, size.height), corners)
+        }
+    )
+}
+
 @Composable
 internal fun BiliSlider(
     value: Float,
@@ -1289,6 +1316,7 @@ internal fun BiliSlider(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     steps: Int = 0,
+    insetThumb: Boolean = false,
     onValueChangeFinished: (() -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
@@ -1323,13 +1351,25 @@ internal fun BiliSlider(
         colors = sliderColors,
         thumb = {
             // Slider 用滑块柄与轨道的实际高度决定手势区域，外层最小尺寸只会增加留白。
-            SliderDefaults.Thumb(
-                interactionSource = interactionSource,
-                isVertical = false,
-                modifier = Modifier.height(ControlTouchMin).wrapContentHeight(),
-                colors = sliderColors,
-                enabled = enabled
-            )
+            val thumb = Modifier.height(ControlTouchMin).wrapContentHeight()
+            if (insetThumb) {
+                Spacer(
+                    thumb.size(InsetSliderDiameter).padding(BiliScriptSpacing.detail)
+                        .background(if (enabled) Color.White else colors.card, CircleShape)
+                )
+            } else {
+                SliderDefaults.Thumb(
+                    interactionSource = interactionSource,
+                    isVertical = false,
+                    modifier = thumb,
+                    colors = sliderColors,
+                    enabled = enabled
+                )
+            }
+        },
+        track = {
+            if (insetThumb) InsetSliderTrack(it, enabled)
+            else SliderDefaults.Track(sliderState = it, enabled = enabled, colors = sliderColors)
         }
     )
 }
@@ -1347,22 +1387,37 @@ internal fun BiliSwitch(
 ) {
     val colors = BiliScriptTheme.colors
     val haptic = LocalHapticFeedback.current
+    val highContrast = rememberBiliHighContrastEnabled()
+    val offTrack = if (highContrast) colors.textFaint else colors.textFaint.copy(alpha = 0.37f).compositeOver(colors.card)
+    val interactionSource = remember { MutableInteractionSource() }
+    val toggle = if (onCheckedChange == null) Modifier else {
+        Modifier.toggleable(
+            value = checked,
+            enabled = enabled,
+            role = Role.Switch,
+            interactionSource = interactionSource
+        ) { next ->
+            haptic.performToggleFeedback(next)
+            onCheckedChange(next)
+        }
+    }
     Switch(
         checked = checked,
-        onCheckedChange = onCheckedChange?.let { change ->
-            { next ->
-                haptic.performToggleFeedback(next)
-                change(next)
-            }
+        onCheckedChange = null,
+        interactionSource = interactionSource,
+        // Material 会缩小无内容的关闭态滑块，预留图标位使两态直径一致。
+        thumbContent = { Spacer(Modifier.size(SwitchDefaults.IconSize)) },
+        modifier = modifier.heightIn(min = ControlTouchMin).then(toggle).graphicsLayer {
+            scaleX = 0.88f
+            scaleY = 0.88f
         },
-        modifier = modifier.heightIn(min = ControlTouchMin),
         enabled = enabled,
         colors = SwitchDefaults.colors(
             checkedTrackColor = colors.accent,
-            checkedThumbColor = colors.onAccent,
-            uncheckedTrackColor = colors.surface2,
-            uncheckedThumbColor = colors.textSecondary,
-            uncheckedBorderColor = colors.textFaint,
+            checkedThumbColor = if (highContrast) colors.onAccent else Color.White,
+            uncheckedTrackColor = offTrack,
+            uncheckedThumbColor = if (highContrast && colors.isDark) colors.canvas else Color.White,
+            uncheckedBorderColor = Color.Transparent,
             disabledCheckedTrackColor = colors.surface3,
             disabledCheckedThumbColor = colors.textFaint,
             disabledUncheckedTrackColor = colors.surface2,

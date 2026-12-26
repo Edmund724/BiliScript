@@ -31,6 +31,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -113,11 +115,26 @@ internal fun SettingsTopBar(
 }
 
 @Composable
+internal fun AddQuickSettingsTileButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = BiliScriptTheme.colors.tintedAccentText)
+    ) {
+        Icon(painterResource(R.drawable.ms_add), contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.size(BiliScriptSpacing.related))
+        Text("添加到系统快捷设置", style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
 internal fun SettingsGroupCard(
     title: String,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(BiliScriptSpacing.group),
+    subtle: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
@@ -128,6 +145,7 @@ internal fun SettingsGroupCard(
         BiliSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = contentPadding,
+            subtle = subtle,
             content = content
         )
     }

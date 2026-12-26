@@ -8,6 +8,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -59,7 +61,7 @@ class ReadingFontTest {
         }
         compose.waitUntil(5_000) { !store.busy }
         compose.onNodeWithText("系统默认").assertIsSelected()
-        compose.onNodeWithText("MiSans").performClick()
+        compose.onNodeWithTag("settings_reading_font").performTouchInput { swipeRight() }
         compose.onNodeWithTag("reading_font_preview_15").assertExists()
         compose.onNodeWithText("20 px").performClick()
         compose.onNodeWithTag("reading_font_preview_20").assertExists()
