@@ -116,22 +116,25 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             ]
           })}
           <div id="${ids.readerFontDetails}" class="biliscript-set-row biliscript-reading-font-details" data-search-ignore="true" hidden>
-            <div id="${ids.readerFontPreview}">
-              <div class="biliscript-reading-font-actions" role="group" aria-label="MiSans 预览字号">
-                <button type="button" data-size="15" aria-pressed="true">15 px</button>
-                <button type="button" data-size="20" aria-pressed="false">20 px</button>
+            <div id="${ids.readerFontPreview}" class="biliscript-reading-font-preview">
+              <div class="biliscript-reading-font-heading">
+                <strong>MiSans 试读</strong>
+                <div role="group" aria-label="MiSans 试读字号">
+                  <button type="button" data-size="15" aria-pressed="true">15 px</button>
+                  <button type="button" data-size="20" aria-pressed="false">20 px</button>
+                </div>
               </div>
               <div id="${ids.readerFontSample}" class="biliscript-reading-font-sample" role="img" aria-label="${READING_FONT.sample}"></div>
             </div>
             <div class="biliscript-reading-font-actions">
-              <span class="biliscript-set-hint">小米官方 · <button id="${ids.readerFontLicense}" type="button" data-font-license>MiSans 许可协议</button></span>
-              <button type="button" id="${ids.readerFontDownload}" class="biliscript-agent-bridge-primary">下载并使用（${(READING_FONT.compressedBytes / 1e6).toFixed(1)} MB）</button>
+              <span class="biliscript-set-hint">小米官方 · <span data-download-size>${(READING_FONT.compressedBytes / 1e6).toFixed(1)} MB · </span><button id="${ids.readerFontLicense}" type="button" data-font-license aria-label="MiSans 许可协议">许可协议</button></span>
+              <button type="button" id="${ids.readerFontDownload}" class="biliscript-agent-bridge-primary">下载并使用</button>
               <button type="button" id="${ids.readerFontDelete}" class="biliscript-agent-bridge-secondary" hidden>删除字体（${(READING_FONT.bytes / 1e6).toFixed(1)} MB）</button>
             </div>
             <span id="${ids.readerFontStatus}" class="biliscript-set-hint" role="status" hidden></span>
           </div>
 
-          <div id="${ids.readerFontSizeScaleContainer}" class="biliscript-set-row biliscript-slider-row" data-setting-key="appearance.fontSizeScale">
+          <div id="${ids.readerFontSizeScaleContainer}" class="biliscript-set-row biliscript-set-row-wrap biliscript-slider-row" data-setting-key="appearance.fontSizeScale">
             <label class="biliscript-set-label" for="${ids.readerFontSizeScale}">文摘面板字体大小</label>
             <div class="biliscript-slider-control">
               <input

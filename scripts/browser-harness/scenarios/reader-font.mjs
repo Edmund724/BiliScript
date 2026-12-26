@@ -157,11 +157,16 @@ async function fonts(cdp) {
   };
 }
 
+async function assertSelectedFont(cdp, value) {
+  const selected = await cdp.evaluate(`Array.from(document.querySelectorAll('#readerFontFamily [aria-selected="true"]'), el => el.dataset.value)`);
+  assert.deepEqual(selected, [value], "阅读字体的选中项应与实际使用的字体一致");
+}
+
 async function sample(cdp, size) {
   const mask = await waitFor(size + " px 样张", () => cdp.evaluate(`(async () => {
     const sample = document.querySelector("#readerFontDetails .biliscript-reading-font-sample");
     const active = document.querySelector('#readerFontDetails button[data-size="${size}"]');
-    if (!sample?.offsetWidth || !sample.offsetHeight || !active?.offsetWidth) return null;
+    if (!sample?.offsetWidth || !sample.offsetHeight || !active?.offsetWidth || active.getAttribute("aria-pressed") !== "true") return null;
     const mask = getComputedStyle(sample).maskImage;
     if (!mask.startsWith('url("data:image/webp;base64,')) return null;
     const image = new Image();
@@ -170,6 +175,7 @@ async function sample(cdp, size) {
     return image.src;
   })()`));
   await screenshot(cdp, path.join(output, `sample-${size}.png`));
+  await assertSelectedFont(cdp, "system");
   return mask;
 }
 
@@ -181,6 +187,7 @@ async function failedDownload(cdp) {
     return !button.disabled && button.textContent.includes("重试") && status.offsetWidth && status.textContent.trim();
   })()`));
   assert.equal(await cdp.evaluate(`!!document.querySelector('${active}')`), false);
+  await assertSelectedFont(cdp, "system");
   return status;
 }
 
@@ -198,6 +205,10 @@ const rejected = await withBrowser({}, async ctx => {
   const small = await sample(cdp, 15);
   await click(cdp, '#readerFontDetails button[data-size="20"]');
   assert.ok(await sample(cdp, 20) !== small, "20 px 与 15 px 样张相同");
+  await click(cdp, system);
+  await waitFor("收起试读", () => cdp.evaluate('document.querySelector("#readerFontDetails").hidden'));
+  await assertSelectedFont(cdp, "system");
+  await click(cdp, misans);
   assert.deepEqual(await worker.evaluate("globalThis.deniedOrigins"), []);
   const message = await failedDownload(cdp);
   assert.deepEqual(await worker.evaluate("globalThis.deniedOrigins"), [permission]);
@@ -227,6 +238,7 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   traffic.live = true;
   await click(cdp, "#readerFontDownload");
   await state(session, "misans");
+  await assertSelectedFont(cdp, "misans");
   traffic.live = false;
   assert.ok(traffic.responses.includes(206));
   await click(cdp, settings);
@@ -251,6 +263,7 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   await waitFor("数字刊物保留 MiSans", () => cdp.evaluate(`document.querySelector('${active}')?.dataset.palette === "editorial"`));
   await click(cdp, system);
   await state(session, "disabled");
+  await assertSelectedFont(cdp, "system");
   await click(cdp, settings);
   assert.deepEqual(await fonts(cdp), baseline);
   await appearance(cdp);
@@ -262,6 +275,7 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   await appearance(cdp);
   await click(cdp, "#readerFontDelete");
   await state(session, "system");
+  await assertSelectedFont(cdp, "system");
   await click(cdp, misans);
   await waitFor("移除后重新显示下载", () => cdp.evaluate(`document.querySelector('#readerFontDownload')?.offsetWidth > 0`));
   await click(cdp, settings);

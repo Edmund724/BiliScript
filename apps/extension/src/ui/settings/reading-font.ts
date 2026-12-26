@@ -13,19 +13,27 @@ export function bindReadingFontSettings(elements: SettingsElements): () => void 
     readerFontDownload: download, readerFontDelete: remove
   } = elements;
   const sizes = preview.querySelectorAll<HTMLButtonElement>("button[data-size]");
+  const miSans = family.querySelector<HTMLButtonElement>('[data-value="misans"]');
   const downloadLabel = download.textContent;
   let installed: ReadingFontState = "system";
   let previewing = false;
-  let busy = false;
+  let pending: ReadingFontMessage["action"] | null = null;
 
   function render(): void {
-    const selected = installed === "misans" || previewing;
-    syncChoice(selected ? "misans" : "system", busy);
-    details.hidden = !selected && installed === "system";
+    syncChoice(installed === "misans" ? "misans" : "system", pending !== null && pending !== "preview");
+    details.hidden = !previewing && installed === "system";
     preview.hidden = !previewing;
     download.hidden = !previewing;
     remove.hidden = installed === "system";
-    download.disabled = remove.disabled = busy;
+    download.disabled = remove.disabled = license.disabled = pending !== null;
+    download.setAttribute("aria-busy", String(pending === "download"));
+    if (installed === "system") {
+      miSans?.setAttribute("aria-controls", details.id);
+      miSans?.setAttribute("aria-expanded", String(previewing));
+    } else {
+      miSans?.removeAttribute("aria-controls");
+      miSans?.removeAttribute("aria-expanded");
+    }
   }
 
   function feedback(text: string): void {
@@ -34,8 +42,8 @@ export function bindReadingFontSettings(elements: SettingsElements): () => void 
   }
 
   async function run(action: Exclude<ReadingFontMessage["action"], "read">): Promise<void> {
-    if (busy) return;
-    busy = true;
+    if (pending) return;
+    pending = action;
     feedback("");
     render();
     try {
@@ -66,17 +74,17 @@ export function bindReadingFontSettings(elements: SettingsElements): () => void 
     } catch {
       feedback("无法连接扩展后台，请刷新页面后重试。");
     } finally {
-      busy = false;
+      pending = null;
       download.textContent = action === "download" && !status.hidden ? "重试下载" : downloadLabel;
       render();
     }
   }
 
   const syncChoice = bindSettingsSegments(family, value => {
-    if (busy) return;
+    if (pending) return;
     feedback("");
     if (installed === "system") {
-      previewing = value === "misans";
+      previewing = value === "misans" && !previewing;
       render();
       if (previewing && !sample.style.getPropertyValue("--sample-15")) void run("preview");
       return;

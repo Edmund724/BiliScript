@@ -1093,38 +1093,79 @@
     flex: 0 0 120px;
   }
 
+  @container (max-width: 420px) {
+    .biliscript-set-row-wrap > .biliscript-slider-control {
+      flex: 1 1 100%;
+      min-width: 0;
+
+      .biliscript-range-input {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+    }
+  }
+
   .biliscript-set-card > .biliscript-reading-font-details:not([hidden]) {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 304px), 1fr));
-    gap: var(--bs-gap-item);
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--bs-gap-item) var(--bs-gap-section);
   }
 
   .biliscript-reading-font-details > [role="status"] {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
     color: var(--biliscript-reader-warning);
+    text-align: center;
     margin: 0;
     padding: 0;
   }
 
-  .biliscript-reading-font-details [hidden] {
+  .biliscript-reading-font-details [hidden],
+  .biliscript-reading-font-preview[hidden] + .biliscript-reading-font-actions [data-download-size] {
     display: none;
   }
 
+  .biliscript-reading-font-preview {
+    width: min(100%, 304px);
+    display: grid;
+    gap: var(--bs-gap-related);
+  }
+
+  .biliscript-reading-font-heading,
   .biliscript-reading-font-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    align-content: center;
+    justify-content: space-between;
     gap: var(--bs-gap-related);
   }
 
-  .biliscript-reading-font-actions .biliscript-set-hint {
-    flex: 1 1 auto;
-    margin: 0;
-    padding: 0;
+  .biliscript-reading-font-heading strong {
+    font-size: var(--biliscript-font-size-base);
+    font-weight: 600;
+    color: var(--biliscript-reader-text);
   }
 
-  .biliscript-reading-font-actions :is([data-size], [data-font-license]) {
+  .biliscript-reading-font-heading [role="group"] {
+    display: flex;
+    border-radius: var(--biliscript-radius-pill);
+    background: var(--biliscript-reader-surface-2);
+  }
+
+  .biliscript-reading-font-preview:not([hidden]) + .biliscript-reading-font-actions {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+
+  .biliscript-reading-font-preview[hidden] + .biliscript-reading-font-actions {
+    width: 100%;
+  }
+
+  .biliscript-reading-font-actions .biliscript-set-hint {
+    color: var(--biliscript-reader-muted);
+  }
+
+  .biliscript-reading-font-details :is([data-size], [data-font-license]) {
     border: 0;
     background: transparent;
     color: var(--biliscript-reader-accent);
@@ -1133,7 +1174,7 @@
     padding: 0;
   }
 
-  .biliscript-reading-font-actions [data-size] {
+  .biliscript-reading-font-heading [data-size] {
     border-radius: var(--biliscript-radius-pill);
     padding: var(--biliscript-space-xs) var(--biliscript-space-md);
     font-size: var(--biliscript-font-size-sm);
@@ -1141,18 +1182,16 @@
     color: var(--biliscript-reader-muted);
   }
 
-  .biliscript-reading-font-actions [data-size][aria-pressed="true"] {
+  .biliscript-reading-font-heading [data-size][aria-pressed="true"] {
     background: var(--biliscript-reader-accent-soft);
     color: var(--biliscript-reader-accent);
   }
 
-  .biliscript-reading-font-actions button:focus-visible {
+  .biliscript-reading-font-details button:focus-visible {
     outline: 2px solid var(--biliscript-reader-focus-ring);
   }
 
   .biliscript-reading-font-sample {
-    width: min(100%, 304px);
-    margin-block: var(--bs-gap-related);
     aspect-ratio: 608 / 144;
     mask: var(--sample-15) left top / 100% 100% no-repeat;
   }
