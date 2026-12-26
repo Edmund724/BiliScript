@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -115,7 +114,7 @@ internal fun SettingsSearchView(
 
     LaunchedEffect(Unit) {
         withFrameNanos { }
-        runCatching { focusRequester.requestFocus() }
+        focusRequester.requestFocus()
     }
 
     fun openSelected() {
@@ -187,7 +186,7 @@ internal fun SettingsSearchView(
                     BiliTouchIconButton(
                         onClick = {
                             onQueryChange("")
-                            runCatching { focusRequester.requestFocus() }
+                            focusRequester.requestFocus()
                         },
                         contentDescription = "清除搜索内容",
                         modifier = Modifier.testTag("settings_search_clear")
@@ -203,7 +202,7 @@ internal fun SettingsSearchView(
                 null
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { openSelected() })
+            onKeyboardAction = { openSelected() }
         )
 
         if (query.isNotBlank()) {

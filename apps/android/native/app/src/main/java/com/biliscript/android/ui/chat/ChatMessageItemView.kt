@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.material3.AlertDialog
@@ -68,7 +69,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -954,14 +954,7 @@ internal fun UserSelectionDialog(
     onDismiss: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    var fieldValue by remember(text) {
-        mutableStateOf(
-            TextFieldValue(
-                text = text,
-                selection = TextRange(0, text.length)
-            )
-        )
-    }
+    val field = remember(text) { TextFieldState(text, TextRange(0, text.length)) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -989,10 +982,7 @@ internal fun UserSelectionDialog(
                     .padding(BiliScriptSpacing.item)
             ) {
                 BasicTextField(
-                    value = fieldValue,
-                    onValueChange = { next ->
-                        fieldValue = fieldValue.copy(selection = next.selection)
-                    },
+                    state = field,
                     readOnly = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
                     cursorBrush = SolidColor(colors.accent),

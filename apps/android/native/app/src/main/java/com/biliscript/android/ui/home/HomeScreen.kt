@@ -48,8 +48,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -106,6 +106,7 @@ import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
 import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.android.ui.theme.rememberBoundTextFieldState
 import com.biliscript.android.ui.theme.fullWidthItem
 import com.biliscript.android.ui.theme.inputRadius
 import com.biliscript.android.ui.theme.tabularMonospaceStyle
@@ -216,7 +217,7 @@ internal fun CompanionTabScreen(
         },
         openingSource = openingSource,
         errorMessage = errorMessage,
-        onSubmitInput = { openVideo(videoInput, OpeningSource.INPUT) },
+        onSubmitInput = { openVideo(it, OpeningSource.INPUT) },
         onPasteClipboard = ::pasteFromClipboard,
         history = history,
         historyKeyword = historyKeyword,
@@ -242,7 +243,7 @@ internal fun CompanionTabContent(
     onVideoInputChange: (String) -> Unit,
     openingSource: OpeningSource?,
     errorMessage: String?,
-    onSubmitInput: () -> Unit,
+    onSubmitInput: (String) -> Unit,
     onPasteClipboard: () -> Unit,
     history: List<HistoryItem>,
     historyKeyword: String,
@@ -497,7 +498,7 @@ private fun HomeOmniBar(
     onVideoInputChange: (String) -> Unit,
     openingSource: OpeningSource?,
     errorMessage: String?,
-    onSubmitInput: () -> Unit,
+    onSubmitInput: (String) -> Unit,
     onPasteClipboard: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -507,7 +508,12 @@ private fun HomeOmniBar(
     val busy = openingSource != null
     val pasteBusy = openingSource == OpeningSource.CLIPBOARD
     val openBusy = openingSource == OpeningSource.INPUT
-    val hasInput = videoInput.isNotBlank()
+    val field = rememberBoundTextFieldState(videoInput, onVideoInputChange)
+    val hasInput = field.text.isNotBlank()
+    fun submit() {
+        keyboard?.hide()
+        onSubmitInput(field.text.toString())
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -544,25 +550,19 @@ private fun HomeOmniBar(
                 contentAlignment = Alignment.CenterStart
             ) {
                 BasicTextField(
-                    value = videoInput,
-                    onValueChange = onVideoInputChange,
+                    state = field,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("home_video_input"),
                     enabled = !busy,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
                     cursorBrush = SolidColor(colors.accent),
                     interactionSource = interactionSource,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            keyboard?.hide()
-                            onSubmitInput()
-                        }
-                    ),
-                    decorationBox = { innerTextField ->
-                        if (videoInput.isEmpty()) {
+                    onKeyboardAction = { submit() },
+                    decorator = { innerTextField ->
+                        if (field.text.isEmpty()) {
                             Text(
                                 text = "粘贴 B 站链接、短链或 BV 号",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -652,10 +652,7 @@ private fun HomeOmniBar(
                             .clickable(
                                 enabled = !busy,
                                 role = Role.Button,
-                                onClick = {
-                                    keyboard?.hide()
-                                    onSubmitInput()
-                                }
+                                onClick = ::submit
                             )
                             .testTag("home_open_button")
                     ) {
@@ -812,19 +809,18 @@ private fun HistorySearchField(
             Icon(painterResource(R.drawable.ms_arrow_back), contentDescription = null, modifier = Modifier.size(20.dp))
         }
         BasicTextField(
-            value = keyword,
-            onValueChange = onKeywordChange,
+            state = rememberBoundTextFieldState(keyword, onKeywordChange),
             modifier = Modifier
                 .weight(1f)
                 .focusRequester(focusRequester)
                 .testTag("home_history_search_input"),
             interactionSource = interactionSource,
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
             cursorBrush = SolidColor(colors.accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-            decorationBox = { innerTextField ->
+            onKeyboardAction = { keyboard?.hide() },
+            decorator = { innerTextField ->
                 Box(
                     modifier = Modifier.fillMaxHeight(),
                     contentAlignment = Alignment.CenterStart

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -73,11 +74,10 @@ private fun FollowUpRow(item: ChatFollowUp, actions: ChatFollowUpActions) {
         Column(Modifier.weight(1f).padding(horizontal = BiliScriptSpacing.related)) {
             if (edit != null) {
                 BasicTextField(
-                    value = edit,
-                    onValueChange = { actions.update(item, item.copy(editing = it)) },
+                    state = edit,
                     textStyle = textStyle,
                     cursorBrush = SolidColor(colors.accent),
-                    maxLines = 3,
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
                     modifier = Modifier.fillMaxWidth().testTag("chat_follow_up_edit")
                 )
             } else if (draft.text.isNotBlank()) {
@@ -96,10 +96,13 @@ private fun FollowUpRow(item: ChatFollowUp, actions: ChatFollowUpActions) {
             }
         }
         if (edit != null) {
-            val edited = draft.copy(text = edit)
+            fun editedDraft() = draft.copy(text = edit.text.toString())
             BiliTouchIconButton(
-                onClick = { actions.update(item, item.copy(draft = edited, editing = null)) },
-                contentDescription = "保存修改", enabled = edited.hasPayload, tint = colors.accent
+                onClick = {
+                    val next = editedDraft()
+                    if (next.hasPayload) actions.update(item, item.copy(draft = next, editing = null))
+                },
+                contentDescription = "保存修改", enabled = editedDraft().hasPayload, tint = colors.accent
             ) { Icon(painterResource(R.drawable.ms_check), null, Modifier.size(18.dp)) }
             BiliTouchIconButton(
                 onClick = { actions.update(item, item.copy(editing = null)) },
@@ -113,7 +116,7 @@ private fun FollowUpRow(item: ChatFollowUp, actions: ChatFollowUpActions) {
                 ) { Icon(painterResource(R.drawable.ms_arrow_upward), null, Modifier.size(18.dp)) }
             }
             BiliTouchIconButton(
-                onClick = { actions.update(item, item.copy(editing = draft.text)) },
+                onClick = { actions.update(item, item.startEditing()) },
                 contentDescription = "编辑待发消息", tint = colors.textSecondary
             ) { Icon(painterResource(R.drawable.ms_edit), null, Modifier.size(18.dp)) }
             BiliTouchIconButton(

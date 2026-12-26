@@ -673,7 +673,7 @@ class ReaderWorkspaceControllerTest {
             assertFalse(reader.state.value.currentChatDraft.hasPayload)
             reader.updateChatDraft(ChatComposerDraft(text = "保留未发草稿"))
             val last = actions.queue.items.last()
-            actions.update(last, last.copy(editing = last.draft.text))
+            actions.update(last, last.startEditing())
             val first = actions.queue.items.first()
             actions.update(first, first.copy(draft = first.draft.copy(text = "已修改的问题")))
             pipe.sink.buffer().use { stream ->

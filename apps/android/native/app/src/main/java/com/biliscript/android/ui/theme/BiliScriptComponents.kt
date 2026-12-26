@@ -55,8 +55,11 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,6 +83,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -738,6 +742,31 @@ internal fun BiliSeamlessTopBar(
 }
 
 @Composable
+internal fun rememberBoundTextFieldState(value: String, onValueChange: (String) -> Unit): TextFieldState {
+    // 草稿由调用方恢复，密钥不能随 Activity 一起保存。
+    val field = remember { TextFieldState(value) }
+    val currentValue by rememberUpdatedState(value)
+    val onChange by rememberUpdatedState(onValueChange)
+    LaunchedEffect(field) {
+        var previousValue = value
+        var reported = value
+        snapshotFlow { currentValue to field.text.toString() }.collect { (external, text) ->
+            // 上游回传刚提交的文本时，输入法可能已经写入下一次编辑。
+            val replaced = external != previousValue && external != reported
+            previousValue = external
+            if (replaced) {
+                reported = external
+                if (text != external) field.setTextAndPlaceCursorAtEnd(external)
+            } else if (text != reported) {
+                reported = text
+                onChange(text)
+            }
+        }
+    }
+    return field
+}
+
+@Composable
 internal fun BiliInputField(
     value: String,
     onValueChange: (String) -> Unit,
@@ -753,7 +782,7 @@ internal fun BiliInputField(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    onKeyboardAction: KeyboardActionHandler? = null,
     focusRequester: FocusRequester? = null,
     onFocusChanged: ((Boolean) -> Unit)? = null
 ) {
@@ -804,14 +833,13 @@ internal fun BiliInputField(
                     )
                 }
                 BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
+                    state = rememberBoundTextFieldState(value, onValueChange),
                     enabled = enabled,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = resolvedTextStyle,
                     cursorBrush = SolidColor(colors.accent),
                     keyboardOptions = keyboardOptions,
-                    keyboardActions = keyboardActions,
+                    onKeyboardAction = onKeyboardAction,
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)

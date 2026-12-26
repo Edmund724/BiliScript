@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.chat
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -36,9 +37,11 @@ internal data class ChatFollowUp(
     val settings: ChatTurnSettings,
     val steer: Boolean,
     val paused: Boolean = false,
-    val editing: String? = null,
+    val editing: TextFieldState? = null,
     val id: String = UUID.randomUUID().toString()
 ) {
+    fun startEditing() = copy(editing = TextFieldState(draft.text))
+
     fun compatibleWith(settings: ChatTurnSettings, target: ChatTarget): Boolean =
         this.settings == settings && this.target.clip?.selectedSubtitleId == target.clip?.selectedSubtitleId &&
             this.target.clip?.subtitleBody == target.clip?.subtitleBody &&
