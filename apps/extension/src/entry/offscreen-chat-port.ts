@@ -6,6 +6,7 @@ import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } f
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "@biliscript/reader/shared/site";
 import { hasDanmakuContent, normalizeHotCommentsStatus, type DanmakuResult, type HotComment } from "@biliscript/core/shared/video-dto";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
+import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
 import { isTextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import {
   checkHostPermissionFromOffscreen,
@@ -325,27 +326,19 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
       };
     }
     case "compact-history": {
-      const batchMessages = Array.isArray(raw.batchMessages)
-        ? raw.batchMessages.filter(
-            (item): item is { role: "user" | "assistant"; content: string } =>
-              isRecord(item) &&
-              (item.role === "user" || item.role === "assistant") &&
-              typeof item.content === "string"
-          )
-        : [];
-      const expectedCoveredMessageIds = Array.isArray(raw.expectedCoveredMessageIds)
-        ? raw.expectedCoveredMessageIds.filter((item): item is string => typeof item === "string")
-        : undefined;
+      if (raw.mode !== "manual" && raw.mode !== "background") return null;
+      const history = Array.isArray(raw.history) && raw.history.every(item =>
+        isRecord(item) && typeof item.content === "string" &&
+        (item.role === "user" || item.role === "assistant" || item.role === "tool")
+      ) ? raw.history : [];
       return {
         action: "compact-history",
         conversationId: typeof raw.conversationId === "string" ? raw.conversationId : "",
         ...(typeof raw.providerId === "string" ? { providerId: raw.providerId } : {}),
         ...(typeof raw.model === "string" ? { model: raw.model } : {}),
-        ...(typeof raw.previousSummaryText === "string" ? { previousSummaryText: raw.previousSummaryText } : {}),
-        batchMessages,
-        coveredMessageCount: typeof raw.coveredMessageCount === "number" ? raw.coveredMessageCount : Number(raw.coveredMessageCount),
-        ...(expectedCoveredMessageIds ? { expectedCoveredMessageIds } : {}),
-        ...(typeof raw.expectedBoundaryContent === "string" ? { expectedBoundaryContent: raw.expectedBoundaryContent } : {})
+        mode: raw.mode,
+        history,
+        ...(isSummaryAnchorValidForMessages(history, raw.summaryAnchor) ? { summaryAnchor: raw.summaryAnchor } : {})
       };
     }
     case "chat":
@@ -1086,25 +1079,37 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
     } satisfies ChatCompactHistoryResultEvent);
   };
 
+  const patchAnchor = deps.patchSummaryAnchor ?? defaultPatchSummaryAnchorViaBackground;
+
+  async function saveSummary(
+    conversationId: string, history: OffscreenCompactHistoryMessage["history"], summaryAnchor: ConversationSummaryAnchor
+  ): Promise<void> {
+    const covered = history.slice(0, summaryAnchor.coveredMessageCount);
+    const ids = covered.flatMap(item => "id" in item && typeof item.id === "string" && item.id ? [item.id] : []);
+    const result = await patchAnchor({
+      id: conversationId,
+      summaryAnchor,
+      ...(ids.length === covered.length ? { expectedCoveredMessageIds: ids } : {}),
+      expectedBoundaryContent: covered.at(-1)?.content ?? ""
+    });
+    if (!result.summaryAnchor || result.summaryAnchor.coveredMessageCount < summaryAnchor.coveredMessageCount) {
+      postCompactHistoryFailure(conversationId);
+      return;
+    }
+    safePostMessage(port, {
+      type: "compact-history-result", conversationId, ok: true,
+      updated: result.updated, summaryAnchor: result.summaryAnchor
+    } satisfies ChatCompactHistoryResultEvent);
+  }
+
   async function handleCompactHistory(msg: OffscreenCompactHistoryMessage): Promise<void> {
-    const conversationId = String(msg.conversationId || "").trim();
-    const coveredMessageCount = Number(msg.coveredMessageCount);
-    const batchMessages = Array.isArray(msg.batchMessages)
-      ? msg.batchMessages.filter(
-          (item): item is { role: "user" | "assistant"; content: string } =>
-            Boolean(item) &&
-            (item.role === "user" || item.role === "assistant") &&
-            typeof item.content === "string" &&
-            item.content.trim().length > 0
-        )
-      : [];
-    if (!conversationId || !Number.isInteger(coveredMessageCount) || coveredMessageCount <= 0 || batchMessages.length === 0) {
+    const conversationId = msg.conversationId.trim();
+    if (!conversationId || !msg.history.length) {
       postCompactHistoryFailure(conversationId);
       return;
     }
 
     const runWithLease = deps.withTask ?? (<T>(run: () => Promise<T>) => run());
-    const patchAnchor = deps.patchSummaryAnchor ?? defaultPatchSummaryAnchorViaBackground;
     const loadCompaction =
       deps.loadCompaction ?? (async () => (await import("../ai/ladder.js")).runConversationCompaction);
 
@@ -1122,39 +1127,18 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
         const runConversationCompaction = await loadCompaction();
         const anchor = await runConversationCompaction({
           provider: resolved.provider,
-          plan: {
-            previousSummaryText: typeof msg.previousSummaryText === "string" ? msg.previousSummaryText : "",
-            batchMessages,
-            coveredMessageCount,
-            ...(Array.isArray(msg.expectedCoveredMessageIds)
-              ? { expectedCoveredMessageIds: msg.expectedCoveredMessageIds }
-              : {}),
-            expectedBoundaryContent:
-              typeof msg.expectedBoundaryContent === "string" ? msg.expectedBoundaryContent : ""
-          }
+          conversationId,
+          mode: msg.mode,
+          history: msg.history,
+          ...(msg.summaryAnchor ? { summaryAnchor: msg.summaryAnchor } : {})
         });
         if (!anchor) {
-          postCompactHistoryFailure(conversationId);
+          safePostMessage(port, {
+            type: "compact-history-result", conversationId, ok: true, updated: false
+          } satisfies ChatCompactHistoryResultEvent);
           return;
         }
-        const patchResult = await patchAnchor({
-          id: conversationId,
-          summaryAnchor: anchor,
-          ...(Array.isArray(msg.expectedCoveredMessageIds)
-            ? { expectedCoveredMessageIds: msg.expectedCoveredMessageIds }
-            : {}),
-          ...(typeof msg.expectedBoundaryContent === "string"
-            ? { expectedBoundaryContent: msg.expectedBoundaryContent }
-            : {})
-        });
-        const resolvedAnchor: ConversationSummaryAnchor | undefined = patchResult.summaryAnchor;
-        safePostMessage(port, {
-          type: "compact-history-result",
-          conversationId,
-          ok: true,
-          updated: patchResult.updated,
-          ...(resolvedAnchor ? { summaryAnchor: resolvedAnchor } : {})
-        } satisfies ChatCompactHistoryResultEvent);
+        await saveSummary(conversationId, msg.history, anchor);
       } catch {
         postCompactHistoryFailure(conversationId);
       }
@@ -1447,6 +1431,10 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
         },
         {
           askCostGuard: (costPort, message) => turn.askCostGuard(costPort, message),
+          onSummaryAnchor: async anchor => {
+            if (!turn.isCurrent() || !msg.conversationId || !msg.history) return;
+            await saveSummary(msg.conversationId, msg.history, anchor);
+          },
           onTranscriptMode: (mode) => {
             resolvedTranscriptMode = mode;
           },

@@ -222,6 +222,8 @@ export interface CreateChatTabDomainDeps {
 export interface ChatTabDomain {
   followUps: ReturnType<typeof createChatRuntime>["followUps"];
   refreshFollowUps: () => void;
+  canCompactConversation: () => boolean;
+  compactConversation: () => void;
   sendManualTurn: ReturnType<typeof createChatRuntime>["sendManualTurn"];
   sendTurn: (text: string, options?: SendTurnOptions) => Promise<SendVerdict>;
   stopActiveStream: () => void;
@@ -762,6 +764,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   return {
     followUps: runtime.followUps,
     refreshFollowUps: runtime.refreshFollowUps,
+    canCompactConversation: () => !deps.isLiveActive?.() && runtime.canCompactConversation(),
+    compactConversation: runtime.compactConversation,
     sendManualTurn: (text, options, reverse) => {
       cancelClipTransition();
       return runtime.sendManualTurn(text, options, reverse);

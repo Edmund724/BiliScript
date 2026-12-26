@@ -1,3 +1,4 @@
+import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
 import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import {
@@ -2632,7 +2633,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
                       break;
                     }
                   }
-                  if (prefixMatches) split.body.summaryAnchor = cloneValue(prevBody.summaryAnchor);
+                  if (prefixMatches && isSummaryAnchorValidForMessages(split.body.messages, prevBody.summaryAnchor)) {
+                    split.body.summaryAnchor = cloneValue(prevBody.summaryAnchor);
+                  }
                 }
               }
             }
@@ -2738,19 +2741,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             ...(prevAnchor ? { summaryAnchor: cloneValue(prevAnchor) } : {})
           });
           const prevCount = Number(prevAnchor?.coveredMessageCount) || 0;
-          if (covered <= prevCount || bodyRaw.messages.length < covered) return fail();
-          const rawNext = covered < bodyRaw.messages.length ? bodyRaw.messages[covered] : null;
-          const nextAfterBoundary = isPlainObject(rawNext) ? rawNext : null;
-          const rawLast = bodyRaw.messages[covered - 1];
-          const lastCoveredMsg = isPlainObject(rawLast) ? rawLast : null;
-          if (
-            (nextAfterBoundary && nextAfterBoundary.role !== "user") ||
-            !lastCoveredMsg ||
-            lastCoveredMsg.role !== "assistant" ||
-            (Array.isArray(lastCoveredMsg.tool_calls) && lastCoveredMsg.tool_calls.length > 0)
-          ) {
-            return fail();
-          }
+          if (covered <= prevCount || !isSummaryAnchorValidForMessages(bodyRaw.messages, nextAnchor)) return fail();
           if (Array.isArray(input.expectedCoveredMessageIds) && input.expectedCoveredMessageIds.length > 0) {
             if (input.expectedCoveredMessageIds.length !== covered) return fail();
             for (let i = 0; i < covered; i += 1) {

@@ -8,6 +8,7 @@ const out = artifactDir(path.join("scenarios", "general-chat"));
 const checks = [];
 const errors = [];
 const requests = [];
+const compactionRequests = { calls: [], summaries: [] };
 const source = "https://api.deepseek.com/reading?private=page-secret#part";
 const html = `<!doctype html><meta charset="utf-8"><title>海洋观察</title>
   <nav>UNWANTED_NAV</nav><article><h1>海水盐度</h1>
@@ -101,8 +102,91 @@ async function openChatMenu(panel, file) {
     const r = menu.getBoundingClientRect();
     const actions = [...menu.querySelectorAll(".biliscript-reading-chat-more-actions button")];
     return r.left >= 0 && r.right <= d.documentElement.clientWidth && r.bottom <= d.documentElement.clientHeight &&
-      actions.map(b => b.innerText.trim()).join() === "开启新会话,历史对话";
+      actions.map(b => b.innerText.trim()).join() === "开启新会话,历史对话,压缩对话";
   })()`)));
+}
+
+function compactionFixture(offscreen) {
+  const { calls, summaries } = compactionRequests;
+  const sizes = [800, 800, 800, 12000, 12000, 800, 0];
+  let overflow = true;
+  let turn = 0;
+  function respond({ requestId, request }) {
+    const payload = request.postData || "";
+    const reply = (responseCode, type, text) => offscreen.send("Fetch.fulfillRequest", {
+      requestId, responseCode, responseHeaders: [{ name: "Content-Type", value: type }],
+      body: Buffer.from(text).toString("base64")
+    });
+    if (payload.includes("对话记忆归档助手")) {
+      summaries.push(payload);
+      const message = {role:"assistant", content:"归档结果" + summaries.length};
+      return reply(200, "application/json", JSON.stringify({choices:[{message, finish_reason:"stop"}]}));
+    }
+    calls.push(payload);
+    if (overflow && payload.includes("模拟超限")) {
+      overflow = false;
+      return reply(400, "application/json", JSON.stringify({error:{message:"maximum context length exceeded"}}));
+    }
+    const content = "已收到问题 " + (turn + 5) + " " + "盐".repeat(sizes[turn++]);
+    const chunk = { choices: [{ index:0, delta:{ content }, finish_reason:"stop" }] };
+    return reply(200, "text/event-stream", "data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n");
+  }
+  return { calls, summaries, respond };
+}
+
+async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
+  const { calls, summaries } = fixture;
+  const id = await panel.evaluate("window.biliscriptGeneralPanel.id");
+  const record = () => panel.evaluate(`chrome.runtime.sendMessage({
+    type:"subtitle-cache",op:"get-conversation",id:${JSON.stringify(id)}
+  }).then(r => r.conversation)`);
+  const nextAnchor = name => waitFor(name, async () => {
+    const latest = await record();
+    return latest?.summaryAnchor?.text === name && latest;
+  });
+  const menu = "#biliscript-reading-chat-more-btn";
+  const compact = "#biliscript-reading-chat-compact-btn";
+  await resizePanel(panel, 420);
+  await click(panel, menu);
+  check("空白对话禁用压缩", await panel.evaluate(child('d.querySelector("#biliscript-reading-chat-compact-btn").disabled')));
+  await click(panel, menu);
+  await send(panel, "早期事实", 5);
+  await send(panel, "保留问题甲", 6);
+  await send(panel, "保留问题乙", 7);
+  const initial = await record();
+  await click(panel, "#biliscript-reading-chat-input");
+  await panel.send("Input.insertText", {text:"待发送草稿"});
+  await click(panel, menu);
+  await click(panel, compact);
+  const manual = await nextAnchor("归档结果1");
+  check("手动压缩只摘要最早完整问答，原始历史与时间不变",
+    summaries.length === 1 && summaries[0].includes("早期事实") && !summaries[0].includes("保留问题甲") &&
+    !summaries[0].includes("待发送草稿") && manual.summaryAnchor.coveredMessageCount === 2 &&
+    manual.updatedAt === initial.updatedAt && JSON.stringify(manual.messages) === JSON.stringify(initial.messages));
+  await waitFor("显示压缩完成反馈", () => panel.evaluate(child('d.body.innerText.includes("对话已压缩")')));
+  check("手动压缩保留草稿", await panel.evaluate(child('input.value === "待发送草稿"')));
+  await screenshot(panel, path.join(out, "compacted.png"));
+  await worker.evaluate(`chrome.tabs.update(${otherId},{active:true})`);
+  await waitFor("离开已压缩对话", () => panel.evaluate(`window.biliscriptGeneralPanel?.id !== "${id}"`));
+  await worker.evaluate(`chrome.tabs.update(${sourceId},{active:true})`);
+  await waitFor("重开已压缩对话", () => panel.evaluate(child('input?.value === "待发送草稿" && d.body.innerText.includes("早期事实")')));
+  await click(panel, ".chat-send-btn");
+  await waitFor("恢复后回复", () => panel.evaluate(child('d.body.innerText.includes("已收到问题 8")')));
+  check("重开后模型收到摘要和近期原文", calls[3].includes("归档结果1") && !calls[3].includes("早期事实") &&
+    calls[3].includes("保留问题甲") && calls[3].includes("保留问题乙"));
+  await send(panel, "追加长回答", 9);
+  const background = await nextAnchor("归档结果2");
+  check("长回答触发后台增量摘要", background.messages.length === 10 &&
+    summaries[1].includes("归档结果1") && summaries[1].includes("保留问题甲"));
+  await send(panel, "预算检查", 10);
+  check("请求前继续压缩仍超预算的历史", calls[5].includes("归档结果3") &&
+    !calls[5].includes("待发送草稿") && summaries[2].includes("归档结果2"));
+  await send(panel, "模拟超限", 11);
+  const recovered = await nextAnchor("归档结果4");
+  check("超限后只重试一次并保存摘要，原始问答没有丢失或重复",
+    calls.length === 8 && calls[6].includes("模拟超限") && calls[7].includes("模拟超限") &&
+    calls[7].includes("归档结果4") && summaries[3].includes("归档结果3") &&
+    recovered.messages.length === 14 && recovered.messages[0].content === "早期事实");
 }
 
 async function checkCrop(panel, page) {
@@ -199,7 +283,9 @@ try {
       const offscreen = await attach(ctx, "/entry/offscreen.html");
       await offscreen.send("Fetch.enable", { patterns: [{ urlPattern: "https://api.openai.com/*" }] });
       const release = Promise.withResolvers();
+      let compaction;
       offscreen.on("Fetch.requestPaused", ({ requestId, request }) => {
+        if (compaction) return compaction.respond({requestId, request});
         requests.push(request.postData || "");
         const data = { choices: [{ index: 0, delta: { content: "已收到问题 " + requests.length }, finish_reason: "stop" }] };
         const respond = () => offscreen.send("Fetch.fulfillRequest", {
@@ -275,6 +361,8 @@ try {
         !!input && !!d.querySelector(".general-page-add")`)));
       check("从更多开启空白新会话", await panel.evaluate(child('!input.value && !d.querySelector(".chat-msg, .general-page-chip")')));
       await screenshot(panel, path.join(out, "new-chat.png"));
+      compaction = compactionFixture(offscreen);
+      await checkCompaction(panel, compaction, worker, sourceId, other.id);
       const winId = await panel.evaluate("window.biliscriptGeneralPanel.windowId");
       await worker.evaluate(`chrome.sidePanel.close({windowId:${winId}})`);
       await waitFor("关闭最后一个视图后解除关联", () => worker.evaluate(`chrome.storage.session.get("generalChatSessions")
@@ -288,5 +376,6 @@ try {
     }
   });
 } finally {
-  await writeEvidence(out, { checks, errors, requestCount: requests.length });
+  await writeEvidence(out, { checks, errors, requestCount: requests.length + compactionRequests.calls.length,
+    summaryCount: compactionRequests.summaries.length });
 }

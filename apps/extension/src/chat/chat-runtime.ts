@@ -24,13 +24,8 @@ import { textAttachmentsEqual, type TextAttachmentPart } from "@biliscript/core/
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
 import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
 import { formatNativeVideoRuntimeError } from "@biliscript/core/ai/native-video-error";
-import {
-  isCompleteUserTurnBoundary,
-  isSummaryAnchorValidForMessages,
-  planConversationCompaction,
-  shouldInvalidateSummaryAnchor,
-  type SummaryAnchorLike
-} from "@biliscript/core/ai/compaction";
+import { isSummaryAnchorValidForMessages, shouldInvalidateSummaryAnchor } from "@biliscript/core/ai/compaction";
+import { applyCompactionResult, createHistoryCompaction } from "./history-compaction.js";
 import { buildContextKey, generateConversationId } from "@biliscript/core/ai/conversation";
 import type { ChatSessionUserMessage } from "@biliscript/core/ai/conversation-types";
 import { prepareGeneralTurn } from "../general/composer.js";
@@ -324,7 +319,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let settleWatchdogTimer = 0;
   let acceptanceEpoch = 0;
   let lastAckedContextKey: string | null = null;
-  const inFlightCompactions = new Set<string>();
+  const compaction = createHistoryCompaction(deps, isTurnActive);
 
   interface PendingPermissionTurn {
     turn: ChatAssistantTurn;
@@ -1228,6 +1223,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         return;
       }
       case "compact-history-result":
+        applyCompactionResult(msg);
         return;
       default: {
         const _exhaustive: never = msg;
@@ -2087,97 +2083,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     return baseIndex + current.toolMessages.length;
   }
 
-  function scheduleBackgroundCompactionIfNeeded(snapshot: {
-    conversationId: string;
-    providerId: string;
-    model: string;
-    history: ChatSessionMessage[];
-    summaryAnchor?: SummaryAnchorLike;
-  }): void {
-    const conversationId = String(snapshot.conversationId || "").trim();
-    if (!conversationId || snapshot.history.length === 0) {
-      return;
-    }
-    const plan = planConversationCompaction(snapshot.history, snapshot.summaryAnchor);
-    if (!plan) {
-      return;
-    }
-    const dedupeKey = `${conversationId}:${plan.coveredMessageCount}`;
-    if (inFlightCompactions.has(dedupeKey)) {
-      return;
-    }
-    inFlightCompactions.add(dedupeKey);
-    void (async () => {
-      let compactPort: ChatRuntimePort | null = null;
-      let settled = false;
-      const cleanup = () => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        inFlightCompactions.delete(dedupeKey);
-        if (compactPort) {
-          try {
-            compactPort.disconnect();
-          } catch {}
-          compactPort = null;
-        }
-      };
-      try {
-        compactPort = await deps.connectPort();
-        compactPort.onMessage.addListener((rawMsg) => {
-          if (!isChatPortMessage(rawMsg) || rawMsg.type !== "compact-history-result" || rawMsg.conversationId !== conversationId) {
-            return;
-          }
-          const msg = rawMsg;
-          if (msg.ok && msg.summaryAnchor) {
-            const nextAnchor = msg.summaryAnchor;
-            const currentMeta = chatSessionState.currentConversationMeta;
-            const currentHistory = chatSessionState.chatHistory;
-            const prevCovered = Number(currentMeta?.summaryAnchor?.coveredMessageCount) || 0;
-            const boundaryMatches =
-              isCompleteUserTurnBoundary(currentHistory, nextAnchor.coveredMessageCount) &&
-              String(currentHistory[nextAnchor.coveredMessageCount - 1]?.content ?? "") ===
-                plan.expectedBoundaryContent;
-            if (
-              chatSessionState.currentConversationId === conversationId &&
-              currentMeta &&
-              nextAnchor.coveredMessageCount > prevCovered &&
-              boundaryMatches
-            ) {
-              applyConversationIdentity({
-                meta: {
-                  ...currentMeta,
-                  summaryAnchor: { ...nextAnchor }
-                }
-              });
-            }
-          }
-          cleanup();
-        });
-        compactPort.onDisconnect.addListener(() => {
-          consumeRuntimeLastError();
-          cleanup();
-        });
-        compactPort.postMessage({
-          action: "compact-history",
-          conversationId,
-          providerId: snapshot.providerId,
-          model: snapshot.model,
-          previousSummaryText: plan.previousSummaryText,
-          batchMessages: plan.batchMessages,
-          coveredMessageCount: plan.coveredMessageCount,
-          ...(plan.expectedCoveredMessageIds
-            ? { expectedCoveredMessageIds: plan.expectedCoveredMessageIds }
-            : {}),
-          expectedBoundaryContent: plan.expectedBoundaryContent
-        });
-      } catch {
-        cleanup();
-      }
-    })();
-  }
-
   function commitAssistantTurn(
     current: ActiveTurnState,
     raw: string,
@@ -2247,7 +2152,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       )
         .then(() => {
           if (compactionSnapshot) {
-            scheduleBackgroundCompactionIfNeeded(compactionSnapshot);
+            void compaction.schedule(compactionSnapshot);
           }
         })
         .catch(() => {});
@@ -2598,6 +2503,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   return {
     bindGeneralSession,
     unbindGeneralSession,
+    canCompactConversation: compaction.canCompactConversation,
+    compactConversation: compaction.compactConversation,
     sendTurn,
     sendManualTurn,
     followUps: queue.controls,

@@ -213,6 +213,7 @@ function collectChatTabElements() {
     slashSkillBtn: activeById(ids.readingChatSlashSkillBtn, "button"),
     mcpSection: activeById(ids.readingChatMcpSection),
     newChatBtn: activeById(ids.readingChatNewBtn, "button"),
+    compactChatBtn: activeById(ids.readingChatCompactBtn, "button"),
     historyBtn: requireChatElement(ids.readingChatHistoryBtn, "button"),
     moreBtn: activeById(ids.readingChatMoreBtn, "button"),
     moreMenu: activeById(ids.readingChatMoreMenu),
@@ -1261,6 +1262,9 @@ surfaceStack.register({
   kind: "popover",
   element: els.moreMenu,
   trigger: els.moreBtn,
+  onOpen: () => {
+    if (els.compactChatBtn) els.compactChatBtn.disabled = !chatDomain.canCompactConversation();
+  },
   triggerActiveClass: "is-active",
   fallbackOrigin: "top right",
   escPriority: 20,
@@ -2027,6 +2031,10 @@ function bindEvents(): void {
   els.moreBtn?.addEventListener("click", (event) => {
     syncMoreMenuSlidersFromState();
     surfaceStack.toggle("more", event);
+  });
+  els.compactChatBtn?.addEventListener("click", () => {
+    surfaceStack.close("more");
+    chatDomain.compactConversation();
   });
   els.newChatBtn?.addEventListener("click", () => {
     batchController.clearPendingNavigation();
