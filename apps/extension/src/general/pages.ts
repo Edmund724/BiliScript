@@ -4,7 +4,7 @@ import { detectActiveAtMentionQuery, stripAtMentionToken } from "../chat/at-ment
 import { ALL_URLS_MATCH_PATTERN } from "../core/host-permissions.js";
 import { formatPageMaterials } from "./page-body.js";
 import { capturePageRegion, PageCaptureError } from "./page-capture.js";
-import { button, choose, pickPages } from "./page-dialog.js";
+import { automaticSharingOption, button, choose, pickPages } from "./page-dialog.js";
 import {
   PAGE_COUNT_LIMIT, SHARING_KEY, matchesPage, pageFromTab, type GeneralPage, type PageText
 } from "./page-source.js";
@@ -27,11 +27,10 @@ const FILE_ACCESS = "请在浏览器的扩展权限中开启本地文件访问�
 
 async function sharingMode() {
   const mode = (await chrome.storage.local.get(SHARING_KEY))[SHARING_KEY];
-  if (mode === "auto") {
-    if (await chrome.permissions.contains(ALL_SITES)) return "auto";
-    await chrome.storage.local.set({ [SHARING_KEY]: "manual" });
-  }
-  return mode === "auto" || mode === "manual" ? "manual" : undefined;
+  if (mode !== "auto") return mode === "manual" ? "manual" : "prompt";
+  if (await chrome.permissions.contains(ALL_SITES)) return "auto";
+  await chrome.storage.local.set({ [SHARING_KEY]: "manual" });
+  return "manual";
 }
 
 type ReadResult = { page: GeneralPage; url: string; body: PageText } | { error: string };
@@ -115,15 +114,15 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
   }
 
   async function askSharing(signal: AbortSignal, allowOnce: boolean) {
-    const answer = await choose(root, signal, "共享网页内容",
-      "发送消息时，所选网页的标题和最新正文会一并发给当前模型。开启自动共享将申请所有网站访问权限，新对话会默认附上当前网页。可在「+ → @ 网页」关闭。",
-      [
-        ...(allowOnce ? [{ label: "仅此对话", run: () => "once" }] : []),
-        {
-          label: "开启自动共享",
-          run: () => chrome.permissions.request(ALL_SITES).then(granted => granted ? "auto" : "denied", () => "denied")
-        }
-      ], "暂不开启");
+    const option = allowOnce ? automaticSharingOption(true) : undefined;
+    const answer = await choose(root, signal, allowOnce ? "允许共享网页内容？" : "允许新对话自动共享当前页？",
+      "发送消息时，所选网页的标题和正文会发给当前模型。自动共享需要所有网站访问权限。" +
+        (allowOnce ? "取消勾选可仅在本次对话中共享。" : ""),
+      [{
+        label: "允许共享",
+        run: () => option && !option.toggle.checked ? "once" :
+          chrome.permissions.request(ALL_SITES).then(granted => granted ? "auto" : "denied", () => "denied")
+      }], "暂不开启", option?.label);
     if (signal.aborted) return false;
     await chrome.storage.local.set({ [SHARING_KEY]: answer === "auto" ? "auto" : "manual" });
     if (answer === "denied") notice("未开启自动共享。可在目标页点击扩展图标临时授权，再用 @ 选择。");
@@ -136,7 +135,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     const page = tab && pageFromTab(tab);
     if (!page || page.origin === "file:" || pages.length || signal.aborted) return;
     const mode = await sharingMode();
-    if (mode === "manual" || (!mode && !await askSharing(signal, true))) return;
+    if (mode === "manual" || (mode === "prompt" && !await askSharing(signal, true))) return;
     if (signal.aborted || pages.length) return;
     const latest = await chrome.tabs.get(tabId).catch(() => null);
     if (!latest || !matchesPage(page, latest, undefined) || signal.aborted) return;
@@ -153,7 +152,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
         root, signal,
         chosen: pages.filter(p => !paused.has(p.tabId)),
         query: token?.query ?? "",
-        automatic: await sharingMode() === "auto",
+        automatic: await sharingMode() !== "manual",
         async setAutomatic(active) {
           if (active) return askSharing(signal, false);
           await chrome.storage.local.set({ [SHARING_KEY]: "manual" });
@@ -162,7 +161,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
       });
       if (!picked || signal.aborted) return;
       const next = picked.pages;
-      if (next.length && !await sharingMode() && !await askSharing(signal, true)) return;
+      if (next.length && await sharingMode() === "prompt" && !await askSharing(signal, true)) return;
       const available = await Promise.all(next.map(page => chrome.tabs.get(page.tabId).catch(() => null)));
       if (signal.aborted) return;
       const material: GeneralPage[] = [];

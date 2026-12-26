@@ -46,7 +46,7 @@ function pageDialog<T>(
 export function choose(
   root: HTMLElement, signal: AbortSignal, title: string, message: string,
   choices: { label: string; run: () => string | Promise<string> }[],
-  cancelLabel = "取消"
+  cancelLabel = "取消", option?: HTMLLabelElement
 ) {
   return pageDialog<string | Promise<string>>(root, signal, title, (dialog, done) => {
     const body = document.createElement("p");
@@ -59,8 +59,20 @@ export function choose(
       const kind = choice === choices.at(-1) ? "confirm" : "cancel";
       foot.append(button(choice.label, "confirm-dialog-" + kind, () => done(choice.run())));
     }
-    dialog.append(body, foot);
+    dialog.append(body);
+    if (option) dialog.append(option);
+    dialog.append(foot);
   });
+}
+
+export function automaticSharingOption(checked: boolean) {
+  const label = document.createElement("label");
+  label.className = "general-page-option";
+  const toggle = document.createElement("input");
+  toggle.type = "checkbox";
+  toggle.checked = checked;
+  label.append(toggle, "新对话自动共享当前页");
+  return { label, toggle };
 }
 
 interface Options {
@@ -97,17 +109,12 @@ export async function pickPages({ root, signal, chosen, query, automatic, setAut
     list.className = "general-page-list";
     const count = document.createElement("span");
     count.setAttribute("role", "status");
-    const options = document.createElement("label");
-    options.className = "general-page-option";
-    const toggle = document.createElement("input");
-    toggle.type = "checkbox";
-    toggle.checked = automatic;
+    const { label: options, toggle } = automaticSharingOption(automatic);
     toggle.addEventListener("change", async () => {
       toggle.disabled = true;
       toggle.checked = await setAutomatic(toggle.checked);
       toggle.disabled = false;
     });
-    options.append(toggle, "新对话自动共享当前页");
     const empty = document.createElement("p");
     empty.className = "confirm-dialog-message";
     empty.textContent = "没有匹配的普通网页。";

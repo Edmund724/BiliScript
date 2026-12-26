@@ -58,6 +58,35 @@ afterEach(() => {
 });
 
 describe("网页共享", () => {
+  it("首次允许后自动附上当前页，后续新对话无需重复授权，发送时才读取正文", async () => {
+    document.body.innerHTML = "<article>当前页正文</article>";
+    const { pages, request, change, executeScript } = mount();
+    const opening = pages.addCurrent(source.tabId);
+    await choose("允许共享");
+    await opening;
+    expect(change).toHaveBeenCalledWith([source]);
+    pages.setPages([]);
+    await pages.addCurrent(source.tabId);
+    expect(request).toHaveBeenCalledExactlyOnceWith({ origins: ["<all_urls>"] });
+    expect(executeScript).not.toHaveBeenCalled();
+    expect((await pages.prepare())?.prompt).toContain("当前页正文");
+    pages.dispose();
+  });
+
+  it("浏览器拒绝授权后不附上当前页，新对话也不重复申请", async () => {
+    const { pages, request, change, executeScript } = mount();
+    request.mockResolvedValue(false);
+    const opening = pages.addCurrent(source.tabId);
+    await choose("允许共享");
+    await opening;
+    await pages.addCurrent(source.tabId);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(change).not.toHaveBeenCalled();
+    expect(await pages.prepare()).toEqual({ prompt: "", sources: [] });
+    expect(executeScript).not.toHaveBeenCalled();
+    pages.dispose();
+  });
+
   it("已有全站截图权限时仍允许拒绝首次共享，拒绝后可以直接提问", async () => {
     const { pages, request, change, executeScript } = mount();
     const opening = pages.addCurrent(source.tabId);

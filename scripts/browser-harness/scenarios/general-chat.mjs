@@ -426,7 +426,11 @@ try {
       await checkLayout(panel, 320);
       await checkLayout(panel, 420);
       await screenshot(panel, path.join(out, "sharing.png"));
-      await click(panel, ".general-page-dialog button", "仅此对话");
+      check("首次授权默认勾选自动共享，确认前未附上网页", await panel.evaluate(child(
+        'd.querySelector(".general-page-option input")?.checked && !d.querySelector(".general-page-chip")'
+      )));
+      await click(panel, ".general-page-option", "新对话自动共享当前页");
+      await click(panel, ".general-page-dialog button", "允许共享");
       await waitFor("网页共享", () => panel.evaluate(child('d.querySelector(".general-page-chip")?.textContent.includes("海洋观察")')));
       check("原生侧栏宿主直接打开通用对话", await panel.evaluate(child('input && !d.querySelector(".biliscript-reading-tabs").getClientRects().length')));
       await screenshot(panel, path.join(out, "ready.png"));
