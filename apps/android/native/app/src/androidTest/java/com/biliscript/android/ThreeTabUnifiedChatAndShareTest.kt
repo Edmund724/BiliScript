@@ -36,6 +36,8 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -130,6 +132,56 @@ class ThreeTabUnifiedChatAndShareTest {
         val sizes = chatCases.getJSONObject("attachmentSizes")
         val bytes = sizes.keys().asSequence().toList()
         assertEquals(bytes.map(sizes::getString), bytes.map { TextAttachmentLoader.formatByteSize(it.toLong()) })
+    }
+
+    @Test
+    fun manualCompactionKeepsDraftAndReloadsSummary() {
+        val server = CompactionServer()
+        withIsolatedStore(server.client) { store, host ->
+            val original = "控制台报文".repeat(200)
+            val record = compactionRecord(GENERAL_CHAT_CONTEXT_KEY, original)
+            runBlocking {
+                host.configureAi()
+                store.refreshSettings().getOrThrow()
+                store.saveConversation(record).getOrThrow()
+            }
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            composeRule.onNodeWithTag("main_tab_chat").performClick()
+            composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithTag("unified_chat_item_conv-1").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("unified_chat_item_conv-1").performClick()
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("周五返航", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("reader_chat_input").performTextInput("接着回答")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("chat_tools_button").performClick()
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodes(hasTestTag("chat_compact_button") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("chat_compact_button").assertIsDisplayed().performTouchInput { click() }
+            composeRule.waitUntil(15_000) {
+                server.summaries.isNotEmpty() && composeRule.onAllNodesWithTag("chat_compacting").fetchSemanticsNodes().isEmpty()
+            }
+            val saved = runBlocking { store.loadConversation("conv-1", GENERAL_CHAT_CONTEXT_KEY).getOrThrow()!! }
+            assertEquals(2L, saved.getLong("updatedAt"))
+            assertEquals(record.getJSONArray("messages").toString(), saved.getJSONArray("messages").toString())
+            assertEquals(2, saved.getJSONObject("summaryAnchor").getInt("coveredMessageCount"))
+            assertTrue(server.summaries.single().contains(original))
+            assertTrue(server.requests.isEmpty())
+            composeRule.onNodeWithTag("reader_chat_input").assertTextContains("接着回答")
+            composeRule.onNodeWithTag("reader_chat_send").performClick()
+            awaitReply("根据记录回答")
+            assertTrue(server.requests.single().contains("归档结论：轨道周期九十分钟"))
+            assertTrue(server.requests.single().contains("周五返航"))
+            assertFalse(server.requests.single().contains(original))
+        }
     }
 
     @Test

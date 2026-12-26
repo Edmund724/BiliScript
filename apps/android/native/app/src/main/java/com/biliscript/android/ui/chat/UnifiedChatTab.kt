@@ -358,6 +358,7 @@ internal fun UnifiedChatTab(
                     val modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.settings)
                     val conversationId = uiState.activeConversationId
                     ChatPanel(
+                        compactionTarget = ChatCompactionTarget(store.host, GENERAL_CHAT_CONTEXT_KEY, conversationId),
                         dictationTarget = DictationTarget(store.host, conversationId) {
                             controller.state.value.takeIf {
                                 controller.videoWorkspace.value == null && it.activeConversationId == conversationId

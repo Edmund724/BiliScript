@@ -2,9 +2,11 @@ import type { ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import type { OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { buildAiContextRef } from "@biliscript/core/ai/conversation";
+import { canCompactHistory, isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
 import {
   type ChatConversationSummaryItem,
   type ChatSessionMessage,
+  type ConversationSummaryAnchor,
   type OrdinaryConversation,
   toConversationSummaryItem
 } from "@biliscript/core/ai/conversation-types";
@@ -130,15 +132,42 @@ export function createHistory(storage: StoragePort) {
     return conversationSummaries(conversationFamily, keyword);
   }
 
+  async function canCompactConversation(clipKey: string, id: ConversationId) {
+    const row = await loadConversation(clipKey, id);
+    return !!row && canCompactHistory(row.messages, row.summaryAnchor);
+  }
+
+  async function patchSummaryAnchor(clipKey: string, id: ConversationId, anchor: ConversationSummaryAnchor) {
+    const key = conversationKey(clipKey, id);
+    const current = pending.get(clipKey)?.conversation;
+    if (current?.id === id && isSummaryAnchorValidForMessages(current.messages, anchor) &&
+        (!isSummaryAnchorValidForMessages(current.messages, current.summaryAnchor) ||
+          current.summaryAnchor.coveredMessageCount < anchor.coveredMessageCount)) {
+      current.summaryAnchor = anchor;
+    }
+    const row = await storage.get("user-asset", key) as OrdinaryConversation | undefined;
+    if (!row || !isSummaryAnchorValidForMessages(row.messages, anchor)) return false;
+    if (isSummaryAnchorValidForMessages(row.messages, row.summaryAnchor) &&
+        row.summaryAnchor.coveredMessageCount >= anchor.coveredMessageCount) return false;
+    await storage.set("user-asset", key, { ...row, summaryAnchor: anchor });
+    return true;
+  }
+
   async function saveConversation(clipKey: string, value: OrdinaryConversation) {
     if (value.kind !== "chat" || value.contextKey !== clipKey || !Array.isArray(value.messages)) {
       throw new Error("对话与当前视频不匹配，请重新打开视频。");
     }
     const danmakuDigest = compactDanmakuDigest(value.danmakuDigest);
-    const { danmakuDigest: _dropped, ...base } = value;
+    const { danmakuDigest: _dropped, summaryAnchor, ...base } = value;
     const key = conversationKey(clipKey, value.id);
+    const previous = await storage.get("user-asset", key) as OrdinaryConversation | undefined;
+    // 编辑时，界面持有的会话副本可能早于后台生成的摘要。
+    const validAnchor = previous && isSummaryAnchorValidForMessages(value.messages, previous.summaryAnchor)
+      ? previous.summaryAnchor
+      : isSummaryAnchorValidForMessages(value.messages, summaryAnchor) ? summaryAnchor : undefined;
     await storage.set("user-asset", key, {
       ...base,
+      ...(validAnchor ? { summaryAnchor: validAnchor } : {}),
       ...(danmakuDigest ? { danmakuDigest } : {})
     });
     await pruneConversations(key);
@@ -146,6 +175,8 @@ export function createHistory(storage: StoragePort) {
 
   async function deleteConversation(clipKey: string, id: ConversationId) {
     await storage.remove("user-asset", conversationKey(clipKey, id));
+    const job = pending.get(clipKey);
+    if (job?.conversation?.id === id) job.conversation = undefined;
   }
 
   async function saveHighlights(clipKey: string, highlights: NoteHighlightItem[]) {
@@ -211,11 +242,11 @@ export function createHistory(storage: StoragePort) {
   ) {
     const key = kind === "chat" ? clipKey : overviewFamily + clipKey;
     const job = pending.get(key);
-    if (!job && result === null) return;
+    if (!job && result === null) return false;
     if (!job) throw new Error("生成任务已失效，请重试。");
     pending.delete(key);
     try {
-      if (!result) return;
+      if (!result) return false;
       const appendedMessages = Array.isArray(result)
         ? result.filter((item): item is ChatSessionMessage => Boolean(item && typeof item === "object" && "role" in item))
         : ("role" in result ? [result] : null);
@@ -225,16 +256,19 @@ export function createHistory(storage: StoragePort) {
         const nextDanmaku = conversation.isVideoContext
           ? (turnDanmaku ?? compactDanmakuDigest(conversation.danmakuDigest))
           : null;
+        const messages = [...conversation.messages, ...appendedMessages];
         await saveConversation(conversation.contextKey, {
           ...conversation,
           ...(transcriptMode ? { transcriptMode } : {}),
           ...(nextDanmaku ? { danmakuDigest: nextDanmaku } : {}),
-          messages: [...conversation.messages, ...appendedMessages],
+          messages,
           updatedAt: Date.now()
         });
+        return canCompactHistory(messages, conversation.summaryAnchor);
       } else if (kind === "overview" && !Array.isArray(result) && !("role" in result)) {
         await storage.writeCacheEntry(key, result, { family: overviewFamily, clipKey });
       }
+      return false;
     } finally {
       job.lease.release();
     }
@@ -295,6 +329,7 @@ export function createHistory(storage: StoragePort) {
 
   return {
     record, list, remove, begin, finish, saveHighlights,
+    canCompactConversation, patchSummaryAnchor,
     listConversations, listAllConversations, loadConversation, saveConversation, deleteConversation,
     loadOverview
   };

@@ -174,6 +174,7 @@ internal fun ChatPanel(
     input: ChatPanelInput,
     modifier: Modifier = Modifier,
     dictationTarget: DictationTarget? = null,
+    compactionTarget: ChatCompactionTarget? = null,
     speechEngineFactory: ((Context) -> ChatSpeechEngine)? = null
 ) {
     val colors = BiliScriptTheme.colors
@@ -634,6 +635,7 @@ internal fun ChatPanel(
         input.followUps?.let { ChatFollowUpList(it) }
 
         ChatComposerBar(
+            compactionTarget = compactionTarget,
             steerByDefault = followUps?.steerByDefault,
             voice = voice,
             imeVisible = imeVisible,

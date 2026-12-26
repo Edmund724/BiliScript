@@ -1,7 +1,8 @@
 import { runOverviewAnalysis } from "@biliscript/core/ai/analysis-orchestrate";
 import type { ChatPortMessage, ChatSearchSource, ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import { buildClipOverviewIdentity } from "@biliscript/core/ai/l1-chapter-index";
-import { runLadderChat } from "@biliscript/core/ai/ladder";
+import { runConversationCompaction, runLadderChat } from "@biliscript/core/ai/ladder";
+import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
 import { formatDanmakuCoverageNotice } from "@biliscript/core/shared/community-notice";
 import type { AiContext, DanmakuDigest, ResolvedAiProvider } from "@biliscript/core/ai/types";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
@@ -23,7 +24,7 @@ import {
   type BiliChatToolsAuthPort,
   type BiliChatToolsHttpPort
 } from "./bili-chat-tools";
-import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
+import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { formatDisplayedOverview } from "./video-questions";
 
 declare function __aiEvent(json: string): void;
@@ -41,6 +42,27 @@ let active: AbortController | undefined;
 
 export function abortGeneration() {
   active?.abort();
+}
+
+type ChatTask = Extract<ReaderTask, { kind: "chat" }>;
+
+export async function compactConversation(
+  this: { http: HttpStreamPort; storage: StoragePort },
+  task: Pick<ChatTask, "clipKey" | "conversationId" | "budgetState">,
+  config: GenerationConfig,
+  mode: "manual" | "background"
+) {
+  const row = await createHistory(this.storage).loadConversation(task.clipKey, task.conversationId);
+  if (!row) return null;
+  return runConversationCompaction({
+    provider: config.provider,
+    history: row.messages,
+    ...(row.summaryAnchor ? { summaryAnchor: row.summaryAnchor } : {}),
+    conversationId: task.conversationId,
+    ...(task.budgetState ? { budgetState: task.budgetState } : {}),
+    http: this.http,
+    mode
+  });
 }
 
 function chatEvent(message: ChatPortMessage): ReaderStreamChatEvent | undefined {
@@ -103,7 +125,8 @@ export async function generate(
   clip: AiContext,
   config: GenerationConfig,
   onTranscriptMode?: (mode: ChatTranscriptMode) => void,
-  onDanmakuDigest?: (digestJson: string) => void
+  onDanmakuDigest?: (digestJson: string) => void,
+  onSummaryAnchor?: (anchorJson: string) => Promise<void>
 ) {
   if (active) throw new Error("当前生成任务尚未结束，请等待或停止后重试。");
   const { clipKey, requestId } = task;
@@ -248,13 +271,21 @@ export async function generate(
           danmakuStatus: chatDanmakuDigest ? "present" : "empty",
           aiSystemPrompt: settings.aiSystemPrompt
         };
+    const history = messages.slice(0, -1);
+    const previous = history.length
+      ? await createHistory(this.storage).loadConversation(clipKey, conversationId)
+      : null;
     await runLadderChat({
       msg: {
         context: { ...chatContext, supportsHtmlWidgets: false },
         prompt: user.content.trim() || "请分析附加内容。",
         images: user.images,
         attachments: user.attachments,
-        history: messages.slice(0, -1),
+        history,
+        conversationId,
+        ...(task.budgetState ? { budgetState: task.budgetState } : {}),
+        ...(previous && isSummaryAnchorValidForMessages(history, previous.summaryAnchor)
+          ? { summaryAnchor: previous.summaryAnchor } : {}),
         ...(task.transcriptMode ? { transcriptMode: task.transcriptMode } : {}),
         thinkingLevel: effectiveThinkingLevel
       },
@@ -293,6 +324,7 @@ export async function generate(
     }, {
       http: this.http,
       askCostGuard: (_, message) => confirmCost(message),
+      ...(onSummaryAnchor ? { onSummaryAnchor: anchor => onSummaryAnchor(JSON.stringify(anchor)) } : {}),
       ...(onTranscriptMode ? { onTranscriptMode } : {}),
       loadL1Index: context => cache.loadL1(buildClipOverviewIdentity(context).l1Key)
     });

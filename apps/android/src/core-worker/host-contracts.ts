@@ -2,6 +2,7 @@ import type { OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
 import type { ChatSearchSource, ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import type { ChatSessionMessage } from "@biliscript/core/ai/conversation-types";
 import type { AiContext, ChatMessage, StreamChatEvent } from "@biliscript/core/ai/types";
+import type { ConversationBudgetState } from "@biliscript/core/ai/ladder";
 import type { AsrPreviewSessionSnapshot } from "@biliscript/core/asr/preview-session";
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
 import type { ConversationId } from "@biliscript/core/shared/brand";
@@ -71,6 +72,7 @@ export type ReaderTask = ReaderTaskId & (
       kind: "chat";
       costConfirmed?: boolean;
       conversationId: ConversationId;
+      budgetState?: ConversationBudgetState;
       messages: ChatSessionMessage[];
       displayedOverview?: OverviewAnalysis;
       chatClip?: AiContext;
