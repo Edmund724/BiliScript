@@ -204,6 +204,36 @@ function compactionFixture(offscreen) {
   return { calls, summaries, respond };
 }
 
+async function checkRegeneration(panel, page) {
+  const question = "这个网页讲了什么？";
+  const first = requests.length + 1;
+  const waitForReply = n => waitFor("完成回复 " + n, () => panel.evaluate(child(
+    `d.querySelector(".chat-msg-assistant")?.innerText.includes("已收到问题 ${n}") && !!d.querySelector(".chat-msg-regenerate-btn:enabled")`
+  )));
+  await resizePanel(panel, 420);
+  await click(panel, ".general-page-add");
+  await click(panel, ".general-page-row", "海洋观察");
+  await click(panel, ".general-page-dialog .confirm-dialog-confirm", "完成");
+  await waitFor("共享原网页", () => panel.evaluate(child('!!d.querySelector(".general-page-chip")')));
+  await send(panel, question, first);
+  await page.evaluate('document.querySelector("#article").textContent = "UPDATED_SAMPLE 最新观测记录了盐度变化。"');
+  await click(panel, ".chat-msg-regenerate-btn");
+  await waitForReply(first + 1);
+  const regenerated = requests.at(-1);
+  check("通用对话重新生成沿用原问题并读取最新网页", regenerated.includes(question) &&
+    regenerated.includes("UPDATED_SAMPLE") && !/LATEST_SAMPLE|已收到问题/.test(regenerated));
+  await click(panel, ".chat-msg-edit-btn");
+  await waitFor("编辑框聚焦", () => panel.evaluate(child('d.activeElement?.matches(".chat-msg-edit-textarea")')));
+  await panel.send("Input.insertText", { text: "请分点说明。" });
+  await click(panel, ".chat-msg-edit-submit-btn");
+  await waitForReply(first + 2);
+  const messages = await panel.evaluate(`chrome.runtime.sendMessage({
+    type:"subtitle-cache",op:"get-conversation",id:window.biliscriptGeneralPanel.id
+  }).then(r => r.conversation.messages)`);
+  check("编辑重发仅保留修改后的问答", requests.at(-1).includes(question + "请分点说明。") &&
+    messages.length === 2 && messages[0].content === question + "请分点说明。" && messages[1].content === "已收到问题 " + (first + 2));
+}
+
 async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   const { calls, summaries } = fixture;
   const id = await panel.evaluate("window.biliscriptGeneralPanel.id");
@@ -444,6 +474,10 @@ try {
         !!input && !!d.querySelector(".general-page-add")`)));
       check("从更多开启空白新会话", await panel.evaluate(child('!input.value && !d.querySelector(".chat-msg, .general-page-chip")')));
       await screenshot(panel, path.join(out, "new-chat.png"));
+      await checkRegeneration(panel, cdp);
+      await click(panel, "#biliscript-reading-chat-more-btn");
+      await click(panel, "#biliscript-reading-chat-new-btn");
+      await waitFor("切换到空白对话", () => panel.evaluate(child('!!input && !d.querySelector(".chat-msg, .general-page-chip")')));
       compaction = compactionFixture(offscreen);
       await checkCompaction(panel, compaction, worker, sourceId, other.id);
       await checkBrowserOperations({
