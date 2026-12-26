@@ -7,14 +7,12 @@ let state: typeof import("@biliscript/reader/state/page-state").state;
 let chatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").chatSessionStateForTests;
 let applyConversationIdentity: typeof import("@biliscript/reader/chat/chat-state").applyConversationIdentity;
 let resetChatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").resetChatSessionStateForTests;
-let writeCachedQuickPrompts: typeof import("@biliscript/reader/chat/quick-prompt-cache").writeCachedQuickPrompts;
-let resetQuickPromptCacheForTests: typeof import("@biliscript/reader/chat/quick-prompt-cache").resetQuickPromptCacheForTests;
+let questions: string[];
 
 const SLOT_ID = "test-reading-chat-suggestions";
 const VIDEO_CONTEXT = { isVideoContext: true, title: "测试视频", url: "https://www.bilibili.com/video/BV1" };
 const PAGE_BVID = "BV1test000000";
 const PAGE_CID = "1";
-const PAGE_CACHE_KEY = `video:${PAGE_BVID}|${PAGE_CID}`;
 
 function mount() {
   const container = document.createElement("div");
@@ -39,17 +37,18 @@ beforeEach(async () => {
   chatSessionStateForTests = chatState.chatSessionStateForTests;
   applyConversationIdentity = chatState.applyConversationIdentity;
   resetChatSessionStateForTests = chatState.resetChatSessionStateForTests;
-  const cache = await import("@biliscript/reader/chat/quick-prompt-cache");
-  writeCachedQuickPrompts = cache.writeCachedQuickPrompts;
-  resetQuickPromptCacheForTests = cache.resetQuickPromptCacheForTests;
+  const { registerReaderOverviewSource } = await import("../../apps/extension/src/reader/overview/live-source.js");
+  registerReaderOverviewSource({
+    getSnapshot: () => ({ phase: "ready", analysis: { questions } }),
+    subscribe: () => () => {}
+  });
   resetChatSessionStateForTests();
-  resetQuickPromptCacheForTests();
   chatSessionStateForTests.providers = [{ id: "p1", name: "平台一", enabled: true }];
   chatSessionStateForTests.contextData = { ...VIDEO_CONTEXT };
   state.clip.setBvid(PAGE_BVID);
   state.clip.setCid(PAGE_CID);
   state.clip.setSubtitleBody([{ from: 0, to: 5, content: "第一句" }]);
-  writeCachedQuickPrompts(PAGE_CACHE_KEY, ["问题一", "问题二"]);
+  questions = ["问题一？", "问题二？"];
 });
 
 describe("建议区深模块：生命周期、渲染与交互", () => {
@@ -72,17 +71,19 @@ describe("建议区深模块：生命周期、渲染与交互", () => {
     expect(heroSvg?.querySelector("linearGradient#biliscript-hero-g")).not.toBe(null);
     expect(container.querySelector(".chat-hero-title")?.textContent).toBe("围绕这期视频，问点什么");
     expect(container.querySelector(".chat-note-split-pill")).toBe(null);
-    expect(chipTexts()).toEqual(["问题一", "问题二"]);
+    expect(chipTexts()).toEqual(["问题一？", "问题二？"]);
 
-    writeCachedQuickPrompts(PAGE_CACHE_KEY, ["新问题"]);
+    questions = ["新问题？"];
     slot.reset();
 
-    expect(chipTexts()).toEqual(["新问题"]);
+    expect(chipTexts()).toEqual(["新问题？"]);
     expect(container.querySelectorAll(".chat-suggestions")).toHaveLength(1);
   });
 
   it("chip 点击：把该 chip 的文案交回 onPick；HTML 走 escapeHtml 不解析且点击交回原文", () => {
-    writeCachedQuickPrompts(PAGE_CACHE_KEY, ["<b>整段</b>问什么", "问题二"]);
+    applyConversationIdentity({ history: [
+      { role: "assistant", content: "回答", questions: ["<b>整段</b>问什么", "问题二？"] }
+    ] });
     const { container, slot, onPick } = mount();
     slot.reset();
 
@@ -93,7 +94,7 @@ describe("建议区深模块：生命周期、渲染与交互", () => {
     clickOnce(chips[0]);
     clickOnce(chips[1]);
     expect(onPick).toHaveBeenNthCalledWith(1, "<b>整段</b>问什么");
-    expect(onPick).toHaveBeenNthCalledWith(2, "问题二");
+    expect(onPick).toHaveBeenNthCalledWith(2, "问题二？");
   });
 
   it("不可用态（无上下文 / 非视频 / 有历史 / 无平台）：reset 保留空壳不落欢迎区", () => {
@@ -126,11 +127,11 @@ describe("建议区深模块：生命周期、渲染与交互", () => {
     expect(slot.isPresent()).toBe(false);
 
     slot.reset();
-    expect(chipTexts()).toEqual(["问题一", "问题二"]);
+    expect(chipTexts()).toEqual(["问题一？", "问题二？"]);
 
-    writeCachedQuickPrompts(PAGE_CACHE_KEY, ["更新后"]);
+    questions = ["更新后？"];
     slot.refresh();
-    expect(chipTexts()).toEqual(["更新后"]);
+    expect(chipTexts()).toEqual(["更新后？"]);
 
     slot.clear();
     expect(slot.isPresent()).toBe(false);
@@ -154,33 +155,30 @@ describe("建议区深模块：生命周期、渲染与交互", () => {
   });
 });
 
-describe("建议区提示词解析（预热缓存 / 固定兜底 / 换片门控）", () => {
-  it("无预热缓存时回落固定三条兜底；写入当前视频预热缓存后优先取预热结果且最多三条", () => {
-    resetQuickPromptCacheForTests();
+describe("视频概览与回答的推荐问题", () => {
+  it("概览没有问题或偏好关闭时使用固定提问，重新开启复用已有概览", () => {
+    questions = [];
     const { slot, chipTexts } = mount();
     slot.reset();
     expect(chipTexts()).toEqual(DEFAULT_INITIAL_QUICK_PROMPTS);
 
-    writeCachedQuickPrompts(PAGE_CACHE_KEY, ["生成一", "生成二", "生成三", "生成四"]);
+    questions = ["生成一？", "生成二？", "生成三？", "生成四？"];
+    state.patchSettings({ autoGenerateQuestions: false });
     slot.refresh();
-    expect(chipTexts()).toEqual(["生成一", "生成二", "生成三"]);
+    expect(chipTexts()).toEqual(DEFAULT_INITIAL_QUICK_PROMPTS);
+    state.patchSettings({ autoGenerateQuestions: true });
+    slot.refresh();
+    expect(chipTexts()).toEqual(["生成一？", "生成二？", "生成三？"]);
   });
 
-  it("字幕未就绪或 clip 仍停留在上个视频时，不复用旧视频预热结果，回落固定三条", () => {
-    writeCachedQuickPrompts(PAGE_CACHE_KEY, ["上一轮一", "上一轮二", "上一轮三"]);
-    chatSessionStateForTests.currentContextKey = PAGE_CACHE_KEY;
-    state.clip.setSubtitleBody([]);
+  it("最新回答停止后不展示旧追问或概览问题", () => {
+    applyConversationIdentity({ history: [
+      { role: "assistant", content: "上一答", questions: ["上一问？"] },
+      { role: "user", content: "再解释一下" },
+      { role: "assistant", content: "未完成", stopped: true, questions: ["未完成？"] }
+    ] });
     const { slot, chipTexts } = mount();
     slot.reset();
-    expect(chipTexts()).toEqual(DEFAULT_INITIAL_QUICK_PROMPTS);
-
-    const prevKey = "video:BV1prev00000|9";
-    writeCachedQuickPrompts(prevKey, ["旧视频一", "旧视频二", "旧视频三"]);
-    chatSessionStateForTests.currentContextKey = prevKey;
-    state.clip.setBvid("BV1prev00000");
-    state.clip.setCid("9");
-    state.clip.setSubtitleBody([{ from: 0, to: 5, content: "上个视频的第一句" }]);
-    slot.refresh();
-    expect(chipTexts()).toEqual(DEFAULT_INITIAL_QUICK_PROMPTS);
+    expect(chipTexts()).toEqual([]);
   });
 });

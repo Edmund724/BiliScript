@@ -190,6 +190,7 @@ it("按当前视频梗概和段号追问，跨流片段的推荐只出现在终�
   await worker.generate(turn, clip, config);
   expect(requests).toHaveLength(1);
   const messages = JSON.parse(requests[0]!).messages;
+  expect(messages[0].content).toContain("<bs-questions>");
   expect(messages.at(-1).content).toContain("测试续航\n第1段 0:00 测试方法 方法说明\n第2段 0:10 测试结果 续航十小时");
   expect(messages.at(-1).content).toContain("新问题");
   expect(events).toMatchObject([
@@ -200,6 +201,24 @@ it("按当前视频梗概和段号追问，跨流片段的推荐只出现在终�
   const saved = await createHistory(createStoragePort()).loadConversation(task.clipKey, turn.conversationId);
   expect(saved?.messages.at(-1)).toMatchObject({ content: "见第二段。", questions });
   expect(saved?.messages.at(-2)?.content).toBe("新问题");
+});
+
+it("关闭推荐问题后概览和回答不请求追问，仍保留用户可见的段落", async () => {
+  const { worker, requests, events } = nativeBindings(
+    answer('{"summary":"测试续航","chapters":[],"questions":["耗电多少？"]}'),
+    answer("十小时。")
+  );
+  const disabled = { ...config, settings: { autoGenerateQuestions: false } };
+  await worker.generate({ ...task, kind: "overview" }, clip, disabled);
+  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "测试续航" } });
+  expect(events.at(-1)).not.toHaveProperty("analysis.questions");
+  const displayedOverview = { summary: "测试续航", chapters: [{ from: 0, to: 20, title: "结果", summary: "十小时" }] };
+  await worker.generate({ ...chat(), displayedOverview }, clip, disabled);
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).not.toContain("以观众口吻");
+  expect(requests[1]).not.toContain("bs-questions");
+  expect(requests[1]).toContain("第1段 0:00 结果 十小时");
+  expect(events.at(-1)).toMatchObject({ event: { type: "done" } });
 });
 
 it("正文中的标记示例和末尾小于号完整保留", async () => {
@@ -486,6 +505,7 @@ it("长视频接力按窗口预览章节，摘要只推送全片内容，缓存�
   await worker.generate({ ...task, kind: "overview" }, longClip, config);
   await worker.generate({ ...task, kind: "overview" }, longClip, config);
   expect(requests).toHaveLength(3);
+  expect(requests.filter(request => request.includes("以观众口吻"))).toEqual(requests.slice(-1));
   expect(events.filter(event => event.type === "overview-delta")).toMatchObject([
     { chapter: { from: 0, summary: "分段论点" } },
     { chapter: { from: 912, summary: "分段论点" } },

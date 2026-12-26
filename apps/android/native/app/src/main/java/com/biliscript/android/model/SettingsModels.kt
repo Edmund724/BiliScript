@@ -21,6 +21,7 @@ internal data class TextAttachmentLimits(val maxCount: Int, val maxBytes: Int)
 @Immutable
 @Serializable
 internal data class SettingsOptions(
+    val initialQuickPrompts: List<String> = emptyList(),
     val textAttachments: TextAttachmentLimits? = null,
     val targetLanguages: List<Choice> = emptyList(),
     val asrLanguages: List<Choice> = emptyList(),
@@ -100,6 +101,7 @@ internal data class MobileSettings(
     val chatThinkingLevel: String? = null,
     val autoGenerateOverview: Boolean = true,
     val overviewSummaryMode: String = "fast",
+    val autoGenerateQuestions: Boolean = true,
     val summaryIncludeComments: Boolean = false,
     val summaryIncludeDanmaku: Boolean = false,
     val chatFollowUpMode: String = "queue",
@@ -145,6 +147,7 @@ internal data class MobileSettings(
         putIfChanged("chatThinkingLevel", chatThinkingLevel, previous?.chatThinkingLevel) { it ?: JSONObject.NULL }
         putIfChanged("autoGenerateOverview", autoGenerateOverview, previous?.autoGenerateOverview)
         putIfChanged("overviewSummaryMode", overviewSummaryMode, previous?.overviewSummaryMode)
+        putIfChanged("autoGenerateQuestions", autoGenerateQuestions, previous?.autoGenerateQuestions)
         putIfChanged("summaryIncludeComments", summaryIncludeComments, previous?.summaryIncludeComments)
         putIfChanged("summaryIncludeDanmaku", summaryIncludeDanmaku, previous?.summaryIncludeDanmaku)
         putIfChanged("chatFollowUpMode", chatFollowUpMode, previous?.chatFollowUpMode)
@@ -195,6 +198,7 @@ internal data class MobileSettings(
                 autoGenerateOverview = json.optBooleanOrDefault("autoGenerateOverview", defaults.autoGenerateOverview),
                 overviewSummaryMode = json.optStringOrDefault("overviewSummaryMode", defaults.overviewSummaryMode)
                     .takeIf { it == "deep" } ?: "fast",
+                autoGenerateQuestions = json.optBooleanOrDefault("autoGenerateQuestions", defaults.autoGenerateQuestions),
                 summaryIncludeComments = json.optBooleanOrDefault("summaryIncludeComments", defaults.summaryIncludeComments),
                 summaryIncludeDanmaku = json.optBooleanOrDefault("summaryIncludeDanmaku", defaults.summaryIncludeDanmaku),
                 chatFollowUpMode = json.optStringOrDefault("chatFollowUpMode", defaults.chatFollowUpMode),

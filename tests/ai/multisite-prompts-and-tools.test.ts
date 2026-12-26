@@ -37,7 +37,6 @@ import {
 import { runToolLoop } from "../../apps/extension/src/ai/tool-loop.js";
 import { streamChat } from "../../apps/extension/src/ai/client.js";
 import { runLadderChat, type ChatEventSink, type StreamChatArgs } from "../../apps/extension/src/ai/ladder.js";
-import { buildQuickPromptMessages } from "@biliscript/reader/chat/quick-prompts";
 import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
 import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
@@ -815,7 +814,7 @@ describe("概览提示词、状态卡、作者标签与分章/热评策略", () 
   });
 });
 
-describe("划词解释与快捷提问站点参数化", () => {
+describe("划词解释站点参数化", () => {
   it("buildExplainMessages 按 site 参数化且 YouTube 无 B 站表述", () => {
     const ytPlain = buildExplainMessages({
       site: "youtube",
@@ -892,54 +891,6 @@ describe("划词解释与快捷提问站点参数化", () => {
     vi.doUnmock("../../apps/extension/src/ai/explain.js");
     vi.doUnmock("../../apps/extension/src/ai/active-provider.js");
     vi.doUnmock("../../apps/extension/src/search/search-runtime.js");
-    vi.resetModules();
-  });
-
-  it("buildQuickPromptMessages 与 warmUpInitialQuickPrompts 在 YouTube 去除 B 站表述", async () => {
-    const ytMsgs = buildQuickPromptMessages({
-      site: "youtube",
-      title: "Why Planes Fly",
-      excerpt: "Bernoulli and Newton both help explain lift."
-    });
-    expect(ytMsgs[0].content).toContain("YouTube 视频阅读扩展");
-    expect(ytMsgs[0].content).not.toContain("B 站");
-
-    const biliMsgs = buildQuickPromptMessages({
-      title: "为什么飞机能飞",
-      excerpt: "伯努利原理"
-    });
-    expect(biliMsgs[0].content).toContain("B 站视频阅读扩展");
-
-    vi.resetModules();
-    const completionSpy = vi.fn(async (input: ChatCompletionInput) => {
-      input.onEvent?.({ type: "token", data: '["升力原理是什么","伯努利够用吗","失速怎么发生"]' });
-      return { done: true, finishReason: "stop" } as const;
-    });
-    vi.doMock("../../apps/extension/src/ai/completion.js", () => ({
-      chatCompletion: completionSpy
-    }));
-    vi.doMock("../../apps/extension/src/ai/active-provider.js", () => ({
-      resolveActiveProvider: vi.fn(async () => PROVIDER)
-    }));
-    vi.doMock("../../apps/extension/src/core/provider-http-offscreen.js", () => ({
-      offscreenProviderHttp: vi.fn()
-    }));
-
-    const { warmUpInitialQuickPrompts } = await import("../../apps/extension/src/reader/chat/quick-prompts.js");
-    await warmUpInitialQuickPrompts({
-      bvid: "ytQuick1234",
-      cid: "yt",
-      title: "Why Planes Fly",
-      subtitleBody: [{ from: 0, to: 5, content: "Lift comes from airflow deflection." }]
-    });
-
-    expect(completionSpy).toHaveBeenCalledTimes(1);
-    const sentMessages = completionSpy.mock.calls[0][0].messages;
-    expect(sentMessages[0].content).toContain("YouTube 视频阅读扩展");
-    expect(sentMessages[0].content).not.toContain("B 站");
-    vi.doUnmock("../../apps/extension/src/ai/completion.js");
-    vi.doUnmock("../../apps/extension/src/ai/active-provider.js");
-    vi.doUnmock("../../apps/extension/src/core/provider-http-offscreen.js");
     vi.resetModules();
   });
 });

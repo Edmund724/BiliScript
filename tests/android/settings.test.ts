@@ -622,6 +622,7 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
     onboarded: true,
     chatThinkingLevel: "low",
     chatFollowUpMode: "steer",
+    autoGenerateQuestions: false,
     chatSendOnEnter: false,
     overviewSummaryMode: "deep",
     asrSiliconFlowPaidConfirmed: true,
@@ -666,6 +667,7 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
   expect(await target.settings.getSettings()).toMatchObject({
     chatThinkingLevel: "low",
     chatFollowUpMode: "steer",
+    autoGenerateQuestions: false,
     chatSendOnEnter: false,
     overviewSummaryMode: "deep",
     readerTheme: "dark",

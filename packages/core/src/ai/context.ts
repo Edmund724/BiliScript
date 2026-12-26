@@ -1,4 +1,4 @@
-import { ANSWER_QUESTIONS } from "./video-questions.js";
+import { videoAnswerInstructions } from "./video-questions.js";
 import { MAX_CHART_POINTS, MAX_CHART_SERIES, MAX_FLOW_NODES, MAX_FLOW_STEPS } from "./diagram.js";
 import { isRecord } from "../shared/record.js";
 import {
@@ -516,7 +516,7 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
   } else {
     sections.push(NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT);
     sections.push(STATIC_VIDEO_WORKFLOW_GUIDANCE_PROMPT);
-    if (ctx.suggestQuestions) sections.push(ANSWER_QUESTIONS);
+    sections.push(...videoAnswerInstructions(ctx));
     if (customPreference) {
       sections.push(
         [

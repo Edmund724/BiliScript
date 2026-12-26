@@ -271,6 +271,16 @@
       }
     },
     {
+      "id": "chat.autoGenerateQuestions",
+      "title": "自动生成推荐问题",
+      "aliases": ["快捷提问", "推荐追问", "视频问题", "猜你想问"],
+      "path": ["总结与对话", "AI 对话"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" },
+        "android": { "section": "overview_chat" }
+      }
+    },
+    {
       "id": "overview.includeComments",
       "title": "开始对话时附带评论",
       "aliases": ["评论", "热门评论", "高赞评论", "参考评论"],

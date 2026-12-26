@@ -19,6 +19,7 @@ export interface CreateConversationReplayDeps {
   renderer: ConversationReplayRenderer;
   updateLayout: () => void;
   clearSuggestions: () => void;
+  resetSuggestions?: () => void;
 }
 
 export interface ConversationReplay {
@@ -152,6 +153,7 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
     if (replayGeneration !== generation) {
       return;
     }
+    deps.resetSuggestions?.();
     deps.renderer.setAutoScroll(true);
     deps.renderer.scrollToBottom(true, { instant: true });
   }

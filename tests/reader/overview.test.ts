@@ -236,6 +236,7 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
     expect(args.forceRefresh).toBe(false);
     expect(args.thinkingLevel).toBe("off");
     expect(args.context.bvid).toBe("BV1test000000");
+    expect(args.context.suggestQuestions).toBe(true);
     expect(args.context.selectedSubtitleId).toBe("sub-1");
     expect(Array.isArray(args.context.subtitleBody)).toBe(true);
 

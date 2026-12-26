@@ -201,9 +201,9 @@ describe("orchestrateMapReduce 切片→小结→成稿编排", () => {
     expect(notePrompt).toContain("小结五：事实E。");
   });
 
-  it("成稿输出 clamp 到 FINAL_OUTPUT_CHARS（16000）以内", async () => {
+  it("只在最终成稿时请求追问，正文截断不影响追问解析", async () => {
     const { fetchMock } = buildSequencedMock();
-    const longDraft = "z".repeat(20000);
+    const longDraft = "z".repeat(20000) + '<bs-questions>["论据是什么？"]';
     fetchMock.mockImplementation(async (_url, init) => {
       const body = JSON.parse(init.body);
       const user = body.messages[body.messages.length - 1]?.content || "";
@@ -220,7 +220,10 @@ describe("orchestrateMapReduce 切片→小结→成稿编排", () => {
       chapters: []
     });
 
-    const result = await mod.orchestrateMapReduce({ provider: makeProvider(), context, plan, port });
+    const result = await mod.orchestrateMapReduce({ provider: makeProvider(), context: { ...context, suggestQuestions: true }, plan, port });
+    const callsWithQuestions = fetchMock.mock.calls.filter(call => call[1].body.includes("<bs-questions>"));
+    expect(callsWithQuestions).toEqual(fetchMock.mock.calls.slice(-1));
+    expect(port.postMessage).toHaveBeenLastCalledWith({ type: "done", questions: ["论据是什么？"] });
     expect(result.draft.length).toBeLessThanOrEqual(16000);
     expect(result.draft).toBe(longDraft.slice(0, 16000));
     const tokenMsg = port.postMessage.mock.calls.map((c) => c[0]).find((m) => m.type === "token");

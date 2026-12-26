@@ -34,6 +34,7 @@ import { compactDanmakuDigest } from "../shared/danmaku-digest.js";
 import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
 import { isSummaryAnchorValidForMessages } from "./compaction.js";
 import { normalizeChatTurnKind } from "./chat-protocol.js";
+import { normalizeVideoQuestions } from "./video-questions.js";
 import {
   isThinkingBlock,
   normalizeChatMessageQuote,
@@ -272,6 +273,8 @@ export function normalizeConversations(
                 if (msg.stopped === true) {
                   assistantMsg.stopped = true;
                 }
+                const questions = normalizeVideoQuestions(msg.questions);
+                if (questions.length) assistantMsg.questions = questions;
                 const turnKind = normalizeChatTurnKind(msg.turnKind);
                 if (turnKind) {
                   assistantMsg.turnKind = turnKind;

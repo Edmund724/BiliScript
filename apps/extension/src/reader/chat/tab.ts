@@ -57,7 +57,7 @@ import {
   syncSavedConversationsFromStorage,
   type ChatTurnKind
 } from "../../chat/tab-domain.js";
-import { subscribeQuickPromptsChange } from "@biliscript/reader/chat/quick-prompt-cache";
+import { subscribeReaderOverviewSource } from "../overview/live-source.js";
 import { contentEventBus } from "../../shared/content-event-bus.js";
 import { subscribeSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { isReaderTranscribing } from "../subtitle/transcribe-banner.js";
@@ -345,7 +345,7 @@ const suggestionsSlot = createChatSuggestionsSlot({
   messages: els.messages,
   id: ids.readingChatSuggestions,
   onPick: (prompt) => {
-    void composer.sendViaInputBox(prompt);
+    void composer.sendViaInputBox(prompt, { preserveDraft: true, restoreOnReject: true });
   }
 });
 
@@ -1506,25 +1506,29 @@ function activateSessionTriggers(): void {
   }, {
     local: [CONVERSATIONS_SYNC_SIGNAL_KEY, CONVERSATIONS_STORAGE_KEY]
   });
-  const unwatchNoteSettings = watchStorageKeys((changes) => {
+  const chatSettingKeys = [
+    "autoGenerateQuestions",
+    "asrAutoFallback",
+    "notePromptPreset",
+    "noteCustomPrompt",
+    "noteExportTarget",
+    "noteDownloadSubdir",
+    "noteIncludeKeyframes",
+    "playerAiActionMode",
+    "playerAiAutoExportNote"
+  ] as const;
+  const unwatchChatSettings = watchStorageKeys((changes) => {
     const patch: Record<string, unknown> = {};
-    const keys = [
-      "asrAutoFallback",
-      "notePromptPreset",
-      "noteCustomPrompt",
-      "noteExportTarget",
-      "noteDownloadSubdir",
-      "noteIncludeKeyframes",
-      "playerAiActionMode",
-      "playerAiAutoExportNote"
-    ] as const;
-    for (const key of keys) {
+    for (const key of chatSettingKeys) {
       if (key in changes) {
         patch[key] = normalizeSettingField(key, changes[key]?.newValue);
       }
     }
     if (Object.keys(patch).length > 0) {
       state.patchSettings(patch);
+    }
+    if ("autoGenerateQuestions" in patch) {
+      suggestionsSlot.refresh();
     }
     if ("asrAutoFallback" in patch) {
       chatDomain.syncNoSubtitleNotice();
@@ -1536,18 +1540,7 @@ function activateSessionTriggers(): void {
       syncSaveNoteButtons(els.messages, patch.noteExportTarget);
       noteDraftDrawer.syncExportTarget(patch.noteExportTarget);
     }
-  }, {
-    sync: [
-      "asrAutoFallback",
-      "notePromptPreset",
-      "noteCustomPrompt",
-      "noteExportTarget",
-      "noteDownloadSubdir",
-      "noteIncludeKeyframes",
-      "playerAiActionMode",
-      "playerAiAutoExportNote"
-    ]
-  });
+  }, { sync: chatSettingKeys });
   const unwatchCustomSlashSkills = watchStorageKeys((changes) => {
     if (CUSTOM_SLASH_SKILLS_STORAGE_KEY in changes) {
       slashSkillsUi.setCustomSkills(changes[CUSTOM_SLASH_SKILLS_STORAGE_KEY]?.newValue);
@@ -1578,13 +1571,13 @@ function activateSessionTriggers(): void {
   }));
   scope.track(() => {
     unwatchCustomSlashSkills();
-    unwatchNoteSettings();
+    unwatchChatSettings();
     unwatchConversations();
     unwatchPresentation();
   });
 
-  scope.track(subscribeQuickPromptsChange(() => {
-    if (!initialized || chatDomain.isStreaming()) {
+  scope.track(subscribeReaderOverviewSource(() => {
+    if (!initialized || chatDomain.isStreaming() || chatSessionState.chatHistory.length) {
       return;
     }
     suggestionsSlot.refresh();

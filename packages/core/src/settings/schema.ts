@@ -222,6 +222,7 @@ const SETTINGS_SCHEMA_SPECS = {
   overviewSummaryMode: [normalizeOverviewSummaryMode, true],
   overviewAiSummary: [booleanField(true), true],
   overviewAiChapters: [booleanField(true), true],
+  autoGenerateQuestions: [booleanField(DEFAULT_SETTINGS.autoGenerateQuestions), true],
   summaryIncludeComments: [boolFalse, true],
   summaryIncludeDanmaku: [boolFalse, true],
   chatFollowUpMode: [normalizeChatFollowUpMode, true],

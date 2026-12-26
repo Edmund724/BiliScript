@@ -65,6 +65,20 @@ afterEach(() => {
 });
 
 describe("设置面板概览与模型选择器", () => {
+  it("推荐问题默认开启，关闭只保存推荐偏好", async () => {
+    const sent: BusMessage[] = [];
+    saveSettingsHook = (msg) => {
+      sent.push(msg);
+      return { ok: true };
+    };
+    installBus();
+    const host = await mountPanel();
+    const toggle = host.querySelector<HTMLInputElement>("#autoGenerateQuestions")!;
+    expect(toggle.checked).toBe(true);
+    toggle.click();
+    await waitForFast(() => expect(sent[0]?.settings).toEqual({ autoGenerateQuestions: false }));
+  });
+
   it("默认排队，切换立即发送只保存后续消息偏好", async () => {
     const sent: BusMessage[] = [];
     saveSettingsHook = (msg) => {

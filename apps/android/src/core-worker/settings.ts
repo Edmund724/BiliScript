@@ -92,6 +92,7 @@ const ANDROID_BACKUP_FIELD_KEYS = [
   "chatThinkingLevel",
   "autoGenerateOverview",
   "overviewSummaryMode",
+  "autoGenerateQuestions",
   "summaryIncludeComments",
   "summaryIncludeDanmaku",
   "chatFollowUpMode",

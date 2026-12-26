@@ -909,6 +909,17 @@
     --chip-font-size: var(--biliscript-font-size-md);
   }
 
+  .chat-suggestions:empty {
+    display: none;
+  }
+
+  .chat-suggestions-follow-up {
+    align-items: flex-start;
+    gap: var(--bs-gap-related);
+    margin: 0;
+    padding: 0;
+  }
+
   .chat-suggestions[data-biliscript-closing="1"] {
     position: absolute;
     margin: 0;

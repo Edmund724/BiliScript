@@ -7,6 +7,7 @@ import {
 } from "./moss-live-protocol.js";
 
 export interface LiveOverviewAnalysisSource {
+  questions?: string[];
   summary?: unknown;
   chapters?: unknown;
   failedRanges?: unknown;

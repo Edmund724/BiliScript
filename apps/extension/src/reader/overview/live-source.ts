@@ -77,6 +77,7 @@ async function ensureDefaultOverviewSource(): Promise<ReaderOverviewSource> {
       isReadingViewOpen: () => state.reader.readingViewOpen,
       resolveProvider: () => resolveActiveProvider(),
       getChatThinkingLevel: () => state.settings?.chatThinkingLevel,
+      shouldSuggestQuestions: () => state.settings.autoGenerateQuestions,
       loadAnalysis: () => import("../../ai/analysis.js"),
       confirm: (options) =>
         state.settings?.enableCostGuard === true

@@ -762,6 +762,8 @@ class SettingsCenterAndBackupTest {
             composeRule.waitUntil(5_000) { store.settings.value.overviewSummaryMode == "deep" }
             composeRule.onNodeWithTag("settings_overview_comments_toggle").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.summaryIncludeComments }
+            composeRule.onNodeWithTag("settings_auto_questions_toggle").performScrollTo().assertIsOn().performClick()
+            composeRule.waitUntil(5_000) { !store.settings.value.autoGenerateQuestions }
             assertTrue(store.settings.value.chatSendOnEnter)
             composeRule.onNodeWithTag("settings_chat_send_on_enter").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { !store.settings.value.chatSendOnEnter }
@@ -836,6 +838,8 @@ class SettingsCenterAndBackupTest {
                 assertEquals(ReaderThemeMode.DARK, persisted.readerTheme)
                 assertEquals(ReaderPalette.EDITORIAL, persisted.readerPalette)
                 assertTrue(persisted.summaryIncludeComments)
+                assertFalse(persisted.autoGenerateQuestions)
+                assertEquals(3, persisted.options.initialQuickPrompts.size)
                 assertEquals("deep", persisted.overviewSummaryMode)
                 assertEquals("vtt", persisted.defaultSubtitleExportFormat)
                 assertEquals(50, persisted.chatHistoryMaxCount)

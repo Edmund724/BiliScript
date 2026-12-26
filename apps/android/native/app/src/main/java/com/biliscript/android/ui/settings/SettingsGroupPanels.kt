@@ -473,6 +473,17 @@ internal fun OverviewChatSettingsPanel(
         }
 
         SettingsGroupCard(title = "AI 对话") {
+            SettingsToggleRow(
+                title = "自动生成推荐问题",
+                subtitle = "随视频总结和每轮回答生成推荐问题。关闭后，仅在新对话中显示固定提问。",
+                checked = settings.autoGenerateQuestions,
+                onCheckedChange = { checked ->
+                    onUpdateSettings(JSONObject().put("autoGenerateQuestions", checked))
+                },
+                testTag = "settings_auto_questions_toggle",
+                searchKey = "chat.autoGenerateQuestions"
+            )
+            SettingsDivider()
             SettingsSegmentedField(
                 title = "排队消息",
                 subtitle = "生成回复时，按 Ctrl + Shift + Enter 或 ⌘ + Shift + Enter 临时切换发送方式",

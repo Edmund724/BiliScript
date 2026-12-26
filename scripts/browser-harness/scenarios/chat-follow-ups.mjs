@@ -14,6 +14,9 @@ const { outputFiles } = await build({
     contents: `
       export { buildChatTabBodyHtml } from "./apps/extension/src/reader/chat/template.ts";
       export { createReaderChatComposer } from "./packages/reader/src/views/chat-tab-composer.ts";
+      export { applyProviderPrefs, applyContextToMain } from "./packages/reader/src/chat/chat-state.ts";
+      export { createChatSuggestionsSlot } from "./apps/extension/src/reader/chat/suggestions-slot.ts";
+      export { filterVideoAnswer } from "./packages/core/src/ai/video-questions.ts";
       export { createChatRuntime } from "./apps/extension/src/chat/chat-runtime.ts";`
   },
   bundle: true, write: false, globalName: "Chat", platform: "browser"
@@ -68,8 +71,17 @@ await withBrowser({ loadExtension: false }, async ctx => {
       let receive;
       const noop = () => {};
       const notice = { clear: noop, show: noop };
+      Chat.applyContextToMain({ isVideoContext: true, title: "视频" });
+      Chat.applyProviderPrefs({
+        providers: [{ id: "local", name: "本地", enabled: true }],
+        aiPrefs: { aiSystemPrompt: "" }, webSearchEnabled: false, chatThinkingLevel: null
+      });
+      const suggestions = Chat.createChatSuggestionsSlot({
+        messages: find(".chat-messages"), id: "questions", onPick: text => composer.sendViaInputBox(text)
+      });
       const chatRuntime = Chat.createChatRuntime({
         input, messages: find(".chat-messages"),
+        shouldSuggestQuestions: () => true,
         getProviderId: () => "local", getSelectedModel: () => "test",
         getTimestampNavDeps: () => ({}),
         store: { isCurrent: () => true, persistCurrent: async () => {} },
@@ -77,7 +89,8 @@ await withBrowser({ loadExtension: false }, async ctx => {
         ui: {
           setStreamingUiState: active => composer.setStreamingUiState(active),
           messagesNotice: notice, inputNotice: notice, hideHistoryPopover: noop,
-          removeCenteredState: noop, removeSuggestions: noop, autosizeInput: () => composer.autosizeInput()
+          removeCenteredState: noop, removeSuggestions: suggestions.clear, resetSuggestions: suggestions.reset,
+          autosizeInput: () => composer.autosizeInput()
         },
         connectPort: () => ({
           onMessage: { addListener: fn => { receive = fn; } }, onDisconnect: { addListener: noop },
@@ -109,6 +122,19 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await run('receive({ type: "done" })');
     await check("回答完成后自动发送并收起队列",
       "posted[2]?.prompt.startsWith('请按时间顺序') && find('.chat-follow-ups').hidden");
+    await run(`
+      const answer = Chat.filterVideoAnswer({ postMessage: receive });
+      answer.postMessage({ type: "token-batch", data: ["第一段引用了实测数据。", "<bs-que"] });
+      answer.postMessage({ type: "token", data: 'stions>["实测数据来自哪里？","如何复现测试？","还有哪些局限？"]' });
+      answer.postMessage({ type: "done" });
+    `);
+    await check("窄栏在回答后显示三条追问，正文不含推荐标记", `
+      find("#questions").querySelectorAll(".chat-chip").length === 3 &&
+      !find(".chat-messages").textContent.includes("bs-que") &&
+      !find(".chat-hero") && find("#questions").scrollWidth <= find(".chat-messages").clientWidth + 1`);
+    await screenshot(cdp, path.join(out, "questions.png"));
+    await click("#questions .chat-chip");
+    await check("点击追问只发送选中的问题", "posted.length === 4 && posted[3].prompt === '实测数据来自哪里？'");
   } catch (error) {
     checks.push({ name: error.message, ok: false });
     await screenshot(cdp, path.join(out, "failure.png"));

@@ -14,11 +14,6 @@ import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
 } from "@biliscript/reader/chat/chat-state";
-import {
-  resetQuickPromptCacheForTests,
-  writeCachedQuickPrompts
-} from "@biliscript/reader/chat/quick-prompt-cache";
-import { state } from "@biliscript/reader/state/page-state";
 
 interface MockAnimCall {
   target: Element;
@@ -157,7 +152,6 @@ beforeEach(() => {
   resetModuleState();
   resetActiveReaderHost();
   resetChatSessionStateForTests();
-  resetQuickPromptCacheForTests();
   document.body.innerHTML = "";
   document.documentElement.removeAttribute("data-biliscript-panel-resizing");
 });
@@ -181,10 +175,6 @@ describe("Phase 4.4 (#175): 实时首条发送建议区退场与用户气泡上�
         title: "测试视频",
         url: "https://www.bilibili.com/video/BV1test000000"
       };
-      state.clip.setBvid("BV1test000000");
-      state.clip.setCid("1");
-      state.clip.setSubtitleBody([{ from: 0, to: 5, content: "字幕" }]);
-      writeCachedQuickPrompts("video:BV1test000000|1", ["总结要点", "核心论据"]);
 
       const slot = createChatSuggestionsSlot({
         messages,

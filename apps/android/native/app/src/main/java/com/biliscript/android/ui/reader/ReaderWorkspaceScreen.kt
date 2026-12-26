@@ -488,6 +488,8 @@ internal fun ReaderWorkspaceScreen(
                             DanmakuOriginals(digest, onJumpToBilibili = jumpToBilibili)
                         }
                     },
+                    autoGenerateQuestions = settings.autoGenerateQuestions,
+                    initialQuickPrompts = settings.options.initialQuickPrompts,
                     overviewQuestions = if (uiState.activeOverviewTask == null) uiState.effectiveOverview?.questions.orEmpty() else emptyList(),
                     openAtOverview = uiState.openAtOverview || uiState.overviewCostGuardMessage != null,
                     conversationReady = uiState.conversationReady,

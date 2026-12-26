@@ -411,6 +411,13 @@ export function buildOverviewPreferencesHtml(): string {
       <section class="biliscript-set-group" data-settings-section="chat">
         <div class="biliscript-set-h">AI 对话</div>
         <div class="biliscript-set-card">
+          <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="chat.autoGenerateQuestions" title="随视频概览和每轮回答生成推荐问题。关闭后，仅在新对话中显示固定提问。">
+            <span class="biliscript-toggle-text">自动生成推荐问题</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.autoGenerateQuestions}" type="checkbox" class="biliscript-toggle-input" aria-label="自动生成推荐问题" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
           <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="overview.includeComments" title="关闭后，AI 仍可按需查询评论">
             <span class="biliscript-toggle-text">开始对话时附带评论</span>
             <label class="biliscript-toggle-switch">

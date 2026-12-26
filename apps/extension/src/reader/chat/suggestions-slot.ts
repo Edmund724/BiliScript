@@ -1,8 +1,8 @@
-import { buildContextKey } from "@biliscript/core/ai/conversation";
+import { normalizeVideoQuestions } from "@biliscript/core/ai/video-questions";
+import { DEFAULT_INITIAL_QUICK_PROMPTS } from "@biliscript/core/settings/current-default-prompts";
 import { extractVideoId, parseBiliUrlTarget } from "../../bilibili/video-id-shared.js";
 import { chatSessionState } from "@biliscript/reader/chat/chat-state";
-import { readCachedQuickPrompts } from "@biliscript/reader/chat/quick-prompt-cache";
-import { resolveInitialQuickPrompts } from "@biliscript/reader/chat/quick-prompts";
+import { getReaderOverviewSource } from "../overview/live-source.js";
 import { state } from "@biliscript/reader/state/page-state";
 import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
@@ -79,28 +79,29 @@ function isClipMatchingCurrentLocation(bvid: string): boolean {
   return false;
 }
 
-function currentPageVideoKey(): string {
-  const clip = state.clip;
-  if (!clip.subtitleBody?.length) {
-    return "";
-  }
-  const bvid = String(clip.bvid || "").trim();
-  if (!bvid || !isClipMatchingCurrentLocation(bvid)) {
-    return "";
-  }
-  return buildContextKey({ site: clip.site, bvid, cid: clip.cid, aid: clip.aid, url: resolveActiveVideoUrl() });
-}
-
 function resolveSuggestionsForCurrentView(): string[] {
   if (
     !chatSessionState.contextData
     || !chatSessionState.providers.length
-    || chatSessionState.chatHistory.length
     || chatSessionState.contextData.isVideoContext === false
   ) {
     return [];
   }
-  return resolveInitialQuickPrompts(readCachedQuickPrompts(currentPageVideoKey()));
+  const enabled = state.settings.autoGenerateQuestions;
+  const last = chatSessionState.chatHistory.at(-1);
+  if (last) {
+    return enabled && last.role === "assistant" && !last.stopped && !last.tool_calls?.length && last.turnKind !== "video-note"
+      ? last.questions ?? []
+      : [];
+  }
+  if (!enabled || !state.clip.bvid || !isClipMatchingCurrentLocation(state.clip.bvid)) {
+    return DEFAULT_INITIAL_QUICK_PROMPTS;
+  }
+  const overview = getReaderOverviewSource();
+  const questions = overview?.phase === "ready" || overview?.phase === "partial"
+    ? normalizeVideoQuestions(overview.analysis?.questions)
+    : [];
+  return questions.length ? questions : DEFAULT_INITIAL_QUICK_PROMPTS;
 }
 
 export function createChatSuggestionsSlot(deps: CreateChatSuggestionsSlotDeps): ChatSuggestionsSlot {
@@ -132,19 +133,20 @@ export function createChatSuggestionsSlot(deps: CreateChatSuggestionsSlotDeps): 
   }
 
   function renderInto(target: HTMLElement, prompts: readonly string[]): void {
+    const followUp = chatSessionState.chatHistory.length > 0;
+    target.classList.toggle("chat-suggestions-follow-up", followUp);
     if (!prompts.length) {
       target.innerHTML = "";
       return;
     }
-    const html =
+    const chips = prompts
+      .map((prompt) => `<button type="button" class="chat-chip">${escapeHtml(prompt)}</button>`)
+      .join("");
+    const html = followUp ? chips :
       `<div class="chat-hero">` +
       `<span class="chat-hero-icon">${HERO_ICON_SVG}</span>` +
       `<p class="chat-hero-title">围绕这期视频，问点什么</p>` +
-      `<div class="chat-hero-sugs">` +
-      prompts
-        .map((prompt) => `<button type="button" class="chat-chip">${escapeHtml(prompt)}</button>`)
-        .join("") +
-      `</div></div>`;
+      `<div class="chat-hero-sugs">${chips}</div></div>`;
     const wrapped = setInnerHtmlPreservingOpenerRealm(target, html);
     pinOpenerRealmWrappers(wrapped);
 

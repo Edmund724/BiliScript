@@ -24,7 +24,7 @@ import {
   type BiliChatToolsHttpPort
 } from "./bili-chat-tools";
 import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
-import { createVideoAnswerFilter, formatDisplayedOverview } from "./video-questions";
+import { formatDisplayedOverview } from "./video-questions";
 
 declare function __aiEvent(json: string): void;
 declare function __aiTakeSteers(): Promise<string>;
@@ -165,7 +165,7 @@ export async function generate(
       const analysis = await runOverviewAnalysis({
         context: {
           ...clip,
-          suggestQuestions: true,
+          suggestQuestions: settings.autoGenerateQuestions,
           summarizeAllChapters: true,
           hotComments: comments?.comments ?? [],
           danmakuDigest: danmaku?.digest ?? null
@@ -230,7 +230,6 @@ export async function generate(
     });
     const sendEvent = (event: ReaderStreamChatEvent) =>
       emit({ clipKey, requestId, type: "chat", conversationId, event });
-    const sendAnswer = isGeneral ? sendEvent : createVideoAnswerFilter(sendEvent);
     const coverage = formatDanmakuCoverageNotice(chatDanmakuDigest);
     if (coverage) sendEvent({ type: "notice", data: coverage });
     const chatContext: AiContext = isGeneral
@@ -242,7 +241,7 @@ export async function generate(
         }
       : {
           ...clip,
-          suggestQuestions: true,
+          suggestQuestions: settings.autoGenerateQuestions,
           displayedOverview: formatDisplayedOverview(task.displayedOverview),
           summaryIncludeDanmaku: settings.summaryIncludeDanmaku === true,
           danmakuDigest: chatDanmakuDigest,
@@ -288,7 +287,7 @@ export async function generate(
             else event.data = redact(event.data);
             searchNotice = undefined;
           }
-          sendAnswer(event);
+          sendEvent(event);
         }
       }
     }, {

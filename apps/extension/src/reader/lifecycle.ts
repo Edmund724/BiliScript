@@ -119,7 +119,6 @@ import {
   renderReaderPanels
 } from "./view-render.js";
 import { clearTurnCapturedFrameCache } from "@biliscript/reader/notes/turn-frame-cache";
-import { cancelQuickPromptsWarmUp, warmUpInitialQuickPrompts } from "./chat/quick-prompts.js";
 import { extractYoutubeVideoId } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
@@ -189,6 +188,7 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   isOverviewTabActive: () => getReaderActiveScriptTab() === "overview",
   resolveProvider: () => resolveActiveProvider(),
   getChatThinkingLevel: () => state.settings?.chatThinkingLevel,
+  shouldSuggestQuestions: () => state.settings.autoGenerateQuestions,
   loadAnalysis: () => import("../ai/analysis.js"),
   confirm: (options) =>
     state.settings?.enableCostGuard === true
@@ -374,7 +374,6 @@ export function onReaderSubtitleReady(options: ReaderSubtitleReadyOptions = {}) 
     const shouldTrigger = triggerMode === "always" || state.clip.subtitleBody.length > 0;
     if (shouldTrigger) {
       triggerReaderOverviewGeneration();
-      warmUpReaderQuickPrompts();
     }
   }
 
@@ -393,22 +392,6 @@ function syncReaderWithCurrentClipState() {
   });
 }
 
-function warmUpReaderQuickPrompts() {
-  const aiBody =
-    state.clip.aiSubtitleBody.length > 0 ? state.clip.aiSubtitleBody : state.clip.subtitleBody;
-  if (!aiBody.length) {
-    return;
-  }
-  void warmUpInitialQuickPrompts({
-    site: state.clip.site,
-    bvid: state.clip.bvid,
-    cid: state.clip.cid,
-    aid: state.clip.aid,
-    title: state.clip.title,
-    subtitleBody: aiBody
-  });
-}
-
 export function handleReaderPresenterNotification(event: ReaderPresenterEvent): void {
   switch (event.kind) {
     case "reset":
@@ -424,7 +407,6 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
       disposeAllWidgets();
       invalidateReaderSetupFlows("all");
       nativeVideoState.resetForClipSwitch(state.clip.currentClipSignature);
-      cancelQuickPromptsWarmUp();
       resetReaderOverviewState();
       if (state.reader.readingViewOpen && isReaderDetached()) {
         syncDetachedWindowHostTitle("文摘");
@@ -785,7 +767,6 @@ export function closeReadingView() {
   if (isReaderChatTabLoaded()) {
     void closeChatSessionQuietly();
   }
-  cancelQuickPromptsWarmUp();
   resetReaderOverviewState();
   stopReadingViewSync();
   closeScriptHost();

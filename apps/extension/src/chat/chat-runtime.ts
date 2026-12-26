@@ -2,6 +2,7 @@ import { createFollowUpQueue, type PendingMessage, type RequestSelection } from 
 import type { ChatFollowUpMode, SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
 export type { SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
 import { DEFAULT_SETTINGS, type NoteExportTarget } from "@biliscript/core/settings/defaults";
+import { normalizeVideoQuestions } from "@biliscript/core/ai/video-questions";
 import type { TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
 import { isTagElement } from "@biliscript/reader/shared/cross-doc";
 import {
@@ -131,6 +132,7 @@ export interface ChatRuntimeUi {
   hideHistoryPopover: () => void;
   removeCenteredState: () => void;
   removeSuggestions: () => void;
+  resetSuggestions?: () => void;
   showSetupBlockedState: () => void;
   autosizeInput: () => void;
   onTurnFailedRestoreDraft?: (draft: {
@@ -193,6 +195,7 @@ export interface CreateChatRuntimeDeps {
   getTimestampNavDeps: () => TimestampNavDeps;
   connectPort: () => Promise<ChatRuntimePort> | ChatRuntimePort;
   isCostGuardEnabled?: () => boolean;
+  shouldSuggestQuestions?: () => boolean;
   getFollowUpMode?: () => ChatFollowUpMode | undefined;
   getSendOnEnter?: () => boolean | undefined;
   confirmCostGuard?: (message: string) => boolean | Promise<boolean>;
@@ -1094,7 +1097,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         return;
       }
       case "done":
-        finalizeAssistant(current);
+        finalizeAssistant(current, normalizeVideoQuestions(msg.questions));
         return;
       case "stopped":
         handleAssistantStopped(current, msg.reason || "已停止生成");
@@ -1908,6 +1911,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
               danmakuError: liveSnapshot.danmakuError
             }
           : {}),
+        suggestQuestions: !general && !isVideoNoteTurn && baseContext?.isVideoContext !== false && deps.shouldSuggestQuestions?.() === true,
         aiSystemPrompt: isVideoNoteTurn ? "" : chatSessionState.aiPrefs.aiSystemPrompt
       };
       const turnSite = normalizeSiteId(
@@ -2149,8 +2153,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     return updated;
   }
 
-  function endStream(current: ActiveTurnState, renderStep: (turn: ChatAssistantTurn) => void): void {
-    renderStep(current.assistant);
+  function endStream(current: ActiveTurnState, renderStep: (turn: ChatAssistantTurn) => boolean | void): void {
+    const committed = renderStep(current.assistant);
+    if (committed || activeBranch) deps.ui.resetSuggestions?.();
     releaseTurn(current);
     setStreamingUiState(false);
     if (!deps.input.inert && !deps.input.closest("[inert]") &&
@@ -2269,7 +2274,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   function commitAssistantTurn(
     current: ActiveTurnState,
     raw: string,
-    opts: { thinking?: string; stopped?: boolean } = {}
+    opts: { thinking?: string; stopped?: boolean; questions?: string[] } = {}
   ): boolean {
     const thinkingText = typeof opts.thinking === "string" && opts.thinking.trim() ? opts.thinking : undefined;
     const hasContent = Boolean(raw && raw.trim());
@@ -2293,6 +2298,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (isStopped) {
       assistantMsg.stopped = true;
     }
+    if (opts.questions?.length) assistantMsg.questions = opts.questions;
     if (current.kind !== "user") {
       assistantMsg.turnKind = current.kind;
     }
@@ -2406,7 +2412,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     return true;
   }
 
-  function finalizeAssistant(current: ActiveTurnState): void {
+  function finalizeAssistant(current: ActiveTurnState, questions: string[]): void {
     endStream(current, (turn) => {
       const raw = turn.finish({
         userPrompt: activeBranch?.userPrompt || current.userPrompt,
@@ -2417,8 +2423,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           ? turn.getSegmentThinking?.()
           : turn.getThinking?.();
       if (current.truncatedNotice) turn.markTruncated(current.truncatedNotice);
-      const committed = commitAssistantTurn(current, raw, thinking !== undefined ? { thinking } : {});
+      const committed = commitAssistantTurn(current, raw, { questions, ...(thinking !== undefined ? { thinking } : {}) });
       settleActiveBranchSession(committed);
+      return committed;
     });
     if (deps.store.isCurrent(current.conversationId)) void queue.drain();
   }
@@ -2560,6 +2567,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         stopped: true
       });
       settleActiveBranchSession(committed);
+      return committed;
     });
   }
 

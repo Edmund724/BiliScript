@@ -39,13 +39,12 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
 
 let state: TestState;
 let lazyChat: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
-let writeCachedQuickPrompts: typeof import("@biliscript/reader/chat/quick-prompt-cache").writeCachedQuickPrompts;
+let setOverviewQuestions: (questions: string[]) => void;
 let notifyReaderPresenter: typeof import("../../apps/extension/src/reader/event-bus.js").notifyReaderPresenter;
 let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
 let suggestionsId: string;
 let inputId: string;
 
-const PREV_KEY = "video:BV1test000000|101";
 const NEXT_BASE_URL = "https://www.bilibili.com/video/BV1next00000/";
 const NEXT_URL = `${NEXT_BASE_URL}?biliscript_reader=1`;
 const NEXT_KEY = "video:BV1next00000|202";
@@ -108,7 +107,6 @@ beforeEach(async () => {
   document.body.removeAttribute("data-biliscript-reader-mode");
   setLocationUrl(READER_MODE_URL);
   state = (await import("@biliscript/reader/state/page-state")).state as TestState;
-  writeCachedQuickPrompts = (await import("@biliscript/reader/chat/quick-prompt-cache")).writeCachedQuickPrompts;
   notifyReaderPresenter = (await import("../../apps/extension/src/reader/event-bus.js")).notifyReaderPresenter;
   chatSessionState = (await import("@biliscript/reader/chat/chat-state")).chatSessionState;
   const ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
@@ -118,6 +116,20 @@ beforeEach(async () => {
   (await import("../../apps/extension/src/ui/ui-renderer.js")).ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
   stubChromeByType();
+  const { registerReaderOverviewSource } = await import("../../apps/extension/src/reader/overview/live-source.js");
+  let questions: string[] = [];
+  let notify = (): void => {};
+  registerReaderOverviewSource({
+    getSnapshot: () => ({ phase: "ready", analysis: { questions } }),
+    subscribe: (listener) => {
+      notify = listener;
+      return () => { notify = () => {}; };
+    }
+  });
+  setOverviewQuestions = (next) => {
+    questions = next;
+    notify();
+  };
 });
 
 import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
@@ -125,53 +137,53 @@ import { contentEventBus } from "../../apps/extension/src/shared/content-event-b
 describe("换片建议区（转写中不遗留上一个视频的问题）", () => {
   it("clip 还停在上一个视频：URL 变化同步后建议区回落固定三条默认问题", async () => {
     seedPrevVideoReady();
-    writeCachedQuickPrompts(PREV_KEY, ["上一个视频问题一", "上一个视频问题二", "上一个视频问题三"]);
+    setOverviewQuestions(["上一个视频问题一？", "上一个视频问题二？", "上一个视频问题三？"]);
 
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
     await waitFor(() => suggestionsChips().length > 0);
-    expect(suggestionsChips()).toEqual(["上一个视频问题一", "上一个视频问题二", "上一个视频问题三"]);
+    expect(suggestionsChips()).toEqual(["上一个视频问题一？", "上一个视频问题二？", "上一个视频问题三？"]);
 
     setLocationUrl(NEXT_URL);
     contentEventBus.emit("host:url-change", { url: location.href });
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await waitFor(() => chatSessionState.currentContextKey === `url:${NEXT_BASE_URL}`);
 
     expect(suggestionsChips()).toEqual(DEFAULT_INITIAL_QUICK_PROMPTS);
     chat.closeChatSession();
   });
 
-  it("新视频字幕落定、预热写入后：建议区换成新视频的三个生成问题", async () => {
+  it("新视频概览就绪后：建议区换成新视频的三个生成问题", async () => {
     seedPrevVideoReady();
-    writeCachedQuickPrompts(PREV_KEY, ["上一个视频问题一", "上一个视频问题二", "上一个视频问题三"]);
+    setOverviewQuestions(["上一个视频问题一？", "上一个视频问题二？", "上一个视频问题三？"]);
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
     await waitFor(() => suggestionsChips().length > 0);
 
     setLocationUrl(NEXT_URL);
     contentEventBus.emit("host:url-change", { url: location.href });
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await waitFor(() => chatSessionState.currentContextKey === `url:${NEXT_BASE_URL}`);
 
     state.clip.title = "新视频";
     state.clip.bvid = "BV1next00000";
     state.clip.cid = "202";
     state.clip.aid = "7200";
     state.clip.subtitleBody = [{ from: 0, to: 10, content: "新视频的第一句" }];
-    writeCachedQuickPrompts(NEXT_KEY, ["新视频问题一", "新视频问题二", "新视频问题三"]);
+    setOverviewQuestions(["新视频问题一？", "新视频问题二？", "新视频问题三？"]);
 
-    expect(suggestionsChips()).toEqual(["新视频问题一", "新视频问题二", "新视频问题三"]);
+    expect(suggestionsChips()).toEqual(["新视频问题一？", "新视频问题二？", "新视频问题三？"]);
     chat.closeChatSession();
   });
 
   it("clip 落定通知（subtitle-ready）后主动补一次对账：上下文归位到新视频，草稿保留", async () => {
     seedPrevVideoReady();
-    writeCachedQuickPrompts(PREV_KEY, ["上一个视频问题一", "上一个视频问题二", "上一个视频问题三"]);
+    setOverviewQuestions(["上一个视频问题一？", "上一个视频问题二？", "上一个视频问题三？"]);
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
     await waitFor(() => suggestionsChips().length > 0);
 
     setLocationUrl(NEXT_URL);
     contentEventBus.emit("host:url-change", { url: location.href });
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await waitFor(() => chatSessionState.currentContextKey === `url:${NEXT_BASE_URL}`);
     expect(chatSessionState.currentContextKey).toBe(`url:${NEXT_BASE_URL}`);
 
     const input = document.getElementById(inputId) as HTMLTextAreaElement;

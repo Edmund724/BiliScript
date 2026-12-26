@@ -159,6 +159,7 @@ export interface CreateOverviewCoordinatorDeps {
   isReadingViewOpen(): boolean;
   resolveProvider(): Promise<AiProvider>;
   getChatThinkingLevel?: () => unknown;
+  shouldSuggestQuestions?: () => boolean;
   loadAnalysis(): Promise<typeof import("../../ai/analysis.js")>;
   confirm(options: ConfirmDialogOptions): Promise<boolean>;
   registerUiActions(actions: OverviewUiActions): void;
@@ -1053,7 +1054,7 @@ export function createOverviewCoordinator(
       const analysis = await runOverviewAnalysis(
         {
           provider,
-          context,
+          context: { ...context, suggestQuestions: deps.shouldSuggestQuestions?.() === true },
           forceRefresh,
           ...(preserveComplete ? { preserveComplete } : {}),
           sections,

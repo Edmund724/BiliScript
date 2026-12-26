@@ -104,6 +104,8 @@ internal data class ChatPanelInput(
     val onDraftChange: (ChatComposerDraft) -> Unit = {},
     val overview: (@Composable () -> Unit)? = null,
     val conversationReady: Boolean = true,
+    val autoGenerateQuestions: Boolean = true,
+    val initialQuickPrompts: List<String> = emptyList(),
     val overviewQuestions: List<String> = emptyList(),
     val openAtOverview: Boolean = false,
     val modelPicker: ChatModelPicker = ChatModelPicker(emptyList(), null, null, false),
@@ -172,8 +174,13 @@ internal fun ChatPanel(
     val pendingId = previewId?.let(::assistantMessageId)?.takeUnless { it == displayMessages.lastOrNull()?.id }
     val hasStreamingItem = pendingId != null
     val questions = when {
-        !input.conversationReady || busy || hasStreamingItem || input.draft.hasPayload -> emptyList()
-        displayMessages.isEmpty() -> input.overviewQuestions
+        !input.isVideoContext || !input.conversationReady || busy || hasStreamingItem || input.draft.hasPayload -> emptyList()
+        displayMessages.isEmpty() -> if (input.autoGenerateQuestions && input.overviewQuestions.isNotEmpty()) {
+            input.overviewQuestions
+        } else {
+            input.initialQuickPrompts
+        }
+        !input.autoGenerateQuestions -> emptyList()
         else -> displayMessages.last().takeIf { it.role == "assistant" && !it.stopped }?.questions.orEmpty()
     }
     val imeVisible = input.imeVisibleOverride ?: (WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0)

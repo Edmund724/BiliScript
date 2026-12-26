@@ -12,6 +12,7 @@ const TOGGLE_IDS = [
   "autoGenerateOverview",
   "overviewAiSummary",
   "overviewAiChapters",
+  "autoGenerateQuestions",
   "summaryIncludeComments",
   "summaryIncludeDanmaku",
   "playerAiAutoExportNote",

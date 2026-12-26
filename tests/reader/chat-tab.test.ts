@@ -1846,7 +1846,7 @@ describe("历史回放分片让出（P2-1：50ms 预算 + scheduler.yield/setTim
     { role: "user", content: "第二问" },
     { role: "assistant", content: "第二答" },
     { role: "user", content: "第三问" },
-    { role: "assistant", content: "第三答" }
+    { role: "assistant", content: "第三答", questions: ["第三答的依据是什么？"] }
   ];
 
   let nowSpy: ReturnType<typeof vi.spyOn> | null = null;
@@ -1897,6 +1897,7 @@ describe("历史回放分片让出（P2-1：50ms 预算 + scheduler.yield/setTim
     const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
     const scrollWrites: number[] = [];
     let scrollTopValue = 0;
+    Object.defineProperty(messages, "scrollHeight", { configurable: true, value: 640 });
     Object.defineProperty(messages, "scrollTop", {
       configurable: true,
       get: () => scrollTopValue,
@@ -1931,8 +1932,10 @@ describe("历史回放分片让出（P2-1：50ms 预算 + scheduler.yield/setTim
       "第三问",
       "第三答"
     ]);
-    await waitFor(() => scrollWrites.length > 0);
-    expect(scrollWrites).toHaveLength(1);
+    expect(chatSessionState.chatHistory.at(-1)).toMatchObject({ questions: ["第三答的依据是什么？"] });
+    await vi.waitFor(() => expect(messages.querySelector(".chat-chip")?.textContent).toBe("第三答的依据是什么？"));
+    expect(scrollWrites).toEqual([0, 640]);
+    expect(messages.querySelector(".chat-hero")).toBeNull();
   });
 
   it("回放让出期间发送：新消息等回放落定后追加在末尾（不插进中间）", async () => {
@@ -1998,6 +2001,56 @@ describe("在途回合点历史项（C′：先体面停流落盘、再切换）
   function firePort(port: FakePort, msg: unknown): void {
     (port as FakePort & { __fire: (message: unknown) => void }).__fire(msg);
   }
+
+  it("重新生成失败时恢复原回答的推荐问题", async () => {
+    seedReadyContext();
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+    const { messages, input } = els();
+    input.value = "第一问";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await waitFor(() => ports[0]?.postMessage.mock.calls.length === 1);
+    firePort(ports[0], { type: "token", data: "原回答" });
+    firePort(ports[0], { type: "done", questions: ["如何验证？"] });
+    messages.querySelector<HTMLButtonElement>(".chat-msg-regenerate-btn")!.click();
+    await waitFor(() => ports[1]?.postMessage.mock.calls.length === 1);
+    firePort(ports[1], { type: "error", error: "生成失败" });
+    expect(messages.querySelector(".chat-msg-assistant")?.textContent).toContain("原回答");
+    expect(messages.querySelector(".chat-suggestions-follow-up:not([inert]) .chat-chip")?.textContent).toBe("如何验证？");
+    chat.closeChatSession();
+  });
+
+  it("视频回答附带的追问可直接发送，关闭后隐藏并且下一轮不再请求", async () => {
+    seedReadyContext();
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+    const { messages, input } = els();
+    const chips = () => [...messages.querySelectorAll<HTMLButtonElement>(".chat-suggestions-follow-up .chat-chip")];
+    input.value = "第一问";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await waitFor(() => ports[0]?.postMessage.mock.calls.length === 1);
+    expect(ports[0].postMessage.mock.calls[0][0].context.suggestQuestions).toBe(true);
+    firePort(ports[0], { type: "token", data: "第一答" });
+    firePort(ports[0], { type: "done", questions: ["如何验证？"] });
+    expect(chips().map(chip => chip.textContent)).toEqual(["如何验证？"]);
+    expect(chatSessionState.chatHistory.at(-1)).toMatchObject({ content: "第一答", questions: ["如何验证？"] });
+    chips()[0].click();
+    await waitFor(() => ports[1]?.postMessage.mock.calls.length === 1);
+    expect(ports[1].postMessage.mock.calls[0][0].prompt).toBe("如何验证？");
+    firePort(ports[1], { type: "token", data: "第二答" });
+    firePort(ports[1], { type: "done", questions: ["还有哪些限制？"] });
+    expect(chips().map(chip => chip.textContent)).toEqual(["还有哪些限制？"]);
+    fireStorageChange({ autoGenerateQuestions: { newValue: false } }, "sync");
+    expect(chips()).toHaveLength(0);
+    input.value = "第三问";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await waitFor(() => ports[2]?.postMessage.mock.calls.length === 1);
+    expect(ports[2].postMessage.mock.calls[0][0].context.suggestQuestions).toBe(false);
+    firePort(ports[2], { type: "token", data: "第三答" });
+    firePort(ports[2], { type: "done" });
+    expect(messages.querySelector(".chat-chip")).toBeNull();
+    chat.closeChatSession();
+  });
 
   function els() {
     return {

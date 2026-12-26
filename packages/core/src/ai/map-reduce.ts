@@ -1,5 +1,5 @@
 import { makeAbortedError, isAbortedMarkerError, isAbortNamedError, readErrorMessage } from "../shared/error-helpers.js";
-import { ANSWER_QUESTIONS } from "./video-questions.js";
+import { splitVideoAnswer, videoAnswerInstructions } from "./video-questions.js";
 import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { isOverflowError } from "./output-budget.js";
 import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
@@ -511,7 +511,7 @@ export async function orchestrateMapReduce({
         await chatCompletionImpl({
           provider,
           messages: [
-            { role: "system", content: ctx.suggestQuestions ? editorSystemPrompt + "\n\n" + ANSWER_QUESTIONS : editorSystemPrompt },
+            { role: "system", content: [editorSystemPrompt, ...videoAnswerInstructions(ctx)].join("\n\n") },
             { role: "user", content: [ctx.displayedOverview, notePrompt].filter(Boolean).join("\n\n") },
             ...(deliveredSteers ?? [])
           ],
@@ -530,12 +530,11 @@ export async function orchestrateMapReduce({
       return abortReturn(segmentSummaries);
     }
 
-    if (draft.length > FINAL_OUTPUT_CHARS) {
-      draft = draft.slice(0, FINAL_OUTPUT_CHARS);
-    }
+    const answer = ctx.suggestQuestions ? splitVideoAnswer(draft) : { content: draft, questions: [] };
+    draft = answer.content.slice(0, FINAL_OUTPUT_CHARS);
 
     post({ type: "token", data: draft });
-    post({ type: "done" });
+    post({ type: "done", ...(answer.questions.length ? { questions: answer.questions } : {}) });
     return {
       draft,
       segmentSummaries,

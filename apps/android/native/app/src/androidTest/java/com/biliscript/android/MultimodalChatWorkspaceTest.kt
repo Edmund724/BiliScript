@@ -1034,6 +1034,16 @@ class MultimodalChatWorkspaceTest {
             input = input.copy(messages = input.messages + answer, activeChatTask = null)
         }
         composeRule.onNodeWithText("有哪些例外？").assertIsDisplayed()
+        composeRule.runOnIdle {
+            input = input.copy(autoGenerateQuestions = false, initialQuickPrompts = listOf("固定提问"))
+        }
+        composeRule.onNodeWithTag("chat_quick_prompt_0").assertDoesNotExist()
+        composeRule.runOnIdle { input = input.copy(messages = emptyList()) }
+        composeRule.onNodeWithTag("reader_chat_messages").performScrollToNode(hasTestTag("chat_quick_prompt_0"))
+        composeRule.onNodeWithText("固定提问").assertIsDisplayed()
+        composeRule.onNodeWithText("这一段为什么重要？").assertDoesNotExist()
+        composeRule.runOnIdle { input = input.copy(autoGenerateQuestions = true) }
+        composeRule.onNodeWithText("这一段为什么重要？").assertIsDisplayed()
     }
 
     @Test

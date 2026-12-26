@@ -645,6 +645,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     store,
     ui: {
       ...deps.ui,
+      resetSuggestions: deps.view.suggestions.reset,
       showSetupBlockedState
     },
     onAutoScrollReset: () => deps.view.resetScrollFollow(),
@@ -667,6 +668,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     getTimestampNavDeps,
     connectPort: deps.connectPort,
     isCostGuardEnabled: () => deps.settings().enableCostGuard === true,
+    shouldSuggestQuestions: () => deps.settings().autoGenerateQuestions !== false,
     getFollowUpMode: () => deps.settings().chatFollowUpMode,
     getSendOnEnter: () => deps.settings().chatSendOnEnter,
     ...(deps.getSpeechVolume !== undefined ? { getSpeechVolume: deps.getSpeechVolume } : {}),
@@ -712,7 +714,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   const replay = createConversationReplay({
     renderer: runtime,
     updateLayout: deps.ui.autosizeInput,
-    clearSuggestions: deps.view.suggestions.clear
+    clearSuggestions: deps.view.suggestions.clear,
+    resetSuggestions: deps.view.suggestions.reset
   });
 
   function openConversation(id: string): Promise<boolean> {
