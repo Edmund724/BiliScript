@@ -9,6 +9,7 @@ import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.performKeyInput
@@ -20,8 +21,10 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -81,12 +84,22 @@ class ChatRecreationTest {
         }
     }
 
+    private val launchRequest = mutableStateOf<MainLaunchRequest?>(null)
+
+    private fun awaitTag(tag: String) {
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     private fun display(request: MainLaunchRequest? = null) {
+        launchRequest.value = request
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
                     CompositionLocalProvider(LocalKeyboardShortcuts provides remember { KeyboardShortcuts() }) {
-                        AppNavHost(store, initialOnboarded = true, launchRequest = request, onLaunchRequestConsumed = {})
+                        AppNavHost(
+                            store, initialOnboarded = true, launchRequest = launchRequest.value,
+                            onLaunchRequestConsumed = { launchRequest.value = null }
+                        )
                     }
                 }
             }
@@ -115,6 +128,46 @@ class ChatRecreationTest {
             instrumentation.removeMonitor(picker)
             file.delete()
         }
+    }
+
+    @Test
+    fun videoHandoffClearsSubpagesAndDoesNotReopenThemOnBack() {
+        val snapshot = runBlocking { store.openVideo("av42").getOrThrow() }
+        display(MainLaunchRequest(1L, MainLaunchTarget.SETTINGS, settingsGroup = "ai"))
+        openProviderEditor()
+        compose.runOnIdle {
+            launchRequest.value = MainLaunchRequest(
+                requestId = 2L, input = snapshot.clip.url, clipKey = snapshot.clipKey,
+                initialTab = "subtitles", skipAutoOverview = true
+            )
+        }
+        awaitTag("reader_subtitle_search")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithTag("reader_chat_input").assertExists()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithTag("home_screen").assertExists()
+    }
+
+    @Test
+    fun editorDraftSurvivesRecreationButNotDiscardAndReentry() {
+        display(MainLaunchRequest(1L, MainLaunchTarget.SETTINGS, settingsGroup = "ai"))
+        openProviderEditor()
+        val name = compose.onNodeWithTag("provider_field_name")
+        val original = name.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        name.performScrollTo().performTextReplacement("未保存的平台")
+        compose.activityRule.scenario.recreate()
+        display()
+        awaitTag("provider_field_name")
+        name.assertTextContains("未保存的平台")
+        compose.onNodeWithTag("provider_editor_back").performClick()
+        compose.onNodeWithText("放弃修改").performClick()
+        openProviderEditor()
+        name.assertTextContains(original)
+    }
+
+    private fun openProviderEditor() {
+        compose.onNodeWithTag("provider_add_ai").performScrollTo().performClick()
+        awaitTag("provider_field_name")
     }
 
     @Test

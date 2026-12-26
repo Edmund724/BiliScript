@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.auth.BiliCredentials
 import com.biliscript.android.export.pinVideoTarget
 import com.biliscript.android.export.videoTargets
 import com.biliscript.android.model.AuthAccountState
@@ -172,6 +173,63 @@ class ThreeTabUnifiedChatAndShareTest {
                 load(null)
                 if (containsAlias(database)) deleteEntry(database)
             }
+        }
+    }
+
+    @Test
+    fun favoritesRestoreFolderAndSearchAfterOpeningVideoAndResetOnBack() {
+        val client = PublicVideoServer().client.newBuilder().apply {
+            interceptors().add(0) { chain ->
+                val request = chain.request()
+                val data = when (request.url.encodedPath) {
+                    "/x/web-interface/nav" -> """{"isLogin":true,"mid":5566,"uname":"测试"}"""
+                    "/x/v3/fav/folder/created/list-all" -> """{"list":[{"id":42,"title":"技术","media_count":1}]}"""
+                    "/x/v3/fav/folder/collected/list" -> """{"list":[]}"""
+                    "/x/v3/fav/resource/list" -> {
+                        val keyword = request.url.queryParameter("keyword").orEmpty()
+                        """{"medias":[{"bvid":"BV1mAam6tEL8","title":"${keyword}演示"}],"has_more":false}"""
+                    }
+                    else -> return@add chain.proceed(request)
+                }
+                request.reply(200, """{"code":0,"data":$data}""".toByteArray())
+            }
+        }.build()
+        withIsolatedStore(client) { store, _ ->
+            store.authManager.credentialStore.save(BiliCredentials("fixture", "fixture", "5566"))
+            store.setVideoOpening(VideoOpening(VideoOpenMode.READER))
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            fun enterFavorites() {
+                composeRule.onNodeWithTag("main_tab_me").performClick()
+                composeRule.onNodeWithTag("me_item_favorites").performScrollTo().performClick()
+            }
+            fun awaitTag(tag: String) {
+                composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+            }
+            enterFavorites()
+            awaitTag("favorites_folder_42")
+            val search = composeRule.onNodeWithTag("favorites_search_input")
+            search.performTextInput("技")
+            composeRule.onNodeWithTag("favorites_folder_42").performClick()
+            awaitTag("favorites_item_BV1mAam6tEL8")
+            search.performTextInput("公开")
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("公开演示").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("favorites_item_BV1mAam6tEL8").performClick()
+            awaitTag("reader_chat_input")
+            enterFavorites()
+            awaitTag("favorites_item_BV1mAam6tEL8")
+            search.assertTextContains("公开")
+            composeRule.onNodeWithTag("favorites_back_button").performClick()
+            search.assertTextContains("技")
+            composeRule.onNodeWithTag("favorites_back_button").performClick()
+            composeRule.onNodeWithTag("me_item_favorites").performScrollTo().performClick()
+            awaitTag("favorites_folder_42")
+            composeRule.onNodeWithTag("favorites_search_clear").assertDoesNotExist()
         }
     }
 
