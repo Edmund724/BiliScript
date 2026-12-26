@@ -33,6 +33,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.biliscript.android.AndroidKeepAlive
 import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.BiliAuthLoginScreen
 import com.biliscript.android.ui.chat.ChatDrafts
@@ -198,15 +199,12 @@ internal fun AppNavHost(
         }
     }
 
-    fun completeOnboarding() {
-        if (navigator.current != OnboardingRoute) return
-        selectedTab = MainTab.COMPANION
-        navigator.completeOnboarding()
-    }
-
     // 已完成引导的旧配置可能还没有写入 UiBootstrapPrefs。
-    LaunchedEffect(settingsLoaded, settings.onboarded) {
-        if (settingsLoaded && settings.onboarded) completeOnboarding()
+    LaunchedEffect(settingsLoaded, settings.onboarded, navigator.current) {
+        if (navigator.current == OnboardingRoute && settingsLoaded && settings.onboarded) {
+            selectedTab = MainTab.COMPANION
+            navigator.completeOnboarding()
+        }
     }
 
     LaunchedEffect(launchRequest) {
@@ -237,7 +235,13 @@ internal fun AppNavHost(
 
     val entries = navigator.entries { route ->
         when (route) {
-            OnboardingRoute -> OnboardingScreen(store = store, onCompleted = ::completeOnboarding)
+            OnboardingRoute -> OnboardingScreen(
+                store = store,
+                onOpenAiProvider = { id ->
+                    navigator.navigateSingleTop(ProviderEditorRoute(ProviderFamily.AI.wireValue, id))
+                },
+                onOpenAuthLogin = { navigator.navigateSingleTop(BiliAuthLoginRoute) }
+            )
             HomeRoute -> MainTabShell(
                 selectedTab = selectedTab,
                 onSelectTab = { nextTab -> selectedTab = nextTab },

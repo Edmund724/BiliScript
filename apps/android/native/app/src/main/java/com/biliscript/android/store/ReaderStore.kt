@@ -190,8 +190,20 @@ internal class ReaderStore(
         }
     }
 
-    suspend fun completeOnboarding(): Result<MobileSettings> =
-        updateSettings(JSONObject().put("onboarded", true))
+    suspend fun completeOnboarding(): Result<MobileSettings> = safeCall {
+        settingsMutex.withLock {
+            val current = if (_settingsLoaded.value) _settings.value else fetchSettingsLocked()
+            if (current.onboarded) return@withLock current
+            val useReader = isAiProviderConfigured(_aiProviders.value, current)
+            val patch = JSONObject().put("onboarded", true)
+            if (useReader) patch.put("autoGenerateOverview", false)
+
+            // 导航观察 onboarded，保存成功并确定打开方式后才能发布完成状态。
+            host.dispatch("saveSettings", JSONArray().put(patch))
+            if (useReader) setVideoOpening(VideoOpening(VideoOpenMode.READER))
+            current.applyPatch(patch).also { _settings.value = it }
+        }
+    }
 
     private fun syncSnapshot() {
         _snapshot.update { host.state.value?.snapshotModel }
