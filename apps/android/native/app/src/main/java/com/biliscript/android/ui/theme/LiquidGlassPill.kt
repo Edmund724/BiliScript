@@ -36,13 +36,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -85,6 +86,8 @@ uniform float u_press;
 uniform float u_dark;
 uniform float u_glass;
 uniform float3 u_backdrop;
+uniform float3 u_restColor;
+uniform float u_foreground;
 
 float sdRoundedBox(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + float2(r);
@@ -120,87 +123,87 @@ half4 main(float2 fragCoord) {
     float inside = 1.0 - smoothstep(-aa, aa, d);
 
     float speedAmt = clamp(abs(u_vel), 0.0, 1.0);
-    float lift = max(0.0, 1.0 - u_press * 0.35);
-
-    float edgeDist = min(min(fragCoord.x, u_res.x - fragCoord.x), min(fragCoord.y, u_res.y - fragCoord.y));
-    float canvasFade = smoothstep(0.0, max(2.5, 4.0 * u_dpr), edgeDist);
-
-    float2 softShift = float2(0.0, (4.5 + speedAmt * 2.0) * lift) * u_scale;
-    float dSoftShadow = sdRoundedBox(p - softShift, u_halfSize * float2(0.98, 0.96), r * 0.96);
-    float softShadow = 1.0 - smoothstep(-2.0 * u_scale, 13.0 * u_scale, dSoftShadow);
-
-    float2 contactShift = float2(0.0, (2.0 + speedAmt * 1.0) * lift) * u_scale;
-    float dContactShadow = sdRoundedBox(p - contactShift, u_halfSize * float2(0.99, 0.97), r * 0.97);
-    float contactShadow = 1.0 - smoothstep(-1.5 * u_scale, 5.5 * u_scale, dContactShadow);
-
     float3 shadowColor = mix(float3(0.06, 0.09, 0.16), float3(0.0, 0.01, 0.03), u_dark);
-    float shadowAlpha = (softShadow * mix(0.11, 0.24, u_dark) + contactShadow * mix(0.08, 0.18, u_dark))
-        * (1.0 - inside) * g * canvasFade;
-    shadowAlpha = clamp(shadowAlpha, 0.0, 0.55);
+    float4 outer = float4(orig);
+    bool foreground = u_foreground > 0.5;
+    if (!foreground) {
+        float2 edgeDist = min(fragCoord, u_res - fragCoord);
+        float canvasFade = smoothstep(0.0, max(6.0, 10.0 * u_dpr), min(edgeDist.x, edgeDist.y));
+        float lift = max(0.0, 1.0 - u_press * 0.42);
+        float2 shadowShift = float2(1.5, (8.0 + speedAmt * 4.0) * lift) * u_scale;
+        float dShadow = sdRoundedBox(p - shadowShift, u_halfSize * float2(0.97, 0.94), r * 0.94);
+        float softShadow = 1.0 - smoothstep(-5.0 * u_scale, (24.0 + speedAmt * 9.0) * u_scale, dShadow);
+        float contactShadow = 1.0 - smoothstep(-2.0 * u_scale, 8.0 * u_scale, dShadow + 2.5 * u_scale);
 
+        float lightShadowAmt = clamp(softShadow * 0.28 + contactShadow * 0.14, 0.0, 1.0);
+        float shadowAlpha = mix(
+            lightShadowAmt * 0.24,
+            clamp(softShadow * 0.36 + contactShadow * 0.20, 0.0, 0.78),
+            u_dark
+        ) * canvasFade * g;
+        outer = mix(outer, float4(shadowColor, 1.0), shadowAlpha);
+    }
     if (inside <= 0.001) {
-        if (shadowAlpha <= 0.001) {
-            return orig;
-        }
-        float outA = shadowAlpha + float(orig.a) * (1.0 - shadowAlpha);
-        float3 outRgb = shadowColor * shadowAlpha + float3(orig.rgb) * (1.0 - shadowAlpha);
-        return half4(clamp(outRgb, 0.0, 1.0), clamp(outA, 0.0, 1.0));
+        return half4(outer);
     }
 
     float2 grad = gradCapsule(p, halfLen);
     float bezelW = max(1.0, r * 0.56);
-    float edgeT = clamp(1.0 + d / bezelW, 0.0, 1.0);
+    float bevelW = min(1.25 * u_dpr, bezelW * 0.25);
+    float bevel = smoothstep(-bevelW, 0.0, d);
+    float edgeT = clamp(1.0 + (d + bevelW) / bezelW, 0.0, 1.0);
+    float rimProfile = pow(edgeT, 3.5) * (1.0 - 0.85 * bevel);
+    float magnification = 0.065 * g * (1.0 - smoothstep(0.0, 1.0, edgeT));
+    float dispersion = 0.04 * g;
 
-    float rimProfile = pow(edgeT, 2.75);
-    float horizDisp = (14.0 + speedAmt * 4.0) * u_scale * g;
-    float vertClear = max(0.0, r - u_glyphHalfH - 3.0 * u_dpr);
-    float vertMaxDisp = max(0.0, vertClear / 1.04 - r * 0.065);
-    float vertDisp = min(horizDisp, vertMaxDisp * g);
+    // 限制文字区域的横向压缩，并避免上下边缘重复采样字形。
+    float2 core = p * (1.0 - magnification);
+    float glyphBand = u_glyphHalfH + 3.5 * u_dpr;
+    float maxDisp = (14.0 + speedAmt * 4.0) * u_scale * g;
+    float horizDisp = maxDisp * mix(0.28, 1.0, smoothstep(0.0, glyphBand, abs(core.y)));
+    float vertDisp = min(maxDisp, max(0.0, abs(core.y) - glyphBand) / (1.0 + dispersion));
     float2 rimRefract = -grad * rimProfile * float2(horizDisp, vertDisp);
-    float2 coreMag = -p * (0.065 * g);
+    float2 pos = u_center + core + rimRefract;
+    if (foreground) {
+        // 双线性采样会软化笔画。对覆盖率做 smoothstep，并按相同比例调整预乘颜色。
+        float4 label = float4(content.eval(pos));
+        label *= mix(1.0, label.a * (3.0 - 2.0 * label.a), g);
+        return half4(mix(float4(orig), label, inside));
+    }
 
-    float3 refracted;
-    refracted.r = sampleComposed(fragCoord + coreMag + rimRefract * (1.0 + 0.036 * g)).r;
-    refracted.g = sampleComposed(fragCoord + coreMag + rimRefract).g;
-    refracted.b = sampleComposed(fragCoord + coreMag + rimRefract * (1.0 - 0.036 * g)).b;
+    float3 refracted = sampleComposed(pos);
+    if (edgeT > 0.0) {
+        float2 spread = rimRefract * dispersion;
+        float2 fringe = float2(sampleComposed(pos + spread).r, sampleComposed(pos - spread).b);
+        refracted.rb = mix(refracted.rb, fringe, 0.65);
+    }
 
-    float3 lightBody = refracted * float3(1.01, 1.02, 1.03) + float3(0.025, 0.030, 0.040);
-    float3 darkBody = refracted * float3(1.07, 1.09, 1.13) + float3(0.030, 0.035, 0.045);
+    float3 lightBody = refracted * float3(1.01, 1.015, 1.02) + float3(0.025, 0.028, 0.035);
+    float3 darkBody = refracted * float3(1.06, 1.07, 1.09) + float3(0.035, 0.038, 0.045);
     float3 glass = mix(refracted, mix(lightBody, darkBody, u_dark), mix(0.24, 0.28, u_dark) * g);
 
-    float strokeBand = smoothstep(0.90, 0.99, edgeT);
-    float innerShade = smoothstep(0.55, 0.92, edgeT) * (1.0 - strokeBand);
-    glass *= 1.0 - innerShade * mix(0.045, 0.0, u_dark) * g;
+    float innerShade = smoothstep(0.48, 1.0, edgeT) * (1.0 - bevel);
+    glass = mix(glass, shadowColor, innerShade * mix(0.10, 0.12, u_dark) * g);
 
     float2 normP = p / max(u_halfSize, float2(1.0));
     float topSheen = (1.0 - smoothstep(-0.55, 0.85, normP.x * 0.35 + normP.y * 0.95)) * (1.0 - edgeT * 0.45);
-    glass = mix(glass, float3(1.0), topSheen * mix(0.22, 0.12, u_dark) * g);
+    glass = mix(glass, float3(1.0), topSheen * mix(0.20, 0.12, u_dark) * g);
 
-    float rimBand = pow(edgeT, 3.1);
-    float2 dirA = normalize(float2(-0.60, -0.80));
-    float2 dirB = normalize(float2(0.60, 0.80));
-    float fresnelA = pow(max(0.0, dot(grad, dirA)), 1.45) * rimBand;
-    float fresnelB = pow(max(0.0, dot(grad, dirB)), 1.75) * rimBand;
+    float facing = dot(grad, float2(-0.60, -0.80));
+    float rimBand = mix(0.38 * rimProfile, 1.0, bevel);
+    float fresnelA = smoothstep(0.25, 1.0, facing) * rimBand;
+    float fresnelB = smoothstep(0.25, 1.0, -facing) * rimBand;
 
-    glass = mix(glass, float3(1.0), clamp(fresnelA * mix(0.92, 0.62, u_dark) * g, 0.0, 1.0));
-    glass = mix(
-        glass,
-        mix(float3(0.95, 0.97, 1.0), float3(0.86, 0.91, 0.98), u_dark),
-        clamp(fresnelB * mix(0.55, 0.40, u_dark) * g, 0.0, 1.0)
-    );
+    glass = mix(glass, float3(1.0), clamp(fresnelA * mix(0.95, 0.60, u_dark) * g, 0.0, 1.0));
+    glass += mix(float3(0.88, 0.94, 1.0), float3(0.74, 0.84, 0.98), u_dark) * fresnelB * mix(0.32, 0.26, u_dark) * g;
 
-    float lightBias = clamp(dot(grad, dirA) * 0.5 + 0.5, 0.0, 1.0);
+    float lightBias = facing * 0.5 + 0.5;
     float3 contourLight = mix(float3(0.76, 0.80, 0.86), float3(1.0), lightBias);
-    float3 contourDark = mix(float3(0.42, 0.47, 0.56), float3(0.92, 0.95, 1.0), lightBias);
-    glass = mix(glass, mix(contourLight, contourDark, u_dark), strokeBand * mix(0.62, 0.52, u_dark) * g);
-    glass = clamp(glass, 0.0, 1.0);
+    float3 contourDark = mix(float3(0.38, 0.42, 0.48), float3(0.90, 0.94, 0.99), lightBias);
+    glass = mix(glass, mix(contourLight, contourDark, u_dark), bevel * mix(0.56, 0.48, u_dark) * g);
 
-    float blendIn = inside * smoothstep(0.0, 0.15, g);
-    float3 outerRgb = shadowColor * shadowAlpha + float3(orig.rgb) * (1.0 - shadowAlpha);
-    float outerA = shadowAlpha + float(orig.a) * (1.0 - shadowAlpha);
-    float3 finalRgb = glass * blendIn + outerRgb * (1.0 - blendIn);
-    float finalA = blendIn + outerA * (1.0 - blendIn);
-    return half4(clamp(finalRgb, 0.0, 1.0), clamp(finalA, 0.0, 1.0));
+    glass = mix(glass, u_restColor, 1.0 - g);
+    return half4(mix(outer, float4(clamp(glass, 0.0, 1.0), 1.0), inside));
 }
 """
 
@@ -216,14 +219,15 @@ private fun rubberband(overshoot: Float, dimension: Float, constant: Float = 0.5
     return (overshoot * dim * constant) / (dim + constant * abs(overshoot))
 }
 
+private class PillLayers<T>(val surface: T, val foreground: T)
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun buildLiquidGlassRenderEffect(
-    shader: RuntimeShader,
-    widthPx: Float,
-    heightPx: Float,
+private fun buildLiquidGlassRenderEffects(
+    shaders: PillLayers<RuntimeShader>,
+    surfaceSize: Size,
+    trackOrigin: Offset,
     trackHeightPx: Float,
     centerX: Float,
-    centerY: Float,
     halfWidth: Float,
     halfHeight: Float,
     velocityNorm: Float,
@@ -232,21 +236,25 @@ private fun buildLiquidGlassRenderEffect(
     pressAmount: Float,
     isDark: Boolean,
     glassProgress: Float,
-    backdropColor: Color
-): androidx.compose.ui.graphics.RenderEffect? = runCatching {
-    val scale = (trackHeightPx / 86f).coerceIn(0.35f, 3.0f)
-    shader.setFloatUniform("u_res", widthPx, heightPx)
-    shader.setFloatUniform("u_center", centerX, centerY)
-    shader.setFloatUniform("u_halfSize", halfWidth, halfHeight)
-    shader.setFloatUniform("u_vel", velocityNorm)
-    shader.setFloatUniform("u_scale", scale)
-    shader.setFloatUniform("u_dpr", dpr)
-    shader.setFloatUniform("u_glyphHalfH", glyphHalfHPx)
-    shader.setFloatUniform("u_press", pressAmount)
-    shader.setFloatUniform("u_dark", if (isDark) 1f else 0f)
-    shader.setFloatUniform("u_glass", glassProgress)
-    shader.setFloatUniform("u_backdrop", backdropColor.red, backdropColor.green, backdropColor.blue)
-    AndroidRenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
+    backdropColor: Color,
+    restColor: Color
+): PillLayers<RenderEffect>? = runCatching {
+    fun RuntimeShader.effect(origin: Offset): RenderEffect {
+        setFloatUniform("u_center", origin.x + centerX, origin.y + trackHeightPx * 0.5f)
+        setFloatUniform("u_halfSize", halfWidth, halfHeight)
+        setFloatUniform("u_vel", velocityNorm)
+        setFloatUniform("u_scale", trackHeightPx / 86f)
+        setFloatUniform("u_dpr", dpr)
+        setFloatUniform("u_glyphHalfH", glyphHalfHPx)
+        setFloatUniform("u_glass", glassProgress)
+        return AndroidRenderEffect.createRuntimeShaderEffect(this, "content").asComposeRenderEffect()
+    }
+    shaders.surface.setFloatUniform("u_res", surfaceSize.width, surfaceSize.height)
+    shaders.surface.setFloatUniform("u_press", pressAmount)
+    shaders.surface.setFloatUniform("u_dark", if (isDark) 1f else 0f)
+    shaders.surface.setFloatUniform("u_backdrop", backdropColor.red, backdropColor.green, backdropColor.blue)
+    shaders.surface.setFloatUniform("u_restColor", restColor.red, restColor.green, restColor.blue)
+    PillLayers(shaders.surface.effect(trackOrigin), shaders.foreground.effect(Offset.Zero))
 }.getOrNull()
 
 private fun shadowPaint(tint: Color, blurRadius: Float) = AndroidPaint().apply {
@@ -321,23 +329,29 @@ internal fun BiliLiquidGlassPillTrack(
     var previewIndex by remember { mutableIntStateOf(-1) }
     var dragVelocityNorm by remember { mutableFloatStateOf(0f) }
 
-    val runtimeShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { RuntimeShader(LIQUID_GLASS_PILL_AGSL) }.getOrNull()
-        } else {
-            null
-        }
+    val shaders = remember(allowGlass) {
+        if (!allowGlass || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@remember null
+        runCatching {
+            PillLayers(
+                surface = RuntimeShader(LIQUID_GLASS_PILL_AGSL).apply { setFloatUniform("u_foreground", 0f) },
+                foreground = RuntimeShader(LIQUID_GLASS_PILL_AGSL).apply { setFloatUniform("u_foreground", 1f) }
+            )
+        }.getOrNull()
     }
 
+    val animateFallback = !reducedMotion && (
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || (allowGlass && shaders == null)
+    )
     val outerPaddingPx = with(density) { outerPadding.toPx() }
     val strokePx = with(density) { 1.dp.toPx() }
     val contentHalfHeightPx = with(density) { contentHalfHeight.toPx() }
-    val bleedX = 14.dp
-    val bleedY = 8.dp
+    val bleedX = 24.dp
+    val bleedTop = 14.dp
+    val bleedBottom = 28.dp
     val bleedXPx = with(density) { bleedX.roundToPx() }
-    val bleedYPx = with(density) { bleedY.roundToPx() }
+    val bleedTopPx = with(density) { bleedTop.roundToPx() }
+    val bleedHeightPx = bleedTopPx + with(density) { bleedBottom.roundToPx() }
     val bleedXPxF = bleedXPx.toFloat()
-    val bleedYPxF = bleedYPx.toFloat()
     val allSlotsMeasured = count > 0 && slotBounds.size == count && slotBounds.all { it.width > 1f }
 
     val targetSlot = if (allSlotsMeasured) slotBounds[safeSelected] else null
@@ -366,8 +380,16 @@ internal fun BiliLiquidGlassPillTrack(
                 abs(centerX.value - targetSlot.center) > max(targetSlot.width * 0.08f, 8f)
         }
     }
-    val wantGlass = allowGlass && initialized &&
-        (isPressingPill || isDragging || isTraveling)
+    val pressed = isPressingPill || isDragging
+    val wantGlass = allowGlass && initialized && (pressed || isTraveling)
+
+    LaunchedEffect(pressed, reducedMotion) {
+        if (reducedMotion) {
+            pressAnim.snapTo(0f)
+        } else {
+            pressAnim.animateTo(if (pressed) 1f else 0f, spring(dampingRatio = 0.85f, stiffness = 500f))
+        }
+    }
 
     LaunchedEffect(wantGlass, allowGlass) {
         if (!allowGlass) {
@@ -390,24 +412,35 @@ internal fun BiliLiquidGlassPillTrack(
     } else if (reducedMotion || trackSize.width <= 0) {
         0f
     } else {
-        ((centerX.velocity / max(trackSize.width * 2.1f, 360f)) * 0.42f).coerceIn(-1f, 1f)
+        ((centerX.velocity / max(trackSize.width * 2.1f, 360f)) * 0.38f).coerceIn(-1f, 1f)
     }
 
     val activeDisplayIndex = if (isDragging && previewIndex in 0 until count) previewIndex else safeSelected
-    val supportsAgslRuntime = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && runtimeShader != null
+    val isFloatingDock = variant == LiquidGlassTrackVariant.FLOATING_DOCK
+    val canBlurLiveBackdrop = isFloatingDock &&
+        allowGlass &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        backdropLayer != null
+    val resolvedTrackBg = when {
+        !isFloatingDock -> Color.Transparent
+        colors.isEditorial || canBlurLiveBackdrop -> colors.pillTrackBg
+        else -> colors.card
+    }
+    val resolvedIndicatorColor = if (isFloatingDock) colors.pillIndicatorTop else colors.accentSoft
+    val restColor = resolvedIndicatorColor.compositeOver(resolvedTrackBg.compositeOver(backdropColor))
     val restingHalfH = if (trackSize.height > 4) {
         max(4f, trackSize.height * 0.5f - outerPaddingPx)
     } else {
         0f
     }
 
-    val shaderEffect by remember(
-        allowGlass, colors.isDark, density, restingHalfH, contentHalfHeightPx, backdropColor
+    val effects by remember(
+        shaders, colors.isDark, density, restingHalfH, contentHalfHeightPx, backdropColor, restColor
     ) {
         derivedStateOf {
             val glassProgress = glassAnim.value.coerceIn(0f, 1f)
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || runtimeShader == null ||
-                !allowGlass || !initialized || trackSize.width <= 4 ||
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || shaders == null ||
+                !initialized || trackSize.width <= 4 ||
                 trackSize.height <= 4 || pillWidth.value <= 2f || glassProgress <= 0.004f
             ) return@derivedStateOf null
             val velocity = velocityNorm()
@@ -418,14 +451,13 @@ internal fun BiliLiquidGlassPillTrack(
             } else {
                 0f
             }
-            val lensHalfH = max(4f, restingHalfH * (1f + 0.22f * glassProgress) * (1f - 0.04f * absVel * glassProgress))
-            buildLiquidGlassRenderEffect(
-                shader = runtimeShader,
-                widthPx = trackSize.width.toFloat() + bleedXPxF * 2f,
-                heightPx = trackSize.height.toFloat() + bleedYPxF * 2f,
+            val lensHalfH = max(4f, restingHalfH * (1f + 0.30f * glassProgress) * (1f - 0.04f * absVel * glassProgress))
+            buildLiquidGlassRenderEffects(
+                shaders = shaders,
+                surfaceSize = Size(trackSize.width + bleedXPxF * 2f, (trackSize.height + bleedHeightPx).toFloat()),
+                trackOrigin = Offset(bleedXPxF, bleedTopPx.toFloat()),
                 trackHeightPx = trackSize.height.toFloat(),
-                centerX = bleedXPxF + centerX.value,
-                centerY = bleedYPxF + trackSize.height * 0.5f,
+                centerX = centerX.value,
                 halfWidth = lensHalfW,
                 halfHeight = lensHalfH,
                 velocityNorm = velocity,
@@ -434,7 +466,8 @@ internal fun BiliLiquidGlassPillTrack(
                 pressAmount = pressAnim.value,
                 isDark = colors.isDark,
                 glassProgress = glassProgress,
-                backdropColor = backdropColor
+                backdropColor = backdropColor,
+                restColor = restColor
             )
         }
     }
@@ -453,7 +486,6 @@ internal fun BiliLiquidGlassPillTrack(
                 if (onPillDown) {
                     isPressingPill = true
                 }
-                var startedDrag = false
                 try {
                     val dragStart = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
                         change.consume()
@@ -469,14 +501,8 @@ internal fun BiliLiquidGlassPillTrack(
 
                     val onPill = abs(down.position.x - centerX.value) <= pillWidth.value * 0.58f
                     val grabOffset = if (onPill) down.position.x - centerX.value else 0f
-                    startedDrag = true
                     isDragging = true
                     previewIndex = currentSelected
-                    if (!reducedMotion) {
-                        scope.launch {
-                            pressAnim.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 500f))
-                        }
-                    }
 
                     fun findNearest(x: Float): Int {
                         var bestIdx = 0
@@ -543,15 +569,6 @@ internal fun BiliLiquidGlassPillTrack(
                     isDragging = false
                     previewIndex = -1
                     dragVelocityNorm = 0f
-                    if (startedDrag) {
-                        if (!reducedMotion) {
-                            scope.launch {
-                                pressAnim.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 500f))
-                            }
-                        } else {
-                            scope.launch { pressAnim.snapTo(0f) }
-                        }
-                    }
                 }
             }
         }
@@ -559,20 +576,9 @@ internal fun BiliLiquidGlassPillTrack(
         Modifier
     }
 
-    val isFloatingDock = variant == LiquidGlassTrackVariant.FLOATING_DOCK
-    val canBlurLiveBackdrop = isFloatingDock &&
-        allowGlass &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        backdropLayer != null
     var trackOriginInRoot by remember { mutableStateOf(Offset.Zero) }
 
-    val resolvedTrackBg = when {
-        !isFloatingDock -> Color.Transparent
-        colors.isEditorial || canBlurLiveBackdrop -> colors.pillTrackBg
-        else -> colors.card
-    }
     val resolvedTrackBorder = if (isFloatingDock && !opaque) colors.pillTrackBorder else colors.border
-    val resolvedIndicatorColor = if (isFloatingDock) colors.pillIndicatorTop else colors.accentSoft
     val drawFloatingShadow = isFloatingDock && !colors.isEditorial && !opaque
     val blurRadiusPx = with(density) { 18.dp.toPx() }
     val backdropBlurEffect = remember(canBlurLiveBackdrop, blurRadiusPx) {
@@ -634,18 +640,18 @@ internal fun BiliLiquidGlassPillTrack(
         // RenderNode 扩展四周透明 bleed 区域，使液态玻璃膨大与浮空阴影超出轨道时不被裁切，同时外层占位与触控坐标保持原始轨道尺寸。
         Layout(
             content = {
-                Box(
-                    modifier = Modifier
-                        .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                Box {
+                    val surface = Modifier
+                        .matchParentSize()
                         .graphicsLayer {
                             clip = false
-                            renderEffect = shaderEffect
+                            renderEffect = effects?.surface
                         }
-                        .drawWithContent {
+                        .drawBehind {
                             val trackLeft = bleedXPxF
-                            val trackTop = bleedYPxF
+                            val trackTop = bleedTopPx.toFloat()
                             val trackW = (size.width - bleedXPxF * 2f).coerceAtLeast(0f)
-                            val trackH = (size.height - bleedYPxF * 2f).coerceAtLeast(0f)
+                            val trackH = (size.height - bleedHeightPx).coerceAtLeast(0f)
                             val trackRadius = trackH * 0.5f
 
                             if (trackW > 0f && trackH > 0f) {
@@ -729,49 +735,44 @@ internal fun BiliLiquidGlassPillTrack(
                                                 style = Stroke(width = strokePx)
                                             )
                                         }
-                                    } else {
-                                        val flatAlpha = if (shaderEffect != null) (1f - glassAnim.value).coerceIn(0f, 1f) else 1f
-                                        if (flatAlpha > 0.004f) {
-                                            val fallbackScaleX = if (!supportsAgslRuntime && !reducedMotion) {
-                                                1f + 0.08f * absVel + 0.02f * pressAnim.value
-                                            } else {
-                                                1f
-                                            }
-                                            val fallbackScaleY = if (!supportsAgslRuntime && !reducedMotion) {
-                                                1f - 0.03f * absVel - 0.02f * pressAnim.value
-                                            } else {
-                                                1f
-                                            }
-                                            val halfW = max(4f, restingHalfW * fallbackScaleX)
-                                            val halfH = max(4f, restingHalfH * fallbackScaleY)
-                                            val minLocalLeft = outerPaddingPx * 0.25f
-                                            val maxLocalLeft = (trackW - halfW * 2f - minLocalLeft).coerceAtLeast(minLocalLeft)
-                                            val localLeft = (pillCenterX - halfW).coerceIn(minLocalLeft, maxLocalLeft)
-                                            val left = trackLeft + localLeft
-                                            val top = trackTop + trackH * 0.5f - halfH
-                                            val w = halfW * 2f
-                                            val h = halfH * 2f
-                                            val r = min(w, h) * 0.5f
-                                            drawRoundRect(
-                                                color = resolvedIndicatorColor.copy(
-                                                    alpha = resolvedIndicatorColor.alpha * flatAlpha
-                                                ),
-                                                topLeft = Offset(left, top),
-                                                size = Size(w, h),
-                                                cornerRadius = CornerRadius(r, r)
-                                            )
+                                    } else if (effects == null) {
+                                        val fallbackScaleX = if (animateFallback) {
+                                            1f + 0.08f * absVel + 0.02f * pressAnim.value
+                                        } else {
+                                            1f
                                         }
+                                        val fallbackScaleY = if (animateFallback) {
+                                            1f - 0.03f * absVel - 0.02f * pressAnim.value
+                                        } else {
+                                            1f
+                                        }
+                                        val halfW = max(4f, restingHalfW * fallbackScaleX)
+                                        val halfH = max(4f, restingHalfH * fallbackScaleY)
+                                        val minLocalLeft = outerPaddingPx * 0.25f
+                                        val maxLocalLeft = (trackW - halfW * 2f - minLocalLeft).coerceAtLeast(minLocalLeft)
+                                        val localLeft = (pillCenterX - halfW).coerceIn(minLocalLeft, maxLocalLeft)
+                                        val left = trackLeft + localLeft
+                                        val top = trackTop + trackH * 0.5f - halfH
+                                        val w = halfW * 2f
+                                        val h = halfH * 2f
+                                        val r = min(w, h) * 0.5f
+                                        drawRoundRect(
+                                            color = resolvedIndicatorColor,
+                                            topLeft = Offset(left, top),
+                                            size = Size(w, h),
+                                            cornerRadius = CornerRadius(r, r)
+                                        )
                                     }
                                 }
                             }
-
-                            drawContent()
                         }
-                ) {
+                    Box(surface)
+                    // 前景与轨道共享折射坐标，文字和图标不参与高光、色散与阴影计算。
                     Box(
                         modifier = Modifier
                             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
-                            .padding(horizontal = bleedX, vertical = bleedY)
+                            .padding(start = bleedX, top = bleedTop, end = bleedX, bottom = bleedBottom)
+                            .graphicsLayer { renderEffect = effects?.foreground }
                     ) {
                         Row(
                             modifier = Modifier
@@ -814,18 +815,18 @@ internal fun BiliLiquidGlassPillTrack(
                 } else {
                     Constraints.Infinity
                 },
-                minHeight = (constraints.minHeight + bleedYPx * 2).coerceAtLeast(0),
+                minHeight = (constraints.minHeight + bleedHeightPx).coerceAtLeast(0),
                 maxHeight = if (constraints.hasBoundedHeight) {
-                    (constraints.maxHeight + bleedYPx * 2).coerceAtLeast(0)
+                    (constraints.maxHeight + bleedHeightPx).coerceAtLeast(0)
                 } else {
                     Constraints.Infinity
                 }
             )
             val placeable = measurables.first().measure(expandedConstraints)
             val trackW = (placeable.width - bleedXPx * 2).coerceAtLeast(0)
-            val trackH = (placeable.height - bleedYPx * 2).coerceAtLeast(0)
+            val trackH = (placeable.height - bleedHeightPx).coerceAtLeast(0)
             layout(trackW, trackH) {
-                placeable.placeRelative(-bleedXPx, -bleedYPx)
+                placeable.placeRelative(-bleedXPx, -bleedTopPx)
             }
         }
     }

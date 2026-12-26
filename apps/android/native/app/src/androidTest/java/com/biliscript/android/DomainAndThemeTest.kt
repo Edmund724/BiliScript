@@ -1,7 +1,9 @@
 package com.biliscript.android
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
@@ -21,8 +24,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -53,6 +58,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.auth.BiliCredentialStore
 import com.biliscript.android.auth.BiliCredentials
@@ -94,6 +100,9 @@ import com.biliscript.android.ui.theme.biliSubpageScrimColorStops
 import com.biliscript.android.ui.theme.calculateTopOverlayBringIntoViewDistance
 import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.concentricRadius
+import com.biliscript.android.ui.theme.isSystemHighContrastEnabled
+import com.biliscript.android.ui.theme.isSystemReducedMotionEnabled
+import com.biliscript.android.ui.theme.isSystemReducedTransparencyEnabled
 import com.biliscript.android.ui.theme.resolveBiliScriptColors
 import com.biliscript.android.ui.theme.resolveDarkTheme
 import com.biliscript.android.ui.theme.resolveFloatingNavCircleStyle
@@ -107,9 +116,11 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.security.KeyStore
 import java.util.UUID
 
@@ -734,6 +745,78 @@ class DomainAndThemeTest {
         composeRule.onNodeWithText("刊物").performClick()
         composeRule.waitForIdle()
         assertEquals(ReaderPalette.EDITORIAL, selectedOption)
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 33)
+    fun lightGlassPreservesSelectedText() = assertGlassSelection(ReaderThemeMode.LIGHT, FlymeLightColors.tintedAccentText)
+
+    @Test
+    @SdkSuppress(minSdkVersion = 33)
+    fun darkGlassPreservesSelectedText() = assertGlassSelection(ReaderThemeMode.DARK, FlymeDarkColors.tintedAccentText)
+
+    private fun assertGlassSelection(mode: ReaderThemeMode, selectedColor: Color) {
+        assumeFalse(
+            isSystemReducedMotionEnabled(context) ||
+                isSystemReducedTransparencyEnabled(context) ||
+                isSystemHighContrastEnabled(context)
+        )
+        val inset = 16.dp
+        composeRule.setContent {
+            BiliScriptTheme(mode = mode, palette = ReaderPalette.FLYME) {
+                Box(Modifier.testTag("glass").background(BiliScriptTheme.colors.card).padding(inset)) {
+                    BiliSegmentedControl(
+                        options = listOf(
+                            BiliSegmentOption(0, "字幕"),
+                            BiliSegmentOption(1, "概览"),
+                            BiliSegmentOption(2, "对话")
+                        ),
+                        selected = 1,
+                        onSelect = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        val glass = composeRule.onNodeWithTag("glass")
+        val idle = glass.captureGlass(mode, "idle")
+        glass.performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeBy(400)
+        val pressed = glass.captureGlass(mode, "pressed")
+        glass.performTouchInput {
+            moveBy(Offset(width * 0.08f, 0f))
+            moveBy(Offset(width * 0.04f, 0f))
+            moveBy(Offset(width * 0.04f, 0f))
+            moveBy(Offset(width * 0.03f, 0f))
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        val dragging = glass.captureGlass(mode, "dragging")
+        glass.performTouchInput { cancel() }
+
+        val x = pressed.width / 2
+        val y = with(composeRule.density) { (inset + 2.dp).roundToPx() }
+        assertNotEquals("按压时玻璃应扩展到静态指示器外侧", idle.getPixel(x, y), pressed.getPixel(x, y))
+        assertTrue("按压时应保留选中文字颜色", pressed.hasSegmentColor(1, selectedColor))
+        assertTrue("拖动时预选项应显示选中文字颜色", dragging.hasSegmentColor(2, selectedColor))
+        assertFalse("拖动时原选项应恢复普通文字颜色", dragging.hasSegmentColor(1, selectedColor))
+    }
+
+    private fun SemanticsNodeInteraction.captureGlass(mode: ReaderThemeMode, state: String): Bitmap {
+        val image = captureToImage().asAndroidBitmap()
+        if (InstrumentationRegistry.getArguments().getString("layoutScreenshots") == "true") {
+            File(context.cacheDir, "glass-$mode-$state.png").outputStream().use {
+                image.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        return image
+    }
+
+    private fun Bitmap.hasSegmentColor(index: Int, color: Color): Boolean {
+        val slotWidth = width / 3
+        val pixels = IntArray(slotWidth * height)
+        getPixels(pixels, 0, slotWidth, index * slotWidth, 0, slotWidth, height)
+        return color.toArgb() in pixels
     }
 
     @Test
