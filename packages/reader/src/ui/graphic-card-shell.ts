@@ -18,6 +18,7 @@ const GRAPHIC_EXPAND_ICON = renderUiIcon("expand");
 export interface GraphicCardToolbarOptions {
   getSource: () => string;
   copyLabel?: string;
+  sweepTarget?: HTMLElement;
   onExpand?: (trigger: HTMLButtonElement) => void;
   expandLabel?: string;
 }
@@ -44,7 +45,6 @@ export function ensureGraphicCardToolbar(
   options: GraphicCardToolbarOptions
 ): HTMLElement {
   const doc = resolveCreationDocument(block);
-  const copyLabel = options.copyLabel ?? "复制代码";
   const expandLabel = options.expandLabel ?? "展开查看";
 
   const existing = block.querySelector<HTMLElement>(`:scope > .${GRAPHIC_TOOLS_CLASS}`);
@@ -59,7 +59,16 @@ export function ensureGraphicCardToolbar(
 
   const tools = doc.createElement("div");
   tools.className = GRAPHIC_TOOLS_CLASS;
+  tools.append(createCopyButton(doc, options));
+  if (options.onExpand) {
+    tools.append(createExpandButton(doc, expandLabel, options.onExpand));
+  }
+  block.prepend(tools);
+  return tools;
+}
 
+function createCopyButton(doc: Document, options: GraphicCardToolbarOptions): HTMLButtonElement {
+  const copyLabel = options.copyLabel ?? "复制代码";
   const copyBtn = doc.createElement("button");
   copyBtn.type = "button";
   copyBtn.className = GRAPHIC_COPY_CLASS;
@@ -76,25 +85,22 @@ export function ensureGraphicCardToolbar(
       await writeActiveClipboardText(source, resolveNodeWindow(copyBtn));
       flashCopySuccess(copyBtn, {
         originalSvg: copyIcon,
-        originalLabel: copyLabel
+        originalLabel: copyLabel,
+        sweepTarget: options.sweepTarget ?? null
       });
     } catch {
     }
   });
 
-  tools.append(copyBtn);
-  if (options.onExpand) {
-    tools.append(createExpandButton(doc, expandLabel, options.onExpand));
-  }
-  block.prepend(tools);
-  return tools;
+  return copyBtn;
 }
 
 export function expandGraphic(
   content: HTMLElement,
   title: string,
   trigger: HTMLButtonElement,
-  kind: "biliscript-nw-dialog" | "biliscript-widget-dialog"
+  kind: "biliscript-nw-dialog" | "biliscript-widget-dialog" | "biliscript-md-code-dialog",
+  getSource?: () => string
 ): void {
   const doc = trigger.ownerDocument;
   const host = trigger.closest("#biliscript-reading-view");
@@ -113,15 +119,15 @@ export function expandGraphic(
   close.className = "biliscript-md-svg-dialog-close";
   close.setAttribute("aria-label", "关闭放大视图");
   setInnerHtmlPreservingOpenerRealm(close, renderUiIcon("close"));
-  header.append(heading, close);
+  header.append(heading);
+  if (getSource) header.append(createCopyButton(doc, { getSource }));
+  header.append(close);
   const body = doc.createElement("div");
   body.className = "biliscript-md-svg-dialog-body";
   dialog.append(header, body);
   host.appendChild(dialog);
 
-  const spacer = doc.createElement("div");
-  spacer.style.height = `${content.offsetHeight}px`;
-  parent.insertBefore(spacer, content);
+  const spacer = kind === "biliscript-md-code-dialog" ? null : doc.createElement("div");
   function move(target: Element, before: Element | null): void {
     if (typeof target.moveBefore === "function" && content.isConnected && target.isConnected) {
       target.moveBefore(content, before);
@@ -129,13 +135,19 @@ export function expandGraphic(
       target.insertBefore(content, before);
     }
   }
-  move(body, null);
+  if (spacer) {
+    spacer.style.height = `${content.offsetHeight}px`;
+    parent.insertBefore(spacer, content);
+    move(body, null);
+  } else {
+    body.appendChild(content.cloneNode(true));
+  }
   trigger.setAttribute("aria-expanded", "true");
   dialog.showModal();
   const scope = createFocusScope(dialog, { initialFocus: close, returnFocus: trigger, onEscape: dismiss });
   const stopWatching = onActiveHostChange(dismiss);
   const observer = new MutationObserver(() => {
-    if (!spacer.isConnected || !dialog.isConnected) dismiss();
+    if (!(spacer ?? content).isConnected || !dialog.isConnected) dismiss();
   });
   observer.observe(host, { childList: true, subtree: true });
 
@@ -143,8 +155,8 @@ export function expandGraphic(
     observer.disconnect();
     stopWatching();
     dialog.removeEventListener("close", dismiss);
-    if (spacer.parentElement) move(spacer.parentElement, spacer);
-    spacer.remove();
+    if (spacer?.parentElement) move(spacer.parentElement, spacer);
+    spacer?.remove();
     trigger.setAttribute("aria-expanded", "false");
     if (dialog.open) dialog.close();
     dialog.remove();

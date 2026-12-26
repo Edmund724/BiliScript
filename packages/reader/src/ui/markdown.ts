@@ -2,16 +2,13 @@ import {
   isHtmlElement,
   isTagElement,
   resolveNodeDocument,
-  resolveNodeWindow,
-  writeActiveClipboardText,
 } from "../shared/cross-doc.js";
 import { decodeHtmlEntities, escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   parseNoteKeyframeMarkerLine,
   parseStreamingNoteKeyframeMarkerLine
 } from "@biliscript/core/notes/keyframe-marker";
-import { flashCopySuccess } from "./copy-feedback.js";
-import { renderUiIcon } from "./icon-registry.js";
+import { ensureGraphicCardToolbar, expandGraphic, GRAPHIC_COPY_CLASS } from "./graphic-card-shell.js";
 import { enhanceMarkdownTables, TABLE_SHELL_CLASS } from "./markdown-table.js";
 import { hydrateMermaid } from "./lazy-mermaid.js";
 import { hydrateMath } from "./lazy-math.js";
@@ -1100,44 +1097,31 @@ export function enhanceMarkdownCodeBlocks(root: ParentNode): void {
       pre.closest(".biliscript-md-svg") ||
       pre.closest(".biliscript-md-widget") ||
       pre.closest(".biliscript-md-native") ||
-      pre.closest(".biliscript-md-code")
+      pre.closest(".biliscript-md-code, .biliscript-md-code-dialog")
     ) {
       continue;
     }
     const doc = resolveNodeDocument(pre);
     const wrapper = doc.createElement("div");
     wrapper.className = "biliscript-md-code";
-    const bar = doc.createElement("div");
-    bar.className = "biliscript-md-code-bar";
     const lang = pre.getAttribute("data-lang")?.trim() || "";
+    const getSource = () => pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
+    const bar = ensureGraphicCardToolbar(wrapper, {
+      getSource,
+      sweepTarget: wrapper,
+      expandLabel: "展开代码",
+      onExpand: trigger => expandGraphic(pre, lang || "代码", trigger, "biliscript-md-code-dialog", getSource)
+    });
+    bar.classList.add("biliscript-md-code-bar");
+    bar.querySelector(`.${GRAPHIC_COPY_CLASS}`)?.classList.add("biliscript-md-code-copy");
     if (lang) {
       const langEl = doc.createElement("span");
       langEl.className = "biliscript-md-code-lang";
       langEl.textContent = lang;
-      bar.appendChild(langEl);
+      bar.prepend(langEl);
     }
-    const copyBtn = doc.createElement("button");
-    copyBtn.type = "button";
-    copyBtn.className = "biliscript-md-code-copy";
-    copyBtn.setAttribute("aria-label", "复制代码");
-    copyBtn.setAttribute("title", "复制代码");
-    const copyIcon = renderUiIcon("copy");
-    copyBtn.innerHTML = copyIcon;
-    copyBtn.addEventListener("click", async () => {
-      const text = pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
-      try {
-        await writeActiveClipboardText(text, resolveNodeWindow(copyBtn));
-        flashCopySuccess(copyBtn, {
-          originalSvg: copyIcon,
-          originalLabel: "复制代码",
-          sweepTarget: wrapper
-        });
-      } catch {
-      }
-    });
-    bar.appendChild(copyBtn);
     pre.parentNode?.insertBefore(wrapper, pre);
-    wrapper.append(bar, pre);
+    wrapper.appendChild(pre);
   }
 }
 

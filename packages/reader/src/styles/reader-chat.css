@@ -24,82 +24,70 @@
   .markdown-body .biliscript-md-code {
     position: relative;
     margin: var(--bs-gap-related) 0 var(--bs-gap-item);
-    border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape);
-    background: var(--biliscript-reader-surface);
+  }
+
+  .markdown-body .biliscript-md-code-lang,
+  .biliscript-md-code-dialog .biliscript-md-svg-dialog-title {
+    min-width: 0;
+    margin-right: auto;
     overflow: hidden;
-  }
-
-  .markdown-body .biliscript-md-code-bar {
-    display: flex;
-    align-items: center;
-    gap: var(--bs-gap-related);
-    min-height: 36px;
-    padding: 0 var(--biliscript-space-xs) 0 var(--biliscript-space-md);
-    border-bottom: 1px solid var(--biliscript-reader-border);
-    background: var(--biliscript-reader-surface-2);
-    color: var(--biliscript-reader-muted);
-    font-size: var(--biliscript-font-size-sm);
-  }
-
-  .markdown-body .biliscript-md-code-lang {
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-family: var(--biliscript-reader-font-mono);
     text-transform: lowercase;
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    font-weight: 400;
   }
 
-  .markdown-body .biliscript-md-code-copy {
-    margin-left: auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+  .biliscript-md-code-bar,
+  .biliscript-md-code-dialog .biliscript-md-svg-dialog-header {
+    gap: 0;
+  }
+
+  :is(.biliscript-md-code-bar, .biliscript-md-code-dialog) button {
+    flex: 0 0 auto;
     width: 32px;
     height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--btn-radius);
-    background: transparent;
-    color: var(--biliscript-reader-muted);
-    cursor: pointer;
-    transition-property: background, transform, color;
-    transition-duration: var(--bs-tr-press-times);
-    transition-timing-function: var(--biliscript-ease-out), var(--biliscript-motion-spring-crisp);
   }
 
-  .markdown-body .biliscript-md-code-copy:hover:not(:disabled) {
-    background: var(--biliscript-reader-fill-hover);
-    color: var(--biliscript-reader-text);
+  @media (pointer: coarse) {
+    :is(.biliscript-md-code-bar, .biliscript-md-code-dialog) button {
+      width: 44px;
+      height: 44px;
+    }
   }
 
-  .markdown-body .biliscript-md-code-copy:active:not(:disabled) {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
-  }
-
-  .markdown-body .biliscript-md-code-copy:focus-visible {
-    outline: 2px solid var(--biliscript-reader-accent);
+  .biliscript-md-code-bar button:focus-visible {
     outline-offset: -2px;
   }
 
-  .markdown-body .biliscript-md-code-copy.is-copied,
-  .markdown-body .biliscript-md-code-copy[data-copied="1"] {
-    color: var(--biliscript-reader-accent);
-  }
-
-  .markdown-body .biliscript-md-code-copy svg {
-    width: 16px;
-    height: 16px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+  .biliscript-md-code-copy svg,
+  .biliscript-md-code-dialog .biliscript-md-graphic-copy svg {
+    width: 14px;
+    height: 14px;
   }
 
   .markdown-body .biliscript-md-code pre {
     margin: 0;
     border: 0;
-    border-radius: 0;
-    background: transparent;
+    border-radius: var(--biliscript-radius-md);
+  }
+
+  dialog.biliscript-md-code-dialog {
+    width: fit-content;
+    border: 0;
+  }
+
+  .biliscript-md-code-dialog pre {
+    margin: 0;
+    white-space: pre;
+  }
+
+  .biliscript-md-code-dialog :is(pre, code) {
+    font-family: var(--biliscript-reader-font-mono);
+    font-size: var(--biliscript-font-size-md);
+    line-height: 1.6;
   }
 
   .markdown-body pre {
@@ -551,7 +539,6 @@
   }
 
   :is(
-    .markdown-body .biliscript-md-code-copy,
     .biliscript-reading-chat-more-item,
     .biliscript-reading-chat-more-typography .biliscript-slider-reset-btn
   ):disabled {
@@ -599,14 +586,6 @@
     .biliscript-reading-chat-batch-popover[hidden] {
       transition: none;
       transform: none;
-    }
-
-    .markdown-body .biliscript-md-code-copy:active {
-      transform: none;
-    }
-
-    .markdown-body .biliscript-md-code-copy {
-      transition: none;
     }
   }
 
