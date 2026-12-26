@@ -1,9 +1,32 @@
+import { sanitizeBrowserSourceUrl, type BrowserSource } from "@biliscript/core/ai/browser-receipt";
 import { resolveNodeDocument } from "../../shared/cross-doc.js";
 import { mountPanelModalShell, type PanelModalShell } from "../../ui/focus-scope.js";
 import { READING_CLOSE_ICON } from "../../ui/reading-icons.js";
 import { resolveSourceSiteBadge, type ResolvedSourceSiteBadge } from "../../ui/source-site-icons.js";
 import type { ChatSearchSource } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
+
+export function renderBrowserSources(node: HTMLDivElement, sources: BrowserSource[]): void {
+  node.querySelector(":scope > .chat-browser-sources")?.remove();
+  if (!sources.length) return;
+  const doc = resolveNodeDocument(node);
+  const list = doc.createElement("div");
+  list.className = "chat-browser-sources";
+  const indexed = new Map(sources.map(source => [source.index, source]));
+  for (const { index, title, url } of [...indexed.values()].sort((a, b) => a.index - b.index)) {
+    const row = doc.createElement("a");
+    const href = sanitizeBrowserSourceUrl(url);
+    if (href) {
+      row.href = href;
+      row.rel = "noopener noreferrer";
+      row.target = "_blank";
+    }
+    row.textContent = `[${index}] ${title || href || "网页"}`;
+    row.title = title;
+    list.append(row);
+  }
+  node.insertBefore(list, node.querySelector(":scope > :is(.chat-msg-actions, .chat-sources-button)"));
+}
 
 function siteBadge(doc: Document, badge: ResolvedSourceSiteBadge): HTMLElement {
   const icon = doc.createElement("span");

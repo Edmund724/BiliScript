@@ -7,6 +7,7 @@ import { createChatImageViewer } from "./chat-image-viewer.js";
 import { createChatTextViewer } from "./chat-text-viewer.js";
 import type { ChatMessageQuote, SlashSkillMeta } from "./conversation-types.js";
 import type { ChatToolStatusEvent } from "@biliscript/core/ai/chat-protocol";
+import type { BrowserSource } from "@biliscript/core/ai/browser-receipt";
 import type { HistorySearchTurn } from "./search-sources.js";
 import { createInPlaceTurnController } from "./render/in-place-turn.js";
 import {
@@ -17,7 +18,7 @@ import {
 } from "./render/message-actions.js";
 import { createSmoothScrollFollower } from "./render/smooth-scroll-follow.js";
 import { bindScrollTopRecede, syncScrollTopRecedeState } from "../ui/spring-motion.js";
-import { createSourceSheet } from "./render/source-sheet.js";
+import { createSourceSheet, renderBrowserSources } from "./render/source-sheet.js";
 import { createSourcePreviewController } from "./render/source-preview.js";
 import { createThinkingBufferController } from "./render/thinking-buffer.js";
 import { createThoughtChainController } from "./render/thought-chain.js";
@@ -88,6 +89,7 @@ export interface ChatMessageArea {
 
 interface FinishOptions extends RenderAssistantMessageOptions {
   raw?: unknown;
+  browserSources?: BrowserSource[];
 }
 
 interface FailureOptions extends RetryActionBarOptions {
@@ -263,6 +265,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       tokenStream.cancelFlush();
       thoughtChain.clearThoughtChain(node);
       syncSources([]);
+      renderBrowserSources(node, []);
       tokenStream.resetStreamPreservingCursor(node);
       thinkingEnded = false;
     }
@@ -283,6 +286,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       settleStream(stopped ? "cancelled" : "finished");
       const text = raw === undefined ? tokenStream.getRaw(node) : String(raw ?? "");
       const results = sources ?? thoughtChain.takeSearchSources(node);
+      const pages = options.browserSources ?? thoughtChain.takeBrowserSources(node);
       const finalThinking = typeof thinking === "string" && thinking.trim() ? thinking : accumulatedThinking;
       const history = historyIndex !== undefined ? { historyIndex } : {};
       const label = liveStopReason || "已停止生成";
@@ -313,12 +317,14 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
         messageActions.renderAssistantMessage(node, text, {
           ...history,
           userPrompt,
-          sources: results,
+          sources: pages.length ? results.map((item, i) =>
+            pages.some(page => page.index === i + 1) ? { ...item, url: "" } : item) : results,
           stopped,
           thinking: finalThinking
         });
       }
       if (stopped) messageActions.appendBadge(node, "chat-msg-stopped", label);
+      renderBrowserSources(node, pages);
       syncSources(results);
       return text;
     }
@@ -352,6 +358,9 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
 
     function applySearchStatus(msg: ChatToolStatusEvent): void {
       thoughtChain.applySearchStatus(node, msg);
+      if (msg.tool === "custom_tool" && msg.status === "done" && msg.browserSource) {
+        renderBrowserSources(node, thoughtChain.takeBrowserSources(node));
+      }
       if (msg.status === "done") syncSources(thoughtChain.takeSearchSources(node));
       scrollToBottom(false, { smoothFollow: true });
     }

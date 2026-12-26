@@ -7,6 +7,7 @@ import { isPanelResizing, prefersReducedMotion, syncScrollTopRecedeState } from 
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { formatExternalUrlViaLabel } from "@biliscript/core/shared/external-content";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";
+import type { BrowserSource } from "@biliscript/core/ai/browser-receipt";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
 import type {
   ChatToolStatusEvent,
@@ -93,6 +94,7 @@ export interface ThoughtChainState {
   steps: ThoughtStepState[];
   approvalCards: Map<string, ToolApprovalCardHandle>;
   sources: ChatSearchSource[];
+  browserSources: Map<number, BrowserSource>;
   status: ThoughtStatus;
   collapsed: boolean;
   activeThinkingStep: ThoughtStepState | null;
@@ -132,6 +134,7 @@ export interface ThoughtChainController {
   completeVideoNavigation: (node: HTMLDivElement | null) => void;
   settleTools: (node: HTMLDivElement | null, status: "failed" | "cancelled") => void;
   takeSearchSources: (node: HTMLDivElement | null) => ChatSearchSource[];
+  takeBrowserSources: (node: HTMLDivElement) => BrowserSource[];
   clearThoughtChain: (node: HTMLDivElement | null) => void;
   cancelAllMotion: () => void;
   attachHistorySearchToThoughtChain: (node: HTMLDivElement, turn: HistorySearchTurn) => void;
@@ -580,6 +583,7 @@ function buildThoughtChainShell(doc: Document): ThoughtChainState {
     steps: [],
     approvalCards: new Map(),
     sources: [],
+    browserSources: new Map(),
     status: "searching",
     collapsed: true,
     activeThinkingStep: null,
@@ -1239,6 +1243,9 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     }
     const kind = resolveToolKind(msg);
     const chain = ensureThoughtChain(node);
+    if (msg.tool === "custom_tool" && msg.status === "done" && msg.browserSource) {
+      chain.browserSources.set(msg.browserSource.index, msg.browserSource);
+    }
     ensureImplicitSubtitleStep(node, chain, kind);
 
     const detailText =
@@ -1843,8 +1850,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         const step = createThoughtStep(
           "custom_tool",
           item.detail,
-          "已完成",
-          "done",
+          item.result ?? "已完成",
+          item.result === "失败" ? "failed" : item.result === "已跳过" ? "cancelled" : "done",
           {
             title: item.label,
             collapsible: false,
@@ -1879,6 +1886,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
           : [];
 
     const historyRows = buildHistoryTimelineSteps(chain, timeline, doc);
+    for (const source of turn.browserSources ?? []) chain.browserSources.set(source.index, source);
     const firstThinking = chain.steps.find((step) => step.kind === "thinking");
     if (firstThinking) {
       const insertIdx = chain.steps.indexOf(firstThinking);
@@ -1985,6 +1993,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     completeVideoNavigation,
     settleTools,
     takeSearchSources,
+    takeBrowserSources: node => Array.from(thoughtChainStates.get(node)?.browserSources.values() ?? []),
     clearThoughtChain,
     cancelAllMotion,
     attachHistorySearchToThoughtChain,

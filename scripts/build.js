@@ -191,6 +191,7 @@ function classicContentScriptsOptions() {
     {
       ...options,
       entryPoints: {
+        "browser/page": path.join(extensionRoot, "browser/page.ts"),
         "entry/youtube-sabr-sniffer.main": path.join(extensionRoot, "youtube/sabr-sniffer.main.ts"),
         "entry/youtube-sabr-worker.main": path.join(extensionRoot, "youtube/sabr-worker.main.ts"),
         "entry/live-volume-boost.iife": path.join(extensionRoot, "entry/live-volume-boost.ts"),
