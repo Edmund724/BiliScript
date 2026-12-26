@@ -155,7 +155,9 @@ export function isBlockedExternalHostname(rawHost: string): boolean {
   return false;
 }
 
-const SENSITIVE_ROUTE = /(?:^|[./_#?&=-])(?:log[-_]?in|log[-_]?out|sign[-_]?(?:in|out|up)|sso|passport|oauth2?|auth(?:enticate|orize)?|password|checkout|cashier|billing|payments?|pay|wallet|登录|支付|收银台)(?:$|[./_#?&=-])/i;
+const SENSITIVE_ROUTE = /(?:^|[./_#?&=-])(?:log[-_]?in|log[-_]?out|sign[-_]?(?:in|out|up)|sso|passport|oauth2?|auth(?:enticate|orize)?|password|checkout|cashier|billing|payments?|pay|wallet|captcha|recaptcha|登录|支付|收银台|验证码)(?:$|[./_#?&=-])/i;
+
+const ACCOUNT_ACTION = /(?:^|[./#?&=_-])(?:delete|remove|unsubscribe|subscribe|follow|unfollow|vote|like|buy|purchase|refund|submit|send|download)(?:$|[./#?&=_-])/i;
 
 export function isBrowsable(raw: string): boolean {
   try {
@@ -167,7 +169,12 @@ export function isBrowsable(raw: string): boolean {
         (host === "chrome.google.com" && url.pathname.startsWith("/webstore")) ||
         (host === "microsoftedge.microsoft.com" && url.pathname.startsWith("/addons"))) return false;
     const path = decodeURIComponent(url.pathname);
-    return !/\.pdf$/i.test(path) && !SENSITIVE_ROUTE.test(host + path + decodeURIComponent(url.hash));
+    const route = path + "#" + decodeURIComponent(url.hash);
+    if (/\.pdf$/i.test(path) || SENSITIVE_ROUTE.test(host + route) || ACCOUNT_ACTION.test(route)) return false;
+    for (const [key, value] of url.searchParams) {
+      if (ACCOUNT_ACTION.test(key) || (/^(action|op|do)$/i.test(key) && (ACCOUNT_ACTION.test(value) || SENSITIVE_ROUTE.test(value)))) return false;
+    }
+    return true;
   } catch {
     return false;
   }

@@ -167,6 +167,7 @@ declare namespace chrome {
   }
 
   namespace extension {
+    const inIncognitoContext: boolean;
     function isAllowedFileSchemeAccess(): Promise<boolean>;
   }
 

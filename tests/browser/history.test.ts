@@ -15,6 +15,9 @@ it.each([
   ["https://other.example/watch?v=dQw4w9WgXcQ", "https://other.example/watch"],
   ["https://name:pass@news.example/home", ""],
   ["http://127.0.0.1/home", ""],
+  ["https://docs.example/account?action=delete", ""],
+  ["https://accounts.example/sign-in", ""],
+  ["https://docs.example/#/payment", ""],
   ["javascript:alert(1)", ""]
 ])("来源链接只保留白名单视频参数 %s", (input, expected) => {
   expect(sanitizeBrowserSourceUrl(input)).toBe(expected);

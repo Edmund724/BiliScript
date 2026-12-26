@@ -1,3 +1,4 @@
+import { createBrowserTasks } from "../browser/background.js";
 import { VIDEO_TAGS_TIMEOUT_MS } from "@biliscript/core/bilibili/gateway-core";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { PRESETS, ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
@@ -389,6 +390,8 @@ const hostPermissionHandlers = createHostPermissionHandlers({
     return chrome.runtime?.id;
   }
 });
+
+const browserTasks = createBrowserTasks(hostPermissionHandlers);
 
 const handleDownloadNoteArtifact = createDownloadNoteArtifactHandler({
   get permissions() {
@@ -829,6 +832,10 @@ const messageHandlerTable = {
   "content-style-remove": contentStyleHandlers.remove,
   "content-style-read": contentStyleHandlers.read,
   "content-chunk-load": contentChunkHandlers.load,
+  "browser-host": (_message, sender, reply) => reply({ tabId: sender.tab?.id ?? 0 }),
+  "browser-task": (message, _sender, reply) => {
+    void browserTasks(message).then(reply, () => reply({ ok: false, error: "网页操作中断，请检查目标标签页后重试。" }));
+  },
   "cross-video-tab": handleCrossVideoTab,
   "capture-visible-tab": handleCaptureVisibleTab,
   "side-panel-open-request": sidePanelController.handleOpenRequest,

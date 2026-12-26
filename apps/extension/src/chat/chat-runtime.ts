@@ -28,6 +28,7 @@ import { isSummaryAnchorValidForMessages, shouldInvalidateSummaryAnchor } from "
 import { applyCompactionResult, createHistoryCompaction } from "./history-compaction.js";
 import { buildContextKey, generateConversationId } from "@biliscript/core/ai/conversation";
 import type { ChatSessionUserMessage } from "@biliscript/core/ai/conversation-types";
+import { buildBrowserScope, currentBrowserTarget, type BrowserControl } from "../browser/scope.js";
 import { prepareGeneralTurn } from "../general/composer.js";
 import { createGeneralSession } from "../general/session.js";
 import { GENERAL_SESSION_PORT } from "../general/session-protocol.js";
@@ -231,6 +232,7 @@ export interface CreateChatRuntimeDeps {
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
   consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
+  browserControl?: BrowserControl;
   getMcpSelection?: () => ChatMcpSelection | null;
   onEditRollbackReplay?: () => void;
   onGeneralHistoryChange?: () => void;
@@ -312,6 +314,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   let activeTurnState: ActiveTurnState | null = null;
   let generalSession: ReturnType<typeof createGeneralSession> | undefined;
+  deps.browserControl?.listen(enabled => {
+    if (generalSession) generalSession.setBrowser(enabled);
+    else if (!enabled) activeTurnState?.port?.postMessage({ action: "browser-disable" });
+  });
   let activeBranch: ActiveBranch | null = null;
   let lastResolvedTranscriptMode: { conversationId: string; mode: ChatTranscriptMode } | null = null;
   let sendInFlight = false;
@@ -451,6 +457,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       model: deps.getSelectedModel(),
       thinkingLevel: resolveChatThinkingLevel(chatSessionState.chatThinkingLevel),
       webSearchEnabled: forceWebSearch || chatSessionState.webSearchEnabled === true,
+      browserEnabled: deps.browserControl?.enabled() === true,
       mcpSelection: deps.getMcpSelection?.() ?? null,
       nativeVideo: isGeneralChat() ? null : deps.getNativeVideoPayload?.() ?? null,
       contextKey: chatSessionState.currentContextKey
@@ -737,6 +744,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           if (!active) resolveTurnSettles();
         },
         replay: () => deps.onEditRollbackReplay?.(),
+        onBrowserChange: enabled => deps.browserControl?.sync(enabled),
         onHistoryChange: () => deps.onGeneralHistoryChange?.()
       });
     }
@@ -1539,6 +1547,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         return "blocked";
       }
 
+      const browserEnabled = snapshot.browserEnabled && (!sendOptions.turnKind || sendOptions.turnKind === "user");
+      const browserTarget = browserEnabled ? await currentBrowserTarget() : undefined;
+      if (epoch !== acceptanceEpoch) return "blocked";
       const branch = activeBranch;
       const branched = branch !== null;
       const effectiveContextOverride: TurnContextOverride | undefined = branch
@@ -1588,7 +1599,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         deps.ui.inputNotice.show("通用对话正在连接，请稍后重试", 4000);
         return "blocked";
       }
-      const page = general ? await prepareGeneralTurn() : undefined;
+      const page = general ? await prepareGeneralTurn(Boolean(browserEnabled)) : undefined;
       if (page === null || epoch !== acceptanceEpoch) return "blocked";
       const turnId = general ? await general.reserve() : undefined;
       if (general && !turnId) return "blocked";
@@ -1981,6 +1992,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(!general && interactionAnchor ? { interactionAnchor } : {}),
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         ...(sessionApprovedTools.length > 0 ? { sessionApprovedTools } : {}),
+        ...(browserEnabled && deps.browserControl?.enabled() ? {
+          browserScope: buildBrowserScope(
+            general || (!contextMismatched && sameLiveVideo) ? browserTarget : undefined,
+            page?.targets ?? [], page?.sources.length ?? 0, effectiveUserInput || text, requestHistory
+          )
+        } : {}),
         ...(mcpSelection?.enabled ? { mcpSelection } : {}),
         ...(noteExportTarget !== undefined ? { noteExportTarget } : {}),
         ...(noteDownloadSubdir ? { noteDownloadSubdir } : {}),

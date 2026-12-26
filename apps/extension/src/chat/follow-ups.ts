@@ -13,6 +13,7 @@ export interface RequestSelection {
   model: string;
   thinkingLevel: ReturnType<typeof resolveChatThinkingLevel>;
   webSearchEnabled: boolean;
+  browserEnabled?: boolean;
   mcpSelection: ChatMcpSelection | null;
   nativeVideo: NativeVideoContextPayload | null;
   contextKey: string;
@@ -49,6 +50,7 @@ function canAppend(item: PendingMessage, target: RequestSelection): boolean {
     selection.contextKey === target.contextKey && selection.providerId === target.providerId &&
     selection.model === target.model && selection.thinkingLevel === target.thinkingLevel &&
     selection.webSearchEnabled === target.webSearchEnabled &&
+    !selection.browserEnabled && !target.browserEnabled &&
     JSON.stringify(selection.mcpSelection) === JSON.stringify(target.mcpSelection) &&
     JSON.stringify(selection.nativeVideo) === JSON.stringify(target.nativeVideo);
 }

@@ -23,6 +23,7 @@ const LAYERS = [
   "ai",
   "asr",
   "bilibili",
+  "browser",
   "chat",
   "credential-transfer",
   "general",

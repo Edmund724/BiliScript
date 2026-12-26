@@ -75,7 +75,7 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
     current = id;
     pages = session.pages;
     window.biliscriptGeneralPanel = {
-      id, windowId,
+      id, windowId, currentTab: () => tabId,
       connect(next) {
         if (current !== id) return;
         view = next;
@@ -95,6 +95,7 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
     const url = new URL(chrome.runtime.getURL("side-panel.html"));
     url.searchParams.set("general", "chat");
     url.searchParams.set("sid", id);
+    if (openId) url.searchParams.set("history", "1");
     if (session.created && !selection && !openId) url.searchParams.set("share", String(target));
     const frame = document.createElement("iframe");
     frame.className = "general-chat-frame";

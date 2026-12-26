@@ -29,6 +29,7 @@ interface Session {
   reserved?: { port: Port; id: string };
   turn?: Turn;
   approved: Set<string>;
+  browser: boolean;
   deleted?: boolean;
   latest?: GeneralCommit;
 }
@@ -49,6 +50,7 @@ function isSessionMessage(raw: unknown): raw is GeneralClientMessage {
     return typeof raw.windowId === "number" && Number.isInteger(raw.windowId) && raw.windowId > 0 &&
       Boolean(parseConversationId(raw.sessionId));
   }
+  if (raw.action === "browser") return typeof raw.enabled === "boolean";
   if (raw.action === "draft") {
     return isRecord(raw.draft) && typeof raw.draft.text === "string" &&
       Array.isArray(raw.draft.images) && Array.isArray(raw.draft.attachments);
@@ -234,17 +236,24 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
       if (raw.action === "bind") {
         if (session || raw.sessionId !== id) return;
         session = sessions.get(id) ?? {
-          ports: new Map(), windows: new Set(), draft: null, approved: new Set()
+          ports: new Map(), windows: new Set(), draft: null, approved: new Set(), browser: false
         };
+        if (params.get("history") === "1" && !session.ports.size && !session.turn) session.browser = false;
         sessions.set(id, session);
         session.windows.add(raw.windowId);
         session.ports.set(port, raw.windowId);
-        post(port, { type: "bound", draft: session.draft, latest: session.latest ?? null });
+        post(port, { type: "bound", browser: session.browser, draft: session.draft, latest: session.latest ?? null });
         const turn = session.turn;
         if (turn) post(port, { type: "started", turnId: turn.id, view: turn.view, events: turn.events });
         return;
       }
       if (!session?.ports.has(port)) return;
+      if (raw.action === "browser") {
+        session.browser = raw.enabled;
+        if (!session.browser) void session.turn?.handler.receive({ action: "browser-disable" });
+        broadcast(session, { type: "browser", enabled: session.browser });
+        return;
+      }
       if (raw.action === "draft") {
         setDraft(session, raw.draft);
         broadcast(session, { type: "draft", draft: raw.draft }, port);
@@ -275,6 +284,7 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
       if (session.reserved?.port !== port || session.reserved.id !== turnId) return;
       delete session.reserved;
       if (raw.action !== "start" || raw.request.conversationId !== id || raw.record.conversation.id !== id) return;
+      if (!session.browser) delete raw.request.browserScope;
       const target = session;
       void lifetime.withTask(() => generate(target, port, raw));
     });

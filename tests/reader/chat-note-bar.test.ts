@@ -33,8 +33,8 @@ beforeEach(async () => {
   chatSessionStateForTests.contextData = { ...VIDEO_CONTEXT };
 });
 
-describe("+ 菜单五段聚合与菜单内视频笔记手风琴", () => {
-  it("底栏移除外露笔记胶囊，+ 按钮实名化并严格按五段定序，输入框占位符保持不变", () => {
+describe("+ 菜单工具聚合与菜单内视频笔记手风琴", () => {
+  it("底栏移除外露笔记胶囊，+ 按钮实名化并按工具顺序排列，输入框占位符保持不变", () => {
     document.body.innerHTML = buildChatTabBodyHtml("bilibili");
 
     const inputBar = document.getElementById(ids.readingChatInputBar)!;
@@ -45,8 +45,8 @@ describe("+ 菜单五段聚合与菜单内视频笔记手风琴", () => {
     expect(inputBar.querySelector(".chat-note-bar")).toBeNull();
     expect(inputBar.querySelector(".chat-note-split-pill")).toBeNull();
     expect(input.placeholder).toBe("聊聊这个视频，@ 引用，/ 调用技能");
-    expect(toolsBtn.title).toBe("添加文件、技能、笔记与联网");
-    expect(toolsBtn.getAttribute("aria-label")).toBe("添加文件、技能、笔记与联网");
+    expect(toolsBtn.title).toBe("添加文件、技能、笔记、联网与浏览器操作");
+    expect(toolsBtn.getAttribute("aria-label")).toBe("添加文件、技能、笔记、联网与浏览器操作");
 
     const orderedChildren = [...toolsMenu.children];
     expect(orderedChildren.map((el) => el.id || el.className)).toEqual([
@@ -56,6 +56,7 @@ describe("+ 菜单五段聚合与菜单内视频笔记手风琴", () => {
       ids.readingChatNoteBar,
       "chat-tools-divider",
       ids.readingChatWebSearchPill,
+      ids.readingChatBrowserPill,
       ids.readingChatMcpSection
     ]);
     expect(document.getElementById(ids.readingChatMcpSection)?.hidden).toBe(true);

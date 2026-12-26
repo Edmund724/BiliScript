@@ -11,7 +11,7 @@ function isPageCommand(value: unknown): value is BrowserPageCommand {
     case "snapshot":
       return true;
     case "resolve":
-      return typeof value.ref === "string";
+      return typeof value.ref === "string" && (value.action === "navigate" || value.action === "next");
     case "search":
       return typeof value.query === "string" && !!value.query.trim();
     case "interact":
@@ -44,7 +44,6 @@ class PageTask {
     this.clear();
     const text = snapshot(target => {
       const ref = "e" + ++sequence;
-      // 虚拟列表可能保留同一个按钮节点，却把整行换成另一条记录。
       const row = target.element.closest("li,tr,article,[role=row],[role=listitem]") || target.element;
       this.refs.set(ref, { ...target, row });
       this.changes.observe(row, { subtree: true, childList: true, characterData: true, attributeFilter: ["href", "aria-label", "aria-expanded"] });
@@ -134,13 +133,12 @@ async function run(command: BrowserPageCommand): Promise<BrowserPageReply> {
     case "snapshot":
       return task.read();
     case "resolve":
-      return success("", task.resolve(command.ref, "navigate").href);
+      return success("", task.resolve(command.ref, command.action).href);
     case "search": {
       const search = findSearch();
       if (!search) throw new PageError("当前网页没有可用的站内搜索框，请手动搜索。");
       task.clear();
       if (search.url) {
-        // 只交给后台新查询词，不能连同站点已有的隐藏字段和表单输入一起提交。
         search.url.searchParams.set(search.input.name, command.query);
         return success("", search.url.href);
       }
@@ -153,6 +151,8 @@ async function run(command: BrowserPageCommand): Promise<BrowserPageReply> {
     case "interact":
       await settle(() => task.interact(command));
       break;
+    default:
+      return command satisfies never;
   }
   if (tasks.get(taskId) !== task) throw new PageError("浏览任务已停止，请重新发起任务。");
   const canNavigate = command.op === "search" || command.action === "next";

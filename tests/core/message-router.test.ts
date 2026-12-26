@@ -239,7 +239,8 @@ describe("消息 router：来源名单单源（注册表 sender 标签派生）"
       "get-asr-runtime-config",
       "segment-cache",
       "offscreen-asr-active",
-      "offscreen-request-close"
+      "offscreen-request-close",
+      "browser-task"
     ]);
   });
 

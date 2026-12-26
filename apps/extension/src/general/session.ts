@@ -31,6 +31,7 @@ interface GeneralClientOptions {
   setStreaming: (active: boolean) => void;
   replay: () => void;
   onHistoryChange: () => void;
+  onBrowserChange: (enabled: boolean) => void;
 }
 
 async function prepareRecord(
@@ -62,7 +63,7 @@ async function prepareRecord(
 
 function isSessionReply(value: unknown): value is GeneralServerMessage {
   return isRecord(value) && typeof value.type === "string" &&
-    ["bound", "draft", "started", "event", "reserved", "committed", "closed"].includes(value.type);
+    ["browser", "bound", "draft", "started", "event", "reserved", "committed", "closed"].includes(value.type);
 }
 
 function sameDraft(a: GeneralDraft, b: GeneralDraft): boolean {
@@ -265,7 +266,11 @@ export function createGeneralSession(options: GeneralClientOptions) {
       async function receive(reply: GeneralServerMessage): Promise<void> {
         if (port !== channel) return;
         switch (reply.type) {
+          case "browser":
+            options.onBrowserChange(reply.enabled);
+            break;
           case "bound": {
+            options.onBrowserChange(reply.browser);
             window.clearTimeout(timer);
             const latest = reply.latest;
             if (latest && latest.summary.updatedAt > (chatSessionState.currentConversationMeta?.updatedAt ?? 0)) {
@@ -299,6 +304,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
             notifySaved(reply.commit);
             break;
           case "closed":
+            options.onBrowserChange(false);
             restore({ text: "", images: [], attachments: [] });
             dispose();
             break;
@@ -374,5 +380,12 @@ export function createGeneralSession(options: GeneralClientOptions) {
   }
 
   window.addEventListener("pagehide", dispose);
-  return { sessionId, windowId, bind, publish, reserve, release, turnPort, stopRemote, isRemote: () => Boolean(remote), dispose };
+  function setBrowser(enabled: boolean) {
+    if (port) send({ action: "browser", enabled });
+    else {
+      options.onBrowserChange(false);
+      ui.messagesNotice.show("对话连接已断开，请重新打开侧栏后再启用浏览器操作。", 4500);
+    }
+  }
+  return { sessionId, windowId, setBrowser, bind, publish, reserve, release, turnPort, stopRemote, isRemote: () => Boolean(remote), dispose };
 }

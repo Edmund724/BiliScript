@@ -30,7 +30,10 @@ export function createTemporaryTabs() {
     if (!entry) return;
     owned.delete(tabId);
     entry.controller.abort();
-    if (!owned.size) chrome.tabs.onUpdated.removeListener(onUpdate);
+    if (!owned.size) {
+      chrome.tabs.onUpdated.removeListener(onUpdate);
+      chrome.tabs.onRemoved.removeListener(detach);
+    }
     void save();
   }
 
@@ -39,7 +42,6 @@ export function createTemporaryTabs() {
   }
 
   chrome.tabs.onActivated.addListener(({ tabId }) => detach(tabId));
-  chrome.tabs.onRemoved.addListener(detach);
   chrome.tabs.onDetached.addListener(detach);
 
   const ready = (async () => {
@@ -74,7 +76,10 @@ export function createTemporaryTabs() {
     const tab = await chrome.tabs.create({ url: "about:blank", active: false, windowId });
     if (!tab.id || !unattended(tab, windowId)) throw new BrowserError(TAKEN);
     const entry = { tabId: tab.id, windowId, controller: new AbortController() };
-    if (!owned.size) chrome.tabs.onUpdated.addListener(onUpdate);
+    if (!owned.size) {
+      chrome.tabs.onUpdated.addListener(onUpdate);
+      chrome.tabs.onRemoved.addListener(detach);
+    }
     owned.set(tab.id, entry);
     try {
       await chrome.tabs.update(tab.id, { muted: true });

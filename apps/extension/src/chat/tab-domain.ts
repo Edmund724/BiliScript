@@ -58,6 +58,7 @@ import {
 } from "./chat-runtime.js";
 import type { SaveNoteActionResult } from "@biliscript/reader/chat/render/message-actions";
 import type { SlashSkillMeta } from "@biliscript/reader/chat/conversation-types";
+import type { BrowserControl } from "../browser/scope.js";
 import type { ChatMcpSelection } from "./mcp-prefs.js";
 import type { ExpandedSlashSkillTurn, SlashSkillDefinition } from "./slash-skills.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
@@ -209,6 +210,7 @@ export interface CreateChatTabDomainDeps {
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
   consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
+  browserControl?: BrowserControl;
   getMcpSelection?: () => ChatMcpSelection | null;
   resolveProviderOrigin?: (providerId: string) => string | null;
   resolveCurrentProviderOrigin?: () => Promise<string | null | undefined> | string | null | undefined;
@@ -699,6 +701,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.consumeAttachedSlashSkill !== undefined
       ? { consumeAttachedSlashSkill: deps.consumeAttachedSlashSkill }
       : {}),
+    ...(deps.browserControl ? { browserControl: deps.browserControl } : {}),
     ...(deps.getMcpSelection !== undefined ? { getMcpSelection: deps.getMcpSelection } : {}),
     isSessionClosed: deps.isSessionClosed,
     ...(deps.resolveProviderOrigin !== undefined ? { resolveProviderOrigin: deps.resolveProviderOrigin } : {}),

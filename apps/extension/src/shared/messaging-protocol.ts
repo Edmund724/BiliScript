@@ -7,6 +7,7 @@ import type {
 import type { AiProvider, CapturedVideoFrame, ImagePart, ProviderListEntry, SubtitleBodyItem, VideoFrameCaptureRequest } from "@biliscript/core/ai/types";
 import type { ToolApprovalDecision } from "@biliscript/core/ai/tool-registry";
 import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
+import type { BrowserScope, BrowserTaskOperation, BrowserTaskReply } from "../browser/protocol.js";
 import type { ChatMsg } from "../ai/ladder.js";
 import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
 import type { ChatMcpSelection } from "../chat/mcp-prefs.js";
@@ -1220,6 +1221,11 @@ export type ContentChunkLoadMessage = {
 };
 export type ContentChunkLoadResponse = { ok: true } | { ok: false; error?: string };
 
+export type BrowserHostMessage = { type: "browser-host" };
+export type BrowserHostResponse = { tabId: number };
+export type BrowserTaskMessage = { type: "browser-task"; taskId: string } & BrowserTaskOperation;
+export type BrowserTaskResponse = BrowserTaskReply;
+
 export type CrossVideoTabMessage = {
   type: "cross-video-tab";
 } & (
@@ -1298,6 +1304,8 @@ export type SidePanelTabEventResponse =
   | { ok: false; error?: string };
 
 export type BackgroundMessage =
+  | BrowserTaskMessage
+  | BrowserHostMessage
   | GetSettingsMessage
   | SaveSettingsMessage
   | ReadingFontMessage
@@ -1392,6 +1400,7 @@ export type OffscreenChatMessage = Pick<
 > & {
   action: "chat";
   supportsSteering?: boolean;
+  browserScope?: BrowserScope;
   providerId?: string;
   model?: string;
   conversationId?: string;
@@ -1499,6 +1508,7 @@ export type OffscreenCommunityFetchResultMessage =
 export type OffscreenChatPortMessage =
   | OffscreenChatMessage
   | OffscreenCompactHistoryMessage
+  | { action: "browser-disable" }
   | OffscreenStopMessage
   | OffscreenSteerResultMessage
   | OffscreenCostGuardConfirmMessage
@@ -2095,6 +2105,12 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   >({
     reply: "branch",
     shape: (message) => isNonEmptyStr(message.chunkId)
+  }),
+  "browser-host": registerBackgroundMessage<BrowserHostMessage, BrowserHostResponse>({ reply: "sync" }),
+  "browser-task": registerBackgroundMessage<BrowserTaskMessage, BrowserTaskResponse>({
+    reply: "async",
+    sender: "offscreen",
+    shape: message => isNonEmptyStr(message.taskId) && hasNonEmptyOp(message)
   }),
   "cross-video-tab": registerBackgroundMessage<
     CrossVideoTabMessage,

@@ -8,6 +8,7 @@ export interface GeneralChatView {
 export interface GeneralPanelLink {
   id: string;
   windowId: number;
+  currentTab(): number;
   connect(view: GeneralChatView): void;
   pagesChanged(pages: GeneralPage[]): void;
   open(id?: string): void;

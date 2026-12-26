@@ -26,6 +26,7 @@ export interface GeneralCommit {
 
 export type GeneralClientMessage =
   | { action: "bind"; windowId: number; sessionId: string }
+  | { action: "browser"; enabled: boolean }
   | { action: "draft"; draft: GeneralDraft }
   | { action: "reserve"; turnId: string; updatedAt: number }
   | { action: "release"; turnId: string }
@@ -33,7 +34,8 @@ export type GeneralClientMessage =
   | { action: "respond"; turnId: string; message: OffscreenChatPortMessage };
 
 export type GeneralServerMessage =
-  | { type: "bound"; draft: GeneralDraft | null; latest: GeneralCommit | null }
+  | { type: "browser"; enabled: boolean }
+  | { type: "bound"; draft: GeneralDraft | null; latest: GeneralCommit | null; browser: boolean }
   | { type: "draft"; draft: GeneralDraft }
   | { type: "reserved"; turnId: string; accepted: boolean }
   | { type: "started"; turnId: string; view: GeneralTurnView; events: ChatPortMessage[] }

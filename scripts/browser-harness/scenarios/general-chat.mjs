@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import path from "node:path";
+import { checkBrowserOperations } from "../browser-operations.mjs";
 import {
   CDP, artifactDir, attachPage, createWorkerSession, log, screenshot, waitFor, watchPage, withBrowser, writeEvidence
 } from "../harness.mjs";
@@ -8,6 +9,7 @@ const out = artifactDir(path.join("scenarios", "general-chat"));
 const checks = [];
 const errors = [];
 const requests = [];
+let browserRequests = 0;
 const compactionRequests = { calls: [], summaries: [] };
 const source = "https://api.deepseek.com/reading?private=page-secret#part";
 const html = `<!doctype html><meta charset="utf-8"><title>海洋观察</title>
@@ -284,7 +286,12 @@ try {
       await offscreen.send("Fetch.enable", { patterns: [{ urlPattern: "https://api.openai.com/*" }] });
       const release = Promise.withResolvers();
       let compaction;
+      let browse;
       offscreen.on("Fetch.requestPaused", ({ requestId, request }) => {
+        if (browse) {
+          browserRequests++;
+          return browse({ requestId, request });
+        }
         if (compaction) return compaction.respond({requestId, request});
         requests.push(request.postData || "");
         const data = { choices: [{ index: 0, delta: { content: "已收到问题 " + requests.length }, finish_reason: "stop" }] };
@@ -370,6 +377,9 @@ try {
       await screenshot(panel, path.join(out, "new-chat.png"));
       compaction = compactionFixture(offscreen);
       await checkCompaction(panel, compaction, worker, sourceId, other.id);
+      await checkBrowserOperations({
+        ctx, panel, cdp, worker, offscreen, listen: handler => { browse = handler; }, out, check, child, click, send
+      });
       const winId = await panel.evaluate("window.biliscriptGeneralPanel.windowId");
       await worker.evaluate(`chrome.sidePanel.close({windowId:${winId}})`);
       await waitFor("关闭最后一个视图后解除关联", () => worker.evaluate(`chrome.storage.session.get("generalChatSessions")
@@ -383,6 +393,6 @@ try {
     }
   });
 } finally {
-  await writeEvidence(out, { checks, errors, requestCount: requests.length + compactionRequests.calls.length,
+  await writeEvidence(out, { checks, errors, requestCount: requests.length + compactionRequests.calls.length + browserRequests,
     summaryCount: compactionRequests.summaries.length });
 }

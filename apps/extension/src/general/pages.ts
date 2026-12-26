@@ -34,7 +34,7 @@ async function sharingMode() {
   return mode === "auto" || mode === "manual" ? "manual" : undefined;
 }
 
-type ReadResult = { page: GeneralPage; body: PageText } | { error: string };
+type ReadResult = { page: GeneralPage; url: string; body: PageText } | { error: string };
 
 export function createGeneralPages({ root, input, notice, onChange, addImage }: GeneralPageOptions) {
   let pages: GeneralPage[] = [];
@@ -197,7 +197,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     const tab = await chrome.tabs.get(page.tabId).catch(() => null);
     if (signal.aborted) return { error: CHANGED };
     update(page.tabId, tab ?? undefined);
-    if (!tab) return { error: CLOSED };
+    if (!tab?.url) return { error: CLOSED };
     if (!matchesPage(page, tab, localPaths.get(page.tabId))) return { error: CHANGED };
     if (tab.pendingUrl || tab.discarded || tab.status === "loading") return { error: "请打开标签页并等待加载完成" };
     if (page.origin === "file:" && !await chrome.extension.isAllowedFileSchemeAccess()) return { error: FILE_ACCESS };
@@ -215,10 +215,10 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
       return { error: "没有可读取的正文，请改用框选截图或粘贴文字" };
     }
     update(page.tabId, latest);
-    return { page: current, body: { text: body.text, length: body.length } };
+    return { page: current, url: tab.url, body: { text: body.text, length: body.length } };
   }
 
-  async function prepare() {
+  async function prepare(browser = false) {
     const { signal } = view;
     while (!signal.aborted) {
       const selected = [...pages];
@@ -240,7 +240,9 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
       ])) return null;
       if (signal.aborted) return null;
       if (results.some(r => "body" in r && paused.has(r.page.tabId))) continue;
-      return { prompt, sources };
+      if (!browser) return { prompt, sources };
+      const targets = results.flatMap(result => "page" in result && result.page.url ? [{ ...result.page, url: result.url }] : []);
+      return { prompt, sources, targets };
     }
     return null;
   }

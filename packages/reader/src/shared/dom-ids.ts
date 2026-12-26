@@ -49,6 +49,7 @@ export const ids = {
   readingChatNativeVideoToggle: "biliscript-reading-chat-native-video-toggle",
   readingChatNativeVideoReason: "biliscript-reading-chat-native-video-reason",
   readingChatNativeVideoNotice: "biliscript-reading-chat-native-video-notice",
+  readingChatBrowserPill: "biliscript-reading-chat-browser-pill",
   readingChatWebSearchPill: "biliscript-reading-chat-web-search-pill",
   readingChatToolsBtn: "biliscript-reading-chat-tools-btn",
   readingChatToolsMenu: "biliscript-reading-chat-tools-menu",

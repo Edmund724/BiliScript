@@ -167,6 +167,7 @@ function classicContentScriptsOptions() {
     bundle: true,
     splitting: false,
     format: "iife",
+    charset: "utf8",
     platform: "browser",
     minify: true,
     sourcemap,

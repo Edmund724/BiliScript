@@ -1,6 +1,7 @@
 import { state } from "@biliscript/reader/state/page-state";
 import { parseConversationId } from "@biliscript/core/shared/brand";
 import { ensureConversationId } from "@biliscript/reader/chat/chat-state";
+import { createBrowserControl } from "../../browser/scope.js";
 import { generalPanel } from "../../general/panel-link.js";
 import {
   initGeneralComposer, connectGeneralComposer, captureGeneralScreenshot, generalDraftChanged
@@ -474,6 +475,9 @@ const atMentionsUi = createChatAtMentionsUi({
   surfaceStack
 });
 
+const browserControl = createBrowserControl(activeById(ids.readingChatBrowserPill, "button"), message => {
+  messagesNotice.show(message, 6500);
+});
 const chatMcpMenu = createChatMcpMenu({
   container: els.mcpSection,
   storage: chrome.storage.local,
@@ -799,6 +803,7 @@ const chatDomain = createChatTabDomain({
       (lastObservedConversationId !== "" && currentId !== lastObservedConversationId);
     lastObservedConversationId = currentId;
     if (switchedAway) {
+      if (!general) browserControl.sync(false);
       dictation.close();
       pendingQuote = null;
       chatQuoteUi.hidePop({ immediate: true });
@@ -938,6 +943,7 @@ const chatDomain = createChatTabDomain({
   expandSlashSkill: (skill, userInput) => expandSlashSkillTurn(skill, userInput, slashSkillContext()),
   getAvailableSlashSkills: () => slashSkillsUi.getAllSkills(),
   consumeAttachedSlashSkill: (expectedSkillId) => slashSkillsUi.consumeAttachedSkill(expectedSkillId),
+  browserControl,
   getMcpSelection: () => chatMcpMenu.getSelection(),
   onTurnCommitted: (info) => {
     const activeUrl = resolveActiveVideoUrl();
@@ -1791,6 +1797,7 @@ export function deactivateChatTabOverlays(): void {
 }
 
 export function closeChatSession(): void {
+  browserControl.sync(false);
   sessionGeneration += 1;
   sessionClosed = true;
   latestBatchSnapshot = null;

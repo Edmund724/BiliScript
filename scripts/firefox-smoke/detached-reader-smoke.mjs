@@ -369,12 +369,25 @@ async function startMockBilibiliProxy() {
           { title: "开篇", timestamp: "0:00", timestampSeconds: 0, summary: "Firefox 冒烟章节摘要" }
         ]
       });
-      const mid = Math.floor(payload.length / 2);
-      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: payload.slice(0, mid) } }] })}\n\n`);
-      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: payload.slice(mid) } }] })}\n\n`);
-      res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}\n\n`);
-      res.write("data: [DONE]\n\n");
-      res.end();
+      let raw = "";
+      req.setEncoding("utf8");
+      req.on("data", chunk => { raw += chunk; });
+      req.on("end", () => {
+        const body = JSON.parse(raw);
+        const send = (delta, finish_reason = null) => res.write("data: " + JSON.stringify({ choices: [{ delta, finish_reason }] }) + "\n\n");
+        const last = body.messages.at(-1);
+        if (last?.role === "user" && raw.includes("FX_READ_PAGE") && body.tools?.some(t => t.function?.name === "browser_snapshot")) {
+          send({tool_calls:[{index:0,id:"fx-read",type:"function",function:{name:"browser_snapshot", arguments:"{}"}}]});
+          send({}, "tool_calls");
+        } else {
+          const text = last?.role === "tool" && last.content.includes("FX_BROWSER_BODY") ? "已读网页 [1]" : payload;
+          const mid = Math.floor(text.length / 2);
+          send({ content: text.slice(0, mid) });
+          send({ content: text.slice(mid) });
+          send({}, "stop");
+        }
+        res.end("data: [DONE]\n\n");
+      });
       return;
     }
     res.writeHead(404, { "content-type": "application/json; charset=utf-8" });
@@ -1101,6 +1114,24 @@ export async function runDetachedReaderSmoke({
       Boolean(overviewState?.ok && deepseekCalls >= 1),
       { overviewState, deepseekCalls }
     );
+    stepTag = "browser-operation";
+    await findAndClick(client, "#biliscript-reading-tab-chat", "视频问答");
+    await client.executeSync('document.body.insertAdjacentHTML("afterbegin","<p>FX_BROWSER_BODY</p>")');
+    await findAndClick(client, ".chat-tools-btn", "打开工具菜单");
+    await waitFor("浏览器操作命中", () => client.executeSync(`
+      if (document.body.dataset.biliscriptReaderMode !== "1") return false;
+      const el = document.querySelector("#biliscript-reading-chat-browser-pill");
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && el.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2));`));
+    await findAndClick(client, "#biliscript-reading-chat-browser-pill", "开启浏览器操作");
+    await findAndClick(client, ".chat-tools-btn", "收起工具菜单");
+    const inputId = await findAndClick(client, "#biliscript-reading-chat-input", "提问输入框");
+    await client.send("WebDriver:ElementSendKeys", {id:inputId, text:"FX_READ_PAGE"});
+    await findAndClick(client, ".chat-send-btn", "发送查阅问题");
+    const browserSource = await waitFor("Firefox 查阅来源", () => client.executeSync(`
+      return document.querySelector(".chat-msg-assistant")?.innerText.includes("已读网页") &&
+        document.querySelector(".chat-browser-sources a")?.href;`));
+    record("fx-browser-snapshot-in-video-chat", browserSource.includes("www.bilibili.com/video/"), {browserSource});
     await findAndClick(client, "#biliscript-reading-tab-subtitle", "F1b-back-to-subtitle-tab");
     stepTag = "F1c-local-srt";
     await checkLocalSrt({ client, findAndClick, waitFor, record, profileDir });
@@ -1299,7 +1330,7 @@ export async function runDetachedReaderSmoke({
     record("fx-video-pip", videoPip.web === videoPip.browser && videoPip.restored, videoPip);
     stepTag = "F7-sidebar";
     await checkFirefoxSidebar({ client, findAndClick, waitFor, record, videoUrl: TEST_VIDEO_URL, otherVideoUrl: `https://www.bilibili.com/video/${PIP_BVID}/` });
-    const allOk = checks.length === 11 && checks.every((c) => c.ok);
+    const allOk = checks.length === 12 && checks.every((c) => c.ok);
     return {
       ok: allOk,
       status: allOk ? "passed" : "failed",

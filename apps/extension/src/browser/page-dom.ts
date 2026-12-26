@@ -9,9 +9,8 @@ const PRIVATE = [
   EXTENSION
 ].join(",");
 const OMIT = PRIVATE + ",form,input,textarea,select,option,datalist";
-const SENSITIVE = "input[type=password],input[autocomplete~=one-time-code],input[autocomplete*=cc-],input[autocomplete~=current-password]";
+const SENSITIVE = "input[type=password],input[name*=captcha i],input[autocomplete~=one-time-code],input[autocomplete*=cc-],input[autocomplete~=current-password]";
 const BLOCKED = /登录|登出|退出|注册|支付|结算|付款|购买|订阅|删除|点赞|收藏|关注|投币|提交|举报|发送|下单|充值|下载|\b(?:sign\s*(?:in|out|up)|log\s*(?:in|out)|register|pay|buy|checkout|subscribe|delete|submit|send|download)\b/i;
-const MUTATION = /(?:^|[/?&=_-])(?:delete|remove|unsubscribe|follow|unfollow|vote|like|buy|purchase|refund|submit|send|download)(?:$|[/?&=_-])/i;
 const LIMIT = 6000;
 
 export class PageError extends Error {}
@@ -40,7 +39,7 @@ export function checkPage(url: string) {
   if (window.top !== window || location.href !== url || !isBrowsable(url) || !document.body || document.body.closest(PRIVATE) || !isPageDocument(document)) {
     throw new PageError("网页地址或文档已变化，请重新选择网页。");
   }
-  if (/^(?:登录|注册|支付|结算|收银台|付款|sign in|log in|checkout|payment)(?:\s|[·|_-]|$)/i.test(document.title.trim()) ||
+  if (/^(?:登录|注册|支付|结算|收银台|付款|验证码|人机验证|安全验证|captcha|sign in|log in|checkout|payment)(?:\s|[·|_-]|$)/i.test(document.title.trim()) ||
       Array.from(document.querySelectorAll(SENSITIVE)).some(displayed)) {
     throw new PageError("网页包含登录、验证或支付信息，请手动处理后选择其他页面。");
   }
@@ -70,7 +69,6 @@ export function identify(element: HTMLElement): Target | null {
   if (element instanceof HTMLAnchorElement) {
     const raw = element.getAttribute("href")?.trim();
     if (!raw || raw.startsWith("#") || element.hasAttribute("download") || !isBrowsable(element.href)) return null;
-    if (MUTATION.test(element.pathname + element.search)) return null;
     return { element, label, action: "navigate", href: element.href };
   }
   if (element.parentElement instanceof HTMLDetailsElement && element.tagName === "SUMMARY") {
@@ -99,7 +97,7 @@ export function findSearch(): Search | null {
     const action = form.getAttribute("action") || location.href;
     if (!URL.canParse(action, document.baseURI)) continue;
     const url = new URL(action, document.baseURI);
-    if (url.origin !== location.origin || !isBrowsable(url.href) || MUTATION.test(url.pathname)) continue;
+    if (url.origin !== location.origin || !isBrowsable(url.href)) continue;
     url.search = "";
     url.hash = "";
     return { input, url };
@@ -111,7 +109,6 @@ function inView(box: DOMRect) {
   return box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight;
 }
 
-// 长段落常只有一个文本节点，按实际换行位置截取当前视口。
 function offsetAt(range: Range, node: Text, y: number) {
   let low = 0;
   let high = node.length;

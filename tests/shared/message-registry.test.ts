@@ -76,6 +76,8 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "content-style-remove": "branch",
   "content-style-read": "branch",
   "content-chunk-load": "branch",
+  "browser-host": "sync",
+  "browser-task": "async",
   "cross-video-tab": "async",
   "capture-visible-tab": "async",
   "side-panel-open-request": "branch",
@@ -94,6 +96,7 @@ const SHAPE_REGISTERED_TYPES = [
   "ai-providers-save",
   "asr-providers-delete",
   "asr-providers-save",
+  "browser-task",
   "capture-visible-tab",
   "check-optional-permission",
   "check-provider-origin",
@@ -181,7 +184,8 @@ describe("SW 消息注册表：来源登记与 offscreen 名单派生", () => {
       "get-asr-runtime-config",
       "segment-cache",
       "offscreen-asr-active",
-      "offscreen-request-close"
+      "offscreen-request-close",
+      "browser-task"
     ]);
   });
 

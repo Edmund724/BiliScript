@@ -52,6 +52,7 @@ import {
   type ManageVideoNotesExecutionResult
 } from "../ai/manage-video-notes-tool.js";
 import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
+import { createBrowserTools, isBrowserScope } from "../browser/tools.js";
 import { isChatMcpSelectionPayload } from "../chat/mcp-prefs.js";
 import type {
   OffscreenChatMessage,
@@ -190,6 +191,7 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
       (typeof raw.playbackCursorSeconds === "number" && Number.isFinite(raw.playbackCursorSeconds))) &&
     (raw.sessionApprovedTools === undefined ||
       (Array.isArray(raw.sessionApprovedTools) && raw.sessionApprovedTools.every((item) => typeof item === "string"))) &&
+    (raw.browserScope === undefined || isBrowserScope(raw.browserScope)) &&
     (raw.mcpSelection === undefined || isChatMcpSelectionPayload(raw.mcpSelection)) &&
     (raw.noteExportTarget === undefined ||
       raw.noteExportTarget === "download" ||
@@ -207,6 +209,8 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
     return null;
   }
   switch (raw.action) {
+    case "browser-disable":
+      return { action: "browser-disable" };
     case "stop":
       return { action: "stop" };
     case "steer-result":
@@ -1070,6 +1074,7 @@ export function attachOffscreenChatPort(
 
 export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOffscreenChatPortDeps) {
   const session = new TurnSession(deps.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS);
+  let activeBrowser: ReturnType<typeof createBrowserTools> | undefined;
 
   const postCompactHistoryFailure = (conversationId: string): void => {
     safePostMessage(port, {
@@ -1152,6 +1157,9 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
       case "compact-history":
         void handleCompactHistory(msg);
         return;
+      case "browser-disable":
+        await activeBrowser?.close();
+        return;
       case "stop":
         session.abort("user-stop");
         return;
@@ -1210,6 +1218,9 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
     );
 
     const turn = session.begin();
+    const browser = msg.turnKind === "user" && msg.browserScope
+      ? createBrowserTools(msg.browserScope, turn.signal) : undefined;
+    activeBrowser = browser;
 
     try {
       const webSearchRequested = msg.webSearchEnabled === true;
@@ -1302,6 +1313,7 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
         return;
       }
       const extraTools: ToolDescriptor<ToolStatusPayload>[] = [
+        ...(browser?.tools ?? []),
         ...(crossVideoBundle?.descriptors ?? []),
         ...(extraToolsFromDeps ?? [])
       ];
@@ -1469,6 +1481,10 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
           upstreamEndedAt,
           stopLatencyMs: Math.max(0, upstreamEndedAt - cancelRequestedAt)
         });
+      }
+      if (browser) {
+        if (activeBrowser === browser) activeBrowser = undefined;
+        await browser.close();
       }
       turn.finish();
     }

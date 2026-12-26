@@ -52,8 +52,8 @@ export function connectGeneralComposer(link: GeneralPanelLink): void {
   if (share > 0) void pages.addCurrent(share).catch(() => editor.notice("当前页无法共享，请用 @ 重新选择网页。"));
 }
 
-export function prepareGeneralTurn() {
-  return pages.prepare();
+export function prepareGeneralTurn(browser: boolean) {
+  return pages.prepare(browser);
 }
 
 export function captureGeneralScreenshot() {

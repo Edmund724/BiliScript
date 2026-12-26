@@ -1,8 +1,9 @@
 import { isBrowsable } from "@biliscript/core/shared/external-host";
+import type { BrowserTaskMessage } from "../shared/messaging-protocol.js";
 import { isRecord } from "@biliscript/core/shared/record";
 import type { HostPermissionHandlers } from "../core/host-permission-handlers.js";
 import type {
-  BrowserAction, BrowserPageCommand, BrowserPageReply, BrowserSnapshot, BrowserTarget, BrowserTaskMessage, BrowserTaskReply
+  BrowserAction, BrowserPageCommand, BrowserPageReply, BrowserSnapshot, BrowserTarget, BrowserTaskReply
 } from "./protocol.js";
 import { BrowserError, createTemporaryTabs, loadDocument, TAKEN, type TemporaryTab } from "./tabs-session.js";
 
@@ -51,8 +52,7 @@ async function bind(target: BrowserTarget): Promise<Page | undefined> {
   if (!/^(?:current|p\d+)$/.test(target.page) || !isBrowsable(target.url)) return;
   const tab = await chrome.tabs.get(target.tabId).catch(() => null);
   if (!tab?.url || tab.incognito || !tab.windowId || tab.pendingUrl || !isBrowsable(tab.url)) return;
-  const url = new URL(tab.url);
-  if (tab.url !== target.url && (target.page === "current" || url.origin + url.pathname !== target.url)) return;
+  if (tab.url !== target.url) return;
   return { page: target.page, tabId: target.tabId, windowId: tab.windowId, url: tab.url };
 }
 
@@ -190,7 +190,7 @@ export function createBrowserTasks(permissions: Pick<HostPermissionHandlers, "re
       if (link) return snapshot(task, await open(task, link));
       if (!/^e\d+$/.test(action.ref)) throw new BrowserError(INVALID);
       const source = getPage(task, action.page);
-      const resolved = await call(task, source, { op: "resolve", ref: action.ref });
+      const resolved = await call(task, source, { op: "resolve", ref: action.ref, action: "navigate" });
       if (!resolved.href) throw new BrowserError(INVALID);
       return snapshot(task, await open(task, resolved.href, source));
     }
@@ -204,7 +204,14 @@ export function createBrowserTasks(permissions: Pick<HostPermissionHandlers, "re
     }
     const page = getPage(task, action.page);
     if (action.op === "snapshot") return snapshot(task, page);
-    if (action.action === "next" && !page.temp) throw new BrowserError("原页不能用按钮翻页，请改用下一页链接。");
+    if (action.action === "next" && !page.temp) {
+      if (!action.ref) throw new BrowserError(INVALID);
+      await call(task, page, { op: "resolve", ref: action.ref, action: "next" });
+      const copy = await open(task, page.url, page);
+      if (copy.url !== page.url) throw new BrowserError(CHANGED);
+      const result = await snapshot(task, copy);
+      return { ...result, text: "为保留原页已打开后台副本。尚未翻页，请核对副本内容后用新编号翻页。\n" + result.text };
+    }
     return snapshot(task, page, { op: "interact", action: action.action, ...(action.ref ? { ref: action.ref } : {}) });
   }
 
@@ -237,6 +244,7 @@ export function createBrowserTasks(permissions: Pick<HostPermissionHandlers, "re
         return { ok: true };
       }
       if (!task) throw new BrowserError(STOPPED);
+      if (message.op === "active") return { ok: true };
       if (task.busy) throw new BrowserError("网页操作尚未结束，请等待本次操作完成。");
       task.busy = true;
       try {
