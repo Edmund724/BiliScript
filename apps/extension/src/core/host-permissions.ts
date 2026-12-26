@@ -29,6 +29,7 @@ export {
 };
 
 export const PERMISSION_GRANT_PAGE_PATH = "entry/permission-grant.html" as const;
+export const MICROPHONE_GRANT_PORT_NAME = "dictation-grant" as const;
 export const PERMISSION_GRANT_KEEPALIVE_PORT_NAME = "permission-grant-keepalive" as const;
 export const ALL_URLS_MATCH_PATTERN = "<all_urls>" as const;
 export const SCREENSHOT_CAPTURE_PERMISSION_DENIED_MESSAGE = "未授予页面截图权限，已取消截图提问";

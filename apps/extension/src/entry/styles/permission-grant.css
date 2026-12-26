@@ -100,6 +100,20 @@ body.grant-page {
   min-width: 0;
 }
 
+body.grant-microphone {
+  padding: var(--biliscript-space-sm);
+}
+
+.grant-microphone .grant-brand,
+.grant-microphone .grant-btn[hidden] {
+  display: none;
+}
+
+.grant-microphone .grant-shell {
+  justify-content: space-between;
+  padding: var(--biliscript-space-md) var(--bs-gutter);
+}
+
 .grant-logo {
   flex-shrink: 0;
 }

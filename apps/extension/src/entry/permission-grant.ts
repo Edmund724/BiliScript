@@ -6,6 +6,7 @@ import {
   formatPermissionRequestError,
   optionalPermissionDeniedErrorMessage,
   parsePermissionGrantParams,
+  MICROPHONE_GRANT_PORT_NAME,
   PERMISSION_GRANT_KEEPALIVE_PORT_NAME,
   PERMISSION_GRANT_PAGE_PATH,
   permissionDeniedErrorMessage,
@@ -159,14 +160,20 @@ function describeOptionalPermission(permission: OptionalApiPermission): string {
 }
 
 function bindMicrophoneGrant(allow: HTMLButtonElement, cancel: HTMLButtonElement, reason: Element): void {
+  const port = chrome.runtime.connect({ name: MICROPHONE_GRANT_PORT_NAME });
   const close = () => window.close();
+  port.onDisconnect.addListener(close);
   cancel.addEventListener("click", close);
   window.addEventListener("keydown", event => {
     if (event.key === "Escape") close();
   });
+  const prompt = "在浏览器中点「允许」后立即开始录音。";
+  reason.textContent = prompt;
+  allow.hidden = true;
 
   function showBlocked(): void {
-    reason.textContent = "麦克风已被阻止。请在设置中允许访问，再回到侧栏录音。";
+    reason.textContent = "麦克风已被阻止，请在设置中允许后重试。";
+    allow.hidden = false;
     allow.textContent = "打开设置";
     allow.onclick = async () => {
       const url = "chrome://settings/content/siteDetails?site=" + encodeURIComponent(location.origin);
@@ -179,34 +186,29 @@ function bindMicrophoneGrant(allow: HTMLButtonElement, cancel: HTMLButtonElement
     };
   }
 
-  const permission = navigator.permissions.query({ name: "microphone" });
-  void permission.then(status => {
-    if (status.state === "denied") showBlocked();
-  });
-  reason.textContent = "授权后，回到侧栏再点一次麦克风开始录音。";
-  allow.textContent = "申请权限";
-  allow.onclick = async event => {
-    if (!event.isTrusted) return;
-    allow.disabled = true;
-    allow.setAttribute("aria-busy", "true");
-    allow.textContent = "等待授权…";
+  const blocked = async () => (await navigator.permissions.query({ name: "microphone" })).state === "denied";
+  async function request(): Promise<void> {
+    allow.hidden = true;
+    reason.textContent = prompt;
+    if (await blocked()) return showBlocked();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       for (const track of stream.getTracks()) track.stop();
-      close();
+      port.postMessage("granted");
     } catch (error) {
-      allow.disabled = false;
-      allow.removeAttribute("aria-busy");
-      if ((await permission).state === "denied") {
-        showBlocked();
-        return;
-      }
+      if (await blocked()) return showBlocked();
       reason.textContent = error instanceof DOMException && error.name === "NotAllowedError"
-        ? "未获得麦克风权限，请重试并在浏览器提示中选择「允许」。"
-        : "无法使用麦克风，请检查设备连接和系统麦克风权限后重试。";
+        ? "未获得麦克风权限，请重试并选择「允许」。"
+        : "无法使用麦克风，请检查设备和系统权限。";
+      allow.hidden = false;
       allow.textContent = "重试";
+      allow.onclick = request;
     }
-  };
+  }
+
+  port.onMessage.addListener(message => {
+    if (message === "request") void request();
+  });
 }
 
 export function initPermissionGrantPage(search = globalThis.location?.search ?? ""): void {
@@ -226,7 +228,8 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
 
   if (search === "?microphone=1" && __BILISCRIPT_TARGET__ === "chromium" && titleEl && reasonEl) {
     document.title = "BiliScript｜麦克风授权";
-    titleEl.textContent = "允许 BiliScript 使用麦克风";
+    document.body.classList.add("grant-microphone");
+    titleEl.textContent = "使用麦克风";
     originsList.remove();
     bindMicrophoneGrant(allowBtn, cancelBtn, reasonEl);
     return;

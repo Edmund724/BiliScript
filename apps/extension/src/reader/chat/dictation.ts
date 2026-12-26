@@ -3,7 +3,7 @@ import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { dispatchCrossDocEvent } from "@biliscript/reader/shared/cross-doc";
 import { confirmDialog, dismissConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { prepareDictation, confirmDictation, transcribeDictation } from "../../asr/dictation-client.js";
-import { PERMISSION_GRANT_PAGE_PATH } from "../../core/host-permissions.js";
+import { MICROPHONE_GRANT_PORT_NAME, PERMISSION_GRANT_PAGE_PATH } from "../../core/host-permissions.js";
 import { generalPanel } from "../../general/panel-link.js";
 import { recordDictation } from "../window/dictation-bridge.js";
 import { LIVE_BUSY, type CaptureUpdate } from "./dictation-capture.js";
@@ -39,19 +39,52 @@ function formatTime(seconds: number): string {
   return pad(Math.floor(seconds / 60)) + ":" + pad(seconds % 60);
 }
 
-async function openMicrophoneGrant(signal: AbortSignal): Promise<void> {
+async function requestMicrophoneGrant(signal: AbortSignal): Promise<boolean> {
   const url = chrome.runtime.getURL(PERMISSION_GRANT_PAGE_PATH + "?microphone=1");
-  try {
-    const [existing] = await chrome.tabs.query({ url });
-    if (signal.aborted) return;
-    if (existing?.windowId !== undefined) {
-      await chrome.windows.update(existing.windowId, { focused: true });
-      return;
-    }
-    await chrome.windows.create({ url, type: "popup", width: 460, height: 320, focused: true });
-  } catch {
-    throw new Error("无法打开麦克风授权窗口，请重新打开侧栏后重试。");
-  }
+  const popup = chrome.windows.create({ url, type: "popup", width: 380, height: 190, focused: true });
+  return new Promise<boolean>((resolve, reject) => {
+    let windowId: number | undefined;
+    const cleanup = () => {
+      chrome.runtime.onConnect.removeListener(connect);
+      chrome.windows.onRemoved.removeListener(removed);
+      signal.removeEventListener("abort", cancel);
+    };
+    const finish = (granted: boolean) => {
+      cleanup();
+      resolve(granted);
+    };
+    const cancel = () => {
+      if (windowId !== undefined) void chrome.windows.remove(windowId).catch(() => {});
+      finish(false);
+    };
+    const removed = (id: number) => {
+      if (id === windowId) finish(false);
+    };
+    const connect = (port: chrome.runtime.Port) => {
+      if (port.name !== MICROPHONE_GRANT_PORT_NAME || port.sender?.id !== chrome.runtime.id || port.sender.url !== url) return;
+      void popup.then(win => {
+        if (signal.aborted || win.id === undefined || port.sender?.tab?.windowId !== win.id) return;
+        port.onDisconnect.addListener(() => finish(false));
+        port.onMessage.addListener(message => {
+          if (message !== "granted") return;
+          finish(true);
+          port.disconnect();
+        });
+        port.postMessage("request");
+      }).catch(cancel);
+    };
+    chrome.runtime.onConnect.addListener(connect);
+    chrome.windows.onRemoved.addListener(removed);
+    void popup.then(win => {
+      if (win.id === undefined) throw new Error();
+      windowId = win.id;
+      if (signal.aborted) cancel();
+      else signal.addEventListener("abort", cancel, { once: true });
+    }).catch(() => {
+      cleanup();
+      reject(new Error("无法打开麦克风授权窗口，请重新打开侧栏后重试。"));
+    });
+  });
 }
 
 async function decodeClip(audio: Blob, seconds: number): Promise<Float32Array> {
@@ -244,9 +277,12 @@ export function createChatDictation(deps: DictationDeps) {
         const permission = await navigator.permissions.query({ name: "microphone" });
         if (!ownsDraft(session)) return;
         if (permission.state !== "granted") {
-          await openMicrophoneGrant(signal);
-          if (current === session) close();
-          return;
+          show(session, "preparing", "正在等待麦克风授权…");
+          const granted = await requestMicrophoneGrant(signal);
+          if (!granted) {
+            if (current === session) close(true);
+            return;
+          }
         }
       }
       if (!ownsDraft(session)) return;
