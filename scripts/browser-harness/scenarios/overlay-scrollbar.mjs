@@ -244,12 +244,38 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await run("chat.replaceChildren()");
     await until("清空轮次", "nav.hidden");
     check("切换会话清除历史预览", await run("!nav.textContent"));
-    await run(`chat.innerHTML = user("唯一提问") + reply("<p>回答</p>")`);
+    await run(`chat.innerHTML = user("WASM是什么") + reply("<p>回答</p>")`);
     await until("单轮消息同步", "nav.querySelectorAll('button').length === 1");
     check("单轮消息隐藏刻度条", await run("nav.hidden && nav.offsetWidth === 0"));
-    await run(`chat.insertAdjacentHTML("beforeend", user("第二提问") + reply("<p>回答</p>"))`);
+    await run(`chat.insertAdjacentHTML("beforeend", user("S3又是什么") + reply("<p>回答</p>"))`);
     await until("双轮消息显示刻度条", "!nav.hidden && nav.querySelectorAll('button').length === 2");
     check("双轮消息显示刻度条", await run("nav.offsetWidth === 32 && !!nav.querySelector('[aria-current]')"));
+    const shortDot = await run("center(nav.querySelector('button'))");
+    await pointer("mouseMoved", shortDot.x, shortDot.y);
+    await until("展开短问题预览", "nav.hasAttribute('data-open')");
+    const short = await run(`
+      const labels = [...nav.querySelectorAll("button span")];
+      const first = labels[0].parentElement;
+      const start = first.getBoundingClientRect().left + parseFloat(getComputedStyle(first).paddingLeft);
+      ({
+        width: nav.offsetWidth,
+        extra: Math.min(...labels.map(el => el.getBoundingClientRect().left)) - start,
+        fits: labels.every(el => el.scrollWidth === el.clientWidth),
+        hit: first.contains(document.elementFromPoint(${shortDot.x}, ${shortDot.y}))
+      })
+    `);
+    check("短问题预览按内容收窄且保留右侧热区", Math.abs(short.extra) < 1 && short.fits && short.hit, short);
+    await screenshot(cdp, path.join(out, "short-turns.png"));
+    await pointer("mouseMoved", 2, 2);
+    await run(`chat.insertAdjacentHTML("beforeend", user("请详细说明".repeat(12)))`);
+    await until("长问题同步", "nav.querySelectorAll('button').length === 3");
+    await run("nav.focus()");
+    const wide = await run(`
+      const lastLabel = nav.querySelector("button:last-child span");
+      ({ width: nav.offsetWidth, clipped: lastLabel.scrollWidth > lastLabel.clientWidth })
+    `);
+    check("长问题预览限制宽度并截断文本", wide.width === 240 && wide.clipped, wide);
+    await key("Escape", 27);
     const stamp = await run(`
       chat.innerHTML = reply('<p style="padding:130px 0 500px">重点见 [01:15]</p>');
       const subtitles = [{ from: 70, to: 80, content: "滚动后的字幕" }];

@@ -20,7 +20,7 @@
 
   .chat-turns[data-open] {
     pointer-events: auto;
-    width: 240px;
+    width: max-content;
     background: var(--biliscript-reader-card);
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-lg);

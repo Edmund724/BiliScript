@@ -103,7 +103,7 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     nav.hidden = turns.length < 2 || !messages.clientHeight;
     nav.style.left = `${messages.offsetLeft + messages.clientWidth - 12}px`;
     nav.style.top = `${messages.offsetTop + messages.clientHeight / 2}px`;
-    nav.style.maxWidth = `${Math.max(0, messages.clientWidth - 20)}px`;
+    nav.style.maxWidth = `${Math.min(240, Math.max(0, messages.clientWidth - 20))}px`;
     list.style.maxHeight = `${Math.max(0, messages.clientHeight - 36)}px`;
     if (nav.hidden) close();
     else markCurrent();
