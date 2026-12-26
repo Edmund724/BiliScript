@@ -544,9 +544,15 @@ try {
       check("未选网页时不占用输入框上方空间", await panel.evaluate(child('d.querySelector(".general-page-bar").offsetHeight === 0')));
       await screenshot(panel, path.join(out, "new-chat.png"));
       await checkRegeneration(panel, cdp);
+      const deletedId = await panel.evaluate("window.biliscriptGeneralPanel.id");
       await click(panel, "#biliscript-reading-chat-more-btn");
-      await click(panel, "#biliscript-reading-chat-new-btn");
-      await waitFor("切换到空白对话", () => panel.evaluate(child('!!input && !d.querySelector(".chat-msg, .general-page-chip")')));
+      await click(panel, "#biliscript-reading-chat-history-btn");
+      await click(panel, `.chat-history-remove[data-id="${deletedId}"]`);
+      await waitFor("删除当前会话后新对话就绪", () => panel.evaluate(child(`window.biliscriptGeneralPanel?.id !== "${deletedId}" &&
+        !!input?.getClientRects().length && !!d.querySelector(".general-page-bar")`)), { timeoutMs: 5000 });
+      check("删除当前会话后自动打开空白对话", await panel.evaluate(child(
+        '!input.value && !d.querySelector(".chat-msg, .general-page-chip")'
+      )));
       compaction = compactionFixture(offscreen);
       await checkCompaction(panel, compaction, worker, sourceId, other.id);
       await checkBrowserOperations({

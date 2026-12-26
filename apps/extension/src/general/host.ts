@@ -107,9 +107,15 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
     if (info.windowId === windowId && info.tabId !== tabId) void show(info.tabId, undefined, undefined, true).catch(showError);
   };
   const refresh = (changes: Record<string, chrome.storage.StorageChange>, area: chrome.storage.AreaName) => {
-    if (!pending && area === "session" && changes[GENERAL_SESSIONS] && tabId) {
-      void show(tabId, undefined, undefined, true).catch(showError);
+    const change = changes[GENERAL_SESSIONS];
+    if (pending || area !== "session" || !change || !tabId) return;
+    const hasCurrent = (sessions: unknown) =>
+      Array.isArray(sessions) && sessions.some(session => session?.id === current);
+    if (hasCurrent(change.oldValue) && !hasCurrent(change.newValue)) {
+      window.biliscriptGeneralPanel?.open();
+      return;
     }
+    void show(tabId, undefined, undefined, true).catch(showError);
   };
   const dispose = listenGeneralPanel(windowId, intent => {
     void show(intent.tabId, intent.selectionText, intent.conversationId).catch(showError);
