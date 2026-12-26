@@ -2,16 +2,20 @@ package com.biliscript.android.ui.onboarding
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
@@ -32,15 +40,13 @@ import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.settings.PRESET_ROUTE_PREFIX
-import com.biliscript.android.ui.settings.SettingsEntryRow
-import com.biliscript.android.ui.settings.SettingsRowDivider
-import com.biliscript.android.ui.theme.BiliMenuTextIndent
+import com.biliscript.android.ui.theme.BiliAppIcon
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.BiliSurfaceCard
+import com.biliscript.android.ui.theme.BiliSegmentedListItem
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import kotlinx.coroutines.launch
 
@@ -108,14 +114,17 @@ internal fun OnboardingScreen(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
-                Text(
-                    text = "用字幕总结 B 站视频",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = colors.textPrimary,
-                    textAlign = TextAlign.Center
-                )
+                BiliAppIcon(Modifier.padding(bottom = BiliScriptSpacing.related))
+                FlowRow(
+                    modifier = Modifier.semantics(mergeDescendants = true) { heading() },
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related, Alignment.CenterHorizontally)
+                ) {
+                    val titleStyle = MaterialTheme.typography.displayMediumEmphasized
+                    Text("用字幕总结", style = titleStyle, color = colors.textPrimary)
+                    Text("B 站视频", style = titleStyle, color = colors.textPrimary)
+                }
                 Text(
                     text = "粘贴视频链接，或从 B 站分享给 BiliScript。",
                     style = MaterialTheme.typography.bodyMedium,
@@ -123,38 +132,51 @@ internal fun OnboardingScreen(
                     textAlign = TextAlign.Center
                 )
             }
-            BiliSurfaceCard(contentPadding = PaddingValues(0.dp)) {
-                SettingsEntryRow(
-                    icon = R.drawable.ms_auto_awesome,
+            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                BiliSegmentedListItem(
+                    index = 0,
+                    count = 2,
                     title = "配置 AI · API Key",
-                    subtitle = "",
-                    statusText = when {
+                    onClick = ::openAiProvider,
+                    enabled = !completing && !loadingPreset,
+                    modifier = Modifier.semantics { if (loadingPreset) stateDescription = "正在读取 AI 平台列表" },
+                    subtitle = when {
                         configured -> "已配置"
                         providers.isNotEmpty() -> "待完善"
                         else -> ""
                     },
-                    enabled = !completing && !loadingPreset,
-                    onClick = ::openAiProvider
-                )
-                SettingsRowDivider()
+                    leadingContent = { Icon(painterResource(R.drawable.ms_auto_awesome), null) }
+                ) {
+                    if (loadingPreset) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(painterResource(R.drawable.ms_keyboard_arrow_right), null)
+                    }
+                }
+                val accountIcon: @Composable () -> Unit = { Icon(painterResource(R.drawable.ms_person), null) }
                 if (account is AuthAccountState.Authenticated) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                            .padding(start = BiliMenuTextIndent, end = BiliScriptSpacing.group),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    SegmentedListItem(
+                        shapes = ListItemDefaults.segmentedShapes(1, 2),
+                        colors = ListItemDefaults.segmentedColors(
+                            containerColor = colors.card,
+                            leadingContentColor = colors.tintedAccentText
+                        ),
+                        leadingContent = accountIcon,
+                        trailingContent = { BiliStatusDot(label = "已登录", tone = BiliStatusTone.SUCCESS) }
                     ) {
-                        Text("B 站账号", style = BiliScriptTheme.typography.emphasizedBody)
-                        BiliStatusDot(label = "已登录", tone = BiliStatusTone.SUCCESS)
+                        Text("B 站账号", style = MaterialTheme.typography.bodyLargeEmphasized)
                     }
                 } else {
-                    SettingsEntryRow(
-                        icon = R.drawable.ms_person,
+                    BiliSegmentedListItem(
+                        index = 1,
+                        count = 2,
                         title = "登录 B 站",
-                        subtitle = "",
                         enabled = !completing && !loadingPreset,
+                        leadingContent = accountIcon,
                         onClick = onOpenAuthLogin
-                    )
+                    ) {
+                        Icon(painterResource(R.drawable.ms_keyboard_arrow_right), null)
+                    }
                 }
             }
             BiliPrimaryButton(
@@ -162,6 +184,7 @@ internal fun OnboardingScreen(
                 onClick = ::finishOnboarding,
                 enabled = !loadingPreset,
                 busy = completing,
+                minHeight = ButtonDefaults.MediumContainerHeight,
                 modifier = Modifier.fillMaxWidth().testTag("onboarding_finish_button")
             )
             errorMessage?.let {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -17,9 +18,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -113,8 +116,13 @@ class DiagramWidgetsTest {
             BiliScriptTheme(ReaderThemeMode.DARK, ReaderPalette.FLYME) { ChatPanel(input.value) }
         }
         waitForText("访问网关")
-        compose.onNodeWithContentDescription("缓存策略")
-            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(1f)) }
+        val slider = compose.onNodeWithContentDescription("缓存策略")
+        slider.performSemanticsAction(SemanticsActions.RequestFocus)
+            .performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNodeWithText("直接读取缓存").assertExists()
+        slider.performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.onNodeWithText("访问网关").assertExists()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(1f)) }
         compose.onNodeWithText("直接读取缓存").assertExists()
         compose.onNodeWithContentDescription("浏览器 → 缓存").assertExists()
         compose.onNodeWithContentDescription("跳转到 02:05").assertDoesNotExist()

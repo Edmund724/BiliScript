@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.AlertDialog
@@ -339,13 +340,13 @@ internal fun SettingsToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = BiliScriptTouchMin)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
             .then(if (searchKey != null) Modifier.settingsSearchAnchor(searchKey) else Modifier)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .clickable(enabled = enabled, role = Role.Switch) {
-                haptic.performToggleFeedback(!checked)
-                onCheckedChange(!checked)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch) { next ->
+                haptic.performToggleFeedback(next)
+                onCheckedChange(next)
             }
             .padding(vertical = BiliScriptSpacing.detail),
         verticalAlignment = Alignment.CenterVertically,

@@ -1,6 +1,5 @@
 package com.biliscript.android.ui.widgets
 
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,7 +20,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
@@ -54,16 +53,15 @@ internal fun FlowWidgetCard(data: NativeFlowData, seekLimit: Double?, onJumpToTi
                         contentDescription = data.parameter
                         stateDescription = step.label
                     }
-                    .onKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         index = when (event.key) {
                             Key.DirectionLeft -> (index - 1).coerceAtLeast(0)
                             Key.DirectionRight -> (index + 1).coerceAtMost(data.steps.lastIndex)
-                            else -> return@onKeyEvent false
+                            else -> return@onPreviewKeyEvent false
                         }
                         true
                     }
-                    .focusable()
             )
         }
         FlowPath(data, step, expanded)

@@ -5,25 +5,20 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,11 +30,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
@@ -47,17 +46,18 @@ import com.biliscript.android.model.AboutInfoModel
 import com.biliscript.android.model.ReleaseCheckCandidateModel
 import com.biliscript.android.model.ReleaseCheckResultModel
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.theme.BiliAppIcon
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.android.ui.theme.BiliSectionHeader
+import com.biliscript.android.ui.theme.BiliSegmentedListItem
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.codeTextStyle
-import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -140,84 +140,62 @@ internal fun AboutSettingsPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
             ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_launcher_foreground),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(Color.White, RoundedCornerShape(BiliScriptRadius.md))
-                        .padding(1.375.dp)
-                )
-
+                BiliAppIcon()
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     Text(
                         text = info?.appName ?: "BiliScript",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.headlineLargeEmphasized,
                         color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.semantics { heading() }
                     )
                     Text(
                         text = info?.tagline ?: "Android 原生视频伴读工作台",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading),
                         color = colors.textSecondary
                     )
                 }
-
-                Surface(
+            }
+            Spacer(Modifier.height(BiliScriptSpacing.group))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+            ) {
+                BiliSecondaryButton(
+                    text = if (versionCopied) "已复制" else "v$versionName",
                     onClick = ::copyDiagnosticVersion,
-                    shape = RoundedCornerShape(BiliScriptRadius.pill),
-                    color = if (versionCopied) colors.accentSoft else colors.surface2,
-                    border = BorderStroke(1.dp, if (versionCopied) colors.accent else colors.border),
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp,
+                    leadingIcon = {
+                        Icon(
+                            painterResource(if (versionCopied) R.drawable.ms_check else R.drawable.ms_content_copy),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
                     modifier = Modifier
-                        .heightIn(min = 32.dp)
+                        .weight(1f)
                         .testTag("settings_about_version")
                         .settingsSearchAnchor("about.copyVersion")
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(
-                            horizontal = BiliScriptSpacing.item,
-                            vertical = BiliScriptSpacing.detail
-                        )
-                    ) {
-                        Text(
-                            text = if (versionCopied) "已复制" else "v$versionName",
-                            style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
-                            color = if (versionCopied) colors.accent else colors.textSecondary,
-                            maxLines = 1
-                        )
-                    }
+                        .semantics {
+                            onClick(label = "复制版本信息", action = null)
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                )
+                val checkModifier = Modifier.weight(1f)
+                    .testTag("settings_about_check_update")
+                    .settingsSearchAnchor("about.checkUpdate")
+                if (updateResult is ReleaseCheckResultModel.UpdateAvailable) {
+                    BiliSecondaryButton(text = "重新检查", onClick = ::runUpdateCheck, modifier = checkModifier)
+                } else {
+                    BiliPrimaryButton(
+                        text = if (updateResult is ReleaseCheckResultModel.Failure) "重新检查" else "检查更新",
+                        onClick = ::runUpdateCheck,
+                        busy = checkingUpdate,
+                        modifier = checkModifier
+                    )
                 }
-            }
-
-            SettingsDivider()
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = BiliScriptTouchMin),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "版本更新",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.textPrimary
-                )
-                BiliSecondaryButton(
-                    text = if (updateResult is ReleaseCheckResultModel.Failure) "重新检查" else "检查更新",
-                    onClick = ::runUpdateCheck,
-                    busy = checkingUpdate,
-                    modifier = Modifier
-                        .testTag("settings_about_check_update")
-                        .settingsSearchAnchor("about.checkUpdate")
-                )
             }
 
             updateResult?.let { currentResult ->
@@ -239,54 +217,21 @@ internal fun AboutSettingsPanel(
         }
 
         if (info != null && info.links.isNotEmpty()) {
-            SettingsGroupCard(
-                title = "相关链接",
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                info.links.forEachIndexed { index, link ->
-                    if (index > 0) {
-                        SettingsRowDivider(
-                            startIndent = BiliScriptSpacing.group,
-                            endIndent = BiliScriptSpacing.group
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .testTag("settings_about_link_${link.id}")
-                            .clickable(role = Role.Button) { openExternalUrl(link.url) }
-                            .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+            Column {
+                BiliSectionHeader(title = "相关链接")
+                Spacer(Modifier.height(BiliScriptSpacing.related))
+                Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    info.links.forEachIndexed { index, link ->
+                        BiliSegmentedListItem(
+                            index = index,
+                            count = info.links.size,
+                            title = link.label,
+                            subtitle = link.subtitle,
+                            modifier = Modifier.testTag("settings_about_link_${link.id}"),
+                            onClick = { openExternalUrl(link.url) }
                         ) {
-                            Text(
-                                text = link.label,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (link.subtitle.isNotBlank()) {
-                                Text(
-                                    text = link.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Icon(painterResource(R.drawable.ms_open_in_new), null, Modifier.size(20.dp))
                         }
-                        Icon(
-                            painter = painterResource(R.drawable.ms_open_in_new),
-                            contentDescription = null,
-                            tint = colors.textFaint,
-                            modifier = Modifier.size(18.dp)
-                        )
                     }
                 }
             }
@@ -306,33 +251,17 @@ internal fun AboutSettingsPanel(
                         color = colors.textSecondary
                     )
                     Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-                    info.attributions.forEach { item ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 36.dp)
-                                .clip(RoundedCornerShape(BiliScriptRadius.xs))
-                                .clickable(role = Role.Button) { openExternalUrl(item.url) }
-                                .padding(vertical = BiliScriptSpacing.detail),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = item.name,
-                                style = BiliScriptTheme.typography.emphasizedCaption,
-                                color = colors.accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Spacer(modifier = Modifier.size(BiliScriptSpacing.related))
-                            Text(
-                                text = item.role,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        info.attributions.forEachIndexed { index, item ->
+                            BiliSegmentedListItem(
+                                index = index,
+                                count = info.attributions.size,
+                                title = item.name,
+                                subtitle = item.role,
+                                onClick = { openExternalUrl(item.url) }
+                            ) {
+                                Icon(painterResource(R.drawable.ms_open_in_new), null, Modifier.size(20.dp))
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
@@ -398,9 +327,13 @@ private fun AboutUpdateFeedbackBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(BiliScriptRadius.sm))
-            .background(colors.surface2)
+            .clip(MaterialTheme.shapes.medium)
+            .background(
+                if (result is ReleaseCheckResultModel.UpdateAvailable) MaterialTheme.colorScheme.primaryContainer
+                else colors.surface2
+            )
             .padding(BiliScriptSpacing.item)
+            .semantics { liveRegion = LiveRegionMode.Polite }
             .testTag("settings_about_update_feedback"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
@@ -421,7 +354,7 @@ private fun AboutUpdateFeedbackBlock(
                 if (result.latest.title.isNotBlank()) {
                     Text(
                         text = result.latest.title,
-                        style = BiliScriptTheme.typography.emphasizedCaption,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                         color = colors.textPrimary
                     )
                 }

@@ -2,6 +2,7 @@ package com.biliscript.android
 
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.core.content.IntentCompat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,16 +18,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -69,6 +74,7 @@ import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.ProviderEditorRoute
 import com.biliscript.android.ui.navigation.SettingsRoute
+import com.biliscript.android.ui.onboarding.OnboardingScreen
 import com.biliscript.android.ui.settings.AppearanceSettingsPanel
 import com.biliscript.android.ui.settings.ProviderEditorDraft
 import com.biliscript.android.ui.settings.ProviderEditorScreen
@@ -138,6 +144,82 @@ class SettingsCenterAndBackupTest {
                 load(null)
                 if (containsAlias(database)) deleteEntry(database)
             }
+        }
+    }
+
+    @Test
+    fun flymeLightOnboardingAndAbout() = checkOnboardingAndAbout(ReaderPalette.FLYME, ReaderThemeMode.LIGHT, 360, 100)
+
+    @Test
+    fun flymeDarkOnboardingAndAbout() = checkOnboardingAndAbout(ReaderPalette.FLYME, ReaderThemeMode.DARK, 320, 130)
+
+    @Test
+    fun editorialLightOnboardingAndAbout() = checkOnboardingAndAbout(ReaderPalette.EDITORIAL, ReaderThemeMode.LIGHT, 320, 130)
+
+    @Test
+    fun editorialDarkOnboardingAndAbout() = checkOnboardingAndAbout(ReaderPalette.EDITORIAL, ReaderThemeMode.DARK, 360, 100)
+
+    private fun checkOnboardingAndAbout(palette: ReaderPalette, mode: ReaderThemeMode, width: Int, scale: Int) {
+        fun capture(page: String) {
+            if (InstrumentationRegistry.getArguments().getString("layoutScreenshots") != "true") return
+            val image = composeRule.onRoot().captureToImage().asAndroidBitmap()
+            File(context.cacheDir, "layout-$page-$palette-$mode.png").outputStream().use {
+                image.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+
+        withIsolatedEnvironment { _, _, store ->
+            runBlocking {
+                store.updateSettings(
+                    JSONObject().put("readerTheme", mode.wireValue)
+                        .put("readerPalette", palette.wireValue)
+                        .put("readerFontSizeScale", scale)
+                ).getOrThrow()
+            }
+            var group by mutableStateOf<String?>(null)
+            composeRule.setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(width.dp, 640.dp))) {
+                    BiliScriptTheme(mode, palette, scale) {
+                        val section = group
+                        if (section != null) {
+                            SettingsScreen(
+                                route = SettingsRoute(initialGroup = section),
+                                store = store,
+                                onBack = {},
+                                onOpenProviderEditor = { _, _ -> },
+                                onOpenAuthLogin = {}
+                            )
+                        } else {
+                            OnboardingScreen(store, onOpenAiProvider = {}, onOpenAuthLogin = {})
+                        }
+                    }
+                }
+            }
+            composeRule.onNodeWithText("配置 AI · API Key").assertIsDisplayed()
+            composeRule.onNodeWithText("登录 B 站").assertIsDisplayed()
+            composeRule.onNodeWithTag("onboarding_finish_button").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            capture("onboarding")
+
+            composeRule.runOnIdle { group = "about" }
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("settings_about_disclaimer").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("settings_about_check_update").assertIsDisplayed()
+            capture("about")
+            composeRule.onNodeWithTag("settings_about_version").assertHeightIsAtLeast(48.dp).performClick()
+            composeRule.onNodeWithText("已复制").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_about_license_collapsible").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_about_license_text").performScrollTo().assertIsDisplayed()
+
+            composeRule.runOnIdle { group = "appearance" }
+            composeRule.onNodeWithText("70%").performScrollTo()
+            val slider = composeRule.onNodeWithTag("settings_font_scale_slider").assertIsDisplayed()
+            capture("controls")
+            slider.assertTouchHeightIsEqualTo(48.dp)
+            slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(114f)) }
+            composeRule.waitUntil(5_000) { store.settings.value.readerFontSizeScale == 115 }
+            assertEquals(115, runBlocking { store.refreshSettings().getOrThrow().readerFontSizeScale })
+            composeRule.onNodeWithTag("settings_font_scale_value").assertTextContains("115%")
         }
     }
 
@@ -580,6 +662,12 @@ class SettingsCenterAndBackupTest {
         assertEquals(19.sp, small.lineHeight)
         composeRule.runOnIdle { settings = settings.copy(readerFontSizeScale = 130) }
         assertEquals(19.5.sp, previewStyle().fontSize)
+        composeRule.runOnIdle { settings = settings.copy(readerFontSizeScale = 114) }
+        val slider = composeRule.onNodeWithTag("settings_font_scale_slider").performScrollTo()
+        val range = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(114f, range.current, 0.01f)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(115f)) }
+        composeRule.onNodeWithTag("settings_font_scale_value").assertTextContains("115%")
     }
 
     @Test
@@ -598,15 +686,16 @@ class SettingsCenterAndBackupTest {
                     CREATE TRIGGER block_settings BEFORE INSERT ON local_values
                     WHEN NEW.name = 'androidConfig' BEGIN SELECT RAISE(ABORT, 'storage full'); END
                 """)
-                toggle.performScrollTo().performClick()
+                toggle.performScrollTo().assertIsOff().performClick()
                 val message = "无法保存阅读设置，请检查设备存储空间。"
                 composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
                 composeRule.onNodeWithText(message).assertIsDisplayed()
                 assertFalse(store.settings.value.enableCostGuard)
                 db.execSQL("DROP TRIGGER block_settings")
             }
-            toggle.performClick()
+            toggle.assertIsOff().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.enableCostGuard }
+            toggle.assertIsOn()
             assertTrue(runBlocking { store.refreshSettings().getOrThrow().enableCostGuard })
         }
     }
