@@ -2,12 +2,10 @@ package com.biliscript.android.model
 
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.ReaderEvent
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNames
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -393,25 +391,32 @@ private fun JsonObject.legacyNumber(key: String): Long? {
     return value.content.toLongOrNull() ?: value.doubleOrNull?.toLong()
 }
 
+private fun JsonObject.resolveUpdatedAt(): JsonObject {
+    if ("updatedAtMs" !in this) return this
+    val fields = toMutableMap()
+    fields.remove("updatedAtMs")
+    fields["updatedAt"] = JsonPrimitive(legacyNumber("updatedAt") ?: legacyNumber("updatedAtMs"))
+    return JsonObject(fields)
+}
+
 private fun JsonObject.normalizeLegacyRow(): JsonObject {
     val fields = toMutableMap()
     for ((key, value) in this) {
         if (value == JsonNull) continue
         when (key) {
-            "updatedAt", "updatedAtMs" -> fields[key] = JsonPrimitive(legacyNumber(key))
+            "updatedAt" -> fields[key] = JsonPrimitive(legacyNumber(key))
             "messageCount" -> fields[key] = JsonPrimitive(legacyNumber(key)?.toInt())
             "isVideoContext", "hasOverview", "hasChat" ->
                 if (value !is JsonPrimitive || value.isString || value.booleanOrNull == null) fields.remove(key)
             else -> if (value !is JsonPrimitive) fields.remove(key) else if (!value.isString) fields[key] = JsonPrimitive(value.content)
         }
     }
-    if ("updatedAtMs" in fields && legacyNumber("updatedAt") == null) fields.remove("updatedAt")
     return JsonObject(fields)
 }
 
 private inline fun <reified T> decodeRows(raw: String): List<T> =
-    readerJson.parseToJsonElement(raw).jsonArray.mapNotNull { row ->
-        if (row !is JsonObject) return@mapNotNull null
+    readerJson.parseToJsonElement(raw).jsonArray.mapNotNull { element ->
+        val row = (element as? JsonObject)?.resolveUpdatedAt() ?: return@mapNotNull null
         try {
             readerJson.decodeFromJsonElement<T>(row)
         } catch (_: SerializationException) {
@@ -437,12 +442,11 @@ internal data class HistoryItem(
 }
 
 @Immutable
-@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 internal data class ConversationSummaryModel(
     val id: String = "",
     val title: String = "新对话",
-    @SerialName("updatedAt") @JsonNames("updatedAtMs") val updatedAtMs: Long = 0L,
+    @SerialName("updatedAt") val updatedAtMs: Long = 0L,
     val messageCount: Int = 0,
     val contextKey: String = "",
     val contextTitle: String = "",

@@ -154,15 +154,15 @@ class HomeHistoryTest {
         val summaries = ConversationSummaryModel.listFromJson(
             """[null,{"id":"old","updatedAtMs":"123","contextKey":"general","messageCount":"2","extra":true},
                 {"id":"new","updatedAt":456,"updatedAtMs":123,"title":null},
-                {"id":"partial","updatedAt":"bad","updatedAtMs":789,"messageCount":"?"}]"""
+                {"id":"partial","updatedAt":"bad","updatedAtMs":789,"messageCount":"?"},
+                {"id":"reversed","updatedAtMs":123,"updatedAt":"456"},
+                {"id":"zero","updatedAt":0,"updatedAtMs":789},
+                {"id":"missing","updatedAtMs":"321","updatedAt":null}]"""
         )
-        assertEquals(3, summaries.size)
-        assertEquals(123L, summaries[0].updatedAtMs)
+        assertEquals(listOf(123L, 456L, 789L, 456L, 0L, 321L), summaries.map { it.updatedAtMs })
         assertEquals(2, summaries[0].messageCount)
         assertEquals(false, summaries[0].isVideoContext)
-        assertEquals(456L, summaries[1].updatedAtMs)
         assertEquals("新对话", summaries[1].title)
-        assertEquals(789L, summaries[2].updatedAtMs)
         assertEquals(0, summaries[2].messageCount)
     }
 

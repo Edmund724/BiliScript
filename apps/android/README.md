@@ -1,6 +1,6 @@
 # Android 阅读器
 
-需要 Node.js 26 LTS、PATH 上的 pnpm 12、JDK 21、Android SDK Platform 37 和 Build Tools 36.0.0。配置 `JAVA_HOME` 和 `ANDROID_HOME`。在仓库根目录运行以下 PowerShell 命令。
+需要 Node.js 26 LTS、PATH 上的 pnpm 12、JDK 21、Android SDK Platform 37.1 和 Build Tools 36.0.0。配置 `JAVA_HOME` 和 `ANDROID_HOME`。已安装 Android CLI 时，可用 `android sdk install platforms/android-37.1` 补装编译平台。在仓库根目录运行以下 PowerShell 命令。
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -19,7 +19,7 @@ node apps/android/scripts/init-signing.mjs
 pnpm --dir apps/android build:instrument
 ```
 
-Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器（Compose 编译器与序列化插件 2.2.10），Java 和 Kotlin 均以 JVM 21 为目标。界面采用 Kotlin 与 Jetpack Compose（Compose BOM `2026.08.00`、Material 3、Activity Compose 1.13.1、Navigation Compose 2.10.2），局部富媒体沙箱使用 AndroidX WebKit 1.18.0。`compileSdk` 和 `targetSdk` 均为 37，`minSdk` 保持 29。
+Gradle Wrapper 9.8.2 使用 AGP 9.4.1 的内置 Kotlin 支持，Kotlin、Compose 编译器和序列化插件统一为 2.5.0。Java 和 Kotlin 均以 JVM 21 为目标。界面采用 Jetpack Compose（Compose BOM `2026.12.00`、Material 3、Activity Compose 1.13.1、Navigation Compose 2.10.2），局部富媒体沙箱使用 AndroidX WebKit 1.18.0。Compose UI 要求 `compileSdk` 为 37.1，应用的 `targetSdk` 为 37，`minSdk` 为 29。
 
 `preBuild` 自动执行 `bundleAndroidAssets` 任务并运行 `pnpm build`。版本由根 `package.json` 单源派生（`pnpm version:check` 强校验四源一致），构建产物分工如下：
 
