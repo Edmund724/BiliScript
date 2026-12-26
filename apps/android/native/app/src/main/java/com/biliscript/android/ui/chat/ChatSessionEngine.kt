@@ -11,6 +11,9 @@ import com.biliscript.android.store.ReaderStore
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -66,6 +69,10 @@ internal class ChatSessionEngine(
     }
 
     val preview = GenerationStream(scope)
+    private val replies = MutableSharedFlow<ChatMessageRecord>(
+        extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val completedReplies = replies.asSharedFlow()
     var conversation: ChatConversationRecord? = null
     val messages get() = conversation?.messages.orEmpty()
     var error: String? = null
@@ -141,10 +148,13 @@ internal class ChatSessionEngine(
     fun finish(requestId: String, cancelled: Boolean) {
         if (requestId != this.requestId) return
         preview.replace(null)
-        if (cancelled || messages.lastOrNull()?.id != assistantMessageId(requestId)) {
+        val record = conversation
+        val reply = record?.messages?.lastOrNull()
+        if (cancelled || reply?.id != assistantMessageId(requestId)) {
             pauseFollowUps()
             return
         }
+        if (isCurrent(record.contextKey, record.id)) replies.tryEmit(reply)
         drain()
     }
 

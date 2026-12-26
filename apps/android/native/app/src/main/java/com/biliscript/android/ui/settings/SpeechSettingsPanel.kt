@@ -260,7 +260,9 @@ internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier
             SettingsEntryRow(
                 icon = if (playing) R.drawable.ms_stop_circle else R.drawable.ms_volume_up,
                 title = if (playing) "停止试听" else "试听",
-                subtitle = selected?.let { "朗读文字会发送给所选平台。" + preset(it).getString("quota") }
+                subtitle = selected?.let {
+                    "朗读文字会发送给所选平台。开启自动朗读后，新回复也会自动发送，可能产生费用。" + preset(it).getString("quota")
+                }
                     ?: "由设备的语音引擎合成，部分音色需要联网。",
                 onClick = { speech.toggle("preview", SPEECH_PREVIEW_TEXT) },
                 enabled = !busy,

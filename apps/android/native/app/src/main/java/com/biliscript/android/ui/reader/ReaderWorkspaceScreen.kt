@@ -78,6 +78,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -99,6 +100,7 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.ui.chat.rememberTextAttachmentLoader
 import com.biliscript.android.ui.chat.UnifiedChatTopBar
+import com.biliscript.android.ui.chat.AutoReadControl
 import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
@@ -498,6 +500,7 @@ internal fun ReaderWorkspaceScreen(
                     transcription = uiState.activeSubtitleTask?.takeIf { uiState.waitingForChat }?.copy(progress = uiState.subtitleProgress),
                     transcriptionFraction = uiState.subtitleFraction,
                     chatStream = activeController.chatStream,
+                    completedReplies = activeController.completedReplies,
                     draft = uiState.currentChatDraft,
                     onDraftChange = activeController::updateChatDraft,
                     modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, settings),
@@ -565,6 +568,7 @@ internal fun ReaderWorkspaceContent(
 
     val stackedSelectedTab = if (activeTab == READER_TAB_SUBTITLES) READER_TAB_SUBTITLES else READER_TAB_CHAT
     val density = LocalDensity.current
+    val autoRead = remember { AutoReadControl() }
     val fold = LocalWindowFold.current?.takeIf { it.vertical }
     var foldStart by remember(fold) { mutableStateOf(Dp.Unspecified) }
     var splitFraction by rememberSaveable {
@@ -596,6 +600,14 @@ internal fun ReaderWorkspaceContent(
             val availableHeight = maxHeight
             val isWide = span || availableWidth >= WIDE_SCREEN_MIN_WIDTH_DP.dp
             val isUltraShort = !isWide && availableHeight < ULTRA_SHORT_MAX_HEIGHT_DP.dp
+            val compactHeader = shareFocusChatMode && !isWide && run {
+                val side = (availableWidth - CompanionInlineHandleWidth) / 2 - BiliScriptSpacing.related
+                val pageWidth = if (hasMultiPages) {
+                    val size = rememberTextMeasurer().measure(multiPageLabel, tabularNumberStyle(MaterialTheme.typography.labelMedium)).size
+                    with(density) { size.width.toDp() } + BiliScriptSpacing.related * 2 + BiliScriptSpacing.detail + 16.dp
+                } else 0.dp
+                side < BiliScriptTouchMin * 2 + pageWidth || (sheetIsFullscreen && side < BiliScriptTouchMin * 3)
+            }
             BackHandler(enabled = !isWide && stackedSelectedTab == READER_TAB_SUBTITLES) {
                 onSelectTab(READER_TAB_CHAT)
             }
@@ -604,10 +616,12 @@ internal fun ReaderWorkspaceContent(
                 if (shareFocusChatMode) {
                     ShareFocusChatHeaderBar(
                         onClose = onExitVideo,
-                        hasMultiPages = hasMultiPages,
+                        autoRead = autoRead,
+                        hasMultiPages = hasMultiPages && !compactHeader,
                         multiPageLabel = multiPageLabel,
                         canOpenDetails = activeClip != null,
                         sheetIsFullscreen = sheetIsFullscreen,
+                        showHistory = sheetIsFullscreen && !compactHeader,
                         onOpenMultiPagePicker = onOpenMultiPagePicker,
                         onOpenConversationHistory = onOpenConversationHistory,
                         onToggleSheetFullscreen = onToggleSheetFullscreen,
@@ -618,6 +632,7 @@ internal fun ReaderWorkspaceContent(
                     UnifiedChatTopBar(
                         onOpenHistory = onOpenConversationHistory,
                         onNewConversation = onExitVideo,
+                        autoRead = autoRead,
                         modifier = Modifier
                             .then(if (applySystemInsets) Modifier.safeTopPadding() else Modifier)
                             .testTag("reader_top_bar")
@@ -632,17 +647,26 @@ internal fun ReaderWorkspaceContent(
                     }
                 }
                 if (!isWide && shareFocusChatMode) {
-                    Box(
+                    Row(
                         modifier = Modifier.fillMaxWidth()
                             .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.related)
-                            .testTag("reader_stacked_tab_bar")
+                            .testTag("reader_stacked_tab_bar"),
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (compactHeader && sheetIsFullscreen) {
+                            ShareHistoryButton(activeClip != null, onOpenConversationHistory)
+                        }
                         BiliSegmentedControl(
                             options = videoTabs,
                             selected = stackedSelectedTab,
                             onSelect = onSelectTab,
+                            modifier = Modifier.weight(1f),
                             backdropColor = colors.canvas
                         )
+                        if (compactHeader && hasMultiPages) {
+                            MultiPageChip(label = multiPageLabel, onClick = onOpenMultiPagePicker)
+                        }
                     }
                 }
 
@@ -731,17 +755,32 @@ internal fun ReaderWorkspaceContent(
                     }
                 }
             }
+            autoRead.Feedback()
         }
+    }
+}
+
+@Composable
+private fun ShareHistoryButton(enabled: Boolean, onClick: () -> Unit) {
+    BiliTouchIconButton(
+        onClick = onClick,
+        contentDescription = "历史对话",
+        enabled = enabled,
+        modifier = Modifier.testTag("reader_chat_history_button")
+    ) {
+        Icon(painterResource(R.drawable.ms_history), contentDescription = null, modifier = Modifier.size(20.dp))
     }
 }
 
 @Composable
 private fun ShareFocusChatHeaderBar(
     onClose: () -> Unit,
+    autoRead: AutoReadControl,
     hasMultiPages: Boolean,
     multiPageLabel: String,
     canOpenDetails: Boolean,
     sheetIsFullscreen: Boolean,
+    showHistory: Boolean,
     onOpenMultiPagePicker: () -> Unit,
     onOpenConversationHistory: () -> Unit,
     onToggleSheetFullscreen: (() -> Unit)?,
@@ -775,20 +814,7 @@ private fun ShareFocusChatHeaderBar(
             ) {
                 Icon(painterResource(R.drawable.ms_closed_caption), contentDescription = null)
             }
-            if (sheetIsFullscreen) {
-                BiliTouchIconButton(
-                    onClick = onOpenConversationHistory,
-                    contentDescription = "历史对话",
-                    enabled = canOpenDetails,
-                    modifier = Modifier.testTag("reader_chat_history_button")
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ms_history),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+            if (showHistory) ShareHistoryButton(canOpenDetails, onOpenConversationHistory)
         }
         Spacer(Modifier.width(CompanionInlineHandleWidth))
         Row(
@@ -799,6 +825,7 @@ private fun ShareFocusChatHeaderBar(
             if (hasMultiPages) {
                 MultiPageChip(label = multiPageLabel, onClick = onOpenMultiPagePicker)
             }
+            autoRead.Button()
             SheetFullscreenOrTransferButton(
                 sheetIsFullscreen = sheetIsFullscreen,
                 onToggleSheetFullscreen = onToggleSheetFullscreen,

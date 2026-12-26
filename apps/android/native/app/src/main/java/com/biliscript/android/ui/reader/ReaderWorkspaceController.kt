@@ -220,6 +220,7 @@ internal class ReaderWorkspaceController(
         }
     )
     val chatStream = chat.preview.state
+    val completedReplies = chat.completedReplies
     private var activeConversationJson: String = ""
 
     private var highlights: List<HighlightItem> = emptyList()

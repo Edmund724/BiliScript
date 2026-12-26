@@ -44,6 +44,8 @@ internal data class BiliScriptColors(
         get() = border.copy(alpha = (border.alpha * 0.78f).coerceAtLeast(0.06f))
     val coverBadge: Color get() = scrim.copy(alpha = 0.78f)
     val onCoverBadge: Color get() = Color.White
+    val toast: Color get() = Color.Black
+    val onToast: Color get() = Color.White
     val chartSeries: List<Color> = if (isDark) {
         listOf(accent, success, warn, Color(0xFFA78BFA), Color(0xFFFB923C), danger)
     } else {

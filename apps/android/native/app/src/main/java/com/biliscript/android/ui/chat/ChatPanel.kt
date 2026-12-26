@@ -83,6 +83,7 @@ import com.biliscript.android.ui.theme.biliSurfaceShadow
 import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.rememberBoundTextFieldState
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 private data class PendingSend(val text: String, val steer: Boolean?)
@@ -96,6 +97,7 @@ internal data class ChatPanelInput(
     val transcription: ActiveTaskItem? = null,
     val transcriptionFraction: Double? = null,
     val chatStream: StateFlow<ActiveTaskItem?>? = null,
+    val completedReplies: Flow<ChatMessageRecord>? = null,
     val draft: ChatComposerDraft = ChatComposerDraft(),
     val sendOnEnter: Boolean = true,
     val followUps: ChatFollowUpActions? = null,
@@ -145,6 +147,7 @@ internal fun ChatPanel(
     var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     val voice = dictationTarget?.let { rememberChatDictation(it, input.onDraftChange) }
+    input.completedReplies?.let { speech.AutoReadReplies(it, voice) }
     val busy = input.activeChatTask != null || input.transcription != null || voice?.active == true
     val stream = input.chatStream?.collectAsState()
     val previewId by remember(stream, input.activeChatTask) {
@@ -597,7 +600,8 @@ internal fun ChatPanel(
             modelPicker = input.modelPicker,
             onModelSelect = input.onModelSelect,
             onThinkingLevelChange = input.onThinkingLevelChange,
-            onSend = ::send,
+            // 同一局部函数的引用可能被 Compose 复用，切换对话后需要捕获当前编辑器。
+            onSend = { steer -> send(steer) },
             onCancelTask = input.onCancelTask,
             onAttachmentError = { msg -> attachmentWarning = msg },
             onPreviewImage = { previewImage = it },

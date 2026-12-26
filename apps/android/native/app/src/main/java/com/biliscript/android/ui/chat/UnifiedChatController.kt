@@ -80,6 +80,7 @@ internal class UnifiedChatController(
         publish = ::publishState
     )
     val chatStream = chat.preview.state
+    val completedReplies = chat.completedReplies
 
     private var conversationLoadJob: Job? = null
     private var conversationsRefreshJob: Job? = null

@@ -22,7 +22,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.stripMarkdownToPlainText
+import kotlinx.coroutines.flow.Flow
 
 internal interface ChatSpeechEngine {
     fun speak(chunks: List<String>, onDone: () -> Unit, onError: () -> Unit)
@@ -192,17 +195,36 @@ internal class ChatSpeech(private val engine: ChatSpeechEngine) {
 
     private var generation = 0
     private var released = false
+    private var automatic = false
 
     companion object {
         private var active: ChatSpeech? = null
         fun stopActive() = active?.stop()
+
+        var autoReadEnabled by mutableStateOf(false)
+            private set
+
+        fun toggleAutoRead() {
+            autoReadEnabled = !autoReadEnabled
+            if (!autoReadEnabled) active?.stopAutomatic()
+        }
+    }
+
+    fun stopAutomatic() {
+        if (active === this && automatic) stop()
+    }
+
+    fun readReply(reply: ChatMessageRecord) {
+        if (!autoReadEnabled || active?.automatic == false) return
+        val text = speechTextFromMarkdown(reply.content)
+        if (text.isNotBlank()) speak(reply.id, text, automatic = true)
     }
 
     fun toggle(messageId: String, text: String) {
         if (activeMessageId == messageId) stop() else speak(messageId, text)
     }
 
-    fun speak(messageId: String, text: String) {
+    fun speak(messageId: String, text: String, automatic: Boolean = false) {
         if (released) return
         val clean = text.trim()
         if (clean.isEmpty()) {
@@ -212,6 +234,7 @@ internal class ChatSpeech(private val engine: ChatSpeechEngine) {
         }
         if (active !== this) stopActive()
         active = this
+        this.automatic = automatic
         generation += 1
         val token = generation
         engine.stop()
@@ -254,6 +277,22 @@ internal class ChatSpeech(private val engine: ChatSpeechEngine) {
         activeMessageId = null
         engine.stop()
         engine.release()
+    }
+}
+
+@Composable
+internal fun ChatSpeech.AutoReadReplies(replies: Flow<ChatMessageRecord>, voice: ChatDictation?) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(this, replies, voice, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                replies.collect { reply ->
+                    if (voice?.active != true) readReply(reply)
+                }
+            } finally {
+                stopAutomatic()
+            }
+        }
     }
 }
 

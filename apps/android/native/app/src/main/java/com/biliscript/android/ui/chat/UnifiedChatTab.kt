@@ -91,6 +91,7 @@ import com.biliscript.android.ui.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
@@ -331,10 +332,12 @@ internal fun UnifiedChatTab(
                     imeVisibleOverride = imeVisibleOverride
                 )
             } else {
+                val autoRead = remember { AutoReadControl() }
                 Column(modifier = Modifier.fillMaxSize()) {
                     UnifiedChatTopBar(
                         onOpenHistory = openHistory,
                         onNewConversation = controller::startNewGeneralConversation,
+                        autoRead = autoRead,
                         modifier = Modifier.safeTopPadding()
                     ) {
                         val topBarTitle = uiState.activeConversationTitle.ifBlank { "对话" }
@@ -347,6 +350,7 @@ internal fun UnifiedChatTab(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(start = BiliScriptTouchMin + BiliScriptSpacing.detail)
                                 .testTag("unified_chat_top_title")
                         )
                     }
@@ -370,6 +374,7 @@ internal fun UnifiedChatTab(
                             conversationReady = uiState.conversationReady,
                             activeChatTask = uiState.activeChatTask,
                             chatStream = controller.chatStream,
+                            completedReplies = controller.completedReplies,
                             draft = uiState.currentDraft,
                             onDraftChange = controller::updateDraft,
                             modelPicker = modelPicker,
@@ -395,6 +400,7 @@ internal fun UnifiedChatTab(
                             .imePadding()
                     )
                 }
+                autoRead.Feedback()
             }
         }
     }
@@ -509,6 +515,7 @@ private fun ChatHistoryDrawer(
 internal fun UnifiedChatTopBar(
     onOpenHistory: () -> Unit,
     onNewConversation: () -> Unit,
+    autoRead: AutoReadControl,
     modifier: Modifier = Modifier,
     center: @Composable () -> Unit
 ) {
@@ -532,6 +539,7 @@ internal fun UnifiedChatTopBar(
             )
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center() }
+        autoRead.Button()
         BiliTouchIconButton(
             onClick = onNewConversation,
             contentDescription = "新建对话",

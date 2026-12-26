@@ -23,13 +23,17 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -45,6 +49,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.auth.BiliCredentials
@@ -64,6 +69,7 @@ import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
+import com.biliscript.android.ui.chat.ChatSpeech
 import com.biliscript.android.ui.chat.TextAttachmentLoader
 import com.biliscript.android.ui.me.MeTabContent
 import com.biliscript.android.ui.navigation.AppNavHost
@@ -75,6 +81,8 @@ import com.biliscript.android.ui.share.SummaryDelivery
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okio.Pipe
+import okio.buffer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -87,6 +95,7 @@ import org.junit.runner.RunWith
 import java.net.Proxy
 import java.security.KeyStore
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
@@ -174,6 +183,171 @@ class ThreeTabUnifiedChatAndShareTest {
                 if (containsAlias(database)) deleteEntry(database)
             }
         }
+    }
+
+    private fun withSpeakingChat(block: (Pipe, List<String>) -> Unit) {
+        val first = Pipe(4096)
+        val spoken = CopyOnWriteArrayList<String>()
+        val answers = ArrayDeque(listOf("第二条回答", "第三条回答"))
+        val sampleRate = 8000
+        val dataBytes = sampleRate * 2 * 30
+        val silence = java.nio.ByteBuffer.allocate(44 + dataBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .put("RIFF".toByteArray()).putInt(36 + dataBytes).put("WAVEfmt ".toByteArray()).putInt(16)
+            .putShort(1).putShort(1).putInt(sampleRate).putInt(sampleRate * 2).putShort(2).putShort(16)
+            .put("data".toByteArray()).putInt(dataBytes).array()
+        var firstRequest = true
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            when (request.url.host) {
+                "speech.test" -> {
+                    val body = okio.Buffer().also { checkNotNull(request.body).writeTo(it) }
+                    spoken.add(JSONObject(body.readUtf8()).getString("input"))
+                    request.reply(200, silence, "Content-Type", "audio/wav")
+                }
+                "service.test" -> if (firstRequest) {
+                    firstRequest = false
+                    first.chatStream(request)
+                } else {
+                    val data = sse(answers.removeFirst()) + CHAT_DONE
+                    request.reply(200, data.toByteArray(), "Content-Type", "text/event-stream")
+                }
+                else -> error("意外的网络请求")
+            }
+        }.eventListener(object : okhttp3.EventListener() {
+            override fun canceled(call: okhttp3.Call) {
+                if (call.request().url.host == "service.test") first.cancel()
+            }
+        }).build()
+        withIsolatedStore(client) { store, host ->
+            runBlocking {
+                host.configureAi()
+                val provider = JSONObject("""
+                    {"kind":"openai","name":"朗读测试","baseUrl":"https://speech.test/v1/audio/speech","model":"tts","voice":"test"}
+                """.trimIndent())
+                val settings = host.dispatch("speechSettings", JSONArray().put(JSONObject().put("provider", provider)))
+                val id = JSONObject(settings).getJSONArray("providers").getJSONObject(0).getString("id")
+                host.dispatch("speechSettings", JSONArray().put(JSONObject().put("activeId", id)))
+                store.refreshSettings().getOrThrow()
+            }
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            try {
+                composeRule.onNodeWithTag("main_tab_chat").performClick()
+                block(first, spoken)
+            } finally {
+                first.cancel()
+                composeRule.runOnUiThread { if (ChatSpeech.autoReadEnabled) ChatSpeech.toggleAutoRead() }
+            }
+        }
+    }
+
+    private fun ask(question: String) {
+        val input = composeRule.onNodeWithTag("reader_chat_input")
+        input.performTextInput(question)
+        Espresso.closeSoftKeyboard()
+        input.assertTextContains(question)
+        composeRule.onNodeWithContentDescription("发送提问").assertIsEnabled().assertIsDisplayed().performTouchInput { click() }
+        composeRule.onNodeWithTag("chat_error_banner").assertDoesNotExist()
+        input.assertTextContains("")
+    }
+
+    private fun startStreaming(question: String) {
+        ask(question)
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("部分回答", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun awaitReply(text: String) {
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithContentDescription("停止生成").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun autoReadStartsAtCompletionAndSwitchesToTheLatestReply() = withSpeakingChat { first, spoken ->
+        val toggle = composeRule.onNodeWithTag("chat_auto_read")
+        val speaker = toggle.assertWidthIsAtLeast(44.dp).getUnclippedBoundsInRoot()
+        val newChat = composeRule.onNodeWithTag("unified_chat_new_button").getUnclippedBoundsInRoot()
+        assertTrue(speaker.right <= newChat.left)
+        startStreaming("第一问")
+        composeRule.onNodeWithContentDescription("开启自动朗读").performTouchInput { click() }
+        val hint = composeRule.onNodeWithText("自动朗读已开启").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val screen = composeRule.onNodeWithTag("unified_chat_screen").getUnclippedBoundsInRoot()
+        assertEquals((screen.right - hint.right).value, (hint.left - screen.left).value, 1f)
+        assertEquals((screen.bottom - hint.bottom).value, (hint.top - screen.top).value, 1f)
+        assertTrue(spoken.isEmpty())
+        first.sink.buffer().use { it.writeUtf8(sse("已完成。[3]") + CHAT_DONE) }
+        composeRule.waitUntil(15_000) { spoken.isNotEmpty() }
+        assertEquals(listOf("部分回答已完成。"), spoken)
+        ask("第二问")
+        composeRule.waitUntil(15_000) { spoken.size >= 2 }
+        assertEquals(listOf("部分回答已完成。", "第二条回答"), spoken)
+        composeRule.onNodeWithContentDescription("停止朗读").performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        composeRule.onNodeWithContentDescription("停止朗读").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("关闭自动朗读").assertIsDisplayed()
+        ask("第三问")
+        composeRule.waitUntil(15_000) { spoken.size >= 3 }
+        composeRule.onNodeWithContentDescription("停止朗读").assertExists()
+        toggle.performTouchInput { click() }
+        composeRule.onNodeWithText("自动朗读已关闭").assertIsDisplayed()
+        composeRule.onNodeWithText("自动朗读已开启").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("停止朗读").assertDoesNotExist()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("自动朗读已关闭").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun enablingAutoReadDoesNotSendAnExistingReplyToTheSpeechPlatform() = withSpeakingChat { first, spoken ->
+        startStreaming("保持静音")
+        first.sink.buffer().use { it.writeUtf8(CHAT_DONE) }
+        awaitReply("部分回答")
+        composeRule.onNodeWithContentDescription("开启自动朗读").performTouchInput { click() }
+        composeRule.onNodeWithText("自动朗读已开启").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("朗读回答").assertExists()
+        assertTrue(spoken.isEmpty())
+        ask("只读这一条")
+        composeRule.waitUntil(15_000) { spoken.isNotEmpty() }
+        assertEquals(listOf("第二条回答"), spoken)
+    }
+
+    @Test
+    fun autoReadSkipsCancelledRepliesAndRespectsManualPlayback() = withSpeakingChat { _, spoken ->
+        val toggle = composeRule.onNodeWithTag("chat_auto_read")
+        toggle.performClick()
+        startStreaming("取消这次生成")
+        composeRule.onNodeWithContentDescription("停止生成").performClick()
+        awaitReply("已停止生成")
+        assertTrue(spoken.isEmpty())
+        composeRule.onNodeWithContentDescription("朗读回答").performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        composeRule.onNodeWithContentDescription("停止朗读").assertExists()
+        composeRule.waitUntil(15_000) { spoken.isNotEmpty() }
+        toggle.performClick()
+        composeRule.onNodeWithContentDescription("停止朗读").assertExists()
+        toggle.performClick()
+        ask("手动播放期间提问")
+        awaitReply("第二条回答")
+        assertEquals(listOf("部分回答"), spoken)
+        composeRule.onNodeWithTag("unified_chat_new_button").performClick()
+        composeRule.onNodeWithTag("chat_empty_general").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("关闭自动朗读").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("停止朗读").assertDoesNotExist()
+        ask("新对话")
+        awaitReply("第三条回答")
+        composeRule.onNodeWithContentDescription("停止朗读").assertExists()
+        composeRule.waitUntil(15_000) { spoken.size >= 2 }
+        assertEquals(listOf("部分回答", "第三条回答"), spoken)
+        Espresso.closeSoftKeyboard()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("main_tab_companion").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("main_tab_companion").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("unified_chat_screen").assertDoesNotExist()
+        composeRule.onNodeWithTag("main_tab_chat").performClick()
+        awaitReply("第三条回答")
+        composeRule.onNodeWithContentDescription("停止朗读").assertDoesNotExist()
+        assertEquals(2, spoken.size)
     }
 
     @Test
@@ -665,6 +839,7 @@ class ThreeTabUnifiedChatAndShareTest {
             )
         )
         var fullscreen by mutableStateOf(false)
+        var width by mutableStateOf(400.dp)
         var activeTab by mutableStateOf(READER_TAB_CHAT)
         var dismissed = 0
         composeRule.mainClock.autoAdvance = false
@@ -676,7 +851,7 @@ class ThreeTabUnifiedChatAndShareTest {
                     onDetentChange = { fullscreen = it == CompanionSheetDetent.Full },
                     onDismiss = { dismissed++ },
                     inlineHandle = true,
-                    modifier = Modifier.size(width = 400.dp, height = 720.dp)
+                    modifier = Modifier.size(width = width, height = 720.dp)
                 ) { _, close ->
                     ReaderWorkspaceContent(
                         snapshot = snapshot,
@@ -727,6 +902,13 @@ class ThreeTabUnifiedChatAndShareTest {
         composeRule.onNodeWithTag("reader_chat_history_button").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_multip_button").assertIsDisplayed()
 
+        width = 320.dp
+        val speaker = composeRule.onNodeWithTag("chat_auto_read").assertWidthIsAtLeast(44.dp).getUnclippedBoundsInRoot()
+        val resize = composeRule.onNodeWithTag("reader_toggle_fullscreen_button").assertWidthIsAtLeast(44.dp).getUnclippedBoundsInRoot()
+        val grip = composeRule.onNodeWithTag("companion_sheet_handle").getUnclippedBoundsInRoot()
+        assertTrue(grip.right <= speaker.left && speaker.right <= resize.left)
+        composeRule.onNodeWithTag("reader_multip_button").assertIsDisplayed().assertWidthIsAtLeast(44.dp)
+        composeRule.onNodeWithTag("reader_chat_history_button").assertIsDisplayed().assertWidthIsAtLeast(44.dp)
         composeRule.onNodeWithText("字幕区内容").assertIsDisplayed()
         composeRule.onNodeWithText("对话").performClick()
         composeRule.onNodeWithText("浮层对话主体").assertIsDisplayed()
