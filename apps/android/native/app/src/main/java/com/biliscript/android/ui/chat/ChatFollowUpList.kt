@@ -33,7 +33,7 @@ import com.biliscript.android.ui.theme.BiliTouchIconButton
 
 @Composable
 internal fun ChatFollowUpList(actions: ChatFollowUpActions) {
-    val items = actions.queue.items
+    val items = actions.items
     if (items.isEmpty()) return
     val colors = BiliScriptTheme.colors
     Column(
@@ -96,31 +96,27 @@ private fun FollowUpRow(item: ChatFollowUp, actions: ChatFollowUpActions) {
             }
         }
         if (edit != null) {
-            fun editedDraft() = draft.copy(text = edit.text.toString())
             BiliTouchIconButton(
-                onClick = {
-                    val next = editedDraft()
-                    if (next.hasPayload) actions.update(item, item.copy(draft = next, editing = null))
-                },
-                contentDescription = "保存修改", enabled = editedDraft().hasPayload, tint = colors.accent
+                onClick = { actions.saveEdit(item) },
+                contentDescription = "保存修改", enabled = actions.canSaveEdit(item), tint = colors.accent
             ) { Icon(painterResource(R.drawable.ms_check), null, Modifier.size(18.dp)) }
             BiliTouchIconButton(
-                onClick = { actions.update(item, item.copy(editing = null)) },
+                onClick = { actions.cancelEdit(item) },
                 contentDescription = "取消修改", tint = colors.textSecondary
             ) { Icon(painterResource(R.drawable.ms_close), null, Modifier.size(18.dp)) }
         } else {
             if (!item.steer || item.paused) {
                 BiliTouchIconButton(
-                    onClick = { actions.update(item, item.copy(steer = true, paused = false)) },
+                    onClick = { actions.steer(item) },
                     contentDescription = "改为立即发送", tint = colors.accent
                 ) { Icon(painterResource(R.drawable.ms_arrow_upward), null, Modifier.size(18.dp)) }
             }
             BiliTouchIconButton(
-                onClick = { actions.update(item, item.startEditing()) },
+                onClick = { actions.startEditing(item) },
                 contentDescription = "编辑待发消息", tint = colors.textSecondary
             ) { Icon(painterResource(R.drawable.ms_edit), null, Modifier.size(18.dp)) }
             BiliTouchIconButton(
-                onClick = { actions.update(item, null) },
+                onClick = { actions.remove(item) },
                 contentDescription = "删除待发消息", tint = colors.textSecondary
             ) { Icon(painterResource(R.drawable.ms_close), null, Modifier.size(18.dp)) }
         }
