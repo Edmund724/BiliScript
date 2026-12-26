@@ -75,6 +75,42 @@ private fun client(ai: Interceptor): OkHttpClient.Builder = PublicVideoServer().
     }
 }
 
+internal fun compactionRecord(key: String, original: String): JSONObject {
+    val messages = JSONArray()
+        .put(JSONObject().put("role", "user").put("id", "q1").put("content", original))
+        .put(JSONObject().put("role", "assistant").put("id", "a1").put("content", "轨道周期为九十分钟"))
+        .put(JSONObject().put("role", "user").put("id", "q2").put("content", "起点在哪里"))
+        .put(JSONObject().put("role", "assistant").put("id", "a2").put("content", "发射场"))
+        .put(JSONObject().put("role", "user").put("id", "q3").put("content", "何时返回"))
+        .put(JSONObject().put("role", "assistant").put("id", "a3").put("content", "周五返航"))
+    return JSONObject()
+        .put("kind", "chat").put("id", "conv-1").put("title", "航天问题")
+        .put("contextKey", key).put("isVideoContext", key == KEY)
+        .put("contextTitle", "").put("contextUrl", "")
+        .put("createdAt", 1L).put("updatedAt", 2L).put("messages", messages)
+}
+
+internal class CompactionServer(private val rejectFirst: Boolean = false) {
+    val summaries = CopyOnWriteArrayList<String>()
+    val requests = CopyOnWriteArrayList<String>()
+    val client = client { chain ->
+        val request = chain.request()
+        val body = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
+        if (body.contains("对话记忆归档助手")) {
+            summaries.add(body)
+            val data = """{"choices":[{"message":{"role":"assistant","content":"归档结论：轨道周期九十分钟"},"finish_reason":"stop"}]}"""
+            request.reply(200, data.toByteArray(), "Content-Type", "application/json")
+        } else {
+            requests.add(body)
+            if (rejectFirst && requests.size == 1) {
+                request.reply(400, """{"error":{"message":"maximum context length exceeded"}}""".toByteArray())
+            } else {
+                request.reply(200, (sse("根据记录回答") + CHAT_DONE).toByteArray(), "Content-Type", "text/event-stream")
+            }
+        }
+    }.build()
+}
+
 @RunWith(AndroidJUnit4::class)
 class ReaderGenerationsTest {
     private fun exercise(client: OkHttpClient, verify: suspend ReaderHost.() -> Unit) = runBlocking {
@@ -101,6 +137,46 @@ class ReaderGenerationsTest {
         dispatch("startTask", JSONArray().put(task))
         val result = update.await()
         assertFalse(result.json, result.type == "failed")
+    }
+
+    @Test
+    fun automaticCompactionPersistsBeforeReply() {
+        val server = CompactionServer()
+        exercise(server.client) {
+            val original = "轨道参数".repeat(6_000)
+            val record = compactionRecord(KEY, original)
+            dispatch("saveConversation", JSONArray().put(record))
+            val messages = record.getJSONArray("messages").put(JSONObject().put("role", "user").put("content", "继续分析"))
+            next(chat().put("messages", messages), "done")
+            assertTrue(server.summaries.single().contains(original))
+            assertTrue(server.requests.single().contains("归档结论：轨道周期九十分钟"))
+            assertFalse(server.requests.single().contains(original))
+            val saved = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1")))
+            assertEquals(original, saved.getJSONArray("messages").getJSONObject(0).getString("content"))
+            assertEquals(2, saved.getJSONObject("summaryAnchor").getInt("coveredMessageCount"))
+            assertEquals(8, saved.getJSONArray("messages").length())
+        }
+    }
+
+    @Test
+    fun overflowCompactsHistoryAndRetriesOnce() {
+        val server = CompactionServer(rejectFirst = true)
+        exercise(server.client) {
+            val original = "轨道参数".repeat(500)
+            val record = compactionRecord(KEY, original)
+            dispatch("saveConversation", JSONArray().put(record))
+            val messages = record.getJSONArray("messages").put(JSONObject().put("role", "user").put("content", "最新问题"))
+            next(chat().put("messages", messages), "done")
+            assertEquals(2, server.requests.size)
+            assertTrue(server.requests.first().contains(original))
+            assertTrue(server.summaries.single().contains(original))
+            assertFalse(server.requests.last().contains(original))
+            assertTrue(server.requests.last().contains("归档结论：轨道周期九十分钟"))
+            assertTrue(server.requests.last().contains("最新问题"))
+            val saved = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1")))
+            assertEquals(8, saved.getJSONArray("messages").length())
+            assertTrue(saved.has("summaryAnchor"))
+        }
     }
 
     @Test

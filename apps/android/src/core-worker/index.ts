@@ -4,7 +4,7 @@ import { prepareSpeech, previewSpeechDraft, speechSettings, synthesizeSpeech } f
 import { buildAnkiExport, parseNativeWidgetBlock, type NativeWidgetKind } from "@biliscript/core/ai/native-widget-schema";
 import { renderSubtitleBatch, subtitleFileName } from "@biliscript/core/subtitle/export";
 import { decodeUtf8TextAttachment, TextAttachmentRejectError } from "@biliscript/core/shared/text-attachment-reader";
-import { abortGeneration, generate } from "./ai";
+import { abortGeneration, compactConversation, generate } from "./ai";
 import { loadCommunity } from "./ai-tools";
 import { translate } from "./translation";
 import type { AiContext } from "@biliscript/core/ai/types";
@@ -50,6 +50,7 @@ const biliscriptCore = {
   },
   translate,
   generate,
+  compactConversation,
   generationConfig,
   get settings() {
     return settings ??= createSettings(this.storage, this.http);

@@ -3,6 +3,7 @@ package com.biliscript.android.ui.chat
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
 import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -211,6 +212,7 @@ internal fun ChatComposerBar(
     onPreviewImage: (ChatImageAttachment) -> Unit,
     onPreviewTextAttachment: (ChatTextAttachment) -> Unit,
     onRequestFullSheet: () -> Unit,
+    compactionTarget: ChatCompactionTarget? = null,
     modifier: Modifier = Modifier,
     autoFocus: Boolean = false,
     isVideoContext: Boolean = true,
@@ -236,6 +238,18 @@ internal fun ChatComposerBar(
     var modelMenuOpen by remember { mutableStateOf(false) }
 
     val activeModelChoice = modelPicker.active
+    var compactingWith by remember(compactionTarget) { mutableStateOf<ChatModelChoice?>(null) }
+    var canCompact by remember(compactionTarget, toolsMenuOpen) { mutableStateOf(false) }
+    LaunchedEffect(compactionTarget, toolsMenuOpen, activeTaskRequestId, compactingWith) {
+        canCompact = toolsMenuOpen && activeTaskRequestId == null && compactingWith == null &&
+            compactionTarget?.available() == true
+    }
+    LaunchedEffect(compactionTarget, compactingWith) {
+        val choice = compactingWith ?: return@LaunchedEffect
+        val message = compactionTarget?.compact(choice) ?: return@LaunchedEffect
+        compactingWith = null
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
     val thinking = modelPicker.thinking
     val groupedModels = remember(modelPicker.choices) {
         modelPicker.choices.groupBy { it.providerName }
@@ -297,6 +311,14 @@ internal fun ChatComposerBar(
                     ),
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
+                if (compactingWith != null) {
+                    Text(
+                        text = "正在压缩对话…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        modifier = Modifier.testTag("chat_compacting")
+                    )
+                }
                 if (draft.quote != null) {
                     ChatQuoteCapsule(
                         quote = draft.quote,
@@ -497,13 +519,13 @@ internal fun ChatComposerBar(
                     Box {
                         val hasActiveTools = draft.images.isNotEmpty() || draft.attachments.isNotEmpty()
                         IconControl(
-                            label = "添加附件",
+                            label = "对话工具",
                             interactive = !busy,
                             modifier = Modifier
                                 .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
                                 .clip(CircleShape)
                                 .semantics {
-                                    contentDescription = "添加附件"
+                                    contentDescription = "对话工具"
                                     role = Role.Button
                                     if (busy) stateDescription = "处理中"
                                 }
@@ -595,6 +617,25 @@ internal fun ChatComposerBar(
                                 },
                                 modifier = Modifier.testTag("chat_attach_file_button")
                             )
+                            if (compactionTarget != null) {
+                                HorizontalDivider(color = colors.border)
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            painterResource(R.drawable.ms_close_fullscreen),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    text = { Text("压缩对话", style = MaterialTheme.typography.bodyMedium) },
+                                    enabled = !busy && activeTaskRequestId == null && canCompact && activeModelChoice != null,
+                                    onClick = {
+                                        toolsMenuOpen = false
+                                        compactingWith = activeModelChoice
+                                    },
+                                    modifier = Modifier.testTag("chat_compact_button")
+                                )
+                            }
                         }
                     }
 

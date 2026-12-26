@@ -35,6 +35,7 @@ internal class ReaderGenerations(
     private val lifetime = SupervisorJob()
     private val scope = CoroutineScope(lifetime + Dispatchers.Default)
     private val active = ConcurrentHashMap<Pair<String, String>, Generation>()
+    private val compactions = ReaderCompactions(context, storage, http, scope, runtimeAccess, evaluate)
 
     private class Session(val task: Generation, val events: Channel<String>)
 
@@ -62,7 +63,28 @@ internal class ReaderGenerations(
             else input.put("danmakuDigest", JSONObject(raw))
             Unit
         }
-        function("__aiComplete") { current().task.finished.complete(false) }
+        asyncFunction("__aiSummaryAnchor") { args ->
+            val task = current().task
+            compactions.patch(task.key, checkNotNull(task.conversationId), JSONObject(args.single() as String))
+            Unit
+        }
+        function("__aiComplete") { args ->
+            val task = current().task
+            task.conversationId?.let { compactions.rememberBudget(it, args.single() as String) }
+            task.finished.complete(false)
+        }
+    }
+
+    suspend fun compactConversation(input: JSONObject): String {
+        val id = input.getString("conversationId")
+        val key = input.getString("clipKey")
+        if (compactions.awaitBackground(id)) return "true"
+        return runtimeAccess.withLock {
+            check(lifetime.isActive && active[key to "chat"]?.conversationId != id) {
+                "当前对话正在生成，请等待完成后再压缩。"
+            }
+            compactions.schedule(input, manual = true)
+        }.await().toString()
     }
 
     fun activeTask(key: String): Pair<String, String?>? =
@@ -142,7 +164,7 @@ internal class ReaderGenerations(
     }
 
     private suspend fun finish(args: JSONArray) = evaluate(
-        "biliscriptCore.reader.history.finish(...JSON.parse(__winterInput())).then(() => 'null')",
+        "biliscriptCore.reader.history.finish(...JSON.parse(__winterInput())).then(JSON.stringify)",
         "无法保存生成结果，请检查存储空间。", args.toString()
     )
 
@@ -187,6 +209,7 @@ internal class ReaderGenerations(
 
     private suspend fun run(task: Generation, clip: JSONObject, lease: KeepAliveLease?) = lease.finish { release ->
         var terminal = try {
+            compactions.prepare(task)
             if (task.finished.isCompleted) task.event("cancelled") else generate(task, clip, lease)
         } catch (_: Exception) {
             task.failed(task.network.failureMessage("AI 或搜索服务", "生成失败，请检查 AI 平台、密钥和网络连接后重试。"))
@@ -208,7 +231,10 @@ internal class ReaderGenerations(
                     .put(result)
                     .put(task.input.opt("transcriptMode"))
                     .put(task.input.opt("danmakuDigest"))
-                finish(args)
+                val canCompact = finish(args) == "true"
+                if (lifetime.isActive && canCompact && terminal.optJSONObject("event")?.optString("type") == "done") {
+                    compactions.schedule(task.input, manual = false)
+                }
                 if (result != null) {
                     if (task.kind == "chat") current.updateSnapshot(task.key, "conversationId", task.conversationId)
                     else current.updateSnapshot(task.key) { snapshot ->
@@ -255,13 +281,15 @@ internal class ReaderGenerations(
                     try {
                         const config = await biliscriptCore.generationConfig(task).catch(() => null);
                         if (!config) return "无法读取 AI 配置，请在设置中检查平台、模型和密钥后重试。";
-                        if (!stopped) await biliscriptCore.generate(task, clip, config, __aiTranscriptMode, __aiDanmakuDigest);
+                        if (!stopped) await biliscriptCore.generate(
+                            task, clip, config, __aiTranscriptMode, __aiDanmakuDigest, __aiSummaryAnchor
+                        );
                         return "";
                     } catch (error) {
                         if (error?.message?.startsWith("费用确认：")) return error.message;
                         throw error;
                     } finally {
-                        __aiComplete();
+                        __aiComplete(JSON.stringify(task.budgetState ?? {}));
                     }
                 })()
             """, JSONArray().put(task.input).put(clip).toString())
@@ -275,9 +303,11 @@ internal class ReaderGenerations(
     suspend fun close() {
         runtimeAccess.withLock {
             lifetime.complete()
+            compactions.cancel()
             active.values.forEach { it.stop() }
         }
         lifetime.join()
+        compactions.close()
         runtimes.close()
     }
 }

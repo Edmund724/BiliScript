@@ -104,6 +104,7 @@ import com.biliscript.android.ui.chat.AutoReadControl
 import com.biliscript.android.ui.chat.VideoChatHistory
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
+import com.biliscript.android.ui.chat.ChatCompactionTarget
 import com.biliscript.android.ui.chat.DictationTarget
 import com.biliscript.android.ui.chat.rememberChatModelPicker
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
@@ -428,6 +429,7 @@ internal fun ReaderWorkspaceScreen(
             val conversationId = uiState.session.conversationId
             val clipKey = uiState.session.clipKey
             ChatPanel(
+                compactionTarget = ChatCompactionTarget(store.host, clipKey, conversationId),
                 dictationTarget = DictationTarget(store.host, conversationId) {
                     activeController.state.value.takeIf {
                         it.session.clipKey == clipKey && it.session.conversationId == conversationId

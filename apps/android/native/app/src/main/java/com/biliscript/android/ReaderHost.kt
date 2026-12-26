@@ -152,6 +152,13 @@ internal class ReaderHost(
     init {
         registerMobileCommands(application, storage, current, ::evaluate)
         registerHistoryCommands(runtimeAccess, current, ::evaluate)
+        register("canCompactConversation") { args ->
+            evaluate(
+                "biliscriptCore.reader.history.canCompactConversation(...JSON.parse(__winterInput())).then(JSON.stringify)",
+                "无法读取对话，请检查设备存储空间后重试。", args.toString()
+            )
+        }
+        register("compactConversation") { args -> generations.compactConversation(args.getJSONObject(0)) }
         registerAuthCommands()
         register("speechSettings") { args ->
             evaluate(
