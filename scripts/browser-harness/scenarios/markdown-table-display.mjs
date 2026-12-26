@@ -100,6 +100,23 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       H.refreshMarkdownTableLayouts(view);
       return host.querySelector(".biliscript-md-table");
     };
+    window.__measureTableLines = (md, width) => {
+      const shell = window.__renderTableFixture(md, width);
+      const scroll = shell.querySelector(".biliscript-md-table-scroll");
+      const range = document.createRange();
+      const lines = [...shell.querySelectorAll("tbody td:first-child")].map((cell) => {
+        range.selectNodeContents(cell);
+        return range.getClientRects().length;
+      });
+      range.selectNodeContents(shell.querySelector("tbody tr:last-child td:last-child"));
+      return {
+        layout: shell.dataset.tableLayout,
+        lines,
+        lastCellLines: range.getClientRects().length,
+        scrollW: scroll.scrollWidth,
+        clientW: scroll.clientWidth
+      };
+    };
   })()`);
 
   const numberedMd = [
@@ -108,16 +125,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     "| 12 | 挑战一：快照长链与死块 | 高频 CoW 会叠加上百代增量快照，增加读取和垃圾回收的成本。每卷和每份快照都持有扁平索引，将数据块映射到存储包。包数量或死块率超过阈值时，按块合并。 |",
     "| 13 | 挑战二：离线写块设备 | 没有虚拟机时，宿主机要在用户态响应读写请求，离线写入还要维护目录项、块分配位图、日志和页缓存的一致性。 |"
   ].join("\n");
-  const numbered = await cdp.evaluate(`(() => {
-    const shell = window.__renderTableFixture(${JSON.stringify(numberedMd)}, 640);
-    const scroll = shell.querySelector(".biliscript-md-table-scroll");
-    const range = document.createRange();
-    const lines = [...shell.querySelectorAll("tbody td:first-child")].map((cell) => {
-      range.selectNodeContents(cell);
-      return range.getClientRects().length;
-    });
-    return { layout: shell.dataset.tableLayout, lines, scrollW: scroll.scrollWidth, clientW: scroll.clientWidth };
-  })()`);
+  const numbered = await cdp.evaluate(`window.__measureTableLines(${JSON.stringify(numberedMd)}, 640)`);
   record({
     name: "自动模式长说明表的两位序号保持单行",
     ok: numbered.layout === "wrap" && numbered.lines.length === 2 && numbered.lines.every((n) => n === 1) &&
@@ -126,6 +134,25 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     ...numbered
   });
   await screenshot(cdp, path.join(out, "numbered-table-640-auto.png"));
+
+  const conceptsMd = [
+    "| 概念 | 说明 |",
+    "| --- | --- |",
+    "| Bucket | 类似顶层命名空间或账号级容器，名字全局唯一 |",
+    "| Object | 一个 key、一段不可变字节、一组元数据（Content-Type、自定义 tags 等） |",
+    "| Key | 就是一段字符串，例如 logs/2026/12/a.txt。目录是按前缀模拟出来的层级视图 |",
+    "| 1048576 | 每个分片的字节数 |",
+    "| ID | " + "abcdef0123456789".repeat(6) + " |"
+  ].join("\n");
+  const concepts = await cdp.evaluate(`window.__measureTableLines(${JSON.stringify(conceptsMd)}, 420)`);
+  record({
+    name: "自动模式下单词和独立数字保持单行，超长标识符可折行",
+    ok: concepts.layout === "wrap" && concepts.lines.length === 5 && concepts.lines.every((n) => n === 1) &&
+      concepts.lastCellLines > 1 && concepts.scrollW <= concepts.clientW + 1,
+    detail: `layout=${concepts.layout} lines=${concepts.lines} width=${concepts.clientW}`,
+    ...concepts
+  });
+  await screenshot(cdp, path.join(out, "concepts-table-420-auto.png"));
 
   const wideTextMd = [
     "| 维度 | 核心机制 | 代表方案 | 适用场景 | 主要限制 |",
@@ -151,7 +178,6 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       const thead = shell.querySelector("thead");
       const label = shell.querySelector(".biliscript-md-table-cell-label");
       const firstTd = shell.querySelector("tbody td");
-      const firstTh = shell.querySelector("thead th");
       const shellRect = shell.getBoundingClientRect();
       const tableRect = table.getBoundingClientRect();
       return {
@@ -166,7 +192,6 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
         labelDisplay: label ? getComputedStyle(label).display : null,
         labelFontSize: label ? parseFloat(getComputedStyle(label).fontSize) : null,
         tdVertical: getComputedStyle(firstTd).verticalAlign,
-        thWrap: firstTh ? getComputedStyle(firstTh).overflowWrap : null,
         role: scroll.getAttribute("role"),
         tabindex: scroll.getAttribute("tabindex"),
         pressedMode: shell.querySelector('[data-table-display-mode="${mode}"]').getAttribute("aria-pressed"),
@@ -176,7 +201,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     const noHScroll = r.scrollWidth <= r.scrollClient + 1 && r.tableWidth <= r.shellWidth + 1;
     const ok = r.layout === expectedLayout && noHScroll && r.pressedMode === "true" &&
       (expectedLayout !== "cards" || (r.theadDisplay === "none" && r.labelDisplay === "block" && r.labelFontSize >= 12 && r.labelText === "维度")) &&
-      (expectedLayout !== "wrap" || (r.tdVertical === "top" && r.thWrap === "anywhere" && r.role === null && r.tabindex === null));
+      (expectedLayout !== "wrap" || (r.tdVertical === "top" && r.role === null && r.tabindex === null));
     record({ name: `文本宽表 width=${width} mode=${mode}`, ok, detail: `layout=${r.layout} table=${r.tableWidth.toFixed(1)} shell=${r.shellWidth} scrollW=${r.scrollWidth}`, ...r });
     if (width === 360 && mode === "auto") {
       await screenshot(cdp, path.join(out, "text-table-360-cards.png"));

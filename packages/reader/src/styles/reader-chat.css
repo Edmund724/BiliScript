@@ -7131,14 +7131,13 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 
 .markdown-body .biliscript-md-table[data-table-layout="wrap"] .biliscript-md-table-scroll > table :is(th, td),
 .markdown-body .biliscript-md-table[data-table-layout="wrap"] .biliscript-md-table-scroll > table :is(th, td) :is(a, code) {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   word-break: normal;
 }
 
 .markdown-body .biliscript-md-table[data-table-layout="wrap"] .biliscript-md-table-scroll > table :is(th, td) {
   box-sizing: content-box;
-  min-width: 3ch;
-  max-width: none;
+  max-width: var(--biliscript-table-col-max-width);
   vertical-align: top;
   text-wrap: pretty;
 }
