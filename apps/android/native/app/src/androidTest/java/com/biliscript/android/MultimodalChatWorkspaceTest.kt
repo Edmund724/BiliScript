@@ -50,6 +50,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
@@ -620,13 +621,19 @@ class MultimodalChatWorkspaceTest {
         input.performImeAction()
         input.performTextInput("实体键盘")
         input.performKeyInput { pressKey(Key.Enter) }
+        val actions = input.fetchSemanticsNode().config
+        composeRule.runOnIdle {
+            assertTrue(checkNotNull(actions[SemanticsActions.InsertTextAtCursor].action)(AnnotatedString("同帧发送")))
+            assertTrue(checkNotNull(actions[SemanticsActions.OnImeAction].action)())
+        }
+        composeRule.runOnIdle { assertEquals("", draft.text) }
         composeRule.onNodeWithTag("chat_msg_user_menu_question").performTouchInput { longClick() }
         composeRule.onNodeWithTag("chat_msg_edit_question").performClick()
         val edit = composeRule.onNodeWithTag("chat_msg_edit_input_question")
         edit.performTextClearance()
         edit.performTextInput("重发")
         edit.performImeAction()
-        composeRule.runOnIdle { assertEquals(listOf("首行\n次行", "软键盘", "实体键盘", "重发"), sent) }
+        composeRule.runOnIdle { assertEquals(listOf("首行\n次行", "软键盘", "实体键盘", "同帧发送", "重发"), sent) }
     }
 
     @Test

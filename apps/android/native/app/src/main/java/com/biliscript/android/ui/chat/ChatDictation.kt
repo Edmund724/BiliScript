@@ -17,8 +17,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -65,7 +63,7 @@ internal class ChatDictation(
     private val context: Context,
     private val scope: CoroutineScope,
     private val target: DictationTarget,
-    private val insert: (TextFieldValue, ChatComposerDraft) -> Unit
+    private val insert: (ChatComposerDraft) -> Unit
 ) {
     var state by mutableStateOf<DictationState>(DictationState.Text)
         private set
@@ -202,7 +200,7 @@ internal class ChatDictation(
                 return@launch
             }
             val draft = target.currentDraft()
-            if (draft != null && draft.text.isEmpty()) insert(TextFieldValue(text, TextRange(text.length)), draft)
+            if (draft != null && draft.text.isEmpty()) insert(draft.copy(text = text))
             cancel()
         }
     }
@@ -211,14 +209,14 @@ internal class ChatDictation(
 @Composable
 internal fun rememberChatDictation(
     target: DictationTarget,
-    onInsert: (TextFieldValue, ChatComposerDraft) -> Unit
+    onInsert: (ChatComposerDraft) -> Unit
 ): ChatDictation {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val insert by rememberUpdatedState(onInsert)
     val voice = remember(target.host, target.conversationId, context) {
-        ChatDictation(context, scope, target) { field, draft -> insert(field, draft) }
+        ChatDictation(context, scope, target) { insert(it) }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), voice::permissionResult)
     val state = voice.state

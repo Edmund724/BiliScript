@@ -36,6 +36,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,8 +48,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,8 +87,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -193,7 +192,8 @@ private fun ThinkingOptions(thinking: ThinkingView, onSelect: (ThinkingEntry) ->
 internal fun ChatComposerBar(
     voice: ChatDictation?,
     imeVisible: Boolean,
-    editor: MutableState<TextFieldValue>,
+    editor: TextFieldState,
+    steerByDefault: Boolean?,
     attachmentLoader: TextAttachmentLoader?,
     draft: ChatComposerDraft,
     sendOnEnter: Boolean,
@@ -202,7 +202,7 @@ internal fun ChatComposerBar(
     activeTaskRequestId: String?,
     modelPicker: ChatModelPicker,
     onThinkingLevelChange: (String) -> Unit,
-    onSend: () -> Unit,
+    onSend: (steer: Boolean?) -> Unit,
     onCancelTask: (String) -> Unit,
     onAttachmentError: (String) -> Unit,
     onPreviewImage: (ChatImageAttachment) -> Unit,
@@ -211,19 +211,15 @@ internal fun ChatComposerBar(
     modifier: Modifier = Modifier,
     autoFocus: Boolean = false,
     isVideoContext: Boolean = true,
-    followUps: ChatFollowUpActions? = null,
     onModelSelect: ((ChatModelChoice) -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
-    val showFollowUps = followUps != null && draft.hasPayload
+    val showFollowUps = steerByDefault != null && draft.hasPayload
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val haptic = LocalHapticFeedback.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val field = editor.value.takeIf { it.text == draft.text }
-        ?: TextFieldValue(draft.text, TextRange(draft.text.length))
-    SideEffect { editor.value = field }
     var autoFocusConsumed by remember { mutableStateOf(false) }
 
     LaunchedEffect(autoFocus) {
@@ -390,7 +386,7 @@ internal fun ChatComposerBar(
                     }
                 }
 
-                val empty = draft.text.isEmpty()
+                val empty = editor.text.isEmpty()
                 val dictating = voice?.active == true
                 val holdEnabled = voice != null && empty && !imeVisible
                 val placeholderText = when {
@@ -404,9 +400,7 @@ internal fun ChatComposerBar(
                     voice?.start(byTap = true) { haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
                 }
 
-                val sendKeys = ChatSendKeys(sendOnEnter) {
-                    if (draft.hasPayload && !busy && voice?.active != true) onSend()
-                }
+                val sendKeys = ChatSendKeys(sendOnEnter) { onSend(steerByDefault) }
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                     // 保留同一个编辑器和输入连接，点按录音时键盘才不会收起。
                     Row(
@@ -414,11 +408,9 @@ internal fun ChatComposerBar(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         BasicTextField(
-                            value = field,
-                            onValueChange = { next ->
-                                if (voice?.active == true) return@BasicTextField
-                                editor.value = next
-                                if (next.text != draft.text) onDraftChange(draft.copy(text = next.text))
+                            state = editor,
+                            inputTransformation = InputTransformation {
+                                if (voice?.active == true) revertAllChanges()
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -433,7 +425,7 @@ internal fun ChatComposerBar(
                                             key.hasModifiers(KeyEvent.META_META_ON or KeyEvent.META_SHIFT_ON))
                                     ) return@onPreviewKeyEvent false
                                     if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) {
-                                        followUps.submit(!followUps.steerByDefault)
+                                        onSend(!steerByDefault)
                                     }
                                     true
                                 }
@@ -450,12 +442,12 @@ internal fun ChatComposerBar(
                                     }
                                 }
                                 .testTag("reader_chat_input"),
-                            maxLines = 6,
+                            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
                             cursorBrush = SolidColor(colors.accent),
                             keyboardOptions = sendKeys.options,
-                            keyboardActions = sendKeys.actions,
-                            decorationBox = { innerTextField ->
+                            onKeyboardAction = sendKeys.handler,
+                            decorator = { innerTextField ->
                                 Box(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = BiliScriptSpacing.detail),
                                     contentAlignment = Alignment.CenterStart
@@ -807,20 +799,20 @@ internal fun ChatComposerBar(
                     }
                     if (showFollowUps) {
                         BiliTouchIconButton(
-                            onClick = { followUps.submit(!followUps.steerByDefault) },
-                            contentDescription = if (followUps.steerByDefault) "排队" else "立即发送",
+                            onClick = { onSend(!steerByDefault) },
+                            contentDescription = if (steerByDefault) "排队" else "立即发送",
                             tint = colors.textSecondary,
                             modifier = Modifier.testTag("reader_chat_send_opposite")
                         ) {
                             Icon(
-                                painterResource(if (followUps.steerByDefault) R.drawable.ms_schedule else R.drawable.ms_arrow_upward),
+                                painterResource(if (steerByDefault) R.drawable.ms_schedule else R.drawable.ms_arrow_upward),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                     if (activeTaskRequestId == null || showFollowUps) {
-                        val queue = followUps?.steerByDefault == false
+                        val queue = steerByDefault == false
                         val label = when {
                             queue -> "排队"
                             showFollowUps -> "立即发送"
@@ -841,7 +833,7 @@ internal fun ChatComposerBar(
                                     role = Role.Button
                                     if (busy) stateDescription = "处理中"
                                 }
-                                .clickable(enabled = canSend, role = Role.Button, onClick = onSend)
+                                .clickable(enabled = canSend, role = Role.Button) { onSend(steerByDefault) }
                                 .testTag("reader_chat_send")
                         ) {
                             Box(

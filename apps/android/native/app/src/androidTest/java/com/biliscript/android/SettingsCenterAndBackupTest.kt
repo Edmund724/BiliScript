@@ -34,6 +34,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -1046,8 +1047,24 @@ class SettingsCenterAndBackupTest {
             }
         }
 
-        // Saved key placeholder shown, never echoed
         composeRule.onNodeWithText("已保存密钥（留空保持不变）").assertIsDisplayed()
+        val secret = composeRule.onNodeWithTag("provider_field_api_key")
+        fun displayedKey(): String {
+            val layouts = mutableListOf<TextLayoutResult>()
+            secret.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+            return layouts.single().layoutInput.text.text
+        }
+        val typed = "temporary-input"
+        secret.performScrollTo().performTextInput(typed)
+        assertFalse(displayedKey().contains(typed))
+        composeRule.onNodeWithContentDescription("显示密钥").performClick()
+        assertEquals(typed, displayedKey())
+        composeRule.onNodeWithContentDescription("隐藏密钥").performClick()
+        assertFalse(displayedKey().contains(typed))
+        val clear = composeRule.onNodeWithTag("provider_clear_saved_key")
+        clear.performScrollTo().performClick()
+        clear.performClick()
+        assertEquals("", displayedKey())
         // Android 17 LAN error banner displayed
         composeRule.onNodeWithTag("provider_test_error").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Android 17 局域网访问限制提示").assertIsDisplayed()
