@@ -55,6 +55,11 @@ class ReaderTaskServiceTest {
                     {"code":0,"data":{"aid":43,"bvid":"$VIDEO","title":"访谈","owner":{"name":"作者"},
                       "pages":[{"page":1,"cid":102,"duration":60}]}}
                 """.toByteArray())
+                request.url.encodedPath in listOf("/x/player/wbi/v2", "/x/player/v2") &&
+                    request.url.queryParameter("cid") == "102" -> request.reply(200, """
+                    {"code":0,"data":{"subtitle":{"subtitles":[
+                      {"id":1,"lan":"zh-CN","subtitle_url":"//aisubtitle.hdslb.com/zh"}]}}}
+                """.toByteArray())
                 else -> chain.proceed(request)
             }
         }
