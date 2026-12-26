@@ -897,7 +897,7 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_entry_appearance")
                 .performScrollTo()
                 .assertIsDisplayed()
-                .assertTextContains("主题色板 · 排版朗读 · 播放器")
+                .assertTextContains("主题 · 字体 · 朗读")
             composeRule.onNodeWithTag("settings_entry_about")
                 .performScrollTo()
                 .assertIsDisplayed()
@@ -909,7 +909,7 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_detail_pane").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_panel_appearance").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_root_view").assertDoesNotExist()
-            composeRule.onNodeWithText("外观、朗读与播放器").assertIsDisplayed()
+            composeRule.onNodeWithText("外观与阅读").assertIsDisplayed()
 
             // Mutate theme + palette, navigate back -> root view restores cleanly without verbose right summaries
             composeRule.onNodeWithText("深色").performClick()
@@ -954,7 +954,7 @@ class SettingsCenterAndBackupTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("settings_detail_pane").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_panel_about").assertIsDisplayed()
-            composeRule.onNodeWithText("关于").assertIsDisplayed()
+            composeRule.onNodeWithText("关于 BiliScript").assertIsDisplayed()
         }
     }
 
