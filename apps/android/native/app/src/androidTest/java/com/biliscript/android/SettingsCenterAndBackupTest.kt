@@ -94,6 +94,7 @@ import com.biliscript.android.ui.settings.encodeTencentCredentialsJson
 import com.biliscript.android.ui.settings.formatProviderFailureMessage
 import com.biliscript.android.ui.settings.validateHttpsBaseUrl
 import com.biliscript.android.ui.settings.videoTargetOptions
+import com.biliscript.android.ui.settings.withAssistantsFirst
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -612,7 +613,8 @@ class SettingsCenterAndBackupTest {
         val notes = TargetApp(ComponentName("example.notes", "Save"), "笔记")
         val xiaoai = TargetApp(ComponentName("example.system", "Share"), "问小爱")
         val deepSeek = TargetApp(ComponentName("example.assistant", "Share"), "DeepSeek")
-        val options = videoTargetOptions(listOf(deepSeek, mail, yuanbao, notes, xiaoai))
+        val apps = listOf(deepSeek, mail, yuanbao, notes, xiaoai).withAssistantsFirst()
+        val options = videoTargetOptions(apps)
         assertEquals(
             listOf(null, deepSeek.component, yuanbao.component, xiaoai.component, mail.component, notes.component),
             options.map { it.value }

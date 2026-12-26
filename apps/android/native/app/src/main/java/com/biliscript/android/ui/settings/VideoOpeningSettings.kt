@@ -46,13 +46,17 @@ private val aiLabels = setOf(
     "deepseek", "kimi", "chatgpt", "gemini", "claude", "copilot", "grok", "perplexity"
 )
 
-internal fun videoTargetOptions(apps: List<TargetApp>): List<SettingsOption<ComponentName?>> {
-    val (assistants, others) = apps.partition {
+internal fun List<TargetApp>.withAssistantsFirst(): List<TargetApp> {
+    val (assistants, others) = partition {
         it.component.packageName in aiPackages || it.label.trim().lowercase() in aiLabels
     }
+    return assistants + others
+}
+
+internal fun videoTargetOptions(apps: List<TargetApp>): List<SettingsOption<ComponentName?>> {
     return buildList {
         add(SettingsOption(null, "每次询问") { VideoTargetIcon(null) })
-        for (app in assistants + others) {
+        for (app in apps) {
             add(SettingsOption(app.component, app.label) { VideoTargetIcon(app.component) })
         }
     }
@@ -89,7 +93,7 @@ internal fun rememberVideoTargets(delivery: VideoDelivery): List<TargetApp> {
     val context = LocalContext.current
     return key(delivery) {
         val apps by produceState(emptyList<TargetApp>()) {
-            value = withContext(Dispatchers.IO) { context.videoTargets(delivery) }
+            value = withContext(Dispatchers.IO) { context.videoTargets(delivery).withAssistantsFirst() }
         }
         apps
     }
