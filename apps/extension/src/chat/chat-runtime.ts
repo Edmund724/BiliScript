@@ -1264,7 +1264,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const contextKey = String(userMessage?.contextKey || meta?.contextKey || chatSessionState.currentContextKey || "").trim();
     const contextCandidates = [
       meta?.resolvedContext,
-      ...(!meta || meta.resolvedContext ? [chatSessionState.contextData] : [])
+      ...(!meta || meta.resolvedContext || isGeneralChat() ? [chatSessionState.contextData] : [])
     ];
     const originalContext = contextKey
       ? contextCandidates.find((candidate) => candidate && buildContextKey(candidate) === contextKey)
