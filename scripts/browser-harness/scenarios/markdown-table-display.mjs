@@ -331,6 +331,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
   const dialogOpenInfo = await cdp.evaluate(`(() => {
     const view = document.getElementById("biliscript-reading-view");
     view.style.width = "360px";
+    view.dataset.biliscriptTableDisplay = "scroll";
     const shell = window.__renderTableFixture(${JSON.stringify(wideTextMd)}, 360);
     const expand = shell.querySelector(".biliscript-md-table-expand");
     const r = expand.getBoundingClientRect();
@@ -417,6 +418,34 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     ok: backdropPoint.width < dialogMetrics.vw / 2 && backdropPoint.layout === "wrap" && backdropPoint.centered && backdropPoint.hit,
     ...backdropPoint
   });
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  const scrollPoint = await cdp.evaluate(`(() => {
+    const button = document.querySelector('dialog.biliscript-md-table-dialog [data-table-display-mode="scroll"]');
+    const rect = button.getBoundingClientRect();
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    return { x, y, hit: button.contains(document.elementFromPoint(x, y)) };
+  })()`);
+  await dispatchRealClick(cdp, scrollPoint.x, scrollPoint.y);
+  const slides = await cdp.evaluate(`["#fixture", "dialog.biliscript-md-table-dialog"].map(selector => {
+    const group = document.querySelector(selector + " .biliscript-md-table-mode-group");
+    const target = group.querySelector('[aria-pressed="true"]').getBoundingClientRect();
+    const animation = group.getAnimations({ subtree: true }).find(a => a.transitionProperty === "transform");
+    if (!animation) return { selector, ok: false };
+    const position = () => new DOMMatrixReadOnly(getComputedStyle(group, "::before").transform).m41;
+    animation.pause();
+    animation.currentTime = animation.effect.getTiming().duration / 4;
+    const mid = position();
+    animation.finish();
+    const end = position();
+    const goal = target.left - group.getBoundingClientRect().left;
+    return { selector, mid, end, goal, ok: mid > 0 && mid < goal && Math.abs(end - goal) < 1 };
+  })`);
+  record({
+    name: "表格弹窗切到横滚时，弹窗和正文的选中底色同步滑动",
+    ok: scrollPoint.hit && slides.every(slide => slide.ok),
+    slides
+  });
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await dispatchRealClick(cdp, backdropPoint.x, backdropPoint.y);
   await cdp.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
   const closedByBackdrop = await cdp.evaluate(`!document.querySelector("dialog.biliscript-md-table-dialog")`);

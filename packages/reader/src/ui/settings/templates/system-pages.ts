@@ -44,13 +44,15 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             ]
           })}
 
-          <div class="biliscript-set-row biliscript-content-width-row" role="group" aria-label="内容宽度" data-setting-key="appearance.contentWidth">
-            <span class="biliscript-set-label">内容宽度</span>
-            <div id="${ids.readerContentWidth}" class="biliscript-settings-segmented" role="tablist" aria-label="内容宽度" data-segment-count="2" data-active-index="0">
-              <button type="button" class="biliscript-settings-segmented-tab is-active" role="tab" aria-selected="true" tabindex="0" data-value="standard">标准</button>
-              <button type="button" class="biliscript-settings-segmented-tab" role="tab" aria-selected="false" tabindex="-1" data-value="fill">铺满</button>
-            </div>
-          </div>
+          ${renderSettingsSegmented({
+            id: ids.readerContentWidth,
+            label: "内容宽度",
+            settingKey: "appearance.contentWidth",
+            items: [
+              { value: "standard", label: "标准" },
+              { value: "fill", label: "铺满" }
+            ]
+          })}
 
           ${renderSettingsSegmented({
             id: ids.readerTableDisplay,
@@ -99,7 +101,7 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </label>
           </div>
 
-          <div class="biliscript-set-row biliscript-set-row-stack" role="group" aria-label="右上角按钮">
+          <div class="biliscript-set-row biliscript-set-row-wrap" role="group" aria-label="右上角按钮">
             <span class="biliscript-set-label">右上角按钮</span>
             <div class="biliscript-setting-chips">
               ${settingChip(ids.showReaderThemeButton, "主题切换", undefined, "appearance.headerThemeBtn")}
@@ -208,7 +210,7 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </label>
           </div>
 
-          <div class="biliscript-set-row biliscript-set-row-stack" role="group" aria-label="显示按钮">
+          <div class="biliscript-set-row biliscript-set-row-wrap" role="group" aria-label="显示按钮">
             <span class="biliscript-set-label">显示按钮</span>
             <div class="biliscript-setting-chips">
               ${settingChip(ids.showVideoPageReaderButton, "文摘", "video-page-reader-button", "player.showReaderButton")}
@@ -239,7 +241,7 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             ></textarea>
           </div>
 
-          <div class="biliscript-set-row biliscript-set-row-stack" role="group" aria-label="播放器增强">
+          <div class="biliscript-set-row biliscript-set-row-wrap" role="group" aria-label="播放器增强">
             <span class="biliscript-set-label">播放器增强</span>
             <div class="biliscript-setting-chips">
               ${settingChip(ids.enableExtraPlaybackRates, "倍速面板", "extra-playback-rates", "player.extraPlaybackRates")}

@@ -27,7 +27,7 @@ export function renderSettingsSegmented(options: {
     const title = item.title ? ` title="${escapeHtml(item.title)}"` : "";
     return `<button type="button" class="biliscript-settings-segmented-tab${active ? " is-active" : ""}" role="tab" aria-selected="${active}" tabindex="${active ? "0" : "-1"}" data-value="${escapeHtml(item.value)}"${title}>${escapeHtml(item.label)}</button>`;
   }).join("");
-  return `<div class="biliscript-set-row ${options.hint ? "biliscript-set-row-wrap" : "biliscript-set-row-stack"}" role="group" aria-label="${escapeHtml(options.label)}" data-setting-key="${escapeHtml(options.settingKey)}"${options.item ? ` data-settings-item="${escapeHtml(options.item)}"` : ""}>
+  return `<div class="biliscript-set-row biliscript-set-row-wrap" role="group" aria-label="${escapeHtml(options.label)}" data-setting-key="${escapeHtml(options.settingKey)}"${options.item ? ` data-settings-item="${escapeHtml(options.item)}"` : ""}>
               ${copy}
               <div id="${escapeHtml(options.id)}" class="biliscript-settings-segmented" role="tablist" aria-label="${escapeHtml(ariaLabel)}"${options.hint || options.ariaDescribedby ? ` aria-describedby="${escapeHtml(hintId)}"` : ""} data-segment-count="${options.items.length}" data-active-index="0">${tabs}</div>
             </div>`;

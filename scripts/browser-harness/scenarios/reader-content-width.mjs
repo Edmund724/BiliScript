@@ -11,6 +11,7 @@ const cssNames = [
   "tokens-primitive",
   "reader",
   "reader-gate",
+  "toggle-switch",
   "reader-settings-shell",
   "reader-settings-rows",
   "reader-chat"
@@ -93,29 +94,25 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       <div class="chat-msg-user"><div class="chat-msg-user-body">用户提问气泡外层条目同样对齐到统一内容列。</div></div>\`;
     const segHost = document.querySelector(".biliscript-reading-settings-host");
     segHost.innerHTML = H.buildSystemPagesHtml("2 空格", () => "");
-    const seg = segHost.querySelector("#readerContentWidth");
-    const tabs = [...seg.querySelectorAll('button[role="tab"]')];
-    const syncTabs = (value) => {
-      tabs.forEach((btn) => {
-        const active = btn.dataset.value === value;
-        btn.setAttribute("aria-selected", String(active));
-        btn.tabIndex = active ? 0 : -1;
-        btn.classList.toggle("is-active", active);
+    window.__segments = [...segHost.querySelectorAll(".biliscript-settings-segmented")].map(tablist => {
+      const tabs = [...tablist.querySelectorAll('button[role="tab"]')];
+      const syncTabs = (index) => {
+        tabs.forEach((btn, i) => {
+          btn.setAttribute("aria-selected", String(i === index));
+          btn.tabIndex = i === index ? 0 : -1;
+          btn.classList.toggle("is-active", i === index);
+        });
+        handle.sync({ animate: false });
+      };
+      const handle = H.attachSegmentedControl({
+        tablist, glass: false,
+        getTabs: () => tabs,
+        getActiveIndex: () => tabs.findIndex(btn => btn.ariaSelected === "true"),
+        onSelect: syncTabs
       });
-      window.__segHandle?.sync({ animate: false });
-    };
-    window.__segHandle = H.attachSegmentedControl({
-      tablist: seg,
-      enableKeyboard: true,
-      getTabs: () => tabs,
-      getActiveIndex: () => Math.max(0, tabs.findIndex((btn) => btn.getAttribute("aria-selected") === "true")),
-      onSelect: (index, { moveFocus }) => {
-        syncTabs(tabs[index].dataset.value);
-        if (moveFocus) tabs[index].focus({ preventScroll: true });
-      }
+      tabs.forEach((btn, index) => btn.addEventListener("click", () => syncTabs(index)));
+      return handle;
     });
-    tabs.forEach((btn) => btn.addEventListener("click", () => syncTabs(btn.dataset.value)));
-    syncTabs("standard");
   })()`);
 
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
@@ -234,7 +231,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     log(`${ok ? "PASS" : "FAIL"} ${panelWidth}px ${mode} scale=${scale} spreadL=${crossLeftSpread} spreadR=${crossRightSpread} widths=${JSON.stringify(actualWidths)}`);
   }
 
-  for (const panelWidth of [1280, 360]) {
+  for (const [panelWidth, scale, inline] of [[1280, 1, true], [520, 1, true], [520, 1.6, true], [360, 1, true], [320, 1, true], [320, 1.6, false]]) {
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: Math.max(panelWidth, 360),
       height: 1000,
@@ -244,6 +241,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     const segMetric = await cdp.evaluate(`(async () => {
       const view = document.getElementById("biliscript-reading-view");
       view.style.width = "${panelWidth}px";
+      view.style.setProperty("--biliscript-reader-font-scale", "${scale}");
       for (const body of view.querySelectorAll(".biliscript-reading-tab-body")) { body.classList.remove("is-active"); body.hidden = true; }
       document.querySelector(".biliscript-reading-tabs-row").style.display = "none";
       const host = document.querySelector(".biliscript-reading-settings-host");
@@ -251,31 +249,40 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       for (const v of host.querySelectorAll(".biliscript-settings-view")) v.hidden = true;
       const seg = host.querySelector("#readerContentWidth");
       for (let p = seg.parentElement; p && p !== host; p = p.parentElement) p.hidden = false;
-      window.__segHandle.sync({ animate: false });
       seg.querySelector('[data-value="fill"]').click();
-      window.__segHandle.sync({ animate: false });
       await document.fonts.ready;
+      window.__segments.forEach(handle => handle.sync({ animate: false }));
       const fillBtn = seg.querySelector('[data-value="fill"]');
       const stdBtn = seg.querySelector('[data-value="standard"]');
       const indicator = seg.querySelector(".biliscript-seg-indicator");
-      const label = seg.closest(".biliscript-set-row").querySelector(".biliscript-set-label");
       const sr = seg.getBoundingClientRect();
       const ir = indicator.getBoundingClientRect();
       const fr = fillBtn.getBoundingClientRect();
-      const lr = label.getBoundingClientRect();
       const row = seg.closest(".biliscript-set-row");
+      const controls = host.querySelectorAll('[data-settings-section="appearance"] :is(.biliscript-settings-segmented, .biliscript-setting-chips)');
+      const layout = [...controls].map(control => {
+        const parent = control.closest(".biliscript-set-row");
+        const label = parent.querySelector(".biliscript-set-label").getBoundingClientRect();
+        const rect = control.getBoundingClientRect();
+        return {
+          label: parent.ariaLabel,
+          segmented: control.matches(".biliscript-settings-segmented"),
+          inline: label.right <= rect.left && label.bottom > rect.top,
+          left: rect.left, right: rect.right,
+          fits: [parent, control, ...control.querySelectorAll("button, label")].every(el =>
+            el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1)
+        };
+      });
       return {
         twoTabsEqual: Math.abs(fr.width - stdBtn.getBoundingClientRect().width) < 0.5,
         indicatorFitsFill: Math.abs(ir.left - fr.left) < 1.5 && Math.abs(ir.width - fr.width) < 1.5 && Math.abs(ir.top - fr.top) < 1.5,
         ir: { left: +ir.left.toFixed(2), width: +ir.width.toFixed(2), top: +ir.top.toFixed(2), transform: indicator.style.transform },
         fr: { left: +fr.left.toFixed(2), width: +fr.width.toFixed(2), top: +fr.top.toFixed(2) },
         ariaSelected: fillBtn.getAttribute("aria-selected"),
-        stacked: ${panelWidth} === 1280 ? lr.bottom > sr.top : lr.bottom <= sr.top + 1,
+        layout,
         rowOverflow: row.scrollWidth - row.clientWidth,
         segLeftInRow: +(sr.left - row.getBoundingClientRect().left).toFixed(2),
-        labelTop: +lr.top.toFixed(2),
         segTop: +sr.top.toFixed(2),
-        labelBottom: +lr.bottom.toFixed(2),
         segHeight: +sr.height.toFixed(2),
         display: getComputedStyle(seg).display,
         cols: getComputedStyle(seg).gridTemplateColumns,
@@ -283,15 +290,17 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
         kids: [...seg.children].map((el) => ({ tag: el.tagName, cls: el.className, pos: getComputedStyle(el).position, top: +el.getBoundingClientRect().top.toFixed(1), left: +el.getBoundingClientRect().left.toFixed(1) }))
       };
     })()`);
+    const layout = segMetric.layout;
     const ok = segMetric.twoTabsEqual && segMetric.indicatorFitsFill && segMetric.ariaSelected === "true" &&
-      segMetric.stacked && segMetric.rowOverflow <= 0;
-    checks.push({ kind: "segmented", panelWidth, ok, ...segMetric });
-    log(`${ok ? "PASS" : "FAIL"} segmented ${panelWidth}px ${JSON.stringify(segMetric)}`);
-    await screenshot(cdp, path.join(out, `settings-segmented-${panelWidth}.png`));
+      layout.every(item => item.fits && item.inline === inline && Math.abs(item.right - layout[0].right) < 1) &&
+      layout.filter(item => item.segmented).every(item => Math.abs(item.left - layout[0].left) < 1);
+    checks.push({ kind: "segmented", panelWidth, scale, ok, ...segMetric });
+    log(`${ok ? "PASS" : "FAIL"} segmented ${panelWidth}px × ${scale} ${JSON.stringify(layout)}`);
+    await screenshot(cdp, path.join(out, `settings-segmented-${panelWidth}-${scale}.png`));
   }
 
   await cdp.evaluate(`(() => {
-    window.__segHandle.destroy();
+    window.__segments.forEach(handle => handle.destroy());
     const host = document.querySelector(".biliscript-reading-settings-host");
     host.hidden = false;
     host.style.padding = "var(--biliscript-space-lg)";
@@ -301,7 +310,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     card.replaceChildren(seg.closest(".biliscript-set-row"));
     host.replaceChildren(card);
     window.__segHandle = ContentWidthHarness.attachSegmentedControl({
-      tablist: seg, getTabs: () => [...seg.querySelectorAll('[role="tab"]')], getActiveIndex: () => 0, onSelect: () => {}
+      tablist: seg, glass: false, getTabs: () => [...seg.querySelectorAll('[role="tab"]')], getActiveIndex: () => 0, onSelect: () => {}
     });
   })()`);
   for (const [width, scale] of [[540, 1], [320, 1], [320, 1.6]]) {
