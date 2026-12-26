@@ -98,7 +98,7 @@ internal fun ReaderHost.registerMobileCommands(
         )
     }
     val settingsCommands = mapOf(
-        "cancelTransfer" to "无法取消凭据迁移，请退出接收页后重试。",
+        "cancelTransfer" to "无法取消接收密钥，请退出接收页后重试。",
         "confirmTransfer" to "无法保存凭据，请检查接收码有效期和本机平台配置，重新接收并核对。",
         "getSettings" to "无法读取阅读设置，请重试。",
         "getSettingsOptions" to "无法读取设置选项，请重新打开设置。",

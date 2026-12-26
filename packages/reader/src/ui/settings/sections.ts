@@ -35,6 +35,22 @@ export type SettingsUiTarget =
 
 export type SettingsOpenTarget = SettingsUiTarget;
 
+export const SETTINGS_VIEW_TITLES = {
+  root: "设置",
+  "ai-providers": "AI 模型平台",
+  "subtitle-recognition": "字幕识别",
+  live: "实时伴看",
+  "ai-prompt": "总结与对话",
+  subtitle: "字幕与翻译",
+  notes: "视频笔记",
+  appearance: "外观与阅读",
+  system: "快捷键与数据",
+  shortcuts: "快捷键",
+  agent: "外部连接",
+  about: "关于 BiliScript",
+  "agent-address": "连接地址"
+} as const satisfies Record<SettingsViewId, string>;
+
 export const SETTINGS_VIEW_DOM_IDS = {
   root: SETTINGS_PANEL_DOM_IDS.settingsRootView,
   "ai-providers": SETTINGS_PANEL_DOM_IDS.subpageAiProviders,

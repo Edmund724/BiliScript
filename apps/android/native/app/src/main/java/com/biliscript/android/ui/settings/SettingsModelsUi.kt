@@ -13,9 +13,9 @@ import java.net.URI
 import java.util.Locale
 
 internal enum class SettingsCategory(val title: String) {
-    SERVICES("模型与扩展服务"),
-    CONTENT("内容与阅读体验"),
-    SYSTEM("系统与外部协同");
+    SERVICES("AI 服务"),
+    CONTENT("功能"),
+    SYSTEM("通用");
 }
 
 internal enum class SettingsSection(
@@ -27,49 +27,49 @@ internal enum class SettingsSection(
     AI_PROVIDERS(
         wireKey = "ai",
         title = "AI 模型平台",
-        subtitle = "平台管理 · 默认模型 · 用量护栏",
+        subtitle = "添加平台 · 用量提醒",
         category = SettingsCategory.SERVICES
     ),
     SUBTITLE_RECOGNITION(
         wireKey = "subtitle_recognition",
         title = "字幕识别",
-        subtitle = "语音转写",
+        subtitle = "语音转写 · 实时字幕",
         category = SettingsCategory.SERVICES
     ),
     APPEARANCE(
         wireKey = "appearance",
-        title = "外观、朗读与播放器",
-        subtitle = "主题色板 · 排版朗读 · 播放器",
+        title = "外观与阅读",
+        subtitle = "主题 · 字体 · 朗读",
         category = SettingsCategory.CONTENT
     ),
     OVERVIEW_CHAT(
         wireKey = "overview_chat",
-        title = "概览、对话与快捷指令",
-        subtitle = "视频概览 · 系统提示词 · 快捷指令",
+        title = "总结与对话",
+        subtitle = "打开视频 · 联网搜索",
         category = SettingsCategory.CONTENT
     ),
     SUBTITLE(
         wireKey = "subtitle",
-        title = "字幕翻译与导出",
-        subtitle = "断句方式 · 翻译模型 · 术语表 · 导出",
+        title = "字幕与翻译",
+        subtitle = "语言 · 模型 · 导出",
         category = SettingsCategory.CONTENT
     ),
     STORAGE(
         wireKey = "storage",
         title = "存储与备份",
-        subtitle = "缓存上限 · 配置备份",
+        subtitle = "缓存 · 聊天记录",
         category = SettingsCategory.SYSTEM
     ),
     TRANSFER(
         wireKey = "transfer",
-        title = "凭据迁移",
-        subtitle = "从电脑离线接收 API Key",
+        title = "从电脑导入密钥",
+        subtitle = "扫码接收 API Key",
         category = SettingsCategory.SYSTEM
     ),
     ABOUT(
         wireKey = "about",
-        title = "关于",
-        subtitle = "检查更新 · 开源协议 · 免责声明",
+        title = "关于 BiliScript",
+        subtitle = "检查更新 · 开源协议",
         category = SettingsCategory.SYSTEM
     );
 

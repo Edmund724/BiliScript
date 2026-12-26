@@ -14,7 +14,7 @@ const groups = {
 
 function element<T extends HTMLElement>(selector: string): T {
   const node = document.querySelector<T>(selector);
-  if (!node) throw new Error("凭据迁移页加载不完整，请重新打开页面。");
+  if (!node) throw new Error("「发送密钥到手机」页面加载不完整，请重新打开。");
   return node;
 }
 

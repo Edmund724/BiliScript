@@ -203,7 +203,7 @@ describe("本地 Agent 设置", () => {
     await waitForFast(() => expect(view.hidden).toBe(true));
     expect(agentView.hidden).toBe(false);
     expect(navBar.hidden).toBe(false);
-    expect(title.textContent?.trim()).toBe("外部 Agent 与 MCP 连接");
+    expect(title.textContent?.trim()).toBe("外部连接");
     expect(input.value).toBe("ws://127.0.0.1:19000");
   });
 

@@ -2,6 +2,7 @@ import { BILISCRIPT_VERSION } from "@biliscript/core/settings/version";
 import { READING_HEADER_ICONS } from "../../reading-header-icons.js";
 import { renderUiIcon } from "../../icon-registry.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
+import { SETTINGS_VIEW_TITLES } from "../sections.js";
 
 export const CHEVRON_RIGHT_SVG = renderUiIcon("chevronRight", { className: "biliscript-entry-chevron", size: 16 });
 export const CHEVRON_DOWN_SVG = renderUiIcon("chevronDown", { className: "biliscript-collapsible-chevron", size: 16 });
@@ -13,7 +14,7 @@ export function buildSettingsNavBarHtml(): string {
       <button id="${ids.readingSettingsBackBtn}" type="button" class="biliscript-reading-icon-btn biliscript-reading-settings-back-btn biliscript-subpage-nav-btn biliscript-subpage-nav-leading" title="返回" aria-label="返回">
         ${READING_HEADER_ICONS.back}
       </button>
-      <span id="${ids.settingsTitle}" class="biliscript-settings-nav-title biliscript-subpage-nav-title">设置</span>
+      <span id="${ids.settingsTitle}" class="biliscript-settings-nav-title biliscript-subpage-nav-title">${SETTINGS_VIEW_TITLES.root}</span>
       <button id="${ids.settingsSearchBtn}" type="button" class="biliscript-reading-icon-btn biliscript-settings-search-btn biliscript-subpage-nav-btn biliscript-subpage-nav-trailing" title="搜索设置" aria-label="搜索设置" data-search-ignore="true">
         ${renderUiIcon("search", { size: 18 })}
       </button>
@@ -39,13 +40,13 @@ export function buildSettingsRootViewHtml(): string {
     `<span class="biliscript-entry-icon" aria-hidden="true">${renderUiIcon(name, { size: 20 })}</span>`;
   return `    <div id="${ids.settingsRootView}" class="biliscript-settings-view">
       <section class="biliscript-set-group" data-settings-root-card="services">
-        <div class="biliscript-set-h">模型与扩展服务</div>
+        <div class="biliscript-set-h">AI 服务</div>
         <div class="biliscript-set-card">
           <button id="${ids.openAiProvidersBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("sparkle")}
             <span class="biliscript-entry-copy">
-              <span class="biliscript-set-label">AI 模型平台</span>
-              <span class="biliscript-entry-subtitle">平台管理 · 用量护栏</span>
+              <span class="biliscript-set-label">${SETTINGS_VIEW_TITLES["ai-providers"]}</span>
+              <span class="biliscript-entry-subtitle">添加平台 · 用量提醒</span>
             </span>
             <span class="biliscript-entry-summary">
               <span id="${ids.aiProvidersSummary}" class="biliscript-entry-summary-text">未配置</span>
@@ -55,7 +56,7 @@ export function buildSettingsRootViewHtml(): string {
           <button id="${ids.openSubtitleRecognitionBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("captions")}
             <span class="biliscript-entry-copy">
-              <span id="${ids.subtitleRecognitionLabel}" class="biliscript-set-label">字幕识别</span>
+              <span id="${ids.subtitleRecognitionLabel}" class="biliscript-set-label">${SETTINGS_VIEW_TITLES["subtitle-recognition"]}</span>
               <span id="${ids.subtitleRecognitionSubtitle}" class="biliscript-entry-subtitle">语音转写 · 画面字幕</span>
             </span>
             <span class="biliscript-entry-summary">
@@ -66,8 +67,8 @@ export function buildSettingsRootViewHtml(): string {
           <button id="${ids.openLiveSettingsBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("audioLines")}
             <span class="biliscript-entry-copy">
-              <span class="biliscript-set-label">实时伴看</span>
-              <span class="biliscript-entry-subtitle">平台 · 语音与画面</span>
+              <span class="biliscript-set-label">${SETTINGS_VIEW_TITLES.live}</span>
+              <span class="biliscript-entry-subtitle">语音与画面</span>
             </span>
             <span class="biliscript-entry-summary">
               <span id="${ids.liveSettingsSummary}" class="biliscript-entry-summary-text">未开启</span>
@@ -78,13 +79,13 @@ export function buildSettingsRootViewHtml(): string {
       </section>
 
       <section class="biliscript-set-group" data-settings-root-card="content">
-        <div class="biliscript-set-h">内容与阅读体验</div>
+        <div class="biliscript-set-h">功能</div>
         <div class="biliscript-set-card">
           <button id="${ids.openAppearanceBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("palette")}
             <span class="biliscript-entry-copy">
-              <span class="biliscript-set-label">外观、朗读与播放器</span>
-              <span class="biliscript-entry-subtitle">主题色板 · 排版朗读 · 播放器</span>
+              <span class="biliscript-set-label">${SETTINGS_VIEW_TITLES.appearance}</span>
+              <span class="biliscript-entry-subtitle">主题 · 朗读 · 播放器</span>
             </span>
             <span class="biliscript-entry-summary">
               ${CHEVRON_RIGHT_SVG}
@@ -93,8 +94,8 @@ export function buildSettingsRootViewHtml(): string {
           <button id="${ids.openAiPromptBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("messageSquare")}
             <span class="biliscript-entry-copy">
-              <span class="biliscript-set-label">概览、对话与快捷指令</span>
-              <span class="biliscript-entry-subtitle">视频概览 · 系统提示词 · 快捷指令</span>
+              <span class="biliscript-set-label">${SETTINGS_VIEW_TITLES["ai-prompt"]}</span>
+              <span class="biliscript-entry-subtitle">提示词 · 快捷指令 · 搜索</span>
             </span>
             <span class="biliscript-entry-summary">
               ${CHEVRON_RIGHT_SVG}
@@ -103,8 +104,8 @@ export function buildSettingsRootViewHtml(): string {
           <button id="${ids.openSubtitleSettingsBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("captions")}
             <span class="biliscript-entry-copy">
-              <span class="biliscript-set-label">字幕翻译与导出</span>
-              <span class="biliscript-entry-subtitle">断句方式 · 翻译模型 · 术语表 · 导出</span>
+              <span class="biliscript-set-label">${SETTINGS_VIEW_TITLES.subtitle}</span>
+              <span class="biliscript-entry-subtitle">断句 · 术语表 · 导出</span>
             </span>
             <span class="biliscript-entry-summary">
               ${CHEVRON_RIGHT_SVG}
@@ -113,8 +114,8 @@ export function buildSettingsRootViewHtml(): string {
           <button id="${ids.openNotesSettingsBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("notebookPen")}
             <span class="biliscript-entry-copy">
-              <span class="biliscript-set-label">视频笔记</span>
-              <span class="biliscript-entry-subtitle">笔记预设 · 导出模板 · Obsidian</span>
+              <span class="biliscript-set-label">${SETTINGS_VIEW_TITLES.notes}</span>
+              <span class="biliscript-entry-subtitle">预设 · 模板 · Obsidian</span>
             </span>
             <span class="biliscript-entry-summary">
               ${CHEVRON_RIGHT_SVG}
@@ -124,13 +125,13 @@ export function buildSettingsRootViewHtml(): string {
       </section>
 
       <section class="biliscript-set-group" data-settings-root-card="system">
-        <div class="biliscript-set-h">系统与外部协同</div>
+        <div class="biliscript-set-h">通用</div>
         <div class="biliscript-set-card">
           <button id="${ids.openSystemHubBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("slidersHorizontal")}
             <span class="biliscript-entry-copy">
-              <span id="${ids.systemHubLabel}" class="biliscript-set-label">快捷键、数据与外部连接</span>
-              <span id="${ids.systemHubSubtitle}" class="biliscript-entry-subtitle">快捷键 · 缓存备份 · 外部连接</span>
+              <span id="${ids.systemHubLabel}" class="biliscript-set-label">${SETTINGS_VIEW_TITLES.system}</span>
+              <span id="${ids.systemHubSubtitle}" class="biliscript-entry-subtitle">缓存 · 备份 · 外部连接</span>
             </span>
             <span class="biliscript-entry-summary">
               ${CHEVRON_RIGHT_SVG}
@@ -139,8 +140,8 @@ export function buildSettingsRootViewHtml(): string {
           <button id="${ids.openCredentialTransferBtn}" data-setting-key="system.credentialTransfer" type="button" class="biliscript-set-row biliscript-action-entry-row biliscript-root-entry-row">
             ${rootIcon("lock")}
             <span class="biliscript-entry-copy">
-              <span class="biliscript-set-label">凭据迁移</span>
-              <span class="biliscript-entry-subtitle">通过二维码向 Android 发送 API Key</span>
+              <span class="biliscript-set-label">发送密钥到手机</span>
+              <span class="biliscript-entry-subtitle">Android 扫码导入</span>
             </span>
             <span class="biliscript-entry-summary">
               ${EXTERNAL_LINK_SVG}
@@ -149,8 +150,8 @@ export function buildSettingsRootViewHtml(): string {
           <button id="${ids.openOnboardingBtn}" data-setting-key="system.onboarding" type="button" class="biliscript-set-row biliscript-action-entry-row biliscript-root-entry-row">
             ${rootIcon("compass")}
             <span class="biliscript-entry-copy">
-              <span class="biliscript-set-label">新手引导 / 快速上手</span>
-              <span class="biliscript-entry-subtitle">功能概览 · 快速配置流程</span>
+              <span class="biliscript-set-label">新手引导</span>
+              <span class="biliscript-entry-subtitle">快速配置 AI 和转写</span>
             </span>
             <span class="biliscript-entry-summary">
               ${EXTERNAL_LINK_SVG}
@@ -159,8 +160,8 @@ export function buildSettingsRootViewHtml(): string {
           <button id="${ids.openAboutSettingsBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("info")}
             <span class="biliscript-entry-copy">
-              <span class="biliscript-set-label">关于</span>
-              <span class="biliscript-entry-subtitle">检查更新 · 开源协议 · 免责声明</span>
+              <span class="biliscript-set-label">${SETTINGS_VIEW_TITLES.about}</span>
+              <span class="biliscript-entry-subtitle">检查更新 · 开源协议</span>
             </span>
             <span class="biliscript-entry-summary">
               <span id="${ids.aboutVersionSummary}" class="biliscript-entry-summary-text biliscript-about-version-num">v${BILISCRIPT_VERSION}</span>

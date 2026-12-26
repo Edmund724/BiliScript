@@ -46,12 +46,12 @@ const ROOT_SUBPAGE_CASES = [
   { entryId: "openAiProvidersBtn", subpageId: "biliscriptSettingsSubpageAiProviders", title: "AI 模型平台" },
   { entryId: "openSubtitleRecognitionBtn", subpageId: "biliscriptSettingsSubpageSubtitleRecognition", title: "字幕识别" },
   { entryId: "openLiveSettingsBtn", subpageId: "biliscriptSettingsSubpageLive", title: "实时伴看" },
-  { entryId: "openAppearanceBtn", subpageId: "biliscriptSettingsSubpageAppearance", title: "外观、朗读与播放器" },
-  { entryId: "openAiPromptBtn", subpageId: "biliscriptSettingsSubpageAiPrompt", title: "概览、对话与快捷指令" },
-  { entryId: "openSubtitleSettingsBtn", subpageId: "biliscriptSettingsSubpageSubtitle", title: "字幕翻译与导出" },
+  { entryId: "openAppearanceBtn", subpageId: "biliscriptSettingsSubpageAppearance", title: "外观与阅读" },
+  { entryId: "openAiPromptBtn", subpageId: "biliscriptSettingsSubpageAiPrompt", title: "总结与对话" },
+  { entryId: "openSubtitleSettingsBtn", subpageId: "biliscriptSettingsSubpageSubtitle", title: "字幕与翻译" },
   { entryId: "openNotesSettingsBtn", subpageId: "biliscriptSettingsSubpageNotes", title: "视频笔记" },
-  { entryId: "openSystemHubBtn", subpageId: "biliscriptSettingsSubpageSystemHub", title: "快捷键、数据与外部连接" },
-  { entryId: "openAboutSettingsBtn", subpageId: "biliscriptSettingsSubpageAbout", title: "关于" }
+  { entryId: "openSystemHubBtn", subpageId: "biliscriptSettingsSubpageSystemHub", title: "快捷键与数据" },
+  { entryId: "openAboutSettingsBtn", subpageId: "biliscriptSettingsSubpageAbout", title: "关于 BiliScript" }
 ] as const;
 
 describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
@@ -65,7 +65,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!.hidden).toBe(false);
   });
 
-  it("首次渲染默认停在设置总览，3 张卡片共 11 行全实名入口（9 子页 + 凭据迁移和新手引导），无「进阶/高级」黑盒词", async () => {
+  it("设置总览按三组展示 9 个子页和 2 个独立入口", async () => {
     const host = await mountPanel();
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
     const rootView = host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!;
@@ -76,9 +76,9 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     const cards = Array.from(rootView.querySelectorAll<HTMLElement>("[data-settings-root-card]"));
     expect(cards).toHaveLength(3);
     expect(cards.map((card) => card.querySelector(".biliscript-set-h")?.textContent?.trim())).toEqual([
-      "模型与扩展服务",
-      "内容与阅读体验",
-      "系统与外部协同"
+      "AI 服务",
+      "功能",
+      "通用"
     ]);
     expect(rootView.querySelectorAll(".biliscript-entry-row")).toHaveLength(9);
     const rootRows = Array.from(rootView.querySelectorAll<HTMLElement>(".biliscript-root-entry-row"));
@@ -90,14 +90,14 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
       "AI 模型平台",
       "字幕识别",
       "实时伴看",
-      "外观、朗读与播放器",
-      "概览、对话与快捷指令",
-      "字幕翻译与导出",
+      "外观与阅读",
+      "总结与对话",
+      "字幕与翻译",
       "视频笔记",
-      "快捷键、数据与外部连接",
-      "凭据迁移",
-      "新手引导 / 快速上手",
-      "关于"
+      "快捷键与数据",
+      "发送密钥到手机",
+      "新手引导",
+      "关于 BiliScript"
     ]);
     expect(rootView.querySelectorAll(".biliscript-entry-summary-text")).toHaveLength(4);
     expect(rootView.textContent).not.toMatch(/高级|进阶/);
@@ -190,7 +190,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(document.activeElement).toBe(openBtn);
   });
 
-  it("「快捷键、数据与外部连接」支持 4 层栈（总览 → 中枢 → 外部连接 → 连接地址）与快捷键三级页逐层回退并恢复焦点", async () => {
+  it("「快捷键与数据」支持 4 层栈（总览 → 中枢 → 外部连接 → 连接地址）与快捷键三级页逐层回退并恢复焦点", async () => {
     const host = await mountPanel();
     const panelEl = document.getElementById("biliscript-reading-settings-panel")!;
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
@@ -207,7 +207,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
 
     openSystemBtn.click();
     expect(systemView.hidden).toBe(false);
-    expect(title.textContent?.trim()).toBe("快捷键、数据与外部连接");
+    expect(title.textContent?.trim()).toBe("快捷键与数据");
     expect(systemView.querySelector('[data-settings-section="data-storage"] .biliscript-set-h')?.textContent?.trim()).toBe(
       "聊天记录与视频缓存"
     );
@@ -231,7 +231,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
 
     openAgentBtn.click();
     expect(agentView.hidden).toBe(false);
-    expect(title.textContent?.trim()).toBe("外部 Agent 与 MCP 连接");
+    expect(title.textContent?.trim()).toBe("外部连接");
 
     addressBtn.click();
     expect(agentView.hidden).toBe(true);
@@ -241,13 +241,13 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     backBtn.click();
     expect(addressView.hidden).toBe(true);
     expect(agentView.hidden).toBe(false);
-    expect(title.textContent?.trim()).toBe("外部 Agent 与 MCP 连接");
+    expect(title.textContent?.trim()).toBe("外部连接");
     expect(document.activeElement).toBe(addressBtn);
 
     backBtn.click();
     expect(agentView.hidden).toBe(true);
     expect(systemView.hidden).toBe(false);
-    expect(title.textContent?.trim()).toBe("快捷键、数据与外部连接");
+    expect(title.textContent?.trim()).toBe("快捷键与数据");
     expect(document.activeElement).toBe(openAgentBtn);
 
     backBtn.click();
@@ -257,7 +257,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(document.activeElement).toBe(openSystemBtn);
   });
 
-  it("不支持本地桥接环境隐藏外部连接入口，总览与子页标题均降级为「快捷键与数据管理」", async () => {
+  it("不支持本地桥接时隐藏外部连接入口和副标题中的对应提示", async () => {
     const baseCaps = siteModule.getSiteCapabilities("bilibili");
     const capSpy = vi.spyOn(siteModule, "getSiteCapabilities").mockReturnValue({
       ...baseCaps,
@@ -265,26 +265,27 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     });
     try {
       const host = await mountPanel();
-      expect(host.querySelector<HTMLElement>("#systemHubLabel")?.textContent?.trim()).toBe("快捷键与数据管理");
+      expect(host.querySelector<HTMLElement>("#systemHubLabel")?.textContent?.trim()).toBe("快捷键与数据");
+      expect(host.querySelector("#systemHubSubtitle")?.textContent).toBe("缓存 · 配置备份");
       const openAgentBtn = host.querySelector<HTMLButtonElement>("#openAgentSettingsBtn")!;
       expect(openAgentBtn.hidden).toBe(true);
       expect(openAgentBtn.getAttribute("aria-hidden")).toBe("true");
 
       host.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
-      expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("快捷键与数据管理");
+      expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("快捷键与数据");
     } finally {
       capSpy.mockRestore();
     }
   });
 
-  it("宿主页脚本点击凭据迁移入口不会发起打开请求", async () => {
+  it("宿主页脚本点击「发送密钥到手机」不会发起打开请求", async () => {
     const openTransfer = vi.fn(() => ({ ok: true }));
     const host = await mountPanel({ "open-credential-transfer": openTransfer });
     host.querySelector<HTMLButtonElement>("#openCredentialTransferBtn")!.click();
     expect(openTransfer).not.toHaveBeenCalled();
   });
 
-  it("点击设置总览中的「新手引导 / 快速上手」发送 open-onboarding 消息", async () => {
+  it("点击设置总览中的「新手引导」发送 open-onboarding 消息", async () => {
     const sentMessages: unknown[] = [];
     const host = await mountPanel({
       "open-onboarding": (message) => {
@@ -294,7 +295,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     });
     const btn = host.querySelector<HTMLButtonElement>("#openOnboardingBtn")!;
     expect(btn).not.toBeNull();
-    expect(btn.textContent).toContain("新手引导 / 快速上手");
+    expect(btn.textContent).toContain("新手引导");
     btn.click();
     await waitForFast(() => {
       expect(sentMessages).toContainEqual({ type: "open-onboarding" });
@@ -551,7 +552,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     openReaderSettingsMode();
     await openSettingsSection("search");
     expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAiPrompt")!.hidden).toBe(false);
-    expect(title.textContent?.trim()).toBe("概览、对话与快捷指令");
+    expect(title.textContent?.trim()).toBe("总结与对话");
     expect(document.activeElement).toBe(
       host.querySelector('[data-settings-section="search"] .biliscript-set-h')
     );
@@ -583,7 +584,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
 
     await openAppearanceSettings();
     expect(appearanceView.hidden).toBe(false);
-    expect(title.textContent?.trim()).toBe("外观、朗读与播放器");
+    expect(title.textContent?.trim()).toBe("外观与阅读");
     expect(document.activeElement).toBe(chatHeading);
 
     await openNoteExportSettings();
@@ -603,7 +604,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
 });
 
 describe("设置子页播放器按钮归位、站点门控、摘要与三大受控折叠区", () => {
-  it("播放器 AI 按钮与伴看按钮均归位至外观与播放器「播放器交互」区块，原所在子页无残留", async () => {
+  it("播放器 AI 按钮与伴看按钮均归位至「外观与阅读」的「播放器交互」区块，原所在子页无残留", async () => {
     const host = await mountPanel();
     const appearanceView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAppearance")!;
     const playerBehavior = appearanceView.querySelector<HTMLElement>('[data-settings-section="player-behavior"]')!;
@@ -895,7 +896,7 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
       expect(host.querySelector("#liveSettingsSummary")?.textContent).toBe("未开启");
     });
     expect(host.querySelector("#openSystemHubBtn .biliscript-entry-summary-text")).toBeNull();
-    expect(host.querySelector("#systemHubSubtitle")?.textContent).toBe("快捷键 · 缓存备份 · 外部连接");
+    expect(host.querySelector("#systemHubSubtitle")?.textContent).toBe("缓存 · 备份 · 外部连接");
   });
 });
 

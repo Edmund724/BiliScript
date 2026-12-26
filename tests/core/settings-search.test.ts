@@ -72,9 +72,9 @@ describe("设置搜索索引与匹配", () => {
   });
 
   it("高亮合并重叠命中片段并保留原始文本", () => {
-    expect(highlightSettingsSearchText("字幕翻译与导出", "字幕 翻译")).toEqual([
+    expect(highlightSettingsSearchText("字幕翻译平台", "字幕 翻译")).toEqual([
       { text: "字幕翻译", highlighted: true },
-      { text: "与导出", highlighted: false }
+      { text: "平台", highlighted: false }
     ]);
     expect(highlightSettingsSearchText("AI 模型平台", "模型")).toEqual([
       { text: "AI ", highlighted: false },

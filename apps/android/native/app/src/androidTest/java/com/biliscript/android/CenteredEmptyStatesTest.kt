@@ -58,7 +58,7 @@ class CenteredEmptyStatesTest {
         val store = ReaderStore(context, host, UiBootstrapPrefs(context))
         try {
             show { SettingsScreen(SettingsRoute("transfer"), store, {}, { _, _ -> }, {}) }
-            val description = composeRule.onNodeWithText("从电脑扩展的「凭据迁移」页离线接收平台配置和 API Key。")
+            val description = composeRule.onNodeWithText("先在电脑扩展中打开「设置 → 发送密钥到手机」。")
                 .assertIsDisplayed().getUnclippedBoundsInRoot()
             val button = composeRule.onNodeWithText("接收 API Key").assertIsDisplayed().getUnclippedBoundsInRoot()
             assertCentered(description.top, button.bottom, boundsBottom("settings_back_button"), boundsBottom("settings_screen"))

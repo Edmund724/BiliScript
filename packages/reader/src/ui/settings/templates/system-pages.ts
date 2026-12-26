@@ -3,6 +3,7 @@ import { READING_FONT } from "@biliscript/core/shared/reading-font";
 import { READING_RESET_ICON } from "../../reading-icons.js";
 import { renderUiIcon } from "../../icon-registry.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
+import { SETTINGS_VIEW_TITLES } from "../sections.js";
 import { CHEVRON_RIGHT_SVG } from "./shell-and-root.js";
 import { renderSettingsSegmented } from "./segmented.js";
 
@@ -242,7 +243,7 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             <span class="biliscript-set-label">播放器增强</span>
             <div class="biliscript-setting-chips">
               ${settingChip(ids.enableExtraPlaybackRates, "倍速面板", "extra-playback-rates", "player.extraPlaybackRates")}
-              ${settingChip(ids.enableEnhancedPlayerSubtitles, "字幕与翻译", "enhanced-player-subtitles", "player.enhancedSubtitles")}
+              ${settingChip(ids.enableEnhancedPlayerSubtitles, "播放器字幕", "enhanced-player-subtitles", "player.enhancedSubtitles")}
             </div>
           </div>
         </div>
@@ -301,14 +302,14 @@ ${shortcuts}
       <section class="biliscript-set-group" data-settings-section="system-entries">
         <div class="biliscript-set-card">
           <button id="${ids.openShortcutsBtn}" type="button" class="biliscript-set-row biliscript-entry-row" data-search-ignore="true">
-            <span class="biliscript-set-label">快捷键</span>
+            <span class="biliscript-set-label">${SETTINGS_VIEW_TITLES.shortcuts}</span>
             <span class="biliscript-entry-summary">
               <span id="${ids.shortcutsSettingsSummary}" class="biliscript-entry-summary-text"></span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
           <button id="${ids.openAgentSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row" data-search-ignore="true">
-            <span class="biliscript-set-label">外部 Agent 与 MCP 连接</span>
+            <span class="biliscript-set-label">${SETTINGS_VIEW_TITLES.agent}</span>
             <span class="biliscript-entry-summary">
               <span id="${ids.agentSettingsSummary}" class="biliscript-entry-summary-text">未启用</span>
               ${CHEVRON_RIGHT_SVG}

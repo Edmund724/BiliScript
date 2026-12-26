@@ -120,7 +120,7 @@ describe("设置搜索框交互", () => {
     const anchor = host.querySelector<HTMLElement>('[data-setting-key="appearance.fontSizeScale"]')!;
     expect(searchView.hidden).toBe(true);
     expect(appearance.hidden).toBe(false);
-    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!.textContent).toBe("外观、朗读与播放器");
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!.textContent).toBe("外观与阅读");
     expect(searchInput(host).value).toBe("");
     expect(anchor.classList.contains("is-search-highlight")).toBe(true);
     expect(anchor.getAttribute("data-search-highlight")).toBe("true");
@@ -142,7 +142,7 @@ describe("设置搜索框交互", () => {
     typeQuery(host, "添加搜索平台");
     host.querySelector<HTMLButtonElement>('#biliscriptSettingsSearchResults [data-search-result-id="search.addProvider"]')!.click();
     expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAiPrompt")!.hidden).toBe(false);
-    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!.textContent).toBe("概览、对话与快捷指令");
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!.textContent).toBe("总结与对话");
     const searchAnchor = host.querySelector<HTMLElement>('[data-setting-key="search.addProvider"]')!;
     expect(searchAnchor.classList.contains("is-search-highlight")).toBe(true);
 
@@ -158,7 +158,7 @@ describe("设置搜索框交互", () => {
     typeQuery(host, "朗读平台");
     host.querySelector<HTMLButtonElement>('#biliscriptSettingsSearchResults [data-search-result-id="tts.platform"]')!.click();
     expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAppearance")!.hidden).toBe(false);
-    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!.textContent).toBe("外观、朗读与播放器");
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!.textContent).toBe("外观与阅读");
     const ttsAnchor = host.querySelector<HTMLElement>('[data-setting-key="tts.platform"]')!;
     expect(ttsAnchor.closest("#ttsSettingsHost")).not.toBeNull();
     expect(ttsAnchor.classList.contains("is-search-highlight")).toBe(true);

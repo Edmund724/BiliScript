@@ -1658,7 +1658,7 @@ function bindScalarSectionActions(
     if (!event.isTrusted) return;
     const response = await sendRuntimeMessage({ type: "open-credential-transfer" }).catch(() => null);
     if (!response?.ok) {
-      setStatus(elements, response?.error || "无法打开凭据迁移页，请刷新后重试。", true);
+      setStatus(elements, response?.error || "无法打开「发送密钥到手机」页面，请刷新后重试。", true);
     }
   });
   elements.openOnboardingBtn.addEventListener("click", () => {

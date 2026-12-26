@@ -113,9 +113,7 @@ import {
   resolveSettingsSubpageId,
   resolveSettingsUiTarget,
   resolveSubtitleRecognitionSubtitle,
-  resolveSubtitleRecognitionTitle,
-  resolveSystemHubSubtitle,
-  resolveSystemHubTitle
+  resolveSystemHubSubtitle
 } from "./settings/navigation.js";
 import {
   WATCHED_SCALAR_SYNC_KEYS,
@@ -361,7 +359,6 @@ function applySiteSettingsGating(
   }
   syncBrowserSidePanelAvailability(elements, sidePanelAvailable);
 
-  elements.subtitleRecognitionLabel.textContent = resolveSubtitleRecognitionTitle();
   elements.subtitleRecognitionSubtitle.textContent = resolveSubtitleRecognitionSubtitle(capabilities);
 
   const subtitleRecognitionGated = !(asrAvailable || ocrAvailable);
@@ -388,14 +385,13 @@ function applySiteSettingsGating(
   setElementGated(elements.liveCaptionPreferences, !asrAvailable);
   setElementGated(elements.liveRoomPreferences, !asrAvailable || !liveAvailable);
 
-  elements.systemHubLabel.textContent = resolveSystemHubTitle(capabilities);
   elements.systemHubSubtitle.textContent = resolveSystemHubSubtitle(capabilities);
   setElementGated(elements.openAgentSettingsBtn, !agentAvailable);
   if (!agentAvailable) {
     elements.subpageAgent.hidden = true;
     elements.agentBridgeAddressView.hidden = true;
   }
-  navigator.syncCapabilities(capabilities);
+  navigator.syncCapabilities();
 
   const aiQuickActionRow = toggleRow(elements.enablePlayerAiQuickAction);
   const aiQuickActionGated = !siteCaps.supportsPlayerQuickAiButton;

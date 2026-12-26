@@ -1,5 +1,6 @@
 import {
   SETTINGS_SUBPAGE_IDS,
+  SETTINGS_VIEW_TITLES,
   resolveSettingsSubpageId,
   resolveSettingsUiTarget,
   resolveSettingsViewFromDomId,
@@ -38,10 +39,6 @@ export {
   type SettingsViewId
 };
 
-export function resolveSubtitleRecognitionTitle(): string {
-  return "字幕识别";
-}
-
 export function resolveSubtitleRecognitionSubtitle(
   caps: Pick<SettingsCapabilities, "asrAvailable" | "ocrAvailable"> = resolveSettingsCapabilities()
 ): string {
@@ -51,44 +48,15 @@ export function resolveSubtitleRecognitionSubtitle(
   return parts.length > 0 ? parts.join(" · ") : "语音转写 · 画面字幕";
 }
 
-export function resolveSystemHubTitle(
-  caps: Pick<SettingsCapabilities, "agentAvailable"> = resolveSettingsCapabilities()
-): string {
-  return caps.agentAvailable ? "快捷键、数据与外部连接" : "快捷键与数据管理";
-}
-
 export function resolveSystemHubSubtitle(
   caps: Pick<SettingsCapabilities, "agentAvailable"> = resolveSettingsCapabilities()
 ): string {
-  return caps.agentAvailable ? "快捷键 · 缓存备份 · 外部连接" : "快捷键 · 缓存与配置备份";
-}
-
-function resolveViewTitle(view: SettingsViewId, caps: SettingsCapabilities = resolveSettingsCapabilities()): string {
-  switch (view) {
-    case "root": return "设置";
-    case "ai-providers": return "AI 模型平台";
-    case "subtitle-recognition": return "字幕识别";
-    case "live": return "实时伴看";
-    case "ai-prompt": return "概览、对话与快捷指令";
-    case "subtitle": return "字幕翻译与导出";
-    case "notes": return "视频笔记";
-    case "appearance": return "外观、朗读与播放器";
-    case "system": return resolveSystemHubTitle(caps);
-    case "shortcuts": return "快捷键";
-    case "agent": return "外部 Agent 与 MCP 连接";
-    case "about": return "关于";
-    case "agent-address": return "连接地址";
-    default: {
-      const _exhaustive: never = view;
-      throw new Error(`Unhandled settings view: ${String(_exhaustive)}`);
-    }
-  }
+  return caps.agentAvailable ? "缓存 · 备份 · 外部连接" : "缓存 · 配置备份";
 }
 
 function resolveBackAriaLabel(
   view: SettingsViewId,
-  parentView: SettingsViewId | null,
-  caps: SettingsCapabilities = resolveSettingsCapabilities()
+  parentView: SettingsViewId | null
 ): string {
   if (view === "root" || !parentView) {
     return "返回";
@@ -96,7 +64,7 @@ function resolveBackAriaLabel(
   if (parentView === "root") {
     return "返回设置总览";
   }
-  return `返回${resolveViewTitle(parentView, caps)}`;
+  return `返回${SETTINGS_VIEW_TITLES[parentView]}`;
 }
 
 export interface SettingsNavigatorDeps {
@@ -135,7 +103,7 @@ export interface SettingsNavigator {
   bindSettingsNavigation(host: HTMLElement, elements: SettingsElements): void;
   openSettingsTarget(target: SettingsOpenTarget): Promise<void>;
   focusSettingsView(view: SettingsSubpageId): void;
-  syncCapabilities(caps?: SettingsCapabilities): void;
+  syncCapabilities(): void;
   getActiveSettingsView(): SettingsViewId;
   flushPendingTarget(): void;
   dispose(): void;
@@ -393,7 +361,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     }, 1600);
   }
 
-  function syncNavigation(elements: SettingsElements, caps: SettingsCapabilities): void {
+  function syncNavigation(elements: SettingsElements): void {
     const view = activeSettingsView;
     const parent = navStack.at(-1)?.view ?? null;
     const root = elements.settingsRootView;
@@ -408,10 +376,10 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       elements.backBtn.setAttribute("aria-label", "退出搜索");
       return;
     }
-    elements.settingsTitle.textContent = resolveViewTitle(view, caps);
+    elements.settingsTitle.textContent = SETTINGS_VIEW_TITLES[view];
     elements.backBtn.setAttribute(
       "aria-label",
-      resolveBackAriaLabel(view, split && parent === "root" ? null : parent, caps)
+      resolveBackAriaLabel(view, split && parent === "root" ? null : parent)
     );
   }
 
@@ -447,7 +415,6 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       popFrame?: NavStackFrame | null;
     } = {}
   ): void {
-    const caps = resolveSettingsCapabilities();
     const scrollContainer = getScrollContainer(host);
     if (searchOpen) {
       searchOpen = false;
@@ -502,7 +469,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
 
     deps.onViewEntered?.(targetView, previousView);
 
-    syncNavigation(elements, caps);
+    syncNavigation(elements);
 
     const shouldFocus = options.focusOnEnter !== false;
     if (previousView === "agent-address" && targetView !== "agent-address") {
@@ -630,7 +597,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     searchReturnScrollTop = scrollContainer.scrollTop;
     searchController?.reset();
     applySearchViewVisibility(elements);
-    syncNavigation(elements, resolveSettingsCapabilities());
+    syncNavigation(elements);
     scrollContainer.scrollTop = 0;
     syncScrollHeaderState(scrollContainer);
     searchController?.focus();
@@ -644,7 +611,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     searchOpen = false;
     searchController?.reset();
     applySearchViewVisibility(elements);
-    syncNavigation(elements, resolveSettingsCapabilities());
+    syncNavigation(elements);
     const scrollContainer = getScrollContainer(host);
     if (options.restoreScroll !== false) {
       scrollContainer.scrollTop = searchReturnScrollTop;
@@ -659,7 +626,6 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     const current = deps.getMounted();
     if (!current) return;
     const { host, elements } = current;
-    const caps = resolveSettingsCapabilities();
     if (searchOpen) {
       searchOpen = false;
       searchController?.reset();
@@ -667,7 +633,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     const view = entry.meta.view;
     if (!isSettingsViewId(view)) {
       applySearchViewVisibility(elements);
-      syncNavigation(elements, caps);
+      syncNavigation(elements);
       return;
     }
     if (view === "root") {
@@ -675,7 +641,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
         navigateView(host, elements, "root", { focusOnEnter: false, animate: false });
       } else {
         applySearchViewVisibility(elements);
-        syncNavigation(elements, caps);
+        syncNavigation(elements);
       }
     } else {
       navigateView(host, elements, view, {
@@ -731,7 +697,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       return;
     }
     applySearchViewVisibility(elements);
-    syncNavigation(elements, resolveSettingsCapabilities());
+    syncNavigation(elements);
   }
 
   function bindLayoutObserver(host: HTMLElement, elements: SettingsElements): void {
@@ -1054,14 +1020,14 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     });
   }
 
-  function syncCapabilities(caps: SettingsCapabilities = resolveSettingsCapabilities()): void {
+  function syncCapabilities(): void {
     const current = deps.getMounted();
     if (!current) return;
     if (!isSettingsViewAllowed(activeSettingsView)) {
       navigateView(current.host, current.elements, "root", { focusOnEnter: false, animate: false });
       return;
     }
-    syncNavigation(current.elements, caps);
+    syncNavigation(current.elements);
   }
 
   function flushPendingTarget(): void {

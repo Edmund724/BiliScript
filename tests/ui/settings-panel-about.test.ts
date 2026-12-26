@@ -44,12 +44,12 @@ async function mountAboutPage(overrides: Record<string, BusResponder> = {}): Pro
   return host;
 }
 
-describe("扩展设置页「关于」子页与更新检查", () => {
+describe("扩展设置页「关于 BiliScript」子页与更新检查", () => {
   it("渲染 5 个固定外链、默认收起的开源协议折叠块与最底部常驻免责声明", async () => {
     const host = await mountAboutPage();
     const aboutView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAbout")!;
     expect(aboutView.hidden).toBe(false);
-    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("关于");
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("关于 BiliScript");
     expect(host.querySelector<HTMLElement>("#aboutVersionSummary")?.textContent?.trim()).toBe(`v${BILISCRIPT_VERSION}`);
     expect(host.querySelector<HTMLElement>("#aboutVersionValue")?.textContent?.trim()).toBe(`v${BILISCRIPT_VERSION}`);
 

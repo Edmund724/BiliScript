@@ -199,7 +199,7 @@ internal fun TransferSettingsPanel(
         when (val step = receiver.step) {
             is TransferStep.Idle -> {
                 Text(
-                    step.message.ifEmpty { "从电脑扩展的「凭据迁移」页离线接收平台配置和 API Key。" },
+                    step.message.ifEmpty { "先在电脑扩展中打开「设置 → 发送密钥到手机」。" },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )
