@@ -36,7 +36,7 @@ const SCENARIOS = [
   { id: "S1", slug: "01-bilingual-off-picker", title: "双语关：弹层形态 / 选项 / 列表单轨 / 搜索零行为差" },
   { id: "S2", slug: "02-bilingual-on-dual-list", title: "双语开：副列可点 / 双行渲染 / 合并段 / 双轨搜索" },
   { id: "S3", slug: "03-main-track-switched", title: "切主轨：副轨槽与副列选中态不被打乱" },
-  { id: "S4", slug: "04-secondary-switch-loading", title: "换副轨：只禁副列、主列仍可用、loading 占位不参与搜索" },
+  { id: "S4", slug: "04-secondary-switch-loading", title: "换副轨时忽略副列重复点击，主列可用，加载占位不参与搜索" },
   { id: "S5", slug: "05-secondary-switch-ready", title: "副轨到站：列表副行换成新译文" },
   { id: "S6", slug: "06-bilingual-off-single-track", title: "关闭双语：列表回单轨；副轨槽不被清（再打开不闪加载）" },
   { id: "S7", slug: "07-bilingual-reopened", title: "再打开双语：不重新抓副轨、不闪「译文加载中…」" },
@@ -65,6 +65,8 @@ try {
 }
 
 const bodySegments = (key) => BODIES[key]?.body ?? [];
+const switchedMain = BUNDLES[SAMPLE.bvid].data.subtitle.subtitles.find((track) => track.lan === "ai-es");
+const switchedRows = bodySegments(switchedMain.subtitle_url.match(FIXTURE_URL_RE)[1]).length;
 const expectation = (caseId, token) => {
   const hit = SEARCH_EXPECTATIONS.find((c) => c.id === caseId)?.hits.find((h) => h.token === token);
   if (!hit) throw new Error(`fixture 里没有搜索期望：${caseId} / ${token}`);
@@ -132,6 +134,7 @@ const JS = {
       subDropdownDisplay: subDropdown ? getComputedStyle(subDropdown).display : null,
       subDropdownInline: subDropdown?.dataset.inline === 'true' && !subDropdown.hidden,
       subDisabled: subSel?.disabled,
+      subBusy: subCol?.querySelector('.custom-select-trigger')?.getAttribute('aria-busy') ?? null,
       scrollArea: scrollArea ? { rect: rect(scrollArea), scrollHeight: scrollArea.scrollHeight, clientHeight: scrollArea.clientHeight, overflowing: scrollArea.scrollHeight > scrollArea.clientHeight + 1, scrollTop: scrollArea.scrollTop, isMainCol: !!(mainColEl && scrollArea === mainColEl) } : null,
       scrollRegions: (() => {
         const info = (el) => {
@@ -184,11 +187,23 @@ const JS = {
     };
   })()`,
 
+  watchSecondaryChanges: `(() => {
+    const s = document.getElementById('biliscript-reading-secondary-subtitle-select');
+    if (!s) return false;
+    window.__subChangeLog = [];
+    s.addEventListener('change', () => {
+      const o = s.options[s.selectedIndex];
+      window.__subChangeLog.push({ value: s.value, idx: s.selectedIndex, text: o?.textContent, lang: o?.dataset.lang, t: Math.round(performance.now()) });
+    }, true);
+    return true;
+  })()`,
+
   list: `(() => {
     const list = document.getElementById('biliscript-reading-subtitle');
     if (!list) return { error: 'list-missing' };
     const items = [...list.querySelectorAll('.biliscript-reading-item')];
     const first = items[0] || null;
+    const time = first?.querySelector('.biliscript-reading-time');
     const sub = (node) => node ? node.querySelector('.biliscript-reading-subtext') : null;
     const subInfo = items.map((it, i) => {
       const s = sub(it);
@@ -219,6 +234,7 @@ const JS = {
       itemCount: items.length,
       emptyPlaceholder: list.querySelector('.biliscript-reading-empty')?.textContent ?? null,
       firstItemHtml: first ? first.outerHTML.replace(/\\s+/g, ' ').slice(0, 400) : null,
+      timeFontSize: time ? getComputedStyle(time).fontSize : null,
       firstItemSeconds: first ? first.dataset.seconds : null,
       firstItemIndex: first ? first.dataset.index : null,
       firstMainText: first ? (first.querySelector('.biliscript-reading-text')?.textContent || '') : null,
@@ -779,9 +795,9 @@ async function enterReadingMode(label) {
   await waitReadingViewOpen(label);
 }
 
-async function waitSubtextState(state, timeoutMs = 20000) {
-  return waitFor(`副行 data-state=${state}`, async () =>
-    pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-subtext[data-state="${state}"]').length`), { timeoutMs, intervalMs: 150 });
+async function waitSubtextState(state, timeoutMs = 20000, rows = 1) {
+  return waitFor(`${rows} 行副字幕 data-state=${state}`, async () =>
+    pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-subtext[data-state="${state}"]').length >= ${rows}`), { timeoutMs, intervalMs: 150 });
 }
 
 async function assertSearch(id, caseId, token) {
@@ -995,7 +1011,7 @@ async function main() {
   await waitFor("PHASE 2：扩展按钮注入", async () => pageCdp.evaluate(`!!document.getElementById('biliscript-script-button')`), { timeoutMs: 30000, intervalMs: 300 });
   log(`fixture 补丁：${evidence.matrix.patchResult}`);
   await enterReadingMode("phase2");
-  await waitFor("fixture 字幕上屏", async () => pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length > 0`), { timeoutMs: 45000, intervalMs: 400 });
+  await waitFor("样本字幕分批渲染完成", async () => pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length >= ${META.zhSegments}`), { timeoutMs: 45000, intervalMs: 400 });
   await pausePageMedia();
   evidence.matrix.usesFixture = true;
   evidence.matrix.note = "保留样本原始断句，替换轨道、字幕正文及 S9 的解释接口响应。";
@@ -1004,7 +1020,7 @@ async function main() {
     return { main: main ? [...main.options].map(o => o.value).filter(Boolean).length : 0, items: document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length };
   })()`);
   checkEquals("phase2-track-count", evidence.matrix.tracksReady.main, 8);
-  checkEquals("phase2-list-items", evidence.matrix.tracksReady.items, 197);
+  checkEquals("phase2-list-items", evidence.matrix.tracksReady.items, META.zhSegments);
 
   try {
     {
@@ -1016,7 +1032,7 @@ async function main() {
       check("S1.no-subtext-in-first-item", s1.listBilingualOff.hasAnySubtext === false && !/biliscript-reading-subtext/.test(s1.listBilingualOff.firstItemHtml || ""), {
         firstItemHtml: s1.listBilingualOff.firstItemHtml
       });
-      checkEquals("S1.item-count", s1.listBilingualOff.itemCount, 197);
+      checkEquals("S1.item-count", s1.listBilingualOff.itemCount, META.zhSegments);
       checkEquals("S1.first-item-seconds-unchanged", s1.listBilingualOff.firstItemSeconds, "0.18");
       checkEquals("S1.first-item-index-unchanged", s1.listBilingualOff.firstItemIndex, "0");
       await checkNoteBadge("S1", "01a-single-note");
@@ -1048,23 +1064,24 @@ async function main() {
       const s2 = {};
       s2.switchBefore = (await pageCdp.evaluate(JS.picker)).switch;
       s2.storageBeforeToggle = await storageProbe();
+      const englishKey = `${SAMPLE.bvid}-en`;
+      s2.gateArmed = await setGate(englishKey, true);
       const toggle = await clickElement(pageCdp, "双语开关", SEL.bilingualSwitch);
       check("S2.switch-click-hittable", toggle.ok === true, toggle);
       s2.toggleClick = toggle;
-      await sleep(120);
+      await waitSubtextState("loading", 8000, META.zhSegments);
       s2.loadingSample = await pageCdp.evaluate(`(() => {
         const s = document.querySelector('#biliscript-reading-subtitle .biliscript-reading-subtext[data-state="loading"]');
         return { loadingRows: document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-subtext[data-state="loading"]').length, sample: s ? s.textContent : null, fontStyle: s ? getComputedStyle(s).fontStyle : null };
       })()`);
       s2.pickerWhileLoading = await pageCdp.evaluate(JS.picker);
-      if (s2.loadingSample.loadingRows > 0) {
-        s2.searchPlaceholderDuringLoading = await assertSearch("S2.loading", "dual-zh-en", "译文加载中");
-        await pageCdp.evaluate(JS.clearSearch);
-        await sleep(300);
-      }
+      checkEquals("S2.loading-rows", s2.loadingSample.loadingRows, META.zhSegments);
+      s2.searchPlaceholderDuringLoading = await assertSearch("S2.loading", "dual-zh-en", "译文加载中");
+      await pageCdp.evaluate(JS.clearSearch);
+      s2.gateReleased = await releaseGate(englishKey);
+      checkEquals("S2.english-request-released", s2.gateReleased?.released, 1);
       s2.storageAfterToggle = await storageProbe();
-      await waitSubtextState("ready", 30000);
-      await sleep(600);
+      await waitSubtextState("ready", 30000, META.zhSegments);
       s2.pickerBilingualOn = await pageCdp.evaluate(JS.picker);
       checkEquals("S2.switch-on", s2.pickerBilingualOn.switch?.ariaChecked, "true");
       check("S2.badge-present", s2.pickerBilingualOn.badge?.text === "双语", { badge: s2.pickerBilingualOn.badge });
@@ -1111,17 +1128,22 @@ async function main() {
       }
       await shot("02-bilingual-on-picker", "双语开：弹层两列 + 页脚开关 + trigger 徽标");
       s2.listBilingualOn = await pageCdp.evaluate(JS.list);
-      checkEquals("S2.subtext-node-count", s2.listBilingualOn.subtextNodeCount, 197);
-      checkEquals("S2.subtext-all-ready", s2.listBilingualOn.subtextStates.ready ?? 0, 197);
+      checkEquals("S2.subtext-node-count", s2.listBilingualOn.subtextNodeCount, META.zhSegments);
+      checkEquals("S2.subtext-all-ready", s2.listBilingualOn.subtextStates.ready ?? 0, META.zhSegments);
       const sub0 = s2.listBilingualOn.subtextSample?.[0];
       const single = evidence.scenarios.S1.listBilingualOff;
       const itemGrowth = s2.listBilingualOn.itemHeights[0] - single.itemHeights[0];
       const textGrowth = s2.listBilingualOn.textHeights[0] - single.textHeights[0];
-      const expectedGrowth = s2.listBilingualOn.detailGap + 18;
-      check("S2.dual-row-metrics", sub0?.h === 18 && itemGrowth === expectedGrowth && textGrowth === expectedGrowth, {
-        itemGrowth, textGrowth, expectedGrowth, subHeight: sub0?.h
+      const expectedSize = s2.listBilingualOn.timeFontSize;
+      const expectedHeight = parseFloat(expectedSize) * 1.5;
+      const expectedGrowth = s2.listBilingualOn.detailGap + expectedHeight;
+      check("S2.dual-row-metrics", sub0?.h === expectedHeight && itemGrowth === expectedGrowth && textGrowth === expectedGrowth, {
+        itemGrowth, textGrowth, expectedGrowth, subHeight: sub0?.h, expectedHeight
       });
-      check("S2.subtext-style-wraps-not-truncates", sub0?.fontSize === "12px" && sub0?.lineHeight === "18px" && sub0?.whiteSpace === "normal" && (sub0?.textOverflow === "clip" || !sub0?.textOverflow), sub0);
+      check("S2.subtext-style-wraps-not-truncates",
+        sub0?.fontSize === expectedSize && sub0?.lineHeight === `${expectedHeight}px` &&
+        sub0?.whiteSpace === "normal" && sub0?.textOverflow === "clip" && sub0?.overflow === "visible",
+        { ...sub0, expectedSize, expectedHeight });
       s2.mergedGroups = await pageCdp.evaluate(JS.mergedGroups);
       checkEquals("S2.merged-adjacent-pairs", s2.mergedGroups.duplicateSubtextPairCountRendered, 9);
       s2.searchBoth = await assertSearch("S2", "dual-zh-en", "AI");
@@ -1169,7 +1191,9 @@ async function main() {
       });
       checkEquals("S3.secondary-options-unchanged", s3.secondaryAfterMainSwitch.options?.length, 8);
       s3.listAfterMainSwitch = await pageCdp.evaluate(JS.list);
-      checkEquals("S3.list-follows-main-track", s3.listAfterMainSwitch.itemCount, 188);
+      s3.selectedMain = (await pageCdp.evaluate(JS.picker)).mainOptions.find((o) => o.selected);
+      checkEquals("S3.selected-main-track", s3.selectedMain?.id, switchedMain.id_str);
+      checkEquals("S3.list-follows-main-track", s3.listAfterMainSwitch.itemCount, switchedRows);
       s3.swHits = await swHits();
       const bodyKeys = (s3.swHits || []).filter((h) => h.kind === "body").map((h) => h.key);
       check("S3.only-new-main-body-refetched", bodyKeys.every((k) => k.endsWith("-es")), { bodyKeys });
@@ -1188,56 +1212,50 @@ async function main() {
       s4.gateStateBeforeClick = await swGateLog();
       s4.subRowClick = await clickOptionRow(pageCdp, "S4.sub-row-click-hittable", "副列 日本語", "sub", `(r.dataset.value || '').endsWith('-ja.json')`);
       try {
-        await waitFor("副列 loading 占位（换副轨）", async () =>
-          pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-subtext[data-state="loading"]').length > 0`), { timeoutMs: 8000, intervalMs: 100 });
+        await waitSubtextState("loading", 8000, switchedRows);
       } catch (error) {
         s4.loadingWaitError = error.message;
         check("S4.loading-state-appears", false, { error: error.message });
       }
       if (!s4.loadingWaitError) check("S4.loading-state-appears", true, null);
-      await sleep(200);
-      s4.pickerDuringLoading = await pageCdp.evaluate(`(() => {
-        const m = document.querySelector('.biliscript-reading-track-picker .custom-select-trigger');
-        const sub = document.querySelector('.biliscript-bilingual-secondary-picker .custom-select-trigger');
-        const empty = document.querySelector('.biliscript-bilingual-col[data-col="sub"] .biliscript-bilingual-empty');
-        return {
-          mainTriggerDisabled: m ? m.disabled : null,
-          mainBusy: m?.getAttribute('aria-busy') ?? null,
-          subTriggerDisabled: sub ? sub.disabled : null,
-          subBusy: sub?.getAttribute('aria-busy') ?? null,
-          subEmptyText: empty && !empty.hidden ? empty.textContent : null,
-          subRows: document.querySelectorAll('.biliscript-bilingual-col[data-col="sub"] .custom-select-option').length,
-          mainOptionRowsClickable: document.querySelectorAll('.biliscript-bilingual-col[data-col="main"] .custom-select-option').length
-        };
-      })()`);
-      check("S4.only-secondary-disabled", s4.pickerDuringLoading.subTriggerDisabled === true && s4.pickerDuringLoading.subBusy === "true" && s4.pickerDuringLoading.mainTriggerDisabled === false, s4.pickerDuringLoading);
-      check("S4.main-column-still-clickable", s4.pickerDuringLoading.mainOptionRowsClickable === 8, { rows: s4.pickerDuringLoading.mainOptionRowsClickable });
-      check("S4.secondary-list-stays-in-place", s4.pickerDuringLoading.subRows === 8 && s4.pickerDuringLoading.subEmptyText === null, {
-        subRows: s4.pickerDuringLoading.subRows,
-        subEmptyText: s4.pickerDuringLoading.subEmptyText
+      const loading = await pageCdp.evaluate(JS.picker);
+      s4.pickerDuringLoading = loading;
+      check("S4.only-secondary-busy", loading.subBusy === "true" && loading.subDisabled === false &&
+        loading.trigger?.disabled === false && loading.trigger.ariaBusy === "false",
+        { subBusy: loading.subBusy, subDisabled: loading.subDisabled, trigger: loading.trigger });
+      checkEquals("S4.main-column-still-clickable", loading.cols.find((c) => c.col === "main")?.visibleRows, 8);
+      check("S4.secondary-list-stays-in-place", loading.subRows === 8 && loading.subEmpty?.hidden === true, {
+        subRows: loading.subRows, subEmpty: loading.subEmpty
       });
       s4.listLoading = await pageCdp.evaluate(JS.list);
-      check("S4.every-row-loading", (s4.listLoading.subtextStates.loading ?? 0) === s4.listLoading.itemCount && s4.listLoading.itemCount === 188 && !s4.listLoading.subtextStates.ready, s4.listLoading.subtextStates);
+      check("S4.every-row-loading", (s4.listLoading.subtextStates.loading ?? 0) === s4.listLoading.itemCount && s4.listLoading.itemCount === switchedRows && !s4.listLoading.subtextStates.ready, s4.listLoading.subtextStates);
       check("S4.loading-placeholder-italic", s4.listLoading.subtextSample?.[0]?.fontStyle === "italic", { fontStyle: s4.listLoading.subtextSample?.[0]?.fontStyle });
       s4.searchPlaceholder = await assertSearch("S4", "dual-es-ja", "译文加载中");
       await pageCdp.evaluate(JS.clearSearch);
-      await sleep(200);
-      await shot("05-secondary-switch-loading", "换副轨（日本語）在飞：副列禁用 + 每行副行占位「译文加载中…」");
-      await clickOptionRow(pageCdp, "S4.disabled-option-hittable", "加载中的副列 Español", "sub", `r.dataset.value.endsWith('-es.json')`);
+      await shot("05-secondary-switch-loading", "切换到日语时保留语言列表，各行显示「译文加载中…」");
+      s4.subChangeLogArmed = await pageCdp.evaluate(JS.watchSecondaryChanges);
+      await clickOptionRow(pageCdp, "S4.busy-option-hittable", "加载中的副列 Español", "sub", `r.dataset.value.endsWith('-es.json')`);
       const locked = await pageCdp.evaluate(JS.picker);
-      check("S4.disabled-click-keeps-main-picker-open", locked.dropdownHidden === false && locked.trigger?.ariaBusy === "false" && locked.subDisabled, {
-        dropdownHidden: locked.dropdownHidden, trigger: locked.trigger, subDisabled: locked.subDisabled
-      });
+      s4.subChangeLog = await pageCdp.evaluate(`window.__subChangeLog`);
+      check("S4.busy-click-keeps-main-picker-open", locked.dropdownHidden === false &&
+        locked.trigger?.ariaBusy === "false" && locked.trigger.disabled === false && locked.subBusy === "true",
+        { dropdownHidden: locked.dropdownHidden, trigger: locked.trigger, subBusy: locked.subBusy });
+      const selected = locked.subOptions.find((o) => o.selected);
+      check("S4.busy-click-keeps-secondary", s4.subChangeLogArmed && s4.subChangeLog?.length === 0 &&
+        selected?.lang === `ai-${SECONDARY_TARGET_LANG}` && locked.mainOptions.find((o) => o.selected)?.id === switchedMain.id_str,
+        { selected: selected?.lang, changes: s4.subChangeLog });
       s4.gateLogInFlight = await swGateLog();
       s4.gateReleased = await releaseGate(`${SAMPLE.bvid}-${SECONDARY_TARGET_LANG}`);
-      check("S4.gate-released", (s4.gateReleased?.released ?? 0) >= 1, s4.gateReleased);
-      await waitSubtextState("ready", 25000);
-      await sleep(800);
+      checkEquals("S4.gate-released", s4.gateReleased?.released, 1);
+      await waitSubtextState("ready", 25000, switchedRows);
       s4.listAfterReady = await pageCdp.evaluate(JS.list);
       s4.pickerAfterReady = await pageCdp.evaluate(JS.picker);
-      check("S4.secondary-column-reenabled", s4.pickerAfterReady.cols?.find((c) => c.col === "sub")?.visibleRows === 8, { visibleRows: s4.pickerAfterReady.cols?.find((c) => c.col === "sub")?.visibleRows });
-      record("S4", { title: scenarioTitle("S4"), ...s4, note: "换副轨：只禁副列；loading 占位不产生搜索命中；语言列表留在原地" });
-      log(`S4 完成：副行占位命中=${s4.searchPlaceholder.countText}，副列禁用=${s4.pickerDuringLoading.subTriggerDisabled}，主列禁用=${s4.pickerDuringLoading.mainTriggerDisabled}`);
+      const ready = s4.pickerAfterReady;
+      check("S4.secondary-column-reenabled", ready.subBusy === "false" && ready.subDisabled === false &&
+        ready.cols.find((c) => c.col === "sub")?.visibleRows === 8,
+        { subBusy: ready.subBusy, subDisabled: ready.subDisabled, subRows: ready.subRows });
+      record("S4", { title: scenarioTitle("S4"), ...s4 });
+      log(`S4 完成，副行占位命中=${s4.searchPlaceholder.countText}，副列忙碌=${loading.subBusy}，主列忙碌=${loading.trigger?.ariaBusy}`);
     }
 
     {
@@ -1305,7 +1323,7 @@ async function main() {
       s7.loadingEverSeen = samples.some((s) => s.loading > 0);
       check("S7.no-loading-flicker", s7.loadingEverSeen === false, { samplesWithLoading: samples.filter((s) => s.loading > 0).length });
       s7.subtextAfterReopen = await pageCdp.evaluate(JS.list);
-      checkEquals("S7.secondary-lines-ready-again", s7.subtextAfterReopen.subtextStates.ready ?? 0, 188);
+      checkEquals("S7.secondary-lines-ready-again", s7.subtextAfterReopen.subtextStates.ready ?? 0, switchedRows);
       s7.storageAfterReopen = await storageProbe();
       checkEquals("S7.pref-persisted-on", s7.storageAfterReopen?.sync?.bilingualSubtitles, true);
       await sleep(400);
@@ -1484,11 +1502,14 @@ async function main() {
       await waitFor("回样本视频字幕上屏", async () => pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length > 0`), { timeoutMs: 45000, intervalMs: 300 });
       await pausePageMedia();
       s9.storageAfterReturn = await storageProbe();
-      await waitSubtextState("ready", 15000);
+      await waitSubtextState("ready", 15000, switchedRows);
       s9.preState = await pageCdp.evaluate(JS.list);
-      checkEquals("S9.dual-state-ready", s9.preState.subtextStates.ready, META.zhSegments);
       const restored = await pageCdp.evaluate(JS.picker);
-      check("S9.autoload-reenables-secondary", restored.subDisabled === false &&
+      s9.restoredMain = restored.mainOptions.find((o) => o.selected);
+      checkEquals("S9.restores-selected-main", s9.restoredMain?.id, switchedMain.id_str);
+      check("S9.dual-state-ready", s9.preState.itemCount === switchedRows && s9.preState.subtextStates.ready === switchedRows,
+        { rows: s9.preState.itemCount, ready: s9.preState.subtextStates.ready, expected: switchedRows });
+      check("S9.autoload-reenables-secondary", restored.subDisabled === false && restored.subBusy === "false" &&
         restored.subOptions.some((o) => o.selected && o.lang === "ai-ja"), { disabled: restored.subDisabled, selected: restored.subOptions.find((o) => o.selected) });
       const selectSubLine = () => pageCdp.evaluate(`(() => {
         const sub = document.querySelector('#biliscript-reading-subtitle .biliscript-reading-item .biliscript-reading-subtext[data-state="ready"]');
@@ -1578,9 +1599,11 @@ async function main() {
       s10.beforeCollision = await pageCdp.evaluate(JS.picker);
       s10.listBeforeCollision = await pageCdp.evaluate(JS.list);
       s10.prefBeforeCollision = await storageProbe();
-      s10.collisionClick = await clickOptionRow(pageCdp, "S10.collision-row-hittable", "副列里的主轨那一条（中文）", "sub",
+      const main = s10.beforeCollision.mainOptions.find((o) => o.selected);
+      checkEquals("S10.current-main-language", main?.lang, switchedMain.lan);
+      s10.collisionClick = await clickOptionRow(pageCdp, "S10.collision-row-hittable", "副列选择与主轨相同的字幕", "sub",
         `(r.dataset.value || '') === document.getElementById('biliscript-reading-subtitle-select')?.value`);
-      await sleep(600);
+      s10.storageQuietBeforeRepick = await waitStorageQuiet();
       s10.afterCollision = await pageCdp.evaluate(JS.picker);
       s10.listAfterCollision = await pageCdp.evaluate(JS.list);
       s10.dupAfterCollision = await pageCdp.evaluate(JS.dupSample);
@@ -1595,17 +1618,8 @@ async function main() {
       );
       await shot("17-collision-note-and-list", "主副同轨：页脚说明行 + 语言列表仍在场（点错也改得回来）");
       s10.prefAtCollision = await storageProbe();
-      s10.subChangeLogArmed = await pageCdp.evaluate(`(() => {
-        const s = document.getElementById('biliscript-reading-secondary-subtitle-select');
-        window.__subChangeLog = [];
-        if (!s) return false;
-        s.addEventListener('change', () => {
-          const o = s.options[s.selectedIndex];
-          window.__subChangeLog.push({ value: s.value, idx: s.selectedIndex, text: o ? o.textContent : null, lang: o ? (o.dataset.lang || null) : null, t: Math.round(performance.now()) });
-        }, true);
-        return true;
-      })()`);
-      s10.storageQuietBeforeCollision = await waitStorageQuiet();
+      checkEquals("S10.pref-records-main-track", s10.prefAtCollision?.sync?.secondarySubtitleLang, switchedMain.lan);
+      s10.subChangeLogArmed = await pageCdp.evaluate(JS.watchSecondaryChanges);
       await openPicker();
       s10.mainRePick = await clickOptionRow(pageCdp, "S10.main-repick-hittable", "主列重选当前主轨", "main",
         `(r.dataset.value || '') === document.getElementById('biliscript-reading-subtitle-select')?.value`);
@@ -1629,35 +1643,27 @@ async function main() {
       })()`);
       checkEquals("S10.main-repick-does-not-install-main-as-secondary", s10.dupAfterMainRepick.itemsWithSubtext, 0);
       checkEquals("S10.main-repick-no-identical-pairs", s10.dupAfterMainRepick.identicalMainSubPairs, 0);
-      checkEquals("S10.pref-records-main-track", s10.prefAfterMainRepick?.sync?.secondarySubtitleLang, "ai-zh");
-      checkEquals("S10.no-component-dispatched-change", (s10.subChangeLog ?? []).length, 0);
+      checkEquals("S10.not-tainted-by-sync-replay", s10.prefAfterMainRepick?.sync?.secondarySubtitleLang, s10.prefAtCollision?.sync?.secondarySubtitleLang);
+      check("S10.no-component-dispatched-change", s10.subChangeLogArmed && s10.subChangeLog?.length === 0, { changes: s10.subChangeLog });
       await shot("18-collision-after-main-repick", "主列重选同一条轨后：副行仍为 0（自动装载没把主轨抓成副轨）");
-      try {
-        await waitFor("副列在飞落定", async () => pageCdp.evaluate(`(() => { const s = document.getElementById('biliscript-reading-secondary-subtitle-select'); return !!s && s.disabled === false; })()`), { timeoutMs: 12000, intervalMs: 200 });
-      } catch (error) {
-        s10.settleWaitError = error.message;
-      }
+      await waitFor("副列可重新选择", async () => {
+        const picker = await pageCdp.evaluate(JS.picker);
+        return picker.subBusy === "false" && picker.subDisabled === false;
+      }, { timeoutMs: 12000 });
       await openPicker();
       s10.recoveryClick = await clickOptionRow(pageCdp, "S10.recovery-row-hittable", "副列 日本語（改回来）", "sub", `(r.dataset.value || '').endsWith('-ja.json')`);
-      try {
-        await waitSubtextState("ready", 25000);
-      } catch (error) {
-        s10.recoveryWaitError = error.message;
-      }
-      await sleep(700);
+      await waitSubtextState("ready", 25000, switchedRows);
+      await waitFor("日语副轨偏好已写入", async () =>
+        (await storageProbe())?.sync?.secondarySubtitleLang === `ai-${SECONDARY_TARGET_LANG}`);
       s10.afterRecovery = await pageCdp.evaluate(JS.picker);
       s10.dupAfterRecovery = await pageCdp.evaluate(JS.dupSample);
       s10.listAfterRecovery = await pageCdp.evaluate(JS.list);
       s10.storageAfterRecovery = await storageProbe();
-      check("S10.recovery-installs-other-language", s10.dupAfterRecovery.itemsWithSubtext > 0 && s10.dupAfterRecovery.identicalMainSubPairs === 0, s10.dupAfterRecovery);
+      check("S10.recovery-installs-other-language", s10.dupAfterRecovery.itemsWithSubtext === switchedRows && s10.dupAfterRecovery.identicalMainSubPairs === 0, s10.dupAfterRecovery);
       check("S10.recovery-note-hidden", s10.afterRecovery.footerNote?.hidden === true || !s10.afterRecovery.footerNote?.text, { footerNote: s10.afterRecovery.footerNote });
+      checkEquals("S10.recovery-restores-secondary-preference", s10.storageAfterRecovery?.sync?.secondarySubtitleLang, `ai-${SECONDARY_TARGET_LANG}`);
       await shot("19-collision-recovered", "同轨说明态就地改选日语：副行换成日语译文、提示消失");
       s10.swHits = await swHits();
-      s10.tainted = [];
-      if ((s10.prefAfterMainRepick?.sync?.secondarySubtitleLang ?? null) !== "ai-zh") s10.tainted.push(`prefAfterMainRepick=${s10.prefAfterMainRepick?.sync?.secondarySubtitleLang}`);
-      if ((s10.dupAfterMainRepick?.itemsWithSubtext ?? -1) !== 0) s10.tainted.push(`dupAfterMainRepick.itemsWithSubtext=${s10.dupAfterMainRepick?.itemsWithSubtext}`);
-      if ((s10.subChangeLog ?? []).length !== 0) s10.tainted.push(`subChangeLog=${(s10.subChangeLog ?? []).length}`);
-      checkEquals("S10.not-tainted-by-sync-replay", s10.tainted.length, 0);
       await openPicker();
       s10.noteWidthBudget = await pageCdp.evaluate(`(() => {
         const card = document.querySelector('.biliscript-reading-track-picker .custom-select-dropdown');
