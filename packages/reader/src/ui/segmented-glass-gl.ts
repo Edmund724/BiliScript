@@ -138,51 +138,51 @@ const GLASS_LENS_FS = `#version 300 es
 
     vec2 grad = gradCapsule(p, halfLen);
     float bezelW = max(1.0, r * 0.56);
-    float edgeT = clamp(1.0 + d / bezelW, 0.0, 1.0);
+    float bevelW = min(1.25 * u_dpr, bezelW * 0.25);
+    float bevel = smoothstep(-bevelW, 0.0, d);
+    float edgeT = clamp(1.0 + (d + bevelW) / bezelW, 0.0, 1.0);
+    float rimProfile = pow(edgeT, 3.5) * (1.0 - 0.85 * bevel);
+    float magnification = 0.065 * g * (1.0 - smoothstep(0.0, 1.0, edgeT));
+    float dispersion = 0.04 * g;
 
-    // Clamp vertical rim pull outside the centered glyph band so tall CJK text does not fold into top/bottom reflections.
-    float rimProfile = pow(edgeT, 2.75);
-    float horizDisp = (14.0 + speedAmt * 4.0) * u_scale * g;
-    float vertClear = max(0.0, r - u_glyphHalfH - 3.5 * u_dpr);
-    float vertMaxDisp = max(0.0, vertClear / 1.04 - r * 0.065) * g;
-    float vertDisp = min(horizDisp, vertMaxDisp);
+    // Limit compression across CJK strokes and keep all colour samples clear of text in the top and bottom rims.
+    vec2 core = p * (1.0 - magnification);
+    float glyphBand = u_glyphHalfH + 3.5 * u_dpr;
+    float maxDisp = (14.0 + speedAmt * 4.0) * u_scale * g;
+    float horizDisp = maxDisp * mix(0.28, 1.0, smoothstep(0.0, glyphBand, abs(core.y)));
+    float vertDisp = min(maxDisp, max(0.0, abs(core.y) - glyphBand) / (1.0 + dispersion));
     vec2 rimRefract = -grad * rimProfile * vec2(horizDisp, vertDisp) / u_res;
-    vec2 coreMag = -p * (0.065 * g) / u_res;
-
-    vec2 uvR = clamp(v_uv + coreMag + rimRefract * (1.0 + 0.036 * g), 0.001, 0.999);
-    vec2 uvG = clamp(v_uv + coreMag + rimRefract, 0.001, 0.999);
-    vec2 uvB = clamp(v_uv + coreMag + rimRefract * (1.0 - 0.036 * g), 0.001, 0.999);
-
-    vec3 refracted;
-    refracted.r = texture(u_tex, uvR).r;
-    refracted.g = texture(u_tex, uvG).g;
-    refracted.b = texture(u_tex, uvB).b;
+    vec2 uv = (u_center + core) / u_res + rimRefract;
+    vec3 refracted = texture(u_tex, uv).rgb;
+    if (edgeT > 0.0) {
+      vec2 spread = rimRefract * dispersion;
+      vec2 fringe = vec2(textureLod(u_tex, uv + spread, 0.0).r, textureLod(u_tex, uv - spread, 0.0).b);
+      refracted.rb = mix(refracted.rb, fringe, 0.65);
+    }
 
     vec3 lightBody = refracted * vec3(1.01, 1.015, 1.02) + vec3(0.025, 0.028, 0.035);
     vec3 darkBody = refracted * vec3(1.06, 1.07, 1.09) + vec3(0.035, 0.038, 0.045);
     vec3 glass = mix(refracted, mix(lightBody, darkBody, u_dark), mix(0.24, 0.28, u_dark) * g);
 
-    float strokeBand = smoothstep(0.90, 0.99, edgeT);
-    float innerShade = smoothstep(0.55, 0.92, edgeT) * (1.0 - strokeBand);
-    glass *= 1.0 - innerShade * mix(0.045, 0.0, u_dark) * g;
+    float innerShade = smoothstep(0.48, 1.0, edgeT) * (1.0 - bevel);
+    glass = mix(glass, shadowColor, innerShade * mix(0.10, 0.12, u_dark) * g);
 
     vec2 normP = p / max(u_halfSize, vec2(1.0));
     float topSheen = (1.0 - smoothstep(-0.55, 0.85, normP.x * 0.35 - normP.y * 0.95)) * (1.0 - edgeT * 0.45);
     glass = mix(glass, vec3(1.0), topSheen * mix(0.20, 0.12, u_dark) * g);
 
-    float rimBand = pow(edgeT, 3.2);
-    vec2 dirA = normalize(vec2(-0.60, 0.80));
-    vec2 dirB = normalize(vec2( 0.60, -0.80));
-    float fresnelA = pow(max(0.0, dot(grad, dirA)), 1.45) * rimBand;
-    float fresnelB = pow(max(0.0, dot(grad, dirB)), 1.75) * rimBand;
+    float facing = dot(grad, vec2(-0.60, 0.80));
+    float rimBand = mix(0.38 * rimProfile, 1.0, bevel);
+    float fresnelA = smoothstep(0.25, 1.0, facing) * rimBand;
+    float fresnelB = smoothstep(0.25, 1.0, -facing) * rimBand;
 
     glass = mix(glass, vec3(1.0), clamp(fresnelA * mix(0.95, 0.60, u_dark) * g, 0.0, 1.0));
     glass += mix(vec3(0.88, 0.94, 1.0), vec3(0.74, 0.84, 0.98), u_dark) * fresnelB * mix(0.32, 0.26, u_dark) * g;
 
-    float lightBias = clamp(dot(grad, dirA) * 0.5 + 0.5, 0.0, 1.0);
+    float lightBias = facing * 0.5 + 0.5;
     vec3 contourLight = mix(vec3(0.76, 0.80, 0.86), vec3(1.0), lightBias);
     vec3 contourDark = mix(vec3(0.38, 0.42, 0.48), vec3(0.90, 0.94, 0.99), lightBias);
-    glass = mix(glass, mix(contourLight, contourDark, u_dark), strokeBand * mix(0.56, 0.48, u_dark) * g);
+    glass = mix(glass, mix(contourLight, contourDark, u_dark), bevel * mix(0.56, 0.48, u_dark) * g);
 
     glass = mix(glass, u_restColor, frost);
     vec4 fg = texture(u_fgTex, v_uv);
