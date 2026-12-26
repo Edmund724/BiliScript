@@ -3,7 +3,6 @@ import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { dispatchCrossDocEvent } from "@biliscript/reader/shared/cross-doc";
 import { confirmDialog, dismissConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { prepareDictation, confirmDictation, transcribeDictation } from "../../asr/dictation-client.js";
-import { resolveActiveVideoUrl } from "../../shared/side-panel-runtime-hooks.js";
 import { recordDictation } from "../window/dictation-bridge.js";
 import { LIVE_BUSY, type CaptureUpdate } from "./dictation-capture.js";
 import { stopReadingSpeech } from "../speech.js";
@@ -212,7 +211,7 @@ export function createChatDictation(deps: DictationDeps) {
         let permission: Promise<void> | undefined;
         const ok = await confirmDialog({
           title: "使用语音输入",
-          message: plan.notice + " 麦克风权限授予当前网站（" + new URL(resolveActiveVideoUrl()).hostname + "）。",
+          message: plan.notice,
           confirmText: "继续录音",
           onTrustedConfirm: () => { permission = confirmDictation(plan.key, signal); }
         });

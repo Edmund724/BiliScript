@@ -106,6 +106,21 @@ it("自定义对话地址不能借用官方密钥，必剪只在用户确认后�
   expect(app.uploads).toHaveLength(0);
 });
 
+it("官方转写服务显示简称，更换地址后显示实际接收录音的主机", async () => {
+  const app = device();
+  const provider = { ...selected, presetId: "siliconflow-sensevoice", baseUrl: "https://api.siliconflow.cn/v1" };
+  await app.settings.saveProviders("asr", [provider]);
+  await app.settings.saveSettings({ activeAsrProviderId: provider.id });
+  const official = await app.prepare();
+  expect(official.notice).toBe("录音将发送给硅基流动转成文字，可能收费。");
+  await app.confirm(official.key);
+  await app.settings.saveProviders("asr", [{ ...provider, baseUrl: "https://speech.example:8443/v1" }]);
+  const custom = await app.prepare();
+  expect(custom.confirmed).toBe(false);
+  expect(custom.notice).toContain("speech.example:8443");
+  expect(custom.notice).not.toContain("硅基流动");
+});
+
 it("优先使用选定的转写服务，同一记录更换地址后旧授权和旧录音均不可用", async () => {
   const app = device();
   await app.settings.saveProviders("ai", [deepSeek]);

@@ -15,6 +15,7 @@ const { outputFiles } = await build({
     resolveDir: REPO_ROOT,
     contents: `
       export { bindReaderScrollbars } from "@biliscript/reader/views/scroll-areas";
+      export { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
       export { linkifyAssistantTimestamps, findSubtitlePreviewAtTime } from "@biliscript/reader/ui/timestamp-nav";
       export { createScrollFollowController } from "./apps/extension/src/reader/chat/scroll-follow.ts";
     `
@@ -299,6 +300,42 @@ await withBrowser({ loadExtension: false }, async ctx => {
     `);
     check("展开后合并原文位于对话视口内", original.visible && original.text.includes("1:16 这里的公式少了负号！"), original);
     await screenshot(cdp, path.join(out, "danmaku.png"));
+    const notice = await run(`
+      void ScrollUI.confirmDialog({ message: "录音将发送给 longdictationservicewithoutwordbreaks.voice.test.invalid 转成文字，可能收费。" });
+      const dialog = root.querySelector(".confirm-dialog");
+      const dialogHost = dialog.parentElement;
+      Promise.all(dialog.getAnimations().map(animation => animation.finished)).then(() => ({
+        width: dialog.clientWidth, height: dialog.clientHeight, scrollWidth: dialog.scrollWidth, scrollHeight: dialog.scrollHeight
+      }))
+    `);
+    check("确认框完整显示长域名", notice.width === notice.scrollWidth && notice.height === notice.scrollHeight, notice);
+    await screenshot(cdp, path.join(out, "confirm.png"));
+    await run(`
+      dialog.style.maxHeight = dialog.offsetHeight - 20 + "px";
+      dialog.scrollTop = dialog.scrollHeight;
+    `);
+    await until("限高后出现纵向滚动条", 'dialogHost.querySelector("[data-biliscript-rail=y]")?.offsetHeight > 0');
+    const cancel = await run(`
+      const cancelButton = dialog.querySelector(".confirm-dialog-cancel");
+      const rail = dialogHost.querySelector("[data-biliscript-rail=y]");
+      const exitFrames = [];
+      let frame;
+      function sampleExit() {
+        exitFrames.push({ opacity: getComputedStyle(dialog).opacity, railWidth: rail.offsetWidth });
+        frame = requestAnimationFrame(sampleExit);
+      }
+      cancelButton.addEventListener("click", () => requestAnimationFrame(sampleExit), { once: true });
+      const rect = cancelButton.getBoundingClientRect();
+      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      ({ x, y, hit: rect.width > 0 && rect.height > 0 && document.elementFromPoint(x, y) === cancelButton })
+    `);
+    check("取消按钮可点击", cancel.hit, cancel);
+    await pointer("mouseMoved", cancel.x, cancel.y);
+    await pointer("mousePressed", cancel.x, cancel.y, 1);
+    await pointer("mouseReleased", cancel.x, cancel.y);
+    await until("确认框关闭", "!dialog.isConnected");
+    const exit = await run("cancelAnimationFrame(frame); exitFrames");
+    check("取消确认时滚动条不滞留", exit.length > 0 && exit.every(sample => sample.railWidth === 0), exit);
     await run("dispose(); follow.destroy()");
     check("卸载恢复原生滚动", await run("!root.querySelector('.chat-turns, [data-biliscript-scrollarea], [data-biliscript-rail]')"));
   } finally {

@@ -1,8 +1,11 @@
-import { BCUT_ASR_PRESET_ID, DEEPSEEK_ASR_PRESET_ID } from "../settings/presets.js";
+import {
+  ASR_PROVIDER_PRESETS, BCUT_ASR_PRESET_ID, DEEPSEEK_ASR_PRESET_ID, SILICONFLOW_ASR_PRESET_ID
+} from "../settings/presets.js";
 import { formatAsrFailureNoticeMessage } from "../settings/asr-failure-notice.js";
 import { normalizeAsrProvider, type AsrProvider } from "./asr-provider-normalize.js";
 import { encodePcm16WavBytes, encodeWavBytes } from "./wav-encode.js";
 import { readAsrFailureSummary, type AsrTranscribeArgs } from "./protocol.js";
+import { formatAsrSpacing } from "./spacing.js";
 import { hasValidTencentCredentials } from "./tencent-credentials.js";
 import { VAD_SAMPLE_RATE } from "./vad-segmenter.js";
 
@@ -40,27 +43,33 @@ export function resolveDictationProvider(
   return { ...provider, apiKey };
 }
 
+function dictationRecipient(provider: AsrProvider, origin: string): string {
+  const preset = ASR_PROVIDER_PRESETS.find(item => item.id === provider.presetId && item.type === provider.type);
+  if (!preset?.baseUrl || new URL(preset.baseUrl).origin !== origin) return new URL(origin).host;
+  if (preset.id === SILICONFLOW_ASR_PRESET_ID) return "硅基流动";
+  if (preset.type === "tencent-asr") return "腾讯云";
+  return preset.name.replace(/（.*$/, "");
+}
+
 export function describeDictation(provider: AsrProvider) {
-  const { type, id, model, name } = provider;
+  const { type, id, model } = provider;
   const origin = type === "builtin-offline" ? "" : new URL(provider.baseUrl).origin;
   const key = JSON.stringify([type, id, origin, model]);
   let notice: string;
   switch (type) {
     case "builtin-offline":
-      notice = "使用已安装的 SenseVoice 在本机转写，录音不会上传。";
+      notice = "录音会在本机转成文字，不会上传。";
       break;
     case "bcut-asr":
-      notice = "录音将上传至必剪转写，无需密钥。此服务为实验功能，可能需要多等几秒。";
+      notice = "录音将发送给必剪转成文字。";
       break;
     case "deepseek-asr":
-      notice = "录音将上传至 DeepSeek，使用已配置的官方密钥，按录音时长计费。";
+      notice = "录音将发送给 DeepSeek 转成文字，按录音时长收费。";
       break;
     case "tencent-asr":
-      notice = "录音将上传至腾讯云转写。极速版不可用时可能改用标准版，两者额度独立，超出额度可能计费。";
-      break;
     case "dashscope-paraformer":
     case "openai-transcriptions":
-      notice = `录音将发送至${name}（${origin}）转写，可能产生费用。`;
+      notice = formatAsrSpacing(`录音将发送给${dictationRecipient(provider, origin)}转成文字，可能收费。`, "", "");
       break;
     case "custom-streaming":
       notice = "自定义流式端点仅支持直播字幕，不能用于批量转写。";
