@@ -39,6 +39,7 @@ import type {
   VideoCacheUsage
 } from "../subtitle/idb-store.js";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
+import type { ReadingFontState } from "@biliscript/core/shared/reading-font";
 import type { DanmakuDigest, DanmakuStatus, HotComment, HotCommentsStatus } from "@biliscript/core/shared/video-dto";
 import type {
   AgentBridgeContentCommentsResult,
@@ -409,6 +410,11 @@ export type GetSettingsResponse =
   | { ok: false; error?: string };
 export type SaveSettingsMessage = { type: "save-settings"; settings?: unknown };
 export type SaveSettingsResponse = { ok: true } | { ok: false; error?: string };
+const READING_FONT_ACTIONS = ["download", "enable", "disable", "delete", "read", "preview", "license"] as const;
+export type ReadingFontMessage = { type: "reading-font"; action: typeof READING_FONT_ACTIONS[number] };
+export type ReadingFontResponse =
+  | { ok: true; state: ReadingFontState; data?: string; sample15?: string; sample20?: string }
+  | { ok: false; error: string };
 export type AgentBridgeStatusMessage = { type: "agent-bridge-status" };
 export type AgentBridgeStatusResponse =
   | { ok: true; connected: boolean; needsPairing?: boolean; pairingWindowOpen?: boolean }
@@ -1291,6 +1297,7 @@ export type SidePanelTabEventResponse =
 export type BackgroundMessage =
   | GetSettingsMessage
   | SaveSettingsMessage
+  | ReadingFontMessage
   | AgentBridgeStatusMessage
   | AgentBridgeConnectMessage
   | AgentBridgeTestMessage
@@ -1680,6 +1687,10 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   "save-settings": registerBackgroundMessage<SaveSettingsMessage, SaveSettingsResponse>({
     reply: "async",
     shape: (message) => message.settings == null || isPlainObject(message.settings)
+  }),
+  "reading-font": registerBackgroundMessage<ReadingFontMessage, ReadingFontResponse>({
+    reply: "async",
+    shape: (message) => READING_FONT_ACTIONS.some((action) => message.action === action)
   }),
   "agent-bridge-status": registerBackgroundMessage<AgentBridgeStatusMessage, AgentBridgeStatusResponse>({
     reply: "async"

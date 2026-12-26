@@ -294,6 +294,7 @@ body[data-biliscript-reader-mode="1"],
   --biliscript-reader-font-sans: var(--biliscript-primitive-font-sans);
   --biliscript-reader-font-serif: var(--biliscript-primitive-font-serif);
   --biliscript-reader-font-mono: var(--biliscript-primitive-font-mono);
+  --biliscript-reader-font-prose: var(--biliscript-primitive-font-misans);
   --biliscript-reader-ease-spring: var(--biliscript-primitive-ease-standard);
   --biliscript-reader-ease-out: var(--biliscript-primitive-ease-out);
   --biliscript-reader-ease-bounce: var(--biliscript-primitive-ease-bounce);

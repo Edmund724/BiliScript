@@ -92,6 +92,7 @@ import { migrateLegacyLocalStorageToIdb } from "../subtitle/storage-migration.js
 import { handleLiveVoiceFallback } from "../live/live-voice-fallback-handler.js";
 import { bgFetchJson, fetchDanmakuSegmentBytes, isBiliUrl } from "../bilibili/bg-transport.js";
 import { createHostPermissionHandlers } from "../core/host-permission-handlers.js";
+import { createReadingFontHandler } from "../core/reading-font-handler.js";
 import {
   ALL_URLS_MATCH_PATTERN,
   SCREENSHOT_CAPTURE_PERMISSION_DENIED_MESSAGE
@@ -747,6 +748,7 @@ function handleCheckUpdate(_message: Msg<"check-update">, _sender: MessageSender
 const messageHandlerTable = {
   "get-settings": handleGetSettings,
   "save-settings": handleSaveSettings,
+  "reading-font": createReadingFontHandler(hostPermissionHandlers),
   "agent-bridge-status": handleAgentBridgeStatus,
   "agent-bridge-connect": handleAgentBridgeConnect,
   "agent-bridge-test": handleAgentBridgeTest,

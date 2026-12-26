@@ -3,13 +3,16 @@ package com.biliscript.android.ui.theme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.biliscript.android.model.ReaderFontScale
 import com.biliscript.android.model.ReaderPalette
+import java.io.File
 
 internal object BiliType {
     val sans = FontFamily.SansSerif
@@ -48,6 +51,19 @@ private class TypeScale(percent: Int) {
 }
 
 internal fun readingPreviewStyle(percent: Int): TextStyle = TypeScale(percent).readingBody()
+
+internal fun miSansReadingFamily(file: File): FontFamily {
+    fun face(weight: FontWeight, axis: Int) = Font(
+        file = file,
+        weight = weight,
+        variationSettings = FontVariation.Settings(FontVariation.weight(axis))
+    )
+    return FontFamily(
+        face(BiliType.regular, 330),
+        face(BiliType.emphasis, 380),
+        face(BiliType.strong, 520)
+    )
+}
 
 @Immutable
 internal class BiliScriptTypography(palette: ReaderPalette, percent: Int) {

@@ -1,5 +1,21 @@
 @import "./components/chat-turns.css";
 
+#biliscript-reading-view[data-biliscript-reading-font="misans"]
+  :is(.chat-msg-assistant-body, .chat-stream-stable, .chat-stream-tail, .chat-note-draft-preview, .chat-live-tool-record-markdown)
+  :is(p, li, blockquote):not(table *) {
+  font-family: var(--biliscript-reader-font-prose);
+  font-size-adjust: none;
+
+  :is(strong, b) {
+    font-family: inherit;
+    font-synthesis-weight: none;
+  }
+
+  :is(.chat-timestamp-link, button) {
+    font-family: var(--biliscript-reader-font-sans);
+  }
+}
+
 @scope (#biliscript-reading-view) {
   .biliscript-reading-tab-body:has(> .biliscript-reading-chat) {
     padding-top: 0;

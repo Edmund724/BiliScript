@@ -111,6 +111,7 @@ import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.readingBody
 import com.biliscript.android.ui.theme.performToggleFeedback
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
@@ -1124,7 +1125,7 @@ private fun SubtitleCueRow(
                         query = trimmedQuery,
                         highlightBg = colors.accentSoft,
                         highlightFg = colors.accent
-                    ),
+                    ).readingBody(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (isStreamingPreview) colors.textSecondary else colors.textPrimary
                 )

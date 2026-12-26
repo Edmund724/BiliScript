@@ -198,8 +198,13 @@ val checkTypography = tasks.register("checkTypography") {
 }
 
 val syncSettingsSearchIndex = tasks.register<Sync>("syncSettingsSearchIndex") {
-    from(workspace.resolve("packages/core/src/settings/search-index.json"))
-    rename { "settings-search-index.json" }
+    from(workspace.resolve("packages/core/src/settings/search-index.json")) {
+        rename { "settings-search-index.json" }
+    }
+    into("reading-font") {
+        from(workspace.resolve("packages/core/src/shared/reading-font.json"))
+        from(workspace.resolve("packages/reader/assets/reading-font"))
+    }
     into(layout.buildDirectory.dir("generated/settingsSearchAssets"))
 }
 

@@ -3,6 +3,7 @@ import type { KnownSettings, Settings } from "@biliscript/core/settings/defaults
 import { getReaderShellState, state, transitionReaderShell } from "@biliscript/reader/state/page-state";
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
+import { bindReadingFont } from "./reading-font.js";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import {
   activeById,
@@ -603,6 +604,7 @@ export async function enterReaderMode(mode: "open" | "restore" = "open") {
   captureReaderReturnFocus(readingView);
   readerPanelScope?.dispose();
   readerPanelScope = createDisposableContext();
+  bindReadingFont(readingView, readerPanelScope);
   transitionReaderShell("open");
   if (!isReaderDetached()) {
     document.documentElement.setAttribute("data-biliscript-reader-mode", "1");

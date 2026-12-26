@@ -157,6 +157,7 @@ function copyStaticAssets(sandboxTokensMod) {
     }
     fs.cpSync(src, path.join(distDir, dir), { recursive: true });
   }
+  fs.cpSync(path.join(root, "packages/reader/assets/reading-font"), path.join(distDir, "assets/reading-font"), { recursive: true });
   copyOrtWasmAssets();
 }
 

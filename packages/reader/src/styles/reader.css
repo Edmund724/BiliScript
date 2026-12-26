@@ -29,6 +29,23 @@
   color: var(--biliscript-reader-text);
 }
 
+#biliscript-reading-view[data-biliscript-reading-font="misans"] {
+  :is(.biliscript-reading-text, .biliscript-reading-ov-summary:not(.is-empty), .biliscript-reading-ov-chapter-desc:not(.is-missing)),
+  .biliscript-reading-explain-card-answer :is(p, li, blockquote):not(table *) {
+    font-family: var(--biliscript-reader-font-prose);
+    font-size-adjust: none;
+
+    :is(strong, b, .biliscript-reading-ov-emphasis) {
+      font-family: inherit;
+      font-synthesis-weight: none;
+    }
+
+    :is(time, button, .biliscript-reading-ov-timeline strong) {
+      font-family: var(--biliscript-reader-font-sans);
+    }
+  }
+}
+
 #biliscript-reading-view .biliscript-split-label {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, max-content));

@@ -10,6 +10,7 @@ import {
 const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "get-settings": "async",
   "save-settings": "async",
+  "reading-font": "async",
   "agent-bridge-status": "async",
   "agent-bridge-connect": "async",
   "agent-bridge-test": "async",
@@ -120,6 +121,7 @@ const SHAPE_REGISTERED_TYPES = [
   "player-ai-quick-action",
   "provider-http",
   "provider-http-cancel",
+  "reading-font",
   "request-optional-permission",
   "request-provider-origins",
   "resolve-ai-provider",

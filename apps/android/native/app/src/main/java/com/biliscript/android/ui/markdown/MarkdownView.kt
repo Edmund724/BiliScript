@@ -62,6 +62,7 @@ import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.readingBody
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
@@ -222,7 +223,7 @@ private fun MarkdownBlockView(
                     onOpenUrl = onOpenUrl
                 )
             }
-            ParagraphText(annotated, baseTextColor, isStreaming)
+            ParagraphText(annotated.readingBody(), baseTextColor, isStreaming)
         }
 
         is MarkdownBlock.BlockQuote -> {
@@ -290,7 +291,7 @@ private fun MarkdownBlockView(
                             )
                         }
                         Text(
-                            text = annotated,
+                            text = annotated.readingBody(),
                             style = typography.bodyLarge,
                             color = baseTextColor,
                             modifier = Modifier.weight(1f)
@@ -327,7 +328,7 @@ private fun MarkdownBlockView(
                             )
                         }
                         Text(
-                            text = annotated,
+                            text = annotated.readingBody(),
                             style = typography.bodyLarge,
                             color = baseTextColor,
                             modifier = Modifier.weight(1f)
@@ -371,7 +372,7 @@ private fun MarkdownBlockView(
                             )
                         }
                         Text(
-                            text = annotated,
+                            text = annotated.readingBody(),
                             style = typography.bodyLarge,
                             color = taskColor,
                             modifier = Modifier.weight(1f)

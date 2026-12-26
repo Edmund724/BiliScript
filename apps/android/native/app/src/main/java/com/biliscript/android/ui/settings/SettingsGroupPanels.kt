@@ -277,6 +277,8 @@ internal fun AppearanceSettingsPanel(
 
         QuickCompanionSettings()
 
+        ReadingFontSettings()
+
         SettingsGroupCard(title = "阅读字号") {
             val canReset = localFontScale != ReaderFontScale.DEFAULT || settings.readerFontSizeScale != ReaderFontScale.DEFAULT
             Row(

@@ -1093,6 +1093,79 @@
     flex: 0 0 120px;
   }
 
+  .biliscript-set-card > .biliscript-reading-font-details:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 304px), 1fr));
+    gap: var(--bs-gap-item);
+  }
+
+  .biliscript-reading-font-details > [role="status"] {
+    grid-column: 1 / -1;
+    color: var(--biliscript-reader-warning);
+    margin: 0;
+    padding: 0;
+  }
+
+  .biliscript-reading-font-details [hidden] {
+    display: none;
+  }
+
+  .biliscript-reading-font-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: center;
+    gap: var(--bs-gap-related);
+  }
+
+  .biliscript-reading-font-actions .biliscript-set-hint {
+    flex: 1 1 auto;
+    margin: 0;
+    padding: 0;
+  }
+
+  .biliscript-reading-font-actions :is([data-size], [data-font-license]) {
+    border: 0;
+    background: transparent;
+    color: var(--biliscript-reader-accent);
+    font: inherit;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .biliscript-reading-font-actions [data-size] {
+    border-radius: var(--biliscript-radius-pill);
+    padding: var(--biliscript-space-xs) var(--biliscript-space-md);
+    font-size: var(--biliscript-font-size-sm);
+    font-variant-numeric: tabular-nums;
+    color: var(--biliscript-reader-muted);
+  }
+
+  .biliscript-reading-font-actions [data-size][aria-pressed="true"] {
+    background: var(--biliscript-reader-accent-soft);
+    color: var(--biliscript-reader-accent);
+  }
+
+  .biliscript-reading-font-actions button:focus-visible {
+    outline: 2px solid var(--biliscript-reader-focus-ring);
+  }
+
+  .biliscript-reading-font-sample {
+    width: min(100%, 304px);
+    margin-block: var(--bs-gap-related);
+    aspect-ratio: 608 / 144;
+    mask: var(--sample-15) left top / 100% 100% no-repeat;
+  }
+
+  .biliscript-reading-font-sample[style] {
+    background: var(--biliscript-reader-text);
+  }
+
+  .biliscript-reading-font-sample[data-size="20"] {
+    aspect-ratio: 608 / 256;
+    mask-image: var(--sample-20);
+  }
+
   .biliscript-agent-bridge-connection {
     display: flex;
     align-items: center;

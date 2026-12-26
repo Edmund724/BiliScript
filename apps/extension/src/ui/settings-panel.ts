@@ -5,6 +5,7 @@ import { LIVE_PROVIDERS_STORAGE } from "../live/live-provider-store.js";
 import { SEARCH_PROVIDERS_STORAGE } from "../search/search-provider-store.js";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { getSettings } from "../core/runtime.js";
+import { bindReadingFontSettings } from "./settings/reading-font.js";
 import { normalizeSettingField } from "@biliscript/core/settings/schema";
 import { isReaderViewOpen, state } from "@biliscript/reader/state/page-state";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
@@ -172,6 +173,7 @@ interface MountedSettingsHost {
   lastProviderSnapshot?: ProviderSummarySnapshot;
   lastAgentBridgeState?: AgentBridgeSettingsState;
   unbindFloatingStatus?: (() => void);
+  unwatchReadingFont?: () => void;
   unwatchStorageSync?: (() => void);
   unwatchChatDisplay?: (() => void);
   unwatchLiveCredentialReady?: (() => void);
@@ -641,6 +643,7 @@ function teardownMountedHost(): void {
   if (!prev) return;
   delete prev.host.dataset.biliscriptSettingsRendered;
   prev.unbindFloatingStatus?.();
+  prev.unwatchReadingFont?.();
   prev.unwatchChatDisplay?.();
   prev.unwatchStorageSync?.();
   prev.unwatchLiveCredentialReady?.();
@@ -826,6 +829,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     hooks: createScalarHooks(ctx)
   });
 
+  ctx.unwatchReadingFont = bindReadingFontSettings(elements);
   bindExternalSync(ctx);
   registerSettingsMigrationHooks({
     getActiveSection: resolveCurrentSettingsSection

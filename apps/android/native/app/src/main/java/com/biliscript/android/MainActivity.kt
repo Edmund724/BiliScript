@@ -93,6 +93,7 @@ class ReaderApplication : Application() {
         ReaderHost(this, storage = storage, http = http, keepAlive = keepAlive)
     }
     internal val bootstrapPrefs by lazy { UiBootstrapPrefs(this) }
+    internal val readingFont by lazy { ReadingFontStore(this) }
     private val storeLock = Any()
     private var cachedStoreHost: ReaderHost? = null
     private var cachedStore: ReaderStore? = null

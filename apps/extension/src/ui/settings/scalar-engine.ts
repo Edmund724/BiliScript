@@ -1410,6 +1410,11 @@ function bindSegmentedFieldEvents<K extends KnownSettingKey>(
       }
     });
   };
+  bindSettingsSegments(el, commitValue);
+  syncSegmentedTabs(el, String(binding.normalize(state.settings[binding.key])), false);
+}
+
+export function bindSettingsSegments(el: HTMLElement, commitValue: (value: string) => void) {
   for (const btn of getSegmentedButtons(el)) {
     btn.addEventListener("click", () => {
       commitValue(btn.dataset.value ?? "");
@@ -1433,7 +1438,10 @@ function bindSegmentedFieldEvents<K extends KnownSettingKey>(
     }
   });
   segmentedControls.set(el, handle);
-  syncSegmentedTabs(el, String(binding.normalize(state.settings[binding.key])), false);
+  return (value: string, disabled: boolean) => {
+    setChoiceControlDisabled(el, disabled);
+    syncSegmentedTabs(el, value, true);
+  };
 }
 
 function bindScalarFieldEvents(

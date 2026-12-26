@@ -699,6 +699,16 @@
       }
     },
     {
+      "id": "appearance.readingFont",
+      "title": "阅读字体",
+      "aliases": ["字体", "MiSans", "小米字体", "下载字体", "阅读字型"],
+      "path": ["外观、朗读与播放器", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance" },
+        "android": { "section": "appearance", "path": ["外观、朗读与播放器", "阅读字体"] }
+      }
+    },
+    {
       "id": "appearance.fontSizeScale",
       "title": "文摘面板字体大小",
       "aliases": ["字号", "字号缩放", "字体大小", "字体", "font size"],

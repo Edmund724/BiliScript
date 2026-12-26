@@ -61,6 +61,7 @@ import com.biliscript.android.ui.richmedia.splitRichMediaSegments
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.readingBody
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliType
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
@@ -465,7 +466,7 @@ internal fun OverviewText(
                     if (block.listLevel != null) {
                         Text(if (block.listLevel == 0) "•  " else "◦  ", style = style, color = color)
                     }
-                    MarkedText(block.text, style, color, Modifier.testTag("reader_overview_${tag}_text_$index"))
+                    MarkedText(block.text.readingBody(), style, color, Modifier.testTag("reader_overview_${tag}_text_$index"))
                 }
                 is ArticleBlock.Media -> RichMediaBlockCard(
                     spec = block.block.spec,
@@ -535,7 +536,7 @@ private fun Timeline(entries: List<TimelineEntry>, style: TextStyle) {
             ) {
                 Text(entry.date, color = colors.textSecondary, style = dateStyle)
                 Text(entry.title, color = colors.textPrimary, style = BiliScriptTheme.typography.strongTitle)
-                Text(entry.text, color = colors.textPrimary, style = style)
+                Text(AnnotatedString(entry.text).readingBody(), color = colors.textPrimary, style = style)
             }
         }
     }
