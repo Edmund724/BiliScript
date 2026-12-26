@@ -220,8 +220,8 @@ describe("chat-runtime 滚动摘要触发、并发第 13 轮安全与回滚失�
       conversationId: "conv-12",
       providerId: "p1",
       model: "gemini-2.5-flash",
-      coveredMessageCount: 16,
-      expectedBoundaryContent: "回答 8"
+      mode: "background",
+      history: chatSessionState.chatHistory
     });
 
     const v13 = await runtime.sendTurn("问题 13");

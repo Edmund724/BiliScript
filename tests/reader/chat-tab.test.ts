@@ -201,6 +201,7 @@ describe("组合根装配与懒加载边界", () => {
       ids.chatGeneralBtn,
       ids.readingChatNewBtn,
       ids.readingChatHistoryBtn,
+      ids.readingChatCompactBtn,
       ids.readingChatMoreNoteDraftBtn,
       ids.readingChatBatchBtn
     ]);

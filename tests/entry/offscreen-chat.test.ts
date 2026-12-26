@@ -1200,14 +1200,11 @@ describe("attachOffscreenChatPort compact-history 鉴权预检与回包", () => 
     conversationId: "conv_1",
     providerId: "p1",
     model: "override-model",
-    previousSummaryText: "旧摘要",
-    batchMessages: [
-      { role: "user", content: "第一问" },
-      { role: "assistant", content: "第一答" }
-    ],
-    coveredMessageCount: 2,
-    expectedCoveredMessageIds: ["m1", "m2"],
-    expectedBoundaryContent: "第一答"
+    mode: "manual",
+    history: [
+      { id: "m1", role: "user", content: "第一问" },
+      { id: "m2", role: "assistant", content: "第一答" }
+    ]
   };
 
   it("参数非法、平台解析失败或 host 权限未通过时返回 ok:false 且不触发摘要模型", async () => {
@@ -1224,7 +1221,7 @@ describe("attachOffscreenChatPort compact-history 鉴权预检与回包", () => 
     const loadCompaction = vi.fn();
     const session = attachDirectPort({ loadCompaction });
 
-    session.send({ ...VALID_COMPACT_MSG, conversationId: "", batchMessages: [] });
+    session.send({ ...VALID_COMPACT_MSG, conversationId: "", history: [] });
     await vi.waitFor(() => expect(session.postedMessages).toHaveLength(1));
     expect(session.postedMessages[0]).toEqual({
       type: "compact-history-result",

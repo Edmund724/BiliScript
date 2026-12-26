@@ -170,6 +170,10 @@ export function buildUiHtml(): string {
                       ${renderUiIcon("history")}
                       <span>历史对话</span>
                     </button>
+                    <button id="${ids.readingChatCompactBtn}" type="button" class="biliscript-reading-chat-more-item" disabled>
+                      ${renderUiIcon("fileText")}
+                      <span>压缩对话</span>
+                    </button>
                     ${general ? "" : `<button id="${ids.readingChatMoreNoteDraftBtn}" type="button" class="biliscript-reading-chat-more-item">
                       ${renderUiIcon("notebookPen")}
                       <span>笔记草稿</span>

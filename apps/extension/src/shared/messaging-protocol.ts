@@ -1424,11 +1424,9 @@ export type OffscreenCompactHistoryMessage = {
   conversationId: string;
   providerId?: string;
   model?: string;
-  previousSummaryText?: string;
-  batchMessages: Array<{ role: "user" | "assistant"; content: string }>;
-  coveredMessageCount: number;
-  expectedCoveredMessageIds?: string[];
-  expectedBoundaryContent?: string;
+  mode: "manual" | "background";
+  history: NonNullable<ChatMsg["history"]>;
+  summaryAnchor?: ConversationSummaryAnchor;
 };
 
 export type OffscreenStopMessage = { action: "stop" };
