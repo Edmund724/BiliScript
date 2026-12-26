@@ -1057,6 +1057,25 @@
     text-wrap: pretty;
   }
 
+  .chat-browser-sources {
+    display: grid;
+    gap: var(--bs-gap-detail);
+    margin-top: var(--bs-gap-item);
+    font-size: var(--biliscript-font-size-sm);
+  }
+
+  .chat-browser-sources a {
+    color: var(--biliscript-reader-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-browser-sources a[href]:is(:hover, :focus-visible) {
+    color: var(--biliscript-reader-accent);
+    text-decoration: underline;
+  }
+
   .chat-thinking,
   .chat-thought-chain {
     display: grid;

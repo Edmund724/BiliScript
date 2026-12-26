@@ -101,6 +101,7 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
           raw: String(message.content || ""),
           userPrompt: findPreviousUserPrompt(index),
           sources: searchTurn ? searchTurn.sources : [],
+          ...(searchTurn?.browserSources ? { browserSources: searchTurn.browserSources } : {}),
           historyIndex: index,
           ...(message.thinking ? { thinking: message.thinking } : {}),
           ...(message.stopped ? { stopped: true } : {})

@@ -1,4 +1,5 @@
 import { videoAnswerInstructions } from "./video-questions.js";
+import { parseBrowserReceipt } from "./browser-receipt.js";
 import { MAX_CHART_POINTS, MAX_CHART_SERIES, MAX_FLOW_NODES, MAX_FLOW_STEPS } from "./diagram.js";
 import { isRecord } from "../shared/record.js";
 import {
@@ -297,7 +298,7 @@ function projectHistoryMessage(raw: unknown, includeToolHistory: boolean): ChatM
     if (role === "tool" && typeof item.tool_call_id === "string" && typeof item.content === "string") {
       return {
         role: "tool",
-        content: item.content,
+        content: parseBrowserReceipt(item.content)?.label ?? item.content,
         tool_call_id: item.tool_call_id
       };
     }

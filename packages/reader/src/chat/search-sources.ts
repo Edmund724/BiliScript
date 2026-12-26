@@ -5,6 +5,7 @@ import {
   type ExternalUrlFetchVia
 } from "@biliscript/core/shared/external-content";
 import type { ChatMessage } from "@biliscript/core/ai/types";
+import { isBrowserToolName, parseBrowserReceipt, type BrowserSource } from "@biliscript/core/ai/browser-receipt";
 import type { ChatSearchSource } from "@biliscript/core/ai/chat-protocol";
 import type { ChatSessionMessage } from "./chat-state.js";
 
@@ -214,13 +215,14 @@ export type HistoryTimelineStep =
       via?: ExternalUrlFetchVia;
       sources: ChatSearchSource[];
     }
-  | { kind: "custom_tool"; label: string; detail: string };
+  | { kind: "custom_tool"; label: string; detail: string; result?: string };
 
 export interface HistorySearchTurn {
   assistantIndex: number;
   queries: string[];
   resultCounts: number[];
   sources: ChatSearchSource[];
+  browserSources?: BrowserSource[];
   timeline?: HistoryTimelineStep[];
 }
 
@@ -244,6 +246,8 @@ interface PendingTurnState {
   pendingSearchCalls: PendingSearchCallRef[];
   externalUrlCallsById: Map<string, PendingExternalUrlCallRef>;
   pendingExternalUrlCalls: PendingExternalUrlCallRef[];
+  browserCalls: Map<string, Extract<HistoryTimelineStep, { kind: "custom_tool" }>>;
+  browserSources: BrowserSource[];
 }
 
 function getOrAppendSearchTimelineStep(
@@ -279,6 +283,19 @@ export function collectHistorySearchTurns(
         return;
       }
       const callId = typeof message.tool_call_id === "string" ? message.tool_call_id : "";
+      const browserStep = pending.browserCalls.get(callId);
+      if (browserStep) {
+        pending.browserCalls.delete(callId);
+        const receipt = parseBrowserReceipt(message.content);
+        if (receipt) {
+          const fields = receipt.label.split(" · ");
+          browserStep.label = fields.shift() || "浏览网页";
+          browserStep.result = fields.pop() || "已完成";
+          browserStep.detail = fields.join(" · ");
+          if (receipt.source) pending.browserSources.push(receipt.source);
+        }
+        return;
+      }
       let extRef: PendingExternalUrlCallRef | undefined = callId
         ? pending.externalUrlCallsById.get(callId)
         : undefined;
@@ -335,6 +352,8 @@ export function collectHistorySearchTurns(
           resultCounts: [],
           sources: [],
           timeline: [],
+          browserCalls: new Map(),
+          browserSources: [],
           searchCallsById: new Map(),
           pendingSearchCalls: [],
           externalUrlCallsById: new Map(),
@@ -390,6 +409,10 @@ export function collectHistorySearchTurns(
             pending.externalUrlCallsById.set(call.id, extRef);
           }
           pending.pendingExternalUrlCalls.push(extRef);
+        } else if (isBrowserToolName(name)) {
+          const step = { kind: "custom_tool" as const, label: "浏览网页", detail: "", result: "失败" };
+          pending.timeline.push(step);
+          pending.browserCalls.set(call.id, step);
         } else if (name === "manage_video_notes") {
           const parsed = parseJsonObject(call.function.arguments);
           const action = typeof parsed.action === "string" ? parsed.action.trim() : "";
@@ -418,6 +441,7 @@ export function collectHistorySearchTurns(
         queries: pending.queries,
         resultCounts: pending.resultCounts,
         sources: pending.sources,
+        ...(pending.browserSources.length ? { browserSources: pending.browserSources } : {}),
         timeline: pending.timeline
       });
       pending = null;

@@ -12,6 +12,7 @@ import type {
   StreamTokenEvent
 } from "./types.js";
 import type { ToolApprovalRequest } from "./tool-registry.js";
+import type { BrowserSource } from "./browser-receipt.js";
 import type { NoteExportTarget } from "../settings/defaults.js";
 import type { ExternalUrlFetchVia } from "../shared/external-content.js";
 import type { VideoFrameDetail } from "../shared/video-frame-detail.js";
@@ -268,6 +269,7 @@ export type ChatGenericToolStatusEvent =
       toolName: string;
       label?: string;
       status: "done";
+      browserSource?: BrowserSource;
       resultCount?: number;
       meta?: string;
     });

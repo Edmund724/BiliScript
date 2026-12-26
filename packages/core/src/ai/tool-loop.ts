@@ -49,6 +49,7 @@ import {
   type HotCommentsStatus
 } from "../shared/video-dto.js";
 import type { ExternalUrlFetchVia } from "../shared/external-content.js";
+import { browserHistoryContent, isBrowserToolName, type BrowserSource } from "./browser-receipt.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
 import { formatPaidFallbackNotice, type PaidSearchFallback } from "../search/search-chain-resolve.js";
 import {
@@ -400,6 +401,7 @@ export type ToolStatusPayload =
       toolName: string;
       label?: string;
       status: "done";
+      browserSource?: BrowserSource;
       resultCount?: number;
       meta?: string;
     })
@@ -1342,16 +1344,22 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       : fallbackThinking.trim()
         ? fallbackThinking
         : "";
-    const persistedAssistantMessage: ChatMessage = persistedThinking
-      ? { ...assistantMessage, thinking: persistedThinking }
-      : assistantMessage;
-
     onToolTurn?.([
-      persistedAssistantMessage,
-      ...toolMessages.map((m, idx) => ({
-        ...m,
-        content: (persistedToolOverrides.get(idx) ?? m.content).slice(0, TOOL_MESSAGE_MAX_CHARS)
-      }))
+      {
+        ...assistantMessage,
+        ...(persistedThinking ? { thinking: persistedThinking } : {}),
+        tool_calls: toolCalls.map(call => isBrowserToolName(call.function.name)
+          ? { ...call, function: { name: call.function.name, arguments: "{}" } }
+          : call)
+      },
+      ...toolMessages.map((m, idx) => {
+        const name = toolCalls[idx]?.function.name;
+        const saved = persistedToolOverrides.get(idx);
+        const content = name && isBrowserToolName(name)
+          ? browserHistoryContent(name, saved, TOOL_MESSAGE_MAX_CHARS)
+          : (saved ?? m.content).slice(0, TOOL_MESSAGE_MAX_CHARS);
+        return { ...m, content };
+      })
     ]);
     if (takeSteers) {
       if (signal?.aborted) throw makeAbortedError();
