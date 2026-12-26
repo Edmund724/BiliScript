@@ -6,11 +6,15 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -18,10 +22,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -30,6 +34,7 @@ import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.markdown.MarkdownBlock
 import com.biliscript.android.ui.markdown.MarkdownView
 import com.biliscript.android.ui.markdown.parseMarkdownBlocks
+import com.biliscript.android.ui.richmedia.INLINE_MATH_TAG
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
 import com.biliscript.android.ui.richmedia.RichMediaBlockSpec
 import com.biliscript.android.ui.richmedia.RichMediaKind
@@ -38,11 +43,12 @@ import com.biliscript.android.ui.richmedia.RichMediaSegment
 import com.biliscript.android.ui.richmedia.RichMediaUrlPolicy
 import com.biliscript.android.ui.richmedia.TAG_FULLSCREEN_RICH_MEDIA_CLOSE
 import com.biliscript.android.ui.richmedia.TAG_FULLSCREEN_RICH_MEDIA_DIALOG
+import com.biliscript.android.ui.richmedia.TAG_MATH_BLOCK
+import com.biliscript.android.ui.richmedia.TAG_MATH_INLINE
 import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_EXPAND
 import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_FALLBACK
 import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_IMAGE
 import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_SKELETON
-import com.biliscript.android.ui.richmedia.hasComplexInlineMath
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.richmedia.splitRichMediaSegments
 import com.biliscript.android.ui.richmedia.toRichMediaThemeSnapshot
@@ -54,7 +60,6 @@ import com.biliscript.android.ui.theme.FlymeLightColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -125,53 +130,11 @@ class RichMediaSandboxTest {
     }
 
     @Test
-    fun sandboxEngineRendersMathMermaidSanitizedSvgAndHandlesCacheAndThemeInvalidation() = runBlocking {
+    fun sandboxRendersMermaidAndSanitizedSvgWithThemeAwareCaching() = runBlocking {
         val flymeLight = FlymeLightColors.toRichMediaThemeSnapshot(BiliScriptTypography(ReaderPalette.FLYME, 100))
         val flymeDark = FlymeDarkColors.toRichMediaThemeSnapshot(BiliScriptTypography(ReaderPalette.FLYME, 100))
         val editorialLight = EditorialLightColors.toRichMediaThemeSnapshot(BiliScriptTypography(ReaderPalette.EDITORIAL, 100))
         val flymeLargeFont = FlymeLightColors.toRichMediaThemeSnapshot(BiliScriptTypography(ReaderPalette.FLYME, 120))
-
-        val mathSpec = RichMediaBlockSpec(
-            kind = RichMediaKind.MATH,
-            source = """E = mc^2 + \frac{a}{b}""",
-            closed = true
-        )
-        val mathFirst = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, flymeLight).getOrThrow()
-        assertTrue(mathFirst.width > 0)
-        assertTrue(mathFirst.height > 0)
-        assertEquals(android.graphics.Color.TRANSPARENT, mathFirst.getPixel(0, 0))
-        val pixels = IntArray(mathFirst.width * mathFirst.height)
-        mathFirst.getPixels(pixels, 0, mathFirst.width, 0, 0, mathFirst.width, mathFirst.height)
-        assertTrue(pixels.any { it ushr 24 > 0 })
-        assertEquals(1, RichMediaSandboxEngine.renderCount)
-        assertEquals(0, RichMediaSandboxEngine.cacheHitCount)
-
-        val mathSecond = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, flymeLight).getOrThrow()
-        assertSame(mathFirst, mathSecond)
-        assertEquals(1, RichMediaSandboxEngine.renderCount)
-        assertEquals(1, RichMediaSandboxEngine.cacheHitCount)
-
-        val keyFlymeLight = RichMediaSandboxEngine.cache.buildCacheKey(mathSpec, 720, flymeLight)
-        val keyFlymeDark = RichMediaSandboxEngine.cache.buildCacheKey(mathSpec, 720, flymeDark)
-        val keyEditorialLight = RichMediaSandboxEngine.cache.buildCacheKey(mathSpec, 720, editorialLight)
-        val keyLargeFont = RichMediaSandboxEngine.cache.buildCacheKey(mathSpec, 720, flymeLargeFont)
-        assertNotEquals(keyFlymeLight, keyFlymeDark)
-        assertNotEquals(keyFlymeLight, keyEditorialLight)
-        assertNotEquals(keyFlymeLight, keyLargeFont)
-
-        val mathDark = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, flymeDark).getOrThrow()
-        assertTrue(mathDark.width > 0 && mathDark.height > 0)
-        assertEquals(android.graphics.Color.TRANSPARENT, mathDark.getPixel(0, 0))
-        assertEquals(2, RichMediaSandboxEngine.renderCount)
-
-        val mathEditorial = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, editorialLight).getOrThrow()
-        assertTrue(mathEditorial.width > 0 && mathEditorial.height > 0)
-        assertEquals(android.graphics.Color.TRANSPARENT, mathEditorial.getPixel(0, 0))
-        assertEquals(3, RichMediaSandboxEngine.renderCount)
-
-        val mathLarge = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, flymeLargeFont).getOrThrow()
-        assertTrue(mathLarge.height > mathFirst.height)
-        assertEquals(4, RichMediaSandboxEngine.renderCount)
 
         val mermaidSpec = RichMediaBlockSpec(
             kind = RichMediaKind.MERMAID,
@@ -182,6 +145,18 @@ class RichMediaSandboxTest {
         assertTrue(mermaidBmp.width > 0)
         assertTrue(mermaidBmp.height > 0)
         assertEquals(android.graphics.Color.parseColor(flymeLight.cardHex), mermaidBmp.getPixel(0, 0))
+
+        assertSame(mermaidBmp, RichMediaSandboxEngine.renderSnapshot(context, mermaidSpec, 720, flymeLight).getOrThrow())
+        assertEquals(1, RichMediaSandboxEngine.renderCount)
+        assertEquals(1, RichMediaSandboxEngine.cacheHitCount)
+        val cache = RichMediaSandboxEngine.cache
+        val lightKey = cache.buildCacheKey(mermaidSpec, 720, flymeLight)
+        assertNotEquals(lightKey, cache.buildCacheKey(mermaidSpec, 720, flymeDark))
+        assertNotEquals(lightKey, cache.buildCacheKey(mermaidSpec, 720, editorialLight))
+        assertNotEquals(lightKey, cache.buildCacheKey(mermaidSpec, 720, flymeLargeFont))
+        val dark = RichMediaSandboxEngine.renderSnapshot(context, mermaidSpec, 720, flymeDark).getOrThrow()
+        assertEquals(android.graphics.Color.parseColor(flymeDark.cardHex), dark.getPixel(0, 0))
+        assertEquals(2, RichMediaSandboxEngine.renderCount)
 
         val sequenceSpec = mermaidSpec.copy(source = "sequenceDiagram\n  读者->>助手: 读取字幕\n  助手-->>读者: 返回章节")
         val sequenceBmp = RichMediaSandboxEngine.renderSnapshot(context, sequenceSpec, 360, flymeDark).getOrThrow()
@@ -208,27 +183,14 @@ class RichMediaSandboxTest {
 
     @Test
     fun inlineMathPreservesParagraphFlowAndIgnoresCurrency() {
-        val sample = "成本 \$100 与 \$3.50 不受影响，能量 \$E = mc^2\$ 且 \$\\alpha + \\beta \\le \\gamma\$，另含 \\\$50 转义。"
-        val annotated = parseInlineMathToAnnotatedString(
-            text = sample,
-            baseColor = Color(0xFF14171C),
-            accentColor = Color(0xFF006CD8)
+        val sample = "成本 \$100 与 \$3.50，能量 \$E = mc^2\$ 和 \$\\alpha + \\beta \\le \\gamma\$，另含 \\\$50 与 `\$x\$`。"
+        val annotated = parseInlineMathToAnnotatedString(sample)
+        assertTrue(annotated.text.contains("成本 \$100 与 \$3.50"))
+        assertTrue(annotated.text.contains("另含 \$50 与 \$x\$"))
+        assertEquals(
+            listOf("E = mc^2", "\\alpha + \\beta \\le \\gamma"),
+            annotated.getStringAnnotations(INLINE_MATH_TAG, 0, annotated.length).map { it.item }
         )
-
-        assertFalse(annotated.text.contains("\n"))
-        assertTrue(annotated.text.contains("$100"))
-        assertTrue(annotated.text.contains("$3.50"))
-        assertTrue(annotated.text.contains("$50"))
-        assertTrue(annotated.text.contains("E = mc2"))
-        assertTrue(annotated.text.contains("α + β ≤ γ"))
-
-        val hasSuperscript = annotated.spanStyles.any { it.item.baselineShift == BaselineShift.Superscript }
-        val hasItalicVariable = annotated.spanStyles.any { it.item.fontStyle == FontStyle.Italic }
-        assertTrue(hasSuperscript)
-        assertTrue(hasItalicVariable)
-
-        assertFalse(hasComplexInlineMath("E = mc^2"))
-        assertTrue(hasComplexInlineMath("""\begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix}"""))
     }
 
     @Test
@@ -276,50 +238,29 @@ class RichMediaSandboxTest {
         assertEquals(RichMediaKind.MATH, streamingMathBlocks[0].spec.kind)
         assertFalse(streamingMathBlocks[0].spec.closed)
 
-        // Complex inline math promotes to closed MATH RichMedia block while lightweight inline stays inline
-        val mixedInline = "基础公式 \$E = mc^2\$ 保持行内，而矩阵 \$\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}\$ 提升为块级公式。"
-        val mixedSegments = splitRichMediaSegments(mixedInline, isStreaming = false)
-        val promotedBlocks = mixedSegments.filterIsInstance<RichMediaSegment.Block>()
-        assertEquals(1, promotedBlocks.size)
-        assertEquals(RichMediaKind.MATH, promotedBlocks[0].spec.kind)
-        assertTrue(promotedBlocks[0].spec.closed)
-        assertEquals("""\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}""", promotedBlocks[0].spec.source)
-        val inlineTexts = mixedSegments.filterIsInstance<RichMediaSegment.Text>()
-        assertTrue(inlineTexts.any { it.content.contains("\$E = mc^2\$") })
-
-        val mdBlocks = parseMarkdownBlocks(mixedInline, isStreaming = false)
-        val mdRichBlocks = mdBlocks.filterIsInstance<MarkdownBlock.RichMedia>()
-        assertEquals(1, mdRichBlocks.size)
-        assertEquals(RichMediaKind.MATH, mdRichBlocks[0].spec.kind)
-        assertTrue(mdRichBlocks[0].spec.closed)
-        assertEquals("""\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}""", mdRichBlocks[0].spec.source)
-        val mdParagraphs = mdBlocks.filterIsInstance<MarkdownBlock.Paragraph>()
-        assertTrue(mdParagraphs.any { it.text.contains("\$E = mc^2\$") })
-
-        val simpleInlineOnly = "只有简单公式 \$E = mc^2\$ 与 \$\\alpha + \\beta\$。"
-        assertTrue(splitRichMediaSegments(simpleInlineOnly, isStreaming = false).filterIsInstance<RichMediaSegment.Block>().isEmpty())
-        assertTrue(parseMarkdownBlocks(simpleInlineOnly, isStreaming = false).filterIsInstance<MarkdownBlock.RichMedia>().isEmpty())
+        val mixedInline = "能量 \$E = mc^2\$ 和矩阵 \$\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}\$ 都保留在段落里。"
+        assertEquals(listOf(RichMediaSegment.Text(mixedInline)), splitRichMediaSegments(mixedInline))
+        assertEquals(listOf(MarkdownBlock.Paragraph(mixedInline)), parseMarkdownBlocks(mixedInline))
     }
 
     @Test
     fun renderSnapshotPropagatesCancellationExceptionAndTrimMemoryClearsCache() = runBlocking {
         val flymeLight = FlymeLightColors.toRichMediaThemeSnapshot(BiliScriptTypography(ReaderPalette.FLYME, 100))
-        val mathSpec = RichMediaBlockSpec(
-            kind = RichMediaKind.MATH,
-            source = """a^2 + b^2 = c^2""",
+        val graph = RichMediaBlockSpec(
+            kind = RichMediaKind.MERMAID,
+            source = "graph LR\n  A --> B",
             closed = true
         )
         // Populate cache then verify onTrimMemory clears it
-        val initial = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, flymeLight).getOrThrow()
+        val initial = RichMediaSandboxEngine.renderSnapshot(context, graph, 720, flymeLight).getOrThrow()
         assertTrue(initial.width > 0)
-        val key = RichMediaSandboxEngine.cache.buildCacheKey(mathSpec, 720, flymeLight)
+        val key = RichMediaSandboxEngine.cache.buildCacheKey(graph, 720, flymeLight)
         assertTrue(RichMediaSandboxEngine.cache.get(key) != null)
         RichMediaSandboxEngine.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
         assertNull(RichMediaSandboxEngine.cache.get(key))
 
         // Destroy idle WebView so next renderSnapshot suspends during WebView startup/render
-        RichMediaSandboxEngine.destroy()
-        delay(80L)
+        composeRule.runOnUiThread { RichMediaSandboxEngine.destroy() }
 
         val cancelSpec = RichMediaBlockSpec(
             kind = RichMediaKind.MERMAID,
@@ -336,7 +277,6 @@ class RichMediaSandboxTest {
                 throw ce
             }
         }
-        delay(10L)
         job.cancel()
         job.join()
 
@@ -344,7 +284,7 @@ class RichMediaSandboxTest {
         assertNull("Cancelled renderSnapshot must not return Result.failure", returnedResult)
 
         // Sandbox must remain healthy and render subsequent requests cleanly
-        val recovered = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, flymeLight).getOrThrow()
+        val recovered = RichMediaSandboxEngine.renderSnapshot(context, graph, 720, flymeLight).getOrThrow()
         assertTrue(recovered.width > 0 && recovered.height > 0)
     }
 
@@ -379,10 +319,8 @@ class RichMediaSandboxTest {
                 }
             }
         }
-        composeRule.waitUntil(timeoutMillis = 15_000L) {
-            composeRule.onAllNodesWithTag(TAG_RICH_MEDIA_IMAGE).fetchSemanticsNodes().isNotEmpty()
-        }
-        val image = composeRule.onNodeWithTag(TAG_RICH_MEDIA_IMAGE).captureToImage().asAndroidBitmap()
+        val image = composeRule.onNodeWithTag(TAG_MATH_BLOCK).captureToImage().asAndroidBitmap()
+        assertEquals(0, RichMediaSandboxEngine.renderCount)
         val pixels = IntArray(image.width * image.height)
         image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
         val canvas = FlymeLightColors.canvas.toArgb()
@@ -392,6 +330,61 @@ class RichMediaSandboxTest {
         val right = image.width - 1 - ink.maxOf { it % image.width }
         assertTrue("公式两侧应露出正文底色", minOf(left, right) > image.width / 12)
         assertEquals("公式左右留白", left.toDouble(), right.toDouble(), image.width * 0.04)
+    }
+
+    @Test
+    fun inlineFractionStaysCompactAndUsesNativeLayout() {
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                Column(Modifier.width(320.dp)) {
+                    Text("当概率为一半时", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("reference_line"))
+                    MarkdownView("当概率为 \$\\frac{1}{2}\$ 时")
+                }
+            }
+        }
+        val fraction = composeRule.onNodeWithTag(TAG_MATH_INLINE, useUnmergedTree = true).assertIsDisplayed()
+        val reference = composeRule.onNodeWithTag("reference_line").fetchSemanticsNode().size.height
+        assertTrue("行内分式应接近正文行高", fraction.fetchSemanticsNode().size.height <= reference * 1.15f)
+        assertEquals(0, RichMediaSandboxEngine.renderCount)
+    }
+
+    @Test
+    fun wideMatricesScrollIndependentlyInParagraphAndBlock() {
+        val matrix = """\begin{bmatrix}12345&23456&34567&45678&56789&67890&78901\\98765&87654&76543&65432&54321&43210&32109\end{bmatrix}"""
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.DARK, palette = ReaderPalette.EDITORIAL) {
+                Box(Modifier.width(220.dp)) {
+                    MarkdownView("行内 \$$matrix\$ 继续。\n\n\$\$$matrix\$\$")
+                }
+            }
+        }
+        val inline = composeRule.onNodeWithTag(TAG_MATH_INLINE, useUnmergedTree = true)
+        val block = composeRule.onNodeWithTag(TAG_MATH_BLOCK)
+        inline.performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        val axis = SemanticsProperties.HorizontalScrollAxisRange
+        assertTrue(inline.fetchSemanticsNode().config[axis].value() > 0f)
+        assertEquals(0f, block.fetchSemanticsNode().config[axis].value(), 0f)
+        block.performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertTrue(block.fetchSemanticsNode().config[axis].value() > 0f)
+        assertEquals(0, RichMediaSandboxEngine.renderCount)
+    }
+
+    @Test
+    fun malformedFormulasKeepOriginalSource() {
+        val inline = "原式 \$\\notARealCommand{z}\$"
+        val block = """\frac{1}{"""
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.DARK, palette = ReaderPalette.FLYME) {
+                MarkdownView("$inline\n\n\$\$$block\$\$")
+            }
+        }
+        composeRule.onNodeWithText(inline).assertIsDisplayed()
+        composeRule.onNodeWithTag(TAG_MATH_INLINE, useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText(block).assertIsDisplayed()
+        composeRule.onNodeWithTag(TAG_MATH_BLOCK).assertDoesNotExist()
+        assertEquals(0, RichMediaSandboxEngine.renderCount)
     }
 
     @Test

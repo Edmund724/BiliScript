@@ -23,7 +23,7 @@ internal object BiliType {
     val emphasis = FontWeight.Medium
     val strong = FontWeight.SemiBold
     val headingSpacing = (-0.015).em
-    val mathScriptSize = 0.78.em
+    const val MATH_SCALE = 0.95f
 }
 
 private class TypeScale(percent: Int) {

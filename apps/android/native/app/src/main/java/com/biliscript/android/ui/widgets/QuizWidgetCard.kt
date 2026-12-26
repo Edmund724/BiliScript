@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
+import com.biliscript.android.ui.richmedia.MathText
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -198,10 +199,10 @@ internal fun QuizWidgetCard(
                         }
                     }
 
-                    val questionAnnotated = remember(question.question, colors.textPrimary, colors.accent) {
-                        parseInlineMathToAnnotatedString(question.question, colors.textPrimary, colors.accent)
+                    val questionAnnotated = remember(question.question) {
+                        parseInlineMathToAnnotatedString(question.question)
                     }
-                    Text(
+                    MathText(
                         text = questionAnnotated,
                         style = BiliScriptTheme.typography.emphasizedBodyMedium,
                         color = colors.textPrimary
@@ -250,8 +251,8 @@ internal fun QuizWidgetCard(
                                 }
                             }
 
-                            val optionAnnotated = remember(optionText, textColor, colors.accent) {
-                                parseInlineMathToAnnotatedString(optionText, textColor, colors.accent)
+                            val optionAnnotated = remember(optionText) {
+                                parseInlineMathToAnnotatedString(optionText)
                             }
                             val optionShape = RoundedCornerShape(BiliScriptRadius.sm)
 
@@ -290,7 +291,7 @@ internal fun QuizWidgetCard(
                                     style = tabularNumberStyle(BiliScriptTheme.typography.strongLabelLarge),
                                     color = badgeColor
                                 )
-                                Text(
+                                MathText(
                                     text = optionAnnotated,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = textColor,
@@ -381,16 +382,8 @@ internal fun QuizWidgetCard(
 
                     if (isSubmitted && isExpanded && question.explanation.isNotBlank()) {
                         val barColor = if (isCorrect) colors.success else colors.danger
-                        val explanationAnnotated = remember(
-                            question.explanation,
-                            colors.textSecondary,
-                            colors.accent
-                        ) {
-                            parseInlineMathToAnnotatedString(
-                                text = question.explanation,
-                                baseColor = colors.textSecondary,
-                                accentColor = colors.accent
-                            )
+                        val explanationAnnotated = remember(question.explanation) {
+                            parseInlineMathToAnnotatedString(question.explanation)
                         }
                         Box(
                             modifier = Modifier
@@ -412,7 +405,7 @@ internal fun QuizWidgetCard(
                                 )
                                 .testTag("$TAG_WIDGET_QUIZ_EXPLANATION_PREFIX$qIndex")
                         ) {
-                            Text(
+                            MathText(
                                 text = explanationAnnotated,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary

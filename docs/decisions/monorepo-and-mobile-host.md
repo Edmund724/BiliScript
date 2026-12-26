@@ -20,7 +20,8 @@
 
 - **原生 UI 与状态协调**：Kotlin + Jetpack Compose 直接消费 `ReaderStore` 与 `ReaderHost` 状态流。`ReaderHost` 独立于 Activity 生命周期，按 [Android 核心契约](../../apps/android/src/core-worker/host-contracts.ts) 交换可序列化的命令参数、结果和事件；`MainActivity` 与 `ShareActivity` 共享同一宿主门面，切换视频或重建界面时重新订阅 `clipKey`。
 - **QuickJS 核心线程**：Kotlin 在专用线程上串行访问 QuickJS，上下文内运行 `@biliscript/core`。宿主提供 `wintercg-minimal` 原语，以 Keystore 和 SQLite 实现 `StoragePort`，以 OkHttp 实现 `HttpStreamPort`。UI 层不持有 JS 上下文或原生资源句柄。
-- **块级局部富媒体 WebView 沙箱**：仅数学公式（KaTeX MathML）、Mermaid 图表与清洗后的 SVG 块经 `RichMediaSandboxEngine` 与 `WebViewAssetLoader` 在离线本地源（`https://appassets.androidplatform.net/assets/rich-media/`）离屏渲染并回传位图。沙箱页面启用严格 CSP（`default-src 'none'; connect-src 'none'`），不接入任何业务网络、存储、服务商或扩展宿主能力。
+- **Android 数学公式**由 Compose LaTeX 直接绘制。行内公式使用 Compose 文本占位符，块级公式按容器宽度排版，解析失败保留源码。扩展继续使用 KaTeX MathML。
+- **块级局部富媒体 WebView 沙箱**：仅 Mermaid 图表与清洗后的 SVG 块经 `RichMediaSandboxEngine` 与 `WebViewAssetLoader` 在离线本地源（`https://appassets.androidplatform.net/assets/rich-media/`）离屏渲染并回传位图。沙箱页面启用严格 CSP（`default-src 'none'; connect-src 'none'`），不接入任何业务网络、存储、服务商或扩展宿主能力。
 - **资产构建与版本派生**：在仓库根运行 `pnpm --dir apps/android build` 可独立执行类型检查、打包 QuickJS worker 与富媒体沙箱并触发依赖守卫。Gradle 的 `preBuild` 通过 `bundleAndroidAssets` 同步生成 `apps/android/native/app/src/main/assets/biliscript-core.js` 与 `apps/android/native/app/src/main/assets/rich-media/`。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
 
 ## TypeScript 编译隔离边界
@@ -31,7 +32,7 @@
 - **中环 `@biliscript/reader`**：`"lib": ["ES2022", "DOM", "DOM.Iterable"]`，允许消费标准 DOM/CSSOM API 与 `@biliscript/core` 子路径，严禁引入 `chrome.*` 扩展 API 与宿主页面脚本抓取逻辑。
 - **外环 `apps/extension`**：`apps/extension/tsconfig.json` 继承根编译选项并显式引入 `apps/extension/chrome-types.d.ts`，消费 `@biliscript/core` 与 `@biliscript/reader` 子路径，负责扩展清单、Service Worker、离屏文档、经典内容脚本注入、权限网关以及桌面端 `PlayerBridge` / `RuntimeCapabilities` 契约。
 - **Android worker**：`apps/android/tsconfig.json` 继承 `packages/core/tsconfig.json` 与最小运行时声明，禁用 DOM、扩展及 Node.js 全局类型，不依赖 `@biliscript/reader`。打包工具运行在构建机，独立于 worker 编译范围。
-- **Android 富媒体沙箱**：`apps/android/tsconfig.rich-media.json` 继承 `packages/reader/tsconfig.json`。`apps/android/scripts/check-rich-media.mjs` 按 esbuild 完整依赖图校验进入沙箱的最小模块白名单（仅限 KaTeX、Mermaid 核心、流程图与时序图插件及 SVG 清洗所需模块），强制校验严格 CSP 与零外部 URL，并禁止产物出现 `chrome`、业务核心运行时或动态求值符号。
+- **Android 富媒体沙箱**：`apps/android/tsconfig.rich-media.json` 继承 `packages/reader/tsconfig.json`。`apps/android/scripts/check-rich-media.mjs` 按 esbuild 完整依赖图校验进入沙箱的最小模块白名单（仅限 Mermaid 核心、流程图与时序图插件及 SVG 清洗所需模块），强制校验严格 CSP 与零外部 URL，并禁止产物出现 `chrome`、业务核心运行时或动态求值符号。
 
 ## 子路径导出与打包体积保护
 

@@ -158,7 +158,6 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
     })
     inputs.files(fileTree(workspace.resolve("packages/reader")) {
         include(
-            "src/ui/math-render.ts",
             "src/ui/mermaid-render.ts",
             "src/ui/svg-sanitize.ts",
             "src/ui/markdown-block-constants.ts",
@@ -229,6 +228,9 @@ dependencies {
     implementation("androidx.navigation3:navigation3-ui:$navigationVersion")
     implementation("androidx.window:window:1.5.1")
     implementation("androidx.core:core-ktx:1.20.0")
+    val latexVersion = "1.9.1"
+    implementation("io.github.huarangmeng:latex-renderer:$latexVersion")
+    implementation("io.github.huarangmeng:latex-fonts-katex:$latexVersion")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("io.github.dokar3:quickjs-kt:1.0.5")

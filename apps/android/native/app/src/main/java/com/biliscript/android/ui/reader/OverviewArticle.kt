@@ -56,6 +56,8 @@ import com.biliscript.android.R
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
 import com.biliscript.android.ui.richmedia.RichMediaSegment
+import com.biliscript.android.ui.richmedia.INLINE_MATH_TAG
+import com.biliscript.android.ui.richmedia.MathText
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.richmedia.splitRichMediaSegments
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -162,7 +164,7 @@ private fun OverviewQuoteCard(content: AnnotatedString, seconds: Double, onJump:
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(quoted, Modifier.weight(1f), color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
+        MathText(quoted, Modifier.weight(1f), color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
         OverviewTime(seconds, onJump)
     }
 }
@@ -175,7 +177,7 @@ private fun OverviewBlockQuote(content: AnnotatedString) {
             drawRoundRect(colors.border, size = Size(2.dp.toPx(), size.height), cornerRadius = CornerRadius(2.dp.toPx()))
         }.padding(start = BiliScriptSpacing.item)
     ) {
-        Text(content, color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
+        MathText(content, color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -208,8 +210,6 @@ private sealed interface ArticleBlock {
 }
 
 private data class InlineOptions(
-    val color: Color,
-    val accent: Color,
     val style: TextStyle,
     val allowItalic: Boolean = false,
     val maxHighlights: Int? = null,
@@ -217,8 +217,9 @@ private data class InlineOptions(
 )
 
 private fun buildInline(text: String, options: InlineOptions): AnnotatedString {
-    val source = parseInlineMathToAnnotatedString(text, options.color, options.accent, options.style.fontSize)
-    val codeSpans = source.spanStyles.filter { it.item.fontFamily == BiliType.code }
+    val source = parseInlineMathToAnnotatedString(text, options.style.fontSize)
+    val protectedRanges = source.spanStyles.filter { it.item.fontFamily == BiliType.code } +
+        source.getStringAnnotations(INLINE_MATH_TAG, 0, source.length)
     val content = source.text
     val pattern = if (options.allowItalic) {
         Regex("""\*\*([^*\n]+)\*\*|\*([^*\n]+)\*""")
@@ -231,7 +232,7 @@ private fun buildInline(text: String, options: InlineOptions): AnnotatedString {
         for (match in pattern.findAll(content)) {
             val start = match.range.first
             val end = match.range.last + 1
-            if (codeSpans.any { it.start < end && it.end > start }) continue
+            if (protectedRanges.any { it.start < end && it.end > start }) continue
             if (start < cursor) continue
             val bold = match.groups[1] != null
             append(source.subSequence(cursor, start))
@@ -267,17 +268,13 @@ private fun buildInline(text: String, options: InlineOptions): AnnotatedString {
 private fun summaryBlocks(
     text: String,
     streaming: Boolean,
-    style: TextStyle,
-    color: Color,
-    accent: Color
+    style: TextStyle
 ): List<ArticleBlock> {
     val blocks = mutableListOf<ArticleBlock>()
     fun paragraph(line: String, listItem: Boolean) {
         val annotated = buildInline(
             line,
             InlineOptions(
-                color = color,
-                accent = accent,
                 style = style,
                 allowItalic = false,
                 maxHighlights = 2,
@@ -321,14 +318,12 @@ private fun chapterBlocks(
     text: String,
     streaming: Boolean,
     style: TextStyle,
-    color: Color,
-    accent: Color,
     maxTimestampSeconds: Double
 ): List<ArticleBlock> {
     val blocks = mutableListOf<ArticleBlock>()
     fun inline(value: String) = buildInline(
         value,
-        InlineOptions(color = color, accent = accent, style = style, allowItalic = true)
+        InlineOptions(style = style, allowItalic = true)
     )
     fun paragraph(value: String, level: Int? = null) {
         blocks.add(ArticleBlock.Paragraph(inline(value), level))
@@ -429,15 +424,13 @@ private fun articleBlocks(
     text: String,
     streaming: Boolean,
     style: TextStyle,
-    color: Color,
-    accent: Color,
     chapterMarkdown: Boolean,
     maxTimestampSeconds: Double
 ): List<ArticleBlock> {
     return if (chapterMarkdown) {
-        chapterBlocks(text, streaming, style, color, accent, maxTimestampSeconds)
+        chapterBlocks(text, streaming, style, maxTimestampSeconds)
     } else {
-        summaryBlocks(text, streaming, style, color, accent)
+        summaryBlocks(text, streaming, style)
     }
 }
 
@@ -453,9 +446,8 @@ internal fun OverviewText(
     maxTimestampSeconds: Double = 0.0,
     onJumpToSeconds: ((Double) -> Unit)? = null
 ) {
-    val accent = BiliScriptTheme.colors.accent
-    val blocks = remember(text, streaming, style, color, accent, chapterMarkdown, maxTimestampSeconds) {
-        articleBlocks(text, streaming, style, color, accent, chapterMarkdown, maxTimestampSeconds)
+    val blocks = remember(text, streaming, style, chapterMarkdown, maxTimestampSeconds) {
+        articleBlocks(text, streaming, style, chapterMarkdown, maxTimestampSeconds)
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
         blocks.forEachIndexed { index, block ->
@@ -488,12 +480,12 @@ internal fun OverviewText(
 private fun MarkedText(text: AnnotatedString, style: TextStyle, color: Color, modifier: Modifier) {
     val marks = remember(text) { text.getStringAnnotations("highlight", 0, text.length) }
     if (marks.isEmpty()) {
-        Text(text, modifier, style = style, color = color)
+        MathText(text, modifier, style = style, color = color)
         return
     }
     val fill = BiliScriptTheme.colors.accent.copy(alpha = 0.18f)
     var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
-    Text(
+    MathText(
         text, style = style, color = color, onTextLayout = { layout = it },
         modifier = modifier.drawBehind {
             val result = layout ?: return@drawBehind
@@ -535,8 +527,16 @@ private fun Timeline(entries: List<TimelineEntry>, style: TextStyle) {
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 Text(entry.date, color = colors.textSecondary, style = dateStyle)
-                Text(entry.title, color = colors.textPrimary, style = BiliScriptTheme.typography.strongTitle)
-                Text(AnnotatedString(entry.text).readingBody(), color = colors.textPrimary, style = style)
+                MathText(
+                    remember(entry.title) { parseInlineMathToAnnotatedString(entry.title) },
+                    color = colors.textPrimary,
+                    style = BiliScriptTheme.typography.strongTitle
+                )
+                MathText(
+                    remember(entry.text) { parseInlineMathToAnnotatedString(entry.text) }.readingBody(),
+                    color = colors.textPrimary,
+                    style = style
+                )
             }
         }
     }

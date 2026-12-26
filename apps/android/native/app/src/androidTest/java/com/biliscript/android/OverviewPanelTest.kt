@@ -17,6 +17,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -42,6 +44,7 @@ import com.biliscript.android.ui.reader.DanmakuOriginals
 import com.biliscript.android.ui.reader.OverviewPanel
 import com.biliscript.android.ui.reader.isAiConfigMissingError
 import com.biliscript.android.model.isAiProviderConfigured
+import com.biliscript.android.ui.richmedia.TAG_MATH_INLINE
 import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_SKELETON
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import org.json.JSONObject
@@ -128,9 +131,11 @@ class OverviewPanelTest {
             }
         }
 
-        // Core summary renders inline math without raw $ delimiters
         composeRule.onNodeWithTag("reader_overview_summary_section").assertIsDisplayed()
-        composeRule.onNodeWithText("E = mc", substring = true).assertIsDisplayed()
+        composeRule.onNode(
+            hasTestTag(TAG_MATH_INLINE) and hasAnyAncestor(hasTestTag("reader_overview_summary_section")),
+            useUnmergedTree = true
+        ).assertIsDisplayed()
         // Let async Mermaid summary block settle before scrolling so list heights remain stable
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithTag(TAG_RICH_MEDIA_SKELETON).fetchSemanticsNodes().isEmpty()

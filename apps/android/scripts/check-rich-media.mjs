@@ -4,7 +4,6 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const allowedReaderModules = new Set([
-  "ui/math-render.ts",
   "ui/mermaid-render.ts",
   "ui/svg-sanitize.ts",
   "ui/markdown-block-constants.ts",
@@ -18,6 +17,7 @@ const allowedCoreModules = new Set([
 ]);
 
 const forbiddenNodeModuleTokens = [
+  "/katex/",
   "/lodash-es/",
   "/roughjs/",
   "/dayjs/",

@@ -86,6 +86,11 @@ fun RichMediaBlockCard(
         return
     }
 
+    if (spec.kind == RichMediaKind.MATH) {
+        MathBlock(spec.source, modifier)
+        return
+    }
+
     val context = LocalContext.current
     val density = LocalDensity.current
     val themeSnapshot = rememberRichMediaThemeSnapshot()
@@ -135,23 +140,6 @@ fun RichMediaBlockCard(
         }
 
         val bitmap = (state as? RichMediaRenderState.Ready)?.bitmap
-        if (spec.kind == RichMediaKind.MATH) {
-            if (bitmap == null) {
-                RichMediaFallback(spec)
-            } else {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "公式 ${spec.source}",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(bitmap.width.toFloat() / bitmap.height)
-                        .testTag(TAG_RICH_MEDIA_IMAGE)
-                )
-            }
-            return@BoxWithConstraints
-        }
-
         Surface(
             modifier = Modifier
                 .fillMaxWidth()

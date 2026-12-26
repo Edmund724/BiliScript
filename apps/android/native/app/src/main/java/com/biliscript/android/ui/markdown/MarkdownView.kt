@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.ui.SourceCopyButton
+import com.biliscript.android.ui.richmedia.MathText
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
 import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -199,7 +200,7 @@ private fun MarkdownBlockView(
                     onOpenUrl = onOpenUrl
                 )
             }
-            Text(
+            MathText(
                 text = annotated,
                 style = headingStyle,
                 color = headingColor,
@@ -283,7 +284,7 @@ private fun MarkdownBlockView(
                                 color = colors.textSecondary
                             )
                         }
-                        Text(
+                        MathText(
                             text = annotated.readingBody(),
                             style = typography.bodyLarge,
                             color = baseTextColor,
@@ -320,7 +321,7 @@ private fun MarkdownBlockView(
                                 color = colors.textSecondary
                             )
                         }
-                        Text(
+                        MathText(
                             text = annotated.readingBody(),
                             style = typography.bodyLarge,
                             color = baseTextColor,
@@ -364,7 +365,7 @@ private fun MarkdownBlockView(
                                     .size(18.dp)
                             )
                         }
-                        Text(
+                        MathText(
                             text = annotated.readingBody(),
                             style = typography.bodyLarge,
                             color = taskColor,
@@ -449,7 +450,7 @@ private fun ParagraphText(text: AnnotatedString, color: Color, streaming: Boolea
         LaunchedEffect(appended) { appended?.opacity?.animateTo(0f, tween(110)) }
         appended
     } else null
-    Text(
+    MathText(
         text = text,
         style = MaterialTheme.typography.bodyLarge,
         color = color,

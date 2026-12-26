@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -28,6 +27,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.ui.richmedia.MathText
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.biliHorizontalScroll
@@ -89,13 +89,13 @@ private fun TableFields(header: TableRow, row: TableRow, available: Dp) {
             val label = header.cells[index].takeIf { it.isNotBlank() } ?: AnnotatedString("第 ${index + 1} 列")
             val stacked = cell.length >= STACKED_VALUE_CHARS || label.length >= 6 || labelWidth * 2 >= available
             val field: @Composable () -> Unit = {
-                Text(
+                MathText(
                     text = label,
                     style = typography.labelMedium,
                     color = colors.textSecondary,
                     modifier = if (stacked) Modifier else Modifier.width(labelWidth)
                 )
-                Text(cell, style = typography.bodyMedium, color = colors.textPrimary)
+                MathText(cell, style = typography.bodyMedium, color = colors.textPrimary)
             }
             if (stacked) {
                 Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)) { field() }
@@ -177,7 +177,7 @@ private fun GridRow(row: TableRow, columns: TableColumns, style: TextStyle, isHe
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         row.cells.forEachIndexed { index, cell ->
-            Text(
+            MathText(
                 text = cell,
                 style = style,
                 color = BiliScriptTheme.colors.textPrimary,

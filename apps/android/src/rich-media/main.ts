@@ -1,13 +1,11 @@
-import { hydrateMathPlaceholders } from "@biliscript/reader/ui/math-render";
 import { hydrateMermaidPlaceholders } from "@biliscript/reader/ui/mermaid-render";
 import { parseNumericDimension, sanitizeSvgMarkup } from "@biliscript/reader/ui/svg-sanitize";
 import {
-  MATH_BLOCK_ATTR,
   MERMAID_BLOCK_ATTR,
   MERMAID_SOURCE_CLASS
 } from "@biliscript/reader/ui/markdown-block-constants";
 
-type RichMediaKind = "math" | "mermaid" | "svg";
+type RichMediaKind = "mermaid" | "svg";
 
 interface RichMediaThemePayload {
   isDark: boolean;
@@ -127,30 +125,6 @@ async function waitForLayoutAndFonts(stage: HTMLElement): Promise<void> {
   });
 }
 
-function renderMathBlock(stage: HTMLElement, source: string): string | null {
-  const trimmed = source.trim();
-  if (!trimmed) {
-    return "Empty math expression";
-  }
-  const block = document.createElement("div");
-  block.className = "biliscript-md-math biliscript-md-math-block";
-  block.setAttribute(MATH_BLOCK_ATTR, "block");
-  block.setAttribute("data-tex", trimmed);
-  stage.appendChild(block);
-  hydrateMathPlaceholders(stage);
-  if (block.getAttribute("data-biliscript-math-status") !== "done") {
-    return "Math rendering failed";
-  }
-  const errorNode = block.querySelector(".katex-error");
-  if (errorNode) {
-    return errorNode.getAttribute("title") || errorNode.textContent || "Invalid math expression";
-  }
-  if (!block.querySelector("math")) {
-    return "MathML output missing";
-  }
-  return null;
-}
-
 async function renderMermaidBlock(
   stage: HTMLElement,
   source: string,
@@ -242,7 +216,6 @@ async function renderBlock(requestId: string, payloadJson: string): Promise<void
   const maxWidthCss = Math.max(MIN_WIDTH_CSS, Math.floor(maxWidthPx / dpr));
 
   applyTheme(payload.theme, maxWidthCss);
-  stage.dataset.kind = payload.kind;
   stage.replaceChildren();
   const stageStyle = getComputedStyle(stage);
   const stagePadding = Number.parseFloat(stageStyle.paddingLeft) + Number.parseFloat(stageStyle.paddingRight);
@@ -250,9 +223,7 @@ async function renderBlock(requestId: string, payloadJson: string): Promise<void
 
   let errorMessage: string | null = null;
   try {
-    if (payload.kind === "math") {
-      errorMessage = renderMathBlock(stage, payload.source);
-    } else if (payload.kind === "mermaid") {
+    if (payload.kind === "mermaid") {
       errorMessage = await renderMermaidBlock(stage, payload.source, payload.theme, availableCssWidth);
     } else if (payload.kind === "svg") {
       errorMessage = renderSvgBlock(stage, payload.source, availableCssWidth);

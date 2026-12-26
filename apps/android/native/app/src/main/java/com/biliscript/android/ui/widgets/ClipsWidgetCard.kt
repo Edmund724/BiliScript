@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.ui.richmedia.MathText
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -92,8 +93,8 @@ internal fun ClipsWidgetCard(
             val highlight = data.highlight?.takeIf { it.isNotBlank() }
             if (highlight != null) {
                 val barColor = colors.accent
-                val highlightAnnotated = remember(highlight, colors.textPrimary, colors.accent) {
-                    parseInlineMathToAnnotatedString(highlight, colors.textPrimary, colors.accent)
+                val highlightAnnotated = remember(highlight) {
+                    parseInlineMathToAnnotatedString(highlight)
                 }
                 Box(
                     modifier = Modifier
@@ -116,7 +117,7 @@ internal fun ClipsWidgetCard(
                             bottom = BiliScriptSpacing.related
                         )
                 ) {
-                    Text(
+                    MathText(
                         text = highlightAnnotated,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textPrimary
@@ -129,9 +130,9 @@ internal fun ClipsWidgetCard(
                 val rangeLabel = remember(clip.from, clip.to) {
                     "[${formatClipRangeLabel(clip.from, clip.to)}]"
                 }
-                val summaryAnnotated = remember(clip.summary, colors.textSecondary, colors.accent) {
+                val summaryAnnotated = remember(clip.summary) {
                     if (clip.summary.isNotBlank()) {
-                        parseInlineMathToAnnotatedString(clip.summary, colors.textSecondary, colors.accent)
+                        parseInlineMathToAnnotatedString(clip.summary)
                     } else {
                         null
                     }
@@ -178,7 +179,7 @@ internal fun ClipsWidgetCard(
                         }
                     }
                     if (summaryAnnotated != null) {
-                        Text(
+                        MathText(
                             text = summaryAnnotated,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary

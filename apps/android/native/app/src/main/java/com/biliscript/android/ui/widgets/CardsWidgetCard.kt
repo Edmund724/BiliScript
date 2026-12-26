@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.ReaderApplication
 import com.biliscript.android.export.ArtifactExporter
+import com.biliscript.android.ui.richmedia.MathText
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -211,11 +212,11 @@ internal fun CardsWidgetCard(
                     .padding(BiliScriptSpacing.item),
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
-                val frontAnnotated = remember(card.front, colors.textPrimary, colors.accent) {
-                    parseInlineMathToAnnotatedString(card.front, colors.textPrimary, colors.accent)
+                val frontAnnotated = remember(card.front) {
+                    parseInlineMathToAnnotatedString(card.front)
                 }
-                val backAnnotated = remember(card.back, colors.textPrimary, colors.accent) {
-                    parseInlineMathToAnnotatedString(card.back, colors.textPrimary, colors.accent)
+                val backAnnotated = remember(card.back) {
+                    parseInlineMathToAnnotatedString(card.back)
                 }
                 val toggleFlip = {
                     haptic.performToggleFeedback(!flipped)
@@ -253,7 +254,7 @@ internal fun CardsWidgetCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textFaint
                             )
-                            Text(
+                            MathText(
                                 text = frontAnnotated,
                                 style = BiliScriptTheme.typography.emphasizedBody,
                                 color = colors.textPrimary
@@ -279,7 +280,7 @@ internal fun CardsWidgetCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.accent
                             )
-                            Text(
+                            MathText(
                                 text = backAnnotated,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.textPrimary

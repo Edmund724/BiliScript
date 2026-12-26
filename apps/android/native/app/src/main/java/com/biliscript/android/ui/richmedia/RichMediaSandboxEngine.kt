@@ -113,6 +113,9 @@ object RichMediaSandboxEngine {
         widthPx: Int,
         theme: RichMediaThemeSnapshot
     ): Result<Bitmap> {
+        if (spec.kind == RichMediaKind.MATH) {
+            return Result.failure(IllegalArgumentException("Math is rendered by Compose"))
+        }
         if (!spec.closed) {
             return Result.failure(IllegalStateException("Unclosed rich-media block cannot be rendered"))
         }
@@ -141,11 +144,7 @@ object RichMediaSandboxEngine {
                     val outcomeDeferred = CompletableDeferred<BlockRenderOutcome>()
                     pendingRenders[requestId] = outcomeDeferred
 
-                    val backgroundColor = if (spec.kind == RichMediaKind.MATH) {
-                        AndroidColor.TRANSPARENT
-                    } else {
-                        parseCssColor(theme.cardHex, if (theme.isDark) 0xFF181B1F.toInt() else 0xFFFFFFFF.toInt())
-                    }
+                    val backgroundColor = parseCssColor(theme.cardHex, if (theme.isDark) 0xFF181B1F.toInt() else 0xFFFFFFFF.toInt())
                     val payload = JSONObject().apply {
                         put("kind", spec.kind.wireName())
                         put("source", spec.source)

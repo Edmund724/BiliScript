@@ -15,8 +15,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import com.biliscript.android.ui.richmedia.RichMediaBlockSpec
 import com.biliscript.android.ui.richmedia.RichMediaKind
-import com.biliscript.android.ui.richmedia.findComplexInlineMathSpans
-import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
+import com.biliscript.android.ui.richmedia.appendFormula
+import com.biliscript.android.ui.richmedia.fenceLangToRichMediaKind
+import com.biliscript.android.ui.richmedia.inlineMathEnd
 import com.biliscript.android.ui.theme.BiliType
 import com.biliscript.android.ui.widgets.NativeWidgetKind
 import com.biliscript.android.ui.widgets.parseClockSeconds
@@ -102,11 +103,9 @@ private val TASK_LIST_REGEX = Regex("^ {0,3}[-*+][ \\t]+\\[([ xX])\\][ \\t]+(.*)
 private val BULLET_LIST_REGEX = Regex("^ {0,3}[-*+][ \\t]+(.*)$")
 private val ORDERED_LIST_REGEX = Regex("^ {0,3}(\\d{1,9})[.)][ \\t]+(.*)$")
 private val TABLE_DELIMITER_CELL_REGEX = Regex("^:?-{1,}:?$")
-private val CURRENCY_OR_NUMBER_REGEX = Regex("^[\\d,.]+(?:\\s*[a-zA-Z]+)?$")
 private val CLOCK_EXACT_REGEX = Regex("\\d{1,3}:\\d{2}(?::\\d{2})?")
 private val INLINE_CLOCK = Regex("""(?<![a-zA-Z0-9_:])\d{1,3}:\d{2}(?::\d{2})?(?![a-zA-Z0-9_:])""")
 private val CITATION_NUMBER = Regex("[1-9][0-9]?")
-private val MATH_FENCE_LANGS = setOf("math", "latex", "katex")
 private const val MAX_BLOCKQUOTE_DEPTH = 8
 
 private data class FenceOpening(
@@ -134,13 +133,6 @@ private fun isFenceClosing(line: String, opening: FenceOpening): Boolean {
     }
     if (count < opening.markerLength) return false
     return trimmed.substring(count).isBlank()
-}
-
-private fun fenceLangToRichMediaKind(lang: String): RichMediaKind? = when {
-    lang == "mermaid" -> RichMediaKind.MERMAID
-    lang == "svg" -> RichMediaKind.SVG
-    lang in MATH_FENCE_LANGS -> RichMediaKind.MATH
-    else -> null
 }
 
 private fun splitTableCells(line: String): List<String> {
@@ -284,10 +276,7 @@ private fun splitInlineDoubleDollarBlocks(
     for ((start, end, closed) in matches) {
         if (start > cursor) {
             val before = line.substring(cursor, start).trim()
-            if (before.isNotEmpty()) {
-                val complex = splitComplexInlineMathBlocks(before)
-                if (complex != null) out.addAll(complex) else out.add(MarkdownBlock.Paragraph(before))
-            }
+            if (before.isNotEmpty()) out.add(MarkdownBlock.Paragraph(before))
         }
         val inner = if (closed) {
             line.substring(start + 2, end - 2).trim()
@@ -302,33 +291,6 @@ private fun splitInlineDoubleDollarBlocks(
             )
         }
         cursor = end
-    }
-    if (cursor < line.length) {
-        val tail = line.substring(cursor).trim()
-        if (tail.isNotEmpty()) {
-            val complex = splitComplexInlineMathBlocks(tail)
-            if (complex != null) out.addAll(complex) else out.add(MarkdownBlock.Paragraph(tail))
-        }
-    }
-    return out
-}
-
-private fun splitComplexInlineMathBlocks(line: String): List<MarkdownBlock>? {
-    val spans = findComplexInlineMathSpans(line)
-    if (spans.isEmpty()) return null
-    val out = mutableListOf<MarkdownBlock>()
-    var cursor = 0
-    for (span in spans) {
-        if (span.start > cursor) {
-            val before = line.substring(cursor, span.start).trim()
-            if (before.isNotEmpty()) out.add(MarkdownBlock.Paragraph(before))
-        }
-        out.add(
-            MarkdownBlock.RichMedia(
-                RichMediaBlockSpec(kind = RichMediaKind.MATH, source = span.tex, closed = true)
-            )
-        )
-        cursor = span.end
     }
     if (cursor < line.length) {
         val tail = line.substring(cursor).trim()
@@ -623,23 +585,11 @@ private fun parseMarkdownBlocksInternal(
             continue
         }
 
-        // 10. Paragraph (or promoted complex inline math)
-        if (line.contains('$')) {
-            val complexBlocks = splitComplexInlineMathBlocks(line)
-            if (complexBlocks != null) {
-                blocks.addAll(complexBlocks)
-                index += 1
-                continue
-            }
-        }
         val paragraphLines = mutableListOf<String>()
         paragraphLines.add(line)
         index += 1
         while (index < lines.size && !isBlockStarter(lines, index)) {
             if (lines[index].contains("$$") && splitInlineDoubleDollarBlocks(lines[index], isStreaming) != null) {
-                break
-            }
-            if (lines[index].contains('$') && findComplexInlineMathSpans(lines[index]).isNotEmpty()) {
                 break
             }
             paragraphLines.add(lines[index])
@@ -789,28 +739,14 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
             }
         }
 
-        // 3. Inline math $...$ (delegated to ui/richmedia/InlineMathText.kt)
-        if (ch == '$' && (i + 1 >= end || text[i + 1] != '$')) {
-            val prevAllowed = i == start || (!text[i - 1].isAsciiWord() && text[i - 1] != '$' && text[i - 1] != '\\')
-            if (prevAllowed && i + 1 < end && !text[i + 1].isWhitespace()) {
-                val closeDollar = findInlineMathClosingDollar(text, i + 1, end)
-                if (closeDollar > i + 1) {
-                    val rawInner = text.substring(i + 1, closeDollar)
-                    val trimmedInner = rawInner.trim()
-                    if (trimmedInner.isNotEmpty() && !CURRENCY_OR_NUMBER_REGEX.matches(trimmedInner)) {
-                        flushPlain(i)
-                        val mathAnnotated = parseInlineMathToAnnotatedString(
-                            text = "\$$rawInner\$",
-                            baseColor = style.textColor,
-                            accentColor = style.accentColor,
-                            codeFontSize = style.codeFontSize
-                        )
-                        append(mathAnnotated)
-                        i = closeDollar + 1
-                        plainStart = i
-                        continue
-                    }
-                }
+        if (ch == '$') {
+            val close = inlineMathEnd(text, i, start, end)
+            if (close != -1) {
+                flushPlain(i)
+                appendFormula(text.substring(i + 1, close))
+                i = close + 1
+                plainStart = i
+                continue
             }
         }
 
@@ -1007,28 +943,6 @@ private fun findClosingBackticks(text: String, start: Int, end: Int, count: Int)
             if (run == count) return i
             i += run
             continue
-        }
-        i += 1
-    }
-    return -1
-}
-
-private fun findInlineMathClosingDollar(text: String, start: Int, end: Int): Int {
-    var i = start
-    while (i < end) {
-        val ch = text[i]
-        if (ch == '\n') return -1
-        if (ch == '\\' && i + 1 < end) {
-            i += 2
-            continue
-        }
-        if (ch == '$') {
-            val prevNotSpace = i > start && !text[i - 1].isWhitespace()
-            val nextNotWord = i + 1 >= end || (!text[i + 1].isAsciiWord() && text[i + 1] != '\\')
-            if (prevNotSpace && nextNotWord) {
-                return i
-            }
-            return -1
         }
         i += 1
     }

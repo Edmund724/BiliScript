@@ -28,7 +28,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -407,13 +406,12 @@ class MarkdownAndNativeWidgetsTest {
         assertTrue(annotated.text.contains("val x = 1"))
         assertTrue(annotated.text.contains("$100"))
         assertTrue(annotated.text.contains("$50"))
-        assertTrue(annotated.text.contains("E = mc2"))
-        assertTrue(annotated.text.contains("α ≤ β"))
+        assertTrue(annotated.text.contains("E = mc^2"))
+        assertTrue(annotated.text.contains("""\alpha \le \beta"""))
 
         assertTrue(annotated.spanStyles.any { it.item.fontWeight == FontWeight.SemiBold })
         assertTrue(annotated.spanStyles.any { it.item.fontStyle == FontStyle.Italic })
         assertTrue(annotated.spanStyles.any { it.item.textDecoration == TextDecoration.LineThrough })
-        assertTrue(annotated.spanStyles.any { it.item.baselineShift == BaselineShift.Superscript })
 
         val links = annotated.getLinkAnnotations(0, annotated.length)
         val urlLinks = links.map { it.item }.filterIsInstance<LinkAnnotation.Url>()
