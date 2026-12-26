@@ -85,6 +85,8 @@ import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.rememberBoundTextFieldState
 import kotlinx.coroutines.flow.StateFlow
 
+private data class PendingSend(val text: String, val steer: Boolean?)
+
 @Immutable
 internal data class ChatPanelInput(
     val messages: List<ChatMessageRecord>,
@@ -219,13 +221,28 @@ internal fun ChatPanel(
         input.activeChatTask != null && input.transcription == null && voice?.active != true && input.conversationReady
     }
 
+    var pendingSend by remember(editor) { mutableStateOf<PendingSend?>(null) }
     fun send(steer: Boolean?) {
-        val draft = input.draft.copy(text = editor.text.toString())
-        if (!draft.hasPayload || !input.conversationReady || (busy && followUps == null)) return
-        if (draft != input.draft) changeDraft(draft)
+        if (!input.conversationReady || (busy && followUps == null)) return
+        // 输入法可能在同一帧提交文字并发送，等草稿接收最后一次编辑后再消费。
+        if (!editor.text.contentEquals(input.draft.text)) {
+            pendingSend = PendingSend(editor.text.toString(), steer)
+            return
+        }
+        if (!input.draft.hasPayload) return
         attachmentWarning = null
         resumeConversation()
         if (steer == null) input.onSendMessage() else followUps?.submit(steer)
+    }
+    pendingSend?.let { request ->
+        LaunchedEffect(request, editor.text, input.draft.text) {
+            if (!editor.text.contentEquals(request.text)) {
+                pendingSend = null
+            } else if (input.draft.text == request.text) {
+                pendingSend = null
+                send(request.steer)
+            }
+        }
     }
 
     fun sendQuestion(question: String) {
