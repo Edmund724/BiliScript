@@ -90,6 +90,10 @@ BiliScript 是一个自带 API Key（bring-your-own-key）的浏览器扩展。�
 
 Chrome、Edge 和桌面端 Firefox 的内置 SenseVoice 在本机转写，不向语音识别平台上传音频。首次使用需手动下载约 230 MiB 的模型；魔搭或 Hugging Face 及其分发域名为随包声明的常驻主机权限，仅在你点击下载或切换源时访问。扩展校验文件后保存在本机，可在设置中删除。使用 AI 总结、翻译等功能时，转写文字仍按所选功能和平台的设置处理。
 
+### 可选阅读字体
+
+扩展和 Android 默认使用系统字体，随包提供 MiSans 的两张试读样图和许可协议。仅在你点击「下载并使用」或重试时，应用才向小米官网请求字体文件的指定分段，扩展会按需申请网站访问权限。请求不含视频、字幕、对话和笔记。字体经校验后保存在扩展的本机文件系统（OPFS）或 Android 的应用私有目录中。字体文件和选择均不随账号同步。切回系统字体会保留下载，点击「删除字体」可移除文件。
+
 ### B 站直播字幕
 
 手动开启直播字幕后，扩展读取当前直播播放器的原声，即使播放器静音也会继续识别。不调用麦克风，不保存音频文件。回看内容只在内存中保留最近 30 秒，暂停播放、切到后台、换房或关闭后清空。单独开启实时伴看时，其音视频共享遵循伴看设置。
@@ -149,6 +153,7 @@ BiliScript 使用浏览器扩展存储，不使用任何云端服务：
 - `https://api.deepseek.com/*`、`https://api-inference.modelscope.cn/*`、`https://api.siliconflow.cn/*`、`https://token.sensenova.cn/*`、`https://developer.amd.com.cn/*`、`https://opencode.ai/*`、`https://api.openai.com/*`、`https://generativelanguage.googleapis.com/*`、`https://api.kimi.com/*`、`https://open.bigmodel.cn/*`、`https://coding.dashscope.aliyuncs.com/*`、`https://dashscope.aliyuncs.com/*`、`https://api.stepfun.com/*`、`https://token-plan-cn.xiaomimimo.com/*`、`https://api.xiaomimimo.com/*`、`https://api.minimaxi.com/*`、`https://openrouter.ai/*`：官方 AI 平台接口域名，随扩展声明为常驻主机权限，仅在你选择并配置对应平台、触发总结、对话、拉取模型、原生联网或对应语音转写时实际通信；
 - `https://api.groq.com/*`、`https://asr.tencentcloudapi.com/*`、`https://asr.cloud.tencent.com/*`、`https://*.oss-cn-beijing.aliyuncs.com/*`、`https://*.oss-cn-wulanchabu.aliyuncs.com/*`、`https://member.bilibili.com/*`、`https://jssz-boss.biliapi.net/*`：官方语音转写平台及音频分发域名，随扩展声明为常驻主机权限，仅在你选择对应转写平台并触发转写、测试或模型拉取时通信；必剪请求不携带登录 Cookie 或 API Key；
 - `https://www.modelscope.cn/*`、`https://*.modelscope.cn/*`、`https://hf-mirror.com/*`、`https://huggingface.co/*`、`https://*.hf.co/*`、`https://*.huggingface.co/*`：离线语音与画面字幕模型下载源，随扩展声明为常驻主机权限，仅在你点击下载或切换下载源时通信；
+- `https://hyperos.mi.com/*` 用于从小米官网下载可选的 MiSans 阅读字体，点击下载时按需申请。
 - 其余自定义中转域名、流式端点域名与本机地址（`http://*/*`、`https://*/*`、`ws://*/*`、`wss://*/*`）：保留为可选主机权限，仅在配置自定义端点、本地服务（如 llama.cpp / 本地 Whisper / 自定义流式端点）、本机 Agent 桥接或本地字幕服务时按需申请；流式平台按其目标域成对申请 HTTPS 与 WSS 权限，自定义域在保存、测试或拉取模型时通过扩展弹窗 `permission-grant.html` 授权，本机与自定义地址不常驻。
 
 BiliScript 不会利用上述权限监控你的一般浏览行为。
