@@ -240,9 +240,11 @@ describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适
       expect(block, `${selector} 缺少 letter-spacing: -0.015em`).toContain("letter-spacing: -0.015em");
     }
 
-    expect(SHELL_CSS).toContain(
-      ".biliscript-set-card > :not([hidden]):not(.biliscript-collapsible-trigger):has(~ :not([hidden]))"
+    const divider = ruleBlock(
+      SHELL_CSS,
+      ".biliscript-set-card > :not([hidden], .biliscript-collapsible-trigger, .biliscript-about-brand-row, .biliscript-about-actions):has(~ :not([hidden]))"
     );
+    expect(divider).toContain("border-bottom: 1px solid var(--biliscript-reader-border)");
   });
 
   it("弹窗与直播间伴看设置接入无框顶栏渐隐幕布、本地表面覆写与降级守卫", () => {

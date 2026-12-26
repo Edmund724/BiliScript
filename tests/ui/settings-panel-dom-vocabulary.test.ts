@@ -108,11 +108,16 @@ describe("设置抽屉 DOM 词汇表：声明表 ↔ 模板", () => {
 });
 
 describe("设置抽屉 DOM 词汇表：收集器读取的 id", () => {
-  it("收集器读取除静态提示外的声明项，模板包含全部声明项", async () => {
+  it("收集器读取除静态标题和提示外的声明项，模板包含全部声明项", async () => {
     const { host, readIds } = await mountAndRecordCollectorReads();
     const declared = declaredIds();
 
-    const collected = declared.filter(id => id !== SETTINGS_PANEL_DOM_IDS.configBackupSecretsWarning);
+    const staticIds = new Set<string>([
+      SETTINGS_PANEL_DOM_IDS.subtitleRecognitionLabel,
+      SETTINGS_PANEL_DOM_IDS.systemHubLabel,
+      SETTINGS_PANEL_DOM_IDS.configBackupSecretsWarning
+    ]);
+    const collected = declared.filter(id => !staticIds.has(id));
     expect([...readIds].sort()).toEqual(collected.sort());
     expect(hostIds(host)).toEqual(declared);
     expect([...readIds].filter((id) => id.includes("."))).toEqual([]);
