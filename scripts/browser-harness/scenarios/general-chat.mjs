@@ -13,10 +13,14 @@ let browserRequests = 0;
 const compactionRequests = { calls: [], summaries: [] };
 const source = "https://api.deepseek.com/reading?private=page-secret#part";
 const html = `<!doctype html><meta charset="utf-8"><title>海洋观察</title>
+  <div>UNWANTED_SHORTCUTS</div>
+  <div class="pb-[var(--x-cookie-banner-clearance)] xl:[--x-sidebar-wide:1]">
   <nav>UNWANTED_NAV</nav><article><h1>海水盐度</h1>
   <p id="article">LATEST_SAMPLE_01 海水中的盐分来自岩石风化，也随洋流、海水蒸发量和降水变化。</p>
+  <div class="site-sidebar">UNWANTED_SIDEBAR</div><div class="cookie-banner">UNWANTED_BANNER</div>
   <div class="advertisement">UNWANTED_AD</div><form><textarea>PRIVATE_DRAFT</textarea></form>
-  <div contenteditable="true">UNSENT_POST</div></article>`;
+  <div contenteditable="true">UNSENT_POST</div>
+  <p style="margin-top:120vh">ARTICLE_END</p></article></div>`;
 
 function check(name, ok) {
   checks.push({ name, ok: Boolean(ok) });
@@ -453,6 +457,9 @@ try {
         else void respond();
       });
       await send(panel, "这篇文章讲了什么？", 1);
+      check("关闭浏览器操作时，共享网页无需滚动即可读取屏外末段", requests[0].includes("ARTICLE_END") &&
+        !JSON.parse(requests[0]).tools?.some(tool => tool.function.name.startsWith("browser_")) &&
+        await cdp.evaluate('scrollY === 0 && document.querySelector("article p:last-child").getBoundingClientRect().top > innerHeight'));
       check("发送正文且排除广告、导航、表单和网址", requests[0].includes("LATEST_SAMPLE_01")
         && !/UNWANTED_|PRIVATE_DRAFT|UNSENT_POST|page-secret|api\.deepseek\.com/.test(requests[0]));
       await cdp.evaluate('document.querySelector("#article").textContent = "LATEST_SAMPLE_02 新观测数据表明，海冰形成也会影响周围水体的盐度。"');

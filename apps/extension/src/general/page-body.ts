@@ -30,7 +30,9 @@ export function readPageBody(doc: Document): PageText | null {
   let primary: Section | undefined;
 
   function read(el: Element): Section | undefined {
-    if (el.matches(EXCLUDED) || NOISE.test(el.id + " " + el.getAttribute("class"))) return;
+    if (el.matches(EXCLUDED) || NOISE.test(el.id)) return;
+    const classes = el.getAttribute("class");
+    if (classes && NOISE.test(classes.replace(/\[[^\s[\]]*\]/g, ""))) return;
     const style = win.getComputedStyle(el);
     if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0" ||
         style.contentVisibility === "hidden") return;
