@@ -39,6 +39,7 @@ class LiveCaptionActivity : ComponentActivity() {
     private var target = ""
     private var provider = ""
     private var providerName = ""
+    private var overlayHelp: AlertDialog? = null
     private val projection = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val consent = result.data
         if (result.resultCode != RESULT_OK || consent == null) {
@@ -60,7 +61,7 @@ class LiveCaptionActivity : ComponentActivity() {
     }
     private val overlay = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (Settings.canDrawOverlays(this)) requestCapture()
-        else fail("实时字幕需要悬浮窗权限，请允许 BiliScript 显示在其他应用上层。")
+        else showOverlayHelp()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,6 +70,7 @@ class LiveCaptionActivity : ComponentActivity() {
             target = savedInstanceState.getString("target").orEmpty()
             provider = savedInstanceState.getString("provider").orEmpty()
             providerName = savedInstanceState.getString("providerName").orEmpty()
+            if (savedInstanceState.getBoolean("overlayHelp")) showOverlayHelp()
             if (target.isNotEmpty()) return
         }
         if (LiveCaptionService.running) {
@@ -102,6 +104,7 @@ class LiveCaptionActivity : ComponentActivity() {
         outState.putString("target", target)
         outState.putString("provider", provider)
         outState.putString("providerName", providerName)
+        outState.putBoolean("overlayHelp", overlayHelp?.isShowing == true)
         super.onSaveInstanceState(outState)
     }
 
@@ -125,12 +128,27 @@ class LiveCaptionActivity : ComponentActivity() {
             .setNegativeButton("取消") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
     }
 
+    private fun showOverlayHelp() {
+        val access = SpecialAccess.OVERLAY
+        overlayHelp = AlertDialog.Builder(this)
+            .setTitle("实时字幕需要悬浮窗权限")
+            .setMessage(access.guidance)
+            .setPositiveButton("重试") { _, _ -> requestCapture() }
+            .setNegativeButton("取消") { _, _ -> finish() }
+            .setOnCancelListener { finish() }
+            .apply {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    setNeutralButton("应用信息") { _, _ ->
+                        if (!access.openAppInfo(this@LiveCaptionActivity, overlay::launch)) showOverlayHelp()
+                    }
+                }
+            }.show()
+    }
+
     private fun requestCapture() {
         if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return finish()
         if (!Settings.canDrawOverlays(this)) {
-            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName"))
-            if (intent.resolveActivity(packageManager) == null) return fail("请在系统设置中为 BiliScript 开启悬浮窗权限。")
-            overlay.launch(intent)
+            if (!SpecialAccess.OVERLAY.open(this, overlay::launch)) showOverlayHelp()
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {

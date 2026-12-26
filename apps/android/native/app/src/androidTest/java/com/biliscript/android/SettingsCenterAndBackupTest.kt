@@ -97,11 +97,7 @@ import com.biliscript.android.ui.settings.videoTargetOptions
 import com.biliscript.android.ui.settings.withAssistantsFirst
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -958,8 +954,25 @@ class SettingsCenterAndBackupTest {
         }
     }
 
+    private fun releaseCheckHttp(github: () -> String, cnbAvailable: () -> Boolean): NativeHttp {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            when {
+                req.url.host == "api.github.com" -> req.reply(200, github().toByteArray(), "Content-Type", "application/json")
+                !cnbAvailable() -> req.reply(503)
+                req.url.encodedPath.endsWith("/latest") ->
+                    req.reply(307, headers = arrayOf("Location", "/Edmund724/BiliScript/-/releases/tag/v9.9.4"))
+                req.url.encodedPath.endsWith("/download/v9.9.4/BiliScript-v9.9.4-Android.apk") ->
+                    req.reply(200, headers = arrayOf("Content-Type", "application/vnd.android.package-archive"))
+                else -> req.reply(404)
+            }
+        }.build()
+        return NativeHttp(client)
+    }
+
     @Test
     fun aboutSubpageChecksUpdatesWithApkFilterAndFallback() {
+        var cnbAvailable = false
         var responseJson = """
             [
               {
@@ -987,19 +1000,7 @@ class SettingsCenterAndBackupTest {
               }
             ]
         """.trimIndent()
-        val stubClient = OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                val req = chain.request()
-                Response.Builder()
-                    .request(req)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .body(responseJson.toResponseBody("application/json".toMediaType()))
-                    .build()
-            }
-            .build()
-        val stubHttp = NativeHttp(client = stubClient)
+        val stubHttp = releaseCheckHttp({ responseJson }, { cnbAvailable })
 
         withIsolatedEnvironment(http = stubHttp) { _, _, store ->
             composeRule.setContent {
@@ -1052,11 +1053,19 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_about_check_update").performScrollTo().performClick()
             composeRule.waitUntil(5_000) {
                 runCatching {
-                    composeRule.onNodeWithText("暂无已发布的 Android 正式安装包").assertExists()
+                    composeRule.onNodeWithText("未找到可用的 Android 安装包").assertExists()
                     true
                 }.getOrDefault(false)
             }
-            composeRule.onNodeWithText("暂无已发布的 Android 正式安装包").assertIsDisplayed()
+            composeRule.onNodeWithText("未找到可用的 Android 安装包").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_about_link_cnb").assertExists()
+
+            cnbAvailable = true
+            composeRule.onNodeWithTag("settings_about_check_update").performScrollTo().performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("发现新版本 v9.9.4").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("前往 CNB 下载").performScrollTo().assertIsDisplayed()
         }
     }
 

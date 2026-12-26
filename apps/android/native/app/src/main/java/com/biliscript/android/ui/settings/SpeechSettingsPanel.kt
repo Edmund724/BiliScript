@@ -1,8 +1,10 @@
 package com.biliscript.android.ui.settings
 
-import android.os.Handler
-import android.os.Looper
+import android.content.Context
+import android.content.Intent
 import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +31,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -41,6 +44,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.biliscript.android.R
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.SpeechFailure
@@ -58,11 +64,15 @@ import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.cardRadius
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
+import java.util.Locale
 
 private const val SPEECH_PREVIEW_TEXT = "欢迎使用文摘。这是当前的朗读音色。"
 
@@ -85,27 +95,104 @@ private fun ttsAddress(row: JSONObject, preset: JSONObject): String {
 private fun ttsVoiceLabel(preset: JSONObject, voice: String): String =
     preset.optJSONObject("voiceLabels")?.optString(voice)?.takeIf { it.isNotBlank() } ?: voice
 
-@Composable
-private fun SystemVoices(selected: String, onSelect: (String) -> Unit) {
-    val context = LocalContext.current.applicationContext
-    var voices by remember { mutableStateOf(emptyList<String>()) }
-    DisposableEffect(context) {
-        var engine: TextToSpeech? = null
-        engine = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) Handler(Looper.getMainLooper()).post {
-                voices = engine?.voices.orEmpty().map { it.name }.sorted()
+private val Voice.isChinese: Boolean
+    get() = when (locale.language) {
+        "zh", "cmn", "yue", "zho" -> true
+        else -> false
+    }
+
+private val Voice.needsData: Boolean
+    get() = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED in features.orEmpty()
+
+private fun Voice.description(): String {
+    val language = locale.getDisplayName(Locale.SIMPLIFIED_CHINESE).ifBlank { locale.toLanguageTag() }
+    val network = if (isNetworkConnectionRequired) "需联网" else "可离线"
+    return if (needsData) "$language · 待下载 · $network" else "$language · $network"
+}
+
+internal data class SystemVoiceCatalog(
+    val options: List<SettingsOption<String>>,
+    val notice: String?,
+    val installPackage: String?
+)
+
+internal fun systemVoiceCatalog(
+    voices: Set<Voice>, current: Voice?, chineseSupport: Int, enginePackage: String?
+): SystemVoiceCatalog {
+    val sorted = voices.sortedWith(compareBy(
+        { !it.isChinese }, { it.needsData }, { it.isNetworkConnectionRequired }, { it.name }
+    ))
+    val options = listOf(SettingsOption("", "跟随系统", current?.description())) +
+        sorted.map { SettingsOption(it.name, it.name, it.description()) }
+    val chinese = sorted.filter { it.isChinese }
+    val missing = chineseSupport == TextToSpeech.LANG_MISSING_DATA ||
+        (chinese.isNotEmpty() && chinese.all { it.needsData })
+    val notice = when {
+        missing -> "中文语音数据不完整，请在系统语音引擎中下载中文语音包。"
+        chinese.isEmpty() && chineseSupport == TextToSpeech.LANG_NOT_SUPPORTED ->
+            "当前引擎不支持中文，请在系统「文字转语音」设置中切换引擎。"
+        else -> null
+    }
+    return SystemVoiceCatalog(options, notice, enginePackage?.takeIf { missing && it.isNotBlank() })
+}
+
+private suspend fun readSystemVoices(context: Context): SystemVoiceCatalog {
+    val unavailable = SystemVoiceCatalog(
+        emptyList(), "系统语音引擎不可用，请在系统「文字转语音」设置中安装或切换引擎。", null
+    )
+    val initialized = CompletableDeferred<Int>()
+    val engine = runCatching {
+        TextToSpeech(context.applicationContext) { initialized.complete(it) }
+    }.getOrNull() ?: return unavailable
+    try {
+        if (initialized.await() != TextToSpeech.SUCCESS) return unavailable
+        return withContext(Dispatchers.IO) {
+            try {
+                systemVoiceCatalog(
+                    engine.voices.orEmpty(), engine.voice,
+                    engine.isLanguageAvailable(Locale.SIMPLIFIED_CHINESE), engine.defaultEngine
+                )
+            } catch (_: RuntimeException) {
+                unavailable
             }
         }
-        onDispose {
-            engine?.shutdown()
-            engine = null
+    } finally {
+        engine.shutdown()
+    }
+}
+
+@Composable
+private fun SystemVoices(selected: String, onSelect: (String) -> Unit) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val catalog by produceState<SystemVoiceCatalog?>(null, lifecycle, context) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            value = readSystemVoices(context)
         }
     }
+    val options = catalog?.options.orEmpty()
+    val chosen = options.firstOrNull { it.value == selected } ?: options.firstOrNull()
     SettingsPickerRow(
-        "系统音色", listOf(SettingsOption("", "跟随系统")) + voices.map { SettingsOption(it, it) },
-        selected.takeIf { it in voices }.orEmpty(), onSelect, enabled = voices.isNotEmpty(),
+        "系统音色", options, chosen?.value.orEmpty(), onSelect,
+        valueBelowTitle = chosen?.label ?: if (catalog == null) "正在读取音色…" else "不可用",
+        subtitle = chosen?.description,
+        enabled = options.size > 1,
         searchKey = "tts.voice"
     )
+    catalog?.notice?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = BiliScriptTheme.colors.warn)
+    }
+    catalog?.installPackage?.let { enginePackage ->
+        BiliSecondaryButton(
+            text = "下载语音包",
+            onClick = {
+                val intent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage(enginePackage)
+                runCatching { context.startActivity(intent) }.onFailure {
+                    Toast.makeText(context, "无法打开下载页，请在系统「文字转语音」设置中下载中文语音包。", Toast.LENGTH_LONG).show()
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -263,7 +350,7 @@ internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier
                 subtitle = selected?.let {
                     "朗读文字会发送给所选平台。开启自动朗读后，新回复也会自动发送，可能产生费用。" + preset(it).getString("quota")
                 }
-                    ?: "由设备的语音引擎合成，部分音色需要联网。",
+                    ?: "联网音色可能将朗读文字发送给系统语音引擎服务商。",
                 onClick = { speech.toggle("preview", SPEECH_PREVIEW_TEXT) },
                 enabled = !busy,
                 testTag = "tts_preview",

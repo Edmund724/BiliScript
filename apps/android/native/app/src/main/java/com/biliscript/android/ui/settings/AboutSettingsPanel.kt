@@ -63,6 +63,9 @@ import kotlinx.coroutines.launch
 
 private const val COPY_FEEDBACK_DURATION_MS = 1800L
 
+private val ReleaseCheckCandidateModel.fromCnb: Boolean
+    get() = Uri.parse(htmlUrl).host == "cnb.cool"
+
 @Composable
 internal fun AboutSettingsPanel(
     store: ReaderStore,
@@ -341,7 +344,8 @@ private fun AboutUpdateFeedbackBlock(
             is ReleaseCheckResultModel.UpToDate -> {
                 val datePart = result.latest.publishedDate.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
                 BiliStatusDot(
-                    label = "已是最新版本（v${result.currentVersion}$datePart）",
+                    label = if (result.latest.fromCnb) "CNB 暂无更新（当前 v${result.currentVersion}）"
+                        else "已是最新版本（v${result.currentVersion}$datePart）",
                     tone = BiliStatusTone.SUCCESS
                 )
             }
@@ -369,14 +373,14 @@ private fun AboutUpdateFeedbackBlock(
                     )
                 }
                 BiliPrimaryButton(
-                    text = "前往 GitHub Releases 下载",
+                    text = if (result.latest.fromCnb) "前往 CNB 下载" else "前往 GitHub Releases 下载",
                     onClick = { onOpenUrl(result.latest.htmlUrl) },
                     modifier = Modifier.testTag("settings_about_update_open_release")
                 )
             }
             is ReleaseCheckResultModel.NoMatchingRelease -> {
                 BiliStatusDot(
-                    label = "暂无已发布的 Android 正式安装包",
+                    label = "未找到可用的 Android 安装包",
                     tone = BiliStatusTone.NEUTRAL
                 )
                 Text(

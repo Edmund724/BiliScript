@@ -3,6 +3,7 @@ import { GITHUB_RELEASES_PAGE_URL } from "./release-check.js";
 export const BILISCRIPT_ABOUT_URLS = {
   website: "https://edmund724.github.io/BiliScript/",
   github: "https://github.com/Edmund724/BiliScript",
+  cnb: "https://cnb.cool/Edmund724/BiliScript/-/releases",
   releases: GITHUB_RELEASES_PAGE_URL,
   issues: "https://github.com/Edmund724/BiliScript/issues",
   privacy: "https://edmund724.github.io/BiliScript/privacy.html",
@@ -14,7 +15,7 @@ export const BILISCRIPT_ABOUT_URLS = {
 
 export type AboutPlatform = "extension" | "android";
 
-export type AboutLinkId = "website" | "github" | "releases" | "issues" | "privacy";
+export type AboutLinkId = "website" | "github" | "releases" | "issues" | "privacy" | "cnb";
 
 export interface AboutLinkItem {
   readonly id: AboutLinkId;
@@ -241,7 +242,10 @@ export function getAboutPayload(platform: AboutPlatform): AboutPayload {
     licenseName: BILISCRIPT_LICENSE_NAME,
     licenseUrl: BILISCRIPT_ABOUT_URLS.license,
     licenseText: BILISCRIPT_LICENSE_TEXT,
-    links: ABOUT_EXTERNAL_LINKS,
+    links: platform === "android" ? [
+      { id: "cnb", label: "下载安装包（中国大陆）", subtitle: "CNB Releases", url: BILISCRIPT_ABOUT_URLS.cnb },
+      ...ABOUT_EXTERNAL_LINKS
+    ] : ABOUT_EXTERNAL_LINKS,
     attributions: ABOUT_ATTRIBUTIONS,
     disclaimers: getAboutDisclaimers(platform)
   };

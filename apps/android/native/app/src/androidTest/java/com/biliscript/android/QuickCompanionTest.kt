@@ -14,6 +14,7 @@ import androidx.core.view.descendants
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -43,15 +44,15 @@ class QuickCompanionTest {
         return ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText() }
     }
 
-    private fun withOverlay(block: () -> Unit) {
+    private fun withOverlay(granted: Boolean = true, block: () -> Unit) {
         val op = "${context.packageName} SYSTEM_ALERT_WINDOW"
         val current = overlayOp("get $op")
         val original = Regex("(?m)^SYSTEM_ALERT_WINDOW: (\\w+)").find(current)?.groupValues?.get(1) ?: "default"
         val prefs = context.getSharedPreferences("quick_companion", Context.MODE_PRIVATE)
         val saved = prefs.all
         try {
-            overlayOp("set $op allow")
-            assertTrue(Settings.canDrawOverlays(context))
+            overlayOp("set $op ${if (granted) "allow" else "ignore"}")
+            assertEquals(granted, Settings.canDrawOverlays(context))
             assertFalse(QuickCompanion.hasMediaAccess(context))
             instrumentation.runOnMainSync { QuickCompanion.setMode(context, BallMode.OFF) }
             block()
@@ -116,15 +117,36 @@ class QuickCompanionTest {
         assertEquals(BallMode.SHARE, QuickCompanion.mode(context))
     }
 
-    @Test
-    fun leavingNotificationSettingsWithoutAccessKeepsSharingEnabled() = withOverlay {
-        enableSharing()
+    private fun returnFromSettings() {
         val automation = instrumentation.uiAutomation
-        compose.onNodeWithTag("quick_companion_auto").performClick()
         compose.waitUntil(5_000) { automation.rootInActiveWindow?.packageName == "com.android.settings" }
         assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
         compose.waitUntil(5_000) { automation.rootInActiveWindow?.packageName == context.packageName }
+    }
+
+    @Test
+    fun missingOverlayShowsHelpWithoutEnablingNotificationAccess() = withOverlay(granted = false) {
+        compose.setContent {
+            BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) { QuickCompanionSettings() }
+        }
+        compose.onNodeWithTag("quick_companion_toggle").performClick()
+        returnFromSettings()
+        compose.onNodeWithText("尚未获得悬浮窗权限", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("打开应用信息").performClick()
+        returnFromSettings()
+        compose.onNodeWithTag("quick_companion_auto").assertDoesNotExist()
+        assertEquals(BallMode.OFF, QuickCompanion.mode(context))
+    }
+
+    @Test
+    fun leavingNotificationSettingsWithoutAccessKeepsSharingEnabled() = withOverlay {
+        enableSharing()
+        compose.onNodeWithTag("quick_companion_auto").performClick()
+        returnFromSettings()
         compose.onNodeWithTag("quick_companion_auto").assertIsDisplayed()
+        compose.onNodeWithText("尚未获得通知使用权", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("允许受限制的设置", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("打开应用信息").assertIsDisplayed()
         assertFalse(QuickCompanion.hasMediaAccess(context))
         assertEquals(BallMode.SHARE, QuickCompanion.mode(context))
     }

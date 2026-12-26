@@ -7,6 +7,10 @@ import {
 import { createAboutService } from "../../apps/android/src/core-worker/about";
 import type { AndroidHttpPort } from "../../apps/android/src/core-worker/http";
 
+const cnb = "https://cnb.cool/Edmund724/BiliScript/-/releases";
+const latestRedirect = { status: 307, headers: { location: "/Edmund724/BiliScript/-/releases/tag/v3.1.0" } };
+const apk = { status: 200, headers: { "content-type": "application/vnd.android.package-archive" } };
+
 function createStubHttp(
   handler: (req: HttpStreamRequest) => Promise<{ status: number; headers?: Record<string, string>; body?: unknown }>
 ): AndroidHttpPort {
@@ -46,12 +50,14 @@ describe("Android core-worker about 服务", () => {
 
     expect(info.appName).toBe("BiliScript");
     expect(info.links.map((item) => item.id)).toEqual([
+      "cnb",
       "website",
       "github",
       "releases",
       "issues",
       "privacy"
     ]);
+    expect(info.links[0]?.url).toBe(cnb);
     expect(info.disclaimers[0]?.body).toContain("Android Keystore");
     expect(info.disclaimers[2]?.body).not.toContain("YouTube");
   });
@@ -87,6 +93,7 @@ describe("Android core-worker about 服务", () => {
     const service = createAboutService(createStubHttp(spy));
     const result = await service.checkUpdate("2.9.0");
 
+    expect(spy).toHaveBeenCalledTimes(1);
     expect(spy).toHaveBeenCalledWith(
       expect.objectContaining({
         url: GITHUB_RELEASES_LIST_API_URL,
@@ -110,7 +117,67 @@ describe("Android core-worker about 服务", () => {
     });
   });
 
-  it("HTTP 403 限流与网络失败时返回可读错误并附 Releases 直达地址", async () => {
+  it.each([
+    ["GitHub 超时", async () => { throw new Error("timed out"); }],
+    ["GitHub 限流", async () => ({ status: 429 })],
+    ["GitHub 数据损坏", async () => ({ status: 200, body: "not json" })],
+    ["GitHub 未找到安装包", async () => ({ status: 200, body: [] })]
+  ] as const)("%s时只通过匿名 HEAD 核对 CNB 同版安装包", async (_, first) => {
+    const request = vi.fn()
+      .mockImplementationOnce(first)
+      .mockResolvedValueOnce(latestRedirect)
+      .mockResolvedValueOnce(apk);
+    const result = await createAboutService(createStubHttp(request)).checkUpdate("3.0.9");
+    expect(request).toHaveBeenCalledTimes(3);
+    const options = { method: "HEAD", credentials: "omit", redirect: "error" };
+    expect(request).toHaveBeenNthCalledWith(2, expect.objectContaining({ ...options, url: `${cnb}/latest` }));
+    expect(request).toHaveBeenNthCalledWith(3, expect.objectContaining({
+      ...options, url: `${cnb}/download/v3.1.0/BiliScript-v3.1.0-Android.apk`
+    }));
+    expect(result).toMatchObject({
+      ok: true, status: "update-available", currentVersion: "3.0.9",
+      latest: { version: "3.1.0", htmlUrl: `${cnb}/tag/v3.1.0` }
+    });
+  });
+
+  it("CNB 版本落后时不提示降级", async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce({ status: 503 })
+      .mockResolvedValueOnce(latestRedirect)
+      .mockResolvedValueOnce(apk);
+    expect(await createAboutService(createStubHttp(request)).checkUpdate("3.2.0"))
+      .toMatchObject({ ok: true, status: "up-to-date" });
+  });
+
+  it.each([
+    "https://example.org/Edmund724/BiliScript/-/releases/tag/v3.1.0",
+    "/other/BiliScript/-/releases/tag/v3.1.0",
+    "/Edmund724/BiliScript/-/releases/tag/v3.1.0-rc.1",
+    "/Edmund724/BiliScript/-/releases/tag/v3.1.0?next=evil"
+  ])("拒绝非官方正式版跳转 %s", async (location) => {
+    const request = vi.fn()
+      .mockResolvedValueOnce({ status: 503 })
+      .mockResolvedValueOnce({ status: 307, headers: { location } });
+    expect(await createAboutService(createStubHttp(request)).checkUpdate("3.0.0"))
+      .toMatchObject({ ok: false, reason: "http-error" });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { status: 404 },
+    { status: 200, headers: { ...apk.headers, "content-length": "0" } },
+    { status: 200, headers: { "content-type": "text/html" } },
+    { status: 302, headers: { location: "https://example.org/app.apk" } }
+  ])("CNB 缺少可核对的 APK 时不报告新版本或已是最新", async (reply) => {
+    const request = vi.fn()
+      .mockResolvedValueOnce({ status: 200, body: [] })
+      .mockResolvedValueOnce(latestRedirect)
+      .mockResolvedValueOnce(reply);
+    expect(await createAboutService(createStubHttp(request)).checkUpdate("3.0.0"))
+      .toMatchObject({ ok: true, status: "no-matching-release" });
+  });
+
+  it("两个来源都失败时保留 GitHub 限流与网络错误分类", async () => {
     const limited = createAboutService(
       createStubHttp(async () => ({
         status: 403,
@@ -119,10 +186,7 @@ describe("Android core-worker about 服务", () => {
       }))
     );
     const limitedRes = await limited.checkUpdate("2.9.0");
-    expect(limitedRes.ok).toBe(false);
-    if (!limitedRes.ok) {
-      expect(limitedRes.reason).toBe("rate-limited");
-    }
+    expect(limitedRes).toMatchObject({ ok: false, reason: "rate-limited" });
 
     const offline = createAboutService(
       createStubHttp(async () => {
@@ -130,9 +194,6 @@ describe("Android core-worker about 服务", () => {
       })
     );
     const offlineRes = await offline.checkUpdate("2.9.0");
-    expect(offlineRes.ok).toBe(false);
-    if (!offlineRes.ok) {
-      expect(offlineRes.reason).toBe("network");
-    }
+    expect(offlineRes).toMatchObject({ ok: false, reason: "network" });
   });
 });

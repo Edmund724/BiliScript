@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.app.StatusBarManager
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -23,6 +24,51 @@ import androidx.core.service.quicksettings.TileServiceCompat
 import com.biliscript.android.ui.reader.ReaderSessionState
 
 internal enum class BallMode { OFF, SHARE, AUTO }
+
+internal enum class SpecialAccess(val label: String, private val instruction: String) {
+    OVERLAY("悬浮窗权限", "在「显示在其他应用上层」中选择 BiliScript 并允许显示。"),
+    NOTIFICATIONS("通知使用权", "在「通知使用权」中允许「BiliScript 播放识别」。");
+
+    val guidance: String
+        get() = if (Build.VERSION.SDK_INT < 33) instruction else
+            "$instruction\n\n若系统提示「受限设置」，请先确认 APK 来源可信，再到 BiliScript 的「应用信息」→「更多」→「允许受限制的设置」，返回后重试。"
+
+    fun open(context: Context, launch: (Intent) -> Unit = context::startActivity): Boolean {
+        val action = when (this) {
+            OVERLAY -> Settings.ACTION_MANAGE_OVERLAY_PERMISSION
+            NOTIFICATIONS -> Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
+        }
+        val detail = when {
+            this == OVERLAY && Build.VERSION.SDK_INT < 30 -> Intent(action, Uri.parse("package:${context.packageName}"))
+            this == NOTIFICATIONS && Build.VERSION.SDK_INT >= 30 ->
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    ComponentName(context, CompanionMediaService::class.java).flattenToString()
+                )
+            else -> null
+        }
+        if (detail != null && tryLaunch(detail, launch)) return true
+        if (!tryLaunch(Intent(action), launch)) return false
+        Toast.makeText(context, instruction, Toast.LENGTH_LONG).show()
+        return true
+    }
+
+    fun openAppInfo(context: Context, launch: (Intent) -> Unit = context::startActivity): Boolean {
+        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+        if (tryLaunch(details, launch)) return true
+        Toast.makeText(context, "无法打开应用信息，请在系统「设置 → 应用」中选择 BiliScript。", Toast.LENGTH_LONG).show()
+        return false
+    }
+
+    private fun tryLaunch(intent: Intent, launch: (Intent) -> Unit): Boolean = try {
+        launch(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+}
 
 internal object QuickCompanion {
     private const val ENTRY = "com.biliscript.android.QuickCompanionActivity"
@@ -129,39 +175,6 @@ internal object QuickCompanion {
     fun hasMediaAccess(context: Context): Boolean =
         context.getSystemService(NotificationManager::class.java)
             .isNotificationListenerAccessGranted(ComponentName(context, CompanionMediaService::class.java))
-
-    fun openMediaSettings(context: Context): Boolean {
-        val detail = if (Build.VERSION.SDK_INT >= 30) {
-            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
-                Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                ComponentName(context, CompanionMediaService::class.java).flattenToString()
-            )
-        } else null
-        return launchSettings(context, detail, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-    }
-
-    fun openOverlaySettings(context: Context): Boolean {
-        val detail = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))
-        if (Build.VERSION.SDK_INT >= 30) {
-            Toast.makeText(context, "请在应用列表中选择 BiliScript 并允许显示悬浮窗", Toast.LENGTH_LONG).show()
-        }
-        return launchSettings(context, detail, Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
-    }
-
-    private fun launchSettings(context: Context, detail: Intent?, fallback: String): Boolean {
-        for (intent in listOfNotNull(detail, Intent(fallback))) {
-            try {
-                context.startActivity(intent)
-                return true
-            } catch (_: android.content.ActivityNotFoundException) {
-                continue
-            } catch (_: SecurityException) {
-                break
-            }
-        }
-        Toast.makeText(context, "无法打开授权页，请在系统设置中查找 BiliScript 的特殊应用权限。", Toast.LENGTH_LONG).show()
-        return false
-    }
 
     fun addTile(activity: Activity) {
         if (Build.VERSION.SDK_INT < 33) return

@@ -20,8 +20,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.biliscript.android.BallMode
 import com.biliscript.android.QuickCompanion
+import com.biliscript.android.SpecialAccess
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliSecondaryButton
 
 @Composable
 internal fun QuickCompanionSettings() {
@@ -29,20 +31,21 @@ internal fun QuickCompanionSettings() {
     val activity = LocalActivity.current
     var mode by remember { mutableStateOf(QuickCompanion.mode(context)) }
     var pending by rememberSaveable { mutableStateOf<BallMode?>(null) }
+    var help by rememberSaveable { mutableStateOf<SpecialAccess?>(null) }
 
     fun select(target: BallMode, request: Boolean = true) {
-        val needsOverlay = target != BallMode.OFF && !Settings.canDrawOverlays(context)
-        val needsMedia = target == BallMode.AUTO && !QuickCompanion.hasMediaAccess(context)
-        if (!needsOverlay && !needsMedia) {
+        val missing = when {
+            target != BallMode.OFF && !Settings.canDrawOverlays(context) -> SpecialAccess.OVERLAY
+            target == BallMode.AUTO && !QuickCompanion.hasMediaAccess(context) -> SpecialAccess.NOTIFICATIONS
+            else -> null
+        }
+        help = null
+        if (missing == null) {
             QuickCompanion.setMode(context, target)
             mode = target
             return
         }
-        if (!request) return
-        pending = target
-        val opened = if (needsOverlay) QuickCompanion.openOverlaySettings(context)
-            else QuickCompanion.openMediaSettings(context)
-        if (!opened) pending = null
+        if (request && missing.open(context)) pending = target else help = missing
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -69,13 +72,32 @@ internal fun QuickCompanionSettings() {
             SettingsRowDivider()
             SettingsToggleRow(
                 title = "自动识别播放",
-                subtitle = "播放 B 站视频时自动显示悬浮球。需授予通知使用权，可访问各应用的通知。BiliScript 不读取通知正文。",
+                subtitle = "播放 B 站视频时自动显示悬浮球。通知使用权可访问各应用通知，BiliScript 只使用媒体会话，不读取通知正文。关闭后仍可分享伴读。",
                 checked = mode == BallMode.AUTO,
                 onCheckedChange = { select(if (it) BallMode.AUTO else BallMode.SHARE) },
                 modifier = row,
                 testTag = "quick_companion_auto",
                 searchKey = "companion.autoDetect"
             )
+        }
+        help?.let { access ->
+            Text(
+                text = "尚未获得${access.label}。${access.guidance}",
+                color = BiliScriptTheme.colors.textSecondary,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = row
+            )
+            if (Build.VERSION.SDK_INT >= 33) {
+                BiliSecondaryButton(
+                    text = "打开应用信息",
+                    onClick = {
+                        if (access.openAppInfo(context)) {
+                            pending = if (access == SpecialAccess.OVERLAY) BallMode.SHARE else BallMode.AUTO
+                        }
+                    },
+                    modifier = row
+                )
+            }
         }
         if (Build.VERSION.SDK_INT >= 33 && activity != null) {
             AddQuickSettingsTileButton(
