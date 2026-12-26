@@ -1,5 +1,6 @@
-export const CHAT_MORE_LABEL_EMPTY_DRAFT = "新会话、历史与笔记草稿";
-export const CHAT_MORE_LABEL_WITH_DRAFT = "新会话、历史与排版";
+export function chatMoreLabel(showNoteDraft: boolean): string {
+  return showNoteDraft ? "新会话、历史与笔记草稿" : "新会话、历史与排版";
+}
 
 export function formatNoteDraftCharCountText(charCount: number): string {
   const count = Math.max(0, Math.floor(charCount));
@@ -34,7 +35,7 @@ export function syncNoteDraftHeaderUi(
     els.moreNoteDraftBtn.hidden = hasDraft;
   }
   if (els.moreBtn) {
-    const moreLabel = hasDraft ? CHAT_MORE_LABEL_WITH_DRAFT : CHAT_MORE_LABEL_EMPTY_DRAFT;
+    const moreLabel = chatMoreLabel(Boolean(els.moreNoteDraftBtn) && !hasDraft);
     els.moreBtn.title = moreLabel;
     els.moreBtn.setAttribute("aria-label", moreLabel);
   }

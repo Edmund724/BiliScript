@@ -65,21 +65,44 @@ async function send(cdp, text, n) {
   await waitFor("收到回复 " + n, () => cdp.evaluate(child(`d.body.innerText.includes("已收到问题 ${n}")`)), { timeoutMs: 12000 });
 }
 
-async function checkLayout(panel, width) {
+async function resizePanel(panel, width) {
   await panel.send("Emulation.setDeviceMetricsOverride", { width, height: 760, deviceScaleFactor: 1, mobile: false });
   await waitFor("侧栏布局更新", () => panel.evaluate(child(`d.documentElement.clientWidth === ${width} && !!input`)));
+}
+
+async function checkLayout(panel, width) {
+  await resizePanel(panel, width);
   const ok = await panel.evaluate(child(`(() => {
     const card = d.querySelector(".chat-input-card").getBoundingClientRect();
     const heading = d.querySelector(".chat-center-error").getBoundingClientRect();
     const width = d.documentElement.clientWidth;
-    const tools = [...d.querySelectorAll(".biliscript-reading-actions button, #biliscript-reading-chat-more-btn")]
-      .map(el => el.getBoundingClientRect()).filter(r => r.width);
+    const buttons = [...d.querySelectorAll(".biliscript-reading-actions button, #biliscript-reading-chat-more-btn")]
+      .filter(el => el.getClientRects().length);
+    const tools = buttons.map(el => el.getBoundingClientRect());
     return card.width >= width - 48 && Math.abs(card.x * 2 + card.width - width) < 4 &&
-      tools.length >= 4 && tools.every((r, i) => r.x >= (tools[i - 1]?.right || 0) && r.right <= width) &&
+      d.querySelector("#biliscript-reading-chat-more-btn").getAttribute("aria-label") === "新会话、历史与排版" &&
+      buttons.map(b => b.id).join() === "biliscript-reading-theme-select,biliscript-reading-settings-btn,biliscript-reading-chat-more-btn" &&
+      tools.every((r, i) => r.x >= (tools[i - 1]?.right || 0) && r.right <= width) &&
       input.clientWidth > width * .72 && Math.abs(heading.x * 2 + heading.width - width) < 4 &&
       d.documentElement.scrollWidth === width;
   })()`));
-  check(`${width}px 侧栏输入框铺满可用宽度，提示居中`, ok);
+  check(`${width}px 顶栏仅显示主题、设置和更多，输入区布局正常`, ok);
+}
+
+async function openChatMenu(panel, file) {
+  await click(panel, "#biliscript-reading-chat-more-btn");
+  await waitFor("更多菜单展开", () => panel.evaluate(child(`(() => {
+    const menu = d.querySelector(".biliscript-reading-chat-more-menu");
+    return menu?.offsetWidth && !menu.getAnimations().length;
+  })()`)));
+  await screenshot(panel, path.join(out, file));
+  check("更多菜单在侧栏内完整显示新会话和历史入口", await panel.evaluate(child(`(() => {
+    const menu = d.querySelector(".biliscript-reading-chat-more-menu");
+    const r = menu.getBoundingClientRect();
+    const actions = [...menu.querySelectorAll(".biliscript-reading-chat-more-actions button")];
+    return r.left >= 0 && r.right <= d.documentElement.clientWidth && r.bottom <= d.documentElement.clientHeight &&
+      actions.map(b => b.innerText.trim()).join() === "开启新会话,历史对话";
+  })()`)));
 }
 
 async function checkCrop(panel, page) {
@@ -195,6 +218,7 @@ try {
         && !/LATEST_SAMPLE_01|page-secret|api\.deepseek\.com/.test(requests[1]));
       check("来源链接只保留本地路径", await panel.evaluate(child(`d.querySelector(".chat-web-sources a")?.href === "https://api.deepseek.com/reading"`)));
       await screenshot(panel, path.join(out, "conversation.png"));
+      await openChatMenu(panel, "menu.png");
       await click(panel, "#biliscript-reading-chat-history-btn");
       await waitFor("历史列表", () => panel.evaluate(child('d.querySelector(".chat-history-title-main")?.textContent.includes("这篇文章")')));
       check("历史标识为通用", await panel.evaluate(child('d.querySelector(".chat-history-site")?.textContent === "通用"')));
@@ -244,6 +268,13 @@ try {
       })()`)), {timeoutMs: 5000});
       check("离开期间生成完成，返回不重复请求", requests.length === 4);
       await screenshot(panel, path.join(out, "restored.png"));
+      await resizePanel(panel, 216);
+      await openChatMenu(panel, "compact-menu.png");
+      await click(panel, "#biliscript-reading-chat-new-btn");
+      await waitFor("新会话就绪", () => panel.evaluate(child(`window.biliscriptGeneralPanel?.id !== "${id}" &&
+        !!input && !!d.querySelector(".general-page-add")`)));
+      check("从更多开启空白新会话", await panel.evaluate(child('!input.value && !d.querySelector(".chat-msg, .general-page-chip")')));
+      await screenshot(panel, path.join(out, "new-chat.png"));
       const winId = await panel.evaluate("window.biliscriptGeneralPanel.windowId");
       await worker.evaluate(`chrome.sidePanel.close({windowId:${winId}})`);
       await waitFor("关闭最后一个视图后解除关联", () => worker.evaluate(`chrome.storage.session.get("generalChatSessions")

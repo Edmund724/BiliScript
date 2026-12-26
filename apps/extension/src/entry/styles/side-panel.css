@@ -40,6 +40,10 @@ html[data-general-chat] #biliscript-reading-view {
     margin-inline-end: 0;
   }
 
+  .biliscript-reading-chat-more-menu {
+    max-width: calc(100vw - 2 * var(--bs-gutter));
+  }
+
   @media (max-width: 320px) {
     .biliscript-reading-script-panel > .biliscript-reading-header,
     .biliscript-reading-actions {
@@ -48,13 +52,13 @@ html[data-general-chat] #biliscript-reading-view {
   }
 
   @media (max-width: 279px) {
-    .general-chat-title, .chat-model-chip-level, .chat-model-chip-model {
-      display: none;
+    .biliscript-reading-chat-more-typography .biliscript-slider-badge {
+      min-width: 0;
+      padding-inline: 0;
     }
 
-    .biliscript-reading-header .biliscript-reading-actions {
-      grid-column: 1 / -1;
-      justify-content: space-between;
+    .chat-model-chip-level, .chat-model-chip-model {
+      display: none;
     }
 
     .chat-model-chip {
