@@ -21,6 +21,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -50,6 +51,7 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -94,10 +96,8 @@ class OnboardingHomeAndLibraryTest {
         }
     }
 
-    @Test
-    fun clientConfirmationReturnsToMeTab() {
-        val confirmed = AtomicBoolean(false)
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
+    private fun loginClient(confirmed: AtomicBoolean): OkHttpClient =
+        OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val data = when (request.url.encodedPath) {
                 "/x/passport-login/web/qrcode/generate" ->
@@ -111,6 +111,11 @@ class OnboardingHomeAndLibraryTest {
             }
             request.reply(200, """{"code":0,"data":$data}""".toByteArray())
         }.build()
+
+    @Test
+    fun clientConfirmationReturnsToMeTab() {
+        val confirmed = AtomicBoolean(false)
+        val client = loginClient(confirmed)
         withIsolatedStore(createAuthManager = { credentials ->
             BiliAuthManager(context, credentials, client, confirmIntents = { activity, _ ->
                 sequenceOf(Intent(activity, ComponentActivity::class.java))
@@ -146,25 +151,76 @@ class OnboardingHomeAndLibraryTest {
         }
     }
 
+    private fun showOnboarding(store: ReaderStore) {
+        runBlocking { store.refreshSettings().getOrThrow() }
+        composeRule.setContent {
+            val settings by store.settings.collectAsState()
+            BiliScriptTheme(mode = settings.readerTheme, palette = settings.readerPalette) {
+                AppNavHost(store, initialOnboarded = false, launchRequest = null, onLaunchRequestConsumed = {})
+            }
+        }
+    }
+
+    @Test
+    fun loginReturnsToOnboardingWithoutCompletingIt() {
+        val confirmed = AtomicBoolean(false)
+        withIsolatedStore(createAuthManager = { BiliAuthManager(context, it, loginClient(confirmed)) }) { store, prefs ->
+            showOnboarding(store)
+            composeRule.onNodeWithText("登录 B 站").performClick()
+            composeRule.onNodeWithTag("auth_back_button").performClick()
+            composeRule.onNodeWithText("直接开始").assertIsDisplayed()
+            composeRule.onNodeWithText("登录 B 站").performClick()
+            confirmed.set(true)
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("已登录").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("扫码用户").assertDoesNotExist()
+            composeRule.onNodeWithText("直接开始").assertIsDisplayed()
+            assertFalse(prefs.read().onboarded)
+        }
+    }
+
+    @Test
+    fun onboardingCompletesExistingProviderAndUsesManualSummaries() {
+        withIsolatedStore { store, prefs ->
+            showOnboarding(store)
+            composeRule.onNodeWithText("配置 AI · API Key").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("provider_save_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("provider_save_button").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("待完善").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("直接开始").assertIsDisplayed()
+            composeRule.onNodeWithText("配置 AI · API Key").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("provider_field_api_key").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("provider_field_api_key").performScrollTo().performTextInput(UUID.randomUUID().toString())
+            composeRule.onNodeWithTag("provider_save_button").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("已配置").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals("deepseek", store.aiProviders.value.single().presetId)
+            assertFalse(prefs.read().onboarded)
+            assertEquals(VideoOpenMode.SHARE, prefs.readVideoOpening()?.mode)
+            composeRule.onNodeWithText("在应用内开始").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("home_screen").fetchSemanticsNodes().isNotEmpty()
+            }
+            val saved = runBlocking { store.refreshSettings().getOrThrow() }
+            assertTrue(saved.onboarded)
+            assertFalse(saved.autoGenerateOverview)
+            assertEquals(VideoOpenMode.READER, prefs.readVideoOpening()?.mode)
+        }
+    }
+
     @Test
     fun onboardingOpensHomeAndReadsAnonymousSubtitlesWithoutSetup() {
         withIsolatedStore(http = NativeHttp(PublicVideoServer().client)) { store, prefs ->
-            composeRule.setContent {
-                val settings by store.settings.collectAsState()
-                BiliScriptTheme(
-                    mode = settings.readerTheme,
-                    palette = settings.readerPalette
-                ) {
-                    AppNavHost(
-                        store = store,
-                        initialOnboarded = false,
-                        launchRequest = null,
-                        onLaunchRequestConsumed = {}
-                    )
-                }
-            }
-
-            composeRule.onNodeWithText("开始使用")
+            showOnboarding(store)
+            composeRule.onNodeWithText("直接开始")
                 .assertIsDisplayed()
                 .assertHeightIsAtLeast(44.dp)
                 .performClick()
@@ -178,6 +234,7 @@ class OnboardingHomeAndLibraryTest {
             assertTrue(prefs.read().onboarded)
             runBlocking {
                 assertTrue(store.refreshSettings().getOrThrow().onboarded)
+                assertTrue(store.settings.value.autoGenerateOverview)
                 assertEquals(VideoOpenMode.SHARE, store.videoOpening.value?.mode)
                 val video = store.readForShare("av46").getOrThrow()
                 assertEquals("匿名字幕", video.subtitleBody.single().content)
