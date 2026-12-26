@@ -10,7 +10,7 @@ export function parseOpenAiUsage(raw: unknown): ChatUsage | undefined {
   const reasoningTokens = toTokenCount(details?.reasoning_tokens);
   if (inputTokens == null && outputTokens == null && reasoningTokens == null) return undefined;
   return {
-    ...(inputTokens != null ? { inputTokens } : {}),
+    ...(inputTokens != null ? { inputTokens, contextInputTokens: inputTokens } : {}),
     ...(outputTokens != null ? { outputTokens } : {}),
     ...(reasoningTokens != null ? { reasoningTokens } : {})
   };

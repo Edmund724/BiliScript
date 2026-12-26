@@ -719,6 +719,8 @@ const BACKGROUND_FORBIDDEN_STATIC_SOURCES = [
   /(^|\/)ai\/protocol-adapter\.ts$/,
   /(^|\/)ai\/catalog\/models-dev-catalog\.generated\.ts$/,
   /(^|\/)ai\/catalog\/models-dev-thinking\.generated\.ts$/,
+  /(^|\/)ai\/catalog\/models-dev-limits\.generated\.ts$/,
+  /(^|\/)ai\/model-limits\.ts$/,
   /(^|\/)ai\/model-catalog\.ts$/,
   /(^|\/)ai\/l0-bm25\.ts$/,
   /(^|\/)ai\/l1-directory\.ts$/,
