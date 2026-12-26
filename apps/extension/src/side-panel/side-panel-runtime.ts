@@ -1324,6 +1324,10 @@ export async function startSidePanelRuntime(
       if (disposed) {
         return;
       }
+      if (event.type === "side-panel-reconnected") {
+        void handleVideoContextSwitch(false);
+        return;
+      }
       const urlChanged = Boolean(event.url) && event.url !== (currentContext?.url || "");
       const reloaded = event.status === "complete";
       if (!urlChanged && !reloaded) {

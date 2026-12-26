@@ -108,6 +108,7 @@ import {
 } from "../core/side-panel-controller.js";
 import { createGeneralPanel, installGeneralMenus } from "../core/general-panel.js";
 import { GENERAL_PANEL_PATH, OPEN_GENERAL_CHAT } from "../shared/general-panel.js";
+import { SIDE_PANEL_RECONNECT } from "../shared/side-panel-protocol.js";
 import {
   ensureIndexTranslateSessionRule,
   ensureOffscreenDocument,
@@ -998,8 +999,9 @@ watchStorageKeys(
   { sync: ["enableAgentBridge", "agentBridgeUrl"], local: [AGENT_BRIDGE_TOKEN_STORAGE_KEY] }
 );
 watchStorageKeys(syncVideoCacheQuotaFromSettings, { sync: ["videoCacheMaxMb"] });
-if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-  chrome.sidePanel?.onClosed?.addListener((info) => {
+if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") && chrome.sidePanel) {
+  void Promise.resolve(chrome.runtime.sendMessage({ type: SIDE_PANEL_RECONNECT })).catch(() => {});
+  chrome.sidePanel.onClosed?.addListener((info) => {
     if (info.tabId === undefined || info.path === GENERAL_PANEL_PATH) {
       void generalPanel.checkClosed(info.windowId, info.tabId).catch(() => {});
       return;

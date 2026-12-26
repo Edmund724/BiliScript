@@ -15,6 +15,7 @@ import type { LiveFailureKind } from "../live/live-session-tracker.js";
 
 export const SIDE_PANEL_PORT_NAME = "biliscript-side-panel" as const;
 export const SIDE_PANEL_PAGE_PATH = "side-panel.html" as const;
+export const SIDE_PANEL_RECONNECT = "side-panel-reconnect" as const;
 
 export interface SidePanelMigrationDraftImage {
   dataUrl: string;
@@ -285,6 +286,7 @@ export type SidePanelHelloMessage = {
   type: "side-panel-hello";
   tabId: number;
   windowId?: number;
+  reconnect?: true;
 };
 
 export type SidePanelReadyMessage = {
@@ -315,6 +317,11 @@ export type SidePanelTabUpdatedEvent = {
   status?: string;
 };
 
+export type SidePanelReconnectedEvent = {
+  type: "side-panel-reconnected";
+  tabId: number;
+};
+
 export type SidePanelTabEventPortMessage = {
   type: "side-panel-tab-event";
   tabId: number;
@@ -324,6 +331,7 @@ export type SidePanelTabEventPortMessage = {
 export type SidePanelPortHostMessage =
   | SidePanelCloseCommand
   | SidePanelIntentCommand
+  | SidePanelReconnectedEvent
   | SidePanelTabUpdatedEvent
   | SidePanelTabEventPortMessage;
 

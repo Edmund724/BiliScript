@@ -590,21 +590,22 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
     });
   });
 
-  it("SW 冷唤醒：attachPort 收到 side-panel-hello 等待 initPromise 落定，true 时不误关并通知状态，false 时才关闭", async () => {
+  it("后台冷启动时重连与换片等待偏好读取完成，仅在侧栏模式关闭时收起", async () => {
     let resolveSettingsTrue!: (v: SidePanelSettingsSnapshot) => void;
     const settingsTruePromise = new Promise<SidePanelSettingsSnapshot>((resolve) => {
       resolveSettingsTrue = resolve;
     });
     const hTrue = createHarness({
-      tabs: [{ id: 101, url: BILI_VIDEO_A }],
+      tabs: [{ id: 101, url: BILI_VIDEO_B }],
       readSettingsOverride: () => settingsTruePromise
     });
     const initTrue = hTrue.controller.initialize();
 
     const portOpen = createFakePort();
     hTrue.controller.attachPort(portOpen.port);
-    portOpen.emitMessage({ type: "side-panel-hello", tabId: 101, windowId: 1 });
+    portOpen.emitMessage({ type: "side-panel-hello", tabId: 101, windowId: 1, reconnect: true });
     portOpen.emitMessage({ type: "side-panel-ready", tabId: 101, windowId: 1 });
+    hTrue.controller.handleTabUpdated(101, { url: BILI_VIDEO_B }, { id: 101, url: BILI_VIDEO_B });
 
     expect(portOpen.posted).toEqual([]);
     expect(hTrue.notifyTabStateChanged).not.toHaveBeenCalled();
@@ -612,7 +613,7 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
     resolveSettingsTrue({ readerSplitLayout: true });
     await initTrue;
 
-    expect(portOpen.posted).toEqual([]);
+    expect(portOpen.posted).toEqual([{ type: "side-panel-reconnected", tabId: 101 }]);
     expect(hTrue.notifyTabStateChanged).toHaveBeenCalledWith(101, true);
 
     let resolveSettingsFalse!: (v: SidePanelSettingsSnapshot) => void;

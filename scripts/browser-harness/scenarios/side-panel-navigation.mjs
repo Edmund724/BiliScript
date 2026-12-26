@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import {
+  CDP, artifactDir, attachPage, createWorkerSession, log, waitFor, withBrowser, writeEvidence
+} from "../harness.mjs";
+
+const idle = process.argv.includes("idle");
+const evidence = { idle, checks: [] };
+const timeout = { timeoutMs: 6000, intervalMs: 80 };
+
+function video(bvid, title) {
+  const url = `https://www.bilibili.com/video/${bvid}/`;
+  return {
+    id: "conv-" + bvid, kind: "chat", site: "bilibili", bvid, isVideoContext: true,
+    contextKey: "video:" + bvid + "|", contextUrl: url, contextTitle: title,
+    contextRef: { url, bvid, site: "bilibili", title, isVideoContext: true, pageIndex: 1, pageCount: 1 },
+    title, createdAt: 1000, updatedAt: 2000, messageCount: 2,
+    messages: [{ role: "user", content: "介绍" + title }, { role: "assistant", content: title + "的历史回答" }]
+  };
+}
+
+const first = video("BV1xx411c7mD", "视频甲");
+const second = video("BV1yy411c7mD", "视频乙");
+const other = video("BV1zz411c7mD", "视频丙");
+
+async function check(label, condition) {
+  await waitFor(label, condition, timeout);
+  evidence.checks.push(label);
+  log("PASS " + label);
+}
+
+async function loadVideo(page, record) {
+  await page.send("Page.enable");
+  await page.send("Page.bringToFront");
+  const html = `<!doctype html><meta charset="utf-8"><title>${record.title}</title>
+    <div class="bpx-player-container"><video muted></video></div>
+    <div id="arc_toolbar_report" class="video-toolbar-container">
+      <div class="video-toolbar-right"><span class="video-complaint">稿件举报</span></div>
+    </div>`;
+  await page.send("Fetch.enable", { patterns: [{ resourceType: "Document" }] });
+  page.on("Fetch.requestPaused", ({ requestId }) => page.send("Fetch.fulfillRequest", {
+    requestId, responseCode: 200,
+    responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }],
+    body: Buffer.from(html).toString("base64")
+  }));
+  await page.send("Page.navigate", { url: record.contextUrl });
+  await waitFor("视频页载入", () => page.evaluate('document.readyState === "complete" && !!document.querySelector("#arc_toolbar_report")'), timeout);
+}
+
+async function toggle(page) {
+  const key = { modifiers: 1, key: "b", code: "KeyB", windowsVirtualKeyCode: 66 };
+  await page.send("Input.dispatchKeyEvent", { ...key, type: "rawKeyDown" });
+  await page.send("Input.dispatchKeyEvent", { ...key, type: "keyUp" });
+}
+
+async function openChat(panel) {
+  const point = await waitFor("对话标签可点击", () => panel.evaluate(`(() => {
+    const el = document.querySelector('body[data-biliscript-reader-mode="1"] #biliscript-reading-tab-chat');
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    return rect.width && rect.height && el.contains(document.elementFromPoint(x, y)) && { x, y };
+  })()`), timeout);
+  await panel.send("Input.dispatchMouseEvent", { ...point, type: "mousePressed", button: "left", clickCount: 1 });
+  await panel.send("Input.dispatchMouseEvent", { ...point, type: "mouseReleased", button: "left", clickCount: 1 });
+}
+
+function showsChat(panel, record) {
+  return panel.evaluate(`(() => {
+    const text = document.querySelector(".chat-messages")?.innerText || "";
+    return !document.hidden && text.includes("${record.title}的历史回答") &&
+      text.match(/的历史回答/g)?.length === 1;
+  })()`);
+}
+
+async function switchVideo(page, record) {
+  await page.evaluate(`history.pushState({}, "", "${record.contextUrl}"); document.title = "${record.title}"`);
+}
+
+try {
+  await withBrowser({}, async ctx => {
+    const { browser } = ctx;
+    evidence.browser = browser.version.Browser;
+    const { cdp: page } = await attachPage(browser);
+    ctx.cdps = [page];
+    const worker = createWorkerSession({
+      pageCdp: page, browser, onReconnect: async h => { ctx.cdps.push(h.cdp); }
+    });
+    assert.ok(await worker.ensureAlive());
+    await worker.evaluate(`chrome.declarativeNetRequest.updateSessionRules({addRules:[{
+      id: 90001, action: { type: "block" },
+      condition: { requestDomains: ["bilibili.com"], resourceTypes: ["xmlhttprequest"] }
+    }]})`);
+    await worker.evaluate(`chrome.storage.sync.set({
+      readerSplitLayout: true, autoOpenReader: false, webSearchEnabled: false,
+      aiProviders: [{ id: "side-test", presetId: "custom", name: "测试", baseUrl: "https://api.openai.com/v1",
+        enabled: true, requiresKey: false, protocol: "openai", models: ["test"] }],
+      defaultAiModel: "side-test::test"
+    })`);
+    const panelUrl = await worker.evaluate('chrome.runtime.getURL("side-panel.html")');
+    const targets = async () => (await fetch(`http://127.0.0.1:${browser.port}/json/list`)).json();
+    const panels = async () => (await targets()).filter(t => t.url === panelUrl);
+    async function attach(label, match) {
+      const target = await waitFor(label, async () => (await targets()).find(match), timeout);
+      const cdp = await CDP.connect(target.webSocketDebuggerUrl);
+      ctx.cdps.push(cdp);
+      return { cdp, id: target.id };
+    }
+
+    async function stopWorker(waitForIdle) {
+      assert.ok(await worker.ensureAlive());
+      const sw = (await targets()).find(t => t.type === "service_worker" && t.url === worker.handle.url);
+      assert.ok(sw);
+      worker.handle.cdp.close();
+      if (!waitForIdle) await page.send("Target.closeTarget", { targetId: sw.id });
+      await waitFor("旧后台退出", async () => !(await targets()).some(t => t.id === sw.id),
+        { timeoutMs: waitForIdle ? 90000 : 6000, intervalMs: 80 });
+    }
+
+    await loadVideo(page, first);
+    await waitFor("视频页文摘入口", () => page.evaluate("!!document.querySelector('#biliscript-script-button')"), timeout);
+    const [setup] = await worker.evaluate(`(async () => {
+      const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
+      return chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [${JSON.stringify([first, second, other])}],
+        func: async conversations => {
+          const saved = await chrome.runtime.sendMessage({ type:"subtitle-cache", op:"put-conversations", conversations });
+          const chat = await chrome.runtime.sendMessage({ type:"ensure-offscreen-chat" });
+          return saved.ok && chat.ensured;
+        }
+      });
+    })()`);
+    assert.equal(setup.result, true);
+    await toggle(page);
+    const original = await attach("打开文摘", t => t.url === panelUrl);
+    await openChat(original.cdp);
+    await check("首个标签页显示视频甲的对话", () => showsChat(original.cdp, first));
+    await page.send("Page.bringToFront");
+    await stopWorker(idle);
+    await switchVideo(page, second);
+    await check("后台重启后原侧栏改为视频乙的对话", () => showsChat(original.cdp, second));
+
+    const { targetId } = await page.send("Target.createTarget", { url: "about:blank" });
+    const { cdp: next } = await attach("第二个标签页", t => t.id === targetId);
+    await loadVideo(next, other);
+    const extra = await attach("第二个文摘", t => t.url === panelUrl && t.id !== original.id);
+    await openChat(extra.cdp);
+    await check("第二个标签页独立显示视频丙的对话", () => showsChat(extra.cdp, other));
+    await next.send("Page.bringToFront");
+    await stopWorker(false);
+    await toggle(next);
+    await check("后台由快捷键唤醒时一次只收起当前文摘", async () => {
+      const remaining = await panels();
+      return remaining.length === 1 && remaining[0].id === original.id;
+    });
+
+    await switchVideo(page, first);
+    await page.send("Page.bringToFront");
+    await check("切回首个标签页后补回隐藏期间的换片", () => showsChat(original.cdp, first));
+    await toggle(page);
+    await check("Alt+B 收起首个标签页的文摘", async () => !(await panels()).length);
+  });
+} finally {
+  await writeEvidence(artifactDir("scenarios/side-panel-navigation"), evidence,
+    { filename: idle ? "idle.json" : "evidence.json" });
+}

@@ -2,9 +2,11 @@ import { logWarn } from "@biliscript/core/shared/logging";
 import { consumeRuntimeLastError, safePostMessage } from "../shared/messaging.js";
 import {
   SIDE_PANEL_PORT_NAME,
+  SIDE_PANEL_RECONNECT,
   type SidePanelIntent,
   type SidePanelPortClientMessage,
   type SidePanelPortHostMessage,
+  type SidePanelReconnectedEvent,
   type SidePanelTabBridgeEvent,
   type SidePanelTabUpdatedEvent
 } from "../shared/side-panel-protocol.js";
@@ -14,7 +16,7 @@ const RECONNECT_BACKOFF_DELAYS_MS = [250, 500, 1000, 2000, 5000] as const;
 const HEALTHY_CONNECTION_MS = 5000;
 
 export type SidePanelIntentListener = (intent: SidePanelIntent) => void;
-export type SidePanelTabUpdatedListener = (event: SidePanelTabUpdatedEvent) => void;
+export type SidePanelTabUpdatedListener = (event: SidePanelTabUpdatedEvent | SidePanelReconnectedEvent) => void;
 export type SidePanelTabEventListener = (event: SidePanelTabBridgeEvent) => void;
 export type SidePanelCloseListener = (reason?: string) => void;
 
@@ -83,6 +85,7 @@ function isHostMessage(value: unknown): value is SidePanelPortHostMessage {
   return (
     type === "side-panel-close" ||
     type === "side-panel-intent" ||
+    type === "side-panel-reconnected" ||
     type === "side-panel-tab-updated" ||
     type === "side-panel-tab-event"
   );
@@ -287,11 +290,11 @@ export async function mountSidePanelHost(
         return;
       }
 
-      if (rawMessage.type === "side-panel-tab-updated") {
+      if (rawMessage.type === "side-panel-tab-updated" || rawMessage.type === "side-panel-reconnected") {
         if (rawMessage.tabId !== tabId) {
           return;
         }
-        currentUrl = rawMessage.url;
+        if (rawMessage.type === "side-panel-tab-updated") currentUrl = rawMessage.url;
         for (const listener of [...tabUpdatedListeners]) {
           listener(rawMessage);
         }
@@ -335,6 +338,7 @@ export async function mountSidePanelHost(
     sendClient({
       type: "side-panel-hello",
       tabId,
+      ...(isReconnect ? { reconnect: true } : {}),
       ...(windowId !== undefined ? { windowId } : {})
     });
 
@@ -359,6 +363,16 @@ export async function mountSidePanelHost(
     }
   };
 
+  const runtimeMessages = globalThis.chrome?.runtime?.onMessage;
+  function onBackgroundStarted(message: unknown, sender: chrome.runtime.MessageSender): void {
+    if (disposed || sender.id !== chrome.runtime.id || sender.tab) return;
+    if (!message || typeof message !== "object" || Reflect.get(message, "type") !== SIDE_PANEL_RECONNECT) return;
+    const previous = port;
+    port = null;
+    previous?.disconnect();
+    tryResumeDisconnectedPort();
+  }
+
   if (tabId > 0 && targetDoc && typeof targetDoc.addEventListener === "function") {
     targetDoc.addEventListener("visibilitychange", tryResumeDisconnectedPort);
   }
@@ -368,6 +382,7 @@ export async function mountSidePanelHost(
 
   if (tabId > 0 && typeof connectPort === "function") {
     connect(false);
+    runtimeMessages?.addListener(onBackgroundStarted);
   }
 
   function dispose(): void {
@@ -376,6 +391,7 @@ export async function mountSidePanelHost(
     }
     disposed = true;
     clearReconnectTimer();
+    runtimeMessages?.removeListener(onBackgroundStarted);
     if (targetDoc && typeof targetDoc.removeEventListener === "function") {
       targetDoc.removeEventListener("visibilitychange", tryResumeDisconnectedPort);
     }

@@ -65,6 +65,7 @@ type QueryStateMessage = Extract<BackgroundMessage, { type: "side-panel-query-st
 type QueryStateReply = (response: BackgroundResponseOf<"side-panel-query-state">) => void;
 type TabEventMessage = Extract<BackgroundMessage, { type: "side-panel-tab-event" }>;
 type TabEventReply = (response: BackgroundResponseOf<"side-panel-tab-event">) => void;
+type PendingPanelRequest = { mode: "open" | "toggle"; intent: SidePanelIntent };
 
 export interface SidePanelController {
   initialize(): Promise<void>;
@@ -157,10 +158,9 @@ function isSidePanelClientMessage(value: unknown): value is SidePanelPortClientM
   }
   const type = Reflect.get(value, "type");
   const tabId = Reflect.get(value, "tabId");
-  return (
-    (type === "side-panel-hello" || type === "side-panel-ready") &&
-    isPositiveTabId(tabId)
-  );
+  if (!isPositiveTabId(tabId)) return false;
+  if (type === "side-panel-ready") return true;
+  return type === "side-panel-hello" && (!("reconnect" in value) || value.reconnect === true);
 }
 
 export function getBrowserSidePanel(): SidePanelApiAdapter | undefined {
@@ -194,7 +194,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
 
   const openPanelPorts = new Map<number, chrome.runtime.Port>();
   const openPanelWindowIds = new Map<number, number>();
-  const pendingIntents = new Map<number, SidePanelIntent>();
+  const pendingIntents = new Map<number, PendingPanelRequest>();
   const enabledTabs = new Set<number>();
   const generalTabs = new Set<number>();
   const disabledVideoTabs = new Set<number>();
@@ -221,7 +221,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
 
   function sendTabStateNotification(tabId: number, open: boolean): void {
     const port = openPanelPorts.get(tabId);
-    const restore = open && port && pendingIntents.get(tabId)?.action === "open";
+    const restore = open && port && pendingIntents.get(tabId)?.intent.action === "open";
     void deps.notifyTabStateChanged(tabId, open).then((migration) => {
       if (restore && migration && openPanelPorts.get(tabId) === port) {
         deliverIntentToOpenPort(tabId, { action: "hydrate-migration", migration });
@@ -291,10 +291,10 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
   function openPanelSync(
     api: SidePanelApiAdapter,
     tabId: number,
-    intent: SidePanelIntent
+    request: PendingPanelRequest
   ): Promise<void> {
     generalTabs.delete(tabId);
-    pendingIntents.set(tabId, intent);
+    pendingIntents.set(tabId, request);
     enabledTabs.add(tabId);
     void Promise.resolve(
       api.setOptions({
@@ -313,7 +313,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       openPromise = Promise.reject(error);
     }
     return openPromise.catch((error) => {
-      if (pendingIntents.get(tabId) === intent) {
+      if (pendingIntents.get(tabId) === request) {
         pendingIntents.delete(tabId);
       }
       warn("[BILISCRIPT] sidePanel.open failed", { tabId, error });
@@ -332,7 +332,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
   }
 
   function flushPendingIntent(tabId: number, port: chrome.runtime.Port): void {
-    const intent = pendingIntents.get(tabId);
+    const intent = pendingIntents.get(tabId)?.intent;
     if (!intent) {
       return;
     }
@@ -478,7 +478,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
 
     const candidateUrl = changeInfo.url ?? tab.url ?? "";
     if (!sidePanelModeEnabled) {
-      if (enabledTabs.has(tabId) || openPanelPorts.has(tabId)) {
+      if (modeInitialized && (enabledTabs.has(tabId) || openPanelPorts.has(tabId))) {
         void applyTabDisabled(api, tabId, "mode-disabled");
       }
       return;
@@ -538,16 +538,21 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     postHostMessage(port, { type: "side-panel-close", reason: "toggle" });
   }
 
-  function executeActionClick(api: SidePanelApiAdapter, tabId: number, tabUrl: string | undefined): void {
+  function toggleFromBrowser(
+    api: SidePanelApiAdapter,
+    tabId: number,
+    tabUrl: string | undefined,
+    source: "action click" | "toggle command"
+  ): void {
     const openPort = openPanelPorts.get(tabId);
     if (openPort) {
       closeFromBrowserAction(api, openPort);
     } else {
       void openPanelSync(api, tabId, {
-        action: "open",
-        ...(tabUrl ? { readerUrl: tabUrl } : {})
+        mode: "toggle",
+        intent: { action: "open", ...(tabUrl ? { readerUrl: tabUrl } : {}) }
       }).catch((error) => {
-        warn("[BILISCRIPT] sidePanel.open failed on action click", error);
+        warn(`[BILISCRIPT] sidePanel.open failed on ${source}`, error);
       });
     }
     void deps.clearUnsupportedPageFeedback?.(tabId).catch(() => {});
@@ -566,7 +571,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     if (pendingMode) {
       void pendingMode.then(() => {
         if (sidePanelModeEnabled) {
-          executeActionClick(api, tabId, tab.url);
+          toggleFromBrowser(api, tabId, tab.url, "action click");
         } else {
           void Promise.resolve(deps.fallbackActionClick?.(tab)).catch(() => {});
         }
@@ -576,7 +581,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     if (!sidePanelModeEnabled) {
       return false;
     }
-    executeActionClick(api, tabId, tab.url);
+    toggleFromBrowser(api, tabId, tab.url, "action click");
     return true;
   }
 
@@ -598,18 +603,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     }
 
     if (spec.commandKind === "toggle") {
-      const openPort = openPanelPorts.get(tabId);
-      if (openPort) {
-        closeFromBrowserAction(api, openPort);
-      } else {
-        void openPanelSync(api, tabId, {
-          action: "open",
-          ...(tabUrl ? { readerUrl: tabUrl } : {})
-        }).catch((error) => {
-          warn("[BILISCRIPT] sidePanel.open failed on toggle command", error);
-        });
-      }
-      void deps.clearUnsupportedPageFeedback?.(tabId).catch(() => {});
+      toggleFromBrowser(api, tabId, tabUrl, "toggle command");
       return "handled";
     }
 
@@ -619,7 +613,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       ...(tabUrl ? { readerUrl: tabUrl } : {})
     };
     if (!deliverIntentToOpenPort(tabId, overviewIntent)) {
-      void openPanelSync(api, tabId, overviewIntent).catch((error) => {
+      void openPanelSync(api, tabId, { mode: "open", intent: overviewIntent }).catch((error) => {
         warn("[BILISCRIPT] sidePanel.open failed on overview command", error);
       });
     }
@@ -731,7 +725,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       sendResponse({ ok: true, alreadyOpen: true });
       return "answered";
     }
-    void openPanelSync(api, tabId, intent).then(
+    void openPanelSync(api, tabId, { mode: "open", intent }).then(
       () => {
         commitEnabledMode();
         if (optimisticColdStart) {
@@ -774,7 +768,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       action: "open",
       ...(tabUrl ? { readerUrl: tabUrl } : {})
     };
-    void openPanelSync(api, tabId, intent).then(
+    void openPanelSync(api, tabId, { mode: "toggle", intent }).then(
       () => {
         if (optimisticColdStart) {
           scheduleColdStartReconcile(api, tabId);
@@ -917,7 +911,15 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
             postHostMessage(port, { type: "side-panel-close", reason: "mode-disabled" });
             return;
           }
+          if (rawMessage.reconnect && pendingIntents.get(nextTabId)?.mode === "toggle") {
+            pendingIntents.delete(nextTabId);
+            postHostMessage(port, { type: "side-panel-close", reason: "toggle" });
+            return;
+          }
           sendTabStateNotification(nextTabId, true);
+          if (rawMessage.reconnect) {
+            postHostMessage(port, { type: "side-panel-reconnected", tabId: nextTabId });
+          }
           flushPendingIntent(nextTabId, port);
         };
 
