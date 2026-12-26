@@ -1104,22 +1104,17 @@ export function enhanceMarkdownCodeBlocks(root: ParentNode): void {
     const doc = resolveNodeDocument(pre);
     const wrapper = doc.createElement("div");
     wrapper.className = "biliscript-md-code";
-    const lang = pre.getAttribute("data-lang")?.trim() || "";
+    const title = pre.getAttribute("data-lang")?.trim() || "代码";
     const getSource = () => pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
     const bar = ensureGraphicCardToolbar(wrapper, {
+      title,
       getSource,
       sweepTarget: wrapper,
       expandLabel: "展开代码",
-      onExpand: trigger => expandGraphic(pre, lang || "代码", trigger, "biliscript-md-code-dialog", getSource)
+      onExpand: trigger => expandGraphic(pre, title, trigger, "biliscript-md-code-dialog", getSource)
     });
     bar.classList.add("biliscript-md-code-bar");
     bar.querySelector(`.${GRAPHIC_COPY_CLASS}`)?.classList.add("biliscript-md-code-copy");
-    if (lang) {
-      const langEl = doc.createElement("span");
-      langEl.className = "biliscript-md-code-lang";
-      langEl.textContent = lang;
-      bar.prepend(langEl);
-    }
     pre.parentNode?.insertBefore(wrapper, pre);
     wrapper.appendChild(pre);
   }

@@ -1,6 +1,7 @@
 import { onActiveHostChange } from "../shared/active-host.js";
 import { isHtmlElement, isTagElement } from "../shared/cross-doc.js";
 import { renderUiIcon } from "./icon-registry.js";
+import { createMarkdownToolbarTitle } from "./graphic-card-shell.js";
 import {
   animateTriggerEnter,
   animateTriggerExit,
@@ -80,6 +81,7 @@ function buildInlineModeGroup(shell: HTMLElement, scroll: HTMLElement, doc: Docu
   if (!tools) {
     tools = doc.createElement("div");
     tools.className = TABLE_TOOLS_CLASS;
+    tools.appendChild(createMarkdownToolbarTitle(doc, "表格"));
     shell.insertBefore(tools, scroll);
   }
   let modeGroup = Array.from(tools.children).find(
@@ -87,7 +89,7 @@ function buildInlineModeGroup(shell: HTMLElement, scroll: HTMLElement, doc: Docu
   ) ?? null;
   if (!modeGroup) {
     modeGroup = createModeGroup(doc);
-    tools.insertBefore(modeGroup, tools.firstChild);
+    tools.insertBefore(modeGroup, tools.querySelector(`.${TABLE_EXPAND_CLASS}`));
   }
   if (!tools.querySelector(`.${TABLE_EXPAND_CLASS}`)) {
     tools.appendChild(createExpandButton(doc, tableOfShell(shell)));

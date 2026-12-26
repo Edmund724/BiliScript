@@ -17,6 +17,7 @@ async function hydrateMermaidNow(root: ParentNode, force: boolean): Promise<void
     const block = pre.parentElement;
     if (block?.getAttribute(MERMAID_BLOCK_ATTR) !== "pending" || !pre.textContent.trim()) continue;
     ensureGraphicCardToolbar(block, {
+      title: "Mermaid 图",
       copyLabel: "复制 Mermaid 源码",
       getSource: () => pre.textContent.trim()
     });

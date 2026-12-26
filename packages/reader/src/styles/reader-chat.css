@@ -21,38 +21,33 @@
     padding-top: 0;
   }
 
-  .markdown-body .biliscript-md-code {
-    position: relative;
-    margin: var(--bs-gap-related) 0 var(--bs-gap-item);
-  }
-
-  .markdown-body .biliscript-md-code-lang,
+  .biliscript-md-toolbar-title,
   .biliscript-md-code-dialog .biliscript-md-svg-dialog-title {
     min-width: 0;
     margin-right: auto;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: var(--biliscript-reader-font-mono);
-    text-transform: lowercase;
+    font-family: var(--biliscript-reader-font-sans);
     color: var(--biliscript-reader-muted);
     font-size: var(--biliscript-font-size-sm);
     font-weight: 400;
+    line-height: 1.4;
+    user-select: none;
   }
 
-  .biliscript-md-code-bar,
-  .biliscript-md-code-dialog .biliscript-md-svg-dialog-header {
-    gap: 0;
+  .biliscript-md-code-lang,
+  .biliscript-md-code-dialog .biliscript-md-svg-dialog-title {
+    font-family: var(--biliscript-reader-font-mono);
+    text-transform: lowercase;
   }
 
-  :is(.biliscript-md-code-bar, .biliscript-md-code-dialog) button {
+  .biliscript-md-code-dialog button {
     flex: 0 0 auto;
-    width: 32px;
-    height: 32px;
   }
 
   @media (pointer: coarse) {
-    :is(.biliscript-md-code-bar, .biliscript-md-code-dialog) button {
+    .biliscript-md-code-dialog button {
       width: 44px;
       height: 44px;
     }
@@ -63,15 +58,21 @@
   }
 
   .biliscript-md-code-copy svg,
+  .biliscript-md-svg .biliscript-md-graphic-copy svg,
   .biliscript-md-code-dialog .biliscript-md-graphic-copy svg {
     width: 14px;
     height: 14px;
   }
 
-  .markdown-body .biliscript-md-code pre {
+  .markdown-body :is(.biliscript-md-code, .biliscript-md-mermaid, .biliscript-md-graphic-card) > pre {
     margin: 0;
     border: 0;
-    border-radius: var(--biliscript-radius-md);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .markdown-body .biliscript-md-code > pre {
+    padding-top: var(--bs-gap-detail);
   }
 
   dialog.biliscript-md-code-dialog {
@@ -1723,6 +1724,7 @@
   }
 
   .chat-msg-assistant .biliscript-md-code,
+  .chat-msg-assistant .biliscript-md-mermaid,
   .chat-msg-assistant pre,
   .chat-msg-assistant .biliscript-md-graphic-card {
     margin: var(--bs-gap-related) 0 var(--biliscript-chat-paragraph-spacing, var(--biliscript-space-md));
@@ -7194,16 +7196,17 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 }
 
 .markdown-body .biliscript-md-table:has(.biliscript-md-table-tools)[data-table-scroll-more="1"]::after {
-  top: calc(32px + var(--bs-gap-detail));
+  top: calc(var(--biliscript-space-sm) + 32px + var(--bs-gap-detail));
+  background: linear-gradient(to right, transparent, var(--biliscript-reader-card));
 }
 
 .markdown-body .biliscript-md-table-tools {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
   gap: var(--bs-gap-related);
-  min-height: 32px;
   margin-bottom: var(--bs-gap-detail);
+}
+
+.markdown-body .biliscript-md-table-tools + .biliscript-md-table-scroll {
+  padding-inline: var(--biliscript-space-md);
 }
 
 .biliscript-md-table-mode-group {

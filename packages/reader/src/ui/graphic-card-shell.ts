@@ -15,12 +15,23 @@ export const GRAPHIC_EXPAND_CLASS = "biliscript-md-graphic-expand";
 
 const GRAPHIC_EXPAND_ICON = renderUiIcon("expand");
 
-export interface GraphicCardToolbarOptions {
+interface GraphicCopyOptions {
   getSource: () => string;
   copyLabel?: string;
   sweepTarget?: HTMLElement;
+}
+
+export interface GraphicCardToolbarOptions extends GraphicCopyOptions {
+  title: string;
   onExpand?: (trigger: HTMLButtonElement) => void;
   expandLabel?: string;
+}
+
+export function createMarkdownToolbarTitle(doc: Document, text: string): HTMLSpanElement {
+  const title = doc.createElement("span");
+  title.className = "biliscript-md-toolbar-title";
+  title.textContent = text;
+  return title;
 }
 
 function createExpandButton(
@@ -59,7 +70,9 @@ export function ensureGraphicCardToolbar(
 
   const tools = doc.createElement("div");
   tools.className = GRAPHIC_TOOLS_CLASS;
-  tools.append(createCopyButton(doc, options));
+  const title = createMarkdownToolbarTitle(doc, options.title);
+  if (block.classList.contains("biliscript-md-code")) title.classList.add("biliscript-md-code-lang");
+  tools.append(title, createCopyButton(doc, options));
   if (options.onExpand) {
     tools.append(createExpandButton(doc, expandLabel, options.onExpand));
   }
@@ -67,7 +80,7 @@ export function ensureGraphicCardToolbar(
   return tools;
 }
 
-function createCopyButton(doc: Document, options: GraphicCardToolbarOptions): HTMLButtonElement {
+function createCopyButton(doc: Document, options: GraphicCopyOptions): HTMLButtonElement {
   const copyLabel = options.copyLabel ?? "复制代码";
   const copyBtn = doc.createElement("button");
   copyBtn.type = "button";

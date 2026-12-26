@@ -37,6 +37,7 @@ import { addWidgetRepair, getWidgetParameters, setWidgetParameters, updateWidget
 import { buildWidgetSandboxDocument } from "./widget-sandbox-doc.js";
 
 const WIDGET_STAGE_CLASS = "biliscript-md-widget-stage";
+const WIDGET_TITLE = "交互工具";
 const WIDGET_FRAME_CLASS = "biliscript-md-widget-frame";
 const WIDGET_FALLBACK_CLASS = "biliscript-md-widget-fallback";
 const WIDGET_HIBERNATED_CLASS = "biliscript-md-widget-hibernated";
@@ -391,6 +392,7 @@ function hibernateWidgetInstance(widgetId: string): void {
   }
   appendHibernatedPlaceholder(block, lockedHeight);
   ensureGraphicCardToolbar(block, {
+    title: WIDGET_TITLE,
     getSource: () => readWidgetSource(block)
   });
   observeWidgetLifecycle(block);
@@ -449,6 +451,7 @@ function markWidgetFallback(block: Element, message: string, detail = ""): void 
   block.appendChild(note);
   block.setAttribute(WIDGET_BLOCK_ATTR, "error");
   ensureGraphicCardToolbar(block, {
+    title: WIDGET_TITLE,
     getSource: () => readWidgetSource(block)
   });
 }
@@ -588,9 +591,10 @@ function handleWidgetMessageEvent(event: MessageEvent): void {
     const stage = record.iframe.parentElement;
     if (stage && !record.block.querySelector(".biliscript-md-graphic-expand")) {
       const toolbar = ensureGraphicCardToolbar(record.block, {
+        title: WIDGET_TITLE,
         getSource: () => readWidgetSource(record.block),
         expandLabel: "放大交互工具",
-        onExpand: trigger => expandGraphic(stage, "交互工具", trigger, "biliscript-widget-dialog")
+        onExpand: trigger => expandGraphic(stage, WIDGET_TITLE, trigger, "biliscript-widget-dialog")
       });
       toolbar.querySelector(".biliscript-md-graphic-expand")?.setAttribute("aria-haspopup", "dialog");
     }

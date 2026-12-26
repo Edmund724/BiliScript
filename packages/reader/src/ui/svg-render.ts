@@ -15,6 +15,7 @@ import {
 } from "./trigger-motion.js";
 
 const SVG_STAGE_CLASS = "biliscript-md-svg-stage";
+const SVG_TITLE = "矢量图";
 const SVG_FALLBACK_CLASS = "biliscript-md-svg-fallback";
 const SVG_DIALOG_CLASS = "biliscript-md-svg-dialog";
 const SVG_FALLBACK_MESSAGE = "SVG 渲染失败，已显示源码";
@@ -196,7 +197,7 @@ function openSvgDialog(block: Element, trigger?: HTMLElement): void {
   const title = doc.createElement("h1");
   title.id = titleId;
   title.className = "biliscript-md-svg-dialog-title";
-  title.textContent = "矢量图";
+  title.textContent = SVG_TITLE;
 
   const close = doc.createElement("button");
   close.type = "button";
@@ -280,6 +281,7 @@ function mountSvg(block: Element, svgElement: SVGSVGElement): void {
   tightenSvgViewBox(svgElement);
   block.setAttribute(SVG_BLOCK_ATTR, "done");
   ensureGraphicCardToolbar(block, {
+    title: SVG_TITLE,
     getSource: () => readSvgSource(block),
     expandLabel: "展开矢量图",
     onExpand: (trigger) => openSvgDialog(block, trigger)
@@ -296,6 +298,7 @@ function markSvgError(block: Element): void {
   block.appendChild(note);
   block.setAttribute(SVG_BLOCK_ATTR, "error");
   ensureGraphicCardToolbar(block, {
+    title: SVG_TITLE,
     getSource: () => readSvgSource(block)
   });
 }
