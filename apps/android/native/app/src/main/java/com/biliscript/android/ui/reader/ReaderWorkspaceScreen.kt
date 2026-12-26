@@ -110,7 +110,6 @@ import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.findActivity
-import com.biliscript.android.ui.richmedia.RichMediaSandboxEngine
 import com.biliscript.android.ui.settings.SettingsSection
 import com.biliscript.android.ui.share.CompanionInlineHandleWidth
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -199,10 +198,6 @@ internal fun ReaderWorkspaceScreen(
     val sessionObserver by rememberUpdatedState(LocalReaderSessionObserver.current)
     val conversationTextObserver by rememberUpdatedState(LocalReaderConversationTextObserver.current)
     val navigationMutex = LocalReaderNavigationMutex.current
-
-    LaunchedEffect(Unit) {
-        RichMediaSandboxEngine.prewarm(context)
-    }
 
     val ownsController = controller == null
     var savedSession by rememberSaveable(stateSaver = ReaderSessionState.Saver) {
