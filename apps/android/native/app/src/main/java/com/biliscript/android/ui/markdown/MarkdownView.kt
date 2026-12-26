@@ -1,8 +1,5 @@
 package com.biliscript.android.ui.markdown
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -18,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -47,9 +43,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -57,6 +50,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
+import com.biliscript.android.ui.SourceCopyButton
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
 import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -66,7 +60,6 @@ import com.biliscript.android.ui.theme.readingBody
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.codeTextStyle
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.tabularNumberStyle
@@ -483,18 +476,8 @@ internal fun CodeBlockView(
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
-    val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
-    var copied by remember(code) { mutableStateOf(false) }
     var expanded by rememberSaveable(language) { mutableStateOf(false) }
     val collapsible = remember(code) { code.lineSequence().drop(CODE_PREVIEW_LINES).any() }
-
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1800L)
-            copied = false
-        }
-    }
 
     val highlighted = if (closed) {
         remember(code, language, colors) { highlightCodeSyntax(code, language, colors) }
@@ -557,35 +540,12 @@ internal fun CodeBlockView(
                         }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (copied) {
-                            Text(
-                                text = "已复制",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.success,
-                                maxLines = 1
-                            )
-                            Spacer(modifier = Modifier.width(BiliScriptSpacing.detail))
-                        }
-                        BiliTouchIconButton(
-                            onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    ?: return@BiliTouchIconButton
-                                clipboard.setPrimaryClip(ClipData.newPlainText(languageBadge, code))
-                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                                copied = true
-                            },
-                            contentDescription = if (copied) "已复制代码" else "复制代码",
-                            tint = if (copied) colors.success else colors.textSecondary,
-                            modifier = Modifier.testTag(TAG_MARKDOWN_CODE_COPY)
-                        ) {
-                            Icon(
-                                painter = painterResource(if (copied) R.drawable.ms_check else R.drawable.ms_content_copy),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                    SourceCopyButton(
+                        source = code,
+                        clipLabel = languageBadge,
+                        actionLabel = "复制代码",
+                        modifier = Modifier.testTag(TAG_MARKDOWN_CODE_COPY)
+                    )
                 }
             }
 

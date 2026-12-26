@@ -37,9 +37,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
+import com.biliscript.android.ui.SourceCopyButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -59,7 +61,7 @@ const val TAG_RICH_MEDIA_FALLBACK = "rich_media_fallback"
 private sealed interface RichMediaRenderState {
     data object Loading : RichMediaRenderState
     data class Ready(val bitmap: Bitmap) : RichMediaRenderState
-    data class Failed(val message: String) : RichMediaRenderState
+    data object Failed : RichMediaRenderState
 }
 
 @Composable
@@ -122,122 +124,82 @@ fun RichMediaBlockCard(
             )
             renderState = result.fold(
                 onSuccess = { RichMediaRenderState.Ready(it) },
-                onFailure = { err ->
-                    RichMediaRenderState.Failed(err.message?.takeIf { it.isNotBlank() } ?: "渲染失败")
-                }
+                onFailure = { RichMediaRenderState.Failed }
             )
         }
 
-        val expandable = spec.kind == RichMediaKind.MERMAID || spec.kind == RichMediaKind.SVG
+        val state = renderState
+        if (state is RichMediaRenderState.Loading) {
+            StreamingRichMediaSkeleton(spec, cardShape, cardBorder, statusLabel = "渲染中")
+            return@BoxWithConstraints
+        }
 
-        when (val state = renderState) {
-            RichMediaRenderState.Loading -> {
-                StreamingRichMediaSkeleton(
-                    spec = spec,
-                    shape = cardShape,
-                    border = cardBorder,
-                    statusLabel = "渲染中"
+        val bitmap = (state as? RichMediaRenderState.Ready)?.bitmap
+        if (spec.kind == RichMediaKind.MATH) {
+            if (bitmap == null) {
+                RichMediaFallback(spec)
+            } else {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "公式 ${spec.source}",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(bitmap.width.toFloat() / bitmap.height)
+                        .testTag(TAG_RICH_MEDIA_IMAGE)
                 )
             }
+            return@BoxWithConstraints
+        }
 
-            is RichMediaRenderState.Ready -> {
-                val bitmap = state.bitmap
-                val ratio = if (bitmap.height > 0) {
-                    (bitmap.width.toFloat() / bitmap.height.toFloat()).coerceIn(0.2f, 8f)
-                } else {
-                    2f
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .biliSurfaceShadow(cornerRadius = cardRadius)
+                .testTag("rich_media_card_${spec.kind.wireName()}"),
+            shape = cardShape,
+            color = colors.card,
+            contentColor = colors.textPrimary,
+            border = cardBorder
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val openAction = { image: Bitmap ->
+                    if (onOpenFullscreen != null) onOpenFullscreen(image, spec) else fullscreenBitmap = image
                 }
-                val openAction = {
-                    if (onOpenFullscreen != null) {
-                        onOpenFullscreen(bitmap, spec)
-                    } else {
-                        fullscreenBitmap = bitmap
+                if (spec.kind == RichMediaKind.MERMAID && spec.source.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = BiliScriptSpacing.detail),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SourceCopyButton(spec.source, "Mermaid", "复制 Mermaid 源码")
+                        if (bitmap != null) ExpandGraphicButton(spec) { openAction(bitmap) }
                     }
                 }
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .biliSurfaceShadow(cornerRadius = cardRadius)
-                        .testTag("rich_media_card_${spec.kind.wireName()}"),
-                    shape = cardShape,
-                    color = colors.card,
-                    contentColor = colors.textPrimary,
-                    border = cardBorder,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = spec.kind.displayLabel(),
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 360.dp)
-                                .aspectRatio(ratio, matchHeightConstraintsFirst = false)
-                                .let { base ->
-                                    if (expandable) {
-                                        base.clickable(
-                                            role = Role.Button,
-                                            onClickLabel = "全屏查看${spec.kind.displayLabel()}",
-                                            onClick = openAction
-                                        )
-                                    } else {
-                                        base
-                                    }
-                                }
-                                .testTag(TAG_RICH_MEDIA_IMAGE)
-                        )
-                        if (expandable) {
-                            BiliTouchIconButton(
-                                onClick = openAction,
-                                contentDescription = "全屏查看${spec.kind.displayLabel()}",
-                                tint = colors.textSecondary,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(BiliScriptSpacing.detail)
-                                    .testTag(TAG_RICH_MEDIA_EXPAND)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ms_open_in_full),
-                                    contentDescription = null
-                                )
-                            }
-                        }
-                    }
+                if (bitmap == null) {
+                    RichMediaFallback(spec, Modifier.padding(BiliScriptSpacing.item))
+                    return@Column
                 }
-            }
-
-            is RichMediaRenderState.Failed -> {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .biliSurfaceShadow(cornerRadius = cardRadius)
-                        .testTag(TAG_RICH_MEDIA_FALLBACK),
-                    shape = cardShape,
-                    color = colors.card,
-                    contentColor = colors.textPrimary,
-                    border = cardBorder,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp
-                ) {
-                    Column(
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = spec.kind.displayLabel(),
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(BiliScriptSpacing.item),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                    ) {
-                        BiliStatusDot(
-                            label = "${spec.kind.displayLabel()}渲染失败，已显示源码",
-                            tone = BiliStatusTone.WARN
-                        )
-                        Text(
-                            text = spec.source,
-                            style = codeTextStyle(MaterialTheme.typography.bodySmall),
-                            color = colors.textSecondary,
-                            maxLines = 8,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                            .heightIn(max = 360.dp)
+                            .aspectRatio((bitmap.width.toFloat() / bitmap.height).coerceIn(0.2f, 8f))
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "全屏查看${spec.kind.displayLabel()}",
+                                onClick = { openAction(bitmap) }
+                            )
+                            .testTag(TAG_RICH_MEDIA_IMAGE)
+                    )
+                    if (spec.kind == RichMediaKind.SVG) {
+                        Box(Modifier.align(Alignment.TopEnd).padding(BiliScriptSpacing.detail)) {
+                            ExpandGraphicButton(spec) { openAction(bitmap) }
+                        }
                     }
                 }
             }
@@ -255,6 +217,38 @@ fun RichMediaBlockCard(
 }
 
 @Composable
+private fun ExpandGraphicButton(spec: RichMediaBlockSpec, onClick: () -> Unit) {
+    BiliTouchIconButton(
+        onClick = onClick,
+        contentDescription = "全屏查看${spec.kind.displayLabel()}",
+        tint = BiliScriptTheme.colors.textSecondary,
+        modifier = Modifier.testTag(TAG_RICH_MEDIA_EXPAND)
+    ) {
+        Icon(painter = painterResource(R.drawable.ms_open_in_full), contentDescription = null)
+    }
+}
+
+@Composable
+private fun RichMediaFallback(spec: RichMediaBlockSpec, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.fillMaxWidth().testTag(TAG_RICH_MEDIA_FALLBACK),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+    ) {
+        BiliStatusDot(
+            label = "${spec.kind.displayLabel()}渲染失败，已显示源码",
+            tone = BiliStatusTone.WARN
+        )
+        Text(
+            text = spec.source,
+            style = codeTextStyle(MaterialTheme.typography.bodySmall),
+            color = BiliScriptTheme.colors.textSecondary,
+            maxLines = 8,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun StreamingRichMediaSkeleton(
     spec: RichMediaBlockSpec,
     shape: RoundedCornerShape,
@@ -263,6 +257,18 @@ private fun StreamingRichMediaSkeleton(
     statusLabel: String = "生成中"
 ) {
     val colors = BiliScriptTheme.colors
+    if (spec.kind == RichMediaKind.MATH) {
+        Text(
+            text = spec.source.ifBlank { "…" },
+            modifier = modifier.fillMaxWidth().testTag(TAG_RICH_MEDIA_SKELETON),
+            textAlign = TextAlign.Center,
+            style = codeTextStyle(MaterialTheme.typography.bodySmall),
+            color = colors.textSecondary,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis
+        )
+        return
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()

@@ -65,8 +65,6 @@ function applyTheme(theme: RichMediaThemePayload, maxWidthCss: number): void {
   root.style.setProperty("--rm-line-height", String(theme.bodyLineHeight / theme.bodySize));
   root.style.setProperty("--rm-caption-size", `${theme.captionSize}px`);
   root.style.setProperty("--rm-max-width", `${maxWidthCss}px`);
-  document.body.style.background = theme.card || "#ffffff";
-  document.body.style.color = theme.textPrimary || "#14171c";
 }
 
 function parseViewBoxWidth(viewBox: string | null): number | null {
@@ -244,6 +242,7 @@ async function renderBlock(requestId: string, payloadJson: string): Promise<void
   const maxWidthCss = Math.max(MIN_WIDTH_CSS, Math.floor(maxWidthPx / dpr));
 
   applyTheme(payload.theme, maxWidthCss);
+  stage.dataset.kind = payload.kind;
   stage.replaceChildren();
   const stageStyle = getComputedStyle(stage);
   const stagePadding = Number.parseFloat(stageStyle.paddingLeft) + Number.parseFloat(stageStyle.paddingRight);

@@ -1,15 +1,25 @@
 package com.biliscript.android
 
+import android.content.ClipboardManager
+import android.content.ComponentCallbacks2
+import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.unit.dp
@@ -18,6 +28,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.markdown.MarkdownBlock
+import com.biliscript.android.ui.markdown.MarkdownView
 import com.biliscript.android.ui.markdown.parseMarkdownBlocks
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
 import com.biliscript.android.ui.richmedia.RichMediaBlockSpec
@@ -28,6 +39,7 @@ import com.biliscript.android.ui.richmedia.RichMediaUrlPolicy
 import com.biliscript.android.ui.richmedia.TAG_FULLSCREEN_RICH_MEDIA_CLOSE
 import com.biliscript.android.ui.richmedia.TAG_FULLSCREEN_RICH_MEDIA_DIALOG
 import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_EXPAND
+import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_FALLBACK
 import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_IMAGE
 import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_SKELETON
 import com.biliscript.android.ui.richmedia.hasComplexInlineMath
@@ -39,8 +51,6 @@ import com.biliscript.android.ui.theme.BiliScriptTypography
 import com.biliscript.android.ui.theme.EditorialLightColors
 import com.biliscript.android.ui.theme.FlymeDarkColors
 import com.biliscript.android.ui.theme.FlymeLightColors
-import android.content.ComponentCallbacks2
-import android.graphics.Bitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -129,6 +139,10 @@ class RichMediaSandboxTest {
         val mathFirst = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, flymeLight).getOrThrow()
         assertTrue(mathFirst.width > 0)
         assertTrue(mathFirst.height > 0)
+        assertEquals(android.graphics.Color.TRANSPARENT, mathFirst.getPixel(0, 0))
+        val pixels = IntArray(mathFirst.width * mathFirst.height)
+        mathFirst.getPixels(pixels, 0, mathFirst.width, 0, 0, mathFirst.width, mathFirst.height)
+        assertTrue(pixels.any { it ushr 24 > 0 })
         assertEquals(1, RichMediaSandboxEngine.renderCount)
         assertEquals(0, RichMediaSandboxEngine.cacheHitCount)
 
@@ -147,10 +161,12 @@ class RichMediaSandboxTest {
 
         val mathDark = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, flymeDark).getOrThrow()
         assertTrue(mathDark.width > 0 && mathDark.height > 0)
+        assertEquals(android.graphics.Color.TRANSPARENT, mathDark.getPixel(0, 0))
         assertEquals(2, RichMediaSandboxEngine.renderCount)
 
         val mathEditorial = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, editorialLight).getOrThrow()
         assertTrue(mathEditorial.width > 0 && mathEditorial.height > 0)
+        assertEquals(android.graphics.Color.TRANSPARENT, mathEditorial.getPixel(0, 0))
         assertEquals(3, RichMediaSandboxEngine.renderCount)
 
         val mathLarge = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, flymeLargeFont).getOrThrow()
@@ -165,6 +181,7 @@ class RichMediaSandboxTest {
         val mermaidBmp = RichMediaSandboxEngine.renderSnapshot(context, mermaidSpec, 720, flymeLight).getOrThrow()
         assertTrue(mermaidBmp.width > 0)
         assertTrue(mermaidBmp.height > 0)
+        assertEquals(android.graphics.Color.parseColor(flymeLight.cardHex), mermaidBmp.getPixel(0, 0))
 
         val sequenceSpec = mermaidSpec.copy(source = "sequenceDiagram\n  读者->>助手: 读取字幕\n  助手-->>读者: 返回章节")
         val sequenceBmp = RichMediaSandboxEngine.renderSnapshot(context, sequenceSpec, 360, flymeDark).getOrThrow()
@@ -348,7 +365,70 @@ class RichMediaSandboxTest {
         }
 
         composeRule.onNodeWithTag(TAG_RICH_MEDIA_SKELETON).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("复制 Mermaid 源码").assertDoesNotExist()
         assertEquals(0, RichMediaSandboxEngine.renderCount)
+    }
+
+    @Test
+    fun blockEquationIsCenteredOnTheReadingCanvas() {
+        val formula = """\sum_{k=0}^{255} k = \frac{255 \times 256}{2} = 32640"""
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                Box(Modifier.width(340.dp).background(BiliScriptTheme.colors.canvas)) {
+                    MarkdownView("\$\$${formula}\$\$")
+                }
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 15_000L) {
+            composeRule.onAllNodesWithTag(TAG_RICH_MEDIA_IMAGE).fetchSemanticsNodes().isNotEmpty()
+        }
+        val image = composeRule.onNodeWithTag(TAG_RICH_MEDIA_IMAGE).captureToImage().asAndroidBitmap()
+        val pixels = IntArray(image.width * image.height)
+        image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+        val canvas = FlymeLightColors.canvas.toArgb()
+        val ink = pixels.indices.filter { pixels[it] != canvas }
+        assertTrue("公式不可为空", ink.isNotEmpty())
+        val left = ink.minOf { it % image.width }
+        val right = image.width - 1 - ink.maxOf { it % image.width }
+        assertTrue("公式两侧应露出正文底色", minOf(left, right) > image.width / 12)
+        assertEquals("公式左右留白", left.toDouble(), right.toDouble(), image.width * 0.04)
+    }
+
+    @Test
+    fun mermaidCopiesSourceIndependentlyOfFullscreen() {
+        val source = "%% 注释\nflowchart TD\n  A[输入] --> B[结果]"
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                MarkdownView("```mermaid\n$source\n```")
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 15_000L) {
+            composeRule.onAllNodesWithTag(TAG_RICH_MEDIA_IMAGE).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription("复制 Mermaid 源码").performTouchInput { click() }
+        val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+        assertEquals(source, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        composeRule.onNodeWithTag(TAG_FULLSCREEN_RICH_MEDIA_DIALOG).assertDoesNotExist()
+        composeRule.onNodeWithTag(TAG_RICH_MEDIA_EXPAND).performClick()
+        composeRule.onNodeWithTag(TAG_FULLSCREEN_RICH_MEDIA_DIALOG).assertIsDisplayed()
+        composeRule.onNodeWithTag(TAG_FULLSCREEN_RICH_MEDIA_CLOSE).performClick()
+    }
+
+    @Test
+    fun unsupportedMermaidCopiesFullSourceBeyondPreview() {
+        val source = "pie\n" + "  \"分类\" : 1\n".repeat(10) + "  \"其他\" : 2"
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.DARK, palette = ReaderPalette.EDITORIAL) {
+                MarkdownView("```mermaid\n$source\n```")
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 15_000L) {
+            composeRule.onAllNodesWithTag(TAG_RICH_MEDIA_FALLBACK).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription("复制 Mermaid 源码").performTouchInput { click() }
+        val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+        assertEquals(source, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        composeRule.onNodeWithTag(TAG_RICH_MEDIA_EXPAND).assertDoesNotExist()
     }
 
     @Test

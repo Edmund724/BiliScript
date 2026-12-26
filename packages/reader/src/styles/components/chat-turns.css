@@ -3,6 +3,7 @@
     --bs-turn-rail-width: 32px;
   }
 
+  .biliscript-md-mermaid .biliscript-md-graphic-tools,
   .biliscript-md-widget .biliscript-md-graphic-tools {
     padding-inline-end: var(--bs-turn-rail-width);
   }

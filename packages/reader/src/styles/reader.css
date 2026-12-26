@@ -3027,6 +3027,7 @@
     overflow-wrap: anywhere;
   }
 
+  .biliscript-md-mermaid .biliscript-md-graphic-copy,
   .biliscript-md-widget :is(.biliscript-md-graphic-expand, .biliscript-md-graphic-copy),
   .biliscript-nw-diagram .biliscript-md-graphic-expand,
   :is(.biliscript-nw-dialog, .biliscript-widget-dialog) .biliscript-md-svg-dialog-close {
@@ -3035,6 +3036,7 @@
     height: 32px;
   }
 
+  .biliscript-md-mermaid .biliscript-md-graphic-copy svg,
   .biliscript-md-widget :is(.biliscript-md-graphic-expand, .biliscript-md-graphic-copy) svg,
   .biliscript-nw-diagram .biliscript-md-graphic-expand svg,
   :is(.biliscript-nw-dialog, .biliscript-widget-dialog) .biliscript-md-svg-dialog-close svg {
@@ -3321,6 +3323,7 @@
   }
 
   @media (pointer: coarse) {
+    .biliscript-md-mermaid .biliscript-md-graphic-copy,
     .biliscript-md-widget button,
     .biliscript-nw-content :is(button, input),
     .biliscript-nw-diagram .biliscript-md-graphic-expand,

@@ -1,7 +1,8 @@
 import { state } from "../state/page-state.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
 import { logWarnAlways } from "@biliscript/core/shared/logging";
-import { MERMAID_BLOCK_ATTR } from "./markdown-block-constants.js";
+import { ensureGraphicCardToolbar } from "./graphic-card-shell.js";
+import { MERMAID_BLOCK_ATTR, MERMAID_SOURCE_SELECTOR } from "./markdown-block-constants.js";
 import type { HydrateMermaidOptions } from "./mermaid-render.js";
 import { createBlockViewportHydrator } from "./viewport-hydrate.js";
 
@@ -12,6 +13,14 @@ interface MermaidRenderModule {
 const loader = createLazyLoader<MermaidRenderModule>(() => import("./mermaid-render.js"));
 
 async function hydrateMermaidNow(root: ParentNode, force: boolean): Promise<void> {
+  for (const pre of root.querySelectorAll(MERMAID_SOURCE_SELECTOR)) {
+    const block = pre.parentElement;
+    if (block?.getAttribute(MERMAID_BLOCK_ATTR) !== "pending" || !pre.textContent.trim()) continue;
+    ensureGraphicCardToolbar(block, {
+      copyLabel: "复制 Mermaid 源码",
+      getSource: () => pre.textContent.trim()
+    });
+  }
   try {
     const module = await loader.load();
     await module.hydrateMermaidPlaceholders(root, { theme: state.reader.readingTheme === "dark" ? "dark" : "light", force });

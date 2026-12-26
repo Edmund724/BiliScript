@@ -141,7 +141,11 @@ object RichMediaSandboxEngine {
                     val outcomeDeferred = CompletableDeferred<BlockRenderOutcome>()
                     pendingRenders[requestId] = outcomeDeferred
 
-                    val cardBgColor = parseCssColor(theme.cardHex, if (theme.isDark) 0xFF181B1F.toInt() else 0xFFFFFFFF.toInt())
+                    val backgroundColor = if (spec.kind == RichMediaKind.MATH) {
+                        AndroidColor.TRANSPARENT
+                    } else {
+                        parseCssColor(theme.cardHex, if (theme.isDark) 0xFF181B1F.toInt() else 0xFFFFFFFF.toInt())
+                    }
                     val payload = JSONObject().apply {
                         put("kind", spec.kind.wireName())
                         put("source", spec.source)
@@ -153,7 +157,7 @@ object RichMediaSandboxEngine {
                         withContext(Dispatchers.Main) {
                             webView.onResume()
                             val initialHeightPx = safeWidthPx.coerceIn(600, 1400)
-                            webView.setBackgroundColor(cardBgColor)
+                            webView.setBackgroundColor(backgroundColor)
                             layoutOffscreen(webView, safeWidthPx, initialHeightPx)
                             val script =
                                 "window.__biliscriptRenderBlock(${JSONObject.quote(requestId)}, ${JSONObject.quote(payload.toString())});"
@@ -167,7 +171,7 @@ object RichMediaSandboxEngine {
 
                         val targetW = outcome.width.coerceIn(MIN_CAPTURE_EDGE_PX, MAX_CAPTURE_WIDTH_PX)
                         val targetH = outcome.height.coerceIn(MIN_CAPTURE_EDGE_PX, MAX_CAPTURE_HEIGHT_PX)
-                        val bitmap = captureWebViewBitmap(webView, targetW, targetH, cardBgColor)
+                        val bitmap = captureWebViewBitmap(webView, targetW, targetH, backgroundColor)
                         cache.put(cacheKey, bitmap)
                         rendersExecuted.incrementAndGet()
                         Result.success(bitmap)

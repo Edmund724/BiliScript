@@ -55,16 +55,14 @@ self.addEventListener("fetch", (event) => {
 });
 `;
 
-const FLOWCHART_MARKDOWN = [
-  "```mermaid",
-  "flowchart LR",
-  "  A[经典脚本] --> B[零告警]",
-  "```",
-  ""
-];
+const FLOWCHART_SOURCE = "flowchart LR\n  A[经典脚本] --> B[零告警]";
+const INVALID_MERMAID_SOURCE = "flowchart TD\n  A[未闭合";
+const FLOWCHART_MARKDOWN = ["```mermaid", FLOWCHART_SOURCE, "```", ""];
 
 const AI_MERMAID_MATH_MARKDOWN = [
   "受控页面下的 Mermaid 与 KaTeX 渲染验证：",
+  "",
+  "$$\\sum_{k=0}^{255} k = \\frac{255 \\times 256}{2} = 32640$$",
   "",
   ...FLOWCHART_MARKDOWN,
   "```mermaid",
@@ -75,11 +73,8 @@ const AI_MERMAID_MATH_MARKDOWN = [
   "",
   ...FLOWCHART_MARKDOWN,
   "```mermaid",
-  "flowchart TD",
-  "  A[未闭合",
-  "```",
-  "",
-  "$$E = mc^2$$"
+  INVALID_MERMAID_SOURCE,
+  "```"
 ].join("\n");
 
 function parseCliArgs(argv) {
@@ -744,11 +739,14 @@ async function hitAndClick(cdp, sessionId, label, selector) {
     `命中目标 ${label}`,
     async () => {
       const value = await cdp.evaluate(
-        `(() => {
+        `(async () => {
           const el = document.querySelector(${JSON.stringify(selector)});
           if (!el) return null;
-          el.scrollIntoView({ block: "center", inline: "nearest" });
+          el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+          const before = el.getBoundingClientRect();
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const r = el.getBoundingClientRect();
+          if (!el.isConnected || before.x !== r.x || before.y !== r.y) return null;
           if (!(r.width > 0 && r.height > 0)) return { blocked: "zero-size", w: r.width, h: r.height };
           const x = Math.round(r.left + r.width / 2);
           const y = Math.round(r.top + r.height / 2);
@@ -769,6 +767,19 @@ async function hitAndClick(cdp, sessionId, label, selector) {
   await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", buttons: 1, clickCount: 1 }, sessionId || undefined);
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", buttons: 0, clickCount: 1 }, sessionId || undefined);
   return point;
+}
+
+async function verifyMermaidCopy(cdp, site, state, source) {
+  const selector = `#biliscript-reading-chat-messages [data-biliscript-mermaid="${state}"] .biliscript-md-graphic-copy`;
+  const point = await hitAndClick(cdp, null, `${site}-mermaid-copy-${state}`, selector + '[aria-label="复制 Mermaid 源码"]');
+  await waitFor(
+    `${site} Mermaid ${state} 复制成功反馈`,
+    () => cdp.evaluate(`document.querySelector(${JSON.stringify(selector)})?.classList.contains("is-copied")`),
+    { timeoutMs: 5000, intervalMs: 100 }
+  );
+  const copied = await cdp.evaluate(`navigator.clipboard.readText().then(text =>
+    text.replaceAll("\\r\\n", "\\n") === ${JSON.stringify(source)})`);
+  check(`${site}.mermaid-copy-${state}`, copied && point.w >= 32 && point.h >= 32, point);
 }
 
 async function fillChatInput(pageCdp, text) {
@@ -1006,8 +1017,10 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
         if (!container) return null;
         const [flow, sequence, copy] = container.querySelectorAll('[data-biliscript-mermaid="done"] .biliscript-md-mermaid-svg svg');
         const fallback = container.querySelector('[data-biliscript-mermaid="error"] .biliscript-md-mermaid-src code');
-        const mathDone = container.querySelector('[data-biliscript-math-status="done"] .katex math');
+        const mathDone = container.querySelector('[data-biliscript-math-status="done"] .katex');
         if (!flow || !sequence || !copy || !fallback || !mathDone) return null;
+        const equation = mathDone.getBoundingClientRect();
+        const block = mathDone.parentElement.getBoundingClientRect();
         const sizes = [flow, sequence, copy].map(svg => {
           const { width, height } = svg.getBoundingClientRect();
           return { w: Math.round(width), h: Math.round(height) };
@@ -1020,7 +1033,9 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
           independentCopy: flow.id !== copy.id && flow.textContent === copy.textContent,
           fallback: fallback.textContent.includes("未闭合"),
           theme: flow.closest("[data-biliscript-mermaid-theme]").dataset.biliscriptMermaidTheme,
-          mathTag: mathDone.tagName.toLowerCase(),
+          mathCentered: equation.width > 0 && equation.width < block.width &&
+            Math.abs(equation.left - block.left - (block.right - equation.right)) <= 2,
+          fraction: Boolean(mathDone.querySelector("math mfrac")),
           mathText: mathDone.textContent?.trim() || ""
         };
       })()`);
@@ -1033,7 +1048,7 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
   check(
     `${site}.mermaid-and-katex-lazy-render`,
     Boolean(lazyRenderState?.diagramLabels && lazyRenderState.independentCopy && lazyRenderState.fallback &&
-      lazyRenderState.mathTag === "math" && mermaidInjected && mathInjected),
+      lazyRenderState.mathCentered && lazyRenderState.fraction && mermaidInjected && mathInjected),
     { lazyRenderState, mermaidInjected, mathInjected }
   );
   await screenshot(page.cdp, path.join(OUT_DIR, `${site}-02-mermaid-katex.png`));
@@ -1046,6 +1061,13 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
     { timeoutMs: 10000, intervalMs: 150 }
   );
   check(`${site}.mermaid-theme`, themed, { nextTheme });
+
+  await browserCdp.send("Browser.grantPermissions", {
+    origin: new URL(targetUrl).origin,
+    permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"]
+  });
+  await verifyMermaidCopy(page.cdp, site, "done", FLOWCHART_SOURCE);
+  await verifyMermaidCopy(page.cdp, site, "error", INVALID_MERMAID_SOURCE);
 
   const prevChildIds = tracker.snapshotActiveIds();
   await hitAndClick(page.cdp, null, `${site}-detach-btn`, "#biliscript-reading-detach-btn");
