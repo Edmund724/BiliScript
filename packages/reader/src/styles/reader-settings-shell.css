@@ -22,7 +22,7 @@
     background: var(--biliscript-reader-overlay-bg, var(--biliscript-reader-surface));
     -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(180%));
     backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(180%));
-    padding: var(--biliscript-space-lg);
+    padding: 0 var(--biliscript-space-lg) var(--biliscript-space-lg);
   }
 
   .biliscript-reading-settings-panel[hidden] {
@@ -125,8 +125,7 @@
   }
 
   .biliscript-settings-nav-bar {
-    top: -12px;
-    margin: calc(-1 * var(--biliscript-space-md)) calc(-1 * var(--bs-gutter)) 0;
+    margin: 0 calc(-1 * var(--bs-gutter));
   }
 
   .biliscript-settings-nav-bar::before {

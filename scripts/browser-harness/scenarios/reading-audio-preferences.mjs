@@ -215,6 +215,7 @@ await withBrowser({ muted: true }, async (ctx) => {
       clientHeight: panel.clientHeight,
       headingTop: rect.top,
       headingBottom: rect.bottom,
+      navTop: navRect.top,
       navBottom: navRect.bottom,
       panelTop: panelRect.top,
       panelBottom: panelRect.bottom,
@@ -228,6 +229,7 @@ await withBrowser({ muted: true }, async (ctx) => {
     deepLink.focused &&
     deepLink.subgroup === "chat" &&
     deepLink.scrollTop > 0 &&
+    deepLink.navTop === deepLink.panelTop &&
     deepLink.visible &&
     deepLink.subpageOpen,
     deepLink
