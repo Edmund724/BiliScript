@@ -1,5 +1,6 @@
 package com.biliscript.android
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.model.HighlightItem
@@ -678,10 +679,15 @@ class ReaderWorkspaceControllerTest {
             actions.submit(false)
             assertFalse(reader.state.value.currentChatDraft.hasPayload)
             reader.updateChatDraft(ChatComposerDraft(text = "保留未发草稿"))
-            val last = actions.queue.items.last()
-            actions.update(last, last.startEditing())
-            val first = actions.queue.items.first()
-            actions.update(first, first.copy(draft = first.draft.copy(text = "已修改的问题")))
+            actions.startEditing(actions.items.last())
+            actions.startEditing(actions.items.first())
+            val first = actions.items.first()
+            val editor = checkNotNull(first.editing)
+            editor.setTextAndPlaceCursorAtEnd("  ")
+            assertFalse(actions.canSaveEdit(first))
+            editor.setTextAndPlaceCursorAtEnd("已修改的问题")
+            assertTrue(actions.canSaveEdit(first))
+            actions.saveEdit(first)
             pipe.sink.buffer().use { stream ->
                 stream.writeUtf8("""data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"search1","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"资料\"}"}}]}}]}""" + "\n\n")
                 stream.writeUtf8("""data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""" + "\n\ndata: [DONE]\n\n")
@@ -690,8 +696,7 @@ class ReaderWorkspaceControllerTest {
                 reader.state.first { it.activeChatTask == null && it.chatMessages.lastOrNull()?.content == "独立回答" }
             }
             assertEquals(3, bodies.size)
-            val editing = actions.queue.items.single()
-            actions.update(editing, editing.copy(editing = null))
+            actions.cancelEdit(actions.items.single())
             val done = withTimeout(20_000L) {
                 reader.state.first { it.activeChatTask == null && it.chatMessages.lastOrNull()?.content == "末条回答" }
             }
@@ -706,7 +711,7 @@ class ReaderWorkspaceControllerTest {
                 done.chatMessages.filter { it.role == "user" }.map { it.content }
             )
             assertEquals("保留未发草稿", done.currentChatDraft.text)
-            assertTrue(actions.queue.items.isEmpty())
+            assertTrue(actions.items.isEmpty())
             reader.close()
         } finally {
             pipe.cancel()
@@ -746,12 +751,17 @@ class ReaderWorkspaceControllerTest {
             reader.updateChatDraft(ChatComposerDraft(text = "第一问"))
             reader.sendChatMessage()
             withTimeout(15_000L) { reader.chatStream.first { it?.partialText == "部分回答" } }
+            val actions = checkNotNull(reader.followUpActions())
+            reader.updateChatDraft(ChatComposerDraft(text = "撤回的问题"))
+            actions.submit(false)
+            actions.remove(actions.items.single())
             reader.updateChatDraft(ChatComposerDraft(text = "排队提问"))
-            checkNotNull(reader.followUpActions()).submit(false)
+            actions.submit(false)
             reader.updateChatDraft(ChatComposerDraft(text = "补充甲"))
-            checkNotNull(reader.followUpActions()).submit(true)
+            actions.submit(false)
+            actions.steer(actions.items.last())
             reader.updateChatDraft(ChatComposerDraft(text = "补充乙"))
-            checkNotNull(reader.followUpActions()).submit(true)
+            actions.submit(true)
             pipe.sink.buffer().use { it.writeUtf8(CHAT_DONE) }
             val done = withTimeout(20_000L) {
                 reader.state.first { it.activeChatTask == null && it.chatMessages.lastOrNull()?.content == "排队回复" }

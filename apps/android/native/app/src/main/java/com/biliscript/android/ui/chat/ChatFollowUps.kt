@@ -40,8 +40,6 @@ internal data class ChatFollowUp(
     val editing: TextFieldState? = null,
     val id: String = UUID.randomUUID().toString()
 ) {
-    fun startEditing() = copy(editing = TextFieldState(draft.text))
-
     fun compatibleWith(settings: ChatTurnSettings, target: ChatTarget): Boolean =
         this.settings == settings && this.target.clip?.selectedSubtitleId == target.clip?.selectedSubtitleId &&
             this.target.clip?.subtitleBody == target.clip?.subtitleBody &&
@@ -108,18 +106,40 @@ internal class ChatFollowUpQueue {
 }
 
 internal class ChatFollowUpActions(
-    val queue: ChatFollowUpQueue,
+    private val queue: ChatFollowUpQueue,
     val steerByDefault: Boolean,
     val submit: (Boolean) -> Unit,
     private val drain: () -> Unit
 ) {
-    fun update(item: ChatFollowUp, replacement: ChatFollowUp?) {
-        queue.update(item, replacement)
-        drain()
+    val items get() = queue.items
+
+    fun startEditing(item: ChatFollowUp) = update(item, item.copy(editing = TextFieldState(item.draft.text)))
+
+    fun canSaveEdit(item: ChatFollowUp) = editedDraft(item) != null
+
+    fun saveEdit(item: ChatFollowUp) {
+        val draft = editedDraft(item) ?: return
+        update(item, item.copy(draft = draft, editing = null))
     }
+
+    fun cancelEdit(item: ChatFollowUp) = update(item, item.copy(editing = null))
+
+    fun steer(item: ChatFollowUp) = update(item, item.copy(steer = true, paused = false))
+
+    fun remove(item: ChatFollowUp) = update(item, null)
 
     fun resume() {
         queue.resume()
+        drain()
+    }
+
+    private fun editedDraft(item: ChatFollowUp): ChatComposerDraft? {
+        val editor = item.editing ?: return null
+        return item.draft.copy(text = editor.text.toString()).takeIf { it.hasPayload }
+    }
+
+    private fun update(item: ChatFollowUp, replacement: ChatFollowUp?) {
+        queue.update(item, replacement)
         drain()
     }
 }
