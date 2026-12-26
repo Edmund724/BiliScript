@@ -172,18 +172,14 @@ internal class AndroidChatSpeechEngine(
         lastUtteranceId = null
         currentDone = null
         currentError = null
-        runCatching { tts?.stop() }
+        val _ = runCatching { tts?.stop() }
     }
 
     override fun release() {
         if (released) return
         released = true
-        pending = null
-        lastUtteranceId = null
-        currentDone = null
-        currentError = null
-        runCatching { tts?.stop() }
-        runCatching { tts?.shutdown() }
+        stop()
+        val _ = runCatching { tts?.shutdown() }
         tts = null
     }
 }

@@ -408,7 +408,7 @@ internal fun CardsWidgetCard(
                         onClick = {
                             if (exportingAction != null) return@BiliSecondaryButton
                             export("share") { file ->
-                                ArtifactExporter.shareTempFile(
+                                val shared = ArtifactExporter.shareTempFile(
                                     context = context,
                                     fileName = file.filename,
                                     mimeType = ANKI_TSV_MIME_TYPE,
@@ -416,7 +416,7 @@ internal fun CardsWidgetCard(
                                     bytesProvider = { file.content.toByteArray(Charsets.UTF_8) },
                                     onDispatchIntent = onShareTsvFile
                                 ).getOrThrow()
-                                exportNotice = "已准备分享 ${file.filename}"
+                                exportNotice = "已准备分享 ${shared.name}"
                             }
                         },
                         leadingIcon = {

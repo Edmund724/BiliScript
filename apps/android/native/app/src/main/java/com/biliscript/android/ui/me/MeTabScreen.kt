@@ -1,7 +1,5 @@
 package com.biliscript.android.ui.me
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -44,13 +41,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.auth.BiliAuthManager
-import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.AccountIdentity
+import com.biliscript.android.ui.auth.LogoutConfirmation
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.biliVerticalScroll
-import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliMenuIconSize
 import com.biliscript.android.ui.theme.BiliMenuTextIndent
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -72,7 +68,6 @@ internal fun MeTabScreen(
     modifier: Modifier = Modifier,
     authManager: BiliAuthManager = store.authManager
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val accountState by store.accountState.collectAsState()
     var showLogoutConfirm by remember { mutableStateOf(false) }
@@ -81,10 +76,6 @@ internal fun MeTabScreen(
     LaunchedEffect(authManager) {
         authManager.initialize()
     }
-
-    val clearWebLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {}
 
     MeTabContent(
         accountState = accountState,
@@ -109,21 +100,7 @@ internal fun MeTabScreen(
         modifier = modifier
     )
 
-    if (showLogoutConfirm) {
-        BiliConfirmDialog(
-            title = "退出 B 站账号？",
-            message = "将清除本机加密存储中的 B 站登录凭据及隔离网页缓存，不影响伴读记录与设置。",
-            confirmLabel = "退出登录",
-            onConfirm = {
-                showLogoutConfirm = false
-                authManager.logout {
-                    runCatching { clearWebLauncher.launch(clearAuthWebDataIntent(context)) }
-                }
-            },
-            onDismiss = { showLogoutConfirm = false },
-            destructive = true
-        )
-    }
+    LogoutConfirmation(authManager, showLogoutConfirm) { showLogoutConfirm = false }
 }
 
 @Composable

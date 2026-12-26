@@ -458,7 +458,7 @@ internal fun SubtitlePanel(
                         val label = if (translatedCount > 0 && cues.isNotEmpty()) {
                             "字幕翻译中 · $translatedCount/${cues.size}"
                         } else {
-                            activeTranslationTask?.progress?.ifBlank { "正在翻译字幕..." } ?: "正在翻译字幕..."
+                            activeTranslationTask.progress.ifBlank { "正在翻译字幕..." }
                         }
                         label to BiliStatusTone.ACCENT
                     }
@@ -668,7 +668,7 @@ internal fun SubtitlePanel(
                     BiliTouchIconButton(
                         onClick = {
                             if (busyTranslating) {
-                                activeTranslationTask?.let { onCancelTask(it.requestId) }
+                                onCancelTask(activeTranslationTask.requestId)
                             } else {
                                 onToggleTranslation()
                             }

@@ -74,12 +74,10 @@ import com.biliscript.android.authLoginIntent
 import com.biliscript.android.biliClientPackages
 import com.biliscript.android.isTrustedBiliClient
 import com.biliscript.android.RESULT_BILI_RISK
-import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.findActivity
 import com.biliscript.android.ui.theme.biliVerticalScroll
-import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -152,10 +150,6 @@ internal fun BiliAuthLoginScreen(
     LaunchedEffect(authManager) {
         authManager.initialize()
     }
-
-    val clearWebLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {}
 
     val webLoginLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -381,21 +375,7 @@ internal fun BiliAuthLoginScreen(
         )
     }
 
-    if (showLogoutConfirm) {
-        BiliConfirmDialog(
-            title = "退出 B 站账号？",
-            message = "将清除本机加密存储中的 B 站登录凭据及隔离网页缓存，不影响伴读记录与设置。",
-            confirmLabel = "退出登录",
-            onConfirm = {
-                showLogoutConfirm = false
-                authManager.logout {
-                    runCatching { clearWebLauncher.launch(clearAuthWebDataIntent(context)) }
-                }
-            },
-            onDismiss = { showLogoutConfirm = false },
-            destructive = true
-        )
-    }
+    LogoutConfirmation(authManager, showLogoutConfirm) { showLogoutConfirm = false }
 }
 
 @Composable

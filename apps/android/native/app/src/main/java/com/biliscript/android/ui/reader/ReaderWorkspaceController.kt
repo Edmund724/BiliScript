@@ -210,8 +210,12 @@ internal class ReaderWorkspaceController(
             if (store.snapshot.value?.clipKey != key) {
                 val input = session.input
                 check(session.clipKey == key && input.isNotBlank()) { "视频已切换，请重新打开后再提问。" }
-                if (navigationMutex != null) navigationMutex.withLock { store.openVideo(input).getOrThrow() }
-                else store.openVideo(input).getOrThrow()
+                val opened = if (navigationMutex != null) {
+                    navigationMutex.withLock { store.openVideo(input) }
+                } else {
+                    store.openVideo(input)
+                }
+                val _ = opened.getOrThrow()
             }
         }
     )

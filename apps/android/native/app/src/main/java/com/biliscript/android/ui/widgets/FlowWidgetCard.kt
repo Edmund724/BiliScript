@@ -91,9 +91,11 @@ private fun FlowPath(data: NativeFlowData, step: FlowStep, expanded: Boolean) {
                 val x = gutter.toPx()
                 val arrow = 4.dp.toPx()
                 val path = Path()
-                step.path.zipWithNext { from, to ->
-                    val start = centers[from] ?: return@zipWithNext
-                    val end = centers[to] ?: return@zipWithNext
+            for (index in 1 until step.path.size) {
+                val from = step.path[index - 1]
+                val to = step.path[index]
+                val start = centers[from] ?: continue
+                val end = centers[to] ?: continue
                     val lane = x - (12 + 5 * abs(from - to)).dp.toPx()
                     val tip = x - 7.dp.toPx()
                     path.moveTo(x, start)

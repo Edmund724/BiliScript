@@ -144,15 +144,18 @@ internal object BiliCoverImageLoader {
             diskBytes = null
             val dir = File(context.applicationContext.cacheDir, DISK_CACHE_DIR)
             if (dir.isDirectory) {
-                dir.listFiles()?.forEach { runCatching { it.delete() } }
+                dir.listFiles()?.forEach { file ->
+                    val _ = runCatching { file.delete() }
+                }
             }
         }
     }
 
     fun onTrimMemory(level: Int) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
-        ) {
+        // Android 10–13 仍会在前台低内存时通知应用，阈值低于 UI_HIDDEN。
+        @Suppress("DEPRECATION")
+        val runningLow = ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        if (level >= runningLow) {
             memoryCache.evictAll()
         }
     }
@@ -270,7 +273,7 @@ internal object BiliCoverImageLoader {
             if ((diskBytes ?: Long.MAX_VALUE) > MAX_DISK_CACHE_BYTES) trimDiskCacheLocked(cacheDir)
         }.onFailure {
             diskBytes = null
-            runCatching { tempFile.delete() }
+            val _ = runCatching { tempFile.delete() }
         }
     }
 

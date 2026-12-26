@@ -248,7 +248,7 @@ internal class ProgressiveMediaSource(
         prefetches.clear()
         prefetchExecutor.shutdownNow()
         exchanges.toList().forEach { exchange ->
-            runCatching { exchange.close() }
+            val _ = runCatching { exchange.close() }
         }
         exchanges.clear()
         synchronized(this) {

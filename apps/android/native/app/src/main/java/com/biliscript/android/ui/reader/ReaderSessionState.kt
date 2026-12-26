@@ -48,7 +48,7 @@ internal data class ReaderSessionState(
         val hasTaskConv = !taskConversationId.isNullOrBlank()
         return copy(
             activeTab = normalizeReaderTab(taskKindToInitialTab(kind)),
-            conversationId = if (hasTaskConv) taskConversationId!! else conversationId,
+            conversationId = if (hasTaskConv) taskConversationId else conversationId,
             isNewConversation = if (hasTaskConv) false else isNewConversation
         )
     }

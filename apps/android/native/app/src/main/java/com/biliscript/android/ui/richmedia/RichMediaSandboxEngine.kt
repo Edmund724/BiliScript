@@ -98,11 +98,11 @@ object RichMediaSandboxEngine {
             val ready = ensureWebViewStarted(appContext)
             runCatching {
                 withTimeout(PREWARM_TIMEOUT_MS) { ready.await() }
-            }
+            }.onFailure { coroutineContext.ensureActive() }
             if (renderMutex.tryLock()) {
                 try {
                     sandboxWebView?.let { webView ->
-                        runCatching { webView.onPause() }
+                        val _ = runCatching { webView.onPause() }
                     }
                 } finally {
                     renderMutex.unlock()
@@ -194,7 +194,7 @@ object RichMediaSandboxEngine {
                         pendingRenders.remove(requestId)
                         withContext(NonCancellable + Dispatchers.Main) {
                             if (sandboxWebView === webView) {
-                                runCatching { webView.onPause() }
+                                val _ = runCatching { webView.onPause() }
                             }
                         }
                     }
@@ -257,7 +257,7 @@ object RichMediaSandboxEngine {
         }
 
         if (slowDrawEnabled.compareAndSet(false, true)) {
-            runCatching { WebView.enableSlowWholeDocumentDraw() }
+            val _ = runCatching { WebView.enableSlowWholeDocumentDraw() }
         }
 
         val ready = CompletableDeferred<Unit>()
@@ -371,7 +371,7 @@ object RichMediaSandboxEngine {
         }
         pendingRenders.clear()
         if (current != null) {
-            runCatching {
+            val _ = runCatching {
                 current.stopLoading()
                 current.removeJavascriptInterface("BiliScriptRichMediaHost")
                 current.destroy()

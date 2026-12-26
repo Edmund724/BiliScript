@@ -229,8 +229,7 @@ internal fun ChatComposerBar(
     LaunchedEffect(autoFocus) {
         if (autoFocus && !autoFocusConsumed) {
             autoFocusConsumed = true
-            runCatching { focusRequester.requestFocus() }
-            keyboard?.show()
+            if (focusRequester.requestFocus()) keyboard?.show()
         }
     }
 

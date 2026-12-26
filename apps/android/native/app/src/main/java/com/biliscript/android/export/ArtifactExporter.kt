@@ -377,7 +377,7 @@ internal object ArtifactExporter {
             resolver.update(uri, publishValues, null, null)
             uri
         } catch (error: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
+            runCatching { resolver.delete(uri, null, null) }.onFailure(error::addSuppressed)
             throw error
         }
     }

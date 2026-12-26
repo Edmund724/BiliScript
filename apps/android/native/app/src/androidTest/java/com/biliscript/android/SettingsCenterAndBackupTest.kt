@@ -113,9 +113,9 @@ class SettingsCenterAndBackupTest {
 
     private inline fun withIsolatedEnvironment(
         http: NativeHttp = NativeHttp(),
+        database: String = "settings-center-${UUID.randomUUID()}.db",
         block: (NativeStorage, ReaderHost, ReaderStore) -> Unit
     ) {
-        val database = "settings-center-${UUID.randomUUID()}.db"
         val prefs = UiBootstrapPrefs(context)
         context.applicationContext
             .getSharedPreferences(UiBootstrapPrefs.PREFS_NAME, android.content.Context.MODE_PRIVATE)
@@ -577,6 +577,35 @@ class SettingsCenterAndBackupTest {
         assertEquals(19.sp, small.lineHeight)
         composeRule.runOnIdle { settings = settings.copy(readerFontSizeScale = 130) }
         assertEquals(19.5.sp, previewStyle().fontSize)
+    }
+
+    @Test
+    fun settingsWriteFailureRestoresToggleAndAllowsRetry() {
+        val database = "settings-center-${UUID.randomUUID()}.db"
+        withIsolatedEnvironment(database = database) { _, _, store ->
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, fontSizeScale = 100) {
+                    SettingsScreen(SettingsRoute("ai"), store, {}, { _, _ -> }, {})
+                }
+            }
+            composeRule.waitUntil(5_000) { store.settingsLoaded.value }
+            val toggle = composeRule.onNodeWithTag("settings_cost_guard_toggle")
+            context.openOrCreateDatabase(database, 0, null).use { db ->
+                db.execSQL("""
+                    CREATE TRIGGER block_settings BEFORE INSERT ON local_values
+                    WHEN NEW.name = 'androidConfig' BEGIN SELECT RAISE(ABORT, 'storage full'); END
+                """)
+                toggle.performScrollTo().performClick()
+                val message = "无法保存阅读设置，请检查设备存储空间。"
+                composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
+                composeRule.onNodeWithText(message).assertIsDisplayed()
+                assertFalse(store.settings.value.enableCostGuard)
+                db.execSQL("DROP TRIGGER block_settings")
+            }
+            toggle.performClick()
+            composeRule.waitUntil(5_000) { store.settings.value.enableCostGuard }
+            assertTrue(runBlocking { store.refreshSettings().getOrThrow().enableCostGuard })
+        }
     }
 
     @Test

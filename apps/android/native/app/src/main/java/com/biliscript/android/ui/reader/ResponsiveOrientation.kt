@@ -17,7 +17,7 @@ internal fun resolveResponsiveOrientation(smallestScreenWidthDp: Int): Int =
 internal fun Activity.applyResponsiveOrientation(config: Configuration = resources.configuration) {
     val target = resolveResponsiveOrientation(config.smallestScreenWidthDp)
     if (requestedOrientation != target) {
-        runCatching {
+        val _ = runCatching {
             requestedOrientation = target
         }
     }

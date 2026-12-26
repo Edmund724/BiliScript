@@ -7,6 +7,7 @@ import com.biliscript.android.ui.reader.SubtitleQuoteDraft
 import kotlinx.serialization.Serializable
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.util.UUID
 
 @Serializable
@@ -310,27 +311,20 @@ internal data class ChatSearchSourceItem(
         fun parseFromToolContent(content: String): List<ChatSearchSourceItem> {
             val trimmed = content.trim()
             if (trimmed.isEmpty()) return emptyList()
-            runCatching {
-                val arr = JSONArray(trimmed)
-                return listFromJsonArray(arr)
-            }
-            runCatching {
-                val obj = JSONObject(trimmed)
-                val sources = listFromJsonArray(obj.optJSONArray("sources"))
-                if (sources.isNotEmpty()) return sources
-                val url = obj.optNullableString("url")
-                if (!url.isNullOrBlank()) {
-                    return listOf(
-                        ChatSearchSourceItem(
-                            title = obj.optNullableString("title") ?: url,
-                            url = url,
-                            snippet = obj.optStringOrDefault("snippet", ""),
-                            paid = obj.optBooleanOrDefault("paid", false)
-                        )
-                    )
-                }
-            }
-            return emptyList()
+            val value = runCatching { JSONTokener(trimmed).nextValue() }.getOrNull()
+            if (value is JSONArray) return listFromJsonArray(value)
+            if (value !is JSONObject) return emptyList()
+            val sources = listFromJsonArray(value.optJSONArray("sources"))
+            if (sources.isNotEmpty()) return sources
+            val url = value.optNullableString("url")?.takeIf { it.isNotBlank() } ?: return emptyList()
+            return listOf(
+                ChatSearchSourceItem(
+                    title = value.optNullableString("title") ?: url,
+                    url = url,
+                    snippet = value.optStringOrDefault("snippet", ""),
+                    paid = value.optBooleanOrDefault("paid", false)
+                )
+            )
         }
     }
 }

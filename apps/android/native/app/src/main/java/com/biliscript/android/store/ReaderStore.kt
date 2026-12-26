@@ -122,7 +122,7 @@ internal class ReaderStore(
             }
         }
         scope.launch(Dispatchers.IO) {
-            runCatching { ArtifactExporter.cleanExpiredExports(context) }
+            val _ = runCatching { ArtifactExporter.cleanExpiredExports(context) }
         }
     }
 
@@ -359,8 +359,8 @@ internal class ReaderStore(
     suspend fun clearDerivedCache(): Result<Long> = safeCall {
         host.dispatch("clearCache", JSONArray())
         withContext(Dispatchers.IO) {
-            runCatching { ArtifactExporter.cleanExpiredExports(context) }
-            runCatching { BiliCoverImageLoader.clearCache(context) }
+            val _ = runCatching { ArtifactExporter.cleanExpiredExports(context) }
+            val _ = runCatching { BiliCoverImageLoader.clearCache(context) }
         }
         val bytes = host.dispatch("cacheBytes", JSONArray()).trim().toLong()
         _cacheBytes.value = bytes
@@ -542,9 +542,11 @@ internal class ReaderStore(
         }
         val parsed = MobileSettings.fromJson(JSONObject(raw), options)
         if (refreshProviders) {
-            val providers = listProviders(ProviderFamily.AI)
-            if (_videoOpening.value == null) providers.getOrThrow()
-            providers.onSuccess { _aiProviders.value = it }
+            listProviders(ProviderFamily.AI).onSuccess {
+                _aiProviders.value = it
+            }.onFailure { error ->
+                if (_videoOpening.value == null) throw error
+            }
         }
         _settings.value = parsed
         if (_videoOpening.value == null) {

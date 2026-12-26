@@ -1,5 +1,7 @@
 package com.biliscript.android.ui.auth
 
+import android.app.Activity
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -56,17 +58,12 @@ internal fun AccountStatusCard(
     compact: Boolean = false,
     authManager: BiliAuthManager = store.authManager
 ) {
-    val context = LocalContext.current
     val accountState by store.accountState.collectAsState()
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(authManager) {
         authManager.initialize()
     }
-
-    val clearWebLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {}
 
     AccountStatusCardContent(
         accountState = accountState,
@@ -75,18 +72,29 @@ internal fun AccountStatusCard(
         onRequestLogout = { showLogoutConfirm = true }
     )
 
-    if (showLogoutConfirm) {
+    LogoutConfirmation(authManager, showLogoutConfirm) { showLogoutConfirm = false }
+}
+
+@Composable
+internal fun LogoutConfirmation(authManager: BiliAuthManager, visible: Boolean, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    fun reportIncompleteCleanup() {
+        Toast.makeText(context, "已退出账号，网页数据未确认清除。请在官方网页登录页选择“退出并清除”。", Toast.LENGTH_LONG).show()
+    }
+    val clearWebLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode != Activity.RESULT_OK) reportIncompleteCleanup()
+    }
+    if (visible) {
         BiliConfirmDialog(
             title = "退出 B 站账号？",
             message = "将清除本机加密存储中的 B 站登录凭据及隔离网页缓存，不影响伴读记录与设置。",
             confirmLabel = "退出登录",
             onConfirm = {
-                showLogoutConfirm = false
-                authManager.logout {
-                    runCatching { clearWebLauncher.launch(clearAuthWebDataIntent(context)) }
-                }
+                onDismiss()
+                authManager.logout { clearWebLauncher.launch(clearAuthWebDataIntent(context)) }
+                    .onFailure { reportIncompleteCleanup() }
             },
-            onDismiss = { showLogoutConfirm = false },
+            onDismiss = onDismiss,
             destructive = true
         )
     }

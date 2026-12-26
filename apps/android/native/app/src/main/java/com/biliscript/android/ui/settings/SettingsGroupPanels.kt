@@ -30,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +66,6 @@ import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.codeTextStyle
 import com.biliscript.android.ui.theme.readingPreviewStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
-import kotlinx.coroutines.launch
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -76,14 +74,13 @@ internal fun AiProvidersSettingsPanel(
     settings: MobileSettings,
     aiProviders: List<ProviderItem>,
     aiPresets: List<ProviderItem>,
-    onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
+    onUpdateSettings: (JSONObject) -> Unit,
     onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
     onEditProvider: (ProviderFamily, String) -> Unit,
     onAddProviderFromPreset: (ProviderFamily, String) -> Unit,
     onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scope = rememberCoroutineScope()
 
     Column(
         modifier = modifier
@@ -110,7 +107,7 @@ internal fun AiProvidersSettingsPanel(
                 subtitle = "超长字幕发送前提示确认，避免意外消耗额度",
                 checked = settings.enableCostGuard,
                 onCheckedChange = { checked ->
-                    scope.launch { onUpdateSettings(JSONObject().put("enableCostGuard", checked)) }
+                    onUpdateSettings(JSONObject().put("enableCostGuard", checked))
                 },
                 testTag = "settings_cost_guard_toggle",
                 searchKey = "ai.costGuard"
@@ -381,14 +378,13 @@ internal fun OverviewChatSettingsPanel(
     settings: MobileSettings,
     searchProviders: List<ProviderItem>,
     searchPresets: List<ProviderItem>,
-    onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
+    onUpdateSettings: (JSONObject) -> Unit,
     onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
     onEditProvider: (ProviderFamily, String) -> Unit,
     onAddProviderFromPreset: (ProviderFamily, String) -> Unit,
     onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scope = rememberCoroutineScope()
     val summaryModeOptions = listOf(
         BiliSegmentOption("fast", "快速"),
         BiliSegmentOption("deep", "深入")
@@ -426,7 +422,7 @@ internal fun OverviewChatSettingsPanel(
                 options = summaryModeOptions,
                 selected = settings.overviewSummaryMode,
                 onSelect = { mode ->
-                    scope.launch { onUpdateSettings(JSONObject().put("overviewSummaryMode", mode)) }
+                    onUpdateSettings(JSONObject().put("overviewSummaryMode", mode))
                 },
                 testTag = "settings_overview_summary_mode_segment",
                 searchKey = "overview.summaryMode"
@@ -437,7 +433,7 @@ internal fun OverviewChatSettingsPanel(
                 subtitle = "在应用内打开时生成摘要和章节，会消耗所选平台的额度。",
                 checked = settings.autoGenerateOverview,
                 onCheckedChange = { checked ->
-                    scope.launch { onUpdateSettings(JSONObject().put("autoGenerateOverview", checked)) }
+                    onUpdateSettings(JSONObject().put("autoGenerateOverview", checked))
                 },
                 testTag = "settings_auto_overview_toggle",
                 searchKey = "overview.autoGenerate"
@@ -448,7 +444,7 @@ internal fun OverviewChatSettingsPanel(
                 subtitle = "综合高赞评论补充纠错与争议观点",
                 checked = settings.summaryIncludeComments,
                 onCheckedChange = { checked ->
-                    scope.launch { onUpdateSettings(JSONObject().put("summaryIncludeComments", checked)) }
+                    onUpdateSettings(JSONObject().put("summaryIncludeComments", checked))
                 },
                 testTag = "settings_overview_comments_toggle",
                 searchKey = "overview.includeComments"
@@ -459,7 +455,7 @@ internal fun OverviewChatSettingsPanel(
                 subtitle = "补充观众对视频片段的反应",
                 checked = settings.summaryIncludeDanmaku,
                 onCheckedChange = { checked ->
-                    scope.launch { onUpdateSettings(JSONObject().put("summaryIncludeDanmaku", checked)) }
+                    onUpdateSettings(JSONObject().put("summaryIncludeDanmaku", checked))
                 },
                 testTag = "settings_overview_danmaku_toggle",
                 searchKey = "overview.includeDanmaku"
@@ -473,7 +469,7 @@ internal fun OverviewChatSettingsPanel(
                 options = listOf(BiliSegmentOption("queue", "排队"), BiliSegmentOption("steer", "立即发送")),
                 selected = settings.chatFollowUpMode,
                 onSelect = { mode ->
-                    scope.launch { onUpdateSettings(JSONObject().put("chatFollowUpMode", mode)) }
+                    onUpdateSettings(JSONObject().put("chatFollowUpMode", mode))
                 },
                 testTag = "settings_chat_follow_up_mode",
                 searchKey = "chat.followUpMode"
@@ -484,7 +480,7 @@ internal fun OverviewChatSettingsPanel(
                 subtitle = "关闭后按回车键换行",
                 checked = settings.chatSendOnEnter,
                 onCheckedChange = { checked ->
-                    scope.launch { onUpdateSettings(JSONObject().put("chatSendOnEnter", checked)) }
+                    onUpdateSettings(JSONObject().put("chatSendOnEnter", checked))
                 },
                 testTag = "settings_chat_send_on_enter",
                 searchKey = "chat.sendOnEnter"
@@ -512,7 +508,7 @@ internal fun OverviewChatSettingsPanel(
                 subtitle = "允许对话按需检索实时资料",
                 checked = settings.webSearchEnabled,
                 onCheckedChange = { checked ->
-                    scope.launch { onUpdateSettings(JSONObject().put("webSearchEnabled", checked)) }
+                    onUpdateSettings(JSONObject().put("webSearchEnabled", checked))
                 },
                 testTag = "settings_web_search_toggle",
                 searchKey = "search.enabled"
@@ -530,7 +526,7 @@ internal fun OverviewChatSettingsPanel(
                         options = searchProviderOptions,
                         selected = settings.activeSearchProviderId,
                         onSelect = { providerId ->
-                            scope.launch { onUpdateSettings(JSONObject().put("activeSearchProviderId", providerId)) }
+                            onUpdateSettings(JSONObject().put("activeSearchProviderId", providerId))
                         },
                         testTag = "settings_active_search_picker",
                         searchKey = "search.defaultProvider"
@@ -541,7 +537,7 @@ internal fun OverviewChatSettingsPanel(
                         subtitle = "开启后可在无免费额度时调用付费搜索接口",
                         checked = settings.allowPaidSearchProviders,
                         onCheckedChange = { checked ->
-                            scope.launch { onUpdateSettings(JSONObject().put("allowPaidSearchProviders", checked)) }
+                            onUpdateSettings(JSONObject().put("allowPaidSearchProviders", checked))
                         },
                         testTag = "settings_allow_paid_search_toggle",
                         searchKey = "search.allowPaid"
@@ -556,11 +552,10 @@ internal fun OverviewChatSettingsPanel(
 internal fun SubtitleSettingsPanel(
     settings: MobileSettings,
     aiProviders: List<ProviderItem>,
-    onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
+    onUpdateSettings: (JSONObject) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
-    val scope = rememberCoroutineScope()
     val enabledTranslateAiProviders = remember(aiProviders) {
         aiProviders.filter { it.translationAvailable }
     }
@@ -614,23 +609,16 @@ internal fun SubtitleSettingsPanel(
                     ?.label ?: "请重新选择平台",
                 leadingIcon = { ProviderLogo(selectedTranslateLogoId) },
                 onSelect = { providerId ->
-                    scope.launch {
-                        if (providerId == settings.options.indexTranslateProviderId) {
-                            onUpdateSettings(
-                                JSONObject()
-                                    .put("subtitleTranslateProviderId", settings.options.indexTranslateProviderId)
-                                    .put("subtitleTranslateModel", settings.options.indexTranslateDefaultModel)
-                            )
-                        } else {
-                            val target = enabledTranslateAiProviders.firstOrNull { it.id == providerId }
-                            val firstModel = target?.models?.firstOrNull().orEmpty()
-                            onUpdateSettings(
-                                JSONObject()
-                                    .put("subtitleTranslateProviderId", providerId)
-                                    .put("subtitleTranslateModel", firstModel)
-                            )
-                        }
+                    val model = if (providerId == settings.options.indexTranslateProviderId) {
+                        settings.options.indexTranslateDefaultModel
+                    } else {
+                        enabledTranslateAiProviders.firstOrNull { it.id == providerId }?.models?.firstOrNull().orEmpty()
                     }
+                    onUpdateSettings(
+                        JSONObject()
+                            .put("subtitleTranslateProviderId", providerId)
+                            .put("subtitleTranslateModel", model)
+                    )
                 },
                 testTag = "settings_translate_provider_picker",
                 searchKey = "subtitle.translateSource"
@@ -690,7 +678,7 @@ internal fun SubtitleSettingsPanel(
                     leadingIcon = { ProviderLogo(selectedTranslateLogoId) },
                     enabled = translateModels.isNotEmpty(),
                     onSelect = { modelId ->
-                        scope.launch { onUpdateSettings(JSONObject().put("subtitleTranslateModel", modelId)) }
+                        onUpdateSettings(JSONObject().put("subtitleTranslateModel", modelId))
                     },
                     testTag = "settings_translate_model_picker",
                     searchKey = "subtitle.translateModel"
@@ -708,7 +696,7 @@ internal fun SubtitleSettingsPanel(
                 options = settings.options.targetLanguages.map { SettingsOption(it.value, it.label) },
                 selected = settings.readerBilingualTargetLang,
                 onSelect = { lang ->
-                    scope.launch { onUpdateSettings(JSONObject().put("readerBilingualTargetLang", lang)) }
+                    onUpdateSettings(JSONObject().put("readerBilingualTargetLang", lang))
                 },
                 testTag = "settings_target_lang_picker",
                 searchKey = "subtitle.targetLang"
@@ -726,7 +714,7 @@ internal fun SubtitleSettingsPanel(
                 options = settings.options.subtitleExportFormats.map { BiliSegmentOption(it.value, it.label) },
                 selected = settings.defaultSubtitleExportFormat,
                 onSelect = { format ->
-                    scope.launch { onUpdateSettings(JSONObject().put("defaultSubtitleExportFormat", format)) }
+                    onUpdateSettings(JSONObject().put("defaultSubtitleExportFormat", format))
                 },
                 modifier = Modifier
                     .testTag("settings_subtitle_export_format_segment")

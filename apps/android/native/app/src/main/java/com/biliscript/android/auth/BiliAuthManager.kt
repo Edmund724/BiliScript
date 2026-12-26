@@ -365,7 +365,7 @@ internal class BiliAuthManager(
                             if (looksLikeRisk) {
                                 requests.pause()
                                 return@runCatching QrPollResult.RiskVerificationRequired(
-                                    verifyUrl = callbackUrl?.takeIf(::isSafeOfficialHttpsUrl),
+                                    verifyUrl = callbackUrl.takeIf(::isSafeOfficialHttpsUrl),
                                     message = "当前登录需完成 B 站二次安全验证，请按提示完成验证或改用官方网页登录。"
                                 )
                             }
@@ -728,8 +728,10 @@ internal class BiliAuthManager(
     }
 
     fun logout(
-        launchClearAuthProcess: (() -> Unit)? = null
-    ) {
+        launchClearAuthProcess: () -> Unit = {
+            appContext.startActivity(clearAuthWebDataIntent(appContext).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    ): Result<Unit> {
         synchronized(stateLock) {
             sessionEpoch.incrementAndGet()
             requests.invalidateSession()
@@ -738,15 +740,7 @@ internal class BiliAuthManager(
             cachedCredentials.set(null)
             _accountState.value = AuthAccountState.Anonymous
         }
-        if (launchClearAuthProcess != null) {
-            launchClearAuthProcess()
-        } else {
-            runCatching {
-                appContext.startActivity(
-                    clearAuthWebDataIntent(appContext).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
-        }
+        return runCatching(launchClearAuthProcess)
     }
 
     private suspend fun OkHttpClient.executeCancellable(request: Request): Response =

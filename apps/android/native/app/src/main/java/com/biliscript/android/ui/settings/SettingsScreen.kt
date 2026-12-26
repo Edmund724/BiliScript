@@ -31,6 +31,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -101,6 +103,7 @@ internal fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val saveFeedback = remember { SnackbarHostState() }
 
     val settings by store.settings.collectAsState()
     val cacheBytes by store.cacheBytes.collectAsState()
@@ -263,7 +266,10 @@ internal fun SettingsScreen(
 
     fun updateSettingsPatch(patch: JSONObject) {
         scope.launch {
-            store.updateSettings(patch)
+            saveFeedback.currentSnackbarData?.dismiss()
+            store.updateSettings(patch).onFailure { error ->
+                saveFeedback.showSnackbar(error.message ?: "设置更新失败，请重新打开设置并重试。")
+            }
         }
     }
 
@@ -373,7 +379,7 @@ internal fun SettingsScreen(
                     settings = settings,
                     aiProviders = aiProviders,
                     aiPresets = aiPresets,
-                    onUpdateSettings = store::updateSettings,
+                    onUpdateSettings = ::updateSettingsPatch,
                     onToggleProviderEnabled = ::toggleProviderEnabled,
                     onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
                     onAddProviderFromPreset = { family, presetId ->
@@ -403,7 +409,7 @@ internal fun SettingsScreen(
                     settings = settings,
                     searchProviders = searchProviders,
                     searchPresets = searchPresets,
-                    onUpdateSettings = store::updateSettings,
+                    onUpdateSettings = ::updateSettingsPatch,
                     onToggleProviderEnabled = ::toggleProviderEnabled,
                     onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
                     onAddProviderFromPreset = { family, presetId ->
@@ -414,7 +420,7 @@ internal fun SettingsScreen(
                 SettingsSection.SUBTITLE -> SubtitleSettingsPanel(
                     settings = settings,
                     aiProviders = aiProviders,
-                    onUpdateSettings = store::updateSettings
+                    onUpdateSettings = ::updateSettingsPatch
                 )
                 SettingsSection.STORAGE -> StorageAccountSettingsPanel(
                     store = store,
@@ -594,6 +600,7 @@ internal fun SettingsScreen(
                     }
                 }
             }
+            SnackbarHost(saveFeedback, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
     }
     }

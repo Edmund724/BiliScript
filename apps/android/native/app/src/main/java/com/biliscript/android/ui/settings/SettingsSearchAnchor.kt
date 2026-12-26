@@ -68,13 +68,13 @@ internal fun Modifier.settingsSearchAnchor(key: String): Modifier {
     LaunchedEffect(token, key) {
         if (state.targetKey != key) return@LaunchedEffect
         withFrameNanos { }
-        runCatching { requester.bringIntoView() }
+        requester.bringIntoView()
         state.markLanded(token)
     }
     LaunchedEffect(token, key) {
         if (state.targetKey != key) return@LaunchedEffect
         withFrameNanos { }
-        runCatching { focusRequester.requestFocus() }
+        focusRequester.requestFocus()
     }
     return this
         .drawWithContent {
