@@ -229,7 +229,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     const autoBefore = {
       layout: shell.dataset.tableLayout,
       hasMore: shell.getAttribute("data-table-scroll-more"),
-      fadeBg: getComputedStyle(shell, "::after").backgroundImage,
+      fadeMask: getComputedStyle(scroll).maskImage,
       role: scroll.getAttribute("role"),
       aria: scroll.getAttribute("aria-label"),
       tabindex: scroll.getAttribute("tabindex"),
@@ -239,7 +239,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     scroll.scrollLeft = scroll.scrollWidth;
     scroll.dispatchEvent(new Event("scroll"));
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const afterEnd = { hasMore: shell.getAttribute("data-table-scroll-more"), scrollLeft: scroll.scrollLeft };
+    const afterEnd = { hasMore: shell.getAttribute("data-table-scroll-more"), fadeMask: getComputedStyle(scroll).maskImage, scrollLeft: scroll.scrollLeft };
     scroll.scrollLeft = 0;
     scroll.dispatchEvent(new Event("scroll"));
 
@@ -264,11 +264,12 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     matrixResult.autoBefore.layout === "scroll" &&
     matrixResult.autoBefore.scrollW > matrixResult.autoBefore.clientW &&
     matrixResult.autoBefore.hasMore === "1" &&
-    matrixResult.autoBefore.fadeBg.includes("linear-gradient") &&
+    matrixResult.autoBefore.fadeMask.includes("linear-gradient") &&
     matrixResult.autoBefore.role === "region" &&
     matrixResult.autoBefore.aria === "表格，可横向滚动" &&
     matrixResult.autoBefore.tabindex === "0" &&
     matrixResult.afterEnd.hasMore === null &&
+    matrixResult.afterEnd.fadeMask === "none" &&
     matrixResult.wrapOverride.layout === "cards" &&
     matrixResult.wrapOverride.scrollW <= matrixResult.wrapOverride.clientW + 1 &&
     matrixResult.wrapOverride.role === null &&

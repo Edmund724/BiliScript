@@ -2219,7 +2219,7 @@
   .biliscript-md-table:has(> .biliscript-md-table-tools) {
     border-radius: var(--biliscript-radius-lg);
     corner-shape: var(--biliscript-corner-shape);
-    background: var(--biliscript-reader-card);
+    background: transparent;
     overflow: hidden;
   }
 

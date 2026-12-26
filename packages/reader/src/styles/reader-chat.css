@@ -7186,20 +7186,8 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   overflow-wrap: anywhere;
 }
 
-.markdown-body .biliscript-md-table[data-table-scroll-more="1"]::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: var(--biliscript-space-3xl);
-  pointer-events: none;
-  background: linear-gradient(to right, transparent, var(--biliscript-reader-surface));
-}
-
-.markdown-body .biliscript-md-table:has(.biliscript-md-table-tools)[data-table-scroll-more="1"]::after {
-  top: calc(var(--biliscript-space-sm) + var(--table-button-size) + var(--bs-gap-detail));
-  background: linear-gradient(to right, transparent, var(--biliscript-reader-card));
+.markdown-body .biliscript-md-table[data-table-scroll-more="1"] > .biliscript-md-table-scroll {
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--biliscript-space-3xl)), transparent);
 }
 
 .biliscript-md-table,
@@ -7474,7 +7462,7 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
     outline-offset: -4px;
   }
 
-  .markdown-body .biliscript-md-table[data-table-scroll-more="1"]::after {
-    background: none;
+  .markdown-body .biliscript-md-table[data-table-scroll-more="1"] > .biliscript-md-table-scroll {
+    mask-image: none;
   }
 }
