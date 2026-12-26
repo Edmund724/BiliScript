@@ -1625,9 +1625,7 @@
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .chat-msg:has(~ .chat-msg):not(
-      :hover,
-      :focus-within,
+    .chat-msg:has(~ .chat-msg):not(:hover):not(:focus-within):not(
       :has(.is-copied, .is-speaking, .is-copy-failed, [aria-busy="true"], [data-busy="1"], .is-loading, [aria-expanded="true"])
     ) > .chat-msg-actions > .chat-msg-action-btn {
       opacity: 0;
