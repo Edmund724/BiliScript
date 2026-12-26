@@ -795,6 +795,45 @@ describe("终态分派：stopped / error", () => {
     expect(runtime.isStreaming()).toBe(false);
   });
 
+  it("重试沿用原引用和文本附件，保留新草稿、引用及同名新附件", async () => {
+    const { createChatInputTextAttachments } = await import("@biliscript/reader/chat/chat-input-attachments");
+    const { createChatQuoteUi } = await import("../../apps/extension/src/reader/chat/quote-ui.js");
+    const { buildQuoteInjectedOutgoingPrompt } = await import("@biliscript/reader/chat/message-quote");
+    const deps = makeDeps();
+    const files = createChatInputTextAttachments({ strip: null, onReject: message => { throw new Error(message); } });
+    const quotes = createChatQuoteUi({
+      root: document.body, messages: deps.messages, input: deps.input, selectionPop: null, quoteBar: null
+    });
+    deps.getInputAttachments = files.getAttachments;
+    deps.takeInputAttachments = files.takeAttachments;
+    deps.getInputQuote = quotes.getQuote;
+    deps.takeInputQuote = quotes.consumeQuote;
+    const runtime = createChatRuntime(deps);
+    const file = { name: "a.txt", mime: "text/plain", content: "abc", byteLength: 3 };
+    const quote = { sourceRole: "assistant" as const, text: "原引用" };
+    const outgoingPrompt = buildQuoteInjectedOutgoingPrompt("原问题", quote);
+    files.restoreAttachments([file]);
+    await runtime.sendTurn("原问题", { quote, outgoingPrompt });
+    feed(runtime, { type: "error", error: "网络中断" });
+
+    const nextFile = { ...file, content: "xyz" };
+    const nextQuote = { ...quote, text: "新引用" };
+    deps.input.value = "新草稿";
+    files.restoreAttachments([nextFile]);
+    quotes.setQuote(nextQuote);
+    deps.messages.querySelector<HTMLButtonElement>(".chat-msg-retry-btn")!.click();
+    await vi.waitFor(() => expect(deps.ports[1]?.port.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ prompt: outgoingPrompt, attachments: [file] })
+    ));
+    feed(runtime, { type: "token", data: "回答" });
+    feed(runtime, { type: "done" });
+
+    expect(chatSessionState.chatHistory[0]).toMatchObject({ content: "原问题", quote, attachments: [file] });
+    expect(deps.input.value).toBe("新草稿");
+    expect(files.getAttachments()).toEqual([nextFile]);
+    expect(quotes.getQuote()).toEqual(nextQuote);
+  });
+
   it("error 空 error 字段：默认文案「错误：未知错误」", async () => {
     const { deps, runtime } = await makeRuntime();
 
