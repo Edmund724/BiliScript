@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,7 +60,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
@@ -82,6 +82,7 @@ import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
 import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
+import com.biliscript.android.ui.theme.rememberBoundTextFieldState
 import kotlinx.coroutines.flow.StateFlow
 
 @Immutable
@@ -141,13 +142,7 @@ internal fun ChatPanel(
     var selectingBodyBounds by remember(conversationKey) { mutableStateOf<Rect?>(null) }
     var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
-    val editor = remember(dictationTarget?.conversationId) { mutableStateOf(TextFieldValue()) }
-    val voice = dictationTarget?.let { target ->
-        rememberChatDictation(target) { field, draft ->
-            editor.value = field
-            input.onDraftChange(draft.copy(text = field.text))
-        }
-    }
+    val voice = dictationTarget?.let { rememberChatDictation(it, input.onDraftChange) }
     val busy = input.activeChatTask != null || input.transcription != null || voice?.active == true
     val stream = input.chatStream?.collectAsState()
     val previewId by remember(stream, input.activeChatTask) {
@@ -161,6 +156,14 @@ internal fun ChatPanel(
     var previewImage by remember { mutableStateOf<ChatImageAttachment?>(null) }
     var previewTextAttachment by remember { mutableStateOf<ChatTextAttachment?>(null) }
     var attachmentWarning by remember { mutableStateOf<String?>(null) }
+    fun changeDraft(next: ChatComposerDraft) {
+        voice?.clearNotices()
+        attachmentWarning = null
+        input.onDraftChange(next)
+    }
+    val editor = key(conversationKey) {
+        rememberBoundTextFieldState(input.draft.text) { changeDraft(input.draft.copy(text = it)) }
+    }
     val pendingId = previewId?.let(::assistantMessageId)?.takeUnless { it == displayMessages.lastOrNull()?.id }
     val hasStreamingItem = pendingId != null
     val questions = when {
@@ -216,10 +219,13 @@ internal fun ChatPanel(
         input.activeChatTask != null && input.transcription == null && voice?.active != true && input.conversationReady
     }
 
-    fun send() {
+    fun send(steer: Boolean?) {
+        val draft = input.draft.copy(text = editor.text.toString())
+        if (!draft.hasPayload || !input.conversationReady || (busy && followUps == null)) return
+        if (draft != input.draft) changeDraft(draft)
         attachmentWarning = null
         resumeConversation()
-        if (followUps == null) input.onSendMessage() else followUps.submit(followUps.steerByDefault)
+        if (steer == null) input.onSendMessage() else followUps?.submit(steer)
     }
 
     fun sendQuestion(question: String) {
@@ -229,7 +235,9 @@ internal fun ChatPanel(
     }
 
     CtrlShortcut(KeyEvent.KEYCODE_N, "新建对话", ::newConversation)
-    if ((!busy || followUps != null) && input.draft.hasPayload) CtrlShortcut(KeyEvent.KEYCODE_ENTER, "发送提问", ::send)
+    if ((!busy || followUps != null) && input.draft.hasPayload) {
+        CtrlShortcut(KeyEvent.KEYCODE_ENTER, "发送提问") { send(followUps?.steerByDefault) }
+    }
     BackHandler(enabled = selectingMessageId != null) { exitSelection() }
 
     val activeSpeechId = speech.activeMessageId
@@ -559,18 +567,14 @@ internal fun ChatPanel(
         input.followUps?.let { ChatFollowUpList(it) }
 
         ChatComposerBar(
-            followUps = followUps,
+            steerByDefault = followUps?.steerByDefault,
             voice = voice,
             imeVisible = imeVisible,
             editor = editor,
             attachmentLoader = input.attachmentLoader,
             draft = input.draft,
             sendOnEnter = input.sendOnEnter,
-            onDraftChange = { next ->
-                voice?.clearNotices()
-                attachmentWarning = null
-                input.onDraftChange(next)
-            },
+            onDraftChange = ::changeDraft,
             busy = (busy && followUps == null) || !input.conversationReady,
             activeTaskRequestId = input.activeChatTask?.requestId ?: input.transcription?.requestId,
             modelPicker = input.modelPicker,

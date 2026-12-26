@@ -695,7 +695,7 @@ internal class ReaderWorkspaceController(
     fun followUpActions() = currentMatchedSnapshot()?.takeIf { pendingTranscription == null }?.let { current ->
         chat.followUpActions(
             ChatTarget(current.clipKey, session.conversationId, current.clip, effectiveOverview(current)?.rawJson),
-            currentChatDraft(),
+            ::currentChatDraft,
             ::updateChatDraft
         )
     }

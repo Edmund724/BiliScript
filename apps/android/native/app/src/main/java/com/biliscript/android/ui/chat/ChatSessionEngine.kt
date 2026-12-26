@@ -148,10 +148,15 @@ internal class ChatSessionEngine(
         drain()
     }
 
-    fun followUpActions(target: ChatTarget, draft: ChatComposerDraft, consume: (ChatComposerDraft) -> Unit): ChatFollowUpActions? {
+    fun followUpActions(
+        target: ChatTarget,
+        currentDraft: () -> ChatComposerDraft,
+        consume: (ChatComposerDraft) -> Unit
+    ): ChatFollowUpActions? {
         if (target.conversationId.isBlank()) return null
         val queue = followUps.forConversation(target.key, target.conversationId)
         return ChatFollowUpActions(queue, store.settings.value.chatFollowUpMode == "steer", { steer ->
+            val draft = currentDraft()
             if (draft.hasPayload && isCurrent(target.key, target.conversationId)) {
                 queue.enqueue(ChatFollowUp(target, draft, ChatTurnSettings(store.settings.value, draft), steer))
                 consume(draft.cleared())

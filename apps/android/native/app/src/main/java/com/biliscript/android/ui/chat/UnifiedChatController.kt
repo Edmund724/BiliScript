@@ -229,7 +229,7 @@ internal class UnifiedChatController(
         publishState()
     }
 
-    fun followUpActions() = chat.followUpActions(ChatTarget(contextKey, activeConversationId, null), draft, ::updateDraft)
+    fun followUpActions() = chat.followUpActions(ChatTarget(contextKey, activeConversationId, null), { draft }, ::updateDraft)
 
     fun sendMessage() {
         chat.send(sendTarget() ?: return, draft, null) { draft = it }
