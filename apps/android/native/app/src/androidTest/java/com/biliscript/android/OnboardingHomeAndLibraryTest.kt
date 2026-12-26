@@ -82,8 +82,8 @@ class OnboardingHomeAndLibraryTest {
         val store = ReaderStore(context, host, prefs, createAuthManager(BiliCredentialStore(host.storage)))
         try {
             block(store, prefs)
+            composeRule.waitForIdle()
         } finally {
-            runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
             context.deleteDatabase(database)
@@ -391,7 +391,7 @@ class OnboardingHomeAndLibraryTest {
         }
         val author = composeRule.onNodeWithText(item.author, useUnmergedTree = true)
         val layouts = mutableListOf<TextLayoutResult>()
-        author.performScrollTo().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        author.performScrollTo().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         val layout = layouts.single()
         assertEquals(16.9.sp, layout.layoutInput.style.fontSize)
         assertTrue(!layout.isLineEllipsized(0))
