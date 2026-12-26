@@ -3,7 +3,7 @@ package com.biliscript.android
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -128,7 +128,7 @@ class SubtitleRetranslationTest {
         var controller: ReaderWorkspaceController? = null
         var timelineJob: Job? = null
         try {
-            store.updateSettings(JSONObject().put("readerBilingualTargetLang", "en")).getOrThrow()
+            val _ = store.updateSettings(JSONObject().put("readerBilingualTargetLang", "en")).getOrThrow()
             val activeController = ReaderWorkspaceController(
                 store = store,
                 parentScope = scope,
@@ -250,13 +250,13 @@ class SubtitleRetranslationTest {
                 composeRule.onAllNodesWithText("Japanese one.").fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(2, fixture.translationReads.get())
+            composeRule.waitForIdle()
         } finally {
             fixture.release.countDown()
             timelineJob?.cancel()
             timelineScope.cancel()
             controller?.close()
             scope.cancel()
-            runCatching { composeRule.waitForIdle() }
             store.close()
             host.close()
             deleteDatabaseAndKey(database)
@@ -275,7 +275,7 @@ class SubtitleRetranslationTest {
         var controller: ReaderWorkspaceController? = null
         var timelineJob: Job? = null
         try {
-            store.updateSettings(JSONObject().put("readerBilingualTargetLang", "ja")).getOrThrow()
+            val _ = store.updateSettings(JSONObject().put("readerBilingualTargetLang", "ja")).getOrThrow()
             val activeController = ReaderWorkspaceController(
                 store = store,
                 parentScope = scope,
@@ -306,11 +306,12 @@ class SubtitleRetranslationTest {
             timeline.clear()
             val currentModel = store.settings.value.subtitleTranslateModel
             val nextModel = if (currentModel == "Index-Translate-9B") "Index-Translate-2B" else "Index-Translate-9B"
-            store.updateSettings(
+            val updated = store.updateSettings(
                 JSONObject()
                     .put("subtitleTranslateProviderId", store.settings.value.options.indexTranslateProviderId)
                     .put("subtitleTranslateModel", nextModel)
             ).getOrThrow()
+            assertEquals(nextModel, updated.subtitleTranslateModel)
             withTimeout(15_000L) {
                 activeController.state.first {
                     it.settings.subtitleTranslateModel == nextModel &&
@@ -363,7 +364,7 @@ class SubtitleRetranslationTest {
         val store = ReaderStore(context, host, UiBootstrapPrefs(context))
         var controller: ReaderWorkspaceController? = null
         try {
-            store.updateSettings(JSONObject().put("readerBilingualTargetLang", "ja")).getOrThrow()
+            val _ = store.updateSettings(JSONObject().put("readerBilingualTargetLang", "ja")).getOrThrow()
             val activeController = ReaderWorkspaceController(
                 store = store,
                 parentScope = scope,

@@ -246,7 +246,7 @@ class ReaderShellAndShareTest {
         composeRule.waitForIdle()
         assertNotNull(selectedPage)
         assertEquals(2, selectedPage!!.pageIndex)
-        assertEquals("https://www.bilibili.com/video/BV1test00001?p=2", selectedPage!!.input)
+        assertEquals("https://www.bilibili.com/video/BV1test00001?p=2", selectedPage.input)
         composeRule.onNodeWithText("P2/3").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_multip_picker").assertDoesNotExist()
     }
@@ -822,8 +822,8 @@ class ReaderShellAndShareTest {
             composeRule.onNodeWithTag("reader_screen").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_top_bar").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_stacked_tab_bar").assertDoesNotExist()
+            composeRule.waitForIdle()
         } finally {
-            runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
             context.deleteDatabase(database)
@@ -957,7 +957,7 @@ class ReaderShellAndShareTest {
             composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
             composeRule.onNodeWithTag("reader_history_new_button").performClick()
             composeRule.waitUntil(5_000) {
-                latestSession?.conversationId == "" && latestSession?.isNewConversation == true
+                latestSession?.let { it.conversationId.isEmpty() && it.isNewConversation } == true
             }
             composeRule.onNodeWithText("旧对话内容").assertDoesNotExist()
             composeRule.onNodeWithText("可按住 转文字").assertIsDisplayed()
@@ -969,8 +969,8 @@ class ReaderShellAndShareTest {
             assertEquals("", latestSession?.conversationId)
             assertTrue(latestSession?.isNewConversation == true)
             composeRule.onNodeWithText("旧对话内容").assertDoesNotExist()
+            composeRule.waitForIdle()
         } finally {
-            runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
             context.deleteDatabase(database)
@@ -1040,8 +1040,8 @@ class ReaderShellAndShareTest {
 
             composeRule.runOnUiThread { launchRequest = parsedAuth }
             composeRule.onNodeWithTag("auth_login_screen").assertIsDisplayed()
+            composeRule.waitForIdle()
         } finally {
-            runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
             context.deleteDatabase(database)
@@ -1061,7 +1061,7 @@ class ReaderShellAndShareTest {
         val store = ReaderStore(context, host, prefs)
         try {
             val opened = runBlocking {
-                store.updateSettings(JSONObject().put("readerBilingualTargetLang", "ja")).getOrThrow()
+                val settings = store.updateSettings(JSONObject().put("readerBilingualTargetLang", "ja")).getOrThrow()
                 val snap = store.openVideo("BV1mAam6tEL8").getOrThrow()
                 val readyDeferred = async(start = CoroutineStart.UNDISPATCHED) {
                     withTimeout(10_000) { host.events.first { it.type == "translation-ready" } }
@@ -1069,7 +1069,7 @@ class ReaderShellAndShareTest {
                 store.startTask(
                     JSONObject()
                         .put("kind", "translation")
-                        .put("targetLanguage", "ja")
+                        .put("targetLanguage", settings.readerBilingualTargetLang)
                         .put("clipKey", snap.clipKey)
                         .put("trackId", "11")
                         .put("requestId", "tr-reg-1")
@@ -1108,8 +1108,8 @@ class ReaderShellAndShareTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithText("公开字幕").assertIsDisplayed()
             composeRule.onNodeWithText("公開字幕").assertDoesNotExist()
+            composeRule.waitForIdle()
         } finally {
-            runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
             context.deleteDatabase(database)

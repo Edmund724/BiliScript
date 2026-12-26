@@ -114,7 +114,7 @@ class DiagramWidgetsTest {
         }
         waitForText("访问网关")
         compose.onNodeWithContentDescription("缓存策略")
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(1f)) }
         compose.onNodeWithText("直接读取缓存").assertExists()
         compose.onNodeWithContentDescription("浏览器 → 缓存").assertExists()
         compose.onNodeWithContentDescription("跳转到 02:05").assertDoesNotExist()

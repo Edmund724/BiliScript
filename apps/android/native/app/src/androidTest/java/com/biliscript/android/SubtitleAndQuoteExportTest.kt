@@ -667,8 +667,8 @@ class SubtitleAndQuoteExportTest {
             runBlocking {
                 host.configureAi()
                 host.configureAsr()
-                store.updateSettings(JSONObject().put("autoGenerateOverview", true)).getOrThrow()
-                store.refreshSettings().getOrThrow()
+                val settings = store.updateSettings(JSONObject().put("autoGenerateOverview", true)).getOrThrow()
+                assertTrue(settings.autoGenerateOverview)
                 val opened = store.openVideo("BV1mAam6tEL8").getOrThrow()
                 assertEquals(clipKey, opened.clipKey)
                 assertTrue(opened.asrEligible)

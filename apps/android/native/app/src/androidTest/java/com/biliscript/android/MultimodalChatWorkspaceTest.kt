@@ -719,7 +719,7 @@ class MultimodalChatWorkspaceTest {
         assertEquals("deepseek-ai/$longName", draft.overrideModel)
         val layouts = mutableListOf<TextLayoutResult>()
         composeRule.onNodeWithText(longName, useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         val label = layouts.single()
         assertTrue(label.isLineEllipsized(0))
         assertTrue(label.getBoundingBox(longName.lastIndex).width > 0f)

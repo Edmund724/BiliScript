@@ -130,7 +130,8 @@ class ThreeTabUnifiedChatAndShareTest {
             val primary = chatProvider("defaultProvider")
             val other = chatProvider("otherProvider").copy(apiKey = UUID.randomUUID().toString())
             runBlocking {
-                store.saveProviders(ProviderFamily.AI, listOf(primary, other)).getOrThrow()
+                val providers = store.saveProviders(ProviderFamily.AI, listOf(primary, other)).getOrThrow()
+                assertEquals(listOf(other.id), providers.filter { it.hasSavedKey }.map { it.id })
                 store.updateSettings(JSONObject().put("defaultModel", primary.id)).getOrThrow()
             }
             composeRule.setContent {
@@ -172,8 +173,8 @@ class ThreeTabUnifiedChatAndShareTest {
         val store = ReaderStore(context, host, prefs)
         try {
             block(store, host)
+            composeRule.waitForIdle()
         } finally {
-            runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
             context.deleteSharedPreferences(database)
@@ -449,7 +450,7 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     private fun configureThinkingModels(store: ReaderStore, level: String) = runBlocking {
-        store.saveProviders(
+        val _ = store.saveProviders(
             ProviderFamily.AI,
             listOf(
                 ProviderInput(
@@ -765,7 +766,7 @@ class ThreeTabUnifiedChatAndShareTest {
             val bounds = chip.getUnclippedBoundsInRoot()
             assertTrue(bounds.left >= viewport.left && bounds.right <= viewport.right)
             val layouts = mutableListOf<TextLayoutResult>()
-            chip.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            chip.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
             assertFalse(layouts.single().hasVisualOverflow)
         }
         assertComplete(0)
@@ -1009,7 +1010,7 @@ class ThreeTabUnifiedChatAndShareTest {
         val server = PublicVideoServer()
         withIsolatedStore(server.client) { store, _ ->
             val active = runBlocking {
-                store.refreshSettings().getOrThrow()
+                val _ = store.refreshSettings().getOrThrow()
                 store.openVideo("https://b23.tv/second").getOrThrow()
             }
             assertEquals(VideoOpenMode.SHARE, store.videoOpening.value?.mode)
@@ -1072,7 +1073,7 @@ class ThreeTabUnifiedChatAndShareTest {
         withIsolatedStore(server.client) { store, host ->
             runBlocking {
                 host.configureAsr()
-                store.refreshSettings().getOrThrow()
+                val _ = store.refreshSettings().getOrThrow()
                 store.setVideoOpening(VideoOpening(VideoOpenMode.COPY))
             }
             composeRule.setContent {
@@ -1100,7 +1101,7 @@ class ThreeTabUnifiedChatAndShareTest {
         val server = PublicVideoServer()
         withIsolatedStore(server.client) { store, _ ->
             runBlocking {
-                store.refreshSettings().getOrThrow()
+                val _ = store.refreshSettings().getOrThrow()
                 store.openVideo("av42").getOrThrow()
             }
             composeRule.setContent {

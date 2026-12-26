@@ -5,6 +5,7 @@ import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -198,8 +199,13 @@ class ReaderTaskServiceTest {
         inActivity(ShareActivity::class.java) {
             monitor.addLifecycleCallback(callback)
             try {
-                val options = ActivityOptions.makeBasic()
-                    .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+                } else {
+                    @Suppress("DEPRECATION")
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                }
+                val options = ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(mode)
                 notification.contentIntent.send(app, 0, null, null, null, null, options.toBundle())
                 val activity = launch.await()
                 try {

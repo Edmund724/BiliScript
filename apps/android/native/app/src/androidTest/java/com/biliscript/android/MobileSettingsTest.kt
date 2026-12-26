@@ -87,7 +87,7 @@ class MobileSettingsTest {
             assertFalse(preview.entries.toString().contains(marker))
             assertTrue(preview.entries.map { it.kind } == listOf("ai", "translation"))
             assertTrue(store.listProviders(ProviderFamily.AI).getOrThrow().isEmpty())
-            store.confirmTransfer(preview, setOf(0), emptySet()).getOrThrow()
+            assertTrue(store.confirmTransfer(preview, setOf(0), emptySet()).getOrThrow())
             assertTrue(store.confirmTransfer(preview, setOf(1), emptySet()).isFailure)
             assertFalse(store.exportRedactedSettingsJson().getOrThrow().contains(marker))
         } finally {

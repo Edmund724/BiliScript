@@ -208,10 +208,19 @@ class HomeHistoryTest {
         assertNotNull(fromMemory)
         assertEquals(1, hits.get())
 
-        BiliCoverImageLoader.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+        // Android 10–13 在前台内存不足时会发送比 UI_HIDDEN 更低的级别。
+        @Suppress("DEPRECATION")
+        val runningLow = ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        BiliCoverImageLoader.onTrimMemory(runningLow)
         assertNull(BiliCoverImageLoader.peekMemory(coverUrl))
         val fromDisk = BiliCoverImageLoader.load(context, coverUrl, imageClient)
         assertNotNull(fromDisk)
+        assertEquals(1, hits.get())
+
+        assertNotNull(BiliCoverImageLoader.peekMemory(coverUrl))
+        BiliCoverImageLoader.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+        assertNull(BiliCoverImageLoader.peekMemory(coverUrl))
+        assertNotNull(BiliCoverImageLoader.load(context, coverUrl, imageClient))
         assertEquals(1, hits.get())
 
         val diskDir = File(context.cacheDir, "video-covers")

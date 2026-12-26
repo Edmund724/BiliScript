@@ -154,7 +154,7 @@ class ScrollbarTest {
             }
         }
         val viewport = composeRule.onNodeWithTag("viewport")
-        viewport.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 120f) }
+        viewport.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 120f)) }
         val vertical = viewport.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         assertTrue(vertical.value() > 0f)
         viewport.performMouseInput {

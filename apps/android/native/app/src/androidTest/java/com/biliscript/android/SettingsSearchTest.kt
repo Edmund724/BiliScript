@@ -71,8 +71,8 @@ class SettingsSearchTest {
         val store = ReaderStore(context, host, prefs)
         try {
             block(storage, host, store)
+            composeRule.waitForIdle()
         } finally {
-            runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
             http.close()

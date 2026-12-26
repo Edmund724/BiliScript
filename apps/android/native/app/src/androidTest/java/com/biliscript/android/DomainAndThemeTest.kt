@@ -802,7 +802,7 @@ class DomainAndThemeTest {
         composeRule.onNodeWithTag("bili_slider_test")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(44.dp)
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(115f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(115f)) }
         composeRule.waitForIdle()
         assertEquals(115f, sliderVal, 0.01f)
 

@@ -93,7 +93,7 @@ class ReaderWorkspaceControllerTest {
 
             controller.bindRoute(
                 ReaderRoute(
-                    input = loaded.matchedSnapshot!!.clip.url,
+                    input = loaded.matchedSnapshot.clip.url,
                     clipKey = loaded.matchedSnapshot.clipKey,
                     initialTab = READER_TAB_CHAT
                 )
@@ -235,7 +235,7 @@ class ReaderWorkspaceControllerTest {
         try {
             host.configureAi()
             host.configureAsr()
-            store.refreshSettings().getOrThrow()
+            val _ = store.refreshSettings().getOrThrow()
             val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
             withTimeout(15_000) { reader.state.first { it.matchedSnapshot?.asrEligible == true && it.aiProviderConfigured } }
             assertEquals(0, server.playRequests.get())
@@ -288,7 +288,7 @@ class ReaderWorkspaceControllerTest {
         try {
             host.configureAi()
             host.configureAsr()
-            store.refreshSettings().getOrThrow()
+            val _ = store.refreshSettings().getOrThrow()
             val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
             withTimeout(15_000) { reader.state.first { it.matchedSnapshot?.asrEligible == true } }
             val draft = ChatComposerDraft(text = "这段话什么意思？")
@@ -364,8 +364,8 @@ class ReaderWorkspaceControllerTest {
                         .put("autoGenerateOverview", false)
                 )
             )
-            store.refreshSettings().getOrThrow()
-            store.openVideo("BV1mAam6tEL8").getOrThrow()
+            val _ = store.refreshSettings().getOrThrow()
+            assertEquals(clipKey, store.openVideo("BV1mAam6tEL8").getOrThrow().clipKey)
 
             val activeController = ReaderWorkspaceController(
                 store = store,
@@ -472,7 +472,7 @@ class ReaderWorkspaceControllerTest {
         val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
         try {
             host.configureAi()
-            store.refreshSettings().getOrThrow()
+            val _ = store.refreshSettings().getOrThrow()
             val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
             withTimeout(15_000L) { requested.await() }
             val waiting = reader.state.value
@@ -494,7 +494,7 @@ class ReaderWorkspaceControllerTest {
                 reader.state.first { it.effectiveOverview != null && it.activeOverviewTask == null }
             }
             assertEquals("电池续航测试", done.effectiveOverview!!.summary)
-            assertTrue(done.effectiveOverview!!.hasConclusion)
+            assertTrue(done.effectiveOverview.hasConclusion)
         } finally {
             pipe.cancel()
             scope.cancel()
@@ -532,16 +532,20 @@ class ReaderWorkspaceControllerTest {
                 id = "mock", name = "Mock", baseUrl = "https://service.test/v1",
                 protocol = "openai", models = listOf("mock-model")
             )
-            store.saveProviders(ProviderFamily.AI, listOf(provider)).getOrThrow()
+            val missingKey = store.saveProviders(ProviderFamily.AI, listOf(provider)).getOrThrow().single()
+            assertFalse(missingKey.hasSavedKey)
             val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
             withTimeout(15_000L) {
                 reader.state.first { !it.aiProviderConfigured && it.effectiveSubtitles.isNotEmpty() }
             }
-            store.saveProviders(ProviderFamily.AI, listOf(provider.copy(apiKey = "fixture"))).getOrThrow()
+            val configured = store.saveProviders(
+                ProviderFamily.AI, listOf(provider.copy(apiKey = "fixture"))
+            ).getOrThrow().single()
+            assertTrue(configured.hasSavedKey)
             val initial = withTimeout(15_000L) { reader.state.first { it.effectiveOverview != null } }
             assertEquals(READER_TAB_CHAT, initial.session.activeTab)
             assertEquals(listOf("如何测试？", "耗电多少？", "充电多快？"), initial.effectiveOverview!!.questions)
-            store.clearDerivedCache().getOrThrow()
+            assertEquals(0L, store.clearDerivedCache().getOrThrow())
             reader.sendChatMessage(quickPromptOverride = "展开第一段")
             val answered = withTimeout(15_000L) {
                 reader.state.first { it.chatMessages.lastOrNull()?.role == "assistant" }
@@ -578,7 +582,7 @@ class ReaderWorkspaceControllerTest {
         val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
         try {
             host.configureAi()
-            store.updateSettings(JSONObject().put("autoGenerateOverview", false)).getOrThrow()
+            val _ = store.updateSettings(JSONObject().put("autoGenerateOverview", false)).getOrThrow()
             val video = store.openVideo("BV1mAam6tEL8").getOrThrow()
             store.saveConversation(
                 JSONObject()
@@ -657,7 +661,9 @@ class ReaderWorkspaceControllerTest {
                  "baseUrl":"https://search.test","enabled":true,"apiKey":"fixture"}
             """)
             host.dispatch("saveProviders", JSONArray().put("search").put(JSONArray().put(search)))
-            store.updateSettings(JSONObject().put("autoGenerateOverview", false).put("activeSearchProviderId", "search")).getOrThrow()
+            val _ = store.updateSettings(
+                JSONObject().put("autoGenerateOverview", false).put("activeSearchProviderId", "search")
+            ).getOrThrow()
             val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
             withTimeout(15_000L) { reader.state.first { it.effectiveSubtitles.isNotEmpty() && it.conversationReady } }
             reader.updateChatDraft(ChatComposerDraft(text = "查一下资料"))
@@ -734,7 +740,7 @@ class ReaderWorkspaceControllerTest {
         val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
         try {
             host.configureAi()
-            store.updateSettings(JSONObject().put("autoGenerateOverview", false)).getOrThrow()
+            val _ = store.updateSettings(JSONObject().put("autoGenerateOverview", false)).getOrThrow()
             val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
             withTimeout(15_000L) { reader.state.first { it.effectiveSubtitles.isNotEmpty() && it.conversationReady } }
             reader.updateChatDraft(ChatComposerDraft(text = "第一问"))
@@ -799,7 +805,7 @@ class ReaderWorkspaceControllerTest {
         try {
             host.configureAi()
             host.dispatch("saveSettings", JSONArray().put(JSONObject().put("autoGenerateOverview", false)))
-            store.refreshSettings().getOrThrow()
+            val _ = store.refreshSettings().getOrThrow()
             val snap = store.openVideo("BV1mAam6tEL8").getOrThrow()
             val messagesJson = JSONArray()
                 .put(JSONObject().put("id", "u1").put("role", "user").put("content", "第一问"))
@@ -932,14 +938,14 @@ class ReaderWorkspaceControllerTest {
             val loadedP1 = withTimeout(15_000L) {
                 activeController.state.first {
                     it.matchedSnapshot?.clipKey == clipKeyP1 &&
-                        (it.matchedSnapshot?.pages?.size ?: 0) >= 2
+                        it.matchedSnapshot.pages.size >= 2
                 }
             }
             val page1 = loadedP1.matchedSnapshot!!.pages[0]
             val page2 = loadedP1.matchedSnapshot.pages[1]
 
             activeController.updateChatDraft(ChatComposerDraft(text = "保留第一集的问题"))
-            store.openVideo(page2.input).getOrThrow()
+            assertEquals(clipKeyP2, store.openVideo(page2.input).getOrThrow().clipKey)
             assertEquals(clipKeyP2, store.snapshot.value?.clipKey)
             activeController.resumeVideo()
             withTimeout(15_000L) { store.snapshot.first { it?.clipKey == clipKeyP1 } }

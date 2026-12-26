@@ -128,8 +128,8 @@ class SettingsCenterAndBackupTest {
         val store = ReaderStore(context, host, prefs)
         try {
             block(storage, host, store)
+            composeRule.waitForIdle()
         } finally {
-            runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
             http.close()
@@ -288,7 +288,8 @@ class SettingsCenterAndBackupTest {
         withIsolatedEnvironment { _, _, store ->
             val family = ProviderFamily.AI
             val go = store.listPresets(family).getOrThrow().single { it.id == "opencodego" }
-            store.saveProviders(family, listOf(go.toInput(UUID.randomUUID().toString()))).getOrThrow()
+            val providers = store.saveProviders(family, listOf(go.toInput(UUID.randomUUID().toString()))).getOrThrow()
+            assertTrue(providers.single().hasSavedKey)
             val chatLabel = store.settings.value.options.aiProtocols.single { it.value == "openai" }.label
             var saved by mutableStateOf(false)
             composeRule.setContent {
@@ -439,7 +440,8 @@ class SettingsCenterAndBackupTest {
                 id = "shared", name = "本机模型", baseUrl = "https://old.example.com/v1",
                 protocol = "openai", models = listOf("demo"), apiKey = UUID.randomUUID().toString()
             )
-            store.saveProviders(ProviderFamily.AI, listOf(old)).getOrThrow()
+            val local = store.saveProviders(ProviderFamily.AI, listOf(old)).getOrThrow().single()
+            assertTrue(local.hasSavedKey)
             val incoming = old.copy(name = "电脑模型", baseUrl = "https://new.example.com/v1", apiKey = UUID.randomUUID().toString())
             val rows = JSONArray()
                 .put(incoming.toJson().put("kind", "ai"))
@@ -570,7 +572,7 @@ class SettingsCenterAndBackupTest {
             val layouts = mutableListOf<TextLayoutResult>()
             composeRule.onNodeWithTag("settings_font_scale_preview")
                 .performScrollTo()
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
             return layouts.single().layoutInput.style
         }
         val small = previewStyle()
@@ -1130,7 +1132,8 @@ class SettingsCenterAndBackupTest {
             assertEquals(80L * 1024L * 1024L, initialBytes)
 
             // Updating videoCacheMaxMb to 50 triggers LRU trim automatically and refreshes cacheBytes
-            store.updateSettings(JSONObject().put("videoCacheMaxMb", 50)).getOrThrow()
+            val settings = store.updateSettings(JSONObject().put("videoCacheMaxMb", 50)).getOrThrow()
+            assertEquals(50, settings.videoCacheMaxMb)
             val trimmedBytes = store.cacheBytes.value
             assertTrue("Expected trimmedBytes <= 50 MiB, got $trimmedBytes", trimmedBytes <= 50L * 1024L * 1024L)
             assertTrue("Expected some cache retained within 50 MiB, got $trimmedBytes", trimmedBytes > 0L)
@@ -1179,7 +1182,7 @@ class SettingsCenterAndBackupTest {
         var exportedJson = ""
 
         withIsolatedEnvironment { _, _, sourceStore ->
-            sourceStore.saveProviders(
+            val providers = sourceStore.saveProviders(
                 ProviderFamily.AI,
                 listOf(
                     ProviderInput(
@@ -1195,8 +1198,9 @@ class SettingsCenterAndBackupTest {
                     )
                 )
             ).getOrThrow()
+            assertTrue(providers.single().hasSavedKey)
 
-            sourceStore.updateSettings(
+            val settings = sourceStore.updateSettings(
                 JSONObject()
                     .put("readerTheme", "dark")
                     .put("readerPalette", "editorial")
@@ -1204,6 +1208,7 @@ class SettingsCenterAndBackupTest {
                     .put("defaultModel", "demo-provider")
                     .put("defaultAiModel", "model-beta")
             ).getOrThrow()
+            assertEquals("model-beta", settings.defaultAiModel)
 
             exportedJson = sourceStore.exportRedactedSettingsJson().getOrThrow()
             assertFalse(exportedJson.contains(secretMarker))
