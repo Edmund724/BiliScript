@@ -144,40 +144,17 @@ type NumberSettingKey = {
   [K in KnownSettingKey]: number extends KnownSettings[K] ? K : never;
 }[KnownSettingKey];
 
-interface SelectFieldChange {
+interface SelectSnapshot {
   readonly value: string;
   readonly patch: KnownSettingsPatch;
-  readonly apply: () => void;
-  readonly notifyChange: (hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
-  readonly notifySaved: (hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
-}
-
-interface SelectFieldSpec<
-  K extends StringSettingKey = StringSettingKey,
-  V extends KnownSettings[K] = KnownSettings[K]
-> {
-  readonly key: K;
-  readonly getElement: (elements: SettingsElements) => HTMLSelectElement;
-  readonly normalize?: (value: unknown) => V;
-  readonly readFromSettings?: (settings: KnownSettingsPatch) => unknown;
-  readonly commitExtras?: () => KnownSettingsPatch;
-  readonly patchState?: boolean;
-  readonly watchSync?: boolean;
-  readonly onApply?: (val: V) => void;
-  readonly onChange?: (val: V, hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
-  readonly onSaved?: (val: V, hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
+  readonly apply?: () => void;
 }
 
 interface SelectFieldBinding {
   readonly kind: "select";
   readonly key: StringSettingKey;
   readonly getElement: (elements: SettingsElements) => HTMLSelectElement;
-  readonly normalize: (value: unknown) => string;
-  readonly readFromSettings?: (settings: KnownSettingsPatch) => unknown;
-  readonly commitExtras?: () => KnownSettingsPatch;
-  readonly patchState?: boolean;
   readonly watchSync?: boolean;
-  readonly prepareChange: (rawValue: unknown) => SelectFieldChange;
 }
 
 interface ToggleFieldBinding<K extends BooleanSettingKey = BooleanSettingKey> {
@@ -240,11 +217,6 @@ type ScalarFieldBinding =
   | SegmentedFieldBinding
   | SliderFieldBinding
   | DebouncedTextFieldBinding;
-
-interface SelectCommitted {
-  readonly value: string;
-  readonly extras?: KnownSettingsPatch;
-}
 
 const persistLiveAudioField: ScalarFieldPersist = (patch) =>
   persistLiveAudioSettings(patch);
@@ -325,53 +297,37 @@ const persistReaderSplitLayoutField: ScalarFieldPersist = (patch) => {
   return sendRuntimeMessage({ type: "save-settings", settings: patch });
 };
 
-function buildSelectBinding<K extends StringSettingKey, V extends KnownSettings[K]>(
-  spec: Omit<SelectFieldSpec<K, V>, "normalize">,
-  normalize: (value: unknown) => V
-): SelectFieldBinding {
+function selectSnapshot(
+  key: StringSettingKey,
+  rawValue: unknown,
+  source: Settings | "user"
+): SelectSnapshot {
+  if (key !== "readerTheme") {
+    const value = normalizeSettingField(key, rawValue);
+    return { value, patch: buildSingleSettingPatch(key, value) };
+  }
+
+  const mode = normalizeReaderTheme(rawValue);
   return {
-    kind: "select",
-    key: spec.key,
-    getElement: spec.getElement,
-    normalize,
-    ...(spec.readFromSettings !== undefined ? { readFromSettings: spec.readFromSettings } : {}),
-    ...(spec.commitExtras !== undefined ? { commitExtras: spec.commitExtras } : {}),
-    ...(spec.patchState !== undefined ? { patchState: spec.patchState } : {}),
-    ...(spec.watchSync !== undefined ? { watchSync: spec.watchSync } : {}),
-    prepareChange: (rawValue) => {
-      const val = normalize(rawValue);
-      return {
-        value: val,
-        patch: { ...buildSingleSettingPatch(spec.key, val), ...(spec.commitExtras?.() ?? {}) },
-        apply: () => {
-          spec.onApply?.(val);
-        },
-        notifyChange: (hooks, elements) => {
-          spec.onChange?.(val, hooks, elements);
-        },
-        notifySaved: (hooks, elements) => {
-          spec.onSaved?.(val, hooks, elements);
-        }
-      };
+    value: mode,
+    patch: { readerTheme: mode, readerThemeUserSet: source === "user" || source.readerThemeUserSet },
+    apply: () => {
+      const resolved = resolveEffectiveTheme(mode);
+      state.reader?.setThemeMode?.(mode);
+      state.reader?.setTheme?.(resolved);
+      writeThemeSnapshot({
+        mode,
+        palette: state.reader?.readingPalette || "flyme",
+        resolved
+      });
+      applyReadingViewPresentation();
     }
   };
 }
 
-function defineSelectBinding<K extends StringSettingKey, V extends KnownSettings[K]>(
-  spec: SelectFieldSpec<K, V> & { readonly normalize: (value: unknown) => V }
-): SelectFieldBinding;
-function defineSelectBinding<K extends StringSettingKey>(
-  spec: SelectFieldSpec<K, KnownSettings[K]> & { readonly normalize?: undefined }
-): SelectFieldBinding;
-function defineSelectBinding<K extends StringSettingKey, V extends KnownSettings[K]>(
-  spec:
-    | (SelectFieldSpec<K, V> & { readonly normalize: (value: unknown) => V })
-    | (SelectFieldSpec<K, KnownSettings[K]> & { readonly normalize?: undefined })
-): SelectFieldBinding {
-  if (spec.normalize) {
-    return buildSelectBinding(spec, spec.normalize);
-  }
-  return buildSelectBinding(spec, (value) => normalizeSettingField(spec.key, value));
+function readSelectSnapshot(key: StringSettingKey, settings: Settings): SelectSnapshot {
+  const value = key === "readerTheme" ? resolveReaderThemeMode(settings) : settings[key];
+  return selectSnapshot(key, value, settings);
 }
 
 function defineSegmentedBinding<K extends KnownSettingKey>(spec: {
@@ -395,20 +351,20 @@ function defineSegmentedBinding<K extends KnownSettingKey>(spec: {
   };
 }
 
-function normalizeScalarBindingValue(binding: SelectFieldBinding, value: unknown): string;
 function normalizeScalarBindingValue(binding: ToggleFieldBinding, value: unknown): boolean;
 function normalizeScalarBindingValue<K extends KnownSettingKey>(binding: SegmentedFieldBinding<K>, value: unknown): KnownSettings[K];
 function normalizeScalarBindingValue(binding: SliderFieldBinding, value: unknown): number;
 function normalizeScalarBindingValue(binding: DebouncedTextFieldBinding, value: unknown): string;
-function normalizeScalarBindingValue(binding: ScalarFieldBinding, value: unknown): unknown {
+function normalizeScalarBindingValue(binding: Exclude<ScalarFieldBinding, SelectFieldBinding>, value: unknown): unknown {
   return binding.normalize ? binding.normalize(value) : normalizeSettingField(binding.key, value);
 }
 
 const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
-  defineSelectBinding({
+  {
+    kind: "select",
     key: "downloadFormat",
     getElement: (el) => el.downloadFormat
-  }),
+  },
   defineSegmentedBinding({
     key: "noteExportTarget",
     getElement: (el) => el.noteExportTarget,
@@ -433,11 +389,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
       }
     }
   },
-  defineSelectBinding({
+  {
+    kind: "select",
     key: "notePromptPreset",
     getElement: (el) => el.notePromptPreset,
     watchSync: true
-  }),
+  },
   {
     kind: "debounced-text",
     key: "noteCustomPrompt",
@@ -478,11 +435,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     getElement: (el) => el.obsidianFolder,
     watchSync: true
   },
-  defineSelectBinding({
+  {
+    kind: "select",
     key: "subtitleSegmentationStrategy",
     getElement: (el) => el.subtitleSegmentationStrategy,
     watchSync: true
-  }),
+  },
   defineSegmentedBinding({
     key: "bilingualDisplayOrder",
     getElement: (el) => el.bilingualDisplayOrder,
@@ -494,25 +452,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     getElement: (el) => el.subtitleTranslateGlossary,
     watchSync: true
   },
-  defineSelectBinding({
+  {
+    kind: "select",
     key: "readerTheme",
     getElement: (el) => el.readerTheme,
-    normalize: normalizeReaderTheme,
-    readFromSettings: (settings) => resolveReaderThemeMode(settings),
-    commitExtras: () => ({ readerThemeUserSet: true }),
-    watchSync: true,
-    onApply: (mode) => {
-      const resolved = resolveEffectiveTheme(mode);
-      state.reader?.setThemeMode?.(mode);
-      state.reader?.setTheme?.(resolved);
-      writeThemeSnapshot({
-        mode,
-        palette: state.reader?.readingPalette || "flyme",
-        resolved
-      });
-      applyReadingViewPresentation();
-    }
-  }),
+    watchSync: true
+  },
   defineSegmentedBinding({
     key: "readerPalette",
     getElement: (el) => el.readerPalette,
@@ -1041,17 +986,6 @@ function withSuppressedChatDisplaySync<T>(fn: () => T): T {
   }
 }
 
-function snapshotExtrasFromSettings(
-  extras: KnownSettingsPatch,
-  source: Partial<Settings>
-): KnownSettingsPatch {
-  const snapshot: KnownSettingsPatch = {};
-  for (const key of Object.keys(extras)) {
-    Reflect.set(snapshot, key, Reflect.get(source, key));
-  }
-  return snapshot;
-}
-
 export async function saveSettingField(
   elements: SettingsElements,
   patch: KnownSettingsPatch,
@@ -1153,7 +1087,7 @@ function createElementChannelMap<TCommitted>(): (el: HTMLElement) => OptimisticS
   };
 }
 
-const getSelectChannel = createElementChannelMap<SelectCommitted>();
+const getSelectChannel = createElementChannelMap<SelectSnapshot>();
 const getToggleChannel = createElementChannelMap<boolean>();
 const getSegmentedChannel = createElementChannelMap<string>();
 const getSliderChannel = createElementChannelMap<number>();
@@ -1226,17 +1160,16 @@ function hydrateScalarField(
   binding: ScalarFieldBinding,
   elements: SettingsElements,
   rawValue: unknown,
-  settingsSource?: Partial<Settings>
+  settingsSource?: Settings
 ): void {
   switch (binding.kind) {
     case "select": {
       const el = binding.getElement(elements);
-      const normalized = normalizeScalarBindingValue(binding, rawValue);
-      const extras = binding.commitExtras
-        ? snapshotExtrasFromSettings(binding.commitExtras(), settingsSource ?? state.settings)
-        : undefined;
-      getSelectChannel(el).hydrate({ value: normalized, ...(extras ? { extras } : {}) });
-      setCustomSelectValue(el, normalized);
+      const snapshot = settingsSource
+        ? readSelectSnapshot(binding.key, settingsSource)
+        : selectSnapshot(binding.key, rawValue, state.settings);
+      getSelectChannel(el).hydrate(snapshot);
+      setCustomSelectValue(el, snapshot.value);
       initCustomSelect(el, "custom-select-wrapper");
       break;
     }
@@ -1278,11 +1211,7 @@ function hydrateScalarField(
 
 export function hydrateScalarSettings(elements: SettingsElements, settings: Settings): void {
   for (const binding of SCALAR_FIELD_BINDINGS) {
-    const rawValue =
-      binding.kind === "select" && binding.readFromSettings
-        ? binding.readFromSettings(settings)
-        : settings[binding.key];
-    hydrateScalarField(binding, elements, rawValue, settings);
+    hydrateScalarField(binding, elements, settings[binding.key], settings);
   }
   for (const effect of allScalarEffects) effect(elements);
 }
@@ -1459,51 +1388,21 @@ function bindScalarFieldEvents(
     case "select": {
       const el = binding.getElement(elements);
       const channel = getSelectChannel(el);
-      const readBaseline = (): SelectCommitted => {
-        const rawPrev = binding.readFromSettings
-          ? binding.readFromSettings(state.settings)
-          : state.settings[binding.key];
-        const extras = binding.commitExtras
-          ? snapshotExtrasFromSettings(binding.commitExtras(), state.settings)
-          : undefined;
-        return {
-          value: normalizeScalarBindingValue(binding, rawPrev),
-          ...(extras ? { extras } : {})
-        };
+      const apply = (snapshot: SelectSnapshot, phase: "optimistic" | "rollback"): void => {
+        state.patchSettings(snapshot.patch);
+        if (phase === "rollback") setCustomSelectValue(el, snapshot.value);
+        snapshot.apply?.();
+        scalarEffects[binding.key]?.(elements);
       };
       el.addEventListener("change", () => {
-        const change = binding.prepareChange(el.value);
-        const nextExtras = binding.commitExtras?.();
+        const next = selectSnapshot(binding.key, el.value, "user");
         void channel.commit({
           elements,
-          readBaseline,
-          next: { value: change.value, ...(nextExtras ? { extras: nextExtras } : {}) },
-          patch: change.patch,
-          applyOptimistic: () => {
-            if (binding.patchState !== false) {
-              state.patchSettings(change.patch);
-            }
-            change.apply();
-            try {
-              change.notifyChange(deps.hooks ?? {}, elements);
-            } catch {
-            }
-            scalarEffects[binding.key]?.(elements);
-          },
-          onCommitted: () => {
-            change.notifySaved(deps.hooks ?? {}, elements);
-          },
-          applyRollback: (baseline) => {
-            const rollbackChange = binding.prepareChange(baseline.value);
-            const rollbackPatch: KnownSettingsPatch = {
-              ...rollbackChange.patch,
-              ...(baseline.extras ?? {})
-            };
-            state.patchSettings(rollbackPatch);
-            setCustomSelectValue(el, baseline.value);
-            rollbackChange.apply();
-            scalarEffects[binding.key]?.(elements);
-          }
+          readBaseline: () => readSelectSnapshot(binding.key, state.settings),
+          next,
+          patch: next.patch,
+          applyOptimistic: () => apply(next, "optimistic"),
+          applyRollback: (baseline) => apply(baseline, "rollback")
         });
       });
       break;

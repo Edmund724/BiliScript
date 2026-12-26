@@ -304,7 +304,7 @@ describe("设置项即时保存与生效", () => {
     expect(lastStatus(host).dataset.error).toBe("true");
   });
 
-  it("storage.onChanged 单键部分变更时只同步在场键，不因 asrAutoFallback 缺席而抛错", async () => {
+  it("storage.onChanged 仅同步变更项，直接采用传入的主题并保留未变更的转写策略", async () => {
     const addListenerCalls: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void> = [];
     vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
       addListenerCalls.push(fn);
@@ -325,6 +325,7 @@ describe("设置项即时保存与生效", () => {
         listener(
           {
             allowPaidSearchProviders: { oldValue: false, newValue: true },
+            readerTheme: { newValue: "dark" },
             webSearchMaxToolCalls: { oldValue: 2, newValue: 5 }
           },
           "sync"
@@ -334,6 +335,7 @@ describe("设置项即时保存与生效", () => {
 
     expect(segmentedValue(host, "asrAutoFallback")).toBe("always");
     expect(paidToggle.checked).toBe(true);
+    expect(host.querySelector<HTMLSelectElement>("#readerTheme")!.value).toBe("dark");
     expect(maxCallsSlider.value).toBe("5");
   });
 
@@ -949,12 +951,12 @@ describe("系统提示词留空与恢复默认按钮", () => {
 });
 
 describe("设置标量控件与模型选择持久化失败回退及乱序守卫", () => {
-  it("choice（readerTheme 下拉 / readerPalette 分段）落盘失败时原子回退内存态、DOM、视觉副作用、联动禁用态与摘要", async () => {
+  it("未手动设置的浅色主题按跟随站点加载，主题和色板保存失败后恢复原状态与呈现", async () => {
     installMessageBus({
       "get-settings": () => ({
         ok: true,
         settings: {
-          readerTheme: "bilibili",
+          readerTheme: "light",
           readerThemeUserSet: false,
           readerPalette: "flyme"
         }
@@ -965,6 +967,7 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
 
     const themeSelect = host.querySelector<HTMLSelectElement>("#readerTheme")!;
     const glowToggle = host.querySelector<HTMLInputElement>("#chatInputGlow")!;
+    expect(themeSelect.value).toBe("bilibili");
 
     themeSelect.value = "dark";
     themeSelect.dispatchEvent(new Event("change", { bubbles: true }));
@@ -989,6 +992,26 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     expect(state.reader.readingPalette).toBe("flyme");
     expect(glowToggle.disabled).toBe(false);
     expect(lastStatus(host).dataset.error).toBe("true");
+  });
+
+  it("再次切换主题保存失败时，恢复上次成功保存的主题及手动设置标记", async () => {
+    let reply = { ok: true, error: "" };
+    installMessageBus({ "save-settings": () => reply });
+    const host = await mountPanel();
+    const theme = host.querySelector<HTMLSelectElement>("#readerTheme")!;
+
+    theme.value = "dark";
+    theme.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => expect(lastStatus(host).textContent).toBe("已保存"));
+
+    reply = { ok: false, error: "写入失败" };
+    theme.value = "system";
+    theme.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => expect(lastStatus(host).textContent).toBe("写入失败"));
+    expect(theme.value).toBe("dark");
+    expect(state.settings.readerTheme).toBe("dark");
+    expect(state.settings.readerThemeUserSet).toBe(true);
+    expect(state.reader.readingThemeMode).toBe("dark");
   });
 
   it("toggle（chatInputGlow / liveShareVideoAudio）落盘失败时原子回退内存态、DOM 与运行副作用", async () => {
