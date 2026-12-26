@@ -139,11 +139,38 @@ async function checkMicrophone(ctx, panel) {
   await panel.send("Browser.resetPermissions");
 }
 
-async function send(cdp, text, n) {
+async function submit(cdp, text) {
   await click(cdp, "#biliscript-reading-chat-input");
   await cdp.send("Input.insertText", { text });
   await click(cdp, ".chat-send-btn");
+}
+
+async function waitForAnswer(cdp, n) {
   await waitFor("收到回复 " + n, () => cdp.evaluate(child(`d.body.innerText.includes("已收到问题 ${n}")`)), { timeoutMs: 12000 });
+}
+
+async function send(cdp, text, n) {
+  await submit(cdp, text);
+  await waitForAnswer(cdp, n);
+}
+
+async function checkFollowUpScroll(panel, followUp) {
+  const position = () => panel.evaluate(child(`(() => {
+    const list = d.querySelector(".chat-messages");
+    return { top: list.scrollTop, gap: list.scrollHeight - list.clientHeight - list.scrollTop };
+  })()`));
+  const before = await waitFor("首轮长回复滚到底部", async () => {
+    const pos = await position();
+    return pos.top > 0 && pos.gap <= 1 && pos;
+  });
+  await submit(panel, "有什么变化？");
+  await waitFor("追问已发送", () => requests.length === 2);
+  await panel.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  const after = await position();
+  await screenshot(panel, path.join(out, "follow-up-waiting.png"));
+  check("长回复底部发送追问，等待回复时仍贴底", after.top >= before.top && after.gap <= 1);
+  followUp.resolve();
+  await waitForAnswer(panel, 2);
 }
 
 async function resizePanel(panel, width) {
@@ -279,7 +306,9 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   await worker.evaluate(`chrome.tabs.update(${otherId},{active:true})`);
   await waitFor("离开已压缩对话", () => panel.evaluate(`window.biliscriptGeneralPanel?.id !== "${id}"`));
   await worker.evaluate(`chrome.tabs.update(${sourceId},{active:true})`);
-  await waitFor("重开已压缩对话", () => panel.evaluate(child('input?.value === "待发送草稿" && d.body.innerText.includes("早期事实")')));
+  await waitFor("重开已压缩对话", () => panel.evaluate(child(
+    'input?.value === "待发送草稿" && d.querySelector(".chat-msg-user-body")?.textContent === "早期事实"'
+  )));
   await click(panel, ".chat-send-btn");
   await waitFor("恢复后回复", () => panel.evaluate(child('d.body.innerText.includes("已收到问题 8")')));
   check("重开后模型收到摘要和近期原文", calls[3].includes("归档结果1") && !calls[3].includes("早期事实") &&
@@ -393,6 +422,7 @@ try {
       await checkCrop(panel, cdp);
       const offscreen = await attach(ctx, "/entry/offscreen.html");
       await offscreen.send("Fetch.enable", { patterns: [{ urlPattern: "https://api.openai.com/*" }] });
+      const followUp = Promise.withResolvers();
       const release = Promise.withResolvers();
       let compaction;
       let browse;
@@ -403,19 +433,22 @@ try {
         }
         if (compaction) return compaction.respond({requestId, request});
         requests.push(request.postData || "");
-        const data = { choices: [{ index: 0, delta: { content: "已收到问题 " + requests.length }, finish_reason: "stop" }] };
+        const content = "已收到问题 " + requests.length +
+          (requests.length === 1 ? "\n\n海水中的盐分来自岩石风化，洋流、海水蒸发量和降水变化都会影响盐度。".repeat(16) : "");
+        const data = { choices: [{ index: 0, delta: { content }, finish_reason: "stop" }] };
         const respond = () => offscreen.send("Fetch.fulfillRequest", {
           requestId, responseCode: 200, responseHeaders: [{name:"Content-Type",value:"text/event-stream"}],
           body: Buffer.from("data: " + JSON.stringify(data) + "\n\ndata: [DONE]\n\n").toString("base64")
         });
-        if (requests.length === 4) void release.promise.then(respond);
+        if (requests.length === 2) void followUp.promise.then(respond);
+        else if (requests.length === 4) void release.promise.then(respond);
         else void respond();
       });
       await send(panel, "这篇文章讲了什么？", 1);
       check("发送正文且排除广告、导航、表单和网址", requests[0].includes("LATEST_SAMPLE_01")
         && !/UNWANTED_|PRIVATE_DRAFT|UNSENT_POST|page-secret|api\.deepseek\.com/.test(requests[0]));
       await cdp.evaluate('document.querySelector("#article").textContent = "LATEST_SAMPLE_02 新观测数据表明，海冰形成也会影响周围水体的盐度。"');
-      await send(panel, "有什么变化？", 2);
+      await checkFollowUpScroll(panel, followUp);
       check("追问重新取正文且不重发历史版本", requests.length === 2 && requests[1].includes("LATEST_SAMPLE_02")
         && !/LATEST_SAMPLE_01|page-secret|api\.deepseek\.com/.test(requests[1]));
       check("来源链接只保留本地路径", await panel.evaluate(child(`d.querySelector(".chat-web-sources a")?.href === "https://api.deepseek.com/reading"`)));

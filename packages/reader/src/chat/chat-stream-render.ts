@@ -131,20 +131,37 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const imageViewer = createChatImageViewer();
   const textViewer = createChatTextViewer();
   let shouldAutoScrollMessages = true;
+  let pendingLayout: ResizeObserver | undefined;
 
   const smoothScrollFollower = createSmoothScrollFollower({
     element: deps.messages,
     onUserInterrupt: () => {
-      shouldAutoScrollMessages = false;
+      setAutoScroll(false);
     }
   });
 
   function cancelScrollFollow(): void {
+    pendingLayout?.disconnect();
+    pendingLayout = undefined;
     smoothScrollFollower.cancel();
   }
 
   function isScrollFollowActive(): boolean {
-    return smoothScrollFollower.isActive();
+    return Boolean(pendingLayout) || smoothScrollFollower.isActive();
+  }
+
+  function alignBottomAfterLayout(): void {
+    const { messages } = deps;
+    const Observer = messages.ownerDocument.defaultView?.ResizeObserver;
+    if (pendingLayout || !Observer || !messages.isConnected) return;
+    pendingLayout = new Observer((_, observer) => {
+      observer.disconnect();
+      pendingLayout = undefined;
+      if (!shouldAutoScrollMessages || !messages.isConnected) return;
+      smoothScrollFollower.snapInstant(true);
+      syncScrollTopRecedeState(messages);
+    });
+    pendingLayout.observe(messages);
   }
 
   function resetAutoScrollToBottom(): void {
@@ -164,12 +181,12 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       smoothScrollFollower.follow();
       return;
     }
-    smoothScrollFollower.cancel();
-    const target = deps.messages.scrollHeight;
-    if (instant && typeof deps.messages.scrollTo === "function") {
-      deps.messages.scrollTo({ top: target, behavior: "instant" });
+    if (instant) {
+      smoothScrollFollower.snapInstant(true);
+      alignBottomAfterLayout();
     } else {
-      deps.messages.scrollTop = target;
+      cancelScrollFollow();
+      deps.messages.scrollTop = deps.messages.scrollHeight;
     }
     syncScrollTopRecedeState(deps.messages);
   }
@@ -177,7 +194,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   function setAutoScroll(value: boolean): void {
     shouldAutoScrollMessages = Boolean(value);
     if (!shouldAutoScrollMessages) {
-      smoothScrollFollower.cancel();
+      cancelScrollFollow();
     }
   }
 
@@ -383,7 +400,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
 
     function discard(): void {
       tokenStream.cancelFlush();
-      smoothScrollFollower.cancel();
+      cancelScrollFollow();
       thoughtChain.settleTools(node, "cancelled");
       thoughtChain.cancelAllThinkingFrames(node);
       tokenStream.resetState(node);
@@ -479,7 +496,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     },
     clear() {
       tokenStream.cancelFlush();
-      smoothScrollFollower.cancel();
+      cancelScrollFollow();
       messageActions.cancelLiveEnterAnimations();
       thoughtChain.cancelAllMotion();
       deps.onClear?.();
