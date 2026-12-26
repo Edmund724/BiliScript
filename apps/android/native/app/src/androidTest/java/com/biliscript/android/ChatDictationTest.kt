@@ -212,6 +212,7 @@ class ChatDictationTest {
         assertTrue(ime.getBottom(compose.density) > 0)
         compose.onNodeWithTag("chat_dictation_toggle").assertDoesNotExist()
         input.performTextInput("补充")
+        input.assertTextContains("语音片段 1补充")
         assertEquals(initial.copy(text = "语音片段 1补充"), draft)
     }
 

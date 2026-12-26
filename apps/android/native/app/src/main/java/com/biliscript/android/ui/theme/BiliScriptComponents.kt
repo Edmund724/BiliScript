@@ -137,6 +137,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.biliscript.android.R
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
@@ -741,29 +743,37 @@ internal fun BiliSeamlessTopBar(
     }
 }
 
+private class BoundTextField(initial: String) {
+    val state = TextFieldState(initial)
+    private var synced = initial
+
+    fun replace(value: String) {
+        // 模型回传上一次编辑时，不能打断输入法的新一轮组词。
+        if (value == synced) return
+        synced = value
+        if (!state.text.contentEquals(value)) state.setTextAndPlaceCursorAtEnd(value)
+    }
+
+    fun publish(onChange: (String) -> Unit) {
+        val text = state.text.toString()
+        if (text == synced) return
+        synced = text
+        onChange(text)
+    }
+}
+
 @Composable
 internal fun rememberBoundTextFieldState(value: String, onValueChange: (String) -> Unit): TextFieldState {
     // 草稿由调用方恢复，密钥不能随 Activity 一起保存。
-    val field = remember { TextFieldState(value) }
-    val currentValue by rememberUpdatedState(value)
+    val field = remember { BoundTextField(value) }
     val onChange by rememberUpdatedState(onValueChange)
+    LaunchedEffect(value) { field.replace(value) }
     LaunchedEffect(field) {
-        var previousValue = value
-        var reported = value
-        snapshotFlow { currentValue to field.text.toString() }.collect { (external, text) ->
-            // 上游回传刚提交的文本时，输入法可能已经写入下一次编辑。
-            val replaced = external != previousValue && external != reported
-            previousValue = external
-            if (replaced) {
-                reported = external
-                if (text != external) field.setTextAndPlaceCursorAtEnd(external)
-            } else if (text != reported) {
-                reported = text
-                onChange(text)
-            }
-        }
+        snapshotFlow { field.state.text.toString() }.collect { field.publish(onChange) }
     }
-    return field
+    // Activity 可能在最后一次编辑通知送达前就开始保存状态。
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { field.publish(onChange) }
+    return field.state
 }
 
 @Composable
