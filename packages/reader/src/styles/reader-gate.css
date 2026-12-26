@@ -969,7 +969,7 @@ html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"]
     visibility: hidden;
   }
 
-  :scope#biliscript-reading-view :is(.biliscript-reading-tabs > .biliscript-seg-glass, .agent-bridge-install-tabs > .biliscript-seg-glass) {
+  :scope#biliscript-reading-view .biliscript-reading-tabs > .biliscript-seg-glass {
     position: absolute;
     top: -14px;
     left: -24px;

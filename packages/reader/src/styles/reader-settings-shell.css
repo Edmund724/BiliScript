@@ -382,27 +382,6 @@
     transform: translate3d(calc(var(--pill-pad-x, var(--biliscript-space-xs)) + 200% + 2 * var(--pill-gap, var(--bs-gap-detail))), 0, 0);
   }
 
-  .biliscript-settings-segmented[data-seg-gl-active="1"] > .biliscript-seg-indicator {
-    opacity: 0;
-    visibility: hidden;
-  }
-
-  .biliscript-settings-segmented > .biliscript-seg-glass {
-    position: absolute;
-    top: -14px;
-    left: -24px;
-    width: calc(100% + 48px);
-    height: calc(100% + 42px);
-    display: block;
-    pointer-events: none;
-    z-index: var(--biliscript-z-raised-3);
-    opacity: 0;
-  }
-
-  .biliscript-settings-segmented[data-seg-gl-active="1"] > .biliscript-seg-glass {
-    opacity: 1;
-  }
-
   .biliscript-settings-segmented-tab {
     position: relative;
     z-index: var(--biliscript-z-raised-2);

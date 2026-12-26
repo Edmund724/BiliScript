@@ -30,6 +30,7 @@ export interface SegmentedControlOptions {
   getActiveIndex: () => number;
   onSelect: (index: number, event: SegmentedSelectEvent) => void;
   enableKeyboard?: boolean;
+  glass?: boolean;
 }
 
 export interface SegmentedControlHandle {
@@ -155,7 +156,7 @@ function resolveBackdropColor(tablist: HTMLElement, win: Window, dark: boolean):
 }
 
 export function attachSegmentedControl(options: SegmentedControlOptions): SegmentedControlHandle {
-  const { tablist, getTabs, getActiveIndex, onSelect, enableKeyboard = true } = options;
+  const { tablist, getTabs, getActiveIndex, onSelect, enableKeyboard = true, glass = true } = options;
 
   attachedControls.get(tablist)?.destroy();
 
@@ -205,7 +206,6 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
   let pointerDown = false;
   let pointerDownOnPill = false;
-  let lastSelectByKeyboard = false;
   let activePointerId: number | null = null;
   let dragging = false;
   let startClientX = 0;
@@ -223,7 +223,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   }
 
   function canUseWebGL(): boolean {
-    if (destroyed || glDisabled) return false;
+    if (!glass || destroyed || glDisabled) return false;
     if (isMotionSuppressed() || prefersReducedTransparency(tablist) || isForcedColors(tablist)) return false;
     if (resolveMotionPalette(tablist) === "editorial") return false;
     return Boolean(metrics && metrics.trackWidth > 0 && metrics.trackHeight > 0);
@@ -478,6 +478,10 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   }
 
   function applyVisualFrame(m: SlotMetrics): void {
+    if (!glass) {
+      updateDomIndicator(1, 1);
+      return;
+    }
     const vNorm = clamp(renderVelNorm, -1, 1);
     const absV = Math.abs(vNorm);
     const reduced = isMotionSuppressed();
@@ -583,12 +587,6 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       return;
     }
 
-    const pressRate = 1 - Math.exp(-20 * dt);
-    press += (pressTarget - press) * pressRate;
-    if (Math.abs(press - pressTarget) < 0.002) {
-      press = pressTarget;
-    }
-
     if (!dragging) {
       const next = stepSpringAnalytical(currentX - targetX, velocityX, activeSpring, dt);
       currentX = targetX + next.displacement;
@@ -615,23 +613,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
     dragMovedSinceLastFrame = false;
 
-    const motionGain = motionMode === "drag" ? 1 : CLICK_MOTION_SCALE;
-    const targetVelNorm = clamp(velocityX / Math.max(m.trackWidth * 2.1, 320), -1, 1) * motionGain;
-    const velLerp = 1 - Math.exp(-36 * dt);
-    renderVelNorm += (targetVelNorm - renderVelNorm) * velLerp;
-    if (Math.abs(renderVelNorm) < 0.006 && Math.abs(targetVelNorm) < 0.006) {
-      renderVelNorm = 0;
-    }
-
-    const traveling = !dragging && Math.abs(targetX - currentX) > Math.max(targetW * 0.08, 6);
-    glassTarget = dragging || pointerDownOnPill || traveling ? 1 : 0;
-    const glassRate = 1 - Math.exp(-(glassTarget > glassAmount ? 32 : 26) * dt);
-    glassAmount += (glassTarget - glassAmount) * glassRate;
-    if (glassTarget === 0 && glassAmount < GLASS_SNAP_THRESHOLD) {
-      glassAmount = 0;
-    } else if (glassTarget === 1 && 1 - glassAmount < GLASS_SNAP_THRESHOLD) {
-      glassAmount = 1;
-    }
+    if (glass) stepGlassMotion(m, dt);
 
     const posDone = !dragging && Math.abs(targetX - currentX) < POSITION_EPSILON;
     const dragFollowDone = dragging && Math.abs(dragTargetX - currentX) < POSITION_EPSILON;
@@ -673,6 +655,32 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     rafId = nextWin.requestAnimationFrame(step);
   }
 
+  function stepGlassMotion(m: SlotMetrics, dt: number): void {
+    const pressRate = 1 - Math.exp(-20 * dt);
+    press += (pressTarget - press) * pressRate;
+    if (Math.abs(press - pressTarget) < 0.002) {
+      press = pressTarget;
+    }
+
+    const motionGain = motionMode === "drag" ? 1 : CLICK_MOTION_SCALE;
+    const targetVelNorm = clamp(velocityX / Math.max(m.trackWidth * 2.1, 320), -1, 1) * motionGain;
+    const velLerp = 1 - Math.exp(-36 * dt);
+    renderVelNorm += (targetVelNorm - renderVelNorm) * velLerp;
+    if (Math.abs(renderVelNorm) < 0.006 && Math.abs(targetVelNorm) < 0.006) {
+      renderVelNorm = 0;
+    }
+
+    const traveling = !dragging && Math.abs(targetX - currentX) > Math.max(targetW * 0.08, 6);
+    glassTarget = dragging || pointerDownOnPill || traveling ? 1 : 0;
+    const glassRate = 1 - Math.exp(-(glassTarget > glassAmount ? 32 : 26) * dt);
+    glassAmount += (glassTarget - glassAmount) * glassRate;
+    if (glassTarget === 0 && glassAmount < GLASS_SNAP_THRESHOLD) {
+      glassAmount = 0;
+    } else if (glassTarget === 1 && 1 - glassAmount < GLASS_SNAP_THRESHOLD) {
+      glassAmount = 1;
+    }
+  }
+
   function snapToActive(animate: boolean): void {
     const visibleTabs = getVisibleTabs();
     const count = visibleTabs.length;
@@ -699,14 +707,12 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const nextX = m.slotCenters[activeIndex];
     const nextW = m.slotWidths[activeIndex];
     if (nextX === undefined || nextW === undefined) return;
+    if (rafId !== null && targetX === nextX && targetW === nextW && !isMotionSuppressed()) return;
     targetX = nextX;
     targetW = nextW;
 
-    const fromKeyboard = lastSelectByKeyboard;
-    lastSelectByKeyboard = false;
     const shouldAnimate =
       animate &&
-      !fromKeyboard &&
       initializedPosition &&
       !isMotionSuppressed() &&
       (Math.abs(nextX - currentX) > POSITION_EPSILON ||
@@ -801,7 +807,6 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
     pointerDown = true;
     pointerDownOnPill = false;
-    lastSelectByKeyboard = false;
     activePointerId = event.pointerId;
     dragging = false;
     startClientX = event.clientX;
@@ -811,7 +816,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     grabOffsetX = onPill ? localX - currentX : 0;
     dragTargetX = currentX;
 
-    if (onPill && !isMotionSuppressed()) {
+    if (glass && onPill && !isMotionSuppressed()) {
       pointerDownOnPill = true;
       pressTarget = 1;
       glassTarget = 1;
@@ -830,8 +835,10 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       if (Math.abs(deltaX) < DRAG_THRESHOLD_PX) return;
       dragging = true;
       motionMode = "drag";
-      pressTarget = 1;
-      glassTarget = 1;
+      if (glass) {
+        pressTarget = 1;
+        glassTarget = 1;
+      }
       tablist.setAttribute("data-seg-dragging", "1");
       try {
         tablist.setPointerCapture(event.pointerId);
@@ -1005,7 +1012,6 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
     event.preventDefault();
     if (nextIndex !== activeIdx) {
-      lastSelectByKeyboard = true;
       onSelect(nextIndex, { moveFocus: true, source: "keyboard" });
     } else {
       tabs[nextIndex]?.focus({ preventScroll: true });
@@ -1021,10 +1027,10 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     tablist.addEventListener("keydown", handleKeyDown);
   }
 
-  function handleTrackResize(): void {
+  function refreshLayout(): void {
     if (destroyed || dragging) return;
     const isAnimating = rafId !== null;
-    if (!isAnimating || isPanelResizing(tablist)) {
+    if (!isAnimating || isMotionSuppressed()) {
       snapToActive(false);
       return;
     }
@@ -1064,9 +1070,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
   let resizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver === "function") {
-    const observer = new ResizeObserver(() => {
-      handleTrackResize();
-    });
+    const observer = new ResizeObserver(refreshLayout);
     observer.observe(tablist);
     resizeObserver = observer;
   }
@@ -1076,16 +1080,14 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     tablist.closest<HTMLElement>("[data-palette], [data-theme]") ??
     initialDoc.getElementById("biliscript-reading-view") ??
     initialDoc.documentElement;
-  if (themeRoot && typeof MutationObserver === "function") {
+  if (glass && themeRoot && typeof MutationObserver === "function") {
     const observer = new MutationObserver(() => {
       if (destroyed) return;
       glSceneDirty = true;
       if (!canUseWebGL()) {
         releaseGlRenderer();
       }
-      if (!dragging) {
-        snapToActive(false);
-      }
+      refreshLayout();
     });
     observer.observe(themeRoot, {
       attributes: true,

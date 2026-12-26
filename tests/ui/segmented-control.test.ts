@@ -174,6 +174,47 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
     }
   });
 
+  it("普通滑块在方向键切换、色板更新和保存回写后连续移动且不拉伸", async () => {
+    const raf = createFakeRaf();
+    const { root, tablist, buttons } = mountFixture({ palette: "editorial", hiddenThird: true });
+    let activeIndex = 0;
+    const handle = attachSegmentedControl({
+      tablist,
+      glass: false,
+      getTabs: () => buttons,
+      getActiveIndex: () => activeIndex,
+      onSelect: (index) => {
+        activeIndex = index;
+        handle.sync({ animate: true });
+      }
+    });
+    try {
+      const indicator = tablist.querySelector<HTMLElement>(".biliscript-seg-indicator")!;
+      const left = () => Number(indicator.style.transform.match(/translate3d\((-?[\d.]+)px/)?.[1]);
+      const start = left();
+      const end = buttons[1]!.getBoundingClientRect().left - tablist.getBoundingClientRect().left;
+      tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+      root.dataset.palette = "flyme";
+      await Promise.resolve();
+      raf.step();
+      const first = left();
+      expect(first).toBeGreaterThan(start);
+      expect(first).toBeLessThan(end);
+      handle.sync({ animate: false });
+      raf.step();
+      expect(left()).toBeGreaterThan(first);
+      expect(left()).toBeLessThan(end);
+      expect(indicator.style.transform).toContain("scaleX(1) scaleY(1)");
+      expect(tablist.querySelector("canvas")).toBeNull();
+      raf.drain();
+      expect(left()).toBeCloseTo(end, 1);
+      expect(raf.pendingCount()).toBe(0);
+    } finally {
+      handle.destroy();
+      raf.restore();
+    }
+  });
+
   it("支持按住滑块拖拽预览、松手动量吸附并抑制随后误触 click", () => {
     const raf = createFakeRaf();
     const { tablist, buttons } = mountFixture();
@@ -293,7 +334,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
     }
   });
 
-  it("WebGL2 可用时挂载静置关闭液态玻璃，点击切换与拖拽期间激活并在落定后回缩清理", () => {
+  it("WebGL2 可用时点击、拖拽与方向键切换期间激活液态玻璃，主题同步不中断动画，落定后关闭", async () => {
     const raf = createFakeRaf();
     const drawArrays = vi.fn();
     const uGlassValues: number[] = [];
@@ -384,7 +425,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
         return null;
       }) as unknown as HTMLCanvasElement["getContext"]);
 
-    const { tablist, buttons } = mountFixture({ palette: "flyme", theme: "light" });
+    const { root, tablist, buttons } = mountFixture({ palette: "flyme", theme: "light" });
     let activeIndex = 0;
 
     const readLeft = (el: HTMLElement): number => {
@@ -440,6 +481,11 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       expect(readLeft(indicator)).toBeCloseTo(206.67, 1);
 
       tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+      root.dataset.theme = "dark";
+      await Promise.resolve();
+      raf.step();
+      expect(tablist.getAttribute("data-seg-gl-active")).toBe("1");
+      raf.drain();
       expect(raf.pendingCount()).toBe(0);
       expect(tablist.getAttribute("data-seg-gl-active")).toBeNull();
       expect(readLeft(indicator)).toBeCloseTo(105.33, 1);

@@ -367,6 +367,7 @@ export function openAgentBridgeInstallDialog(
   if (tablist) {
     state.tabsControl = attachSegmentedControl({
       tablist,
+      glass: false,
       getTabs: () => Array.from(tablist.querySelectorAll<HTMLButtonElement>("[data-agent-install-tab]")),
       getActiveIndex: () => Math.max(0, TAB_ORDER.indexOf(activeTab)),
       onSelect: (index, { moveFocus }) => {

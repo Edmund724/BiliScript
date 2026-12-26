@@ -1358,6 +1358,7 @@ export function bindSettingsSegments(el: HTMLElement, commitValue: (value: strin
   segmentedControls.get(el)?.destroy();
   const handle = attachSegmentedControl({
     tablist: el,
+    glass: false,
     enableKeyboard: true,
     getTabs: () => getSegmentedButtons(el),
     getActiveIndex: () => {
