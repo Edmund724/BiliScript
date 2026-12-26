@@ -1128,10 +1128,20 @@ export async function runDetachedReaderSmoke({
     const inputId = await findAndClick(client, "#biliscript-reading-chat-input", "提问输入框");
     await client.send("WebDriver:ElementSendKeys", {id:inputId, text:"FX_READ_PAGE"});
     await findAndClick(client, ".chat-send-btn", "发送查阅问题");
+    async function clickSourceControl(selector, label) {
+      await waitFor(label, () => client.executeSync(`
+        if (document.body.dataset.biliscriptReaderMode !== "1") return false;
+        const el = document.querySelector(arguments[0]);
+        const r = el?.getBoundingClientRect();
+        return r?.width && r.height && el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));`, [selector]));
+      await findAndClick(client, selector, label);
+    }
+    await clickSourceControl(".chat-msg-actions .chat-sources-button", "打开问答来源");
     const browserSource = await waitFor("Firefox 查阅来源", () => client.executeSync(`
       return document.querySelector(".chat-msg-assistant")?.innerText.includes("已读网页") &&
-        document.querySelector(".chat-browser-sources a")?.href;`));
+        document.querySelector(".chat-sources-sheet a")?.href;`));
     record("fx-browser-snapshot-in-video-chat", browserSource.includes("www.bilibili.com/video/"), {browserSource});
+    await clickSourceControl('.chat-sources-sheet [aria-label="关闭来源"]', "关闭问答来源");
     await findAndClick(client, "#biliscript-reading-tab-subtitle", "F1b-back-to-subtitle-tab");
     stepTag = "F1c-local-srt";
     await checkLocalSrt({ client, findAndClick, waitFor, record, profileDir });

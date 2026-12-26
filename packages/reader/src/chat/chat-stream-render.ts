@@ -18,7 +18,7 @@ import {
 } from "./render/message-actions.js";
 import { createSmoothScrollFollower } from "./render/smooth-scroll-follow.js";
 import { bindScrollTopRecede, syncScrollTopRecedeState } from "../ui/spring-motion.js";
-import { createSourceSheet, renderBrowserSources } from "./render/source-sheet.js";
+import { collectNumberedPages, createSourceSheet } from "./render/source-sheet.js";
 import { createSourcePreviewController } from "./render/source-preview.js";
 import { createThinkingBufferController } from "./render/thinking-buffer.js";
 import { createThoughtChainController } from "./render/thought-chain.js";
@@ -64,7 +64,6 @@ export interface BeginInPlaceTurnOptions {
 }
 
 export interface AppendUserMessageOptions {
-  webSources?: import("@biliscript/core/ai/conversation-types").WebSource[];
   source?: ChatMessageSource;
   messageId?: string;
   images?: ImagePart[];
@@ -89,6 +88,7 @@ export interface ChatMessageArea {
 
 interface FinishOptions extends RenderAssistantMessageOptions {
   raw?: unknown;
+  webSources?: import("@biliscript/core/ai/conversation-types").WebSource[];
   browserSources?: BrowserSource[];
 }
 
@@ -111,7 +111,7 @@ export interface ChatAssistantTurn {
   finish: (opts?: FinishOptions) => string;
   fail: (text: string, opts?: FailureOptions) => void;
   updateFailure?: (text: string, opts?: RetryActionBarOptions) => void;
-  stop: (reason: string, opts?: { userPrompt?: string; historyIndex?: number }) => { raw: string; body: boolean };
+  stop: (reason: string, opts?: Pick<FinishOptions, "userPrompt" | "historyIndex" | "webSources">) => { raw: string; body: boolean };
   markTruncated: (text: string) => void;
   applySearchStatus: (msg: ChatToolStatusEvent) => void;
   showToolApproval?: (request: ToolApprovalRequest, onDecision: (decision: ToolApprovalDecision) => void) => void;
@@ -236,7 +236,10 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
 
   function createTurnHandle(node: HTMLDivElement, opts?: { initialThinking?: string }): ChatAssistantTurn {
     const syncSources = sourceSheet.bindTurn(node);
-    if (node.querySelector(".chat-thought-chain")) syncSources(thoughtChain.takeSearchSources(node));
+    function syncToolSources(): void {
+      syncSources(thoughtChain.takeSearchSources(node), collectNumberedPages([], thoughtChain.takeBrowserSources(node)));
+    }
+    if (node.querySelector(".chat-thought-chain")) syncToolSources();
     let thinkingEnded = false;
     let accumulatedThinking = opts?.initialThinking || "";
     let segmentThinking = opts?.initialThinking || "";
@@ -281,8 +284,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       segmentThinking = "";
       tokenStream.cancelFlush();
       thoughtChain.clearThoughtChain(node);
-      syncSources([]);
-      renderBrowserSources(node, []);
+      syncSources([], new Map());
       tokenStream.resetStreamPreservingCursor(node);
       thinkingEnded = false;
     }
@@ -303,7 +305,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       settleStream(stopped ? "cancelled" : "finished");
       const text = raw === undefined ? tokenStream.getRaw(node) : String(raw ?? "");
       const results = sources ?? thoughtChain.takeSearchSources(node);
-      const pages = options.browserSources ?? thoughtChain.takeBrowserSources(node);
+      const pages = collectNumberedPages(options.webSources ?? [], options.browserSources ?? thoughtChain.takeBrowserSources(node));
       const finalThinking = typeof thinking === "string" && thinking.trim() ? thinking : accumulatedThinking;
       const history = historyIndex !== undefined ? { historyIndex } : {};
       const label = liveStopReason || "已停止生成";
@@ -334,15 +336,14 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
         messageActions.renderAssistantMessage(node, text, {
           ...history,
           userPrompt,
-          sources: pages.length ? results.map((item, i) =>
-            pages.some(page => page.index === i + 1) ? { ...item, url: "" } : item) : results,
+          sources: pages.size ? results.map((item, i) =>
+            pages.has(i + 1) ? { ...item, url: "" } : item) : results,
           stopped,
           thinking: finalThinking
         });
       }
       if (stopped) messageActions.appendBadge(node, "chat-msg-stopped", label);
-      renderBrowserSources(node, pages);
-      syncSources(results);
+      syncSources(results, pages);
       return text;
     }
 
@@ -366,7 +367,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       if (options?.onRetry || options?.onRetryWithSubtitle || options?.onGrantPermission) {
         node.appendChild(messageActions.createRetryActionBar({ ...options }));
       }
-      syncSources(thoughtChain.takeSearchSources(node));
+      syncToolSources();
     }
 
     function markTruncated(text: string): void {
@@ -375,10 +376,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
 
     function applySearchStatus(msg: ChatToolStatusEvent): void {
       thoughtChain.applySearchStatus(node, msg);
-      if (msg.tool === "custom_tool" && msg.status === "done" && msg.browserSource) {
-        renderBrowserSources(node, thoughtChain.takeBrowserSources(node));
-      }
-      if (msg.status === "done") syncSources(thoughtChain.takeSearchSources(node));
+      if (msg.status === "done") syncToolSources();
       scrollToBottom(false, { smoothFollow: true });
     }
 
@@ -421,8 +419,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       finish: (options) => renderAnswer(options ?? {}),
       fail,
       updateFailure,
-      stop(reason, { userPrompt = "", historyIndex } = {}) {
-        const raw = renderAnswer({ userPrompt, ...(historyIndex !== undefined ? { historyIndex } : {}) }, reason);
+      stop(reason, options = {}) {
+        const raw = renderAnswer(options, reason);
         return { raw, body: Boolean(raw.trim()) };
       },
       markTruncated,
@@ -446,10 +444,9 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const messageArea: ChatMessageArea = {
     appendUserMessage(
       text,
-      { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, quote, historyIndex, webSources } = {}
+      { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, quote, historyIndex } = {}
     ) {
       return messageActions.appendUserMessageNode(text, source, messageId, images, {
-        ...(webSources?.length ? { webSources } : {}),
         ...(attachments.length ? { attachments } : {}),
         ...(slashSkill ? { slashSkill } : {}),
         ...(userInput !== undefined ? { userInput } : {}),

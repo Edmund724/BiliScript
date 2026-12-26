@@ -1640,7 +1640,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         }
         const appendedUserNode = messageArea.appendUserMessage(text, {
           source: "live",
-          ...(page?.sources.length ? { webSources: page.sources } : {}),
           images: imageSnapshot,
           ...(attachmentSnapshot.length ? { attachments: attachmentSnapshot } : {}),
           ...(effectiveSlashSkill ? { slashSkill: effectiveSlashSkill, userInput: effectiveUserInput } : {}),
@@ -2246,6 +2245,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   function finalizeAssistant(current: ActiveTurnState, questions: string[]): void {
     endStream(current, (turn) => {
       const raw = turn.finish({
+        ...(current.webSources ? { webSources: current.webSources } : {}),
         userPrompt: activeBranch?.userPrompt || current.userPrompt,
         historyIndex: getActiveAssistantHistoryIndex(current)
       });
@@ -2402,6 +2402,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     queue.pause(current.conversationId);
     endStream(current, (turn) => {
       const { raw } = turn.stop(reason, {
+        ...(current.webSources ? { webSources: current.webSources } : {}),
         userPrompt: activeBranch?.userPrompt || current.userPrompt,
         historyIndex: getActiveAssistantHistoryIndex(current)
       });

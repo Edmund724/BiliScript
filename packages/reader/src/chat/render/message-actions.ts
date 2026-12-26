@@ -118,7 +118,6 @@ export interface RetryActionBarOptions {
 }
 
 export interface AppendUserMessageNodeExtra {
-  webSources?: import("@biliscript/core/ai/conversation-types").WebSource[];
   attachments?: TextAttachmentPart[];
   slashSkill?: SlashSkillMeta;
   userInput?: string;
@@ -558,22 +557,6 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     const doc = resolveNodeDocument(deps.messages);
     const node = doc.createElement("div");
     node.className = "chat-msg chat-msg-user";
-    if (extra.webSources?.length) {
-      const sources = doc.createElement("div");
-      sources.className = "chat-web-sources";
-      extra.webSources.forEach(({ url, title }, index) => {
-        const link = doc.createElement("a");
-        link.textContent = `[${index + 1}] ${title}`;
-        link.title = title;
-        if (/^https?:\/\//i.test(url)) {
-          link.href = url;
-          link.rel = "noopener noreferrer";
-          link.target = "_blank";
-        }
-        sources.append(link);
-      });
-      node.append(sources);
-    }
     node.setAttribute("data-message-id", allocateMessageId(messageId));
     if (extra.historyIndex !== undefined) {
       node.dataset.historyIndex = String(extra.historyIndex);

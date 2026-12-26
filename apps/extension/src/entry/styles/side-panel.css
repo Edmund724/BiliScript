@@ -85,25 +85,6 @@ html[data-general-chat] #biliscript-reading-view {
   .chat-messages > .chat-msg {
     flex-shrink: 0;
   }
-
-  .chat-web-sources {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--bs-gap-detail);
-    justify-content: end;
-    max-width: 100%;
-    margin-bottom: var(--biliscript-space-xs);
-  }
-
-  .chat-web-sources a {
-    font-size: var(--biliscript-font-size-sm);
-    color: var(--biliscript-reader-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .chat-web-sources a[href]:hover { color: var(--biliscript-reader-accent); }
 }
 
 html[data-biliscript-side-panel="1"],

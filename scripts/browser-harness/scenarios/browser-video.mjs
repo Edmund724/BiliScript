@@ -122,11 +122,19 @@ await withBrowser({ muted:true }, async ctx => {
       confirmations[0].includes("加入片单") && confirmations[0].includes("www.bilibili.com") &&
       requests[2]?.messages.at(-1).content.includes("拒绝") && await cdp.evaluate('!document.querySelector("#save").dataset.saved'));
     check("后台检索 YouTube 并读回结果", requests[3]?.messages.at(-1).content.includes("YOUTUBE_RESULT"));
-    await waitFor("来源就绪", () => cdp.evaluate('document.querySelectorAll(".chat-browser-sources a[href]").length === 2'));
-    check("原视频地址与播放器保留，来源可点击", await cdp.evaluate(`location.href === ${JSON.stringify(initialPage)} &&
+    check("原视频地址与播放器保留", await cdp.evaluate(`location.href === ${JSON.stringify(initialPage)} &&
       !!window.originalVideo && document.querySelector("video") === window.originalVideo`));
     await waitFor("回收检索页", () => worker.evaluate('chrome.tabs.query({url:"https://www.youtube.com/*"}).then(t=>!t.length)'));
+    await click(cdp, ".chat-msg-actions .chat-sources-button");
+    await waitFor("展开来源", () => cdp.evaluate('!document.querySelector(".chat-sources-sheet").getAnimations().length'));
+    const links = await cdp.evaluate(`[...document.querySelectorAll(".chat-sources-sheet a.chat-search-source-row")].map(row =>
+      ({href: row.href, index: row.querySelector(".chat-source-indices").textContent}))`);
+    check("视频问答按编号展示两站来源，保留分 P 并移除阅读模式参数", links.length === 2 && links[0].href === url && links[0].index === "1" &&
+      links[1].href === "https://www.youtube.com/results" && links[1].index === "2");
     await screenshot(cdp,path.join(out,"video.png"));
+    await click(cdp, '.chat-sources-sheet a[href="https://www.youtube.com/results"]');
+    await waitFor("打开脱敏后的来源链接", () => worker.evaluate('chrome.tabs.query({url:"https://www.youtube.com/results"}).then(t=>t.length===1)'));
+    await waitFor("点击来源后收起面板", () => cdp.evaluate('!document.querySelector(".chat-sources-sheet")'));
   } catch(error) {
     await screenshot(cdp,path.join(out,"failure.png")).catch(() => {});
     log(JSON.stringify(requests.map(r=>r.messages.at(-1)?.content?.slice(-180))));

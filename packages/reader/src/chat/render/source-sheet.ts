@@ -1,31 +1,18 @@
 import { sanitizeBrowserSourceUrl, type BrowserSource } from "@biliscript/core/ai/browser-receipt";
-import { resolveNodeDocument } from "../../shared/cross-doc.js";
+import type { WebSource } from "@biliscript/core/ai/conversation-types";
+import { isTagElement, resolveNodeDocument } from "../../shared/cross-doc.js";
 import { mountPanelModalShell, type PanelModalShell } from "../../ui/focus-scope.js";
 import { READING_CLOSE_ICON } from "../../ui/reading-icons.js";
 import { resolveSourceSiteBadge, type ResolvedSourceSiteBadge } from "../../ui/source-site-icons.js";
 import type { ChatSearchSource } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
 
-export function renderBrowserSources(node: HTMLDivElement, sources: BrowserSource[]): void {
-  node.querySelector(":scope > .chat-browser-sources")?.remove();
-  if (!sources.length) return;
-  const doc = resolveNodeDocument(node);
-  const list = doc.createElement("div");
-  list.className = "chat-browser-sources";
-  const indexed = new Map(sources.map(source => [source.index, source]));
-  for (const { index, title, url } of [...indexed.values()].sort((a, b) => a.index - b.index)) {
-    const row = doc.createElement("a");
-    const href = sanitizeBrowserSourceUrl(url);
-    if (href) {
-      row.href = href;
-      row.rel = "noopener noreferrer";
-      row.target = "_blank";
-    }
-    row.textContent = `[${index}] ${title || href || "网页"}`;
-    row.title = title;
-    list.append(row);
+export function collectNumberedPages(shared: readonly WebSource[], browsed: readonly BrowserSource[]): Map<number, WebSource> {
+  const pages = new Map(shared.map((source, i) => [i + 1, source]));
+  for (const { index, title, url } of browsed) {
+    pages.set(index, { title, url: sanitizeBrowserSourceUrl(url) });
   }
-  node.insertBefore(list, node.querySelector(":scope > :is(.chat-msg-actions, .chat-sources-button)"));
+  return pages;
 }
 
 function siteBadge(doc: Document, badge: ResolvedSourceSiteBadge): HTMLElement {
@@ -45,11 +32,21 @@ function siteBadge(doc: Document, badge: ResolvedSourceSiteBadge): HTMLElement {
 
 interface SourceRow {
   source: ChatSearchSource;
-  badge: ResolvedSourceSiteBadge;
+  badge: ResolvedSourceSiteBadge | null;
+  indices: number[];
 }
 
-function uniqueSources(sources: readonly ChatSearchSource[]): SourceRow[] {
-  const rows = new Map<string, SourceRow>();
+function uniqueSources(sources: readonly ChatSearchSource[], pages: ReadonlyMap<number, WebSource>): SourceRow[] {
+  const rows = new Map<string | number, SourceRow>();
+  for (const [index, page] of [...pages].sort(([a], [b]) => a - b)) {
+    const key = page.url || index;
+    const first = rows.get(key);
+    if (first) {
+      first.indices.push(index);
+      continue;
+    }
+    rows.set(key, { source: { ...page, snippet: "" }, badge: resolveSourceSiteBadge(page.url), indices: [index] });
+  }
   for (const source of sources) {
     const url = source.url.trim();
     const first = rows.get(url);
@@ -58,7 +55,7 @@ function uniqueSources(sources: readonly ChatSearchSource[]): SourceRow[] {
       continue;
     }
     const badge = resolveSourceSiteBadge(url);
-    if (badge) rows.set(url, { source, badge });
+    if (badge) rows.set(url, { source, badge, indices: [] });
   }
   return [...rows.values()];
 }
@@ -77,16 +74,23 @@ export function createSourceSheet(messages: HTMLElement, preview: SourcePreviewC
     const doc = resolveNodeDocument(host);
     const list = host.querySelector<HTMLElement>(".chat-search-sources");
     if (!list) return;
-    const rows = sources.map(({ source, badge }) => {
-      const row = doc.createElement("button");
-      row.type = "button";
+    const rows = sources.map(({ source, badge, indices }) => {
+      const row = doc.createElement(!badge ? "div" : indices.length ? "a" : "button");
       row.className = "chat-search-source-row";
       const meta = doc.createElement("span");
       meta.className = "chat-search-source-meta";
-      const domain = doc.createElement("span");
-      domain.className = "chat-search-source-host";
-      domain.textContent = badge.host;
-      meta.append(siteBadge(doc, badge), domain);
+      if (badge) {
+        const domain = doc.createElement("span");
+        domain.className = "chat-search-source-host";
+        domain.textContent = badge.host;
+        meta.append(siteBadge(doc, badge), domain);
+      }
+      if (indices.length) {
+        const numbers = doc.createElement("span");
+        numbers.className = "chat-source-indices";
+        numbers.textContent = indices.join("、");
+        meta.append(numbers);
+      }
       if (source.paid) {
         const paid = doc.createElement("span");
         paid.className = "chat-search-source-paid";
@@ -95,13 +99,21 @@ export function createSourceSheet(messages: HTMLElement, preview: SourcePreviewC
       }
       const title = doc.createElement("span");
       title.className = "chat-search-source-title";
-      title.textContent = source.title || source.url;
+      title.textContent = source.title || source.url || "网页";
       row.append(meta, title);
-      row.addEventListener("click", () => {
-        close();
-        preview.openUrl(source.url);
-      });
-      preview.bindAnchor(row, source, host);
+      if (isTagElement(row, "a")) {
+        row.href = source.url;
+        row.rel = "noopener noreferrer";
+        row.target = "_blank";
+        row.addEventListener("click", () => close());
+      } else if (isTagElement(row, "button")) {
+        row.type = "button";
+        row.addEventListener("click", () => {
+          close();
+          preview.openUrl(source.url);
+        });
+        preview.bindAnchor(row, source, host);
+      }
       return row;
     });
     const focused = Array.from(list.children).findIndex((item) => item === doc.activeElement);
@@ -140,10 +152,14 @@ export function createSourceSheet(messages: HTMLElement, preview: SourcePreviewC
   function bindTurn(node: HTMLDivElement) {
     let button: HTMLButtonElement | undefined;
     let sources: SourceRow[] = [];
-    return (results: ChatSearchSource[]) => {
-      if (!results.length && !button) return;
-      const next = uniqueSources(results);
-      const changed = next.length !== sources.length || next.some(({ source }, i) => source !== sources[i]?.source);
+    return (results: ChatSearchSource[], pages: ReadonlyMap<number, WebSource>) => {
+      if (!results.length && !pages.size && !button) return;
+      const next = uniqueSources(results, pages);
+      const changed = next.length !== sources.length || next.some(({ source, indices }, i) => {
+        const prev = sources[i];
+        return !prev || source.url !== prev.source.url || source.title !== prev.source.title ||
+          source.snippet !== prev.source.snippet || source.paid !== prev.source.paid || indices.join() !== prev.indices.join();
+      });
       sources = next;
       if (!sources.length) {
         if (button && activeButton === button) close(false);
@@ -159,20 +175,22 @@ export function createSourceSheet(messages: HTMLElement, preview: SourcePreviewC
         trigger.addEventListener("click", () => open(trigger, sources));
         button = trigger;
       }
-      const parent = node.querySelector(":scope > .chat-msg-actions") ?? node;
-      if (button.parentNode !== parent) parent.appendChild(button);
+      const actions = node.querySelector(":scope > .chat-msg-actions");
+      if (actions && button.parentNode !== actions) actions.prepend(button);
+      if (!actions && button.parentNode !== node) node.appendChild(button);
       if (!changed) return;
       const stack = doc.createElement("span");
       stack.className = "chat-source-stack";
       const seen = new Set<string>();
       for (const { badge } of sources) {
+        if (!badge) continue;
         const key = badge.kind === "icon" ? badge.site : badge.host;
         if (seen.has(key)) continue;
         seen.add(key);
         stack.appendChild(siteBadge(doc, badge));
         if (seen.size === 3) break;
       }
-      button.replaceChildren(stack, "来源");
+      button.replaceChildren(...(seen.size ? [stack] : []), "来源");
       if (sheet && activeButton === button) renderList(sheet.host, sources);
     };
   }

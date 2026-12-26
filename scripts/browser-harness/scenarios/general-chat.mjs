@@ -451,7 +451,13 @@ try {
       await checkFollowUpScroll(panel, followUp);
       check("追问重新取正文且不重发历史版本", requests.length === 2 && requests[1].includes("LATEST_SAMPLE_02")
         && !/LATEST_SAMPLE_01|page-secret|api\.deepseek\.com/.test(requests[1]));
-      check("来源链接只保留本地路径", await panel.evaluate(child(`d.querySelector(".chat-web-sources a")?.href === "https://api.deepseek.com/reading"`)));
+      await click(panel, ".chat-msg-assistant:not(:has(~ .chat-msg-assistant)) .chat-msg-actions .chat-sources-button");
+      check("共享网页只在来源面板显示，链接不含查询和片段", await panel.evaluate(child(`!d.querySelector(".chat-messages").innerText.includes("海洋观察") &&
+        d.querySelector(".chat-sources-sheet a")?.href === "https://api.deepseek.com/reading" &&
+        d.querySelector(".chat-source-indices")?.textContent === "1" &&
+        d.querySelector(".chat-search-source-title")?.textContent === "海洋观察"`)));
+      await click(panel, '.chat-sources-sheet [aria-label="关闭来源"]');
+      await waitFor("关闭共享来源", () => panel.evaluate(child('!d.querySelector(".chat-sources-sheet")')));
       await screenshot(panel, path.join(out, "conversation.png"));
       await openChatMenu(panel, "menu.png");
       await click(panel, "#biliscript-reading-chat-history-btn");

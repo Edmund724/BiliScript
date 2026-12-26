@@ -431,6 +431,28 @@ describe("回合节点句柄：终态形态与徽标位置", () => {
 });
 
 describe("回合节点句柄：思维链状态条（工具活动与回放）", () => {
+  it("同页共享和浏览合并编号，保留无链接的本地资料，重号引用不误跳到搜索结果", () => {
+    const deps = makeDeps();
+    const turn = areaOf(createChatRuntime(deps)).appendAssistantMessage({ source: "replay" });
+    const page = { title: "Feed", url: "https://github.com/" };
+    turn.finish({
+      raw: "见 [1] 和 [3]。",
+      webSources: [page, { title: "记录.md", url: "" }],
+      browserSources: [{ ...page, index: 3, url: page.url + "?private=1" }],
+      sources: [{ title: "另一个站点", url: "https://example.com/", snippet: "" }]
+    });
+    expect(deps.messages.textContent).not.toContain("Feed");
+    expect(deps.messages.querySelector(".chat-cite")).toBeNull();
+    deps.messages.querySelector<HTMLButtonElement>(".chat-msg-actions .chat-sources-button")!.click();
+    const rows = deps.messages.querySelectorAll(".chat-search-source-row");
+    expect(rows).toHaveLength(3);
+    expect(rows[0].getAttribute("href")).toBe(page.url);
+    expect(rows[0].querySelector(".chat-source-indices")?.textContent).toBe("1、3");
+    expect(rows[1].textContent).toContain("记录.md");
+    expect(rows[1].matches("a, button")).toBe(false);
+    expect(rows[2].textContent).toContain("另一个站点");
+  });
+
   it("检索结果先于正文返回时可以查看，停止后入口移至操作栏", () => {
     const deps = makeDeps();
     const turn = areaOf(createChatRuntime(deps)).appendAssistantMessage({ source: "live" });

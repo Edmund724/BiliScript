@@ -89,9 +89,19 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
   check("搜索只提交本次查询词", visited.includes("/find?q=SALT_QUERY") && output(4).includes("SEARCH_EVIDENCE"));
   check("拒绝直接构造导航地址", !visited.includes("/forbidden") && output(5).includes("参数无效"));
   await waitFor("回收后台页", () => worker.evaluate('chrome.tabs.query({url:"https://api.deepseek.com/*"}).then(t=>t.length===1)'));
-  const sources = await panel.evaluate(child(`[...d.querySelectorAll(".chat-browser-sources a")].map(a=>a.href)`));
-  check("保留可点击来源，移除跟踪参数和查询词", sources.includes("https://api.deepseek.com/next") &&
+  const trigger = ".chat-msg-actions .chat-sources-button";
+  const dismiss = '.chat-sources-sheet [aria-label="关闭来源"]';
+  await click(panel, trigger);
+  const sources = await panel.evaluate(child(`[...d.querySelectorAll(".chat-sources-sheet a")].map(a=>a.href)`));
+  check("保留可点击来源，移除跟踪参数和查询词", sources.length === 3 && sources[1] === "https://api.deepseek.com/next" &&
     sources.every(url => !/[?#]/.test(url)));
+  check("浏览器来源折叠到同一入口，展开后对应原始编号", await panel.evaluate(child(`d.querySelectorAll("${trigger}").length === 1 &&
+    !d.querySelector(".chat-messages").innerText.includes("第二页") &&
+    [...d.querySelectorAll(".chat-source-indices")].map(el => el.textContent).join() === "1,2,3"`)));
+  await waitFor("展开来源", () => panel.evaluate(child('!d.querySelector(".chat-sources-sheet").getAnimations().length')));
+  await screenshot(panel, path.join(out, "browser-sources-sheet.png"));
+  await click(panel, dismiss);
+  await waitFor("收起来源", () => panel.evaluate(child('!d.querySelector(".chat-sources-sheet")')));
   const stored = await panel.evaluate(`chrome.runtime.sendMessage({type:"subtitle-cache",op:"get-conversation",
     id:window.biliscriptGeneralPanel.id}).then(r=>JSON.stringify(r.conversation))`);
   check("历史保留操作摘要，不留快照和工具参数", stored.includes("browser-receipt:") &&
@@ -124,14 +134,21 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
   check("接管后停止操作且不关闭用户页", again.requests[3].messages.at(-1).content.includes("接管") &&
     await worker.evaluate(`chrome.tabs.get(${target.id}).then(tab=>tab.url.endsWith("/next"))`));
   await worker.evaluate(`chrome.tabs.remove(${target.id})`);
+  await click(panel, trigger);
   check("回放来源且不把临时页加入共享", await panel.evaluate(child(
-    '!!d.querySelector(".chat-browser-sources a[href$=next]") && !d.querySelector(".general-page-chip")')));
+    '!!d.querySelector(".chat-sources-sheet a[href$=next]") && !d.querySelector(".general-page-chip")')));
+  await click(panel, dismiss);
 
   const feed = `<main><p style="height:180vh">FEED_TOP</p><article>OpenNPU</article>
     <form class="ajax-pagination-form js-ajax-pagination" method="get" action="/conduit/for_you_feed?page=2"
       onsubmit="event.preventDefault();this.outerHTML='<article>OLDER_FEED</article>'">
       <button class="ajax-pagination-btn" name="button" type="submit">更多</button></form></main><footer>Footer</footer>`;
-  await cdp.evaluate("document.body.innerHTML = " + JSON.stringify(feed));
+  await cdp.evaluate('document.title = "Feed"; document.body.innerHTML = ' + JSON.stringify(feed));
+  await waitFor("动态页标题更新", () => worker.evaluate(`chrome.tabs.get(${current}).then(tab=>tab.title==="Feed")`));
+  await click(panel, ".general-page-add");
+  await click(panel, ".general-page-row", "Feed");
+  await click(panel, ".general-page-dialog .confirm-dialog-confirm", "完成");
+  await waitFor("共享动态页", () => panel.evaluate(child('d.querySelector(".general-page-label")?.textContent === "Feed"')));
   const pagination = operationFixture(offscreen, [
     ["snapshot", () => ({find:"更多"})],
     ["interact", () => ({action:"scroll_down"})],
@@ -145,6 +162,17 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
   check("触底不丢失编号，可直接加载更多", pageResult(2).includes("边界") && pageResult(3).includes("OLDER_FEED") &&
     await cdp.evaluate('location.pathname === "/reading" && !!document.querySelector("article + article")'));
   check("旧编号失效时直接带回新快照", pageResult(4).includes("已变化") && pageResult(4).includes("OLDER_FEED"));
+  const latest = ".chat-msg-assistant:not(:has(~ .chat-msg-assistant))";
+  await waitFor("动态页回答完成", () => panel.evaluate(child(`!!d.querySelector("${latest} ${trigger}")`)));
+  check("提问和回答均不附加网页标题", await panel.evaluate(child('!d.querySelector(".chat-messages").innerText.includes("Feed")')));
+  await screenshot(panel, path.join(out, "feed.png"));
+  await click(panel, latest + " " + trigger);
+  check("共享并查阅同一页时合并网址，保留两个引用编号", await panel.evaluate(child(
+    'd.querySelectorAll(".chat-search-source-row").length === 1 && d.querySelector(".chat-search-source-title").textContent === "Feed" && d.querySelector(".chat-source-indices").textContent === "1、2"')));
+  await waitFor("展开动态页来源", () => panel.evaluate(child('!d.querySelector(".chat-sources-sheet").getAnimations().length')));
+  await screenshot(panel, path.join(out, "feed-sources.png"));
+  await click(panel, dismiss);
+  await click(panel, ".general-page-remove");
 
   const form = `<main><form method="post" action="/submit" onsubmit="event.preventDefault();this.outerHTML='<p>SAVED_ONCE</p>'">
     <input name="title" aria-label="标题" value="PRIVATE_DRAFT">

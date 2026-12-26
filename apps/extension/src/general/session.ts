@@ -139,14 +139,17 @@ export function createGeneralSession(options: GeneralClientOptions) {
       case "tool-approval-cancel": turn.cancelToolApproval?.(evt.requestId); break;
       case "done":
       case "stopped":
-      case "error":
+      case "error": {
         remote = undefined;
-        if (evt.type === "done") turn.finish();
-        else if (evt.type === "stopped") turn.stop(evt.reason);
+        const webSources = view.questions.at(-1)?.webSources;
+        const sources = webSources ? { webSources } : {};
+        if (evt.type === "done") turn.finish(sources);
+        else if (evt.type === "stopped") turn.stop(evt.reason, sources);
         else turn.fail(evt.error);
         options.setStreaming(false);
         if (view.replaceFrom !== undefined && evt.type !== "done") options.replay();
         break;
+      }
       case "cost-guard":
       case "compact-history-result":
       case "steer-request":

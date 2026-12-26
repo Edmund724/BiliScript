@@ -4,6 +4,7 @@ import {
   type MigratingFrameHandle,
 } from "../shared/cross-doc.js";
 import { chatSessionState } from "./chat-state.js";
+import type { ChatSessionUserMessage } from "./conversation-types.js";
 import { collectHistorySearchTurns, type HistorySearchTurn } from "./search-sources.js";
 import type { ChatMessageArea } from "./chat-stream-render.js";
 
@@ -45,16 +46,6 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
     }
   }
 
-  function findPreviousUserPrompt(index: number): string {
-    for (let i = Number(index) - 1; i >= 0; i -= 1) {
-      const item = chatSessionState.chatHistory[i];
-      if (item?.role === "user" && typeof item.content === "string") {
-        return item.content;
-      }
-    }
-    return "";
-  }
-
   function invalidateReplay(): void {
     generation += 1;
     cancelPendingRafWait?.();
@@ -72,6 +63,7 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
       collectHistorySearchTurns(history).map((turn) => [turn.assistantIndex, turn])
     );
     const total = history.length;
+    let question: ChatSessionUserMessage | undefined;
     let deadline = performance.now() + REPLAY_FRAME_BUDGET_MS;
     for (let index = 0; index < total; index += 1) {
       if (replayGeneration !== generation) {
@@ -82,8 +74,8 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
         continue;
       }
       if (message.role === "user") {
+        question = message;
         deps.renderer.messageArea.appendUserMessage(message.content, {
-          ...(message.webSources ? { webSources: message.webSources } : {}),
           source: "replay",
           historyIndex: index,
           ...(message.images?.length ? { images: message.images } : {}),
@@ -99,7 +91,8 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
         const streamTurn = deps.renderer.messageArea.appendAssistantMessage({ source: "replay" });
         streamTurn.finish({
           raw: String(message.content || ""),
-          userPrompt: findPreviousUserPrompt(index),
+          userPrompt: question?.content ?? "",
+          ...(question?.webSources ? { webSources: question.webSources } : {}),
           sources: searchTurn ? searchTurn.sources : [],
           ...(searchTurn?.browserSources ? { browserSources: searchTurn.browserSources } : {}),
           historyIndex: index,
