@@ -6,7 +6,6 @@ import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
-import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -62,7 +61,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Constraints
@@ -218,20 +216,6 @@ private fun rubberband(overshoot: Float, dimension: Float, constant: Float = 0.5
     return (overshoot * dim * constant) / (dim + constant * abs(overshoot))
 }
 
-@Composable
-private fun rememberReducedMotionEnabled(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) <= 0.01f
-        }.getOrDefault(false)
-    }
-}
-
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private fun buildLiquidGlassRenderEffect(
     shader: RuntimeShader,
@@ -309,14 +293,16 @@ internal fun BiliLiquidGlassPillTrack(
     val colors = BiliScriptTheme.colors
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val reducedMotion = rememberReducedMotionEnabled()
+    val reducedMotion = rememberBiliReducedMotionEnabled()
+    val opaque = rememberBiliReducedTransparencyEnabled() || rememberBiliHighContrastEnabled()
+    val allowGlass = !opaque && !colors.isEditorial && !reducedMotion
 
     val safeSelected = if (count > 0) selectedIndex.coerceIn(0, count - 1) else 0
     val currentSelected by rememberUpdatedState(safeSelected)
     val haptic = LocalHapticFeedback.current
     val currentOnSelect by rememberUpdatedState(onSelectIndex)
     val currentEnabled by rememberUpdatedState(enabled)
-    val currentIsEditorial by rememberUpdatedState(colors.isEditorial)
+    val currentAllowGlass by rememberUpdatedState(allowGlass)
 
     val slotBounds = remember(count) {
         mutableStateListOf<PillSlotBounds>().apply {
@@ -356,7 +342,7 @@ internal fun BiliLiquidGlassPillTrack(
 
     val targetSlot = if (allSlotsMeasured) slotBounds[safeSelected] else null
 
-    LaunchedEffect(safeSelected, allSlotsMeasured, targetSlot?.center, targetSlot?.width, reducedMotion) {
+    LaunchedEffect(targetSlot, isDragging, reducedMotion) {
         val target = targetSlot ?: return@LaunchedEffect
         if (isDragging) return@LaunchedEffect
         if (!initialized || reducedMotion) {
@@ -380,11 +366,11 @@ internal fun BiliLiquidGlassPillTrack(
                 abs(centerX.value - targetSlot.center) > max(targetSlot.width * 0.08f, 8f)
         }
     }
-    val wantGlass = !colors.isEditorial && !reducedMotion && initialized &&
+    val wantGlass = allowGlass && initialized &&
         (isPressingPill || isDragging || isTraveling)
 
-    LaunchedEffect(wantGlass, reducedMotion, colors.isEditorial) {
-        if (reducedMotion || colors.isEditorial) {
+    LaunchedEffect(wantGlass, allowGlass) {
+        if (!allowGlass) {
             glassAnim.snapTo(0f)
         } else if (wantGlass) {
             glassAnim.animateTo(
@@ -416,12 +402,12 @@ internal fun BiliLiquidGlassPillTrack(
     }
 
     val shaderEffect by remember(
-        colors.isEditorial, colors.isDark, reducedMotion, density, restingHalfH, contentHalfHeightPx, backdropColor
+        allowGlass, colors.isDark, density, restingHalfH, contentHalfHeightPx, backdropColor
     ) {
         derivedStateOf {
             val glassProgress = glassAnim.value.coerceIn(0f, 1f)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || runtimeShader == null ||
-                colors.isEditorial || reducedMotion || !initialized || trackSize.width <= 4 ||
+                !allowGlass || !initialized || trackSize.width <= 4 ||
                 trackSize.height <= 4 || pillWidth.value <= 2f || glassProgress <= 0.004f
             ) return@derivedStateOf null
             val velocity = velocityNorm()
@@ -462,8 +448,7 @@ internal fun BiliLiquidGlassPillTrack(
                 val velocityTracker = VelocityTracker()
                 velocityTracker.addPosition(down.uptimeMillis, down.position)
                 val onPillDown = initialized &&
-                    !reducedMotion &&
-                    !currentIsEditorial &&
+                    currentAllowGlass &&
                     abs(down.position.x - centerX.value) <= pillWidth.value * 0.58f
                 if (onPillDown) {
                     isPressingPill = true
@@ -549,33 +534,7 @@ internal fun BiliLiquidGlassPillTrack(
                     previewIndex = -1
                     dragVelocityNorm = 0f
 
-                    val finalSlot = slots[finalIndex]
-                    scope.launch {
-                        if (reducedMotion) {
-                            centerX.snapTo(finalSlot.center)
-                            pillWidth.snapTo(finalSlot.width)
-                        } else {
-                            val releaseSpring = spring<Float>(
-                                dampingRatio = 0.82f,
-                                stiffness = 420f,
-                                visibilityThreshold = 0.35f
-                            )
-                            launch {
-                                centerX.animateTo(
-                                    targetValue = finalSlot.center,
-                                    animationSpec = releaseSpring,
-                                    initialVelocity = releaseVx
-                                )
-                            }
-                            launch {
-                                pillWidth.animateTo(
-                                    targetValue = finalSlot.width,
-                                    animationSpec = releaseSpring
-                                )
-                            }
-                        }
-                    }
-
+                    // 字体等选项可能只打开预览，松手后由已生效的选择决定指示器位置。
                     if (finalIndex != currentSelected) {
                         currentOnSelect(finalIndex)
                     }
@@ -602,14 +561,14 @@ internal fun BiliLiquidGlassPillTrack(
 
     val isFloatingDock = variant == LiquidGlassTrackVariant.FLOATING_DOCK
     val canBlurLiveBackdrop = isFloatingDock &&
-        !colors.isEditorial &&
-        !reducedMotion &&
+        allowGlass &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         backdropLayer != null
     var trackOriginInRoot by remember { mutableStateOf(Offset.Zero) }
 
     val resolvedTrackBg = when {
         !isFloatingDock -> Color.Transparent
+        opaque -> colors.card
         colors.isEditorial -> colors.pillTrackBg
         canBlurLiveBackdrop -> colors.pillTrackBg
         colors.isDark -> Color(0xFF181B1F).copy(alpha = 0.86f)
@@ -617,7 +576,7 @@ internal fun BiliLiquidGlassPillTrack(
     }
     val resolvedTrackBorder = if (isFloatingDock) colors.pillTrackBorder else colors.border
     val resolvedIndicatorColor = if (isFloatingDock) colors.pillIndicatorTop else colors.accentSoft
-    val drawFloatingShadow = isFloatingDock && !colors.isEditorial
+    val drawFloatingShadow = isFloatingDock && !colors.isEditorial && !opaque
     val blurRadiusPx = with(density) { 18.dp.toPx() }
     val backdropBlurEffect = remember(canBlurLiveBackdrop, blurRadiusPx) {
         if (canBlurLiveBackdrop && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

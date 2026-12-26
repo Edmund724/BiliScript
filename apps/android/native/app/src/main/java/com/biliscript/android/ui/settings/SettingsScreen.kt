@@ -77,6 +77,7 @@ import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
 import com.biliscript.android.ui.theme.BiliSubpageScaffold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -550,7 +551,14 @@ internal fun SettingsScreen(
                     },
                     backButtonTestTag = "settings_back_button",
                     trailing = if (searchOpen) null else {
-                        { SettingsSearchButton(onClick = ::openSearch) }
+                        {
+                            BiliFloatingNavCircleButton(
+                                onClick = ::openSearch,
+                                contentDescription = SettingsSearchLabel,
+                                modifier = Modifier.testTag("settings_search_button"),
+                                icon = R.drawable.ms_search
+                            )
+                        }
                     }
                 ) { topOverlayPadding ->
                     if (searchOpen) {

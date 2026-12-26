@@ -47,6 +47,7 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSegmentedListItem
+import com.biliscript.android.ui.theme.biliCanvasMist
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import kotlinx.coroutines.launch
 
@@ -104,6 +105,7 @@ internal fun OnboardingScreen(
     ) {
         Column(
             modifier = Modifier
+                .biliCanvasMist()
                 .safeDrawingPadding()
                 .wrapContentWidth()
                 .widthIn(max = 480.dp)
@@ -121,7 +123,7 @@ internal fun OnboardingScreen(
                     modifier = Modifier.semantics(mergeDescendants = true) { heading() },
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related, Alignment.CenterHorizontally)
                 ) {
-                    val titleStyle = MaterialTheme.typography.displayMediumEmphasized
+                    val titleStyle = MaterialTheme.typography.displaySmall
                     Text("用字幕总结", style = titleStyle, color = colors.textPrimary)
                     Text("B 站视频", style = titleStyle, color = colors.textPrimary)
                 }

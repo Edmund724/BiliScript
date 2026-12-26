@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ReaderFontScale
-import com.biliscript.android.model.ReaderPalette
+import com.biliscript.android.ui.theme.readerPaletteOptions
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
@@ -249,10 +249,7 @@ internal fun InSheetQuickSettingsContent(
             )
             Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             BiliSegmentedControl(
-                options = listOf(
-                    BiliSegmentOption(ReaderPalette.FLYME, "Flyme"),
-                    BiliSegmentOption(ReaderPalette.EDITORIAL, "Editorial")
-                ),
+                options = readerPaletteOptions,
                 selected = settings.readerPalette,
                 onSelect = { palette ->
                     scope.launch {

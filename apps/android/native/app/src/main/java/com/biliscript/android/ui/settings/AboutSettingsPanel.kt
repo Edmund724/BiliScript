@@ -150,7 +150,7 @@ internal fun AboutSettingsPanel(
                 ) {
                     Text(
                         text = info?.appName ?: "BiliScript",
-                        style = MaterialTheme.typography.headlineLargeEmphasized,
+                        style = BiliScriptTheme.typography.brand,
                         color = colors.textPrimary,
                         modifier = Modifier.semantics { heading() }
                     )
@@ -189,16 +189,14 @@ internal fun AboutSettingsPanel(
                 val checkModifier = Modifier.weight(1f)
                     .testTag("settings_about_check_update")
                     .settingsSearchAnchor("about.checkUpdate")
-                if (updateResult is ReleaseCheckResultModel.UpdateAvailable) {
-                    BiliSecondaryButton(text = "重新检查", onClick = ::runUpdateCheck, modifier = checkModifier)
-                } else {
-                    BiliPrimaryButton(
-                        text = if (updateResult is ReleaseCheckResultModel.Failure) "重新检查" else "检查更新",
-                        onClick = ::runUpdateCheck,
-                        busy = checkingUpdate,
-                        modifier = checkModifier
-                    )
-                }
+                BiliSecondaryButton(
+                    text = if (updateResult is ReleaseCheckResultModel.Failure ||
+                        updateResult is ReleaseCheckResultModel.UpdateAvailable
+                    ) "重新检查" else "检查更新",
+                    onClick = ::runUpdateCheck,
+                    busy = checkingUpdate,
+                    modifier = checkModifier
+                )
             }
 
             updateResult?.let { currentResult ->

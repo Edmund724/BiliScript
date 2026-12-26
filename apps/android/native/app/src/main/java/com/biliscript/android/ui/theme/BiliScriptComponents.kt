@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -76,8 +77,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
@@ -95,6 +94,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -107,6 +107,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -141,6 +142,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.biliscript.android.R
+import com.biliscript.android.model.ReaderPalette
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
 
@@ -213,9 +215,9 @@ private fun Density.surfaceShadowLayers(
         return listOf(shadowLayer(color, if (elevated) 3.dp else 2.dp, 1.dp))
     }
     val base = Color(0xFF0F172A)
-    if (!elevated && subtle) return listOf(shadowLayer(base.copy(alpha = 0.03f), 2.dp, 1.dp))
+    if (!elevated && subtle) return listOf(shadowLayer(base.copy(alpha = 0.02f), 1.dp, 1.dp))
     if (colors.isDark) return listOf(shadowLayer(Color.Black.copy(alpha = 0.34f), 10.dp, 3.dp))
-    val contact = shadowLayer(base.copy(alpha = 0.04f), 2.5.dp, 1.dp)
+    val contact = shadowLayer(base.copy(alpha = 0.03f), 2.dp, 1.dp)
     if (!elevated) return listOf(contact)
     return listOf(shadowLayer(base.copy(alpha = 0.08f), 10.dp, 3.dp), contact)
 }
@@ -509,6 +511,18 @@ internal class BiliTopOverlayBringIntoViewSpec(
 internal fun Modifier.safeTopPadding(): Modifier =
     windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
 
+@Composable
+internal fun Modifier.biliCanvasMist(background: Color = BiliScriptTheme.colors.canvas): Modifier {
+    val colors = BiliScriptTheme.colors
+    if (colors.isEditorial || background != colors.canvas ||
+        rememberBiliHighContrastEnabled() || rememberBiliReducedTransparencyEnabled()
+    ) return this
+    return drawWithCache {
+        val mist = Brush.verticalGradient(listOf(colors.mistTop, background), endY = 200.dp.toPx())
+        onDrawBehind { drawRect(mist) }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BiliSubpageScaffold(
@@ -587,7 +601,7 @@ internal fun BiliSubpageScaffold(
         contentColor = colors.textPrimary,
         tonalElevation = 0.dp
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().biliCanvasMist(containerColor)) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1117,7 +1131,7 @@ private fun BiliActionButton(
         onClick = onClick,
         enabled = interactive,
         interactionSource = interactionSource,
-        shapes = ButtonDefaults.shapesFor(minHeight),
+        shape = CircleShape,
         border = resolvedBorder,
         contentPadding = PaddingValues(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.related),
         elevation = null,
@@ -1193,10 +1207,7 @@ internal fun BiliTouchIconButton(
                 },
                 enabled = interactive,
                 interactionSource = interactionSource,
-                shapes = IconButtonDefaults.shapes(
-                    shape = if (active) MaterialTheme.shapes.medium else CircleShape,
-                    pressedShape = MaterialTheme.shapes.small
-                ),
+                shape = if (active) MaterialTheme.shapes.medium else CircleShape,
                 colors = IconButtonDefaults.iconButtonColors(
                     containerColor = interactionSource.buttonContainerColor(backgroundColor, interactive),
                     contentColor = resolvedTint,
@@ -1220,6 +1231,11 @@ internal data class BiliSegmentOption<T>(
     val label: String
 )
 
+internal val readerPaletteOptions = listOf(
+    BiliSegmentOption(ReaderPalette.FLYME, "蓝雾玻璃"),
+    BiliSegmentOption(ReaderPalette.EDITORIAL, "数字刊物")
+)
+
 @Composable
 internal fun <T> BiliSegmentedControl(
     options: List<BiliSegmentOption<T>>,
@@ -1229,6 +1245,7 @@ internal fun <T> BiliSegmentedControl(
     enabled: Boolean = true,
     fillWidth: Boolean = true,
     compact: Boolean = false,
+    role: Role = Role.RadioButton,
     backdropColor: Color = BiliScriptTheme.colors.card
 ) {
     val colors = BiliScriptTheme.colors
@@ -1271,7 +1288,7 @@ internal fun <T> BiliSegmentedControl(
                     enabled = enabled,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    role = Role.Tab,
+                    role = role,
                     onClick = onTap
                 )
                 .padding(horizontal = if (compact) BiliScriptSpacing.item else BiliScriptSpacing.related)
@@ -1391,7 +1408,7 @@ internal fun BiliSwitch(
     val offTrack = if (highContrast) colors.textFaint else colors.textFaint.copy(alpha = 0.37f).compositeOver(colors.card)
     val interactionSource = remember { MutableInteractionSource() }
     val toggle = if (onCheckedChange == null) Modifier else {
-        Modifier.toggleable(
+        Modifier.sizeIn(minWidth = ControlTouchMin, minHeight = ControlTouchMin).toggleable(
             value = checked,
             enabled = enabled,
             role = Role.Switch,
@@ -1401,30 +1418,40 @@ internal fun BiliSwitch(
             onCheckedChange(next)
         }
     }
-    Switch(
-        checked = checked,
-        onCheckedChange = null,
-        interactionSource = interactionSource,
-        // Material 会缩小无内容的关闭态滑块，预留图标位使两态直径一致。
-        thumbContent = { Spacer(Modifier.size(SwitchDefaults.IconSize)) },
-        modifier = modifier.heightIn(min = ControlTouchMin).then(toggle).graphicsLayer {
-            scaleX = 0.88f
-            scaleY = 0.88f
-        },
-        enabled = enabled,
-        colors = SwitchDefaults.colors(
-            checkedTrackColor = colors.accent,
-            checkedThumbColor = if (highContrast) colors.onAccent else Color.White,
-            uncheckedTrackColor = offTrack,
-            uncheckedThumbColor = if (highContrast && colors.isDark) colors.canvas else Color.White,
-            uncheckedBorderColor = Color.Transparent,
-            disabledCheckedTrackColor = colors.surface3,
-            disabledCheckedThumbColor = colors.textFaint,
-            disabledUncheckedTrackColor = colors.surface2,
-            disabledUncheckedThumbColor = colors.textFaint,
-            disabledUncheckedBorderColor = colors.border
-        )
+    val progress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = if (rememberBiliReducedMotionEnabled()) snap() else tween(160),
+        label = "switch"
     )
+    val focused by interactionSource.collectIsFocusedAsState()
+    val trackWidth = 40.dp
+    val trackHeight = 24.dp
+    val thumbSize = 20.8.dp
+    val thumb = when {
+        !enabled -> colors.textFaint
+        !highContrast -> Color.White
+        checked -> colors.onAccent
+        colors.isDark -> colors.canvas
+        else -> Color.White
+    }
+    Box(
+        modifier = modifier.then(toggle),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier.size(trackWidth, trackHeight)
+                .background(if (enabled) lerp(offTrack, colors.accent, progress) else colors.surface3, CircleShape)
+                .then(if (focused) Modifier.border(2.dp, colors.textPrimary, CircleShape) else Modifier)
+                .padding((trackHeight - thumbSize) / 2)
+        ) {
+            Spacer(
+                Modifier.offset(x = (trackWidth - trackHeight) * progress)
+                    .size(thumbSize)
+                    .biliCircleShadow(elevated = false)
+                    .background(thumb, CircleShape)
+            )
+        }
+    }
 }
 
 @Composable
@@ -1441,8 +1468,8 @@ internal fun BiliSectionHeader(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = colors.textSecondary,
+            style = BiliScriptTheme.typography.sectionLabel,
+            color = colors.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)

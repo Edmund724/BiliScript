@@ -1,6 +1,7 @@
 import { BILISCRIPT_VERSION } from "@biliscript/core/settings/version";
 import { getAboutPayload } from "@biliscript/core/shared/about";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
+import { renderUiIcon } from "../../icon-registry.js";
 import { CHEVRON_DOWN_SVG, EXTERNAL_LINK_SVG } from "./shell-and-root.js";
 
 function escapeHtml(text: string): string {
@@ -62,12 +63,14 @@ export function buildAboutPageHtml(): string {
   return `    <div id="${ids.subpageAbout}" class="biliscript-settings-view" hidden>
       <section class="biliscript-set-group" data-settings-section="about-brand">
         <div class="biliscript-set-card">
-          <div class="biliscript-set-row biliscript-about-brand-row">
+          <div class="biliscript-about-brand-row">
             <span class="biliscript-about-brand-badge" aria-hidden="true"></span>
             <div class="biliscript-about-brand-copy">
               <div class="biliscript-about-brand-title">${escapeHtml(about.appName)}</div>
               <div class="biliscript-about-brand-tagline">${escapeHtml(about.tagline)}</div>
             </div>
+          </div>
+          <div class="biliscript-about-actions">
             <button
               id="${ids.aboutCopyVersionBtn}"
               type="button"
@@ -76,17 +79,14 @@ export function buildAboutPageHtml(): string {
               title="点击复制版本与环境信息"
               aria-label="复制版本与环境信息"
             >
+              ${renderUiIcon("copy", { size: 18 })}
               <span id="${ids.aboutVersionValue}" class="biliscript-about-version-num">v${escapeHtml(BILISCRIPT_VERSION)}</span>
             </button>
-          </div>
-
-          <div class="biliscript-set-row biliscript-about-update-row">
-            <span class="biliscript-set-label">版本更新</span>
             <button
               id="${ids.aboutCheckUpdateBtn}"
               type="button"
               data-setting-key="about.checkUpdate"
-              class="biliscript-agent-bridge-secondary biliscript-about-check-btn"
+              class="biliscript-about-check-btn"
             >检查更新</button>
           </div>
 

@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.painterResource
 import com.biliscript.android.R
 import com.biliscript.android.ReaderHost
+import com.biliscript.android.ui.chat.AiSetupPrompt
 import com.biliscript.android.ui.chat.speechTextFromMarkdown
 import com.biliscript.android.ui.chat.rememberChatSpeech
 import com.biliscript.android.ui.settings.SettingsSection
@@ -101,7 +102,8 @@ internal fun OverviewPanel(
     onConfirmCostGuard: () -> Unit = {},
     onDismissCostGuard: () -> Unit = {},
     onCancelAsrChain: () -> Unit = {},
-    onOpenAiSettings: () -> Unit = {}
+    onOpenAiSettings: () -> Unit = {},
+    emptyModifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
 
@@ -150,22 +152,13 @@ internal fun OverviewPanel(
             }
 
             if (missingAiConfig) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().testTag("reader_overview_missing_ai_config"),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                ) {
-                    Text(
-                        text = errorMessage?.takeIf { isAiConfigMissingError(it) }
-                            ?: "添加 AI 服务后就能生成概览和提问。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary
-                    )
-                    BiliPrimaryButton(
-                        text = "设置 AI 服务",
-                        onClick = onOpenAiSettings,
-                        modifier = Modifier.testTag("reader_overview_open_ai_settings")
-                    )
-                }
+                val empty = overview == null && sourceChapters.isEmpty()
+                AiSetupPrompt(
+                    onOpenSettings = onOpenAiSettings,
+                    modifier = (if (empty) emptyModifier else Modifier).testTag("reader_overview_missing_ai_config"),
+                    message = errorMessage?.takeIf(::isAiConfigMissingError),
+                    actionModifier = Modifier.testTag("reader_overview_open_ai_settings")
+                )
             } else if (!errorMessage.isNullOrBlank()) {
                 Text(
                     text = errorMessage,

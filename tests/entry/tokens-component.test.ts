@@ -144,7 +144,7 @@ describe("Component Tokens: 组件层契约测试", () => {
       const block = BASE_GATE();
 
       expect(block).toContain("--toggle-track-radius: var(--biliscript-radius-pill)");
-      expect(block).toContain("--toggle-track-bg-off: var(--biliscript-primitive-color-white)");
+      expect(block).toContain("--toggle-track-bg-off: color-mix(in srgb, var(--biliscript-reader-faint) 37%, var(--biliscript-reader-card))");
       expect(block).toContain("--toggle-track-border-off:");
       expect(block).toContain("--toggle-track-bg-on: var(--biliscript-reader-accent)");
       expect(block).toContain("--toggle-focus-ring: var(--biliscript-shadow-focus)");

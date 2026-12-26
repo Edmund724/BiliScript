@@ -40,6 +40,8 @@ internal data class BiliScriptColors(
     val isEditorial: Boolean,
     val isDark: Boolean
 ) {
+    val mistTop: Color
+        get() = if (isDark) Color(0xFF161C26) else Color(0xFFEBF3FA)
     val divider: Color
         get() = border.copy(alpha = (border.alpha * 0.78f).coerceAtLeast(0.06f))
     val coverBadge: Color get() = scrim.copy(alpha = 0.78f)

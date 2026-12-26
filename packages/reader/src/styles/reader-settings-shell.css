@@ -207,7 +207,7 @@
     z-index: var(--biliscript-z-raised-2);
   }
 
-  .biliscript-set-card > :not([hidden]):not(.biliscript-collapsible-trigger):has(~ :not([hidden])) {
+  .biliscript-set-card > :not([hidden], .biliscript-collapsible-trigger, .biliscript-about-brand-row, .biliscript-about-actions):has(~ :not([hidden])) {
     border-bottom: 1px solid var(--biliscript-reader-border);
 
     &:has(+ .biliscript-shortcut-row-error:not([hidden])) {
@@ -1172,6 +1172,7 @@
 
   .biliscript-about-brand-row {
     display: flex;
+    padding: var(--biliscript-space-lg);
     align-items: center;
     gap: var(--bs-gap-item);
   }
@@ -1206,42 +1207,50 @@
     text-wrap: pretty;
   }
 
-  .biliscript-about-version-btn {
-    flex: 0 0 auto;
-    min-height: 28px;
-    padding: 0 var(--biliscript-space-sm);
+  .biliscript-about-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7em), 1fr));
+    gap: var(--bs-gap-related);
+    padding: 0 var(--biliscript-space-lg) var(--biliscript-space-lg);
+  }
+
+  .biliscript-about-actions > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--bs-gap-related);
+    min-width: 0;
+    min-height: 36px;
+    padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-pill);
     background: var(--biliscript-reader-surface-2);
-    color: var(--biliscript-reader-muted);
-    font-family: var(--biliscript-reader-font-mono);
-    font-size: var(--biliscript-font-size-sm);
-    line-height: 1;
-    cursor: pointer;
-    transition-property: background-color, color, border-color;
-    transition-duration: var(--biliscript-motion-duration-fast);
-    transition-timing-function: var(--biliscript-ease-out);
-  }
-
-  .biliscript-about-version-btn:hover {
-    background: var(--biliscript-reader-fill-hover);
     color: var(--biliscript-reader-text);
+    font: inherit;
+    font-size: var(--biliscript-font-size-base);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    transition: background-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
 
-  .biliscript-about-version-btn:focus-visible {
+  .biliscript-about-actions > button:hover:not(:disabled) {
+    background: var(--biliscript-reader-surface-3);
+  }
+
+  .biliscript-about-actions > button:focus-visible {
     outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
     outline-offset: 2px;
+  }
+
+  .biliscript-about-actions > button[aria-busy="true"] {
+    cursor: wait;
   }
 
   .biliscript-about-version-btn[data-copied="true"] {
     border-color: var(--biliscript-reader-accent);
     background: var(--biliscript-reader-accent-soft);
     color: var(--biliscript-reader-accent);
-  }
-
-  .biliscript-about-check-btn {
-    flex: 0 0 auto;
-    white-space: nowrap;
   }
 
   .biliscript-about-update-feedback {
@@ -1417,7 +1426,7 @@
     }
 
     .biliscript-set-card > .biliscript-collapsible-trigger,
-    .biliscript-about-version-btn,
+    .biliscript-about-actions > button,
     .biliscript-settings-segmented-tab {
       transition: none;
     }

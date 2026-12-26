@@ -45,7 +45,7 @@
   width: var(--toggle-track-width, 40px);
   height: var(--toggle-track-height, 24px);
   border-radius: var(--toggle-track-radius, var(--biliscript-radius-pill, 999px));
-  background: var(--toggle-track-bg-off, var(--biliscript-primitive-color-white));
+  background: var(--toggle-track-bg-off);
   box-shadow: inset 0 0 0 1px var(--toggle-track-border-off, transparent);
   cursor: pointer;
   touch-action: pan-y;
@@ -71,8 +71,8 @@
 
 #biliscript-reading-view :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-thumb {
   position: absolute;
-  top: 1.6px;
-  left: 1.6px;
+  top: var(--toggle-thumb-inset);
+  left: var(--toggle-thumb-inset);
   width: var(--toggle-thumb-size, 20.8px);
   height: var(--toggle-thumb-size, 20.8px);
   border-radius: var(--toggle-thumb-radius, var(--biliscript-radius-circle, 50%));
@@ -83,6 +83,30 @@
 
 #biliscript-reading-view :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-track:is([data-pressed="1"], [data-stretching="1"]) .biliscript-toggle-thumb {
   border-radius: var(--biliscript-radius-pill, 999px);
+}
+
+@media (pointer: coarse) {
+  #biliscript-reading-view :is(.biliscript-reading-settings-host, .provider-editor-host) .biliscript-toggle-switch {
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (forced-colors: active) {
+  #biliscript-reading-view .biliscript-toggle-track {
+    outline: 1px solid ButtonText;
+  }
+
+  #biliscript-reading-view .biliscript-toggle-thumb {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+
+  #biliscript-reading-view .biliscript-toggle-input:focus-visible ~ .biliscript-toggle-track {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

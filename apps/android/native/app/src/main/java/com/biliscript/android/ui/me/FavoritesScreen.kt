@@ -261,6 +261,7 @@ internal fun FavoritesContent(
                     header = { searchModifier ->
                         if (directory) {
                             BiliSegmentedControl(
+                                role = Role.Tab,
                                 options = FavoritesTab.entries.map { BiliSegmentOption(it, it.label) },
                                 selected = selectedTab,
                                 onSelect = { selectedTab = it },

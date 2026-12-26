@@ -549,14 +549,6 @@ internal fun <T> SettingsOptionPickerDialog(
                                 )
                             }
                         }
-                        if (isSelected) {
-                            Icon(
-                                painter = painterResource(R.drawable.ms_check),
-                                contentDescription = null,
-                                tint = colors.tintedAccentText,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
                 }
             }
@@ -616,9 +608,7 @@ internal fun <T> SettingsChoiceChips(
     options: List<SettingsOption<T>>,
     selected: T,
     onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier,
-    tabular: Boolean = false,
-    tagPrefix: String? = null
+    modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
     FlowRow(
@@ -638,9 +628,6 @@ internal fun <T> SettingsChoiceChips(
                 modifier = Modifier
                     .heightIn(min = BiliScriptTouchMin)
                     .clip(shape)
-                    .then(
-                        if (tagPrefix != null) Modifier.testTag("${tagPrefix}_${option.value}") else Modifier
-                    )
                     .selectable(
                         selected = isSelected,
                         role = Role.Tab,
@@ -651,10 +638,9 @@ internal fun <T> SettingsChoiceChips(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier.padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                 ) {
-                    val baseStyle = BiliScriptTheme.typography.actionLabel(isSelected)
                     Text(
                         text = option.label,
-                        style = if (tabular) tabularNumberStyle(baseStyle) else baseStyle,
+                        style = BiliScriptTheme.typography.actionLabel(isSelected),
                         color = if (isSelected) colors.accent else colors.textPrimary,
                         maxLines = 1
                     )

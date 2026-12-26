@@ -767,7 +767,7 @@ class ReaderShellAndShareTest {
         // Push QuickSettings -> toggle Editorial -> pop
         composeRule.runOnUiThread { navigatorRef.push(InSheetRoute.QuickSettings("appearance")) }
         composeRule.onNodeWithTag("in_sheet_settings_page").assertIsDisplayed()
-        composeRule.onNodeWithText("Editorial").performClick()
+        composeRule.onNodeWithText("数字刊物").performClick()
         composeRule.waitUntil(3_000) { lastSettingsPatch?.optString("readerPalette") == "editorial" }
         composeRule.onNodeWithTag("in_sheet_back_button").performClick()
         composeRule.onNodeWithTag("in_sheet_root_view").assertIsDisplayed()

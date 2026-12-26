@@ -117,6 +117,7 @@ import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.biliCanvasMist
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSegmentOption
 import com.biliscript.android.ui.theme.BiliSegmentedControl
@@ -450,8 +451,9 @@ internal fun ReaderWorkspaceScreen(
                     attachmentLoader = rememberTextAttachmentLoader(store, settings.options.textAttachments),
                     sendOnEnter = settings.chatSendOnEnter,
                     followUps = activeController.followUpActions(),
-                    overview = {
+                    overview = { emptyModifier ->
                         OverviewPanel(
+                            emptyModifier = if (uiState.danmakuDigest == null) emptyModifier else Modifier,
                             speechHost = store.host,
                             overview = uiState.effectiveOverview,
                             sourceChapters = matchedSnapshot?.clip?.chapters.orEmpty(),
@@ -489,7 +491,7 @@ internal fun ReaderWorkspaceScreen(
                         }
                     },
                     autoGenerateQuestions = settings.autoGenerateQuestions,
-                    initialQuickPrompts = settings.options.initialQuickPrompts,
+                    initialQuickPrompts = if (uiState.aiProviderConfigured) settings.options.initialQuickPrompts else emptyList(),
                     overviewQuestions = if (uiState.activeOverviewTask == null) uiState.effectiveOverview?.questions.orEmpty() else emptyList(),
                     openAtOverview = uiState.openAtOverview || uiState.overviewCostGuardMessage != null,
                     conversationReady = uiState.conversationReady,
@@ -584,7 +586,7 @@ internal fun ReaderWorkspaceContent(
         color = colors.canvas
     ) {
         BoxWithConstraints(
-            Modifier.fillMaxSize().then(
+            Modifier.fillMaxSize().biliCanvasMist().then(
                 if (fold == null) Modifier else Modifier.onGloballyPositioned { coordinates ->
                     val local = coordinates.windowToLocal(Offset(fold.bounds.left.toFloat(), fold.bounds.top.toFloat()))
                     foldStart = with(density) { local.x.toDp() }
@@ -660,6 +662,7 @@ internal fun ReaderWorkspaceContent(
                             ShareHistoryButton(activeClip != null, onOpenConversationHistory)
                         }
                         BiliSegmentedControl(
+                            role = Role.Tab,
                             options = videoTabs,
                             selected = stackedSelectedTab,
                             onSelect = onSelectTab,

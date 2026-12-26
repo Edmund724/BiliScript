@@ -49,7 +49,7 @@ import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ReaderFontScale
-import com.biliscript.android.model.ReaderPalette
+import com.biliscript.android.ui.theme.readerPaletteOptions
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.modelLabel
@@ -92,7 +92,7 @@ internal fun AiProvidersSettingsPanel(
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
         ProviderListSection(
-            title = "AI 平台",
+            title = "已配置平台",
             family = ProviderFamily.AI,
             providers = aiProviders,
             presets = aiPresets,
@@ -100,14 +100,16 @@ internal fun AiProvidersSettingsPanel(
             onEditProvider = { id -> onEditProvider(ProviderFamily.AI, id) },
             onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.AI, presetId) },
             onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.AI, item) },
-            emptyHint = "添加 AI 平台后即可生成视频概览和提问。",
+            emptyHint = "暂无已配置平台",
             addSearchKey = "ai.addProvider"
         )
 
-        SettingsGroupCard(title = "默认模型与用量") {
+        SettingsGroupCard(
+            title = "用量护栏",
+            contentPadding = PaddingValues(horizontal = BiliScriptSpacing.group)
+        ) {
             SettingsToggleRow(
-                title = "长视频用量较高时提醒我",
-                subtitle = "超长字幕发送前提示确认，避免意外消耗额度",
+                title = "分析长视频用量较大时先确认",
                 checked = settings.enableCostGuard,
                 onCheckedChange = { checked ->
                     onUpdateSettings(JSONObject().put("enableCostGuard", checked))
@@ -264,10 +266,7 @@ internal fun AppearanceSettingsPanel(
             )
             Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             BiliSegmentedControl(
-                options = listOf(
-                    BiliSegmentOption(ReaderPalette.FLYME, "Flyme"),
-                    BiliSegmentOption(ReaderPalette.EDITORIAL, "Editorial")
-                ),
+                options = readerPaletteOptions,
                 selected = settings.readerPalette,
                 onSelect = { palette ->
                     onUpdateSettings(JSONObject().put("readerPalette", palette.wireValue))
@@ -277,8 +276,6 @@ internal fun AppearanceSettingsPanel(
                     .settingsSearchAnchor("appearance.palette")
             )
         }
-
-        QuickCompanionSettings()
 
         ReadingFontSettings()
 
@@ -377,6 +374,8 @@ internal fun AppearanceSettingsPanel(
                 )
             }
         }
+
+        QuickCompanionSettings()
 
         speechHost?.let { SpeechSettingsPanel(it) }
     }
@@ -773,38 +772,21 @@ internal fun StorageAccountSettingsPanel(
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
         SettingsGroupCard(title = "存储与缓存") {
-            Text(
-                text = "视频缓存上限",
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.textPrimary
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-            Text(
-                text = "修改后立即生效，超出上限时优先清理最久未使用的缓存。",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
-            SettingsChoiceChips(
+            SettingsPickerRow(
+                title = "视频缓存上限",
+                subtitle = "修改后立即生效，超出上限时优先清理最久未使用的缓存。",
                 options = settings.options.videoCacheMb.map { mb -> SettingsOption(mb, formatCacheLimitMb(mb)) },
                 selected = settings.videoCacheMaxMb,
                 onSelect = { mb ->
                     onUpdateSettings(JSONObject().put("videoCacheMaxMb", mb))
                 },
-                tabular = true,
-                tagPrefix = "settings_cache_mb",
-                modifier = Modifier.settingsSearchAnchor("storage.cacheMax")
+                searchKey = "storage.cacheMax"
             )
 
             SettingsDivider()
 
-            Text(
-                text = "历史会话保留上限",
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.textPrimary
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
-            SettingsChoiceChips(
+            SettingsPickerRow(
+                title = "历史会话保留上限",
                 options = settings.options.chatHistoryMaxCount.map { count ->
                     SettingsOption(count, if (count == 0) "不限" else "$count 条")
                 },
@@ -812,9 +794,8 @@ internal fun StorageAccountSettingsPanel(
                 onSelect = { count ->
                     onUpdateSettings(JSONObject().put("chatHistoryMaxCount", count))
                 },
-                tabular = true,
-                tagPrefix = "settings_chat_history",
-                modifier = Modifier.settingsSearchAnchor("storage.chatHistoryMax")
+                testTag = "settings_chat_history",
+                searchKey = "storage.chatHistoryMax"
             )
 
             SettingsDivider()

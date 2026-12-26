@@ -84,6 +84,7 @@ internal fun ProviderListSection(
         trailing = {
             BiliSecondaryButton(
                 text = "添加平台",
+                minHeight = 32.dp,
                 onClick = {
                     if (family == ProviderFamily.AI) {
                         onAddFromPreset(presets.firstOrNull()?.id ?: "custom")

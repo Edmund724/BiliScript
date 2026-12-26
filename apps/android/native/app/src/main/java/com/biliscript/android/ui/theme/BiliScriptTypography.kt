@@ -111,7 +111,7 @@ internal class BiliScriptTypography(palette: ReaderPalette, percent: Int) {
 
     val brand = material.headlineSmall.copy(fontFamily = BiliType.sans)
     val quote = scale.style(15, 24, 19, family = headingFamily)
-    val sectionLabel = scale.style(13, 20, 17, BiliType.strong, spacing = 0.02.em)
+    val sectionLabel = heading(16, 22, 14, 19)
     val listTitle = scale.style(15, 20, 18, BiliType.strong, headingFamily)
     val listMetadata = scale.style(13, 18, 16)
     val supportingText = scale.style(13, 20, 17)

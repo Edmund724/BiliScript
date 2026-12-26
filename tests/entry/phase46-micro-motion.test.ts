@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readStyleFile } from "./css-token-test-utils.js";
 
 describe("Phase 4.6 全站开关、折叠箭头、按压回弹与倍速浮层动效契约", () => {
-  it("双语紧凑开关与全尺寸开关均接入 spring-crisp 令牌与降级/面板拖拽守卫", () => {
+  it("双语开关与设置开关均接入 spring-crisp 令牌与降级/面板拖拽守卫", () => {
     const toggleCss = readStyleFile("packages/reader/src/styles/toggle-switch.css");
     expect(toggleCss).toContain("--biliscript-motion-spring-crisp");
     expect(toggleCss).toContain("--biliscript-motion-duration-spring-crisp");
@@ -12,8 +12,8 @@ describe("Phase 4.6 全站开关、折叠箭头、按压回弹与倍速浮层动
 
     const bilingualCss = readStyleFile("packages/reader/src/styles/bilingual-subtitles.css");
     expect(bilingualCss).toContain(".biliscript-bilingual-switch:active:not(:disabled)::after");
-    expect(bilingualCss).toContain("width: 18.4px");
-    expect(bilingualCss).toContain("transform: translateX(11.6px)");
+    expect(bilingualCss).toContain("width: calc(var(--toggle-thumb-size) + 2.6px)");
+    expect(bilingualCss).toContain("transform: translateX(calc(var(--toggle-thumb-travel) - 2.6px))");
     expect(bilingualCss).toContain("--biliscript-motion-spring-crisp");
     expect(bilingualCss).toContain("--biliscript-motion-duration-spring-crisp");
     expect(bilingualCss).toContain('html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-bilingual-switch');

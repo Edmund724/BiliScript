@@ -12,18 +12,22 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,6 +63,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -73,7 +78,6 @@ import com.biliscript.android.ui.navigation.CtrlShortcut
 import com.biliscript.android.ui.reader.AsrProgressBar
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliConfirmDialog
-import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -102,7 +106,7 @@ internal data class ChatPanelInput(
     val sendOnEnter: Boolean = true,
     val followUps: ChatFollowUpActions? = null,
     val onDraftChange: (ChatComposerDraft) -> Unit = {},
-    val overview: (@Composable () -> Unit)? = null,
+    val overview: (@Composable (emptyModifier: Modifier) -> Unit)? = null,
     val conversationReady: Boolean = true,
     val autoGenerateQuestions: Boolean = true,
     val initialQuickPrompts: List<String> = emptyList(),
@@ -130,6 +134,39 @@ internal data class ChatPanelInput(
     val autoFocusInput: Boolean = false,
     val imeVisibleOverride: Boolean? = null
 )
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AiSetupPrompt(
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    message: String? = null,
+    actionModifier: Modifier = Modifier
+) {
+    val colors = BiliScriptTheme.colors
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        FlowRow(
+            horizontalArrangement = Arrangement.Center,
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = message ?: "还没有配置 AI 平台，",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                "前往设置",
+                color = colors.tintedAccentText,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = actionModifier
+                    .clickable(role = Role.Button, onClick = onOpenSettings)
+                    .heightIn(min = BiliScriptTouchMin)
+                    .wrapContentHeight()
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -369,7 +406,10 @@ internal fun ChatPanel(
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
             ) {
                 input.overview?.let { overview ->
-                    item(key = "video_overview") { overview() }
+                    item(key = "video_overview") {
+                        val empty = displayMessages.isEmpty() && !hasStreamingItem && input.transcription == null
+                        overview(if (empty) Modifier.fillParentMaxHeight() else Modifier)
+                    }
                 }
                 if (displayMessages.isEmpty() && !hasStreamingItem) {
                     if (!input.isVideoContext) {
@@ -381,25 +421,25 @@ internal fun ChatPanel(
                                     .testTag("chat_empty_general"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                                ) {
-                                    Text(
-                                        text = "有什么可以帮你？",
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        color = colors.textPrimary,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Text(
-                                        text = if (input.onConfigureAi != null) "配置 API Key 后即可在应用内对话。"
-                                            else "可直接提问，或粘贴 B 站视频链接、查询收藏与观看历史",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textSecondary,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    input.onConfigureAi?.let {
-                                        BiliSecondaryButton(text = "设置 AI 服务", onClick = it)
+                                if (input.onConfigureAi != null) {
+                                    AiSetupPrompt(input.onConfigureAi)
+                                } else {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+                                    ) {
+                                        Text(
+                                            text = "有什么可以帮你？",
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            color = colors.textPrimary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Text(
+                                            text = "可直接提问，或粘贴 B 站视频链接、查询收藏与观看历史",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.textSecondary,
+                                            textAlign = TextAlign.Center
+                                        )
                                     }
                                 }
                             }

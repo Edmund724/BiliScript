@@ -3,8 +3,7 @@ package com.biliscript.android.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -141,9 +140,6 @@ internal fun BiliScriptTheme(
     }
     val colorScheme = remember(colors) { colors.materialColors(palette) }
     val shapes = remember(palette) { colors.materialShapes() }
-    val motionScheme = remember(palette) {
-        if (colors.isEditorial) MotionScheme.standard() else MotionScheme.expressive()
-    }
 
     CompositionLocalProvider(
         LocalMouseConnected provides rememberMouseConnected(),
@@ -154,10 +150,9 @@ internal fun BiliScriptTheme(
         LocalBiliScriptDark provides darkTheme,
         LocalBiliScriptTypography provides typography
     ) {
-        MaterialExpressiveTheme(
+        MaterialTheme(
             colorScheme = colorScheme,
             shapes = shapes,
-            motionScheme = motionScheme,
             typography = typography.material,
             content = content
         )

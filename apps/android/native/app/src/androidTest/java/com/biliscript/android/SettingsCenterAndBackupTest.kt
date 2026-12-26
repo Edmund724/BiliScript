@@ -790,7 +790,7 @@ class SettingsCenterAndBackupTest {
             }
             composeRule.onNodeWithText("深色").performClick()
             composeRule.waitUntil(5_000) { store.settings.value.readerTheme == ReaderThemeMode.DARK }
-            composeRule.onNodeWithText("Editorial").performClick()
+            composeRule.onNodeWithText("数字刊物").performClick()
             composeRule.waitUntil(5_000) { store.settings.value.readerPalette == ReaderPalette.EDITORIAL }
 
             composeRule.onNodeWithTag("settings_entry_subtitle").performScrollTo().performClick()
@@ -800,7 +800,8 @@ class SettingsCenterAndBackupTest {
 
             composeRule.onNodeWithTag("settings_entry_storage").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_storage").assertIsDisplayed()
-            composeRule.onNodeWithTag("settings_chat_history_50").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_chat_history").performScrollTo().performClick()
+            composeRule.onNodeWithText("50 条").performClick()
             composeRule.waitUntil(5_000) { store.settings.value.chatHistoryMaxCount == 50 }
             composeRule.onNodeWithTag("settings_about_version").assertDoesNotExist()
 
@@ -914,7 +915,7 @@ class SettingsCenterAndBackupTest {
             // Mutate theme + palette, navigate back -> root view restores cleanly without verbose right summaries
             composeRule.onNodeWithText("深色").performClick()
             composeRule.waitUntil(5_000) { store.settings.value.readerTheme == ReaderThemeMode.DARK }
-            composeRule.onNodeWithText("Editorial").performClick()
+            composeRule.onNodeWithText("数字刊物").performClick()
             composeRule.waitUntil(5_000) { store.settings.value.readerPalette == ReaderPalette.EDITORIAL }
 
             composeRule.onNodeWithTag("settings_back_button").performClick()

@@ -197,9 +197,9 @@ private fun PresetTile(
                 }
             )
         }
-        if (selected) {
+        if (selected && opensList) {
             Icon(
-                painterResource(if (opensList) R.drawable.ms_keyboard_arrow_down else R.drawable.ms_check_circle),
+                painterResource(R.drawable.ms_keyboard_arrow_down),
                 contentDescription = null,
                 tint = colors.tintedAccentText,
                 modifier = Modifier.align(Alignment.TopEnd).padding(BiliScriptSpacing.detail).size(16.dp)
@@ -340,7 +340,7 @@ private fun PresetOption(preset: ProviderItem, selected: Boolean, onClick: () ->
             Text("免费", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
         }
         Icon(
-            painterResource(if (selected) R.drawable.ms_check else R.drawable.ms_keyboard_arrow_right),
+            painterResource(R.drawable.ms_keyboard_arrow_right),
             contentDescription = null,
             tint = if (selected) colors.tintedAccentText else colors.textFaint,
             modifier = Modifier.size(SettingsPickerChevronSize)
