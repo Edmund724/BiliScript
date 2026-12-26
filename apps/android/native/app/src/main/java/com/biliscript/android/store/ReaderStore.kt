@@ -459,10 +459,11 @@ internal class ReaderStore(
         ConversationSummaryModel.listFromJson(raw)
     }
 
-    suspend fun listConversations(contextKey: String? = null): Result<List<ConversationSummaryModel>> = safeCall {
-        val args = JSONArray().apply {
-            if (!contextKey.isNullOrBlank()) put(contextKey)
-        }
+    suspend fun listConversations(
+        contextKey: String? = null,
+        keyword: String = ""
+    ): Result<List<ConversationSummaryModel>> = safeCall {
+        val args = JSONArray().put(contextKey).put(keyword)
         val raw = host.dispatch("listConversations", args)
         ConversationSummaryModel.listFromJson(raw)
     }

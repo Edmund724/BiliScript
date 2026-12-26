@@ -78,9 +78,12 @@ import com.biliscript.android.ui.chat.ChatSpeech
 import com.biliscript.android.ui.chat.TextAttachmentLoader
 import com.biliscript.android.ui.me.MeTabContent
 import com.biliscript.android.ui.navigation.AppNavHost
+import com.biliscript.android.ui.navigation.MainLaunchRequest
 import com.biliscript.android.ui.navigation.ProviderEditorRoute
+import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
+import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.settings.ProviderEditorScreen
 import com.biliscript.android.ui.share.CompanionSheetDetent
 import com.biliscript.android.ui.share.DraggableCompanionSheet
@@ -1227,6 +1230,108 @@ class ThreeTabUnifiedChatAndShareTest {
         val text = requireNotNull(context.contentResolver.openInputStream(uri)).bufferedReader().use { it.readText() }
         assertTrue(text.contains("[01:00:01] $content\n\n请根据以上视频字幕"))
         assertEquals(1, context.contentResolver.delete(uri, null, null))
+    }
+
+    private fun withSearchableConversations(block: (ReaderStore, ReaderSnapshotModel) -> Unit) {
+        withIsolatedStore(PublicVideoServer().client) { store, _ ->
+            val opened = runBlocking {
+                val snapshot = store.openVideo("BV1mAam6tEL8").getOrThrow()
+                suspend fun seed(id: String, key: String, title: String, question: String, answer: String) {
+                    store.saveConversation(
+                        JSONObject()
+                            .put("id", id)
+                            .put("kind", "chat")
+                            .put("contextKey", key)
+                            .put("isVideoContext", key != GENERAL_CHAT_CONTEXT_KEY)
+                            .put("title", title)
+                            .put("messages", JSONArray()
+                                .put(JSONObject().put("role", "user").put("content", question))
+                                .put(JSONObject().put("role", "assistant").put("content", answer)))
+                    ).getOrThrow()
+                }
+                seed("general", GENERAL_CHAT_CONTEXT_KEY, "通用提问", "解释轨道周期", "需要哪些条件？")
+                seed("video", snapshot.clipKey, "课堂笔记", "谈谈开普勒定律", "轨道周期与半长轴有关")
+                seed("other", snapshot.clipKey, "延伸阅读", "哪里能找到书单？", "查看课程简介")
+                snapshot
+            }
+            block(store, opened)
+        }
+    }
+
+    @Test
+    fun drawerSearchFindsBothRolesAndSwitchesVideoScope() = withSearchableConversations { store, opened ->
+        val launch = MainLaunchRequest(1, input = opened.clip.url, clipKey = opened.clipKey, isNewConversation = true)
+        composeRule.setContent {
+            BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                AppNavHost(store, initialOnboarded = true, launchRequest = launch, onLaunchRequestConsumed = {})
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("unified_chat_drawer_button").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+        composeRule.onNodeWithTag("unified_chat_drawer_search").performTextInput("轨道周期")
+        Espresso.closeSoftKeyboard()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("解释轨道周期", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("轨道周期与半长轴有关", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("解释轨道周期", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("轨道周期与半长轴有关", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("当前视频").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("轨道周期与半长轴有关", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithTag("unified_chat_item_general").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("unified_chat_item_other").assertDoesNotExist()
+        composeRule.onNodeWithTag("unified_chat_drawer_search_clear").performClick()
+        composeRule.onNodeWithTag("unified_chat_item_other").assertIsDisplayed()
+        composeRule.onNodeWithTag("unified_chat_item_general").assertDoesNotExist()
+        composeRule.onNodeWithText("全部").performClick()
+        composeRule.onNodeWithTag("unified_chat_item_general").assertIsDisplayed()
+    }
+
+    @Test
+    fun videoHistoryOpensSearchResultAndRefreshesAfterDeletion() = withSearchableConversations { store, opened ->
+        val route = ReaderRoute(input = opened.clip.url, clipKey = opened.clipKey, isNewConversation = true)
+        composeRule.setContent {
+            BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                ReaderWorkspaceScreen(route, store, onExitVideo = {}, onOpenSettings = {}, onOpenAuthLogin = {})
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("unified_chat_drawer_button").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("reader_history_search").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reader_history_search").performTextInput("轨道周期")
+        Espresso.closeSoftKeyboard()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("轨道周期与半长轴有关", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reader_conversation_item_general").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_conversation_item_video").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("谈谈开普勒定律").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("reader_history_search").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reader_history_search").assertTextContains("").performTextInput("书单")
+        Espresso.closeSoftKeyboard()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("哪里能找到书单？", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reader_conversation_delete_other").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("没有找到匹配的对话。").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reader_history_search_clear").performClick()
+        composeRule.onNodeWithTag("reader_conversation_item_video").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_conversation_item_other").assertDoesNotExist()
     }
 
     @Test

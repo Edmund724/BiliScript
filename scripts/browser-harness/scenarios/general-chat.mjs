@@ -230,6 +230,12 @@ try {
           !/LATEST_SAMPLE|page-secret|UNSENT_POST/.test(raw);
       })()`);
       check("历史只保存来源与对话", saved);
+      await click(panel, ".chat-history-filters input");
+      await panel.send("Input.insertText", { text: "已收到问题 2" });
+      await waitFor("按回复正文搜索通用对话", () => panel.evaluate(child('d.querySelector(".chat-history-excerpt")?.innerText === "已收到问题 2"')));
+      check("通用对话显示命中片段且隐藏视频范围", await panel.evaluate(child(`
+        d.querySelector(".chat-history-scope").hidden && d.querySelectorAll(".chat-history-open").length === 1
+      `)));
       await click(panel, "#biliscript-reading-chat-history-back-btn");
       await checkMultiplePages(ctx, panel, worker);
       await click(panel, "#biliscript-reading-chat-input");

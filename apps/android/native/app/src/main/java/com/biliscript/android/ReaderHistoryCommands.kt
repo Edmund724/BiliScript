@@ -64,7 +64,7 @@ internal fun ReaderHost.registerHistoryCommands(
     }
     register("listConversations") { args ->
         val key = args.optNonBlankString(0) ?: current.value?.clipKey ?: return@register "[]"
-        history("listConversations", JSONArray().put(key))
+        history("listConversations", JSONArray().put(key).put(args.optNonBlankString(1).orEmpty()))
     }
     register("loadConversation") { args ->
         val key = args.optNonBlankString(1) ?: current.value?.clipKey ?: return@register "null"

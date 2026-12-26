@@ -87,7 +87,8 @@ import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.settings.SettingsSection
 import com.biliscript.android.ui.theme.BiliLazyColumn
-import com.biliscript.android.ui.theme.BiliInputField
+import com.biliscript.android.ui.theme.BiliSegmentOption
+import com.biliscript.android.ui.theme.BiliSegmentedControl
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -134,6 +135,8 @@ internal fun UnifiedChatTab(
         !reducedMotion
     var wasDrawerOpen by remember { mutableStateOf(false) }
     val latestSearchQuery by rememberUpdatedState(uiState.conversationSearchQuery)
+    val videoKey = session?.clipKey?.takeIf { it.isNotBlank() }
+    var currentVideoOnly by rememberSaveable(videoKey) { mutableStateOf(false) }
 
     LaunchedEffect(drawerOpen) {
         if (drawerOpen) {
@@ -142,23 +145,19 @@ internal fun UnifiedChatTab(
             controller.refreshAllConversations()
         } else if (wasDrawerOpen) {
             wasDrawerOpen = false
+            currentVideoOnly = false
             keyboard?.hide()
             if (latestSearchQuery.isNotEmpty()) controller.updateConversationSearchQuery("")
         }
     }
 
-    val filteredConversations = remember(uiState.allConversations, uiState.conversationSearchQuery) {
-        val query = uiState.conversationSearchQuery.trim()
-        if (query.isEmpty()) {
-            uiState.allConversations
-        } else {
-            uiState.allConversations.filter { item ->
-                item.title.contains(query, ignoreCase = true) ||
-                    item.contextTitle.contains(query, ignoreCase = true) ||
-                    item.contextUrl.contains(query, ignoreCase = true)
-            }
-        }
-    }
+    val results = rememberConversationResults(
+        store = store,
+        conversations = uiState.allConversations,
+        loading = uiState.conversationsLoading,
+        clipKey = if (currentVideoOnly) videoKey else null,
+        query = if (drawerOpen) uiState.conversationSearchQuery else ""
+    )
 
     ChatHistoryDrawer(
         open = drawerOpen,
@@ -194,11 +193,11 @@ internal fun UnifiedChatTab(
                         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
                         BiliSectionHeader(
-                            title = "全部对话",
-                            trailing = if (filteredConversations.isNotEmpty()) {
+                            title = if (videoKey == null) "全部对话" else "对话历史",
+                            trailing = if (results.items.isNotEmpty()) {
                                 {
                                     Text(
-                                        text = "${filteredConversations.size}",
+                                        text = "${results.items.size}",
                                         style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
                                         color = colors.textFaint
                                     )
@@ -208,38 +207,17 @@ internal fun UnifiedChatTab(
                             }
                         )
 
-                        BiliInputField(
-                            value = uiState.conversationSearchQuery,
-                            onValueChange = controller::updateConversationSearchQuery,
-                            placeholder = "搜索对话或视频标题",
-                            inputTestTag = "unified_chat_drawer_search",
-                            minHeight = 46.dp,
-                            leading = {
-                                Icon(
-                                    painter = painterResource(R.drawable.ms_search),
-                                    contentDescription = null,
-                                    tint = colors.textFaint,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            },
-                            trailing = if (uiState.conversationSearchQuery.isNotEmpty()) {
-                                {
-                                    BiliTouchIconButton(
-                                        onClick = { controller.updateConversationSearchQuery("") },
-                                        contentDescription = "清空搜索",
-                                        tint = colors.textSecondary,
-                                        modifier = Modifier.testTag("unified_chat_drawer_search_clear")
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ms_close),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            } else {
-                                null
-                            }
+                        if (videoKey != null) {
+                            BiliSegmentedControl(
+                                options = listOf(BiliSegmentOption(false, "全部"), BiliSegmentOption(true, "当前视频")),
+                                selected = currentVideoOnly,
+                                onSelect = { currentVideoOnly = it }
+                            )
+                        }
+                        ConversationSearchField(
+                            query = uiState.conversationSearchQuery,
+                            onQueryChange = controller::updateConversationSearchQuery,
+                            tag = "unified_chat_drawer_search"
                         )
                     }
 
@@ -256,7 +234,7 @@ internal fun UnifiedChatTab(
                         ),
                         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
-                        if (uiState.conversationsLoading && filteredConversations.isEmpty()) {
+                        if (results.loading && results.items.isEmpty()) {
                             item(key = "drawer_loading") {
                                 Box(
                                     modifier = Modifier
@@ -271,15 +249,11 @@ internal fun UnifiedChatTab(
                                     )
                                 }
                             }
-                        } else if (filteredConversations.isEmpty()) {
+                        } else if (results.items.isEmpty()) {
                             item(key = "drawer_empty") {
                                 BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                                     Text(
-                                        text = if (uiState.conversationSearchQuery.isNotBlank()) {
-                                            "没有找到匹配的对话。"
-                                        } else {
-                                            "暂无历史对话。"
-                                        },
+                                        text = results.emptyMessage,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = colors.textSecondary
                                     )
@@ -287,7 +261,7 @@ internal fun UnifiedChatTab(
                             }
                         } else {
                             items(
-                                items = filteredConversations,
+                                items = results.items,
                                 key = { item -> "${item.contextKey.ifBlank { GENERAL_CHAT_CONTEXT_KEY }}:${item.id}" }
                             ) { item ->
                                 val itemContextKey = item.contextKey.ifBlank { GENERAL_CHAT_CONTEXT_KEY }
@@ -672,6 +646,7 @@ private fun UnifiedConversationDrawerRow(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                ConversationExcerpt(item.excerpt)
                 val meta = buildList {
                     add("${item.messageCount} 条消息")
                     if (updatedLabel.isNotBlank()) add(updatedLabel)

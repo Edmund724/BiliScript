@@ -48,7 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.biliscript.android.ui.chat.ChatDrafts
-import com.biliscript.android.ui.chat.ChatHistorySubpage
+import com.biliscript.android.ui.chat.VideoChatHistory
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.SyncSystemBars
 import com.biliscript.android.ui.navigation.mainAuthLoginIntent
@@ -341,19 +341,11 @@ class ShareActivity : ComponentActivity() {
                                             onBack = { navigator.pop() },
                                             pageTag = "in_sheet_history_page"
                                         ) { topOverlayPadding ->
-                                            ChatHistorySubpage(
-                                                conversations = workspaceState.conversations,
-                                                activeConversationId = workspaceState.session.conversationId,
-                                                loading = workspaceState.conversationsLoading,
-                                                onSelectConversation = { item ->
-                                                    workspaceController.selectConversation(item.id)
-                                                    navigator.pop()
-                                                },
-                                                onNewConversation = {
-                                                    workspaceController.startNewConversation(switchToChatTab = true)
-                                                    navigator.pop()
-                                                },
-                                                onDeleteConversation = workspaceController::deleteConversation,
+                                            VideoChatHistory(
+                                                store = store,
+                                                state = workspaceState,
+                                                controller = workspaceController,
+                                                onClose = { navigator.pop() },
                                                 topOverlayPadding = topOverlayPadding,
                                                 listState = historyListState
                                             )

@@ -28,6 +28,7 @@ import type {
   ChatAttachmentsUsage,
   ChatImageRecord,
   ConversationMetaRecord,
+  ConversationSearchHit,
   ConversationSummaryAnchor,
   NoteDraftStoreRecord,
   NoteHighlightBucketRecord,
@@ -736,6 +737,7 @@ export type SubtitleCacheRequestPayloadMap = {
   "set-video-cache-limit": { maxBytes: number };
   "get-conversation": { id: string };
   "list-conversation-metas": Record<never, never>;
+  "search-conversation-messages": { ids: string[]; query: string };
   "list-conversations": Record<never, never>;
   "count-conversations": Record<never, never>;
   "put-conversation": { conversation: PersistedConversationRecord };
@@ -825,6 +827,7 @@ export type SubtitleCacheResponsePayloadMap = {
   "set-video-cache-limit": { evictedPageIds: string[]; evictedKeys: string[]; usage: VideoCacheUsage };
   "get-conversation": { conversation: PersistedConversationRecord | null };
   "list-conversation-metas": { conversationMetas: ConversationMetaRecord[] };
+  "search-conversation-messages": { hits: ConversationSearchHit[] };
   "list-conversations": { conversations: PersistedConversationRecord[] };
   "count-conversations": { count: number };
   "put-conversation": Record<never, never>;

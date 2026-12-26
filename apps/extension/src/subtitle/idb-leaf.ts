@@ -477,6 +477,11 @@ export interface VideoCacheLimitUpdateResult {
   usage: VideoCacheUsage;
 }
 
+export interface ConversationSearchHit {
+  id: ConversationId;
+  excerpt: string;
+}
+
 export interface ConversationMetaRecord {
   id: ConversationId;
   kind: "chat" | "live-text-tool";
@@ -716,6 +721,7 @@ export interface SubtitleIdbStore {
 
   getConversation(id: string): Promise<PersistedConversationRecord | null>;
   listConversationMetas(): Promise<ConversationMetaRecord[]>;
+  searchConversationMessages(ids: string[], query: string): Promise<ConversationSearchHit[]>;
   listConversations(): Promise<PersistedConversationRecord[]>;
   countConversations(): Promise<number>;
   putConversation(record: PersistedConversationRecord): Promise<void>;

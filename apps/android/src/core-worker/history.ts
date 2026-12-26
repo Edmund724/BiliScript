@@ -2,6 +2,7 @@ import type { ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import type { OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { buildAiContextRef } from "@biliscript/core/ai/conversation";
+import { findConversationExcerpt, matchConversationMetadata } from "@biliscript/core/ai/conversation-search";
 import {
   type ChatConversationSummaryItem,
   type ChatSessionMessage,
@@ -13,6 +14,7 @@ import type { ActiveClipEvictionLease, StoragePort } from "@biliscript/core/port
 import { normalizeChatHistoryMaxCount } from "@biliscript/core/settings/validators";
 import { isConversationId, type ConversationId } from "@biliscript/core/shared/brand";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
+import { isRecord } from "@biliscript/core/shared/record";
 import { decodeBiliEpisodeStorageKey } from "@biliscript/core/shared/site";
 import type { ReaderTask } from "./host-contracts";
 import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
@@ -108,26 +110,28 @@ export function createHistory(storage: StoragePort) {
     return (value as OrdinaryConversation | undefined) ?? null;
   }
 
-  async function conversationSummaries(prefix: string, keyword: string) {
-    const keys = await storage.listKeys("user-asset", prefix);
-    const query = keyword.trim().toLowerCase();
-    const summaries: ChatConversationSummaryItem[] = [];
+  async function conversationSummaries(clipKey: string | null, keyword: string) {
+    const keys = await storage.listKeys("user-asset", clipKey === null ? conversationFamily : conversationPrefix(clipKey));
+    const query = keyword.trim();
+    const summaries: (ChatConversationSummaryItem & { excerpt?: string })[] = [];
     for (const key of keys) {
-      const summary = toConversationSummaryItem(await storage.get("user-asset", key));
-      if (summary?.kind !== "chat") continue;
-      if (query && ![summary.title, summary.contextTitle, summary.contextUrl]
-        .some(text => text.toLowerCase().includes(query))) continue;
-      summaries.push(summary);
+      const record = await storage.get("user-asset", key);
+      if (!isRecord(record)) continue;
+      const summary = toConversationSummaryItem(record);
+      if (summary?.kind !== "chat" || (clipKey !== null && summary.contextKey !== clipKey)) continue;
+      const excerpt = query ? findConversationExcerpt(record.messages, query) : null;
+      if (query && !excerpt && !matchConversationMetadata(summary, query)) continue;
+      summaries.push(excerpt ? { ...summary, excerpt } : summary);
     }
     return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  function listConversations(clipKey: string) {
-    return conversationSummaries(conversationPrefix(clipKey), "");
+  function listConversations(clipKey: string, keyword = "") {
+    return conversationSummaries(clipKey, keyword);
   }
 
   function listAllConversations(keyword = "") {
-    return conversationSummaries(conversationFamily, keyword);
+    return conversationSummaries(null, keyword);
   }
 
   async function saveConversation(clipKey: string, value: OrdinaryConversation) {

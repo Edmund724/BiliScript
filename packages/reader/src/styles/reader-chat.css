@@ -4551,6 +4551,79 @@
     gap: var(--bs-gap-related);
   }
 
+  .chat-history-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--bs-gap-related);
+    padding: var(--biliscript-subpage-nav-height) var(--biliscript-space-md) var(--biliscript-space-xs);
+    color: var(--biliscript-reader-muted);
+  }
+
+  .chat-history-filters .biliscript-reading-search {
+    flex-basis: 164px;
+  }
+
+  .chat-history-scope {
+    display: flex;
+    background: var(--biliscript-reader-fill-hover);
+    border-radius: var(--biliscript-radius-pill);
+    padding: 2px;
+  }
+
+  .chat-history-scope button {
+    border: 0;
+    background: transparent;
+    border-radius: inherit;
+    corner-shape: inherit;
+    color: var(--biliscript-reader-muted);
+    padding: 0 var(--biliscript-space-sm);
+    min-height: 28px;
+    font: inherit;
+    font-size: var(--biliscript-font-size-sm);
+    cursor: pointer;
+  }
+
+  .chat-history-scope button[aria-pressed="true"] {
+    background: var(--biliscript-reader-accent-soft);
+    color: var(--biliscript-reader-accent);
+    font-weight: 600;
+  }
+
+  .chat-history-scope button:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+  }
+
+  .chat-history-filters[hidden],
+  .chat-history-filters [hidden] {
+    display: none;
+  }
+
+  .chat-history-filters:not([hidden]) + .chat-history-list {
+    padding-top: var(--biliscript-space-xs);
+    scroll-padding-top: var(--biliscript-space-xs);
+  }
+
+  .chat-history-search-status {
+    padding: var(--biliscript-space-md);
+    text-align: center;
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-base);
+  }
+
+  .chat-history-excerpt {
+    margin-top: var(--bs-gap-detail);
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
   .chat-history-list {
     flex: 1;
     min-height: 0;

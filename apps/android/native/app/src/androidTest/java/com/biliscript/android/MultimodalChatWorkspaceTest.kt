@@ -80,6 +80,7 @@ import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.stripMarkdownToPlainText
 import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.chat.ChatHistorySubpage
+import com.biliscript.android.ui.chat.ConversationResults
 import com.biliscript.android.ui.chat.ChatModelChoice
 import com.biliscript.android.ui.chat.ChatModelPicker
 import com.biliscript.android.ui.chat.ChatPanel
@@ -923,9 +924,10 @@ class MultimodalChatWorkspaceTest {
                 Box(modifier = Modifier.size(width = 400.dp, height = 640.dp)) {
                     if (showHistory) {
                         ChatHistorySubpage(
-                            conversations = conversations,
+                            results = ConversationResults(conversations, false, "当前视频暂无历史对话。"),
+                            query = "",
+                            onQueryChange = {},
                             activeConversationId = activeConvId,
-                            loading = false,
                             onSelectConversation = { item ->
                                 activeConvId = item.id
                                 showHistory = false

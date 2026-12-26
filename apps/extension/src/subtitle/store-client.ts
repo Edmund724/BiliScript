@@ -639,6 +639,13 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
         (fallbackStore) => fallbackStore.listConversationMetas(),
         "读取历史对话头列表失败"
       ),
+    searchConversationMessages: (ids, query) =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "search-conversation-messages", ids, query },
+        (response) => response.hits,
+        (fallbackStore) => fallbackStore.searchConversationMessages(ids, query),
+        "搜索历史对话失败"
+      ),
     listConversations: () =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "list-conversations" },

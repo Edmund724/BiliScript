@@ -1,4 +1,5 @@
 import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
+import { findConversationExcerpt } from "@biliscript/core/ai/conversation-search";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import {
   LIVE_TEXT_TOOL_HISTORY_KIND,
@@ -2525,6 +2526,22 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           )
         )
       ),
+
+    searchConversationMessages: (ids, query) =>
+      enqueue(async () => {
+        const keys = cleanIdList(ids);
+        if (!keys.length || !query.trim()) return [];
+        return withTx(CONVERSATION_MESSAGES_IDB_STORE, "readonly", async (tx) => {
+          const store = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
+          const hits = await Promise.all(keys.map(async (key) => {
+            const body = normalizeConversationMessagesRecord(await idbReq(store.get(key)));
+            if (body?.kind !== "chat") return null;
+            const excerpt = findConversationExcerpt(body.messages, query);
+            return excerpt ? { id: body.id, excerpt } : null;
+          }));
+          return hits.filter(hit => hit !== null);
+        });
+      }),
 
     listConversations: () =>
       enqueue(() =>

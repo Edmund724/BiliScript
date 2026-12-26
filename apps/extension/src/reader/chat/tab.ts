@@ -1237,6 +1237,7 @@ surfaceStack.register({
   },
   onClose: () => {
     lists.cancelPendingSwitch();
+    lists.resetSearch();
     lists.resetScrollState();
     syncReaderUndoCapsuleLayout();
   },

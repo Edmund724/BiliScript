@@ -8,7 +8,7 @@ import {
   createSubtitleIdbStore,
   type SubtitleIdbStore
 } from "../../apps/extension/src/subtitle/idb-store.js";
-import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
+import { configureSubtitleCacheStoreForTests, resolveActiveSubtitleStore } from "../../apps/extension/src/subtitle/store-client.js";
 import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import {
   CONVERSATIONS_SYNC_SIGNAL_KEY,
@@ -200,6 +200,39 @@ afterEach(() => {
 });
 
 describe("Issue #34：轻量摘要头、按需水合、后台原子 RPC 与多标签 O(1) 同步", () => {
+  it("跨页面搜索只返回可见的命中片段，排除技能展开词、工具和思考内容", async () => {
+    const { factory } = createFakeIdbEnvironment();
+    const remote = createSubtitleIdbStore({ indexedDB: factory, dbName: "history-search" });
+    const { rpcResponses } = wireSwRpc(remote);
+    await remote.putConversation({
+      id: "searchable", updatedAt: 100,
+      messages: [
+        {
+          role: "user", content: "内部词：展开提示",
+          slashSkill: { id: "ask", command: "ask", source: "custom", name: "提问" },
+          userInput: "可见提问", images: [IMG_A]
+        },
+        { role: "user", content: "内部词：引用前缀", userInput: "原始问题" },
+        { role: "tool", content: "内部词：工具响应" },
+        { role: "assistant", content: "<think>内部词：推理</think>可见回答<think>内部词：未结束" },
+        { role: "assistant", content: "前文".repeat(200) + "BiliScript 答案", thinking: "内部词：推理" }
+      ]
+    });
+    const store = resolveActiveSubtitleStore();
+    const ids = ["missing", "searchable"];
+    expect(await store.searchConversationMessages(ids, "内部词")).toEqual([]);
+    expect(await store.searchConversationMessages(ids, "可见回答")).toEqual([
+      { id: "searchable", excerpt: "可见回答" }
+    ]);
+    expect(await store.searchConversationMessages(ids, "可见提问")).toEqual([
+      { id: "searchable", excerpt: "/ask 可见提问" }
+    ]);
+    expect(await store.searchConversationMessages(ids, "  biliscript  ")).toEqual([
+      { id: "searchable", excerpt: expect.stringMatching(/^…(前文)+BiliScript 答案$/) }
+    ]);
+    expect(JSON.stringify(rpcResponses)).not.toMatch(/内部词|QUJDREV|前文(?:前文){20}/);
+  });
+
   it("100 条带长消息附图会话 + 多条伴看记录初始化时零 readConversationById/get-conversation；点开单条精确水合，切换与关闭释放活跃消息与伴看详情", async () => {
     const { factory } = createFakeIdbEnvironment();
     const remoteStore = createSubtitleIdbStore({ indexedDB: factory, dbName: "test-34-100-init" });

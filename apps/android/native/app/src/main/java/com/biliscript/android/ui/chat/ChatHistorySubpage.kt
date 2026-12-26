@@ -20,7 +20,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -30,7 +34,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.model.ConversationSummaryModel
+import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
+import com.biliscript.android.ui.reader.ReaderWorkspaceController
+import com.biliscript.android.ui.reader.ReaderWorkspaceUiState
 import com.biliscript.android.ui.theme.BiliEmptyStateText
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -46,10 +53,42 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
+internal fun VideoChatHistory(
+    store: ReaderStore,
+    state: ReaderWorkspaceUiState,
+    controller: ReaderWorkspaceController,
+    onClose: () -> Unit,
+    topOverlayPadding: Dp,
+    listState: LazyListState
+) {
+    val clipKey = state.session.clipKey
+    var query by rememberSaveable(clipKey) { mutableStateOf("") }
+    val results = rememberConversationResults(store, state.conversations, state.conversationsLoading, clipKey, query)
+    ChatHistorySubpage(
+        results = results,
+        query = query,
+        onQueryChange = { query = it },
+        activeConversationId = state.session.conversationId,
+        onSelectConversation = { item ->
+            controller.selectConversation(item.id)
+            onClose()
+        },
+        onNewConversation = {
+            controller.startNewConversation(switchToChatTab = true)
+            onClose()
+        },
+        onDeleteConversation = controller::deleteConversation,
+        topOverlayPadding = topOverlayPadding,
+        listState = listState
+    )
+}
+
+@Composable
 internal fun ChatHistorySubpage(
-    conversations: List<ConversationSummaryModel>,
+    results: ConversationResults,
+    query: String,
+    onQueryChange: (String) -> Unit,
     activeConversationId: String,
-    loading: Boolean,
     onSelectConversation: (ConversationSummaryModel) -> Unit,
     onNewConversation: () -> Unit,
     onDeleteConversation: (String) -> Unit,
@@ -58,6 +97,7 @@ internal fun ChatHistorySubpage(
     listState: LazyListState = rememberLazyListState()
 ) {
     val colors = BiliScriptTheme.colors
+    val showSearch = results.loading || query.isNotEmpty() || results.items.isNotEmpty()
 
     BiliLazyColumn(
         state = listState,
@@ -72,9 +112,14 @@ internal fun ChatHistorySubpage(
         ),
         verticalArrangement = Arrangement.spacedBy(
             BiliScriptSpacing.related,
-            if (!loading && conversations.isEmpty()) Alignment.CenterVertically else Alignment.Top
+            if (showSearch) Alignment.Top else Alignment.CenterVertically
         )
     ) {
+        if (showSearch) {
+            item(key = "history_search") {
+                ConversationSearchField(query, onQueryChange, "reader_history_search")
+            }
+        }
         item(key = "history_new_action") {
             BiliPrimaryButton(
                 text = "新建对话",
@@ -92,7 +137,7 @@ internal fun ChatHistorySubpage(
             )
         }
 
-        if (loading) {
+        if (results.loading) {
             item(key = "history_loading") {
                 Box(
                     modifier = Modifier
@@ -107,16 +152,16 @@ internal fun ChatHistorySubpage(
                     )
                 }
             }
-        } else if (conversations.isEmpty()) {
+        } else if (results.items.isEmpty()) {
             item(key = "history_empty") {
                 BiliEmptyStateText(
-                    text = "当前视频暂无历史对话。",
+                    text = results.emptyMessage,
                     modifier = Modifier.testTag("reader_history_empty")
                 )
             }
         } else {
             items(
-                items = conversations,
+                items = results.items,
                 key = { it.id }
             ) { item ->
                 val isSelected = item.id == activeConversationId
@@ -162,6 +207,7 @@ internal fun ChatHistorySubpage(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            ConversationExcerpt(item.excerpt)
                             val meta = buildList {
                                 add("${item.messageCount} 条消息")
                                 if (updatedLabel.isNotBlank()) add(updatedLabel)

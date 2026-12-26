@@ -101,7 +101,7 @@ import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.ui.chat.rememberTextAttachmentLoader
 import com.biliscript.android.ui.chat.UnifiedChatTopBar
 import com.biliscript.android.ui.chat.AutoReadControl
-import com.biliscript.android.ui.chat.ChatHistorySubpage
+import com.biliscript.android.ui.chat.VideoChatHistory
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
 import com.biliscript.android.ui.chat.DictationTarget
@@ -310,19 +310,11 @@ internal fun ReaderWorkspaceScreen(
                     .fillMaxSize()
                     .let { if (applySystemInsets) it.imePadding() else it }
             ) {
-                ChatHistorySubpage(
-                    conversations = uiState.conversations,
-                    activeConversationId = uiState.session.conversationId,
-                    loading = uiState.conversationsLoading,
-                    onSelectConversation = { item ->
-                        activeController.selectConversation(item.id)
-                        showHistory = false
-                    },
-                    onNewConversation = {
-                        activeController.startNewConversation(switchToChatTab = true)
-                        showHistory = false
-                    },
-                    onDeleteConversation = activeController::deleteConversation,
+                VideoChatHistory(
+                    store = store,
+                    state = uiState,
+                    controller = activeController,
+                    onClose = { showHistory = false },
                     topOverlayPadding = topOverlayPadding,
                     listState = historyListState
                 )

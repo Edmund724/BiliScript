@@ -23,6 +23,7 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatHistorySubpage
+import com.biliscript.android.ui.chat.ConversationResults
 import com.biliscript.android.ui.me.FavoritesContent
 import com.biliscript.android.ui.me.WatchHistoryContent
 import com.biliscript.android.ui.me.WatchLaterContent
@@ -175,9 +176,10 @@ class CenteredEmptyStatesTest {
                     bottomInset = bottomOverlayPadding
                 }
                 ChatHistorySubpage(
-                    conversations = emptyList(),
+                    results = ConversationResults(emptyList(), false, "当前视频暂无历史对话。"),
+                    query = "",
+                    onQueryChange = {},
                     activeConversationId = "",
-                    loading = false,
                     onSelectConversation = {},
                     onNewConversation = {},
                     onDeleteConversation = {},

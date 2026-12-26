@@ -233,7 +233,7 @@ describe("通用对话与视频对话系统提示构建", () => {
 });
 
 describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
-  it("通用对话与视频对话按上下文分别列出，全局历史可按会话标题和视频标题检索", async () => {
+  it("全部对话与当前视频按标题、链接和用户或助手正文检索，片段仅随搜索结果返回", async () => {
     const { storage } = setupWorkerMocks(() => ({ status: 404, body: "{}" }));
     const history = createHistory(storage);
 
@@ -289,11 +289,24 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
 
     const byTitle = await history.listAllConversations("rust");
     expect(byTitle.map((item) => item.id)).toEqual([generalId]);
-    expect(await history.listConversations(GENERAL_CHAT_CONTEXT_KEY)).toEqual(byTitle);
+    expect(byTitle[0]?.excerpt?.toLowerCase()).toContain("rust");
+    expect(await history.listConversations(GENERAL_CHAT_CONTEXT_KEY)).toEqual(all.filter(item => item.id === generalId));
+    expect(all[0]).not.toHaveProperty("excerpt");
+    expect(await history.listAllConversations(" Future ")).toMatchObject([
+      { id: generalId, excerpt: expect.stringContaining("Future") }
+    ]);
+    expect(await history.listConversations(videoKey, "future")).toEqual([]);
 
     const byVideoTitle = await history.listAllConversations("typescript");
     expect(byVideoTitle.map((item) => item.id)).toEqual([videoId]);
     expect(await history.listConversations(videoKey)).toEqual(byVideoTitle);
+    expect(await history.listConversations(videoKey, "bv17x411w7kc")).toEqual(byVideoTitle);
+    expect(await history.listConversations(videoKey, "总结")).toMatchObject([
+      { id: videoId, excerpt: expect.stringContaining("总结这期视频") }
+    ]);
+    expect(await history.listConversations(videoKey, "要点")).toMatchObject([
+      { id: videoId, excerpt: expect.stringContaining("核心要点如下") }
+    ]);
   });
 
   it("auth.queryWatchHistory 将 -101 转为 Android 未登录错误，且 5 项 B 站只读工具正常执行", async () => {

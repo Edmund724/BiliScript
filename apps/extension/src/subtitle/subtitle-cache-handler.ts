@@ -248,6 +248,9 @@ export function createSubtitleCacheHandler(
       },
       "get-conversation": async (m) => ok({ conversation: await store.getConversation(str(m.id)) }),
       "list-conversation-metas": async () => ok({ conversationMetas: await store.listConversationMetas() }),
+      "search-conversation-messages": async (m) => ok({
+        hits: await store.searchConversationMessages(Array.isArray(m.ids) ? m.ids : [], str(m.query))
+      }),
       "list-conversations": async () => ok({ conversations: await store.listConversations() }),
       "count-conversations": async () => ok({ count: await store.countConversations() }),
       "put-conversation": async (m) => {

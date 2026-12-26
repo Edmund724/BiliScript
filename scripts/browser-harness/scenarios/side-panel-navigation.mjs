@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  CDP, artifactDir, attachPage, createWorkerSession, log, waitFor, withBrowser, writeEvidence
+  CDP, artifactDir, attachPage, createWorkerSession, log, screenshot, waitFor, withBrowser, writeEvidence
 } from "../harness.mjs";
 
 const idle = process.argv.includes("idle");
@@ -52,9 +52,9 @@ async function toggle(page) {
   await page.send("Input.dispatchKeyEvent", { ...key, type: "keyUp" });
 }
 
-async function openChat(panel) {
-  const point = await waitFor("对话标签可点击", () => panel.evaluate(`(() => {
-    const el = document.querySelector('body[data-biliscript-reader-mode="1"] #biliscript-reading-tab-chat');
+async function click(panel, selector) {
+  const point = await waitFor("可点击 " + selector, () => panel.evaluate(`(() => {
+    const el = document.querySelector('body[data-biliscript-reader-mode="1"] ' + ${JSON.stringify(selector)});
     if (!el) return null;
     const rect = el.getBoundingClientRect();
     const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
@@ -62,6 +62,36 @@ async function openChat(panel) {
   })()`), timeout);
   await panel.send("Input.dispatchMouseEvent", { ...point, type: "mousePressed", button: "left", clickCount: 1 });
   await panel.send("Input.dispatchMouseEvent", { ...point, type: "mouseReleased", button: "left", clickCount: 1 });
+}
+
+async function searchHistory(panel) {
+  await click(panel, "#biliscript-reading-chat-more-btn");
+  await click(panel, "#biliscript-reading-chat-history-btn");
+  await click(panel, ".chat-history-filters input");
+  await panel.send("Input.insertText", { text: "的历史回答" });
+  await check("全部对话按回答正文命中三个视频", () => panel.evaluate(`
+    document.querySelectorAll(".chat-history-excerpt").length === 3 &&
+    document.querySelector(".chat-history-clear-btn").hidden`));
+  await click(panel, '.chat-history-scope [data-scope="video"]');
+  await check("当前视频只保留视频甲的匹配片段", () => panel.evaluate(`
+    document.querySelectorAll(".chat-history-open").length === 1 &&
+    document.querySelector(".chat-history-excerpt")?.innerText === "视频甲的历史回答"`));
+  await screenshot(panel, artifactDir("scenarios/side-panel-navigation/history-search.png"));
+  await click(panel, ".chat-history-filters .biliscript-reading-search-clear");
+  await panel.send("Input.insertText", { text: "介绍视频乙" });
+  await check("当前视频排除其他视频的提问", () => panel.evaluate(`
+    document.querySelector(".chat-history-search-status")?.innerText === "没有匹配的历史对话"`));
+  await click(panel, '.chat-history-scope [data-scope="all"]');
+  await check("切换范围后复用关键词查找提问", () => panel.evaluate(`
+    document.querySelector(".chat-history-excerpt")?.innerText === "介绍视频乙"`));
+  await click(panel, ".chat-history-filters .biliscript-reading-search-clear");
+  await panel.send("Input.insertText", { text: "bv1xx411c7md" });
+  await check("按链接忽略大小写查找会话", () => panel.evaluate(`
+    !document.querySelector(".chat-history-search-status") &&
+    document.querySelectorAll(".chat-history-open").length === 1 &&
+    document.querySelector(".chat-history-title-main")?.innerText === "视频甲"`));
+  await click(panel, ".chat-history-open");
+  await check("打开结果并退出历史页", () => panel.evaluate('document.querySelector(".chat-history-popover").hidden'));
 }
 
 function showsChat(panel, record) {
@@ -132,8 +162,9 @@ try {
     assert.equal(setup.result, true);
     await toggle(page);
     const original = await attach("打开文摘", t => t.url === panelUrl);
-    await openChat(original.cdp);
+    await click(original.cdp, "#biliscript-reading-tab-chat");
     await check("首个标签页显示视频甲的对话", () => showsChat(original.cdp, first));
+    await searchHistory(original.cdp);
     await page.send("Page.bringToFront");
     await stopWorker(idle);
     await switchVideo(page, second);
@@ -143,7 +174,7 @@ try {
     const { cdp: next } = await attach("第二个标签页", t => t.id === targetId);
     await loadVideo(next, other);
     const extra = await attach("第二个文摘", t => t.url === panelUrl && t.id !== original.id);
-    await openChat(extra.cdp);
+    await click(extra.cdp, "#biliscript-reading-tab-chat");
     await check("第二个标签页独立显示视频丙的对话", () => showsChat(extra.cdp, other));
     await next.send("Page.bringToFront");
     await stopWorker(false);

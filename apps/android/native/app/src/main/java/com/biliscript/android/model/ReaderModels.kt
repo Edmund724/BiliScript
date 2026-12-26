@@ -451,7 +451,8 @@ internal data class ConversationSummaryModel(
     val contextKey: String = "",
     val contextTitle: String = "",
     val contextUrl: String = "",
-    val isVideoContext: Boolean = contextKey != GENERAL_CHAT_CONTEXT_KEY
+    val isVideoContext: Boolean = contextKey != GENERAL_CHAT_CONTEXT_KEY,
+    val excerpt: String = ""
 ) {
     companion object {
         fun listFromJson(raw: String): List<ConversationSummaryModel> = decodeRows(raw)
