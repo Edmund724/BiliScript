@@ -1219,7 +1219,10 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
 
     const turn = session.begin();
     const browser = msg.turnKind === "user" && msg.browserScope
-      ? createBrowserTools(msg.browserScope, turn.signal) : undefined;
+      ? createBrowserTools(msg.browserScope, turn.signal, request => turn.requestToolApproval(ackedPort, request), requestId => {
+          session.resolveToolApproval({ action: "tool-approval-result", requestId, decision: "deny" });
+          safePostMessage(ackedPort, { type: "tool-approval-cancel", requestId });
+        }) : undefined;
     activeBrowser = browser;
 
     try {
@@ -1438,6 +1441,7 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
             : {}),
           ...(crossVideoBundle?.readTranscriptRange ? { readTranscriptRange: crossVideoBundle.readTranscriptRange } : {}),
           ...(extraTools.length ? { extraTools } : {}),
+          ...(browser ? { maxToolHops: browser.maxToolHops } : {}),
           requestApproval: (request) => turn.requestToolApproval(ackedPort, request),
           sessionApprovedKeys
         },

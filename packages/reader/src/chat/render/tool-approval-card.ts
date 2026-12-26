@@ -155,7 +155,7 @@ export function createToolApprovalCard({
   allowBtn.type = "button";
   allowBtn.className = "chat-tool-approval-btn chat-tool-approval-btn-primary";
   allowBtn.dataset.approvalAction = "allow";
-  allowBtn.textContent = "允许";
+  allowBtn.textContent = request.singleUse ? "允许本次" : "允许";
 
   const allowSessionBtn = doc.createElement("button");
   allowSessionBtn.type = "button";
@@ -169,8 +169,8 @@ export function createToolApprovalCard({
   denyBtn.dataset.approvalAction = "deny";
   denyBtn.textContent = "拒绝";
 
-  const buttons = [allowBtn, allowSessionBtn, denyBtn];
-  actionsInner.append(allowBtn, allowSessionBtn, denyBtn);
+  const buttons = request.singleUse ? [allowBtn, denyBtn] : [allowBtn, allowSessionBtn, denyBtn];
+  actionsInner.append(...buttons);
   actions.appendChild(actionsInner);
   root.appendChild(actions);
 
@@ -341,7 +341,9 @@ export function createToolApprovalCard({
     cb?.(decision);
   }
 
-  allowBtn.addEventListener("click", () => triggerDecision("allow"));
+  allowBtn.addEventListener("click", event => {
+    if (!request.singleUse || event.isTrusted) triggerDecision("allow");
+  });
   allowSessionBtn.addEventListener("click", () => triggerDecision("allow-session"));
   denyBtn.addEventListener("click", () => triggerDecision("deny"));
 
@@ -390,7 +392,7 @@ export function createToolApprovalCard({
     ) {
       return;
     }
-    allowBtn.focus({ preventScroll: true });
+    (request.singleUse ? denyBtn : allowBtn).focus({ preventScroll: true });
   }
 
   function dispose(): void {

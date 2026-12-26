@@ -22,7 +22,7 @@ export function createBrowserControl(button: HTMLButtonElement | null, notice: (
     if (!event.isTrusted) return;
     sync(!active);
     onChange?.(active);
-    if (active) notice("本次对话可读取和操作网页，包括登录后内容。站内搜索词会发给目标网站。");
+    if (active) notice("本次对话可读取登录后内容，站内搜索词会发给网站。填表、提交和用途不明的点击需逐次确认。");
   });
 
   return {

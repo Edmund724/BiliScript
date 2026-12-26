@@ -12,7 +12,7 @@ const fixture = `<title>海水观测</title>
 const readTools = [
   ["snapshot", () => ({})],
   ["interact", output => ({ action: "expand", ref: /\[(e\d+)\] expand/.exec(output)?.[1] })],
-  ["navigate", output => ({ ref: /\[(e\d+)\] navigate/.exec(output)?.[1] })],
+  ["navigate", (_, first) => ({ ref: /\[(e\d+)\] navigate/.exec(first)?.[1] })],
   ["search", () => ({ page: "current", query: "SALT_QUERY" })],
   ["navigate", () => ({ ref: "https://api.deepseek.com/forbidden" })]
 ];
@@ -28,7 +28,7 @@ function operationFixture(offscreen, tools, answer, pauseAt) {
     if (requests.length === pauseAt) await gate.promise;
     const delta = tool ? { tool_calls: Array.from({length:tool[2] ?? 1}, (_, index) => ({
       index, id: "lookup_" + answer + "_" + requests.length + "_" + index, type: "function",
-      function: { name: "browser_" + tool[0], arguments: JSON.stringify(tool[1](latest)) }
+      function: { name: "browser_" + tool[0], arguments: JSON.stringify(tool[1](latest, requests[1]?.messages.at(-1).content)) }
     })) } : { content: "已收到问题 " + answer + " [1]" };
     const chunk = (delta, finish_reason) => "data: " + JSON.stringify({ choices: [{ index:0, delta, finish_reason }] }) + "\n\n";
     const text = chunk(delta, null) + chunk({}, tool ? "tool_calls" : "stop") + "data: [DONE]\n\n";
@@ -48,7 +48,7 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
     const url = new URL(request.url);
     visited.push(url.pathname + url.search);
     const content = {
-      "/next": "<title>第二页</title><p>PAGE_TWO_EVIDENCE</p>",
+      "/next": '<title>第二页</title><p>PAGE_TWO_EVIDENCE</p><a href="/reading">首页</a>',
       "/find": "<title>搜索结果</title><p>SEARCH_EVIDENCE</p>",
       "/reading": fixture
     }[url.pathname] ?? "未找到";
@@ -81,8 +81,11 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
     !/DRAFT_SEARCH|PRIVATE_QUERY|SECRET_FIELD|HIDDEN_SALINITY/.test(output(1)));
   check("按元素编号展开并读取，未操作业务按钮", output(2).includes("HIDDEN_SALINITY_36") &&
     await cdp.evaluate('document.querySelector("details").open && !document.querySelector("button").dataset.written'));
-  check("在后台读取下一页并保留原始页面", output(3).includes("PAGE_TWO_EVIDENCE") &&
+  check("展开只回传增量，保留未变化的链接编号", !output(2).includes("navigate") && !output(3).includes("已变化"));
+  check("用展开前的编号在后台读取下一页并保留原始页面", output(3).includes("PAGE_TWO_EVIDENCE") &&
     await cdp.evaluate('location.pathname === "/reading"'));
+  const otherRef = /\[(e\d+)\] navigate/.exec(output(3))?.[1];
+  check("同一轮不同标签页的编号不冲突", otherRef && !output(1).includes("[" + otherRef + "]"));
   check("搜索只提交本次查询词", visited.includes("/find?q=SALT_QUERY") && output(4).includes("SEARCH_EVIDENCE"));
   check("拒绝直接构造导航地址", !visited.includes("/forbidden") && output(5).includes("参数无效"));
   await waitFor("回收后台页", () => worker.evaluate('chrome.tabs.query({url:"https://api.deepseek.com/*"}).then(t=>t.length===1)'));
@@ -124,6 +127,91 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
   check("回放来源且不把临时页加入共享", await panel.evaluate(child(
     '!!d.querySelector(".chat-browser-sources a[href$=next]") && !d.querySelector(".general-page-chip")')));
 
+  const feed = `<main><p style="height:180vh">FEED_TOP</p><article>OpenNPU</article>
+    <form class="ajax-pagination-form js-ajax-pagination" method="get" action="/conduit/for_you_feed?page=2"
+      onsubmit="event.preventDefault();this.outerHTML='<article>OLDER_FEED</article>'">
+      <button class="ajax-pagination-btn" name="button" type="submit">更多</button></form></main><footer>Footer</footer>`;
+  await cdp.evaluate("document.body.innerHTML = " + JSON.stringify(feed));
+  const pagination = operationFixture(offscreen, [
+    ["snapshot", () => ({find:"更多"})],
+    ["interact", () => ({action:"scroll_down"})],
+    ["interact", (_, first) => ({action:"click",ref:/\[(e\d+)\] more/.exec(first)?.[1]})],
+    ["interact", (_, first) => ({action:"click",ref:/\[(e\d+)\] more/.exec(first)?.[1]})]
+  ], 19);
+  listen(pagination.respond);
+  await send(panel, "查找更多并加载早期动态", 19);
+  const pageResult = i => pagination.requests[i].messages.at(-1).content;
+  check("跨视口定位 GET 分页表单里的更多", /\[e\d+\] more 更多/.test(pageResult(1)) && !pageResult(1).includes("FEED_TOP"));
+  check("触底不丢失编号，可直接加载更多", pageResult(2).includes("边界") && pageResult(3).includes("OLDER_FEED") &&
+    await cdp.evaluate('location.pathname === "/reading" && !!document.querySelector("article + article")'));
+  check("旧编号失效时直接带回新快照", pageResult(4).includes("已变化") && pageResult(4).includes("OLDER_FEED"));
+
+  const form = `<main><form method="post" action="/submit" onsubmit="event.preventDefault();this.outerHTML='<p>SAVED_ONCE</p>'">
+    <input name="title" aria-label="标题" value="PRIVATE_DRAFT">
+    <select name="color" aria-label="颜色"><option>蓝</option><option>红</option></select>
+    <input type="hidden" name="csrf" value="PRIVATE_HIDDEN"><button type="submit">提交评论</button></form>
+    <button onclick="this.dataset.clicked='yes'">重建索引</button>
+    <input type="checkbox" id="news" aria-label="接收动态提醒">
+    <button>支付</button><form method="post" action="/account/security"><button>安全入口</button></form>
+    <form action="https://other.example/response"><button>跨站提交</button></form>
+    <form method="post" class="ajax-pagination-form" action="/vote?page=2"><button>更多</button></form>
+    <form method="get" action="/conduit/for_you_feed?page=2" class="ajax-pagination-form">
+      <input type="hidden" name="draft" value="PRIVATE_TEXT"><button>More</button></form></main>`;
+  await cdp.evaluate("document.body.innerHTML = " + JSON.stringify(form));
+  const submit = ["interact", (_, first) => ({ action:"click",ref:/\[(e\d+)\] click 提交评论/.exec(first)?.[1] })];
+  const writes = operationFixture(offscreen, [
+    ["snapshot", () => ({})],
+    ["interact", (_, first) => ({action:"more", ref:/\[(e\d+)\] click 提交评论/.exec(first)?.[1]})],
+    ["interact", (_, first) => ({action:"fill",fields:[
+      {ref:/\[(e\d+)\] fill 标题/.exec(first)?.[1],value:"NEW_TITLE"},
+      {ref:/\[(e\d+)\] fill 颜色/.exec(first)?.[1],value:"红"}
+    ]})],
+    submit, submit,
+    ["interact", (_, first) => ({action:"click",ref:/\[(e\d+)\] click 重建索引/.exec(first)?.[1]})],
+    ["interact", (_, first) => ({action:"click", ref:/\[(e\d+)\] click 接收动态提醒/.exec(first)?.[1]})],
+    ["interact", () => ({action:"scroll_top"})], ["snapshot", () => ({find:"SAVED_ONCE"})]
+  ], 20);
+  const result = i => writes.requests[i].messages.at(-1).content;
+  listen(writes.respond);
+  const card = '.chat-tool-approval-card[data-approval-state="pending"]';
+  const waitApproval = label => waitFor("确认 " + label, () => panel.evaluate(child(
+    `d.querySelector('${card}')?.innerText.includes("${label}")`)));
+  const approve = () => click(panel, card + ' [data-approval-action="allow"]');
+  await ask("填写并提交测试评论，检查索引操作");
+  await waitApproval("NEW_TITLE");
+  check("写操作不允许伪装成加载更多，快照排除已有值、隐藏字段和敏感操作",
+    result(2).includes("不匹配") && !/PRIVATE_|支付|安全入口|跨站提交/.test(result(1) + result(2)));
+  check("带其他字段或使用 POST 的更多按钮需确认", result(1).includes("click 更多") && result(1).includes("click More"));
+  check("多个字段合并预览且仅能确认本次", await panel.evaluate(child(
+    `d.querySelector('${card}').innerText.includes("红") && !d.querySelector('${card} [data-approval-action="allow-session"]')`)) &&
+    await cdp.evaluate('document.querySelector("input").value === "PRIVATE_DRAFT"'));
+  await screenshot(panel, path.join(out,"browser-approval.png"));
+  await approve();
+  await waitApproval("提交评论");
+  check("填表后单独确认提交，预览最终值", result(3).includes("已填写") && await panel.evaluate(child(
+    `d.querySelector('${card}').innerText.includes("NEW_TITLE") && !d.querySelector('${card}').innerText.includes("PRIVATE_HIDDEN")`)) &&
+    await cdp.evaluate('document.querySelector("select").value === "红"'));
+  await cdp.evaluate('document.querySelector("input").value = "EDITED_LOCALLY"');
+  await approve();
+  await waitApproval("EDITED_LOCALLY");
+  check("确认期间字段变化取消提交且不发给模型", result(4).includes("已变化") &&
+    !JSON.stringify(writes.requests).includes("EDITED_LOCALLY") && await cdp.evaluate('!!document.querySelector("select")'));
+  await approve();
+  await waitApproval("重建索引");
+  await click(panel, card + ' [data-approval-action="deny"]');
+  await waitApproval("接收动态提醒");
+  await cdp.evaluate('document.querySelector("#news").checked = true');
+  await approve();
+  await waitFor("完成填表", () => panel.evaluate(child('d.body.innerText.includes("已收到问题 20")')));
+  check("确认前独立复选框状态变化，保留用户选择", result(7).includes("已变化") &&
+    await cdp.evaluate('document.querySelector("#news").checked'));
+  check("确认一次后提交，拒绝未知点击，超过八轮仍可读取", result(5).includes("SAVED_ONCE") &&
+    result(6).includes("拒绝") && result(9).includes("SAVED_ONCE") &&
+    await cdp.evaluate('!document.querySelector("button").dataset.clicked'));
+  const saved = await panel.evaluate(`chrome.runtime.sendMessage({type:"subtitle-cache",op:"get-conversation",
+    id:window.biliscriptGeneralPanel.id}).then(r=>JSON.stringify(r.conversation))`);
+  check("历史不保留填表参数或确认卡内容", !/PRIVATE_|EDITED_LOCALLY|NEW_TITLE|SAVED_ONCE/.test(saved));
+
   const deny = operationFixture(offscreen, [["search", () => ({page:"bilibili",query:"查看教程"})]], 15);
   listen(deny.respond);
   await ask("在 B 站查找教程");
@@ -137,7 +225,7 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
 
   const quota = operationFixture(offscreen, [
     ["navigate", () => ({ref:"u1"}), 4],
-    ["snapshot", () => ({page:"pages"}), 17]
+    ["snapshot", () => ({page:"pages"}), 37]
   ], 18, 2);
   listen(quota.respond);
   await ask("对照 https://api.deepseek.com/next");
@@ -146,9 +234,27 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
     'chrome.tabs.query({url:"https://api.deepseek.com/next"}).then(t=>t.length===3)'));
   quota.resume();
   await waitFor("操作数限制后仍可作答", () => panel.evaluate(child('d.body.innerText.includes("已收到问题 18")')));
-  check("单轮多工具调用按动作计数，第 21 次被拒绝", quota.requests[2].messages.at(-1).content.includes("已达上限") &&
+  check("单轮多工具调用按动作计数，第 41 次被拒绝", quota.requests[2].messages.at(-1).content.includes("已达上限") &&
     !quota.requests[2].messages.at(-2).content.includes("已达上限"));
   await waitFor("释放预算测试标签页", () => worker.evaluate('chrome.tabs.query({url:"https://api.deepseek.com/next"}).then(t=>!t.length)'));
+
+  const pending = operationFixture(offscreen, [
+    ["snapshot", () => ({find:"重建索引"})],
+    ["interact", output => ({action:"click",ref:/\[(e\d+)\] click 重建索引/.exec(output)?.[1]})]
+  ], 21);
+  listen(pending.respond);
+  await ask("确认前关闭浏览器操作");
+  await waitApproval("重建索引");
+  await click(panel, ".chat-tools-btn");
+  await click(panel, toggle);
+  await click(panel, ".chat-tools-btn");
+  await waitFor("取消待确认操作后继续回答", () => panel.evaluate(child('d.body.innerText.includes("已收到问题 21")')));
+  check("关闭浏览器操作撤销待确认点击", pending.requests[2].messages.at(-1).content.includes("已关闭") &&
+    !await panel.evaluate(child(`!!d.querySelector('${card}')`)) && await cdp.evaluate('!document.querySelector("button").dataset.clicked'));
+  await click(panel, ".chat-tools-btn");
+  await click(panel, toggle);
+  await click(panel, ".chat-tools-btn");
+  await waitFor("重新允许查阅", isEnabled);
 
   const cancelled = operationFixture(offscreen, [
     ["navigate", () => ({ref:"u1"})], ["snapshot", () => ({page:"t1"})]

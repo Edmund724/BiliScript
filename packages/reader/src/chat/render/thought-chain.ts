@@ -1584,6 +1584,12 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     if (!node || !node.parentNode || settledSearchTurns.has(node)) {
       return null;
     }
+    const doc = resolveNodeDocument(node);
+    if (request.singleUse && !/^(?:chrome|moz)-extension:$/.test(doc.location.protocol)) {
+      const prompt = [request.title, request.summary, request.detail, request.argsPreview].filter(Boolean).join("\n\n");
+      onDecision(doc.defaultView?.confirm(prompt) ? "allow" : "deny");
+      return null;
+    }
     const chain = ensureThoughtChain(node);
     settleThoughtChainThinking(chain, { autoCollapse: true });
     const existing = chain.approvalCards.get(request.requestId);
@@ -1593,7 +1599,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       chain.approvalCards.delete(request.requestId);
     }
     const card = createToolApprovalCard({
-      doc: resolveNodeDocument(node),
+      doc,
       request,
       onDecision: (decision) => {
         updateThoughtChainHeader(chain);

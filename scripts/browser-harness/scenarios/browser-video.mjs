@@ -17,11 +17,16 @@ const view = { code: 0, data: { aid, bvid, cid, title: "浏览器操作验收", 
 const html = `<!doctype html><meta charset="utf-8"><title>测试视频</title>
   <style>.player{position:relative;width:900px;height:480px;margin:24px}video{width:100%;height:100%}
   .controls{position:absolute;right:12px;bottom:12px;display:flex;gap:8px;z-index:2}</style>
-  <p>VIDEO_PAGE_BODY</p><div id="playerWrap"><div id="bilibili-player">
+  <p>VIDEO_PAGE_BODY</p><button id="save" onclick="this.dataset.saved='yes'">加入片单</button>
+  <div id="playerWrap"><div id="bilibili-player">
   <div class="bpx-player-container player"><div class="bpx-player-video-wrap"><video preload="none"></video></div>
   <div class="bpx-player-control-bottom-right controls"><button class="bpx-player-ctrl-quality">1080P</button></div></div>
   </div></div><div id="arc_toolbar_report"><div class="video-toolbar-right"><span class="video-complaint">稿件举报</span></div></div>`;
-const tools = [["snapshot", {}], ["search", {page:"youtube", query:"VIDEO_SEARCH_WORD"}]];
+const tools = [
+  ["snapshot", () => ({})],
+  ["interact", text => ({action:"click",ref:/\[(e\d+)\] click 加入片单/.exec(text)?.[1]})],
+  ["search", () => ({page:"youtube", query:"VIDEO_SEARCH_WORD"})]
+];
 const requests = [];
 let quickRequest;
 function completion(body) {
@@ -30,7 +35,7 @@ function completion(body) {
   const action = browsing && tools[requests.length];
   if (browsing) requests.push(body);
   const delta = action ? {tool_calls:[{index:0,id:"browse_" + requests.length,type:"function",
-    function:{name:"browser_" + action[0],arguments:JSON.stringify(action[1])}}]} : {content:browsing ? "已在视频旁完成查阅 [1] [2]" : "快捷总结完成"};
+    function:{name:"browser_" + action[0],arguments:JSON.stringify(action[1](body.messages.at(-1).content))}}]} : {content:browsing ? "已在视频旁完成查阅 [1] [2]" : "快捷总结完成"};
   const block = (delta, finish_reason) => "data: " + JSON.stringify({choices:[{index:0, delta, finish_reason}]}) + "\n\n";
   return block(delta, null) + block({}, action ? "tool_calls" : "stop") + "data: [DONE]\n\n";
 }
@@ -99,6 +104,12 @@ await withBrowser({ muted:true }, async ctx => {
     await click(cdp, "#biliscript-reading-chat-browser-pill");
     await click(cdp, ".chat-tools-btn");
     const initialPage = await cdp.evaluate('window.originalVideo = document.querySelector("video"); location.href');
+    const confirmations = [];
+    await cdp.send("Page.enable");
+    cdp.on("Page.javascriptDialogOpening", ({message}) => {
+      confirmations.push(message);
+      void cdp.send("Page.handleJavaScriptDialog", {accept:false});
+    });
     await click(cdp, "#biliscript-reading-chat-input");
     await cdp.send("Input.insertText", {text:"查阅本页，在 YouTube 搜索相关视频"});
     await click(cdp, "#biliscript-reading-chat-send-btn");
@@ -107,7 +118,10 @@ await withBrowser({ muted:true }, async ctx => {
       name => requests[0]?.tools?.some(t => t.function.name === name)));
     check("模型只读取宿主网页内容", requests[1]?.messages.at(-1).content.includes("VIDEO_PAGE_BODY") &&
       !requests[1].messages.at(-1).content.includes("查阅本页，在 YouTube"));
-    check("后台检索 YouTube 并读回结果", requests[2]?.messages.at(-1).content.includes("YOUTUBE_RESULT"));
+    check("页内视频问答通过原生对话框确认，拒绝后不执行", confirmations.length === 1 &&
+      confirmations[0].includes("加入片单") && confirmations[0].includes("www.bilibili.com") &&
+      requests[2]?.messages.at(-1).content.includes("拒绝") && await cdp.evaluate('!document.querySelector("#save").dataset.saved'));
+    check("后台检索 YouTube 并读回结果", requests[3]?.messages.at(-1).content.includes("YOUTUBE_RESULT"));
     await waitFor("来源就绪", () => cdp.evaluate('document.querySelectorAll(".chat-browser-sources a[href]").length === 2'));
     check("原视频地址与播放器保留，来源可点击", await cdp.evaluate(`location.href === ${JSON.stringify(initialPage)} &&
       !!window.originalVideo && document.querySelector("video") === window.originalVideo`));

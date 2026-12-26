@@ -158,8 +158,17 @@ export function isBlockedExternalHostname(rawHost: string): boolean {
 const SENSITIVE_ROUTE = /(?:^|[./_#?&=-])(?:log[-_]?in|log[-_]?out|sign[-_]?(?:in|out|up)|sso|passport|oauth2?|auth(?:enticate|orize)?|password|checkout|cashier|billing|payments?|pay|wallet|captcha|recaptcha|登录|支付|收银台|验证码)(?:$|[./_#?&=-])/i;
 
 const ACCOUNT_ACTION = /(?:^|[./#?&=_-])(?:delete|remove|unsubscribe|subscribe|follow|unfollow|vote|like|buy|purchase|refund|submit|send|download)(?:$|[./#?&=_-])/i;
+const RESTRICTED_FORM_ACTION = /(?:^|[./#?&=_-])(?:buy|purchase|refund|download|security|passkey|2fa|mfa|recovery)(?:$|[./#?&=_-])/i;
 
 export function isBrowsable(raw: string): boolean {
+  return isWebTarget(raw, false);
+}
+
+export function isConfirmableFormTarget(raw: string): boolean {
+  return isWebTarget(raw, true);
+}
+
+function isWebTarget(raw: string, form: boolean): boolean {
   try {
     const url = new URL(raw);
     if (!/^https?:$/.test(url.protocol) || url.username || url.password) return false;
@@ -170,9 +179,10 @@ export function isBrowsable(raw: string): boolean {
         (host === "microsoftedge.microsoft.com" && url.pathname.startsWith("/addons"))) return false;
     const path = decodeURIComponent(url.pathname);
     const route = path + "#" + decodeURIComponent(url.hash);
-    if (/\.pdf$/i.test(path) || SENSITIVE_ROUTE.test(host + route) || ACCOUNT_ACTION.test(route)) return false;
+    const blocked = form ? RESTRICTED_FORM_ACTION : ACCOUNT_ACTION;
+    if (/\.pdf$/i.test(path) || SENSITIVE_ROUTE.test(host + route) || blocked.test(route)) return false;
     for (const [key, value] of url.searchParams) {
-      if (ACCOUNT_ACTION.test(key) || (/^(action|op|do)$/i.test(key) && (ACCOUNT_ACTION.test(value) || SENSITIVE_ROUTE.test(value)))) return false;
+      if (blocked.test(key) || (/^(action|op|do)$/i.test(key) && (blocked.test(value) || SENSITIVE_ROUTE.test(value)))) return false;
     }
     return true;
   } catch {

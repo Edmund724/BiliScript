@@ -28,6 +28,7 @@ interface Task {
   denied: Set<string>;
   controller: AbortController;
   serial: number;
+  sequence: number;
   busy: boolean;
 }
 
@@ -70,14 +71,14 @@ function siteSearch(page: string, query: string) {
   return null;
 }
 
-type PageOp<C = BrowserPageCommand> = C extends { op: "release" } ? never : Omit<C, "url" | "type" | "taskId">;
+type PageOp<C = BrowserPageCommand> = C extends { op: "release" } ? never : Omit<C, "url" | "type" | "taskId" | "sequence">;
 
 function send(page: Page, command: BrowserPageCommand) {
   return chrome.tabs.sendMessage(page.tabId, command, { frameId: 0 });
 }
 
 function release(task: Task, page: Page) {
-  return send(page, { type: "browser-page", op: "release", taskId: task.id, url: page.url }).catch(() => {});
+  return send(page, { type: "browser-page", op: "release", taskId: task.id, url: page.url, sequence: task.sequence }).catch(() => {});
 }
 
 export function createBrowserTasks(permissions: Pick<HostPermissionHandlers, "requestOriginPermission">) {
@@ -116,12 +117,13 @@ export function createBrowserTasks(permissions: Pick<HostPermissionHandlers, "re
       await inject();
     }
     await verify(task, page);
-    const reply = await send(page, { type: "browser-page", taskId: task.id, url: page.url, ...op });
+    const reply = await send(page, { type: "browser-page", taskId: task.id, url: page.url, sequence: task.sequence, ...op });
     checkTask(task, page);
     if (!isRecord(reply)) throw new BrowserError(CHANGED);
     if (reply.ok === false && typeof reply.error === "string") throw new BrowserError(reply.error);
     if (reply.ok !== true || typeof reply.url !== "string" || !isBrowsable(reply.url) ||
         typeof reply.text !== "string" || typeof reply.title !== "string") throw new BrowserError(CHANGED);
+    if (typeof reply.sequence === "number" && Number.isSafeInteger(reply.sequence)) task.sequence = Math.max(task.sequence, reply.sequence);
     if (reply.url !== page.url) {
       const navigated = op.op === "search" || (op.op === "interact" && op.action === "next");
       if (!page.temp || !navigated || new URL(reply.url).origin !== new URL(page.url).origin) throw new BrowserError(CHANGED);
@@ -130,7 +132,12 @@ export function createBrowserTasks(permissions: Pick<HostPermissionHandlers, "re
     await verify(task, page);
     return {
       ok: true, title: reply.title, text: reply.text, url: page.url,
-      ...(typeof reply.href === "string" ? { href: reply.href } : {})
+      ...(typeof reply.href === "string" ? { href: reply.href } : {}),
+      ...(typeof reply.notice === "string" ? { notice: reply.notice } : {}),
+      ...(isRecord(reply.approval) && typeof reply.approval.id === "string" && typeof reply.approval.summary === "string" &&
+        typeof reply.approval.preview === "string" ? { approval: {
+          id: reply.approval.id, summary: reply.approval.summary, preview: reply.approval.preview
+        } } : {})
     };
   }
 
@@ -181,7 +188,8 @@ export function createBrowserTasks(permissions: Pick<HostPermissionHandlers, "re
       await load(task, page, reply.href);
       return snapshot(task, page);
     }
-    return { page: page.page, url: reply.url, title: reply.title, text: reply.text };
+    const { url, title, text, notice, approval } = reply;
+    return { page: page.page, url, title, text, ...(notice ? { notice } : {}), ...(approval ? { approval } : {}) };
   }
 
   async function run(task: Task, action: BrowserAction) {
@@ -191,6 +199,7 @@ export function createBrowserTasks(permissions: Pick<HostPermissionHandlers, "re
       if (!/^e\d+$/.test(action.ref)) throw new BrowserError(INVALID);
       const source = getPage(task, action.page);
       const resolved = await call(task, source, { op: "resolve", ref: action.ref, action: "navigate" });
+      if (resolved.notice) return { ...resolved, page: source.page };
       if (!resolved.href) throw new BrowserError(INVALID);
       return snapshot(task, await open(task, resolved.href, source));
     }
@@ -203,16 +212,16 @@ export function createBrowserTasks(permissions: Pick<HostPermissionHandlers, "re
       return snapshot(task, copy, { op: "search", query: action.query });
     }
     const page = getPage(task, action.page);
-    if (action.op === "snapshot") return snapshot(task, page);
+    if (action.op === "snapshot") return snapshot(task, page, { op: "snapshot", ...(action.find ? { find: action.find } : {}) });
     if (action.action === "next" && !page.temp) {
-      if (!action.ref) throw new BrowserError(INVALID);
-      await call(task, page, { op: "resolve", ref: action.ref, action: "next" });
+      const resolved = await call(task, page, { op: "resolve", ref: action.ref, action: "next" });
+      if (resolved.notice) return { ...resolved, page: page.page };
       const copy = await open(task, page.url, page);
       if (copy.url !== page.url) throw new BrowserError(CHANGED);
       const result = await snapshot(task, copy);
       return { ...result, text: "为保留原页已打开后台副本。尚未翻页，请核对副本内容后用新编号翻页。\n" + result.text };
     }
-    return snapshot(task, page, { op: "interact", action: action.action, ...(action.ref ? { ref: action.ref } : {}) });
+    return snapshot(task, page, action);
   }
 
   return async function handle(message: BrowserTaskMessage): Promise<BrowserTaskReply> {
@@ -223,7 +232,7 @@ export function createBrowserTasks(permissions: Pick<HostPermissionHandlers, "re
         if (task) throw new BrowserError("当前查阅任务已开始，请勿重复启动。");
         const session: Task = {
           id: taskId, pages: new Map(), links: new Map(), denied: new Set(),
-          controller: new AbortController(), serial: 0, busy: true
+          controller: new AbortController(), serial: 0, sequence: 0, busy: true
         };
         tasks.set(taskId, session);
         for (const link of message.links) {
@@ -248,6 +257,9 @@ export function createBrowserTasks(permissions: Pick<HostPermissionHandlers, "re
       if (task.busy) throw new BrowserError("网页操作尚未结束，请等待本次操作完成。");
       task.busy = true;
       try {
+        if (message.op === "confirm") {
+          return { ok: true, snapshot: await snapshot(task, getPage(task, message.page), { op: "confirm", id: message.id }) };
+        }
         return { ok: true, snapshot: await run(task, message.action) };
       } finally {
         task.busy = false;

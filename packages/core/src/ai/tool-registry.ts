@@ -19,6 +19,7 @@ export interface ToolApprovalPromptSpec {
 }
 
 export interface ToolApprovalRequest {
+  singleUse?: true;
   requestId: string;
   callId: string;
   toolName: string;

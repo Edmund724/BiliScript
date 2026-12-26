@@ -147,6 +147,11 @@ function copyStaticAssets(sandboxTokensMod) {
       fs.writeFileSync(dest, sandboxTokensMod.injectWidgetSandboxTokens(templateHtml, root), "utf8");
       continue;
     }
+    if (rel.endsWith(".html")) {
+      const html = fs.readFileSync(src, "utf8");
+      fs.writeFileSync(dest, html.replace(/^[ \t]+/gm, ""), "utf8");
+      continue;
+    }
     fs.copyFileSync(src, dest);
   }
   for (const dir of copyDirs) {
@@ -374,6 +379,7 @@ function onboardingOptions() {
     bundle: true,
     splitting: false,
     format: "iife",
+    charset: "utf8",
     platform: "browser",
     minify: true,
     sourcemap,
@@ -543,6 +549,7 @@ import "./entry/side-panel-entry.ts";
     bundle: true,
     splitting: false,
     format: "iife",
+    charset: "utf8",
     platform: "browser",
     minify: true,
     sourcemap,
@@ -593,6 +600,7 @@ function tableViewerOptions() {
     bundle: true,
     splitting: false,
     format: "iife",
+    charset: "utf8",
     platform: "browser",
     minify: true,
     sourcemap,
