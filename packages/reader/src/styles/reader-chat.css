@@ -59,6 +59,8 @@
 
   .biliscript-md-code-copy svg,
   .biliscript-md-svg .biliscript-md-graphic-copy svg,
+  .biliscript-md-table-tools .biliscript-md-graphic-copy svg,
+  .biliscript-md-table-dialog-header .biliscript-md-graphic-copy svg,
   .biliscript-md-code-dialog .biliscript-md-graphic-copy svg {
     width: 14px;
     height: 14px;
@@ -7196,13 +7198,35 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 }
 
 .markdown-body .biliscript-md-table:has(.biliscript-md-table-tools)[data-table-scroll-more="1"]::after {
-  top: calc(var(--biliscript-space-sm) + 32px + var(--bs-gap-detail));
+  top: calc(var(--biliscript-space-sm) + var(--table-button-size) + var(--bs-gap-detail));
   background: linear-gradient(to right, transparent, var(--biliscript-reader-card));
 }
 
+.biliscript-md-table,
+.biliscript-md-table-dialog-header,
+.biliscript-table-viewer-header {
+  --table-button-size: 32px;
+}
+
+@media (pointer: coarse) {
+  .biliscript-md-table,
+  .biliscript-md-table-dialog-header,
+  .biliscript-table-viewer-header {
+    --table-button-size: 44px;
+  }
+
+  :is(.biliscript-md-table-tools, .biliscript-md-table-dialog-header) .biliscript-md-graphic-copy {
+    width: var(--table-button-size);
+    height: var(--table-button-size);
+  }
+}
+
 .markdown-body .biliscript-md-table-tools {
-  gap: var(--bs-gap-related);
   margin-bottom: var(--bs-gap-detail);
+}
+
+.markdown-body .biliscript-md-table-tools .biliscript-md-table-mode-group {
+  margin-inline-end: var(--bs-gap-related);
 }
 
 .markdown-body .biliscript-md-table-tools + .biliscript-md-table-scroll {
@@ -7215,18 +7239,16 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   padding: 0;
-  border-radius: var(--biliscript-radius-pill);
-  background: var(--biliscript-reader-surface-2);
 }
 
 .biliscript-md-table-mode-group::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: auto 0 var(--biliscript-space-xs);
+  height: 2px;
   grid-column: 1 / 2;
-  border-radius: inherit;
-  corner-shape: inherit;
-  background: var(--pill-indicator-glass-bg, var(--biliscript-reader-accent-soft));
+  clip-path: inset(0 28% round var(--biliscript-radius-pill));
+  background: var(--biliscript-reader-accent);
   pointer-events: none;
   transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
 }
@@ -7249,7 +7271,7 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 32px;
+  height: var(--table-button-size);
   margin: 0;
   color: var(--biliscript-reader-muted);
   font-family: var(--biliscript-reader-font-sans);
@@ -7265,13 +7287,14 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 
 .biliscript-md-table-mode-btn {
   position: relative;
-  min-width: 0;
+  min-width: var(--table-button-size);
+  font-size: var(--biliscript-font-size-sm);
   padding: 0 var(--biliscript-space-sm);
 }
 
 .biliscript-md-table-expand,
 .biliscript-md-table-dialog-close {
-  width: 32px;
+  width: var(--table-button-size);
   padding: 0;
   flex: 0 0 auto;
 }
@@ -7284,8 +7307,8 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 }
 
 .biliscript-md-table-mode-btn[aria-pressed="true"] {
-  color: var(--biliscript-reader-accent);
-  font-weight: 600;
+  color: var(--biliscript-reader-text);
+  font-weight: 500;
 }
 
 .biliscript-md-table-mode-btn:focus-visible,
@@ -7379,8 +7402,6 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--bs-gap-related);
   padding: var(--biliscript-space-sm) var(--biliscript-space-lg);
   border-bottom: 1px solid var(--biliscript-reader-border);
   background: var(--biliscript-reader-surface-2);
@@ -7390,6 +7411,7 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
   display: flex;
   align-items: center;
   min-width: 0;
+  margin-inline-end: auto;
 }
 
 .biliscript-md-table-dialog-body {

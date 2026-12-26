@@ -37,6 +37,27 @@ describe("ui 富文本渲染器（Markdown / Table / Mermaid / Math）的跨 Rea
     expect(realm.clipboardWriteText).toHaveBeenCalledWith("const x = 1;");
   });
 
+  it("正文和展开视图复制同一份 Markdown 表格源码，保留对齐、行内标记和流式续行", async () => {
+    realm = createDetachedRealm({ reducedMotion: true });
+    const { renderMarkdown, createMarkdownCommitCursor } = await import("@biliscript/reader/ui/markdown");
+    const { enhanceMarkdownTables } = await import("@biliscript/reader/ui/markdown-table");
+    const root = realm.doc.createElement("div");
+    root.id = "biliscript-reading-view";
+    realm.doc.body.appendChild(root);
+    const cursor = createMarkdownCommitCursor();
+    const start = '| 名称 | 说明 |\n| :--- | ---: |\n| **甲** | `x < "y"` |';
+    const more = "| 乙 | [链接](https://example.com/?a=1&b=2) |\n| 丙 | ~~删除~~ |";
+    cursor.commit(renderMarkdown(start), root);
+    enhanceMarkdownTables(root);
+    cursor.commit(renderMarkdown(more), root);
+    enhanceMarkdownTables(root);
+    root.querySelector<HTMLButtonElement>(".biliscript-md-table-tools .biliscript-md-graphic-copy")!.click();
+    root.querySelector<HTMLButtonElement>(".biliscript-md-table-expand")!.click();
+    root.querySelector<HTMLButtonElement>("dialog .biliscript-md-graphic-copy")!.click();
+    expect(realm.clipboardWriteText.mock.calls).toEqual([[`${start}\n${more}`], [`${start}\n${more}`]]);
+    root.querySelector<HTMLButtonElement>(".biliscript-md-table-dialog-close")!.click();
+  });
+
   it("markdownTable 在跨 Realm 节点下剔除 cell-label 计算卡片宽度，并在宿主切换时关闭 dialog", async () => {
     realm = createDetachedRealm();
     const activeHost = await import("@biliscript/reader/shared/active-host");

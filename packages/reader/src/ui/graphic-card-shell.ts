@@ -5,7 +5,7 @@ import {
   setInnerHtmlPreservingOpenerRealm,
   writeActiveClipboardText
 } from "../shared/cross-doc.js";
-import { flashCopySuccess } from "./copy-feedback.js";
+import { flashCopyFailure, flashCopySuccess } from "./copy-feedback.js";
 import { createFocusScope } from "./focus-scope.js";
 import { renderUiIcon } from "./icon-registry.js";
 
@@ -80,7 +80,7 @@ export function ensureGraphicCardToolbar(
   return tools;
 }
 
-function createCopyButton(doc: Document, options: GraphicCopyOptions): HTMLButtonElement {
+export function createCopyButton(doc: Document, options: GraphicCopyOptions): HTMLButtonElement {
   const copyLabel = options.copyLabel ?? "复制代码";
   const copyBtn = doc.createElement("button");
   copyBtn.type = "button";
@@ -102,6 +102,7 @@ function createCopyButton(doc: Document, options: GraphicCopyOptions): HTMLButto
         sweepTarget: options.sweepTarget ?? null
       });
     } catch {
+      flashCopyFailure(copyBtn, { originalLabel: copyLabel });
     }
   });
 

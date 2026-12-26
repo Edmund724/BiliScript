@@ -1,7 +1,7 @@
 import { onActiveHostChange } from "../shared/active-host.js";
 import { isHtmlElement, isTagElement } from "../shared/cross-doc.js";
 import { renderUiIcon } from "./icon-registry.js";
-import { createMarkdownToolbarTitle } from "./graphic-card-shell.js";
+import { createCopyButton, createMarkdownToolbarTitle } from "./graphic-card-shell.js";
 import {
   animateTriggerEnter,
   animateTriggerExit,
@@ -14,6 +14,7 @@ import {
   getEffectiveTableMode,
   mountMarkdownTableViewer,
   mountTableShell,
+  readMarkdownTableSource,
   setMarkdownTableOverride
 } from "./markdown-table-layout.js";
 import { getMarkdownTableWindowOpener } from "./table-viewer-opener.js";
@@ -61,6 +62,13 @@ onActiveHostChange(() => {
   }
 });
 
+function createTableCopyButton(doc: Document, table: HTMLTableElement): HTMLButtonElement {
+  return createCopyButton(doc, {
+    copyLabel: "复制表格 Markdown 源码",
+    getSource: () => readMarkdownTableSource(table)
+  });
+}
+
 function createExpandButton(doc: Document, table: HTMLTableElement): HTMLButtonElement {
   const button = doc.createElement("button");
   button.type = "button";
@@ -92,7 +100,8 @@ function buildInlineModeGroup(shell: HTMLElement, scroll: HTMLElement, doc: Docu
     tools.insertBefore(modeGroup, tools.querySelector(`.${TABLE_EXPAND_CLASS}`));
   }
   if (!tools.querySelector(`.${TABLE_EXPAND_CLASS}`)) {
-    tools.appendChild(createExpandButton(doc, tableOfShell(shell)));
+    const table = tableOfShell(shell);
+    tools.append(createTableCopyButton(doc, table), createExpandButton(doc, table));
   }
   return modeGroup;
 }
@@ -205,6 +214,7 @@ function openInlineTableDialog(table: HTMLTableElement, trigger?: HTMLElement): 
       setMarkdownTableOverride(table, mode);
     }
   });
+  header.insertBefore(createTableCopyButton(doc, tableOfShell(body)), close);
   if (typeof dialog.showModal === "function") {
     dialog.showModal();
   } else {

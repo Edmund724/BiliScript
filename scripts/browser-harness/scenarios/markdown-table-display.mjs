@@ -209,6 +209,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       await screenshot(cdp, path.join(out, "table-focus-auto.png"));
       await checkToolbarTab(cdp, "换行");
       await checkToolbarTab(cdp, "横滚");
+      await checkToolbarTab(cdp, "复制表格 Markdown 源码");
       await checkToolbarTab(cdp, "展开表格");
       await screenshot(cdp, path.join(out, "table-focus-expand.png"));
     }
@@ -441,7 +442,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     return { selector, mid, end, goal, ok: mid > 0 && mid < goal && Math.abs(end - goal) < 1 };
   })`);
   record({
-    name: "表格弹窗切到横滚时，弹窗和正文的选中底色同步滑动",
+    name: "表格弹窗切到横滚时，弹窗和正文的选中下划线同步滑动",
     ok: scrollPoint.hit && slides.every(slide => slide.ok),
     slides
   });

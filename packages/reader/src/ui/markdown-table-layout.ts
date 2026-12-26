@@ -99,6 +99,19 @@ function cellContentText(cell: HTMLTableCellElement): string {
   return text.trim();
 }
 
+export function readMarkdownTableSource(table: HTMLTableElement): string {
+  const lines = Array.from(table.rows, (row) => {
+    if (row.dataset.mdRow) return row.dataset.mdRow;
+    const cells = Array.from(row.cells, cell => cellContentText(cell).replaceAll("|", "\\|").replace(/\r?\n/g, "<br>"));
+    return `| ${cells.join(" | ")} |`;
+  });
+  const header = table.rows[0];
+  if (header && !header.dataset.mdRow) {
+    lines.splice(1, 0, `|${" --- |".repeat(header.cells.length)}`);
+  }
+  return lines.join("\n");
+}
+
 function estimateTextUnits(text: string): number {
   let units = 0;
   for (const ch of text) {

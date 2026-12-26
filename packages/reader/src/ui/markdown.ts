@@ -228,6 +228,10 @@ function isHeadingAdjacentHr(lines: string[], index: number, options: MarkdownRe
   return after !== null && isHeadingBlockLine(after);
 }
 
+function isTableRowLine(value: string): boolean {
+  return /^\|.+\|$/.test(value);
+}
+
 export interface MarkdownRenderOptions {
   dropHeadingAdjacentHr?: boolean;
   hrAdjacentBefore?: string;
@@ -256,7 +260,8 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
 
   const flushPara = () => {
     if (paraBuf.length) {
-      out.push(`<p>${inline(paraBuf.join(" "))}</p>`);
+      const rowSource = paraBuf.every(isTableRowLine) ? ` data-md-row="${paraBuf.join("\n")}"` : "";
+      out.push(`<p${rowSource}>${inline(paraBuf.join(" "))}</p>`);
       paraBuf = [];
     }
   };
@@ -304,7 +309,6 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
     return "";
   };
   const isTableSeparatorLine = (value: string) => /^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(value);
-  const isTableRowLine = (value: string) => /^\|.+\|$/.test(value);
   const splitTableCells = (value: string) =>
     value
       .trim()
@@ -530,15 +534,12 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
       continue;
     }
 
-    if (
-      isTableRowLine(line) &&
-      index + 1 < lines.length &&
-      isTableSeparatorLine((lines[index + 1] ?? "").trim())
-    ) {
+    const separator = isTableRowLine(line) ? lines[index + 1]?.trim() : undefined;
+    if (separator && isTableSeparatorLine(separator)) {
       flushPara();
       closeList();
       const headers = splitTableCells(line);
-      const bodyRows: string[][] = [];
+      const bodyRows: string[] = [];
       index += 2;
       while (index < lines.length) {
         const tableLine = (lines[index] ?? "").trim();
@@ -546,13 +547,13 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
           index -= 1;
           break;
         }
-        bodyRows.push(splitTableCells(tableLine));
+        const cells = splitTableCells(tableLine).map((cell) => `<td>${cell}</td>`).join("");
+        bodyRows.push(`<tr data-md-row="${tableLine}">${cells}</tr>`);
         index += 1;
       }
       out.push(
-        `<table><thead><tr>${headers.map((cell) => `<th>${cell}</th>`).join("")}</tr></thead><tbody>${
-          bodyRows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")
-        }</tbody></table>`
+        `<table><thead><tr data-md-row="${line}\n${separator}">${headers.map((cell) => `<th>${cell}</th>`).join("")}</tr></thead>` +
+        `<tbody>${bodyRows.join("")}</tbody></table>`
       );
       continue;
     }
@@ -975,13 +976,14 @@ export function createMarkdownCommitCursor(): MarkdownCommitCursor {
           const tableEl = currentTable();
           if (tableEl) {
             const tbody = tableEl.querySelector("tbody") || tableEl;
-            const text = child.textContent?.trim() || "";
+            const text = child.dataset.mdRow ?? child.textContent.trim();
             const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
-            const isAllRows = lines.length > 0 && lines.every((l) => /^\|.+\|$/.test(l));
+            const isAllRows = lines.length > 0 && lines.every(isTableRowLine);
             if (isAllRows) {
               const addedRows: HTMLElement[] = [];
               for (const line of lines) {
                 const tr = doc.createElement("tr");
+                tr.dataset.mdRow = line;
                 const cells = line
                   .replace(/^\|/, "")
                   .replace(/\|$/, "")
