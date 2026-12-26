@@ -1165,6 +1165,10 @@
     color: var(--biliscript-reader-muted);
   }
 
+  .biliscript-reading-font-actions .biliscript-agent-bridge-primary {
+    font-variant-numeric: tabular-nums;
+  }
+
   .biliscript-reading-font-details :is([data-size], [data-font-license]) {
     border: 0;
     background: transparent;

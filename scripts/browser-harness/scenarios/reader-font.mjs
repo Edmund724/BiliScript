@@ -236,8 +236,21 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   assert.match(traffic.requests[0].range, /^bytes=\d+-\d+$/);
   await screenshot(cdp, path.join(output, "range-rejected.png"));
   traffic.live = true;
+  await cdp.evaluate(`(() => {
+    const button = document.querySelector("#readerFontDownload");
+    const labels = globalThis.fontDownloadLabels = [];
+    const observer = new MutationObserver(() => {
+      if (!button.disabled || button.getAttribute("aria-busy") !== "true") return observer.disconnect();
+      labels.push(button.textContent);
+    });
+    observer.observe(button, { childList: true });
+  })()`);
   await click(cdp, "#readerFontDownload");
   await state(session, "misans");
+  const progress = await cdp.evaluate("globalThis.fontDownloadLabels");
+  assert.ok(progress.includes("下载中 0%"));
+  assert.ok(progress.some(label => /^下载中 [1-9]\d?%$/.test(label)), "未显示实际下载百分比");
+  assert.equal(progress.at(-1), "校验中");
   await assertSelectedFont(cdp, "misans");
   traffic.live = false;
   assert.ok(traffic.responses.includes(206));
@@ -282,7 +295,7 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   assert.deepEqual(await fonts(cdp), baseline);
   assert.equal(traffic.requests.length, 2);
   assert.deepEqual(traffic.requests[0], traffic.requests[1]);
-  return { message, traffic, baseline, enabled, restored };
+  return { message, traffic, progress, baseline, enabled, restored };
 });
 
 await writeEvidence(output, { rejected, granted });

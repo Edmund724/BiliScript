@@ -15,7 +15,7 @@ const spec = {
   sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 };
 
-function partial(body = bytes, range = "bytes 2-6/9"): Response {
+function partial(body: BodyInit = bytes, range = "bytes 2-6/9"): Response {
   return new Response(body, { status: 206, headers: { "Content-Range": range } });
 }
 
@@ -46,11 +46,12 @@ function setup(font = spec) {
   vi.stubGlobal("fetch", request);
   const contains = vi.fn(async () => true);
   const permissions = createHostPermissionHandlers({ permissions: { contains }, getRuntimeUrl: chrome.runtime.getURL });
-  const handler = createReadingFontHandler(permissions, font);
+  const progress: number[] = [];
+  const handler = createReadingFontHandler(permissions, percent => progress.push(percent), font);
   const send = (action: ReadingFontMessage["action"]) =>
     new Promise<ReadingFontResponse>((reply) => handler({ type: "reading-font", action }, {}, reply));
   return {
-    send, request, contains,
+    send, request, contains, progress,
     get file() { return file; },
     set file(value: Blob | undefined) { file = value; }
   };
@@ -61,6 +62,19 @@ afterEach(() => {
 });
 
 describe("MiSans 本地字体", () => {
+  it("按已收到的压缩字节计算下载百分比，收齐后进入校验", async () => {
+    const env = setup();
+    env.request.mockResolvedValueOnce(partial(new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, 2));
+        controller.enqueue(bytes.slice(2));
+        controller.close();
+      }
+    })));
+    expect(await env.send("download")).toEqual({ ok: true, state: "misans" });
+    expect(env.progress).toEqual([40, 100]);
+  });
+
   it("并发下载只取一次官方压缩段，切换系统字体后仍可离线重新启用，删除后清除文件与启用状态", async () => {
     const env = setup();
     const installed = { ok: true, state: "misans" };
@@ -87,6 +101,7 @@ describe("MiSans 本地字体", () => {
     env.contains.mockResolvedValueOnce(false);
     expect(await env.send("download")).toMatchObject({ ok: false, error: expect.stringContaining("授权") });
     expect(env.request).not.toHaveBeenCalled();
+    expect(env.progress).toEqual([]);
     await Promise.all([env.send("download"), env.send("delete")]);
     expect(await env.send("read")).toEqual({ ok: true, state: "system" });
     expect(env.file).toBeUndefined();

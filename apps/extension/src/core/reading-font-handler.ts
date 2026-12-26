@@ -6,16 +6,27 @@ import type { HostPermissionHandlers } from "./host-permission-handlers.js";
 import { withOkResponse } from "./provider-handlers.js";
 
 const FILE_NAME = "biliscript-misans.ttf";
+type ReportProgress = (percent: number) => void;
 
-function exactBytes(remaining: number) {
+function exactBytes(total: number, onProgress?: ReportProgress) {
+  let received = 0;
+  let lastPercent = 0;
   return new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
     transform(chunk, controller) {
-      remaining -= chunk.byteLength;
-      if (remaining < 0) throw new RangeError();
+      received += chunk.byteLength;
+      if (received > total) throw new RangeError();
+      if (onProgress && received < total) {
+        const percent = Math.floor(received * 100 / total);
+        if (percent > lastPercent) {
+          lastPercent = percent;
+          onProgress(percent);
+        }
+      }
       controller.enqueue(chunk);
     },
     flush() {
-      if (remaining !== 0) throw new RangeError();
+      if (received !== total) throw new RangeError();
+      onProgress?.(100);
     }
   });
 }
@@ -26,7 +37,7 @@ async function verified(bytes: ArrayBuffer, font: typeof READING_FONT): Promise<
   return digest === font.sha256 ? bytes : null;
 }
 
-async function download(font: typeof READING_FONT): Promise<ArrayBuffer | null> {
+async function download(font: typeof READING_FONT, onProgress: ReportProgress): Promise<ArrayBuffer | null> {
   const range = `${font.offset}-${font.offset + font.compressedBytes - 1}`;
   const response = await fetch(font.url, {
     headers: { Range: `bytes=${range}` },
@@ -41,7 +52,7 @@ async function download(font: typeof READING_FONT): Promise<ArrayBuffer | null> 
     return null;
   }
   const stream = response.body
-    .pipeThrough(exactBytes(font.compressedBytes))
+    .pipeThrough(exactBytes(font.compressedBytes, onProgress))
     .pipeThrough(new DecompressionStream("deflate-raw"))
     .pipeThrough(exactBytes(font.bytes));
   return verified(await new Response(stream).arrayBuffer(), font);
@@ -91,6 +102,7 @@ async function sample(size: 15 | 20): Promise<string> {
 
 export function createReadingFontHandler(
   permissions: Pick<HostPermissionHandlers, "checkOrigin">,
+  onProgress: ReportProgress,
   font = READING_FONT
 ): BackgroundMessageHandler<"reading-font"> {
   const queue = createSerialQueue();
@@ -132,7 +144,7 @@ export function createReadingFontHandler(
       if (!(await permissions.checkOrigin(font.url)).granted) {
         return { ok: false, error: "未获小米官网访问权限，请授权后重新下载 MiSans。" };
       }
-      const bytes = await download(font).catch(() => null);
+      const bytes = await download(font, onProgress).catch(() => null);
       if (!bytes) {
         return { ok: false, error: "MiSans 下载或校验失败，请检查网络或更新扩展后重试。" };
       }

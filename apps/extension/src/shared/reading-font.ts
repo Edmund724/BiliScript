@@ -1,6 +1,8 @@
 import { normalizeReadingFontState, READING_FONT_STATE_KEY, type ReadingFontState } from "@biliscript/core/shared/reading-font";
 import { watchStorageKeys } from "./watch-storage-keys.js";
 
+export const READING_FONT_PROGRESS_PORT = "reading-font-progress";
+
 export function watchReadingFont(onChange: (state: ReadingFontState) => void): () => void {
   let pending = true;
   const update = (value: unknown) => {

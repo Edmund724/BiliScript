@@ -93,6 +93,7 @@ import { handleLiveVoiceFallback } from "../live/live-voice-fallback-handler.js"
 import { bgFetchJson, fetchDanmakuSegmentBytes, isBiliUrl } from "../bilibili/bg-transport.js";
 import { createHostPermissionHandlers } from "../core/host-permission-handlers.js";
 import { createReadingFontHandler } from "../core/reading-font-handler.js";
+import { READING_FONT_PROGRESS_PORT } from "../shared/reading-font.js";
 import {
   ALL_URLS_MATCH_PATTERN,
   SCREENSHOT_CAPTURE_PERMISSION_DENIED_MESSAGE
@@ -750,10 +751,13 @@ function handleCheckUpdate(_message: Msg<"check-update">, _sender: MessageSender
   withOkResponse(fetchGitHubLatestRelease(), sendResponse);
 }
 
+const readingFontProgressPorts = new Set<chrome.runtime.Port>();
 const messageHandlerTable = {
   "get-settings": handleGetSettings,
   "save-settings": handleSaveSettings,
-  "reading-font": createReadingFontHandler(hostPermissionHandlers),
+  "reading-font": createReadingFontHandler(hostPermissionHandlers, percent => {
+    for (const port of readingFontProgressPorts) safePostMessage(port, percent);
+  }),
   "agent-bridge-status": handleAgentBridgeStatus,
   "agent-bridge-connect": handleAgentBridgeConnect,
   "agent-bridge-test": handleAgentBridgeTest,
@@ -963,6 +967,11 @@ const captionPorts = new Set<chrome.runtime.Port>();
 chrome.runtime.onConnect.addListener((port) => {
   if (!isSameExtensionSender(port.sender)) {
     port.disconnect?.();
+    return;
+  }
+  if (port.name === READING_FONT_PROGRESS_PORT) {
+    readingFontProgressPorts.add(port);
+    port.onDisconnect.addListener(() => readingFontProgressPorts.delete(port));
     return;
   }
   if (port.name === LIVE_CAPTION_PORT) {

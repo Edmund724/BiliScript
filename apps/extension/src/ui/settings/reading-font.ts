@@ -1,8 +1,8 @@
 import { READING_FONT, type ReadingFontState } from "@biliscript/core/shared/reading-font";
 import { requestProviderOriginsViaBackground } from "../../core/host-permissions.js";
-import { sendRuntimeMessage } from "../../shared/messaging.js";
+import { consumeRuntimeLastError, sendRuntimeMessage } from "../../shared/messaging.js";
 import type { ReadingFontMessage } from "../../shared/messaging-protocol.js";
-import { watchReadingFont } from "../../shared/reading-font.js";
+import { READING_FONT_PROGRESS_PORT, watchReadingFont } from "../../shared/reading-font.js";
 import type { SettingsElements } from "./elements.js";
 import { bindSettingsSegments } from "./scalar-engine.js";
 
@@ -18,6 +18,26 @@ export function bindReadingFontSettings(elements: SettingsElements): () => void 
   let installed: ReadingFontState = "system";
   let previewing = false;
   let pending: ReadingFontMessage["action"] | null = null;
+  let progressPort: chrome.runtime.Port | null = null;
+
+  function watchProgress(): void {
+    const port = chrome.runtime.connect({ name: READING_FONT_PROGRESS_PORT });
+    progressPort = port;
+    download.textContent = "下载中 0%";
+    port.onMessage.addListener(percent => {
+      if (port !== progressPort || typeof percent !== "number" || !Number.isInteger(percent) || percent < 0 || percent > 100) return;
+      download.textContent = percent === 100 ? "校验中" : `下载中 ${percent}%`;
+    });
+    port.onDisconnect.addListener(() => {
+      consumeRuntimeLastError();
+      if (port === progressPort) download.textContent = "正在下载…";
+    });
+  }
+
+  function stopProgress(): void {
+    progressPort?.disconnect();
+    progressPort = null;
+  }
 
   function render(): void {
     syncChoice(installed === "misans" ? "misans" : "system", pending !== null && pending !== "preview");
@@ -48,12 +68,13 @@ export function bindReadingFontSettings(elements: SettingsElements): () => void 
     render();
     try {
       if (action === "download") {
-        download.textContent = "正在下载…";
+        download.textContent = "等待授权…";
         const permission = await requestProviderOriginsViaBackground([READING_FONT.url]);
         if (!permission.ok) {
           feedback("未获小米官网访问权限，请重试并允许访问。");
           return;
         }
+        watchProgress();
       }
       const response = await sendRuntimeMessage({ type: "reading-font", action });
       if (!response.ok) {
@@ -74,6 +95,7 @@ export function bindReadingFontSettings(elements: SettingsElements): () => void 
     } catch {
       feedback("无法连接扩展后台，请刷新页面后重试。");
     } finally {
+      stopProgress();
       pending = null;
       download.textContent = action === "download" && !status.hidden ? "重试下载" : downloadLabel;
       render();
@@ -108,9 +130,13 @@ export function bindReadingFontSettings(elements: SettingsElements): () => void 
   license.addEventListener("click", event => {
     if (event.isTrusted) void run("license");
   });
-  return watchReadingFont(value => {
+  const unwatch = watchReadingFont(value => {
     installed = value;
     previewing = false;
     render();
   });
+  return () => {
+    stopProgress();
+    unwatch();
+  };
 }
