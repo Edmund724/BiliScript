@@ -51,7 +51,7 @@ object RichMediaSandboxEngine {
     const val MAX_CAPTURE_WIDTH_PX = 2400
     const val MAX_CAPTURE_HEIGHT_PX = 4096
     private const val MIN_CAPTURE_EDGE_PX = 16
-    private const val PREWARM_TIMEOUT_MS = 10_000L
+    private const val WEBVIEW_READY_TIMEOUT_MS = 10_000L
     private const val RENDER_TIMEOUT_MS = 12_000L
     private const val VISUAL_COMMIT_TIMEOUT_MS = 140L
 
@@ -90,25 +90,6 @@ object RichMediaSandboxEngine {
         blockedExternalCount.set(0)
         rendersExecuted.set(0)
         cacheHits.set(0)
-    }
-
-    fun prewarm(context: Context) {
-        val appContext = context.applicationContext
-        engineScope.launch {
-            val ready = ensureWebViewStarted(appContext)
-            runCatching {
-                withTimeout(PREWARM_TIMEOUT_MS) { ready.await() }
-            }.onFailure { coroutineContext.ensureActive() }
-            if (renderMutex.tryLock()) {
-                try {
-                    sandboxWebView?.let { webView ->
-                        val _ = runCatching { webView.onPause() }
-                    }
-                } finally {
-                    renderMutex.unlock()
-                }
-            }
-        }
     }
 
     fun onTrimMemory(level: Int) {
@@ -240,7 +221,7 @@ object RichMediaSandboxEngine {
         val deferred = withContext(Dispatchers.Main) {
             ensureWebViewStarted(appContext)
         }
-        withTimeout(PREWARM_TIMEOUT_MS) {
+        withTimeout(WEBVIEW_READY_TIMEOUT_MS) {
             deferred.await()
         }
         return withContext(Dispatchers.Main) {
