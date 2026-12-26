@@ -217,7 +217,6 @@
   --slider-fill-color: var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255)));
   --slider-thumb-color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
   --slider-direction: to right;
-  --slider-progress: calc(progress(var(--control-value, 1), var(--attr-min, 0.25), var(--attr-max, 4)) * 100%);
 
   -webkit-appearance: none;
   appearance: none;
@@ -231,15 +230,6 @@
   border-radius: 0;
   background: transparent;
   cursor: pointer;
-}
-
-@supports not (opacity: progress(1, 0, 100)) {
-  .biliscript-rate-slider {
-    --slider-progress: calc(
-      (var(--control-value, 1) - var(--attr-min, 0.25)) /
-      (var(--attr-max, 4) - var(--attr-min, 0.25)) * 100%
-    );
-  }
 }
 
 .biliscript-rate-slider:focus-visible {

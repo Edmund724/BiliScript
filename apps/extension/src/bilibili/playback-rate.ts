@@ -1,5 +1,6 @@
 import { getRuntimeVideoElement } from "./video-probe.js";
 import { observePlayerContainer } from "./player-control-mount.js";
+import { createPlayerSlider, playerSliderArrowStep, updatePlayerSlider } from "./player-slider.js";
 import { prefersActiveReducedMotion } from "@biliscript/reader/shared/cross-doc";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { ensurePlaybackRateStyles, removePlaybackRateStyles } from "../shared/style-injector.js";
@@ -19,6 +20,7 @@ export const PLAYBACK_RATE_MAX = 8;
 export const PLAYBACK_RATE_STEP = 0.05;
 export const PLAYBACK_RATE_PRESETS = [1, 1.25, 1.5, 2, 3, 4, 8] as const;
 
+const RATE_DOUBLINGS = Math.log2(PLAYBACK_RATE_MAX / PLAYBACK_RATE_MIN);
 const NATIVE_BILI_PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 const NATIVE_RATE_EPSILON = 1e-3;
 const DEFAULT_QUICK_TOGGLE_RATE = 2;
@@ -551,21 +553,14 @@ function syncResultText(binding: HostBinding, rate: number): void {
 
 function updateBinding(binding: HostBinding, rate: number, immediate = false): void {
   const clamped = clampAndSnapRate(rate);
-  const formattedPanel = formatPanelRate(clamped);
 
   binding.valueFlow.setNumeric(clamped, formatPanelRate, {
     immediate: immediate || binding.isDraggingSlider || !binding.isOpen
   });
   binding.valueEl.setAttribute("data-active", isNormalRate(clamped) ? "false" : "true");
 
-  const sliderStr = String(clamped);
-  if (binding.sliderEl.value !== sliderStr) {
-    binding.sliderEl.value = sliderStr;
-  }
-  binding.sliderEl.setAttribute("aria-valuetext", formattedPanel);
-  binding.sliderEl.style.setProperty("--attr-min", String(PLAYBACK_RATE_MIN));
-  binding.sliderEl.style.setProperty("--attr-max", String(PLAYBACK_RATE_MAX));
-  binding.sliderEl.style.setProperty("--control-value", sliderStr);
+  const position = Math.log2(clamped / PLAYBACK_RATE_MIN) / RATE_DOUBLINGS;
+  updatePlayerSlider(binding.sliderEl, position, formatPanelRate(clamped));
 
   binding.decreaseBtn.disabled = clamped <= PLAYBACK_RATE_MIN + 0.001;
   binding.increaseBtn.disabled = clamped >= PLAYBACK_RATE_MAX - 0.001;
@@ -636,15 +631,7 @@ function createPopoverDom(): {
   decreaseBtn.setAttribute("aria-label", `降低倍速 ${PLAYBACK_RATE_STEP}x`);
   decreaseBtn.innerHTML = renderPlayerIcon("minimize", { size: 12, strokeWidth: 2 });
 
-  const sliderEl = document.createElement("input");
-  sliderEl.type = "range";
-  sliderEl.className = "biliscript-rate-slider";
-  sliderEl.min = String(PLAYBACK_RATE_MIN);
-  sliderEl.max = String(PLAYBACK_RATE_MAX);
-  sliderEl.step = String(PLAYBACK_RATE_STEP);
-  sliderEl.value = "1";
-  sliderEl.setAttribute("aria-label", "播放速度");
-  sliderEl.setAttribute("aria-valuetext", formatPanelRate(1));
+  const sliderEl = createPlayerSlider("biliscript-rate-slider", "播放速度");
 
   const increaseBtn = document.createElement("button");
   increaseBtn.type = "button";
@@ -764,16 +751,12 @@ function bindHost(host: HTMLElement): HostBinding | null {
       setPopoverOpen(binding, false, true);
       return;
     }
-    if (
-      key === "Tab" ||
-      key === "ArrowLeft" ||
-      key === "ArrowRight" ||
-      key === "ArrowUp" ||
-      key === "ArrowDown" ||
-      key === "Home" ||
-      key === "End" ||
-      key === " "
-    ) {
+    const step = playerSliderArrowStep(key);
+    if (step && e.target === sliderEl) {
+      e.preventDefault();
+      applyPlaybackRate(getCurrentRate() + step * PLAYBACK_RATE_STEP);
+    }
+    if (key === "Tab" || step || key === "Home" || key === "End" || key === " ") {
       binding.isKeyboardFocus = true;
       binding.pointerFocusPending = false;
       if (key !== "Tab") {
@@ -885,7 +868,8 @@ function bindHost(host: HTMLElement): HostBinding | null {
   scope.addListener(window, "pointercancel", endSliderDrag);
 
   scope.addListener(sliderEl, "input", () => {
-    applyPlaybackRate(Number(sliderEl.value), binding.isDraggingSlider);
+    const rate = PLAYBACK_RATE_MIN * 2 ** (sliderEl.valueAsNumber * RATE_DOUBLINGS);
+    applyPlaybackRate(rate, binding.isDraggingSlider);
   });
 
   scope.addListener(decreaseBtn, "click", (e: Event) => {

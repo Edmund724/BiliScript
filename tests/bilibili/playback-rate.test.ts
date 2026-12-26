@@ -2,10 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   LAST_PLAYBACK_RATE_STORAGE_KEY,
-  PLAYBACK_RATE_MAX,
-  PLAYBACK_RATE_MIN,
   PLAYBACK_RATE_PRESETS,
-  PLAYBACK_RATE_STEP,
   startPlaybackRateButtons,
   stopPlaybackRateButtons
 } from "../../apps/extension/src/bilibili/playback-rate.js";
@@ -71,10 +68,8 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     expect(popover?.querySelector(".biliscript-rate-title")?.textContent).toBe("播放速度");
 
     const slider = popover?.querySelector<HTMLInputElement>(".biliscript-rate-slider");
-    expect(slider?.min).toBe(String(PLAYBACK_RATE_MIN));
-    expect(slider?.max).toBe(String(PLAYBACK_RATE_MAX));
-    expect(slider?.step).toBe(String(PLAYBACK_RATE_STEP));
-    expect(slider?.value).toBe("1");
+    expect(slider?.valueAsNumber).toBe(0.4);
+    expect(slider?.getAttribute("aria-valuetext")).toBe("1.00x");
 
     const presets = Array.from(popover?.querySelectorAll<HTMLButtonElement>(".biliscript-rate-preset") ?? []);
     expect(presets.map((btn) => Number(btn.dataset.ratePreset))).toEqual([...PLAYBACK_RATE_PRESETS]);
@@ -106,13 +101,43 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     decreaseBtn.click();
     expect(video.playbackRate).toBe(3);
 
-    slider.value = "2.25";
+    slider.value = "0.634";
     slider.dispatchEvent(new Event("input", { bubbles: true }));
     expect(video.playbackRate).toBe(2.25);
     expect(valueEl.textContent).toBe("2.25x");
     expect(slider.getAttribute("aria-valuetext")).toBe("2.25x");
-    expect(slider.style.getPropertyValue("--control-value")).toBe("2.25");
+    expect(slider.valueAsNumber).toBeCloseTo(0.633985, 5);
     expect(nativeResult.textContent).toBe("2.25x");
+  });
+
+  it.each([
+    [0, 0.25],
+    [0.2, 0.5],
+    [0.4, 1],
+    [0.6, 2],
+    [0.8, 4],
+    [1, 8]
+  ])("滑轨位置 %s 对应 %s 倍速，每段等距翻倍", (position, rate) => {
+    startPlaybackRateButtons();
+    const slider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
+    slider.valueAsNumber = position;
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(video.playbackRate).toBe(rate);
+    expect(slider.style.getPropertyValue("--slider-progress")).toBe(`${position * 100}%`);
+  });
+
+  it("方向键在对数滑轨两端仍按 0.05x 调节", () => {
+    startPlaybackRateButtons();
+    const slider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
+    video.playbackRate = 8;
+    video.dispatchEvent(new Event("ratechange"));
+    slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    expect(video.playbackRate).toBe(7.95);
+    expect(slider.getAttribute("aria-valuetext")).toBe("7.95x");
+    video.playbackRate = 0.25;
+    video.dispatchEvent(new Event("ratechange"));
+    slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(video.playbackRate).toBe(0.3);
   });
 
   it("单击底栏倍速入口可在 1.0x 与上次非 1x 倍速间一键切换，且边界处禁用 -/+ 按钮", () => {
@@ -142,7 +167,7 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     nativeRateBtn.click();
     expect(video.playbackRate).toBe(8);
 
-    slider.value = "0.25";
+    slider.value = "0";
     slider.dispatchEvent(new Event("input", { bubbles: true }));
     expect(decreaseBtn.disabled).toBe(true);
     expect(increaseBtn.disabled).toBe(false);
@@ -159,13 +184,13 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     expect(video.playbackRate).toBe(1.5);
     expect(nativeResult.textContent).toBe("1.5x");
     expect(valueEl.textContent).toBe("1.50x");
-    expect(slider.value).toBe("1.5");
+    expect(slider.valueAsNumber).toBeCloseTo(0.516993, 5);
 
     video.src = "blob:https://www.bilibili.com/quality-switch-1";
     video.dispatchEvent(new Event("loadedmetadata"));
     expect(video.playbackRate).toBe(1.5);
     expect(nativeResult.textContent).toBe("1.5x");
-    expect(slider.value).toBe("1.5");
+    expect(slider.valueAsNumber).toBeCloseTo(0.516993, 5);
 
     const preset3 = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-preset="3"]')!;
     preset3.click();
@@ -175,7 +200,7 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     video.dispatchEvent(new Event("loadedmetadata"));
     expect(video.playbackRate).toBe(3);
     expect(nativeResult.textContent).toBe("3.0x");
-    expect(slider.value).toBe("3");
+    expect(slider.valueAsNumber).toBeCloseTo(0.716993, 5);
 
     video.setAttribute("src", "https://example.com/video3.mp4");
     await Promise.resolve();
@@ -196,7 +221,7 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     startPlaybackRateButtons();
 
     const slider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
-    slider.value = "3.5";
+    slider.value = "0.76";
     slider.dispatchEvent(new Event("input", { bubbles: true }));
     expect(video.playbackRate).toBe(3.5);
 
@@ -206,7 +231,7 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
 
     startPlaybackRateButtons();
     const nextSlider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
-    nextSlider.value = "0.35";
+    nextSlider.value = "0.1";
     nextSlider.dispatchEvent(new Event("input", { bubbles: true }));
     expect(video.playbackRate).toBe(0.35);
 

@@ -448,9 +448,9 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
     waapi.clear();
     slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     clockMs += 300;
-    slider.value = "2.5";
+    slider.value = "0.8";
     slider.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(valueEl.textContent).toBe("2.50x");
+    expect(valueEl.textContent).toBe("4.00x");
     expect(waapi.recorded).toHaveLength(0);
   });
 

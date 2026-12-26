@@ -154,7 +154,6 @@
   --slider-fill-color: var(--volume-fill-color, var(--bpx-fn-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255))));
   --slider-thumb-color: var(--volume-thumb-color, var(--bpx-fn-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255))));
   --slider-direction: to right;
-  --slider-progress: calc(progress(var(--control-value, 100), 0, 200) * 100%);
 
   position: absolute;
   left: 50%;
@@ -175,12 +174,6 @@
 
 #live-player .control-area .volume[data-biliscript-volume-enhanced="true"] .biliscript-volume-slider {
   --slider-track-color: transparent;
-}
-
-@supports not (opacity: progress(1, 0, 100)) {
-  .biliscript-volume-slider {
-    --slider-progress: calc(var(--control-value, 100) / 200 * 100%);
-  }
 }
 
 .biliscript-volume-slider:focus-visible {

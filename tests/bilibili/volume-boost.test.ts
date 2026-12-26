@@ -4,7 +4,6 @@ import { setupEnvironment } from "../setup.js";
 
 let LAST_VOLUME_STORAGE_KEY: string;
 let VOLUME_BOOST_MAX: number;
-let VOLUME_BOOST_MIN: number;
 let startVolumeBoost: () => void;
 let stopVolumeBoost: () => void;
 
@@ -142,10 +141,20 @@ function createLivePlayer(): {
   return { host, nativePanel, video };
 }
 
-function setSliderValue(host: HTMLElement, value: number): void {
+function setSliderPosition(host: HTMLElement, position: number): void {
   const slider = host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!;
-  slider.value = String(value);
+  slider.valueAsNumber = position;
   slider.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function setSliderValue(host: HTMLElement, percent: number): void {
+  setSliderPosition(host, Math.sqrt(percent / VOLUME_BOOST_MAX));
+}
+
+function expectSliderVolume(host: HTMLElement, percent: number): void {
+  const slider = host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!;
+  expect(slider.valueAsNumber).toBeCloseTo(Math.sqrt(percent / VOLUME_BOOST_MAX), 5);
+  expect(slider.getAttribute("aria-valuetext")).toBe(`${percent}%`);
 }
 
 function notifyVolumeChange(video: HTMLVideoElement, nextVolume: number): void {
@@ -175,7 +184,6 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     const volumeBoost = await import("../../apps/extension/src/bilibili/volume-boost.js");
     LAST_VOLUME_STORAGE_KEY = volumeBoost.LAST_VOLUME_STORAGE_KEY;
     VOLUME_BOOST_MAX = volumeBoost.VOLUME_BOOST_MAX;
-    VOLUME_BOOST_MIN = volumeBoost.VOLUME_BOOST_MIN;
     startVolumeBoost = volumeBoost.startVolumeBoost;
     stopVolumeBoost = volumeBoost.stopVolumeBoost;
   });
@@ -211,10 +219,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     expect(popover.querySelector(".biliscript-volume-value")?.textContent).toBe("100");
 
     const slider = popover.querySelector<HTMLInputElement>(".biliscript-volume-slider")!;
-    expect(slider.min).toBe(String(VOLUME_BOOST_MIN));
-    expect(slider.max).toBe(String(VOLUME_BOOST_MAX));
-    expect(slider.step).toBe("1");
-    expect(slider.value).toBe("100");
+    expect(slider.valueAsNumber).toBeCloseTo(0.707107, 5);
     expect(slider.getAttribute("aria-label")).toBe("音量");
     expect(slider.getAttribute("aria-valuetext")).toBe("100%");
     expect(video.volume).toBe(1);
@@ -233,21 +238,25 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     expect(video.volume).toBe(1);
   });
 
-  it("滑块与实时读数按 0–200 线性映射，超过 100 才创建 Web Audio 增益节点", () => {
+  it("滑轨按平方曲线映射到 0–200%，超过 100% 才创建 Web Audio 增益节点", () => {
     const { host, video } = createVodPlayer();
     startVolumeBoost();
 
     const slider = host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!;
     const valueEl = host.querySelector<HTMLElement>(".biliscript-volume-value")!;
 
-    setSliderValue(host, 50);
+    setSliderPosition(host, 0.2);
+    expect(video.volume).toBeCloseTo(0.08, 5);
+    setSliderPosition(host, 0.5);
     expect(video.volume).toBeCloseTo(0.5, 5);
     expect(valueEl.textContent).toBe("50");
     expect(slider.getAttribute("aria-valuetext")).toBe("50%");
-    expect(slider.style.getPropertyValue("--control-value")).toBe("50");
+    expect(slider.style.getPropertyValue("--slider-progress")).toBe("50%");
+    setSliderPosition(host, 0.707);
+    expect(video.volume).toBe(1);
     expect(FakeAudioContext.instances).toHaveLength(0);
 
-    setSliderValue(host, 150);
+    setSliderPosition(host, 0.866);
     const context = getFakeContext();
     expect(video.volume).toBe(1);
     expect(valueEl.textContent).toBe("150");
@@ -258,7 +267,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     expect(context.sources[0]?.node.connect).toHaveBeenCalledWith(context.gains[0]);
     expect(context.gains[0]?.connect).toHaveBeenCalledWith(context.destination);
 
-    setSliderValue(host, 200);
+    setSliderPosition(host, 1);
     expect(video.volume).toBe(1);
     expect(context.gains[0]?.gain.value).toBe(2);
 
@@ -267,10 +276,35 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     expect(context.gains[0]?.gain.value).toBe(1);
     expect(context.createMediaElementSource).toHaveBeenCalledTimes(1);
 
-    setSliderValue(host, 0);
+    setSliderPosition(host, 0);
     expect(video.volume).toBe(0);
     expect(valueEl.textContent).toBe("0");
     expect(slider.value).toBe("0");
+  });
+
+  it("方向键跨越原声音量上限时每次调节一个百分点", () => {
+    const { host, video } = createLivePlayer();
+    startVolumeBoost();
+    const slider = host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!;
+    slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    expectSliderVolume(host, 101);
+    expect(getFakeContext().gains[0]?.gain.value).toBe(1.01);
+    slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expectSliderVolume(host, 100);
+    expect(getFakeContext().gains[0]?.gain.value).toBe(1);
+    expect(video.volume).toBe(1);
+  });
+
+  it("静音时按向下键保留解除静音后的音量和记忆", () => {
+    const { host, video } = createLivePlayer();
+    startVolumeBoost();
+    setSliderValue(host, 150);
+    notifyMuted(video, true);
+    const slider = host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!;
+    slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    notifyMuted(video, false);
+    expectSliderVolume(host, 150);
+    expect(storage.store[LAST_VOLUME_STORAGE_KEY]).toBe(150);
   });
 
   it("保留 VOD 原生图标点击音量切换，面板内交互不冒泡触发宿主点击", () => {
@@ -295,13 +329,13 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     host.click();
     expect(hostClickCount).toBe(1);
     expect(video.volume).toBe(0);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("0");
+    expectSliderVolume(host, 0);
     expect(context.gains[0]?.gain.value).toBe(1.5);
 
     host.click();
     expect(hostClickCount).toBe(2);
     expect(video.volume).toBe(1);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("150");
+    expectSliderVolume(host, 150);
     expect(host.querySelector(".biliscript-volume-value")?.textContent).toBe("150");
 
     const popover = host.querySelector<HTMLElement>(".biliscript-volume-popover")!;
@@ -311,7 +345,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     setSliderValue(host, 155);
     expect(hostClickCount).toBe(2);
     expect(video.volume).toBe(1);
-    expect(slider.value).toBe("155");
+    expectSliderVolume(host, 155);
   });
 
   it("保留直播原生图标静音切换，静音时读数与滑块归 0，调整音量会解除静音", () => {
@@ -329,12 +363,12 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     host.click();
     expect(hostClickCount).toBe(1);
     expect(video.muted).toBe(true);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("0");
+    expectSliderVolume(host, 0);
     expect(host.querySelector<HTMLElement>(".biliscript-volume-value")!.textContent).toBe("0");
 
     setSliderValue(host, 155);
     expect(video.muted).toBe(false);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("155");
+    expectSliderVolume(host, 155);
     expect(hostClickCount).toBe(1);
 
     host.click();
@@ -391,7 +425,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     const beforeSources = getFakeContext().createMediaElementSource.mock.calls.length;
 
     startVolumeBoost();
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("150");
+    expectSliderVolume(host, 150);
     expect(host.querySelector(".biliscript-volume-value")?.textContent).toBe("150");
     expect(nextVideo.volume).toBe(1);
     expect(getFakeContext().createMediaElementSource.mock.calls.length).toBe(beforeSources + 1);
@@ -399,7 +433,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
 
     await Promise.resolve();
     await Promise.resolve();
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("150");
+    expectSliderVolume(host, 150);
   });
 
   it("localStorage 被清空时从 chrome.storage.local 恢复音量，并在同页重新应用", async () => {
@@ -414,7 +448,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
 
     expect(storage.get).toHaveBeenCalledWith(LAST_VOLUME_STORAGE_KEY);
     expect(video.volume).toBeCloseTo(0.65, 5);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("65");
+    expectSliderVolume(host, 65);
     expect(window.localStorage.getItem("biliscript:last-volume")).toBe("65");
   });
 
@@ -440,7 +474,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("180");
+    expectSliderVolume(host, 180);
     expect(host.querySelector(".biliscript-volume-value")?.textContent).toBe("180");
   });
 
@@ -452,14 +486,14 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
 
     notifyVolumeChange(video, 0.5);
     expect(getFakeContext().gains[0]?.gain.value).toBe(1.5);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("75");
+    expectSliderVolume(host, 75);
     expect(host.querySelector(".biliscript-volume-value")?.textContent).toBe("75");
     expect(storage.store[LAST_VOLUME_STORAGE_KEY]).toBe(150);
     expect(window.localStorage.getItem("biliscript:last-volume")).toBe("150");
     expect(storage.set).not.toHaveBeenCalled();
 
     notifyVolumeChange(video, 1);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("150");
+    expectSliderVolume(host, 150);
     expect(host.querySelector(".biliscript-volume-value")?.textContent).toBe("150");
   });
 
@@ -471,7 +505,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
 
     expect(video.volume).toBe(1);
     expect(getFakeContext().gains.at(-1)?.gain.value).toBe(1.25);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("125");
+    expectSliderVolume(host, 125);
     expect(host.querySelector(".biliscript-volume-value")?.textContent).toBe("125");
   });
 
@@ -485,7 +519,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     expect(video.volume).toBe(1);
     expect(context.createMediaElementSource).not.toHaveBeenCalled();
     expect(context.sources).toHaveLength(0);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("100");
+    expectSliderVolume(host, 100);
 
     document.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     await Promise.resolve();
@@ -494,7 +528,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     expect(context.resume).toHaveBeenCalled();
     expect(context.createMediaElementSource).toHaveBeenCalledWith(video);
     expect(context.gains[0]?.gain.value).toBe(1.5);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("150");
+    expectSliderVolume(host, 150);
   });
 
   it("恢复超过 100% 记忆时若 AudioContext 挂起，视频 play 事件尝试恢复并接入增益", async () => {
@@ -513,7 +547,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     expect(context.resume).toHaveBeenCalled();
     expect(context.createMediaElementSource).toHaveBeenCalledWith(video);
     expect(context.gains[0]?.gain.value).toBe(1.5);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("150");
+    expectSliderVolume(host, 150);
   });
 
   it("切换视频时旧元素增益归一并为新视频恢复记忆音量", async () => {
@@ -535,7 +569,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     expect(getFakeContext().createMediaElementSource.mock.calls.length).toBe(beforeSources + 1);
     expect(nextVideo.volume).toBe(1);
     expect(getFakeContext().gains.at(-1)?.gain.value).toBe(1.5);
-    expect(host.querySelector<HTMLInputElement>(".biliscript-volume-slider")!.value).toBe("150");
+    expectSliderVolume(host, 150);
   });
 
   it("停止音量增强时移除面板与增强标记，恢复基础音量并保留已接管的音频节点为 1x 增益", () => {

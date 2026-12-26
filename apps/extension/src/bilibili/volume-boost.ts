@@ -1,4 +1,5 @@
 import { getRuntimeVideoElement } from "./video-probe.js";
+import { createPlayerSlider, playerSliderArrowStep, updatePlayerSlider } from "./player-slider.js";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { ensureVolumeBoostStyles, removeVolumeBoostStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -442,12 +443,7 @@ function updateBinding(binding: HostBinding, percent: number): void {
     binding.valueEl.textContent = label;
   }
 
-  const sliderStr = String(percent);
-  if (binding.sliderEl.value !== sliderStr) {
-    binding.sliderEl.value = sliderStr;
-  }
-  binding.sliderEl.setAttribute("aria-valuetext", `${percent}%`);
-  binding.sliderEl.style.setProperty("--control-value", sliderStr);
+  updatePlayerSlider(binding.sliderEl, Math.sqrt(percent / VOLUME_BOOST_MAX), `${percent}%`);
 }
 
 function setAllBindingsStatus(message: string): void {
@@ -498,15 +494,7 @@ function createPopoverDom(): {
   const sliderWrap = document.createElement("div");
   sliderWrap.className = "biliscript-volume-slider-wrap";
 
-  const sliderEl = document.createElement("input");
-  sliderEl.type = "range";
-  sliderEl.className = "biliscript-volume-slider";
-  sliderEl.min = String(VOLUME_BOOST_MIN);
-  sliderEl.max = String(VOLUME_BOOST_MAX);
-  sliderEl.step = "1";
-  sliderEl.value = "100";
-  sliderEl.setAttribute("aria-label", "音量");
-  sliderEl.setAttribute("aria-valuetext", "100%");
+  const sliderEl = createPlayerSlider("biliscript-volume-slider", "音量");
   sliderEl.setAttribute("aria-orientation", "vertical");
 
   sliderWrap.appendChild(sliderEl);
@@ -581,16 +569,15 @@ function bindHost(host: HTMLElement): HostBinding | null {
       setPopoverOpen(binding, false);
       return;
     }
-    if (
-      key === "Tab" ||
-      key === "ArrowLeft" ||
-      key === "ArrowRight" ||
-      key === "ArrowUp" ||
-      key === "ArrowDown" ||
-      key === "Home" ||
-      key === "End" ||
-      key === " "
-    ) {
+    const step = playerSliderArrowStep(key);
+    if (step && e.target === sliderEl) {
+      e.preventDefault();
+      const nextPercent = getEffectivePercent(getVideo()) + step;
+      if (nextPercent >= VOLUME_BOOST_MIN && nextPercent <= VOLUME_BOOST_MAX) {
+        applyUserVolume(nextPercent);
+      }
+    }
+    if (key === "Tab" || step || key === "Home" || key === "End" || key === " ") {
       binding.isKeyboardFocus = true;
       binding.pointerFocusPending = false;
       if (key !== "Tab") {
@@ -696,7 +683,7 @@ function bindHost(host: HTMLElement): HostBinding | null {
   scope.addListener(window, "pointercancel", endSliderDrag);
 
   scope.addListener(sliderEl, "input", () => {
-    applyUserVolume(Number(sliderEl.value));
+    applyUserVolume(VOLUME_BOOST_MAX * sliderEl.valueAsNumber ** 2);
   });
 
   hostBindings.set(host, binding);
