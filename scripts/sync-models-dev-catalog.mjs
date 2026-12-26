@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_SOURCE, UPSTREAM_PROVIDERS } from "./models-dev-upstream-providers.mjs";
+import { DEFAULT_SOURCE, LIMITS_MODULE, renderModelLimits, UPSTREAM_PROVIDERS } from "./models-dev-upstream-providers.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MODULE_FILE = "packages/core/src/ai/catalog/models-dev-catalog.generated.ts";
@@ -287,6 +287,9 @@ async function main() {
   });
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   fs.writeFileSync(outputPath, output);
+  if (outputPath === path.resolve(rootDir, MODULE_FILE)) {
+    fs.writeFileSync(path.resolve(rootDir, LIMITS_MODULE), renderModelLimits(upstreams));
+  }
 
   const bytes = Buffer.byteLength(output);
   const lines = summaryLines({

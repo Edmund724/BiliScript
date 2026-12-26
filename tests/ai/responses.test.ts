@@ -115,10 +115,10 @@ describe("Responses 平台请求", () => {
   it("输出达到上限时保留用量并禁止执行不完整的工具调用", async () => {
     const response = await streamResponse(stream({ type: "response.incomplete", response: {
       incomplete_details: { reason: "max_output_tokens" }, output: [call],
-      usage: { input_tokens: 20, output_tokens: 16, output_tokens_details: { reasoning_tokens: 12 } }
+      usage: { input_tokens: 20, input_tokens_details: { cached_tokens: 10 }, output_tokens: 16, output_tokens_details: { reasoning_tokens: 12 } }
     } }));
     await expect(resolveAdapter(protocol).drainStream(response, {})).resolves.toEqual({
-      content: "", finishReason: "length", toolCalls: [], usage: { inputTokens: 20, outputTokens: 16, reasoningTokens: 12 }
+      content: "", finishReason: "length", toolCalls: [], usage: { contextInputTokens: 20, inputTokens: 20, outputTokens: 16, reasoningTokens: 12 }
     });
   });
 

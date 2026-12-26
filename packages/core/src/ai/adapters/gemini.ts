@@ -99,6 +99,7 @@ export function parseGeminiUsage(metadata: unknown): ChatUsage | undefined {
 
   const usage: ChatUsage = {};
   if (inputTokens > 0 || promptTokenCount > 0) usage.inputTokens = inputTokens;
+  if (promptTokenCount > 0) usage.contextInputTokens = promptTokenCount;
   if (outputTokens > 0 || candidatesTokenCount > 0) usage.outputTokens = outputTokens;
   if (thoughtsTokenCount !== undefined) usage.reasoningTokens = thoughtsTokenCount;
   return Object.keys(usage).length > 0 ? usage : undefined;

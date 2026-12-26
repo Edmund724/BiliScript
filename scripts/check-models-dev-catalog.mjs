@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_SOURCE, UPSTREAM_PROVIDERS } from "./models-dev-upstream-providers.mjs";
+import { DEFAULT_SOURCE, LIMITS_MODULE, renderModelLimits, UPSTREAM_PROVIDERS } from "./models-dev-upstream-providers.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -1225,6 +1225,10 @@ async function main() {
   }
 
   const catalogModule = parseCatalogModule(readTextFile(options.catalog), options.catalog);
+  if (path.resolve(rootDir, options.catalog) === path.resolve(rootDir, CATALOG_MODULE) &&
+      normalizeEol(readTextFile(LIMITS_MODULE)) !== renderModelLimits(catalogModule.upstreams)) {
+    fail("运行时模型窗口与目录快照不一致，请运行 pnpm catalog:sync:upstream 重新生成。");
+  }
   const assignmentsModule = parseAssignmentsModule(readTextFile(options.assignments), options.assignments);
   const profileSources = loadProfileSources(options.profiles);
   const profiles = parseProfilesModule(readTextFile(options.profiles), options.profiles, profileSources);

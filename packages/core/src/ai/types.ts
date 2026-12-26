@@ -168,6 +168,7 @@ export type ChatMessage =
 
 export interface ChatUsage {
   inputTokens?: number;
+  contextInputTokens?: number;
   outputTokens?: number;
   reasoningTokens?: number;
 }

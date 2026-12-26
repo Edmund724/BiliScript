@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { staticImportersOf, walkExtensionFiles } from "../helpers/static-imports.js";
 import { NO_CATALOG_PRESETS, PRESETS } from "@biliscript/core/settings/presets";
 import { lookupCatalogMeta, resolveCatalogProvider } from "@biliscript/core/ai/model-catalog";
+import { resolveModelLimits } from "@biliscript/core/ai/model-limits";
 import {
   UPSTREAM_CATALOG,
   UPSTREAM_CATALOG_SOURCE,
@@ -16,7 +17,7 @@ const EXTENSION_SRC_DIR = "apps/extension/src";
 const CORE_SRC_DIR = "packages/core/src";
 const UPSTREAM_GENERATED_MODULE = "packages/core/src/ai/catalog/models-dev-catalog.generated.ts";
 const THINKING_GENERATED_MODULE = "packages/core/src/ai/catalog/models-dev-thinking.generated.ts";
-const MODEL_CATALOG_MODULE = "packages/core/src/ai/model-catalog.ts";
+const CATALOG_IDENTITY_MODULE = "packages/core/src/ai/catalog-identity.ts";
 
 const EXPECTED_CATALOG_PROVIDERS: ReadonlyArray<readonly [string, string]> = [
   ["modelscope", "modelscope"],
@@ -81,7 +82,7 @@ describe("models.dev 上游目录产物（10 号票起的 UI 数据源）", () =
       build.indexOf("function assertBackgroundStaticGraphSlim")
     );
     expect(list).toContain("models-dev-catalog\\.generated\\.ts");
-    for (const other of ["models-dev-thinking\\.generated\\.ts", "model-catalog\\.ts"]) {
+    for (const other of ["models-dev-thinking\\.generated\\.ts", "models-dev-limits\\.generated\\.ts", "model-catalog\\.ts", "model-limits\\.ts"]) {
       expect(list).toContain(other);
     }
   });
@@ -186,10 +187,10 @@ describe("查表（10 号票：精确 → 折叠大小写 → 别名表）", () 
       "@biliscript/core/" + relative(CORE_SRC_DIR, THINKING_GENERATED_MODULE).split(sep).join("/")
     ]);
     expect(sourceFilesReferencing(/MODEL_ID_ALIASES/)).toEqual([
-      "@biliscript/core/ai/catalog/models-dev-thinking.generated.ts",
-      "@biliscript/core/ai/model-catalog.ts"
+      "@biliscript/core/ai/catalog-identity.ts",
+      "@biliscript/core/ai/catalog/models-dev-thinking.generated.ts"
     ]);
-    const consumer = readFileSync(MODEL_CATALOG_MODULE, "utf8");
+    const consumer = readFileSync(CATALOG_IDENTITY_MODULE, "utf8");
     expect(consumer).toMatch(/import \{ MODEL_ID_ALIASES \} from "\.\/catalog\/models-dev-thinking\.generated\.js"/);
     expect(consumer).not.toMatch(/localId\s*:/);
     const keys = MODEL_ID_ALIASES.map((alias) => `${alias.provider}\u0000${alias.localId}`);
@@ -216,6 +217,23 @@ describe("查表（10 号票：精确 → 折叠大小写 → 别名表）", () 
     expect(resolveCatalogProvider(undefined, undefined)).toBeNull();
     expect(lookupCatalogMeta("custom", "", "mimo-v2.5")).toBeNull();
     expect(lookupCatalogMeta("deepseek", "", "   ")).toBeNull();
+  });
+});
+
+describe("对话请求的模型窗口", () => {
+  it("按预设、模型别名和主机匹配同一份窗口数据", () => {
+    expect(resolveModelLimits({ presetId: "deepseek", model: "DEEPSEEK-V4-PRO" }))
+      .toEqual({ contextWindow: 1048576, maxTokens: 393216 });
+    expect(resolveModelLimits({ presetId: "moonshot", model: "kimi-k3" }))
+      .toEqual(expect.objectContaining({ contextWindow: UPSTREAM_CATALOG["kimi-code-plan-cn"].k3.contextWindow }));
+    expect(resolveModelLimits({ baseUrl: "https://api.minimaxi.com/anthropic", model: "minimax-m2" }))
+      .toEqual(expect.objectContaining({ contextWindow: UPSTREAM_CATALOG["minimax-cn"]["MiniMax-M2"].contextWindow }));
+  });
+
+  it("无效窗口、未知平台和不存在的模型均留给预算策略处理", () => {
+    expect(resolveModelLimits({ presetId: "openai", model: "gpt-image-2" })).toBeUndefined();
+    expect(resolveModelLimits({ presetId: "custom", baseUrl: "https://example.org", model: "deepseek-v4-pro" })).toBeUndefined();
+    expect(resolveModelLimits({ presetId: "deepseek", model: "constructor" })).toBeUndefined();
   });
 });
 

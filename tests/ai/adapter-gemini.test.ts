@@ -342,6 +342,7 @@ describe("geminiAdapter: parseGeminiUsage", () => {
       thoughtsTokenCount: 20
     });
     expect(usage).toEqual({
+      contextInputTokens: 100,
       inputTokens: 70,
       outputTokens: 70,
       reasoningTokens: 20
@@ -358,7 +359,7 @@ describe("geminiAdapter: drainStream SSE 解析", () => {
       }),
       geminiSseData({
         candidates: [{ content: { parts: [{ text: " world!" }] }, finishReason: "STOP" }],
-        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 }
+        usageMetadata: { promptTokenCount: 10, cachedContentTokenCount: 10, candidatesTokenCount: 5 }
       })
     ]);
 
@@ -368,7 +369,7 @@ describe("geminiAdapter: drainStream SSE 解析", () => {
 
     expect(result.content).toBe("Hello world!");
     expect(result.finishReason).toBe("stop");
-    expect(result.usage).toEqual({ inputTokens: 10, outputTokens: 5 });
+    expect(result.usage).toEqual({ contextInputTokens: 10, inputTokens: 0, outputTokens: 5 });
     expect(events).toEqual([
       { type: "token", data: "Hello" },
       { type: "token", data: " world!" }
@@ -415,7 +416,7 @@ describe("geminiAdapter: parseResponse 非流式解析", () => {
 
     expect(result.content).toBe("Non-streaming answer");
     expect(result.finishReason).toBe("stop");
-    expect(result.usage).toEqual({ inputTokens: 20, outputTokens: 15 });
+    expect(result.usage).toEqual({ contextInputTokens: 20, inputTokens: 20, outputTokens: 15 });
   });
 
   it("错误 envelope 抛出 detail", () => {
@@ -544,7 +545,7 @@ describe("geminiAdapter: thought 块与 thoughtSignature 保留与回放", () =>
 
     expect(result.content).toBe("Answer start and finish.");
     expect(result.finishReason).toBe("stop");
-    expect(result.usage).toEqual({ inputTokens: 10, outputTokens: 20, reasoningTokens: 5 });
+    expect(result.usage).toEqual({ contextInputTokens: 10, inputTokens: 10, outputTokens: 20, reasoningTokens: 5 });
     expect(events).toEqual([
       { type: "reasoning", data: "Thinking process..." },
       { type: "token", data: "Answer start " },

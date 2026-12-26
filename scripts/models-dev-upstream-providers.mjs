@@ -100,7 +100,7 @@ function buildUpstreamProviders() {
   if (unlisted.length > 0) {
     throw new Error(
       `models-dev-upstream-providers: ${PRESETS_MODULE} 里登记了 catalogProvider 但不在 UPSTREAM_PRESET_ORDER 的 preset：` +
-        `${unlisted.join(", ")} —— 新增 preset 必须进序，否则它会静默缺席两份产物。`
+        `${unlisted.join(", ")} —— 请补充新增预设，以便生成全部目录数据。`
     );
   }
   if (new Set(UPSTREAM_PRESET_ORDER).size !== UPSTREAM_PRESET_ORDER.length) {
@@ -110,3 +110,21 @@ function buildUpstreamProviders() {
 }
 
 export const UPSTREAM_PROVIDERS = buildUpstreamProviders();
+
+export const LIMITS_MODULE = "packages/core/src/ai/catalog/models-dev-limits.generated.ts";
+
+export function renderModelLimits(upstreams) {
+  const blocks = upstreams.map(({ id, models }) => {
+    const rows = Object.entries(models)
+      .filter(([, model]) => model.contextWindow > 0 && model.maxTokens > 0)
+      .map(([key, model]) => `    ${JSON.stringify(key)}: [${model.contextWindow}, ${model.maxTokens}],`);
+    return `  ${JSON.stringify(id)}: {\n${rows.join("\n")}\n  },`;
+  });
+  return `// 由 pnpm catalog:sync:upstream 从 models.dev 快照生成。
+type Limits = readonly [contextWindow: number, maxTokens: number];
+
+export const MODEL_LIMITS: Readonly<Record<string, Readonly<Record<string, Limits>>>> = {
+${blocks.join("\n")}
+};
+`;
+}

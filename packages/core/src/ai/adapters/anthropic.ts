@@ -233,20 +233,27 @@ function mapStopReason(reason: string): string {
   }
 }
 
-function usageTokenCount(container: unknown, field: "input_tokens" | "output_tokens"): number | undefined {
+function usageTokenCount(
+  container: unknown,
+  field: "input_tokens" | "output_tokens" | "cache_read_input_tokens" | "cache_creation_input_tokens"
+): number | undefined {
   if (!isRecord(container)) return undefined;
   const value = container[field];
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function usageFromContainer(container: unknown): ChatUsage | undefined {
+function inputUsage(container: unknown): ChatUsage | undefined {
   const inputTokens = usageTokenCount(container, "input_tokens");
+  if (inputTokens == null) return undefined;
+  const read = usageTokenCount(container, "cache_read_input_tokens") ?? 0;
+  const written = usageTokenCount(container, "cache_creation_input_tokens") ?? 0;
+  return { inputTokens, contextInputTokens: inputTokens + read + written };
+}
+
+function usageFromContainer(container: unknown): ChatUsage | undefined {
+  const input = inputUsage(container);
   const outputTokens = usageTokenCount(container, "output_tokens");
-  if (inputTokens == null && outputTokens == null) return undefined;
-  return {
-    ...(inputTokens != null ? { inputTokens } : {}),
-    ...(outputTokens != null ? { outputTokens } : {})
-  };
+  return outputTokens == null ? input : { ...input, outputTokens };
 }
 
 export const anthropicAdapter: ProtocolAdapter = {
@@ -332,6 +339,7 @@ export const anthropicAdapter: ProtocolAdapter = {
     let content = "";
     let finishReason: string | null = null;
     let usage: ChatUsage | undefined;
+    let cumulativeUsage: Record<string, unknown> = {};
     const fragments = new Map<number, { id: string; name: string; args: string }>();
     const serverToolFragments = new Map<number, { name: string; query: string; args: string }>();
     const nativeSources: NormalizedSearchResult[] = [];
@@ -438,12 +446,18 @@ export const anthropicAdapter: ProtocolAdapter = {
           }
           const outputTokens = usageTokenCount(parsed.usage, "output_tokens");
           if (outputTokens != null) usage = { ...usage, outputTokens };
+          if (isRecord(parsed.usage)) {
+            cumulativeUsage = { ...cumulativeUsage, ...parsed.usage };
+            const contextInputTokens = inputUsage(cumulativeUsage)?.contextInputTokens;
+            if (contextInputTokens != null) usage = { ...usage, contextInputTokens };
+          }
           break;
         }
         case "message_start": {
           const message = isRecord(parsed.message) ? parsed.message : null;
-          const inputTokens = usageTokenCount(message?.usage, "input_tokens");
-          if (inputTokens != null) usage = { ...usage, inputTokens };
+          if (isRecord(message?.usage)) cumulativeUsage = message.usage;
+          const input = inputUsage(cumulativeUsage);
+          if (input) usage = { ...usage, ...input };
           break;
         }
         case "error": {

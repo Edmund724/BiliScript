@@ -44,11 +44,12 @@ describe("openai 非流式 parseResponse（json.usage 映射）", () => {
       choices: [{ message: { content: "ok" }, finish_reason: "stop" }],
       usage: {
         prompt_tokens: 1234,
+        prompt_tokens_details: { cached_tokens: 200 },
         completion_tokens: 567,
         completion_tokens_details: { reasoning_tokens: 89 }
       }
     });
-    expect(result.usage).toEqual({ inputTokens: 1234, outputTokens: 567, reasoningTokens: 89 });
+    expect(result.usage).toEqual({ contextInputTokens: 1234, inputTokens: 1234, outputTokens: 567, reasoningTokens: 89 });
     expect(result.content).toBe("ok");
     expect(result.toolCalls).toEqual([]);
     expect(result.finishReason).toBe("stop");
@@ -83,25 +84,25 @@ describe("openai 非流式 parseResponse（json.usage 映射）", () => {
         choices: [],
         usage: { prompt_tokens: 10, completion_tokens_details: { reasoning_tokens: null } }
       }).usage
-    ).toEqual({ inputTokens: 10 });
+    ).toEqual({ contextInputTokens: 10, inputTokens: 10 });
   });
 
   it("completion_tokens_details 形状不符（缺失 / 非对象 / reasoning_tokens 非数）→ reasoningTokens 缺省", () => {
     expect(openaiAdapter.parseResponse({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 20 } }).usage).toEqual({
-      inputTokens: 10,
+      contextInputTokens: 10, inputTokens: 10,
       outputTokens: 20
     });
     expect(
       openaiAdapter.parseResponse({ choices: [], usage: { prompt_tokens: 10, completion_tokens_details: "x" } }).usage
-    ).toEqual({ inputTokens: 10 });
+    ).toEqual({ contextInputTokens: 10, inputTokens: 10 });
     expect(
       openaiAdapter.parseResponse({ choices: [], usage: { prompt_tokens: 10, completion_tokens_details: { reasoning_tokens: "89" } } }).usage
-    ).toEqual({ inputTokens: 10 });
+    ).toEqual({ contextInputTokens: 10, inputTokens: 10 });
   });
 
   it("0 与负数照原值入账（是否算有效样本由 T2 的样本过滤裁决，T1 只做形状归一）", () => {
     expect(openaiAdapter.parseResponse({ choices: [], usage: { prompt_tokens: 0, completion_tokens: -1 } }).usage).toEqual({
-      inputTokens: 0,
+      contextInputTokens: 0, inputTokens: 0,
       outputTokens: -1
     });
   });
@@ -118,7 +119,7 @@ describe("openai 流式 drainStream（最后一个带 usage 的 chunk）", () =>
       })
     ];
     const result = await openaiAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
-    expect(result.usage).toEqual({ inputTokens: 100, outputTokens: 20, reasoningTokens: 7 });
+    expect(result.usage).toEqual({ contextInputTokens: 100, inputTokens: 100, outputTokens: 20, reasoningTokens: 7 });
     expect(result.content).toBe("甲");
     expect(result.finishReason).toBe("stop");
   });
@@ -130,7 +131,7 @@ describe("openai 流式 drainStream（最后一个带 usage 的 chunk）", () =>
       openaiData({ choices: [], usage: { prompt_tokens: 300, completion_tokens: 40, completion_tokens_details: { reasoning_tokens: 5 } } })
     ];
     const result = await openaiAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
-    expect(result.usage).toEqual({ inputTokens: 300, outputTokens: 40, reasoningTokens: 5 });
+    expect(result.usage).toEqual({ contextInputTokens: 300, inputTokens: 300, outputTokens: 40, reasoningTokens: 5 });
   });
 
   it("全程无 usage / usage 为 null / 空对象 → usage 缺省", async () => {
@@ -159,20 +160,20 @@ describe("openai 流式 drainStream（最后一个带 usage 的 chunk）", () =>
       openaiData({ choices: [], usage: { prompt_tokens: null, completion_tokens: "x" } })
     ];
     const result = await openaiAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
-    expect(result.usage).toEqual({ inputTokens: 11, outputTokens: 22 });
+    expect(result.usage).toEqual({ contextInputTokens: 11, inputTokens: 11, outputTokens: 22 });
   });
 });
 
 describe("anthropic 流式 drainStream（message_start + message_delta 跨事件累积）", () => {
   it("message_start.message.usage.input_tokens 与 message_delta.usage.output_tokens 各归各位", async () => {
     const chunks = [
-      anthropicData({ type: "message_start", message: { id: "msg_1", usage: { input_tokens: 25, output_tokens: 1 } } }),
+      anthropicData({ type: "message_start", message: { id: "msg_1", usage: { input_tokens: 25, cache_read_input_tokens: 40, cache_creation_input_tokens: 30, output_tokens: 1 } } }),
       anthropicData({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "好" } }),
       anthropicData({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 15 } }),
       anthropicData({ type: "message_stop" })
     ];
     const result = await anthropicAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
-    expect(result.usage).toEqual({ inputTokens: 25, outputTokens: 15 });
+    expect(result.usage).toEqual({ contextInputTokens: 95, inputTokens: 25, outputTokens: 15 });
     expect(result.content).toBe("好");
     expect(result.finishReason).toBe("stop");
   });
@@ -182,7 +183,7 @@ describe("anthropic 流式 drainStream（message_start + message_delta 跨事件
       await streamResponse(sseResponse([anthropicData({ type: "message_start", message: { usage: { input_tokens: 25 } } })])),
       {}
     );
-    expect(onlyStart.usage).toEqual({ inputTokens: 25 });
+    expect(onlyStart.usage).toEqual({ contextInputTokens: 25, inputTokens: 25 });
 
     const onlyDelta = await anthropicAdapter.drainStream(
       await streamResponse(sseResponse([anthropicData({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 15 } })])),
@@ -208,7 +209,17 @@ describe("anthropic 流式 drainStream（message_start + message_delta 跨事件
       anthropicData({ type: "message_delta", usage: { output_tokens: 42 } })
     ];
     const result = await anthropicAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
-    expect(result.usage).toEqual({ inputTokens: 9, outputTokens: 42 });
+    expect(result.usage).toEqual({ contextInputTokens: 9, inputTokens: 9, outputTokens: 42 });
+  });
+
+  it("服务端工具调用后按最新累计输入校准上下文，保留起始计费样本并避免重复累加缓存", async () => {
+    const chunks = [
+      anthropicData({ type: "message_start", message: { usage: { input_tokens: 8, cache_read_input_tokens: 40 } } }),
+      anthropicData({ type: "message_delta", usage: { input_tokens: 62, cache_creation_input_tokens: 20, output_tokens: 15 } }),
+      anthropicData({ type: "message_delta", usage: { output_tokens: 18 } })
+    ];
+    const result = await anthropicAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
+    expect(result.usage).toEqual({ contextInputTokens: 122, inputTokens: 8, outputTokens: 18 });
   });
 
   it("message_start.message 形状不符（缺 message / 缺 usage）→ 缺省", async () => {
@@ -227,9 +238,9 @@ describe("anthropic 非流式 parseResponse（json.usage 映射）", () => {
     const result = anthropicAdapter.parseResponse({
       content: [{ type: "text", text: "ok" }],
       stop_reason: "end_turn",
-      usage: { input_tokens: 25, output_tokens: 15 }
+      usage: { input_tokens: 25, cache_read_input_tokens: 40, cache_creation_input_tokens: 30, output_tokens: 15 }
     });
-    expect(result.usage).toEqual({ inputTokens: 25, outputTokens: 15 });
+    expect(result.usage).toEqual({ contextInputTokens: 95, inputTokens: 25, outputTokens: 15 });
     expect(result.content).toBe("ok");
     expect(result.toolCalls).toEqual([]);
     expect(result.finishReason).toBe("stop");
@@ -249,17 +260,17 @@ describe("anthropic 非流式 parseResponse（json.usage 映射）", () => {
     ).toEqual({ outputTokens: 15 });
     expect(
       anthropicAdapter.parseResponse({ content: [], usage: { input_tokens: 25, output_tokens: Number.POSITIVE_INFINITY } }).usage
-    ).toEqual({ inputTokens: 25 });
+    ).toEqual({ contextInputTokens: 25, inputTokens: 25 });
   });
 
   it("只有单侧字段 → 只该字段入账（reasoningTokens 本协议无来源，不出现在对象里）", () => {
-    expect(anthropicAdapter.parseResponse({ content: [], usage: { input_tokens: 25 } }).usage).toEqual({ inputTokens: 25 });
+    expect(anthropicAdapter.parseResponse({ content: [], usage: { input_tokens: 25 } }).usage).toEqual({ contextInputTokens: 25, inputTokens: 25 });
     expect(anthropicAdapter.parseResponse({ content: [], usage: { output_tokens: 15 } }).usage).toEqual({ outputTokens: 15 });
   });
 
   it("0 与负数照原值入账（是否算有效样本由 T2 的样本过滤裁决，T1 只做形状归一）", () => {
     expect(anthropicAdapter.parseResponse({ content: [], usage: { input_tokens: 0, output_tokens: -1 } }).usage).toEqual({
-      inputTokens: 0,
+      contextInputTokens: 0, inputTokens: 0,
       outputTokens: -1
     });
   });
