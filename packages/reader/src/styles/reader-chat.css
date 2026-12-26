@@ -2099,6 +2099,32 @@
     text-decoration: underline;
   }
 
+  .chat-center-error:has(> .chat-setup-action) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--bs-gap-related);
+    font-size: var(--biliscript-font-size-md);
+    text-wrap: balance;
+  }
+
+  .chat-center-error .chat-setup-action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: var(--bs-gap-group);
+    border-radius: var(--biliscript-radius-pill);
+    background: var(--biliscript-reader-accent-soft);
+    color: var(--btn-tinted-text);
+    font-size: var(--biliscript-font-size-base);
+    font-weight: 600;
+  }
+
+  .chat-center-error .chat-setup-action:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: 2px;
+  }
+
   .chat-notice-shell {
     align-self: stretch;
     flex: 0 0 auto;

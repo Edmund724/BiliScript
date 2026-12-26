@@ -12,14 +12,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,7 +32,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,7 +62,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -135,7 +133,6 @@ internal data class ChatPanelInput(
     val imeVisibleOverride: Boolean? = null
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AiSetupPrompt(
     onOpenSettings: () -> Unit,
@@ -145,25 +142,28 @@ internal fun AiSetupPrompt(
 ) {
     val colors = BiliScriptTheme.colors
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        FlowRow(
-            horizontalArrangement = Arrangement.Center,
-            itemVerticalAlignment = Alignment.CenterVertically
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             Text(
-                text = message ?: "还没有配置 AI 平台，",
-                style = MaterialTheme.typography.bodyMedium,
+                text = message ?: "还没有配置 AI 平台",
+                style = MaterialTheme.typography.bodyLarge,
                 color = colors.textSecondary,
                 textAlign = TextAlign.Center
             )
-            Text(
-                "前往设置",
-                color = colors.tintedAccentText,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = actionModifier
-                    .clickable(role = Role.Button, onClick = onOpenSettings)
-                    .heightIn(min = BiliScriptTouchMin)
-                    .wrapContentHeight()
-            )
+            TextButton(
+                onClick = onOpenSettings,
+                modifier = actionModifier.heightIn(min = BiliScriptTouchMin),
+                shape = CircleShape,
+                colors = ButtonDefaults.textButtonColors(
+                    containerColor = colors.accentSoft,
+                    contentColor = colors.tintedAccentText
+                ),
+                contentPadding = PaddingValues(horizontal = BiliScriptSpacing.group)
+            ) {
+                Text("前往设置", style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }

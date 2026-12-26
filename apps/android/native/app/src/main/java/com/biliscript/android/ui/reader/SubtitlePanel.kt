@@ -472,11 +472,11 @@ internal fun SubtitlePanel(
                         val countText = if (trimmedQuery.isNotEmpty()) {
                             "${matchIndices.size}/${currentCues.size} 条匹配"
                         } else if (showingTranslation) {
-                            "译文就绪 · ${currentCues.size} 条"
+                            "译文 · ${currentCues.size} 条"
                         } else {
-                            "字幕就绪 · ${cues.size} 条"
+                            "字幕 · ${cues.size} 条"
                         }
-                        countText to BiliStatusTone.SUCCESS
+                        countText to BiliStatusTone.NEUTRAL
                     }
                     clip.subtitleFetchState == "empty" -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.NEUTRAL
                     clip.subtitleTracks.isNotEmpty() -> "检测到 ${clip.subtitleTracks.size} 条字幕轨" to BiliStatusTone.ACCENT
@@ -1078,6 +1078,7 @@ private fun SubtitleCueRow(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .alignByBaseline()
                     .sizeIn(minWidth = 56.dp, minHeight = BiliScriptTouchMin)
                     .clip(RoundedCornerShape(BiliScriptRadius.sm))
                     .clickable(role = Role.Button) {
@@ -1101,6 +1102,7 @@ private fun SubtitleCueRow(
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .alignByBaseline()
                     .heightIn(min = BiliScriptTouchMin)
                     .clip(RoundedCornerShape(BiliScriptRadius.sm))
                     .combinedClickable(
@@ -1126,7 +1128,7 @@ private fun SubtitleCueRow(
                         highlightBg = colors.accentSoft,
                         highlightFg = colors.accent
                     ).readingBody(),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = if (isStreamingPreview) colors.textSecondary else colors.textPrimary
                 )
             }

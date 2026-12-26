@@ -568,13 +568,10 @@ internal fun BiliLiquidGlassPillTrack(
 
     val resolvedTrackBg = when {
         !isFloatingDock -> Color.Transparent
-        opaque -> colors.card
-        colors.isEditorial -> colors.pillTrackBg
-        canBlurLiveBackdrop -> colors.pillTrackBg
-        colors.isDark -> Color(0xFF181B1F).copy(alpha = 0.86f)
-        else -> Color(0xFFFFFFFF).copy(alpha = 0.84f)
+        colors.isEditorial || canBlurLiveBackdrop -> colors.pillTrackBg
+        else -> colors.card
     }
-    val resolvedTrackBorder = if (isFloatingDock) colors.pillTrackBorder else colors.border
+    val resolvedTrackBorder = if (isFloatingDock && !opaque) colors.pillTrackBorder else colors.border
     val resolvedIndicatorColor = if (isFloatingDock) colors.pillIndicatorTop else colors.accentSoft
     val drawFloatingShadow = isFloatingDock && !colors.isEditorial && !opaque
     val blurRadiusPx = with(density) { 18.dp.toPx() }
@@ -605,8 +602,8 @@ internal fun BiliLiquidGlassPillTrack(
             .drawWithCache {
                 if (!drawFloatingShadow) return@drawWithCache onDrawBehind {}
                 val tint = if (colors.isDark) Color.Black else Color(0xFF0F172A)
-                val ambient = shadowPaint(tint.copy(alpha = if (colors.isDark) 0.34f else 0.10f), 16.dp.toPx())
-                val contact = shadowPaint(tint.copy(alpha = if (colors.isDark) 0.22f else 0.05f), 4.dp.toPx())
+                val ambient = shadowPaint(tint.copy(alpha = if (colors.isDark) 0.26f else 0.08f), 14.dp.toPx())
+                val contact = shadowPaint(tint.copy(alpha = if (colors.isDark) 0.18f else 0.04f), 3.dp.toPx())
                 onDrawBehind {
                     drawSoftCapsuleShadow(6.dp.toPx(), ambient)
                     drawSoftCapsuleShadow(1.5.dp.toPx(), contact)
@@ -660,8 +657,8 @@ internal fun BiliLiquidGlassPillTrack(
                                         cornerRadius = CornerRadius(trackRadius, trackRadius)
                                     )
                                 }
-                                if (drawFloatingShadow) {
-                                    val sheenAlpha = if (colors.isDark) 0.18f else 0.85f
+                                if (canBlurLiveBackdrop) {
+                                    val sheenAlpha = if (colors.isDark) 0.14f else 0.72f
                                     drawRoundRect(
                                         brush = Brush.verticalGradient(
                                             colors = listOf(
@@ -669,7 +666,7 @@ internal fun BiliLiquidGlassPillTrack(
                                                 Color.Transparent
                                             ),
                                             startY = trackTop + strokePx,
-                                            endY = trackTop + trackH * 0.38f
+                                            endY = trackTop + trackH * 0.55f
                                         ),
                                         topLeft = Offset(trackLeft + strokePx, trackTop + strokePx),
                                         size = Size(

@@ -1241,6 +1241,12 @@ html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"]
 }
 
 @scope (#biliscript-reading-view:not([data-palette="editorial"])) {
+  @supports (backdrop-filter: none) {
+    :scope#biliscript-reading-view :is(.chat-tools-menu, .chat-model-panel, .chat-note-preset-menu) {
+      background: var(--biliscript-reader-glass-solid-bg, color-mix(in srgb, var(--biliscript-reader-popover-bg) 92%, transparent));
+    }
+  }
+
   :scope#biliscript-reading-view .chat-input-card {
     border: 1.5px solid transparent;
     background: var(--biliscript-reader-card);
@@ -1850,6 +1856,8 @@ html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"]
     --biliscript-scroll-exit-blur-compact: var(--biliscript-primitive-blur-none);
     --bs-exit-anim: none;
     --biliscript-reader-mist-filter: none;
+    --biliscript-reader-glass-filter: none;
+    --biliscript-reader-glass-solid-bg: Canvas;
     --biliscript-reader-settings-nav-bg: Canvas;
     --biliscript-reader-settings-back-shadow: none;
     --biliscript-subpage-nav-scrim-bg: Canvas;
@@ -1887,10 +1895,8 @@ html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"]
   #biliscript-reading-view .biliscript-reading-chat .chat-batch-bar,
   #biliscript-reading-view .biliscript-reading-chat .chat-live-status,
   #biliscript-reading-view .biliscript-reading-chat .chat-msg-user-body,
-  #biliscript-reading-view .chat-model-panel,
+  #biliscript-reading-view#biliscript-reading-view :is(.chat-model-panel, .chat-tools-menu, .chat-note-preset-menu, .chat-setup-action),
   #biliscript-reading-view .chat-selection-quote-pop,
-  #biliscript-reading-view .chat-tools-menu,
-  #biliscript-reading-view .chat-note-preset-menu,
   #biliscript-reading-view .custom-select-dropdown,
   #biliscript-reading-view .provider-editor-dialog,
   #biliscript-reading-view#biliscript-reading-view .confirm-dialog,

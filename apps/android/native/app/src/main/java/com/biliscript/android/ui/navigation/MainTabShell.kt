@@ -82,6 +82,9 @@ import com.biliscript.android.ui.theme.BiliLiquidGlassPillTrack
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
+import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
+import com.biliscript.android.ui.theme.rememberBiliReducedTransparencyEnabled
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.LiquidGlassTrackVariant
 import kotlin.math.abs
@@ -200,8 +203,10 @@ internal fun MainTabShell(
                 }
                 val bottomOverlayPad = if (imeVisible) 0.dp else measuredDockDp
                 val recordLiveBackdrop = !colors.isEditorial &&
-                    !imeVisible &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    !imeVisible && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    !rememberBiliReducedMotionEnabled() &&
+                    !rememberBiliReducedTransparencyEnabled() &&
+                    !rememberBiliHighContrastEnabled()
 
                 Box(
                     modifier = Modifier

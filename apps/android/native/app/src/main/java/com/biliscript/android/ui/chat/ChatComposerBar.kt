@@ -2,7 +2,6 @@ package com.biliscript.android.ui.chat
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
-import android.provider.Settings
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -62,6 +61,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
@@ -106,6 +106,9 @@ import com.biliscript.android.model.ThinkingView
 import com.biliscript.android.ui.settings.ProviderLogo
 import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
+import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
+import com.biliscript.android.ui.theme.rememberBiliReducedTransparencyEnabled
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -883,16 +886,9 @@ internal fun ChatFloatingMenu(
 
     val colors = BiliScriptTheme.colors
     val density = LocalDensity.current
-    val context = LocalContext.current
-    val reducedMotion = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) <= 0.01f
-        }.getOrDefault(false)
-    }
+    val reducedMotion = rememberBiliReducedMotionEnabled()
+    val highContrast = rememberBiliHighContrastEnabled()
+    val glass = !colors.isEditorial && !highContrast && !rememberBiliReducedTransparencyEnabled()
 
     var transformOrigin by remember(preferEndAligned) {
         mutableStateOf(TransformOrigin(if (preferEndAligned) 0.88f else 0.12f, 0.92f))
@@ -1020,9 +1016,14 @@ internal fun ChatFloatingMenu(
         }
     }
     val cardBorder = when {
-        colors.isEditorial -> BorderStroke(1.dp, colors.border)
-        colors.isDark -> BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
-        else -> BorderStroke(0.5.dp, Color(0xFF0F172A).copy(alpha = 0.06f))
+        highContrast -> BorderStroke(1.dp, colors.textPrimary)
+        !glass -> BorderStroke(1.dp, colors.border)
+        else -> BorderStroke(
+            1.dp,
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = if (colors.isDark) 0.16f else 0.80f), colors.pillTrackBorder)
+            )
+        )
     }
 
     Popup(
@@ -1055,6 +1056,7 @@ internal fun ChatFloatingMenu(
             Box(
                 modifier = Modifier
                     .drawBehind {
+                        if (highContrast) return@drawBehind
                         drawIntoCanvas { canvas ->
                             canvas.nativeCanvas.drawRoundRect(
                                 -ambientSpreadPx,
@@ -1082,7 +1084,7 @@ internal fun ChatFloatingMenu(
             ) {
                 Surface(
                     shape = RoundedCornerShape(cornerRadius),
-                    color = colors.elevated,
+                    color = if (glass) colors.elevated.copy(alpha = 0.96f) else colors.elevated,
                     border = cardBorder,
                     tonalElevation = 0.dp,
                     shadowElevation = 0.dp

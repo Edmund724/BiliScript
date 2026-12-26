@@ -45,13 +45,12 @@ export function createChatSetupFlow(deps: CreateChatSetupFlowDeps): ChatSetupFlo
   let chatSetupViewHold = false;
 
   function setupStateHtml(): string {
-    if (deps.resolveSetupTarget().errorClass === "missing-key") {
-      return `当前平台未配置密钥，<a href="#" id="${ids.readingChatOpenSettings}">前往设置</a>`;
-    }
-    if (chatSessionState.providers.length > 0 && !deps.hasSelectableModels()) {
-      return `当前 AI 平台还没有配置可用模型，<a href="#" id="${ids.readingChatOpenSettings}">前往设置</a>`;
-    }
-    return `还没有配置 AI 平台，<a href="#" id="${ids.readingChatOpenSettings}">前往设置</a>`;
+    const message = deps.resolveSetupTarget().errorClass === "missing-key"
+      ? "当前平台未配置密钥"
+      : chatSessionState.providers.length > 0 && !deps.hasSelectableModels()
+        ? "当前 AI 平台还没有配置可用模型"
+        : "还没有配置 AI 平台";
+    return `${message}<a href="#" class="chat-setup-action" id="${ids.readingChatOpenSettings}">前往设置</a>`;
   }
 
   function resumeChatAfterSetup(mode: ChatSetupMode): void {

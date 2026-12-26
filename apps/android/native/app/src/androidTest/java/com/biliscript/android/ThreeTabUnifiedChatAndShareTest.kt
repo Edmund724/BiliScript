@@ -156,7 +156,7 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithTag("chat_model_option_${other.models.single()}").performClick()
             composeRule.onNodeWithTag("chat_model_selector").assertTextContains(other.models.single())
             composeRule.onNodeWithTag("chat_error_banner").assertDoesNotExist()
-            composeRule.onNodeWithText("还没有配置 AI 平台，").assertDoesNotExist()
+            composeRule.onNodeWithText("还没有配置 AI 平台").assertDoesNotExist()
             assertEquals(other.id, store.settings.value.defaultModel)
             assertEquals(other.models.single(), store.settings.value.defaultAiModel)
         }
