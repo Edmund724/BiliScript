@@ -50,6 +50,28 @@ async function dispatchRealClick(cdp, x, y) {
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
 }
 
+async function checkToolbarTab(cdp, label) {
+  const tab = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 };
+  await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...tab });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...tab });
+  const focus = await cdp.evaluate(`(() => {
+    const button = document.querySelector("#fixture .biliscript-md-table-tools button:focus-visible");
+    if (!button) return null;
+    const style = getComputedStyle(button);
+    const rect = button.getBoundingClientRect();
+    const shell = button.closest(".biliscript-md-table").getBoundingClientRect();
+    const clearance = Math.min(rect.top - shell.top, shell.right - rect.right,
+      shell.bottom - rect.bottom, rect.left - shell.left);
+    return { label: button.textContent.trim() || button.ariaLabel, clearance,
+      width: parseFloat(style.outlineWidth), offset: parseFloat(style.outlineOffset) };
+  })()`);
+  record({
+    name: `表格工具栏「${label}」的键盘焦点环不被裁切`,
+    ok: focus?.label === label && focus.width > 0 && focus.width + focus.offset <= focus.clearance,
+    focus
+  });
+}
+
 await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
   const { cdp, target } = await attachPage(ctx.browser);
   ctx.cdps = [cdp];
@@ -158,6 +180,12 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     record({ name: `文本宽表 width=${width} mode=${mode}`, ok, detail: `layout=${r.layout} table=${r.tableWidth.toFixed(1)} shell=${r.shellWidth} scrollW=${r.scrollWidth}`, ...r });
     if (width === 360 && mode === "auto") {
       await screenshot(cdp, path.join(out, "text-table-360-cards.png"));
+      await checkToolbarTab(cdp, "自动");
+      await screenshot(cdp, path.join(out, "table-focus-auto.png"));
+      await checkToolbarTab(cdp, "换行");
+      await checkToolbarTab(cdp, "横滚");
+      await checkToolbarTab(cdp, "展开表格");
+      await screenshot(cdp, path.join(out, "table-focus-expand.png"));
     }
   }
 

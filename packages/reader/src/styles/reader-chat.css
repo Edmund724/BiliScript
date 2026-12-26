@@ -7285,6 +7285,10 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   outline-offset: 2px;
 }
 
+#biliscript-reading-view .biliscript-md-table-tools button:focus-visible {
+  outline-offset: -2px;
+}
+
 .biliscript-md-table-expand svg,
 .biliscript-md-table-dialog-close svg {
   width: 16px;
@@ -7422,9 +7426,15 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
     box-shadow: none;
   }
 
-  .biliscript-md-table-mode-btn[aria-pressed="true"] {
+  .biliscript-md-table-mode-group .biliscript-md-table-mode-btn[aria-pressed="true"] {
+    forced-color-adjust: none;
     color: HighlightText;
     background: Highlight;
+  }
+
+  #biliscript-reading-view .biliscript-md-table-tools button[aria-pressed="true"]:focus-visible {
+    outline-color: HighlightText;
+    outline-offset: -4px;
   }
 
   .markdown-body .biliscript-md-table[data-table-scroll-more="1"]::after {
