@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -368,10 +370,11 @@ internal fun ProviderEditorScreen(
             buildDraftFromExisting(matchedExisting)
         } else {
             editingItem = null
-            val requestedPresetId = route.providerId
+            val routePresetId = route.providerId
                 .takeIf { it.startsWith(PRESET_ROUTE_PREFIX) }
                 ?.removePrefix(PRESET_ROUTE_PREFIX)
                 ?: "custom"
+            val requestedPresetId = editor.editedDraft?.presetId?.takeIf { family == ProviderFamily.AI } ?: routePresetId
             val matchedPreset = presetsList.firstOrNull { it.id == requestedPresetId }
             buildDraftFromPreset(family, matchedPreset, existingIds)
         }
@@ -399,6 +402,7 @@ internal fun ProviderEditorScreen(
         onSelectPresetForCreate = { preset ->
             val existingIds = existingProviders.mapTo(mutableSetOf()) { it.id }
             val next = buildDraftFromPreset(family, preset, existingIds)
+            if (family == ProviderFamily.AI) initialDraft = next
             editor.editedDraft = next
             clearProbeResults()
             saveError = null
@@ -518,13 +522,14 @@ internal fun ProviderEditorScreenContent(
 ) {
     val colors = BiliScriptTheme.colors
     var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
-    var apiKeyVisible by remember { mutableStateOf(false) }
+    var apiKeyVisible by remember(draft.presetId) { mutableStateOf(false) }
     var tencentSecretKeyVisible by remember { mutableStateOf(false) }
-    var customModelInput by rememberSaveable { mutableStateOf("") }
+    var customModelInput by rememberSaveable(draft.presetId) { mutableStateOf("") }
     var showAdvanced by rememberSaveable(draft.presetId) { mutableStateOf(false) }
-    var remoteModelFilter by rememberSaveable { mutableStateOf("") }
+    var remoteModelFilter by rememberSaveable(draft.presetId) { mutableStateOf("") }
 
     val isDirty = !loading && loadError == null && draft != initialDraft
+    val addingAiPreset = !isEditing && family == ProviderFamily.AI && draft.presetId != "custom"
     val customStream = family == ProviderFamily.ASR && draft.type == "custom-streaming"
     val baseUrlError = when {
         !customStream -> validateHttpsBaseUrl(draft.baseUrl)
@@ -685,7 +690,15 @@ internal fun ProviderEditorScreenContent(
                         ),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
                 ) {
-                        if (!isEditing && presets.isNotEmpty()) {
+                        if (!isEditing && family == ProviderFamily.AI && presets.isNotEmpty()) {
+                            AiPresetPicker(
+                                presets = presets,
+                                selectedId = draft.presetId,
+                                enabled = !saving && !testing && !fetchingModels,
+                                hasChanges = isDirty || customModelInput.isNotBlank(),
+                                onSelect = onSelectPresetForCreate
+                            )
+                        } else if (!isEditing && presets.isNotEmpty()) {
                             SettingsGroupCard(title = "快速填充预设") {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
@@ -874,7 +887,7 @@ internal fun ProviderEditorScreenContent(
                             }
                         }
 
-                        SettingsGroupCard(title = "基础信息") {
+                        val basicFields: @Composable ColumnScope.() -> Unit = {
                             SettingsTextField(
                                 label = "平台名称",
                                 value = draft.name,
@@ -901,8 +914,8 @@ internal fun ProviderEditorScreenContent(
                             }
 
                             val usePreset = draft.presetId != "custom"
-                            val advancedVisible = !usePreset || showAdvanced || idError != null
-                            if (usePreset) {
+                            val advancedVisible = addingAiPreset || !usePreset || showAdvanced || idError != null
+                            if (usePreset && !addingAiPreset) {
                                 Text(
                                     text = if (showAdvanced) "收起高级设置" else "高级设置",
                                     color = colors.tintedAccentText,
@@ -913,6 +926,8 @@ internal fun ProviderEditorScreenContent(
                                         .heightIn(min = BiliScriptTouchMin)
                                         .wrapContentHeight()
                                 )
+                            } else if (addingAiPreset) {
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                             }
                             if (advancedVisible) {
                                 SettingsTextField(
@@ -1014,7 +1029,9 @@ internal fun ProviderEditorScreenContent(
                             )
                         }
 
-                        // AI Model management (remote fetch + search filter + multi-select + manual add/remove)
+                        if (!addingAiPreset) {
+                            SettingsGroupCard(title = "基础信息", content = basicFields)
+                        }
                         if (family == ProviderFamily.ASR && draft.streamingProtocol.isNotBlank()) {
                             StreamingProviderFields(draft, initialDraft, hasSavedKey, baseUrlError, modelMissing, options, onDraftChange)
                         }
@@ -1038,60 +1055,26 @@ internal fun ProviderEditorScreenContent(
                                     )
                                 }
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.Bottom,
-                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                                ) {
-                                    SettingsTextField(
-                                        label = "手动添加模型 ID",
-                                        value = customModelInput,
-                                        onValueChange = { customModelInput = it },
-                                        placeholder = "例如 deepseek-chat / gpt-4o",
-                                        monospace = true,
-                                        modifier = Modifier.weight(1f),
-                                        fieldTestTag = "provider_custom_model_input"
-                                    )
-                                    BiliSecondaryButton(
-                                        text = "添加",
-                                        enabled = customModelInput.trim().isNotEmpty(),
-                                        onClick = {
-                                            val candidate = customModelInput.trim()
-                                            if (candidate.isNotEmpty() && candidate !in draft.models) {
-                                                onDraftChange(draft.copy(models = draft.models + candidate))
-                                            }
-                                            customModelInput = ""
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ms_add),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("provider_custom_model_add")
-                                    )
-                                }
-
                                 if (draft.models.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "已选模型",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.textSecondary
-                                        )
-                                        Text(
-                                            text = "${draft.models.size}",
-                                            style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                            color = colors.textFaint
-                                        )
+                                    if (draft.models.size > 1) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "已选模型",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.textSecondary
+                                            )
+                                            Text(
+                                                text = "${draft.models.size}",
+                                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                                                color = colors.textFaint
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                                     }
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                                         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
@@ -1136,6 +1119,42 @@ internal fun ProviderEditorScreenContent(
                                             }
                                         }
                                     }
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+                                ) {
+                                    SettingsTextField(
+                                        label = "手动添加模型 ID",
+                                        value = customModelInput,
+                                        onValueChange = { customModelInput = it },
+                                        placeholder = "例如 deepseek-chat / gpt-4o",
+                                        monospace = true,
+                                        modifier = Modifier.weight(1f),
+                                        fieldTestTag = "provider_custom_model_input"
+                                    )
+                                    BiliSecondaryButton(
+                                        text = "添加",
+                                        enabled = customModelInput.trim().isNotEmpty(),
+                                        onClick = {
+                                            val candidate = customModelInput.trim()
+                                            if (candidate.isNotEmpty() && candidate !in draft.models) {
+                                                onDraftChange(draft.copy(models = draft.models + candidate))
+                                            }
+                                            customModelInput = ""
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ms_add),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("provider_custom_model_add")
+                                    )
                                 }
 
                                 if (!remoteModelsError.isNullOrBlank()) {
@@ -1212,6 +1231,20 @@ internal fun ProviderEditorScreenContent(
                             }
                         }
 
+                        if (addingAiPreset) {
+                            key(draft.presetId) {
+                                SettingsCollapsibleCard(
+                                    title = "基础信息",
+                                    triggerTestTag = "provider_advanced",
+                                    statusText = when {
+                                        idError != null -> "请填写平台标识"
+                                        baseUrlError != null -> "请检查接口地址"
+                                        else -> null
+                                    },
+                                    content = basicFields
+                                )
+                            }
+                        }
                         if (!customStream) SettingsGroupCard(title = if (draft.streamingProtocol.isNotBlank()) "转写接口检测" else "连通性检测") {
                             BiliSecondaryButton(
                                 text = "测试连接",

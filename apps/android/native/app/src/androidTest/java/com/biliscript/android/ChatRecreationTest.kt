@@ -190,6 +190,8 @@ class ChatRecreationTest {
 
     private fun openProviderEditor() {
         compose.onNodeWithTag("provider_add_ai").performScrollTo().performClick()
+        awaitTag("provider_advanced")
+        compose.onNodeWithTag("provider_advanced").performScrollTo().performClick()
         awaitTag("provider_field_name")
     }
 

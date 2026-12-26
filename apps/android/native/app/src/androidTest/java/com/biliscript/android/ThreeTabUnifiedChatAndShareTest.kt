@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.os.PatternMatcher
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.collectAsState
@@ -18,12 +19,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -32,6 +35,8 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -73,8 +78,10 @@ import com.biliscript.android.ui.chat.ChatSpeech
 import com.biliscript.android.ui.chat.TextAttachmentLoader
 import com.biliscript.android.ui.me.MeTabContent
 import com.biliscript.android.ui.navigation.AppNavHost
+import com.biliscript.android.ui.navigation.ProviderEditorRoute
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
+import com.biliscript.android.ui.settings.ProviderEditorScreen
 import com.biliscript.android.ui.share.CompanionSheetDetent
 import com.biliscript.android.ui.share.DraggableCompanionSheet
 import com.biliscript.android.ui.share.SummaryDelivery
@@ -92,6 +99,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.net.Proxy
 import java.security.KeyStore
 import java.util.UUID
@@ -408,26 +416,40 @@ class ThreeTabUnifiedChatAndShareTest {
         }
     }
 
+    private fun openAiEditor(store: ReaderStore) {
+        composeRule.setContent {
+            BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                AppNavHost(
+                    store = store,
+                    initialOnboarded = true,
+                    launchRequest = null,
+                    onLaunchRequestConsumed = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("main_tab_me").performClick()
+        composeRule.onNodeWithTag("me_item_settings").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_entry_ai").performScrollTo().performClick()
+        composeRule.onNodeWithTag("provider_add_ai").performScrollTo().performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("provider_advanced").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun captureAiEditor(name: String, tag: String) {
+        if (InstrumentationRegistry.getArguments().getString("layoutScreenshots") != "true") return
+        val image = composeRule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+        File(context.cacheDir, "layout-ai-$name.png").outputStream().use {
+            image.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
     @Test
     fun firstAiSetupOpensDeepSeekKeyPageAndCustomHasNoLink() {
         withIsolatedStore { store, _ ->
-            composeRule.setContent {
-                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
-                    AppNavHost(
-                        store = store,
-                        initialOnboarded = true,
-                        launchRequest = null,
-                        onLaunchRequestConsumed = {}
-                    )
-                }
-            }
-            composeRule.onNodeWithTag("main_tab_me").performClick()
-            composeRule.onNodeWithTag("me_item_settings").performScrollTo().performClick()
-            composeRule.onNodeWithTag("settings_entry_ai").performScrollTo().performClick()
-            composeRule.onNodeWithTag("provider_add_ai").performScrollTo().performClick()
-            composeRule.waitUntil(5000) {
-                composeRule.onAllNodesWithTag("provider_advanced").fetchSemanticsNodes().isNotEmpty()
-            }
+            openAiEditor(store)
+            composeRule.onNode(hasText("DeepSeek") and isSelectable()).assertIsSelected()
+            captureAiEditor("presets", "provider_editor_screen")
             composeRule.onNodeWithTag("provider_field_id").assertDoesNotExist()
             composeRule.onNodeWithTag("provider_advanced").performScrollTo().performClick()
             composeRule.onNodeWithTag("provider_field_id").assertTextContains("deepseek")
@@ -446,6 +468,70 @@ class ThreeTabUnifiedChatAndShareTest {
             }
             composeRule.onNodeWithText("自定义 HTTPS").performScrollTo().performClick()
             composeRule.onNodeWithTag("provider_get_api_key").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun addingAnotherAiPlatformKeepsShortcutsAndProtectsDraftOnSwitch() {
+        withIsolatedStore { store, _ ->
+            runBlocking { store.saveProviders(ProviderFamily.AI, listOf(chatProvider("defaultProvider"))).getOrThrow() }
+            openAiEditor(store)
+            composeRule.onNodeWithText("ModelScope").assertIsDisplayed().performClick()
+            composeRule.onNodeWithText("Kimi").performClick().assertIsSelected()
+            composeRule.onNodeWithText("全部平台").performClick()
+            captureAiEditor("sheet", "ai_preset_sheet")
+            composeRule.onNodeWithTag("ai_preset_search").performTextInput("googleapis.com")
+            composeRule.onNodeWithText("Gemini").performClick()
+            composeRule.onNodeWithText("Gemini").assertIsDisplayed()
+            composeRule.onNodeWithText("MiniMax").assertIsDisplayed()
+            val key = composeRule.onNodeWithTag("provider_field_api_key")
+            key.performScrollTo().performTextInput(UUID.randomUUID().toString())
+            val go = composeRule.onNode(hasText("OpenCode Go") and isSelectable())
+            go.performScrollTo().performClick()
+            composeRule.onNodeWithText("继续编辑").performClick()
+            composeRule.onNodeWithText("Gemini").assertIsDisplayed()
+            go.performClick()
+            composeRule.onNodeWithText("切换平台").performClick()
+            go.assertIsSelected()
+            composeRule.onNodeWithText("输入 API Key").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("provider_advanced").performScrollTo().performClick()
+            composeRule.onNodeWithTag("provider_field_base_url").assertTextContains("https://opencode.ai/zen/go/v1")
+        }
+    }
+
+    @Test
+    fun narrowAiPickerRecoversFromEmptySearchAndKeepsTheFifthShortcut() {
+        withIsolatedStore { store, _ ->
+            composeRule.setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 800.dp))) {
+                    BiliScriptTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, fontSizeScale = 130) {
+                        ProviderEditorScreen(ProviderEditorRoute(ProviderFamily.AI.wireValue, "preset:deepseek"), store, {})
+                    }
+                }
+            }
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("全部平台").fetchSemanticsNodes().isNotEmpty() }
+            val go = composeRule.onNodeWithText("OpenCode Go")
+            val more = composeRule.onNodeWithText("全部平台")
+            val goBounds = go.assertIsDisplayed().getUnclippedBoundsInRoot()
+            val moreBounds = more.assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(goBounds.right <= moreBounds.left || goBounds.bottom <= moreBounds.top)
+            val first = composeRule.onNodeWithText("ModelScope").getUnclippedBoundsInRoot()
+            val second = composeRule.onNodeWithText("Kimi").getUnclippedBoundsInRoot()
+            assertTrue(goBounds.bottom - goBounds.top <= second.top - first.top)
+            captureAiEditor("narrow", "provider_editor_screen")
+            more.performClick()
+            val title = composeRule.onNodeWithText("选择 AI 平台").getUnclippedBoundsInRoot()
+            val close = composeRule.onNodeWithContentDescription("关闭").getUnclippedBoundsInRoot()
+            assertTrue(title.right <= close.left)
+            val search = composeRule.onNodeWithTag("ai_preset_search")
+            search.performTextInput("nothing.invalid")
+            composeRule.onNodeWithText("未找到匹配的平台，请换个名称或域名。").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("清除搜索内容").performClick()
+            search.performTextInput("商汤")
+            composeRule.onNodeWithText("SenseNova 商汤").performClick()
+            composeRule.onNodeWithText("SenseNova 商汤").assertIsDisplayed()
+            go.performClick().assertIsSelected()
+            more.assertIsDisplayed()
         }
     }
 

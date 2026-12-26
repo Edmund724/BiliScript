@@ -85,9 +85,8 @@ internal fun ProviderListSection(
             BiliSecondaryButton(
                 text = "添加平台",
                 onClick = {
-                    val first = presets.firstOrNull()
-                    if (family == ProviderFamily.AI && providers.isEmpty() && first != null) {
-                        onAddFromPreset(first.id)
+                    if (family == ProviderFamily.AI) {
+                        onAddFromPreset(presets.firstOrNull()?.id ?: "custom")
                     } else {
                         showAddDialog = true
                     }
@@ -168,7 +167,7 @@ internal fun ProviderListSection(
     }
 }
 
-private fun providerHost(baseUrl: String): String =
+internal fun providerHost(baseUrl: String): String =
     runCatching { URI(baseUrl).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: baseUrl
 
 internal fun ProviderItem.asrModelLabel(): String? =
