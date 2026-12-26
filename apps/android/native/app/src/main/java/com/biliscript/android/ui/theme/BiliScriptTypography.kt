@@ -89,7 +89,25 @@ internal class BiliScriptTypography(palette: ReaderPalette, percent: Int) {
         labelLarge = scale.style(14, 20, 17, BiliType.emphasis),
         labelMedium = scale.style(12, 16, 16, BiliType.emphasis),
         labelSmall = scale.style(12, 16, 16, BiliType.emphasis, spacing = 0.04.em)
-    )
+    ).run {
+        copy(
+            displayLargeEmphasized = displayLarge.copy(fontWeight = FontWeight.Bold),
+            displayMediumEmphasized = displayMedium.copy(fontWeight = FontWeight.Bold),
+            displaySmallEmphasized = displaySmall.copy(fontWeight = FontWeight.Bold),
+            headlineLargeEmphasized = headlineLarge.copy(fontWeight = FontWeight.Bold),
+            headlineMediumEmphasized = headlineMedium.copy(fontWeight = FontWeight.Bold),
+            headlineSmallEmphasized = headlineSmall.copy(fontWeight = FontWeight.Bold),
+            titleLargeEmphasized = titleLarge.copy(fontWeight = FontWeight.Bold),
+            titleMediumEmphasized = titleMedium.copy(fontWeight = BiliType.strong),
+            titleSmallEmphasized = titleSmall.copy(fontWeight = BiliType.strong),
+            bodyLargeEmphasized = bodyLarge.copy(fontWeight = BiliType.emphasis),
+            bodyMediumEmphasized = bodyMedium.copy(fontWeight = BiliType.emphasis),
+            bodySmallEmphasized = bodySmall.copy(fontWeight = BiliType.emphasis),
+            labelLargeEmphasized = labelLarge.copy(fontWeight = BiliType.strong),
+            labelMediumEmphasized = labelMedium.copy(fontWeight = BiliType.strong),
+            labelSmallEmphasized = labelSmall.copy(fontWeight = BiliType.strong)
+        )
+    }
 
     val brand = material.headlineSmall.copy(fontFamily = BiliType.sans)
     val quote = scale.style(15, 24, 19, family = headingFamily)
@@ -98,17 +116,17 @@ internal class BiliScriptTypography(palette: ReaderPalette, percent: Int) {
     val listMetadata = scale.style(13, 18, 16)
     val supportingText = scale.style(13, 20, 17)
     val accountTitle = scale.style(16, 22, 19, BiliType.strong, headingFamily, minSize = 13)
-    val strongTitle = material.titleMedium.copy(fontWeight = BiliType.strong)
-    val emphasizedBody = material.bodyLarge.copy(fontWeight = BiliType.emphasis)
-    val emphasizedBodyMedium = material.bodyMedium.copy(fontWeight = BiliType.emphasis)
-    val emphasizedCaption = material.bodySmall.copy(fontWeight = BiliType.emphasis)
+    val strongTitle = material.titleMediumEmphasized
+    val emphasizedBody = material.bodyLargeEmphasized
+    val emphasizedBodyMedium = material.bodyMediumEmphasized
+    val emphasizedCaption = material.bodySmallEmphasized
     val strongBody = material.bodyLarge.copy(fontWeight = BiliType.strong)
     val tableCell = tabularNumberStyle(material.bodyMedium)
     val tableHeader = tableCell.copy(fontWeight = BiliType.strong)
-    val strongLabel = material.labelMedium.copy(fontWeight = BiliType.strong)
-    val strongLabelLarge = material.labelLarge.copy(fontWeight = BiliType.strong)
+    val strongLabel = material.labelMediumEmphasized
+    val strongLabelLarge = material.labelLargeEmphasized
 
-    private val selectedTitle = material.titleSmall.copy(fontWeight = BiliType.strong)
+    private val selectedTitle = material.titleSmallEmphasized
     private val selectedOption = material.bodyMedium.copy(fontWeight = BiliType.strong)
     private val plainLabel = material.labelLarge.copy(fontWeight = BiliType.regular)
     private val plainCompactLabel = material.labelMedium.copy(fontWeight = BiliType.regular)

@@ -1,16 +1,17 @@
 package com.biliscript.android.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -60,70 +61,71 @@ internal fun resolveDarkTheme(mode: ReaderThemeMode, systemDark: Boolean): Boole
     ReaderThemeMode.DARK -> true
 }
 
-private fun buildMaterialColorScheme(colors: BiliScriptColors): ColorScheme =
-    if (colors.isDark) {
-        darkColorScheme(
-            primary = colors.accent,
-            onPrimary = colors.onAccent,
-            primaryContainer = colors.accentSoft,
-            onPrimaryContainer = colors.tintedAccentText,
-            secondary = colors.timeAccent,
-            onSecondary = colors.onAccent,
-            secondaryContainer = colors.surface3,
-            onSecondaryContainer = colors.textPrimary,
-            tertiary = colors.success,
-            onTertiary = colors.onAccent,
-            background = colors.canvas,
-            onBackground = colors.textPrimary,
-            surface = colors.card,
-            onSurface = colors.textPrimary,
-            surfaceVariant = colors.surface2,
-            onSurfaceVariant = colors.textSecondary,
-            surfaceContainerLowest = colors.canvas,
-            surfaceContainerLow = colors.surface2,
-            surfaceContainer = colors.card,
-            surfaceContainerHigh = colors.surface3,
-            surfaceContainerHighest = colors.elevated,
-            outline = colors.border,
-            outlineVariant = colors.border,
-            error = colors.danger,
-            onError = colors.onAccent,
-            errorContainer = colors.dangerSoft,
-            onErrorContainer = colors.danger,
-            scrim = colors.scrim
-        )
-    } else {
-        lightColorScheme(
-            primary = colors.accent,
-            onPrimary = colors.onAccent,
-            primaryContainer = colors.accentSoft,
-            onPrimaryContainer = colors.tintedAccentText,
-            secondary = colors.timeAccent,
-            onSecondary = colors.onAccent,
-            secondaryContainer = colors.surface3,
-            onSecondaryContainer = colors.textPrimary,
-            tertiary = colors.success,
-            onTertiary = Color.White,
-            background = colors.canvas,
-            onBackground = colors.textPrimary,
-            surface = colors.card,
-            onSurface = colors.textPrimary,
-            surfaceVariant = colors.surface2,
-            onSurfaceVariant = colors.textSecondary,
-            surfaceContainerLowest = colors.canvas,
-            surfaceContainerLow = colors.surface2,
-            surfaceContainer = colors.card,
-            surfaceContainerHigh = colors.surface3,
-            surfaceContainerHighest = colors.elevated,
-            outline = colors.border,
-            outlineVariant = colors.border,
-            error = colors.danger,
-            onError = Color.White,
-            errorContainer = colors.dangerSoft,
-            onErrorContainer = colors.danger,
-            scrim = colors.scrim
-        )
-    }
+private fun BiliScriptColors.materialColors(palette: ReaderPalette): ColorScheme {
+    val inverse = resolveBiliScriptColors(!isDark, palette)
+    val fixed = if (isDark) inverse else this
+    return ColorScheme(
+        primary = accent,
+        onPrimary = onAccent,
+        primaryContainer = accentSoft.compositeOver(card),
+        onPrimaryContainer = tintedAccentText,
+        inversePrimary = inverse.accent,
+        secondary = timeAccent,
+        onSecondary = onAccent,
+        secondaryContainer = surface3,
+        onSecondaryContainer = textPrimary,
+        tertiary = success,
+        onTertiary = onAccent,
+        tertiaryContainer = success.copy(alpha = accentSoft.alpha).compositeOver(card),
+        onTertiaryContainer = textPrimary,
+        background = canvas,
+        onBackground = textPrimary,
+        surface = card,
+        onSurface = textPrimary,
+        surfaceVariant = surface2,
+        onSurfaceVariant = textSecondary,
+        surfaceTint = accent,
+        inverseSurface = inverse.card,
+        inverseOnSurface = inverse.textPrimary,
+        surfaceBright = if (isDark) elevated else card,
+        surfaceDim = if (isDark) canvas else surface3,
+        surfaceContainerLowest = canvas,
+        surfaceContainerLow = surface2,
+        surfaceContainer = card,
+        surfaceContainerHigh = elevated,
+        surfaceContainerHighest = surface3,
+        outline = textFaint,
+        outlineVariant = border,
+        error = danger,
+        onError = onAccent,
+        errorContainer = dangerSoft.compositeOver(card),
+        onErrorContainer = textPrimary,
+        scrim = scrim,
+        primaryFixed = fixed.accentSoft.compositeOver(fixed.card),
+        primaryFixedDim = fixed.accentSoft.compositeOver(fixed.surface3),
+        onPrimaryFixed = fixed.textPrimary,
+        onPrimaryFixedVariant = fixed.textSecondary,
+        secondaryFixed = fixed.surface2,
+        secondaryFixedDim = fixed.surface3,
+        onSecondaryFixed = fixed.textPrimary,
+        onSecondaryFixedVariant = fixed.textSecondary,
+        tertiaryFixed = fixed.success.copy(alpha = fixed.accentSoft.alpha).compositeOver(fixed.card),
+        tertiaryFixedDim = fixed.success.copy(alpha = fixed.accentSoft.alpha).compositeOver(fixed.surface3),
+        onTertiaryFixed = fixed.textPrimary,
+        onTertiaryFixedVariant = fixed.textSecondary
+    )
+}
+
+private fun BiliScriptColors.materialShapes() = Shapes(
+    extraSmall = RoundedCornerShape(BiliScriptRadius.xs),
+    small = RoundedCornerShape(BiliScriptRadius.sm),
+    medium = RoundedCornerShape(BiliScriptRadius.md),
+    large = RoundedCornerShape(BiliScriptRadius.lg),
+    largeIncreased = RoundedCornerShape(if (isEditorial) BiliScriptRadius.lg else BiliScriptRadius.xl),
+    extraLarge = RoundedCornerShape(cardRadius),
+    extraLargeIncreased = RoundedCornerShape(if (isEditorial) BiliScriptRadius.xl else BiliScriptRadius.panel),
+    extraExtraLarge = RoundedCornerShape(if (isEditorial) BiliScriptRadius.xxl else BiliScriptRadius.panel)
+)
 
 @Composable
 internal fun BiliScriptTheme(
@@ -137,7 +139,11 @@ internal fun BiliScriptTheme(
     val typography = remember(palette, fontSizeScale) {
         BiliScriptTypography(palette, fontSizeScale)
     }
-    val colorScheme = buildMaterialColorScheme(colors)
+    val colorScheme = remember(colors) { colors.materialColors(palette) }
+    val shapes = remember(palette) { colors.materialShapes() }
+    val motionScheme = remember(palette) {
+        if (colors.isEditorial) MotionScheme.standard() else MotionScheme.expressive()
+    }
 
     CompositionLocalProvider(
         LocalMouseConnected provides rememberMouseConnected(),
@@ -148,8 +154,10 @@ internal fun BiliScriptTheme(
         LocalBiliScriptDark provides darkTheme,
         LocalBiliScriptTypography provides typography
     ) {
-        MaterialTheme(
+        MaterialExpressiveTheme(
             colorScheme = colorScheme,
+            shapes = shapes,
+            motionScheme = motionScheme,
             typography = typography.material,
             content = content
         )
