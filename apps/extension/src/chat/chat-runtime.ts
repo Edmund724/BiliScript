@@ -293,6 +293,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     toolMessages: ChatSessionMessage[];
     capturedFrames: NoteKeyframeCandidate[];
     truncatedNotice: string;
+    checkHistory?: boolean;
     slowNoticeTimer: number;
     firstTokenReceived: boolean;
     toolGeneration: number;
@@ -1083,6 +1084,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         return;
       }
       case "done":
+        current.checkHistory = msg.checkHistory === true;
         finalizeAssistant(current, normalizeVideoQuestions(msg.questions));
         return;
       case "stopped":
@@ -2136,7 +2138,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       const existingAnchor = clearSummaryAnchor
         ? undefined
         : chatSessionState.currentConversationMeta?.summaryAnchor;
-      const compactionSnapshot = !isStopped
+      const compactionSnapshot = !isStopped && current.checkHistory
         ? {
             conversationId: current.conversationId,
             providerId: current.providerId,

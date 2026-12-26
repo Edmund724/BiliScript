@@ -342,6 +342,7 @@ export interface ChatCompletionInput {
   nativeWebSearch?: NativeWebSearchConfig;
   mediaResolution?: NativeVideoMediaResolution;
   onNativeSearch?: (result: NativeWebSearchResult) => void;
+  onContextUsage?: (inputTokens: number) => void;
   onEvent?: (event: StreamChatEvent) => void;
   onRetry?: (payload: RetryPayload) => void;
   onStreamReset?: () => void;
@@ -385,6 +386,7 @@ export async function chatCompletion({
   nativeWebSearch,
   mediaResolution,
   onNativeSearch,
+  onContextUsage,
   onEvent,
   onRetry,
   onStreamReset,
@@ -458,6 +460,7 @@ export async function chatCompletion({
     if (!usage) {
       return;
     }
+    if (usage.contextInputTokens !== undefined) onContextUsage?.(usage.contextInputTokens);
     const payloadChars = (Array.isArray(messages) ? messages : []).reduce(
       (sum, message) => sum + (typeof message?.content === "string" ? message.content.length : 0),
       0

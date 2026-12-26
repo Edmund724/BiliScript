@@ -36,7 +36,7 @@ import {
 import {
   buildSummaryAnchorTurnPair,
   foldHistoricalToolResults,
-  sliceActiveHistoryWithFallback,
+  sliceActiveHistory,
   type SummaryAnchorLike
 } from "./compaction.js";
 import { normalizeImageParts } from "./conversation.js";
@@ -633,7 +633,7 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
   const rawHistory = Array.isArray(history)
     ? history.filter((m): m is Record<string, unknown> => Boolean(m && typeof m === "object"))
     : [];
-  const { activeRawHistory, anchorText } = sliceActiveHistoryWithFallback(rawHistory, summaryAnchor);
+  const { activeRawHistory, anchorText } = sliceActiveHistory(rawHistory, summaryAnchor);
 
   let historyMessages: ChatMessage[] = activeRawHistory.flatMap((m) => {
     const projected = projectHistoryMessage(m, Boolean(includeToolHistory));

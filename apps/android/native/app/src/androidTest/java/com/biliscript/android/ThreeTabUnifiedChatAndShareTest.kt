@@ -145,7 +145,7 @@ class ThreeTabUnifiedChatAndShareTest {
             val record = compactionRecord(GENERAL_CHAT_CONTEXT_KEY, original)
             runBlocking {
                 host.configureAi()
-                store.refreshSettings().getOrThrow()
+                assertTrue(store.refreshSettings().isSuccess)
                 store.saveConversation(record).getOrThrow()
             }
             composeRule.setContent {

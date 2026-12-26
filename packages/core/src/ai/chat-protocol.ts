@@ -399,7 +399,7 @@ export type ChatPortMessage =
   | (ChatNoteToolCancelEvent & ChatReceipt)
   | (ChatCommunityFetchRequestEvent & ChatReceipt)
   | (ChatCommunityFetchCancelEvent & ChatReceipt)
-  | (StreamDoneEvent & ChatReceipt & { questions?: string[] })
+  | (StreamDoneEvent & ChatReceipt & { questions?: string[]; checkHistory?: true })
   | (StreamStoppedEvent & ChatReceipt)
   | (PortErrorEvent & ChatReceipt)
   | (ChatCostGuardEvent & ChatReceipt)

@@ -1,5 +1,7 @@
 import { buildMessages } from "./context.js";
 import { filterVideoAnswer } from "./video-questions.js";
+import { createBudgetedTurn, type ConversationSession } from "./budgeted-completion.js";
+import { isRecord } from "../shared/record.js";
 import type { SummaryAnchorLike } from "./compaction.js";
 import {
   chatCompletion,
@@ -36,7 +38,7 @@ import type { HttpStreamPort } from "../ports/http-stream.js";
 export const TRUNCATED_NOTICE = "回答被截断（达到模型输出上限）";
 export { THINKING_DOWNGRADE_EMPTY_BODY_NOTICE };
 
-export interface StreamChatInput {
+export interface StreamChatInput extends ConversationSession {
   provider: AiProvider;
   context?: AiContext | null;
   nativeVideo?: NativeVideoContextPayload | null;
@@ -78,7 +80,7 @@ export interface StreamChatInput {
   runToolLoopFn?: typeof runToolLoop;
 }
 
-export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchDanmakuSummary, readTranscriptRange, extraTools, requestApproval, steering, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port: output, signal, onActivity, thinkingLevel, webSearch, http, chatCompletionFn = chatCompletion, runToolLoopFn = runToolLoop }: StreamChatInput): Promise<{ done: true } | undefined> {
+export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchDanmakuSummary, readTranscriptRange, extraTools, requestApproval, steering, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port: output, signal, onActivity, thinkingLevel, webSearch, http, chatCompletionFn = chatCompletion, runToolLoopFn = runToolLoop, ...session }: StreamChatInput): Promise<{ done: true } | undefined> {
   if (!output) return;
   const port = context?.suggestQuestions ? filterVideoAnswer(output) : output;
 
@@ -116,7 +118,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   const effectiveReadTranscriptRange = !activeNativeVideo ? readTranscriptRange : undefined;
   const effectiveExtraTools = Array.isArray(extraTools) && extraTools.length > 0 ? extraTools : undefined;
 
-  const buildTurnMessages = (nativePayload: NativeVideoContextPayload | undefined) => {
+  const buildTurnMessages = (nativePayload: NativeVideoContextPayload | undefined, anchor: SummaryAnchorLike | null | undefined) => {
     return buildMessages({
       ...(context !== undefined ? { context } : {}),
       ...(nativePayload ? { nativeVideo: nativePayload } : {}),
@@ -124,7 +126,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       ...(userPrompt !== undefined ? { userPrompt } : {}),
       ...(turnKind !== undefined ? { turnKind } : {}),
       ...(history !== undefined ? { history } : {}),
-      ...(summaryAnchor !== undefined ? { summaryAnchor } : {}),
+      ...(anchor ? { summaryAnchor: anchor } : {}),
       ...(userImages !== undefined ? { images: userImages } : {}),
       ...(userAttachments !== undefined ? { attachments: userAttachments } : {}),
       ...(context?.aiSystemPrompt !== undefined ? { systemPrompt: context.aiSystemPrompt } : {}),
@@ -145,6 +147,8 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   const flushTokens = () => tokenBatcher.flush();
 
   let lastFinishReason: string | null = null;
+  let activeSummary = summaryAnchor;
+  let shouldCheckHistory = () => false;
   let emittedNoText = true;
   let emittedAnyStreamEvent = false;
   const hasToolLoop = Boolean(
@@ -230,7 +234,18 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       nativePayload: NativeVideoContextPayload | undefined,
       options?: { maxTokens?: number; thinkingLevel?: ThinkingLevelInput }
     ): Promise<ChatCompletionResult> => {
-      const messages = buildTurnMessages(nativePayload);
+      const turn = createBudgetedTurn({
+        ...session, provider: resolvedProvider, history: Array.isArray(history) ? history.filter(isRecord) : [],
+        summaryAnchor: activeSummary,
+        onSummaryAnchor: async next => {
+          activeSummary = next;
+          await session.onSummaryAnchor?.(next);
+        },
+        complete: chatCompletionFn, build: anchor => buildTurnMessages(nativePayload, anchor),
+        videoDuration: nativePayload ? nativePayload.durationSeconds ?? context?.videoDuration : undefined
+      });
+      const { initial: messages, complete } = turn;
+      shouldCheckHistory = turn.shouldCheckHistory;
       const effectiveMediaResolution = nativePayload?.mediaResolution;
       const nativeRetries = activeNativeVideo ? { retries: 0 } : {};
       const maxTokens = options?.maxTokens;
@@ -288,9 +303,9 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
               flushTokens();
               port.postMessage({ type: "tool-turn", messages: toolMessages, generation: toolGeneration } satisfies ChatPortMessage);
             },
-            chatCompletionFn
+            chatCompletionFn: complete
           })
-        : chatCompletionFn({
+        : complete({
             provider: resolvedProvider,
             messages,
             stream: true,
@@ -356,6 +371,6 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   if (lastFinishReason === "length") {
     port.postMessage({ type: "notice", data: TRUNCATED_NOTICE, code: "truncated" } satisfies ChatPortMessage);
   }
-  port.postMessage({ type: "done" } satisfies ChatPortMessage);
+  port.postMessage({ type: "done", ...(shouldCheckHistory() ? { checkHistory: true } : {}) } satisfies ChatPortMessage);
   return { done: true };
 }

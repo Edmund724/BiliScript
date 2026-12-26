@@ -3,11 +3,10 @@ import { chatCompletion as _chatCompletion } from "./completion.js";
 import { buildBudgetPlan as _buildBudgetPlan, MATERIAL_BUDGET_CHARS, SEGMENT_INPUT_CHARS } from "./budgeter.js";
 import { orchestrateMapReduce as _orchestrateMapReduce } from "./map-reduce.js";
 import { resolveFollowupContext as _resolveFollowupContext } from "./followup-context.js";
-import {
-  synthesizeCompactedSummary,
-  type CompactionPlan,
-  type SummaryAnchorLike
-} from "./compaction.js";
+import { sliceActiveHistory, type SummaryAnchorLike } from "./compaction.js";
+import type { ConversationBudgetState } from "./conversation-budget.js";
+export type { ConversationBudgetState };
+export { runConversationCompaction } from "./compact-history.js";
 import { runCostGuard } from "./cost-guard.js";
 import { estimateTokensFromChars } from "./usage-stats.js";
 import { normalizeImageParts } from "./conversation.js";
@@ -74,6 +73,8 @@ export interface ChatMsg {
   context?: AiContext;
   history?: ChatMessage[];
   summaryAnchor?: SummaryAnchorLike | null;
+  conversationId?: string;
+  budgetState?: ConversationBudgetState;
   prompt?: string;
   thinkingLevel?: ThinkingLevelInput;
   turnKind?: ChatTurnKind;
@@ -119,6 +120,7 @@ export interface RunLadderChatDeps {
   resolveFollowupContext?: typeof _resolveFollowupContext;
   buildBudgetPlan?: typeof _buildBudgetPlan;
   askCostGuard: (port: ChatEventSink, message: string) => Promise<unknown>;
+  onSummaryAnchor?: (anchor: ConversationSummaryAnchor) => Promise<void>;
   onTranscriptMode?: (mode: ChatTranscriptMode) => void;
   onActivity?: () => void;
   pauseIdleTimeout?: () => void;
@@ -259,24 +261,6 @@ async function preCaptureVisualFramesIfNeeded(input: {
   }
 }
 
-export function runConversationCompaction(input: {
-  provider: AiProvider;
-  plan: CompactionPlan;
-  signal?: AbortSignal | null;
-  complete?: typeof ChatCompletionFn;
-  http?: HttpStreamPort;
-}): Promise<ConversationSummaryAnchor | null> {
-  const baseComplete = input.complete ?? _chatCompletion;
-  const { http } = input;
-  const complete: typeof ChatCompletionFn = http ? (req) => baseComplete({ http, ...req }) : baseComplete;
-  return synthesizeCompactedSummary({
-    provider: input.provider,
-    plan: input.plan,
-    complete,
-    ...(input.signal !== undefined ? { signal: input.signal } : {})
-  });
-}
-
 export async function runLadderChat(
   {
     msg,
@@ -326,9 +310,10 @@ export async function runLadderChat(
       : undefined;
   const rawHistory = Array.isArray(msg.history) ? msg.history : [];
   const userPrompt = msg.prompt || "";
+  const { activeRawHistory, anchorText } = sliceActiveHistory(rawHistory, msg.summaryAnchor);
   const promptAndHistoryChars =
     userPrompt.length + (msg.context?.displayedOverview?.length ?? 0) +
-    rawHistory.reduce((sum, item) => sum + String(item?.content ?? "").length, 0);
+    anchorText.length + activeRawHistory.reduce((sum, item) => sum + String(item?.content ?? "").length, 0);
   const guardChatCost = (estimatedCalls: number, estimatedTokens: number, taskLabel: string) =>
     runCostGuard({
       estimatedCalls,
@@ -373,6 +358,9 @@ export async function runLadderChat(
     }
   };
   const sharedAgentToolOpts = {
+    ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
+    ...(msg.budgetState ? { budgetState: msg.budgetState } : {}),
+    ...(deps.onSummaryAnchor ? { onSummaryAnchor: deps.onSummaryAnchor } : {}),
     ...(steering ? { steering } : {}),
     ...(extraTools?.length ? { extraTools } : {}),
     ...(requestApproval !== undefined ? { requestApproval } : {}),
@@ -484,6 +472,10 @@ export async function runLadderChat(
     } catch (e) {
       if (!isOverflowError(e)) {
         throw e;
+      }
+      if (!msg.context?.subtitleBody?.length || msg.context.isVideoContext === false) {
+        port.postMessage({ type: "error", error: "本轮内容超出模型上下文，请缩短问题、减少附件或切换到更大窗口的模型。" });
+        return {};
       }
       const overflowEstimatedCalls =
         plan.estimatedCalls > 1

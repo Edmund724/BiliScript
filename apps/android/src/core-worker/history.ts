@@ -3,7 +3,7 @@ import type { OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { buildAiContextRef } from "@biliscript/core/ai/conversation";
 import { findConversationExcerpt, matchConversationMetadata } from "@biliscript/core/ai/conversation-search";
-import { canCompactHistory, isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
+import { canCompactHistory, isSummaryAnchorValidForMessages, summaryForWrite } from "@biliscript/core/ai/compaction";
 import {
   type ChatConversationSummaryItem,
   type ChatSessionMessage,
@@ -165,10 +165,7 @@ export function createHistory(storage: StoragePort) {
     const { danmakuDigest: _dropped, summaryAnchor, ...base } = value;
     const key = conversationKey(clipKey, value.id);
     const previous = await storage.get("user-asset", key) as OrdinaryConversation | undefined;
-    // 编辑时，界面持有的会话副本可能早于后台生成的摘要。
-    const validAnchor = previous && isSummaryAnchorValidForMessages(value.messages, previous.summaryAnchor)
-      ? previous.summaryAnchor
-      : isSummaryAnchorValidForMessages(value.messages, summaryAnchor) ? summaryAnchor : undefined;
+    const validAnchor = summaryForWrite(value.messages, summaryAnchor, previous);
     await storage.set("user-asset", key, {
       ...base,
       ...(validAnchor ? { summaryAnchor: validAnchor } : {}),

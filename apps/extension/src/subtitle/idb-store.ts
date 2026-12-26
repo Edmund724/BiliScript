@@ -1,4 +1,4 @@
-import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
+import { isSummaryAnchorValidForMessages, summaryForWrite } from "@biliscript/core/ai/compaction";
 import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
 import { findConversationExcerpt } from "@biliscript/core/ai/conversation-search";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
@@ -2625,36 +2625,10 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             if (split.body.kind === "chat" && !explicitlyClearedAnchor) {
               const prevBodyRaw: unknown = await idbReq(msgStore.get(split.meta.id));
               const prevBody = normalizeConversationMessagesRecord(prevBodyRaw);
-              if (prevBody?.kind === "chat" && prevBody.summaryAnchor) {
-                const covered = Number(prevBody.summaryAnchor.coveredMessageCount) || 0;
-                const incomingCovered = Number(split.body.summaryAnchor?.coveredMessageCount) || 0;
-                if (
-                  covered > 0 &&
-                  covered >= incomingCovered &&
-                  split.body.messages.length >= covered &&
-                  Array.isArray(prevBody.messages) &&
-                  prevBody.messages.length >= covered
-                ) {
-                  let prefixMatches = true;
-                  for (let i = 0; i < covered; i += 1) {
-                    const rawA = prevBody.messages[i];
-                    const rawB = split.body.messages[i];
-                    const a = isPlainObject(rawA) ? rawA : null;
-                    const b = isPlainObject(rawB) ? rawB : null;
-                    if (
-                      a?.role !== b?.role ||
-                      a?.content !== b?.content ||
-                      (typeof a?.id === "string" && typeof b?.id === "string" && a.id !== b.id)
-                    ) {
-                      prefixMatches = false;
-                      break;
-                    }
-                  }
-                  if (prefixMatches && isSummaryAnchorValidForMessages(split.body.messages, prevBody.summaryAnchor)) {
-                    split.body.summaryAnchor = cloneValue(prevBody.summaryAnchor);
-                  }
-                }
-              }
+              const anchor = summaryForWrite(split.body.messages, split.body.summaryAnchor,
+                prevBody?.kind === "chat" ? prevBody : undefined);
+              if (anchor) split.body.summaryAnchor = cloneValue(anchor);
+              else delete split.body.summaryAnchor;
             }
 
             if (preparedImages.length > 0) {
@@ -2750,7 +2724,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             return { updated: false };
           }
           const prevAnchor =
-            bodyRaw.summaryAnchor && typeof bodyRaw.summaryAnchor === "object"
+            isSummaryAnchorValidForMessages(bodyRaw.messages, bodyRaw.summaryAnchor)
               ? bodyRaw.summaryAnchor
               : undefined;
           const fail = (): PatchConversationSummaryAnchorResult => ({

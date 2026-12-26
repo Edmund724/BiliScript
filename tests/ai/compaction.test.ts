@@ -1,20 +1,16 @@
 import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  COMPACT_BATCH_TURNS,
-  COMPACT_HARD_FALLBACK_TURNS,
-  COMPACT_MAX_TOKENS,
-  COMPACT_SUMMARY_MAX_CHARS,
-  COMPACT_TRIGGER_TURNS,
   FOLDED_TOOL_RESULT_PLACEHOLDER,
   SUMMARY_ANCHOR_ASSISTANT_ACK,
   SUMMARY_ANCHOR_USER_PREFIX,
   foldHistoricalToolResults,
   isCompleteUserTurnBoundary,
-  planConversationCompaction,
-  sliceActiveHistoryWithFallback,
-  synthesizeCompactedSummary
+  isSummaryAnchorValidForMessages,
+  sliceActiveHistory
 } from "@biliscript/core/ai/compaction";
+import { runConversationCompaction } from "@biliscript/core/ai/ladder";
+import { streamChat } from "@biliscript/core/ai/client";
 import { buildMessages } from "@biliscript/core/ai/context";
 import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
 import { anthropicAdapter } from "@biliscript/core/ai/adapters/anthropic";
@@ -142,14 +138,82 @@ describe("Gemini 原生 temperature 请求体修复（#29）", () => {
   });
 });
 
-describe("回合边界对齐、滚动摘要合成、前缀稳定性与 16 轮硬裁剪兜底", () => {
-  it("第 1–11 轮不触发压缩；第 12 轮按完整用户回合边界归并最早 8 轮且绝不切在 tool_calls 与 tool 之间", () => {
-    expect(COMPACT_TRIGGER_TURNS).toBe(12);
-    expect(COMPACT_BATCH_TURNS).toBe(8);
-    expect(COMPACT_HARD_FALLBACK_TURNS).toBe(16);
+const localProvider = { protocol: "openai", baseUrl: "https://local.invalid/v1", model: "local" } as const;
 
-    expect(planConversationCompaction(buildTurns(11))).toBeNull();
+function summaryEndpoint() {
+  const requests: Array<{ messages: ChatMessage[]; max_tokens: number }> = [];
+  const http = createBrowserHttpStreamPort({
+    fetchImpl: async (_url, init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return Response.json({ choices: [{ message: { role: "assistant", content: "关键结论保留于 03:15" } }] });
+    }
+  });
+  return { requests, http };
+}
 
+describe("动态对话摘要与历史边界", () => {
+  it("请求前压缩后遇到空正文，重试沿用已生成的摘要", async () => {
+    const history = buildTurns(3);
+    history[0].content = "文".repeat(24000);
+    const requests: Array<{ messages: ChatMessage[] }> = [];
+    const responses = [
+      Response.json({ choices: [{ message: { role: "assistant", content: "保留 01:20 的结论" } }] }),
+      new Response('data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n'),
+      new Response('data: {"choices":[{"delta":{"content":"继续回答"},"finish_reason":"stop"}]}\n\n')
+    ];
+    const http = createBrowserHttpStreamPort({
+      fetchImpl: async (_url, init) => {
+        requests.push(JSON.parse(String(init?.body)));
+        return responses.shift()!;
+      }
+    });
+    const result = await streamChat({
+      provider: localProvider, conversationId: "retry-after-summary", history, http,
+      context: { isVideoContext: false }, userPrompt: "继续", port: { postMessage: vi.fn() }
+    });
+    expect(result).toEqual({ done: true });
+    expect(requests).toHaveLength(3);
+    expect(requests[1].messages[1].content).toContain("保留 01:20 的结论");
+    expect(requests[2].messages).toEqual(requests[1].messages);
+  });
+
+  it("工具执行后超限只重试续答，保留工具调用和对应结果", async () => {
+    const history = buildTurns(4);
+    history[0].content = "历史".repeat(800);
+    const executeSearch = vi.fn(async () => ({
+      results: [{ title: "t", url: "https://example.org", snippet: "工具证据" }], platform: "Tavily"
+    }));
+    const call = { index: 0, id: "call_1", type: "function", function: { name: "web_search", arguments: '{"query":"test"}' } };
+    const responses = [
+      new Response('data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: "tool_calls" }] }) + "\n\n"),
+      Response.json({ error: { message: "maximum context length exceeded" } }, { status: 400 }),
+      Response.json({ choices: [{ message: { role: "assistant", content: "归档要点" } }] }),
+      new Response('data: {"choices":[{"delta":{"content":"总结"},"finish_reason":"stop"}]}\n\n')
+    ];
+    const requests: Array<{ messages: ChatMessage[]; tools: unknown }> = [];
+    const http = createBrowserHttpStreamPort({
+      fetchImpl: async (_url, init) => {
+        requests.push(JSON.parse(String(init?.body)));
+        return responses.shift()!;
+      }
+    });
+    const anchorSaved = vi.fn(async (_anchor: ConversationSummaryAnchor) => {});
+    const result = await streamChat({
+      provider: localProvider, conversationId: "overflow-tools", history, http,
+      context: { isVideoContext: false }, userPrompt: "查一下", port: { postMessage: vi.fn() },
+      webSearch: { executeSearch, maxToolCalls: 2 }, onSummaryAnchor: anchorSaved
+    });
+    expect(result).toEqual({ done: true });
+    expect(requests).toHaveLength(4);
+    expect(executeSearch).toHaveBeenCalledTimes(1);
+    expect(anchorSaved).toHaveBeenCalledTimes(1);
+    expect(requests[3].messages[1].content).toContain("归档要点");
+    expect(requests[3].messages.slice(-3)).toEqual(requests[1].messages.slice(-3));
+    expect(requests[3].messages.at(-1)?.content).toContain("工具证据");
+    expect(requests[3].tools).toEqual(requests[1].tools);
+  });
+
+  it("只归档完整回合，摘要请求跳过图片和工具原始返回", async () => {
     const turnsWithTools: Array<ChatMessage & { id: string }> = [];
     for (let i = 1; i <= 12; i += 1) {
       if (i === 8) {
@@ -157,7 +221,7 @@ describe("回合边界对齐、滚动摘要合成、前缀稳定性与 16 轮硬
           {
             id: "t8-u",
             role: "user",
-            content: "T8 搜索",
+            content: "T8 搜索" + "资料".repeat(500),
             images: [{ mime: "image/jpeg", data: "BIG_BASE64_PAYLOAD" }]
           },
           {
@@ -187,43 +251,35 @@ describe("回合边界对齐、滚动摘要合成、前缀稳定性与 16 轮硬
     expect(isCompleteUserTurnBoundary(turnsWithTools, 17)).toBe(false);
     expect(isCompleteUserTurnBoundary(turnsWithTools, 18)).toBe(true);
 
-    const plan = planConversationCompaction(turnsWithTools);
-    expect(plan).not.toBeNull();
-    expect(plan!.coveredMessageCount).toBe(18);
-    expect(turnsWithTools[plan!.coveredMessageCount].id).toBe("t9-u");
-    expect(plan!.expectedBoundaryContent).toBe("T8 最终结论");
-    expect(plan!.expectedCoveredMessageIds).toHaveLength(18);
-    expect(plan!.batchMessages.some((m) => m.content.includes("BIG_BASE64_PAYLOAD"))).toBe(false);
-    expect(plan!.batchMessages.some((m) => m.content.includes("[附带图片]"))).toBe(true);
-    expect(plan!.batchMessages.some((m) => m.content.includes("X".repeat(100)))).toBe(false);
+    const { requests, http } = summaryEndpoint();
+    const history = turnsWithTools.slice(0, 22);
+    const anchor = await runConversationCompaction({
+      provider: localProvider, history, conversationId: "tools", mode: "manual", http
+    });
+    expect(anchor?.coveredMessageCount).toBe(18);
+    expect(requests).toHaveLength(1);
+    const transcript = requests[0].messages[1].content;
+    expect(transcript).not.toContain("BIG_BASE64_PAYLOAD");
+    expect(transcript).toContain("[附带图片]");
+    expect(transcript).not.toContain("X".repeat(100));
+    expect(transcript).toContain("T8 最终结论");
+    expect(transcript).not.toContain("T9 提问");
+    expect(isSummaryAnchorValidForMessages(turnsWithTools, anchor)).toBe(true);
+    expect(isSummaryAnchorValidForMessages([{ ...history[0], content: "已编辑" }, ...history.slice(1)], anchor)).toBe(false);
   });
 
-  it("synthesizeCompactedSummary 使用 thinkingLevel=off / maxTokens=512 / temperature=0 并约束 <= 300 字", async () => {
-    const plan = planConversationCompaction(buildTurns(12))!;
-    const complete = vi.fn(async () => "```text\n" + "核".repeat(420) + "\n```");
-
-    const anchor = await synthesizeCompactedSummary({
-      provider: { protocol: "gemini", baseUrl: "https://generativelanguage.googleapis.com", model: "gemini-2.5-flash" },
-      plan,
-      complete,
-      now: () => 99_000
-    });
-
-    expect(complete).toHaveBeenCalledTimes(1);
-    expect(complete).toHaveBeenCalledWith(
-      expect.objectContaining({
-        stream: false,
-        thinkingLevel: "off",
-        maxTokens: COMPACT_MAX_TOKENS,
-        temperature: 0,
-        retries: 0
-      })
-    );
-    expect(anchor).toEqual({
-      text: "核".repeat(COMPACT_SUMMARY_MAX_CHARS),
-      coveredMessageCount: 16,
-      updatedAt: 99_000
-    });
+  it("长文按预算分批，后续批次继承前序摘要并保留原文末尾", async () => {
+    const { requests, http } = summaryEndpoint();
+    const history = buildTurns(4);
+    history[0].content = "文".repeat(38000) + "最后一句";
+    const input = { provider: localProvider, history, conversationId: "batches", mode: "background" as const, http };
+    const [a, b] = await Promise.all([runConversationCompaction(input), runConversationCompaction(input)]);
+    expect(a).toEqual(b);
+    expect(a?.text).toContain("03:15");
+    expect(requests).toHaveLength(2);
+    expect(requests[0].max_tokens).toBeGreaterThan(3000);
+    expect(requests[1].messages[1].content).toContain("最后一句");
+    expect(requests[1].messages[1].content).toContain("关键结论保留于 03:15");
   });
 
   it("第 13–19 轮构造请求的归档摘要问答对与未归档前 4 轮前缀逐字节稳定", () => {
@@ -273,27 +329,14 @@ describe("回合边界对齐、滚动摘要合成、前缀稳定性与 16 轮硬
     expect(new Set(prefixes).size).toBe(1);
   });
 
-  it("后台摘要失败无 anchor 时：15 轮保留原文，16 轮一次性硬裁剪 8 轮（完整回合边界），16–23 轮前缀稳定", () => {
-    const turns15 = buildTurns(15);
-    const slice15 = sliceActiveHistoryWithFallback(turns15, null);
-    expect(slice15.hardTrimmedTurns).toBe(0);
-    expect(slice15.activeRawHistory).toHaveLength(30);
-
-    const turns16 = buildTurns(16);
-    const slice16 = sliceActiveHistoryWithFallback(turns16, null);
-    expect(slice16.hardTrimmedTurns).toBe(8);
-    expect(slice16.activeRawHistory).toHaveLength(16);
-    expect(slice16.activeRawHistory[0].content).toBe("T9 提问");
-
-    const turns23 = buildTurns(23);
-    const slice23 = sliceActiveHistoryWithFallback(turns23, null);
-    expect(slice23.hardTrimmedTurns).toBe(8);
-    expect(slice23.activeRawHistory[0].content).toBe("T9 提问");
-
-    const turns24 = buildTurns(24);
-    const slice24 = sliceActiveHistoryWithFallback(turns24, null);
-    expect(slice24.hardTrimmedTurns).toBe(16);
-    expect(slice24.activeRawHistory[0].content).toBe("T17 提问");
+  it("24 轮短对话不触发模型压缩，保留完整历史", async () => {
+    const history = buildTurns(24);
+    const { requests, http } = summaryEndpoint();
+    expect(await runConversationCompaction({
+      provider: localProvider, history, conversationId: "short", mode: "background", http
+    })).toBeNull();
+    expect(requests).toHaveLength(0);
+    expect(sliceActiveHistory(history, null).activeRawHistory).toEqual(history);
   });
 });
 
@@ -521,17 +564,13 @@ describe("Offscreen 保活租约（lifetime.withTask）与延迟回写并发安�
       loadCompaction
     });
 
-    const plan = planConversationCompaction(turns12)!;
     mockPort.emitMessage({
       action: "compact-history",
       conversationId: "conv-compact-1",
       providerId: "p1",
       model: "gemini-2.5-flash",
-      previousSummaryText: plan.previousSummaryText,
-      batchMessages: plan.batchMessages,
-      coveredMessageCount: plan.coveredMessageCount,
-      expectedCoveredMessageIds: plan.expectedCoveredMessageIds,
-      expectedBoundaryContent: plan.expectedBoundaryContent
+      mode: "background",
+      history: turns12
     });
 
     await Promise.resolve();
@@ -622,14 +661,12 @@ describe("Offscreen 保活租约（lifetime.withTask）与延迟回写并发安�
       }
     });
 
-    const plan = planConversationCompaction(buildTurns(12))!;
     mockPort.emitMessage({
       action: "compact-history",
       conversationId: "conv-err",
       providerId: "p1",
-      batchMessages: plan.batchMessages,
-      coveredMessageCount: plan.coveredMessageCount,
-      expectedBoundaryContent: plan.expectedBoundaryContent
+      mode: "background",
+      history: buildTurns(12)
     });
 
     await vi.waitFor(() => {

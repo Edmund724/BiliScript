@@ -1,26 +1,16 @@
-import type { chatCompletion as ChatCompletionFn } from "./completion.js";
-import type { ChatMessage, ConversationSummaryAnchor, ProviderRequest } from "./types.js";
-import { formatAttachedFilesXml, normalizeTextAttachmentParts } from "../shared/text-attachments.js";
+import type { ChatMessage } from "./types.js";
+import { fnv1a32 } from "../shared/text-primitives.js";
+import {
+  computeChatTextAttachmentId, formatAttachedFilesXml, isPersistedTextAttachmentRef, isTextAttachmentPart, normalizeTextAttachmentParts
+} from "../shared/text-attachments.js";
+import { formatChatQuotePromptBlock, normalizeChatMessageQuote } from "./chat-protocol.js";
 
-export const COMPACT_TRIGGER_TURNS = 12;
-export const COMPACT_BATCH_TURNS = 8;
-export const COMPACT_HARD_FALLBACK_TURNS = 16;
-export const COMPACT_SUMMARY_MAX_CHARS = 300;
-export const COMPACT_MAX_TOKENS = 512;
 export const TOOL_RESULT_FOLD_RECENT_TURNS = 2;
 export const TOOL_RESULT_FOLD_MIN_CHARS = 300;
 
 export const SUMMARY_ANCHOR_USER_PREFIX = "【前序对话归档摘要】\n";
 export const SUMMARY_ANCHOR_ASSISTANT_ACK = "明白，我将结合上述前序对话结论继续回答。";
 export const FOLDED_TOOL_RESULT_PLACEHOLDER = "[历史工具原始返回已折叠，核心结论见紧随其后的助手回复]";
-
-const COMPACTION_MSG_MAX_CHARS = 2000;
-
-const COMPACTION_SYSTEM_PROMPT = [
-  "你是对话记忆归档助手。请将已有前序摘要（如有）与新增历史对话合并，提炼为一段不超过 300 字的结构化中文摘要。",
-  "必须优先保留：已确认的视频核心结论、用户关注的问题与偏好、关键时间戳与专有名词/数据。",
-  "禁止编造未出现的信息，禁止输出多余寒暄或 Markdown 代码块，直接输出纯文本摘要。"
-].join("\n");
 
 export interface SummaryAnchorLike {
   text?: string;
@@ -31,24 +21,30 @@ export interface SummaryAnchorLike {
   boundaryHash?: string;
 }
 
-export interface CompactionBatchMessage {
-  role: "user" | "assistant";
-  content: string;
+export interface HistoryItem {
+  id?: unknown;
+  role?: unknown;
+  content?: unknown;
+  tool_calls?: unknown;
+  attachments?: unknown;
+  images?: unknown;
+  quote?: unknown;
 }
 
-export interface CompactionPlan {
-  previousSummaryText: string;
-  batchMessages: CompactionBatchMessage[];
-  coveredMessageCount: number;
-  expectedCoveredMessageIds?: string[];
-  expectedBoundaryContent: string;
+function attachmentKey(value: unknown): string {
+  const id = isPersistedTextAttachmentRef(value) ? value.idbRef :
+    isTextAttachmentPart(value) ? computeChatTextAttachmentId("", value.name, value.mime, value.content) : "";
+  return id.split("_").slice(-3).join("_");
 }
 
-export interface ActiveHistorySliceResult<T> {
-  activeRawHistory: T[];
-  anchorText: string;
-  effectiveCoveredCount: number;
-  hardTrimmedTurns: number;
+export function historyFingerprint(messages: readonly HistoryItem[], count: number): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < count; i++) {
+    const msg = messages[i];
+    const attachments = Array.isArray(msg?.attachments) ? msg.attachments.map(attachmentKey) : [];
+    hash = fnv1a32(JSON.stringify([msg?.role, msg?.content, msg?.tool_calls, normalizeChatMessageQuote(msg?.quote), attachments]), hash);
+  }
+  return hash.toString(36);
 }
 
 export function getSummaryAnchorText(anchor: SummaryAnchorLike | null | undefined): string {
@@ -98,15 +94,15 @@ export function isCompleteUserTurnBoundary(
 }
 
 export function isSummaryAnchorValidForMessages<T extends SummaryAnchorLike>(
-  messages: readonly { role?: unknown; tool_calls?: unknown }[],
+  messages: readonly HistoryItem[],
   anchor: T | null | undefined
 ): anchor is T;
 export function isSummaryAnchorValidForMessages(
-  messages: readonly { role?: unknown; tool_calls?: unknown }[],
+  messages: readonly HistoryItem[],
   anchor: unknown
 ): anchor is SummaryAnchorLike;
 export function isSummaryAnchorValidForMessages(
-  messages: readonly { role?: unknown; tool_calls?: unknown }[],
+  messages: readonly HistoryItem[],
   anchor: unknown
 ): anchor is SummaryAnchorLike {
   if (!anchor || typeof anchor !== "object" || Array.isArray(anchor)) {
@@ -131,7 +127,8 @@ export function isSummaryAnchorValidForMessages(
   if (!getSummaryAnchorText(summaryCandidate)) {
     return false;
   }
-  return isCompleteUserTurnBoundary(messages, anchor.coveredMessageCount);
+  return isCompleteUserTurnBoundary(messages, anchor.coveredMessageCount) &&
+    (!("boundaryHash" in anchor) || anchor.boundaryHash === historyFingerprint(messages, anchor.coveredMessageCount));
 }
 
 export function shouldInvalidateSummaryAnchor(
@@ -155,6 +152,28 @@ export function shouldInvalidateSummaryAnchor(
   return false;
 }
 
+export function summaryForWrite(
+  messages: readonly HistoryItem[],
+  incoming: SummaryAnchorLike | undefined,
+  previous: { messages: readonly HistoryItem[]; summaryAnchor?: SummaryAnchorLike } | undefined
+): SummaryAnchorLike | undefined {
+  const saved = previous?.summaryAnchor;
+  const candidate = isSummaryAnchorValidForMessages(messages, incoming) ? incoming : undefined;
+  if (!previous || !saved) return candidate;
+  const count = saved.coveredMessageCount;
+  if (candidate && candidate.coveredMessageCount > count) return candidate;
+  const fallback = candidate?.boundaryHash ? candidate : undefined;
+  if (count > previous.messages.length || count > messages.length) return fallback;
+  const comparable = saved.boundaryHash ? saved : { ...saved, boundaryHash: historyFingerprint(previous.messages, count) };
+  if (!isSummaryAnchorValidForMessages(messages, comparable)) return fallback;
+  for (let i = 0; i < count; i++) {
+    const before = previous.messages[i]?.id;
+    const after = messages[i]?.id;
+    if (typeof before === "string" && typeof after === "string" && before !== after) return fallback;
+  }
+  return saved;
+}
+
 export function invalidateSummaryAnchorIfAffected<T extends SummaryAnchorLike>(
   anchor: T | null | undefined,
   mutationIndex: number,
@@ -166,36 +185,19 @@ export function invalidateSummaryAnchorIfAffected<T extends SummaryAnchorLike>(
   return shouldInvalidateSummaryAnchor(anchor, mutationIndex, nextMessages) ? undefined : anchor;
 }
 
-export function sliceActiveHistoryWithFallback<T extends { role?: unknown; tool_calls?: unknown }>(
-  rawHistory: readonly T[],
-  summaryAnchor?: SummaryAnchorLike | null
-): ActiveHistorySliceResult<T> {
-  const list = Array.isArray(rawHistory) ? rawHistory : [];
-  const hasValidAnchor = isSummaryAnchorValidForMessages(list, summaryAnchor);
-  const anchorText = hasValidAnchor ? getSummaryAnchorText(summaryAnchor) : "";
-  const effectiveCoveredCount = hasValidAnchor ? summaryAnchor.coveredMessageCount : 0;
-  let active = effectiveCoveredCount > 0 ? list.slice(effectiveCoveredCount) : list.slice();
-
-  const turnStarts = getUserTurnStartIndexes(active);
-  let hardTrimmedTurns = 0;
-  if (turnStarts.length >= COMPACT_HARD_FALLBACK_TURNS) {
-    const chunksToDrop =
-      Math.floor((turnStarts.length - COMPACT_HARD_FALLBACK_TURNS) / COMPACT_BATCH_TURNS) + 1;
-    hardTrimmedTurns = Math.min(chunksToDrop * COMPACT_BATCH_TURNS, turnStarts.length - 1);
-    const sliceStart = turnStarts[hardTrimmedTurns];
-    if (typeof sliceStart === "number" && sliceStart > 0) {
-      active = active.slice(sliceStart);
-    } else {
-      hardTrimmedTurns = 0;
-    }
+export function sliceActiveHistory<T extends HistoryItem>(
+  history: readonly T[], anchor?: SummaryAnchorLike | null
+): { activeRawHistory: T[]; anchorText: string } {
+  if (!isSummaryAnchorValidForMessages(history, anchor)) {
+    return { activeRawHistory: history.slice(), anchorText: "" };
   }
+  return { activeRawHistory: history.slice(anchor.coveredMessageCount), anchorText: getSummaryAnchorText(anchor) };
+}
 
-  return {
-    activeRawHistory: active,
-    anchorText,
-    effectiveCoveredCount,
-    hardTrimmedTurns
-  };
+export function canCompactHistory(history: readonly HistoryItem[], anchor?: SummaryAnchorLike | null): boolean {
+  const { activeRawHistory } = sliceActiveHistory(history, anchor);
+  const starts = getUserTurnStartIndexes(activeRawHistory);
+  return starts.slice(1, -1).some(index => isCompleteUserTurnBoundary(activeRawHistory, index));
 }
 
 export function buildSummaryAnchorTurnPair(anchorText: string): [ChatMessage, ChatMessage] {
@@ -230,168 +232,15 @@ export function foldHistoricalToolResults(messages: readonly ChatMessage[]): Cha
   });
 }
 
-function sanitizeMessageForCompaction(raw: {
-  role?: unknown;
-  content?: unknown;
-  images?: unknown;
-  attachments?: unknown;
-}): CompactionBatchMessage | null {
-  if (raw.role !== "user" && raw.role !== "assistant") {
-    return null;
-  }
-  const rawText = typeof raw.content === "string" ? raw.content.trim() : "";
-  const attachedFiles = raw.role === "user" ? normalizeTextAttachmentParts(raw.attachments) : undefined;
-  const attachedBlock = formatAttachedFilesXml(attachedFiles);
-  const combinedText = attachedBlock
-    ? (rawText ? `${attachedBlock}\n\n${rawText}` : attachedBlock)
-    : rawText;
-  const hasImages = Array.isArray(raw.images) && raw.images.length > 0;
-  if (!combinedText && !hasImages) {
-    return null;
-  }
-  const clipped = combinedText.length > COMPACTION_MSG_MAX_CHARS
-    ? `${combinedText.slice(0, COMPACTION_MSG_MAX_CHARS)}…`
-    : combinedText;
-  const suffix = hasImages ? (clipped ? " [附带图片]" : "[附带图片]") : "";
-  return {
-    role: raw.role,
-    content: `${clipped}${suffix}`
-  };
-}
-
-export function planConversationCompaction(
-  messages: readonly {
-    id?: unknown;
-    role?: unknown;
-    content?: unknown;
-    images?: unknown;
-    attachments?: unknown;
-    tool_calls?: unknown;
-  }[],
-  currentAnchor?: SummaryAnchorLike | null
-): CompactionPlan | null {
-  if (!Array.isArray(messages) || messages.length === 0) {
-    return null;
-  }
-  const hasValidAnchor = isSummaryAnchorValidForMessages(messages, currentAnchor);
-  const baseCovered = hasValidAnchor ? currentAnchor.coveredMessageCount : 0;
-  const previousSummaryText = hasValidAnchor ? getSummaryAnchorText(currentAnchor) : "";
-  const unarchived = messages.slice(baseCovered);
-  const turnStarts = getUserTurnStartIndexes(unarchived);
-  if (turnStarts.length < COMPACT_TRIGGER_TURNS) {
-    return null;
-  }
-
-  let targetCovered = 0;
-  for (let turnIndex = Math.min(COMPACT_BATCH_TURNS, turnStarts.length - 1); turnIndex >= 1; turnIndex -= 1) {
-    const turnStart = turnStarts[turnIndex];
-    if (turnStart === undefined) {
-      continue;
-    }
-    const candidate = baseCovered + turnStart;
-    if (isCompleteUserTurnBoundary(messages, candidate)) {
-      targetCovered = candidate;
-      break;
-    }
-  }
-  if (targetCovered <= baseCovered) {
-    return null;
-  }
-
-  const batchMessages: CompactionBatchMessage[] = [];
-  for (let i = baseCovered; i < targetCovered; i += 1) {
-    const rawMsg = messages[i];
-    if (!rawMsg) {
-      continue;
-    }
-    const sanitized = sanitizeMessageForCompaction(rawMsg);
-    if (sanitized) {
-      batchMessages.push(sanitized);
-    }
-  }
-  if (batchMessages.length === 0) {
-    return null;
-  }
-
-  const coveredSlice = messages.slice(0, targetCovered);
-  const allHaveIds = coveredSlice.every((m) => typeof m?.id === "string" && m.id.trim().length > 0);
-  const expectedCoveredMessageIds = allHaveIds
-    ? coveredSlice.map((m) => String(m.id).trim())
-    : undefined;
-  const expectedBoundaryContent = String(messages[targetCovered - 1]?.content ?? "");
-
-  return {
-    previousSummaryText,
-    batchMessages,
-    coveredMessageCount: targetCovered,
-    ...(expectedCoveredMessageIds ? { expectedCoveredMessageIds } : {}),
-    expectedBoundaryContent
-  };
-}
-
-export function buildCompactionMessages(plan: CompactionPlan): ChatMessage[] {
-  const parts: string[] = [];
-  if (plan.previousSummaryText.trim()) {
-    parts.push(`【已有前序摘要】\n${plan.previousSummaryText.trim()}`);
-  }
-  const transcriptLines = plan.batchMessages.map((msg) =>
-    `${msg.role === "user" ? "用户" : "助手"}：${msg.content}`
-  );
-  parts.push(`【新增待归档对话】\n${transcriptLines.join("\n")}`);
-  return [
-    { role: "system", content: COMPACTION_SYSTEM_PROMPT },
-    { role: "user", content: parts.join("\n\n") }
-  ];
-}
-
-export function normalizeCompactedSummaryText(raw: string): string {
-  const cleaned = String(raw || "")
-    .trim()
-    .replace(/^```(?:[\w-]+)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .replace(/\r\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  if (!cleaned) {
-    return "";
-  }
-  if (cleaned.length <= COMPACT_SUMMARY_MAX_CHARS) {
-    return cleaned;
-  }
-  return cleaned.slice(0, COMPACT_SUMMARY_MAX_CHARS).trimEnd();
-}
-
-export interface SynthesizeCompactedSummaryInput {
-  provider: ProviderRequest;
-  plan: CompactionPlan;
-  complete: typeof ChatCompletionFn;
-  signal?: AbortSignal | null;
-  now?: () => number;
-}
-
-export async function synthesizeCompactedSummary(
-  input: SynthesizeCompactedSummaryInput
-): Promise<ConversationSummaryAnchor | null> {
-  const result = await input.complete({
-    provider: input.provider,
-    messages: buildCompactionMessages(input.plan),
-    stream: false,
-    thinkingLevel: "off",
-    maxTokens: COMPACT_MAX_TOKENS,
-    temperature: 0,
-    retries: 0,
-    ...(input.signal !== undefined ? { signal: input.signal } : {})
-  });
-  const rawText = typeof result === "string"
-    ? result
-    : ("assistantContent" in result && typeof result.assistantContent === "string" ? result.assistantContent : "");
-  const text = normalizeCompactedSummaryText(rawText);
-  if (!text) {
-    return null;
-  }
-  return {
-    text,
-    coveredMessageCount: input.plan.coveredMessageCount,
-    updatedAt: (input.now ?? Date.now)()
-  };
+export function historyTranscript(raw: HistoryItem): string {
+  const content = typeof raw.content === "string" ? raw.content.trim() : "";
+  if (raw.role === "assistant") return content ? "助手：" + content : "";
+  if (raw.role !== "user") return "";
+  const files = formatAttachedFilesXml(normalizeTextAttachmentParts(raw.attachments));
+  const quote = normalizeChatMessageQuote(raw.quote);
+  const text = [
+    files, quote ? formatChatQuotePromptBlock(quote) : "", content,
+    Array.isArray(raw.images) && raw.images.length ? "[附带图片]" : ""
+  ].filter(Boolean).join("\n");
+  return text ? "用户：" + text : "";
 }

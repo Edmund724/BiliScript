@@ -204,7 +204,7 @@ describe("chat-runtime 滚动摘要触发、并发第 13 轮安全与回滚失�
     expect(turn12Port.sent[0].summaryAnchor).toBeUndefined();
 
     turn12Port.emit({ type: "token", data: "回答 12" });
-    turn12Port.emit({ type: "done" });
+    turn12Port.emit({ type: "done", checkHistory: true });
 
     expect(runtime.isStreaming()).toBe(false);
     expect(runtime.isTurnActive()).toBe(false);
@@ -498,7 +498,7 @@ describe("chat-runtime 滚动摘要触发、并发第 13 轮安全与回滚失�
 
     await runtime.sendTurn("Q12");
     chatPort.emit({ type: "token", data: "A12" });
-    chatPort.emit({ type: "done" });
+    chatPort.emit({ type: "done", checkHistory: true });
 
     await vi.waitFor(() => {
       expect(connectCount).toBe(2);

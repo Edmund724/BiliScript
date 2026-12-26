@@ -232,7 +232,7 @@ internal class ReaderGenerations(
                     .put(task.input.opt("transcriptMode"))
                     .put(task.input.opt("danmakuDigest"))
                 val canCompact = finish(args) == "true"
-                if (lifetime.isActive && canCompact && terminal.optJSONObject("event")?.optString("type") == "done") {
+                if (lifetime.isActive && canCompact && terminal.optJSONObject("event")?.optBoolean("checkHistory") == true) {
                     compactions.schedule(task.input, manual = false)
                 }
                 if (result != null) {

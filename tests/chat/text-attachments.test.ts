@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMessages } from "@biliscript/core/ai/context";
-import { planConversationCompaction } from "@biliscript/core/ai/compaction";
+import { historyTranscript } from "@biliscript/core/ai/compaction";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import chatCases from "../fixtures/cross-platform/chat.json";
 import {
@@ -236,19 +236,9 @@ describe("前缀缓存安全的上下文组装与滚动摘要", () => {
     expect(turn2[2]).toEqual({ role: "assistant", content: "第 12 行存在空引用" });
     expect(turn2[3]).toEqual({ role: "user", content: "应该怎么加空值保护？" });
 
-    const longHistory = Array.from({ length: 12 }, (_, idx) => [
-      {
-        id: `u-${idx}`,
-        role: "user" as const,
-        content: `第 ${idx + 1} 轮提问`,
-        ...(idx === 0 ? { attachments: [SAMPLE_LOG_ATTACHMENT] } : {})
-      },
-      { id: `a-${idx}`, role: "assistant" as const, content: `第 ${idx + 1} 轮回答` }
-    ]).flat();
-    const plan = planConversationCompaction(longHistory);
-    expect(plan).not.toBeNull();
-    expect(plan?.batchMessages[0]?.content).toContain('<attached_file name="error.log">');
-    expect(plan?.batchMessages[0]?.content).toContain("TypeError: Cannot read properties of undefined");
+    const transcript = historyTranscript({ role: "user", content: "错误", attachments: [SAMPLE_LOG_ATTACHMENT] });
+    expect(transcript).toContain('<attached_file name="error.log">');
+    expect(transcript).toContain("TypeError: Cannot read properties of undefined");
   });
 });
 

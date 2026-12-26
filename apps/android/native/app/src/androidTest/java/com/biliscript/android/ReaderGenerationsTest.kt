@@ -90,14 +90,16 @@ internal fun compactionRecord(key: String, original: String): JSONObject {
         .put("createdAt", 1L).put("updatedAt", 2L).put("messages", messages)
 }
 
-internal class CompactionServer(private val rejectFirst: Boolean = false) {
+internal class CompactionServer(private val rejectFirst: Boolean = false, firstAnswer: String = "根据记录回答") {
     val summaries = CopyOnWriteArrayList<String>()
     val requests = CopyOnWriteArrayList<String>()
+    val summaryRequested = CompletableDeferred<Unit>()
     val client = client { chain ->
         val request = chain.request()
         val body = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
         if (body.contains("对话记忆归档助手")) {
             summaries.add(body)
+            summaryRequested.complete(Unit)
             val data = """{"choices":[{"message":{"role":"assistant","content":"归档结论：轨道周期九十分钟"},"finish_reason":"stop"}]}"""
             request.reply(200, data.toByteArray(), "Content-Type", "application/json")
         } else {
@@ -105,7 +107,8 @@ internal class CompactionServer(private val rejectFirst: Boolean = false) {
             if (rejectFirst && requests.size == 1) {
                 request.reply(400, """{"error":{"message":"maximum context length exceeded"}}""".toByteArray())
             } else {
-                request.reply(200, (sse("根据记录回答") + CHAT_DONE).toByteArray(), "Content-Type", "text/event-stream")
+                val answer = if (requests.size == 1) firstAnswer else "根据记录回答"
+                request.reply(200, (sse(answer) + CHAT_DONE).toByteArray(), "Content-Type", "text/event-stream")
             }
         }
     }.build()
@@ -155,6 +158,27 @@ class ReaderGenerationsTest {
             assertEquals(original, saved.getJSONArray("messages").getJSONObject(0).getString("content"))
             assertEquals(2, saved.getJSONObject("summaryAnchor").getInt("coveredMessageCount"))
             assertEquals(8, saved.getJSONArray("messages").length())
+        }
+    }
+
+    @Test
+    fun longReplyTriggersBackgroundSummaryAndNextTurnReusesIt() {
+        val server = CompactionServer(firstAnswer = "飞行数据".repeat(2_750))
+        exercise(server.client) {
+            val original = "轨道参数".repeat(3_000)
+            val record = compactionRecord(KEY, original)
+            dispatch("saveConversation", JSONArray().put(record))
+            val messages = record.getJSONArray("messages").put(JSONObject().put("role", "user").put("content", "继续分析"))
+            next(chat().put("messages", messages), "done")
+            assertTrue(server.requests.single().contains(original))
+            server.summaryRequested.await()
+            val saved = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1")))
+            val followup = saved.getJSONArray("messages").put(JSONObject().put("role", "user").put("content", "再核对一下"))
+            next(chat().put("requestId", "chat-2").put("messages", followup), "done")
+            assertEquals(1, server.summaries.size)
+            assertEquals(2, server.requests.size)
+            assertTrue(server.requests.last().contains("归档结论：轨道周期九十分钟"))
+            assertFalse(server.requests.last().contains(original))
         }
     }
 
