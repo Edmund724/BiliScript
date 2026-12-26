@@ -1,5 +1,11 @@
 @scope (#biliscript-reading-view) {
-  .general-page-bar {
+  .general-page-add > span:first-child {
+    width: 16px;
+    text-align: center;
+    color: var(--biliscript-reader-muted);
+  }
+
+  .general-page-bar:not(:empty) {
     display: flex;
     flex-wrap: wrap;
     gap: var(--bs-gap-related);
@@ -19,24 +25,15 @@
     padding: 0;
   }
 
-  .general-page-bar .general-page-add,
   .general-page-chip {
     display: inline-flex;
     align-items: center;
     border-radius: var(--biliscript-radius-pill);
     background: var(--biliscript-reader-surface-2);
-    padding-inline: var(--biliscript-space-md);
+    padding-inline: var(--biliscript-space-md) var(--biliscript-space-xs);
     color: var(--biliscript-reader-text);
     min-height: 28px;
-  }
-
-  .general-page-bar .general-page-add {
-    color: var(--biliscript-reader-accent);
-  }
-
-  .general-page-chip {
     max-width: min(100%, 220px);
-    padding-right: var(--biliscript-space-xs);
     gap: var(--bs-gap-detail);
   }
 
@@ -154,7 +151,6 @@
 
   .general-page-row:has(:enabled):hover,
   .general-page-option:hover,
-  .general-page-add:hover,
   .general-page-chip:hover {
     background: var(--biliscript-reader-fill-hover);
   }

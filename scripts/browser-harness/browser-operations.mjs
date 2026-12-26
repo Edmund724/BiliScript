@@ -145,7 +145,8 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
       <button class="ajax-pagination-btn" name="button" type="submit">更多</button></form></main><footer>Footer</footer>`;
   await cdp.evaluate('document.title = "Feed"; document.body.innerHTML = ' + JSON.stringify(feed));
   await waitFor("动态页标题更新", () => worker.evaluate(`chrome.tabs.get(${current}).then(tab=>tab.title==="Feed")`));
-  await click(panel, ".general-page-add");
+  await click(panel, ".chat-tools-btn");
+  await click(panel, ".chat-tools-menu .general-page-add");
   await click(panel, ".general-page-row", "Feed");
   await click(panel, ".general-page-dialog .confirm-dialog-confirm", "完成");
   await waitFor("共享动态页", () => panel.evaluate(child('d.querySelector(".general-page-label")?.textContent === "Feed"')));

@@ -1695,7 +1695,7 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   chatDomain.renderInitialState();
   syncToolsVideoContextItems();
   if (general) {
-    initGeneralComposer(general, {
+    const { openPagePicker } = initGeneralComposer(general, {
       input: els.input,
       images: inputImages,
       files: inputTextFiles,
@@ -1703,6 +1703,11 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
       setQuote: quote => quote ? chatQuoteUi.restoreQuote(quote) : chatQuoteUi.clearQuote(),
       resize: () => { composer.autosizeInput(); composer.updateSendBtnState(); },
       notice: text => messagesNotice.show(text, 5000)
+    });
+    els.toolsMenu?.querySelector(".general-page-add")?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      surfaceStack.close("tools", { restoreFocus: false });
+      openPagePicker();
     });
     await chatDomain.bindGeneralSession(general.windowId);
     connectGeneralComposer(general);

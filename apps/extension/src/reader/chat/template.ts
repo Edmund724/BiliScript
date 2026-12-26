@@ -13,6 +13,7 @@ import { speechButton } from "@biliscript/reader/ui/speech-button";
 import type { SiteId } from "@biliscript/reader/shared/site";
 
 export function buildChatTabBodyHtml(_site?: SiteId, general = false): string {
+  const toolsLabel = general ? "添加文件、网页、截图、联网与浏览器操作" : "添加文件、技能、笔记、联网与浏览器操作";
   return `
       <div id="${ids.readingChatRoot}" class="biliscript-reading-chat">
         ${buildChatHistoryHtml(true)}
@@ -98,7 +99,7 @@ export function buildChatTabBodyHtml(_site?: SiteId, general = false): string {
             ${buildChatEditorHtml(general ? "输入问题，@ 添加网页" : "聊聊这个视频，@ 引用，/ 调用技能")}
             <div id="${ids.readingChatInputBar}" class="chat-input-bar">
               <div class="chat-tools-anchor">
-                <button id="${ids.readingChatToolsBtn}" type="button" class="chat-tools-btn" title="添加文件、技能、笔记、联网与浏览器操作" aria-label="添加文件、技能、笔记、联网与浏览器操作" aria-haspopup="true" aria-controls="${ids.readingChatToolsMenu}" aria-expanded="false">
+                <button id="${ids.readingChatToolsBtn}" type="button" class="chat-tools-btn" title="${toolsLabel}" aria-label="${toolsLabel}" aria-haspopup="true" aria-controls="${ids.readingChatToolsMenu}" aria-expanded="false">
                   ${renderUiIcon("plus")}
                 </button>
                 <div id="${ids.readingChatToolsMenu}" class="chat-tools-menu" hidden>
@@ -106,6 +107,11 @@ export function buildChatTabBodyHtml(_site?: SiteId, general = false): string {
                     ${renderUiIcon("paperclip")}
                     <span class="chat-tools-item-label">添加文件</span>
                   </button>
+                  ${general ? `
+                  <button type="button" class="chat-attach-btn general-page-add" title="选择要共享的标签页" aria-haspopup="dialog">
+                    <span>@</span>
+                    <span class="chat-tools-item-label">网页</span>
+                  </button>` : ""}
                   <button id="${ids.readingChatScreenshotBtn}" type="button" class="chat-screenshot-btn" title="截取页面画面并提问" aria-label="截图提问">
                     ${renderUiIcon("crop")}
                     <span class="chat-tools-item-label">截图提问</span>

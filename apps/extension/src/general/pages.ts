@@ -20,8 +20,8 @@ interface GeneralPageOptions {
 }
 
 const ALL_SITES = { origins: [ALL_URLS_MATCH_PATTERN] };
-const NO_ACCESS = "无法读取，请在目标页点击扩展图标临时授权，或在「@ 网页」开启自动共享";
-const CHANGED = "网页已跳转，请在「@ 网页」重新选择";
+const NO_ACCESS = "无法读取，请在目标页点击扩展图标临时授权，或在「+ → @ 网页」开启自动共享";
+const CHANGED = "网页已跳转，请在「+ → @ 网页」重新选择";
 const CLOSED = "标签页已关闭，请移除或重新选择";
 const FILE_ACCESS = "请在浏览器的扩展权限中开启本地文件访问，再重新选择文件";
 
@@ -46,18 +46,19 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
 
   const bar = document.createElement("div");
   bar.className = "general-page-bar";
-  const open = button("@ 网页", "general-page-add", () => void pick(null));
-  open.title = "选择要共享的标签页";
-  open.setAttribute("aria-haspopup", "dialog");
   root.append(bar);
 
+  function openPicker() {
+    void pick(null);
+  }
+
   function draw() {
-    bar.replaceChildren(open);
+    bar.replaceChildren();
     for (const page of pages) {
       const chip = document.createElement("span");
       chip.className = "general-page-chip";
       const reason = paused.get(page.tabId);
-      const label = button((reason ? "已暂停 · " : "") + page.title, "general-page-label", () => void pick(null));
+      const label = button((reason ? "已暂停 · " : "") + page.title, "general-page-label", openPicker);
       label.title = [page.title, page.url, reason].filter(Boolean).join("\n");
       const remove = button("", "general-page-remove", () => {
         commit(pages.filter(item => item !== page));
@@ -115,7 +116,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
 
   async function askSharing(signal: AbortSignal, allowOnce: boolean) {
     const answer = await choose(root, signal, "共享网页内容",
-      "发送消息时，所选网页的标题和最新正文会一并发给当前模型。开启自动共享将申请所有网站访问权限，新对话会默认附上当前网页。可在「@ 网页」关闭。",
+      "发送消息时，所选网页的标题和最新正文会一并发给当前模型。开启自动共享将申请所有网站访问权限，新对话会默认附上当前网页。可在「+ → @ 网页」关闭。",
       [
         ...(allowOnce ? [{ label: "仅此对话", run: () => "once" }] : []),
         {
@@ -276,7 +277,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
   chrome.tabs.onRemoved.addListener(onRemoved);
   draw();
   return {
-    setPages: (next: GeneralPage[]) => setPages(next), addCurrent, prepare, screenshot,
+    setPages: (next: GeneralPage[]) => setPages(next), addCurrent, prepare, screenshot, openPicker,
     dispose() {
       view.abort();
       input.removeEventListener("input", onInput);

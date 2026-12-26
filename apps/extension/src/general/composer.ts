@@ -28,7 +28,7 @@ let pages: ReturnType<typeof createGeneralPages>;
 let notify: (() => void) | undefined;
 let restoring = false;
 
-export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor): void {
+export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor) {
   editor = ui;
   const root = document.createElement("div");
   ui.input.closest(".chat-input-card")?.prepend(root);
@@ -38,6 +38,7 @@ export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor): 
     addImage: file => ui.images.addFiles([file])
   });
   window.addEventListener("pagehide", () => pages.dispose(), { once: true });
+  return { openPagePicker: pages.openPicker };
 }
 
 export function connectGeneralComposer(link: GeneralPanelLink): void {

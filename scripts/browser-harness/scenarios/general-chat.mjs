@@ -248,10 +248,16 @@ async function checkRegeneration(panel, page) {
     `d.querySelector(".chat-msg-assistant")?.innerText.includes("已收到问题 ${n}") && !!d.querySelector(".chat-msg-regenerate-btn:enabled")`
   )));
   await resizePanel(panel, 420);
-  await click(panel, ".general-page-add");
+  await click(panel, ".chat-tools-btn");
+  await waitFor("添加菜单展开完成", () => panel.evaluate(child('!d.querySelector(".chat-tools-menu").getAnimations().length')));
+  await screenshot(panel, path.join(out, "page-menu.png"));
+  await click(panel, ".chat-tools-menu .general-page-add");
   await click(panel, ".general-page-row", "海洋观察");
   await click(panel, ".general-page-dialog .confirm-dialog-confirm", "完成");
   await waitFor("共享原网页", () => panel.evaluate(child('!!d.querySelector(".general-page-chip")')));
+  check("从 + 添加网页后菜单收起，输入框上方只显示已选网页", await panel.evaluate(child(
+    'd.querySelector(".chat-tools-menu").hidden && d.querySelector(".general-page-bar").innerText.trim() === "海洋观察"'
+  )));
   await send(panel, question, first);
   await page.evaluate('document.querySelector("#article").textContent = "UPDATED_SAMPLE 最新观测记录了盐度变化。"');
   await click(panel, ".chat-msg-regenerate-btn");
@@ -357,10 +363,12 @@ async function checkMultiplePages(ctx, panel, worker) {
   }));
   await extra.send("Page.navigate", {url:"https://api.deepseek.com/biology"});
   await waitFor("第二个窗口", () => extra.evaluate('document.title === "海洋生物" && document.readyState === "complete"'));
-  await click(panel, ".general-page-add");
+  await click(panel, "#biliscript-reading-chat-input");
+  await panel.send("Input.insertText", { text: "@" });
   await click(panel, ".general-page-row", "海洋生物");
   await click(panel, ".general-page-dialog .confirm-dialog-confirm", "完成");
   await waitFor("两页共享", () => panel.evaluate(child('d.querySelectorAll(".general-page-chip").length === 2')));
+  check("键入 @ 追加网页后清除触发符", await panel.evaluate(child('input.value === ""')));
   await send(panel, "结合两页解释", 3);
   check("跨窗口共享两页，按编号区分来源", requests[2].includes("[1] 海洋观察") && requests[2].includes("[2] 海洋生物")
     && requests[2].includes("LATEST_SAMPLE_02") && requests[2].includes("SECOND_PAGE"));
@@ -520,8 +528,9 @@ try {
       await openChatMenu(panel, "compact-menu.png");
       await click(panel, "#biliscript-reading-chat-new-btn");
       await waitFor("新会话就绪", () => panel.evaluate(child(`window.biliscriptGeneralPanel?.id !== "${id}" &&
-        !!input && !!d.querySelector(".general-page-add")`)));
+        !!input && !!d.querySelector(".general-page-bar")`)));
       check("从更多开启空白新会话", await panel.evaluate(child('!input.value && !d.querySelector(".chat-msg, .general-page-chip")')));
+      check("未选网页时不占用输入框上方空间", await panel.evaluate(child('d.querySelector(".general-page-bar").offsetHeight === 0')));
       await screenshot(panel, path.join(out, "new-chat.png"));
       await checkRegeneration(panel, cdp);
       await click(panel, "#biliscript-reading-chat-more-btn");
