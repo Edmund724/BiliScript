@@ -53,8 +53,8 @@ import {
   type OpenVideoResult
 } from "../agent-bridge/protocol.js";
 import { createYoutubeTempTabCollector } from "../core/youtube-temp-tab.js";
+import { revokeGeneralSharing, updateGeneralTab } from "../general/registry.js";
 import {
-  LIVE_ROOM_ORIGIN_PATTERN,
   attachLiveRoomPermissionListeners,
   syncLiveRoomContentScriptRegistration
 } from "../live/live-room-script-registration.js";
@@ -106,6 +106,8 @@ import {
   getBrowserSidePanel,
   createSidePanelController
 } from "../core/side-panel-controller.js";
+import { createGeneralPanel, installGeneralMenus } from "../core/general-panel.js";
+import { GENERAL_PANEL_PATH, OPEN_GENERAL_CHAT } from "../shared/general-panel.js";
 import {
   ensureIndexTranslateSessionRule,
   ensureOffscreenDocument,
@@ -348,6 +350,8 @@ const sidePanelController = createSidePanelController({
   },
   logWarn
 });
+
+const generalPanel = createGeneralPanel(sidePanelController);
 
 const handleSaveSettings = createSaveSettingsHandler({
   saveSettingsWithInvalidate,
@@ -852,6 +856,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   const installReason = chrome.runtime.OnInstalledReason?.INSTALL ?? "install";
   const updateReason = chrome.runtime.OnInstalledReason?.UPDATE ?? "update";
   if (details?.reason === installReason || details?.reason === updateReason) {
+    installGeneralMenus();
     await reinjectOpenSupportedTabs({
       queryTabs: async () =>
         typeof chrome.tabs?.query === "function" ? chrome.tabs.query({}) : [],
@@ -889,6 +894,10 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 });
 
 chrome.action.onClicked.addListener((tab) => {
+  if (!isSupportedPage(tab.url)) {
+    void generalPanel.open(tab);
+    return;
+  }
   if (sidePanelController.handleActionClick(tab)) {
     return;
   }
@@ -900,19 +909,31 @@ chrome.action.onClicked.addListener((tab) => {
 });
 
 chrome.commands.onCommand.addListener((command, commandTab) => {
+  if (command === OPEN_GENERAL_CHAT) {
+    void generalPanel.open(commandTab);
+    return;
+  }
   if (sidePanelController.handleCommand(command, commandTab) !== "fallback") {
     return;
   }
   void handleCommand(command, commandTab);
 });
 
+chrome.contextMenus?.onClicked.addListener(generalPanel.onMenu);
+chrome.windows?.onRemoved?.addListener(generalPanel.close);
+chrome.permissions?.onRemoved?.addListener(({ origins }) => {
+  if (origins?.includes(ALL_URLS_MATCH_PATTERN)) void revokeGeneralSharing();
+});
+
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   sidePanelController.handleTabUpdated(tabId, changeInfo, tab);
+  if (changeInfo.url && !tab.incognito) void updateGeneralTab(tab);
   if (changeInfo.status !== "loading" && !changeInfo.url) return;
   void clearUnsupportedPageFeedback(tabId);
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => {
+chrome.tabs.onRemoved.addListener((tabId, info) => {
+  generalPanel.onTabRemoved(tabId, info?.windowId);
   sidePanelController.handleTabRemoved(tabId);
   void (async () => {
     if (await hasOpenSupportedTabs()) {
@@ -951,7 +972,7 @@ chrome.runtime.onConnect.addListener((port) => {
   if (attachChatSpeechPort(port) || attachTtsPort(port)) {
     return;
   }
-  if (sidePanelController.attachPort(port)) {
+  if (generalPanel.attach(port) || sidePanelController.attachPort(port)) {
     return;
   }
   hostPermissionHandlers.attachKeepalivePort(port);
@@ -979,6 +1000,10 @@ watchStorageKeys(
 watchStorageKeys(syncVideoCacheQuotaFromSettings, { sync: ["videoCacheMaxMb"] });
 if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
   chrome.sidePanel?.onClosed?.addListener((info) => {
+    if (info.tabId === undefined || info.path === GENERAL_PANEL_PATH) {
+      void generalPanel.checkClosed(info.windowId, info.tabId).catch(() => {});
+      return;
+    }
     sidePanelController.handlePanelClosed(info);
   });
 }
@@ -998,7 +1023,7 @@ watchStorageKeys(
 attachLiveRoomPermissionListeners(() => {
   void agentBridge.sync();
   if (!captionPorts.size) return;
-  void chrome.permissions.contains({ origins: [LIVE_ROOM_ORIGIN_PATTERN] }).then((granted) => {
+  void syncLiveRoomContentScriptRegistration().then(({ granted }) => {
     if (granted) return;
     for (const port of captionPorts) safePostMessage(port, { kind: "revoked" });
   });
@@ -1050,7 +1075,8 @@ chrome.runtime.onMessage.addListener((rawMessage, rawSender, sendResponse) => {
     sendResponse({ ok: false, error: FOREIGN_SENDER_REJECTION_MESSAGE });
     return false;
   }
-  return messageRouter(rawMessage, rawSender, sendResponse);
+  return generalPanel.handleMessage(rawMessage, rawSender, sendResponse)
+    ?? messageRouter(rawMessage, rawSender, sendResponse);
 });
 
 async function initializeSettingsStorage() {

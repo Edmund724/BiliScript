@@ -3,6 +3,7 @@ import { logWarn } from "@biliscript/core/shared/logging";
 import { DEFAULT_SHORTCUTS } from "@biliscript/core/shared/shortcut-defaults";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
 import { safePostMessage } from "../shared/messaging.js";
+import { GENERAL_PANEL_PATH } from "../shared/general-panel.js";
 import type {
   BackgroundMessage,
   BackgroundResponseOf,
@@ -81,6 +82,7 @@ export interface SidePanelController {
   ): void;
   handleTabRemoved(tabId: number): void;
   handlePanelClosed(info: { tabId?: number; windowId?: number; path?: string }): void;
+  openGeneral(tabId: number, windowId: number, fromPage: boolean): Promise<void>;
   handleActionClick(tab: SidePanelTabRef): boolean;
   handleCommand(command: string, commandTab?: SidePanelTabRef): SidePanelCommandResult;
   handleOpenRequest(
@@ -165,8 +167,13 @@ export function getBrowserSidePanel(): SidePanelApiAdapter | undefined {
   if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
     return {
       async setOptions({ tabId, enabled, path }) {
-        if (tabId === undefined) return;
-        await browser.sidebarAction.setPanel({ tabId, panel: enabled ? `/${path}?tabId=${tabId}` : null });
+        if (tabId === undefined) {
+          await browser.sidebarAction.setPanel({ panel: `/${path}` });
+          return;
+        }
+        await browser.sidebarAction.setPanel({
+          tabId, panel: enabled && path !== GENERAL_PANEL_PATH ? `/${path}?tabId=${tabId}` : null
+        });
       },
       open: () => browser.sidebarAction.open(),
       closeOnGesture: () => browser.sidebarAction.close()
@@ -189,6 +196,8 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
   const openPanelWindowIds = new Map<number, number>();
   const pendingIntents = new Map<number, SidePanelIntent>();
   const enabledTabs = new Set<number>();
+  const generalTabs = new Set<number>();
+  const disabledVideoTabs = new Set<number>();
 
   function getApi(): SidePanelApiAdapter | undefined {
     try {
@@ -220,13 +229,33 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     }).catch(() => {});
   }
 
-  function applyGlobalDisabled(api: SidePanelApiAdapter): Promise<void> {
-    return Promise.resolve(api.setOptions({ enabled: false })).catch((error) => {
-      warn("[BILISCRIPT] sidePanel global setOptions(enabled:false) failed", error);
-    });
+  async function openGeneral(tabId: number, windowId: number, fromPage: boolean): Promise<void> {
+    const api = getApi();
+    if (!api) throw new Error("浏览器不支持原生侧栏，请使用支持侧栏的桌面浏览器。");
+    const firefox = typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox";
+    if (firefox && fromPage && !(await browser.sidebarAction.isOpen({ windowId }))) {
+      throw new Error("Firefox 不允许网页直接打开侧栏，请右键点击 BiliScript 工具栏图标，选择「打开通用对话」。");
+    }
+    const hasVideoOverride = enabledTabs.has(tabId) || openPanelPorts.has(tabId) || disabledVideoTabs.has(tabId);
+    generalTabs.add(tabId);
+    enabledTabs.delete(tabId);
+    pendingIntents.delete(tabId);
+    const release = hasVideoOverride || firefox
+      ? api.setOptions({ tabId, enabled: true, path: GENERAL_PANEL_PATH })
+      : undefined;
+    try {
+      const target = hasVideoOverride && !firefox ? { tabId } : { windowId };
+      await Promise.all([release, firefox && fromPage ? undefined : api.open(target)]);
+      disabledVideoTabs.delete(tabId);
+    } catch (error) {
+      generalTabs.delete(tabId);
+      throw error;
+    }
+    void deps.clearUnsupportedPageFeedback?.(tabId).catch(() => {});
   }
 
   function applyTabEnabled(api: SidePanelApiAdapter, tabId: number): Promise<void> {
+    if (generalTabs.has(tabId)) return Promise.resolve();
     enabledTabs.add(tabId);
     return Promise.resolve(
       api.setOptions({
@@ -244,15 +273,16 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     tabId: number,
     reason: SidePanelCloseReason
   ): Promise<void> {
-    enabledTabs.delete(tabId);
+    const video = enabledTabs.delete(tabId);
     pendingIntents.delete(tabId);
     const port = openPanelPorts.get(tabId);
     if (port) {
       postHostMessage(port, { type: "side-panel-close", reason });
     }
-    if (!api) {
+    if (!api || (!video && !port)) {
       return Promise.resolve();
     }
+    disabledVideoTabs.add(tabId);
     return Promise.resolve(api.setOptions({ tabId, enabled: false })).catch((error) => {
       warn("[BILISCRIPT] sidePanel setOptions(enabled:false) failed", { tabId, error });
     });
@@ -263,6 +293,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     tabId: number,
     intent: SidePanelIntent
   ): Promise<void> {
+    generalTabs.delete(tabId);
     pendingIntents.set(tabId, intent);
     enabledTabs.add(tabId);
     void Promise.resolve(
@@ -384,7 +415,9 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
             Promise.resolve(api.setPanelBehavior?.({ openPanelOnActionClick: false })).catch((error) => {
               warn("[BILISCRIPT] sidePanel setPanelBehavior failed", error);
             }),
-            applyGlobalDisabled(api)
+            Promise.resolve(api.setOptions({ path: GENERAL_PANEL_PATH, enabled: true })).catch((error) => {
+              warn("[BILISCRIPT] sidePanel global setOptions failed", error);
+            })
           ])
         : Promise.resolve();
       await Promise.all([setupTask, readSettingsTask]);
@@ -409,7 +442,6 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       return;
     }
     if (!next) {
-      void applyGlobalDisabled(api);
       for (const [tabId, port] of openPanelPorts.entries()) {
         postHostMessage(port, { type: "side-panel-close", reason: "mode-disabled" });
         pendingIntents.delete(tabId);
@@ -476,6 +508,8 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       return;
     }
     enabledTabs.delete(tabId);
+    disabledVideoTabs.delete(tabId);
+    generalTabs.delete(tabId);
     pendingIntents.delete(tabId);
     openPanelWindowIds.delete(tabId);
     const port = openPanelPorts.get(tabId);
@@ -781,9 +815,6 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
         tabsToDisable.add(openTabId);
       }
     }
-    if (api) {
-      void applyGlobalDisabled(api);
-    }
     for (const id of tabsToDisable) {
       void applyTabDisabled(api, id, "mode-disabled");
     }
@@ -934,6 +965,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     handleTabUpdated,
     handleTabRemoved,
     handlePanelClosed,
+    openGeneral,
     handleActionClick,
     handleCommand,
     handleOpenRequest,

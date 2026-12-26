@@ -1,0 +1,155 @@
+import { pageFromTab } from "../general/page-source.js";
+import { closeGeneralWindow, removeGeneralTab } from "../general/registry.js";
+import {
+  GENERAL_INTENT_READY,
+  GENERAL_PANEL_PORT,
+  GENERAL_PANEL_PATH,
+  OPEN_GENERAL_CHAT,
+  TAKE_GENERAL_INTENT,
+  type GeneralPanelIntent
+} from "../shared/general-panel.js";
+import { SIDE_PANEL_PAGE_PATH } from "../shared/side-panel-protocol.js";
+import type { SidePanelController } from "./side-panel-controller.js";
+
+const QUOTE = "quote-general-chat";
+
+export function installGeneralMenus(): void {
+  chrome.contextMenus?.create({
+    id: OPEN_GENERAL_CHAT, title: "打开通用对话", contexts: ["action"]
+  });
+  chrome.contextMenus?.create({
+    id: QUOTE, title: "引用到 BiliScript", contexts: ["selection"],
+    documentUrlPatterns: ["http://*/*", "https://*/*", "file:///*"]
+  });
+}
+
+export function createGeneralPanel(controller: SidePanelController) {
+  const pending = new Map<number, GeneralPanelIntent & { local?: boolean }>();
+  const views = new Map<chrome.runtime.Port, { windowId: number; tabId: number }>();
+
+  function attach(port: chrome.runtime.Port): boolean {
+    if (port.name !== GENERAL_PANEL_PORT) return false;
+    if (port.sender?.id !== chrome.runtime.id || port.sender?.url?.split("?")[0] !== chrome.runtime.getURL(SIDE_PANEL_PAGE_PATH)) {
+      port.disconnect();
+      return true;
+    }
+    port.onMessage.addListener(info => {
+      if (!info || typeof info !== "object") return;
+      const windowId: unknown = Reflect.get(info, "windowId");
+      const tabId: unknown = Reflect.get(info, "tabId");
+      if (typeof windowId === "number" && typeof tabId === "number") views.set(port, { windowId, tabId });
+    });
+    port.onDisconnect.addListener(() => {
+      const view = views.get(port);
+      views.delete(port);
+      if (view) void checkClosed(view.windowId, view.tabId).catch(() => {});
+    });
+    return true;
+  }
+
+  async function open(
+    tab?: chrome.tabs.Tab,
+    options: { selectionText?: string; conversationId?: string; fromPage?: boolean } = {}
+  ) {
+    if (!tab) {
+      [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+    }
+    if (!tab?.id || !tab.windowId || tab.incognito) {
+      return { ok: false, error: "请在普通浏览器窗口中打开通用对话。" };
+    }
+    const { id: tabId, windowId } = tab;
+    const { selectionText, conversationId, fromPage } = options;
+    const intent = {
+      tabId, explicit: true,
+      ...(conversationId ? { conversationId } : {}),
+      ...(selectionText ? { selectionText } : {}),
+      ...(selectionText && tab.url?.startsWith("file:") ? { local: true } : {})
+    };
+    pending.set(windowId, intent);
+    try {
+      await controller.openGeneral(tabId, windowId, fromPage === true);
+      if (pending.get(windowId) === intent) {
+        void chrome.runtime.sendMessage({ type: GENERAL_INTENT_READY, windowId }).catch(() => {});
+      }
+      return { ok: true };
+    } catch (error) {
+      if (pending.get(windowId) === intent) pending.delete(windowId);
+      return { ok: false, error: error instanceof Error ? error.message : "无法打开通用对话，请重新点击扩展图标。" };
+    }
+  }
+
+  function onMenu(info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.Tab): void {
+    if (!tab || tab.incognito) return;
+    if (info.menuItemId === OPEN_GENERAL_CHAT) {
+      void open(tab);
+    } else if (info.menuItemId === QUOTE && info.selectionText?.trim() && !info.editable && pageFromTab(tab)) {
+      void open(tab, { selectionText: info.selectionText });
+    }
+  }
+
+  function onTabRemoved(tabId: number, windowId?: number): void {
+    if (windowId !== undefined && pending.get(windowId)?.tabId === tabId) pending.delete(windowId);
+    void removeGeneralTab(tabId);
+  }
+
+  function close(windowId: number): void {
+    pending.delete(windowId);
+    void closeGeneralWindow(windowId);
+    const channel = new BroadcastChannel("biliscript-general-close");
+    channel.postMessage({ windowId });
+    channel.close();
+  }
+
+  async function checkClosed(windowId: number, lastTabId?: number): Promise<void> {
+    if (lastTabId !== undefined) {
+      const [active] = await chrome.tabs.query({ windowId, active: true });
+      if (active?.id !== lastTabId || active.status === "loading") return;
+    }
+    if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+      if (await browser.sidebarAction.isOpen({ windowId })) return;
+    } else if ((await chrome.runtime.getContexts({
+      contextTypes: ["SIDE_PANEL"], windowIds: [windowId]
+    })).length) return;
+    if (!pending.has(windowId) && ![...views.values()].some(v => v.windowId === windowId)) close(windowId);
+  }
+
+  function handleMessage(
+    message: unknown,
+    sender: chrome.runtime.MessageSender,
+    reply: chrome.runtime.SendMessageCallback
+  ): boolean | undefined {
+    if (!message || typeof message !== "object" || !("type" in message)) return;
+    const { type } = message;
+    if (type !== OPEN_GENERAL_CHAT && type !== TAKE_GENERAL_INTENT) return;
+    if (!sender.id || sender.id !== chrome.runtime.id) return false;
+    const windowId: unknown = Reflect.get(message, "windowId");
+    const tabId: unknown = Reflect.get(message, "tabId");
+    const panelUrl = chrome.runtime.getURL(SIDE_PANEL_PAGE_PATH);
+    const isPanel = sender.url?.split("?")[0] === panelUrl;
+    if (type === OPEN_GENERAL_CHAT) {
+      const tab = sender.tab ?? (isPanel && typeof tabId === "number" && typeof windowId === "number"
+        ? { id: tabId, windowId } : undefined);
+      const conversationId: unknown = Reflect.get(message, "conversationId");
+      void open(tab, {
+        fromPage: true,
+        ...(typeof conversationId === "string" && conversationId.trim() ? { conversationId } : {})
+      }).then(reply);
+      return true;
+    }
+    if (typeof windowId !== "number" ||
+        (sender.url?.split("&")[0] !== chrome.runtime.getURL(GENERAL_PANEL_PATH) && sender.url !== panelUrl)) return false;
+    const intent = pending.get(windowId);
+    pending.delete(windowId);
+    if (intent?.local) {
+      void chrome.extension.isAllowedFileSchemeAccess().then(
+        allowed => reply(allowed ? { tabId: intent.tabId, explicit: true, selectionText: intent.selectionText } : null),
+        () => reply(null)
+      );
+      return true;
+    }
+    reply(intent ?? null);
+    return false;
+  }
+
+  return { open, attach, onMenu, onTabRemoved, handleMessage, close, checkClosed };
+}

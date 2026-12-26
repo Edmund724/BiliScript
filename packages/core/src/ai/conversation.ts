@@ -57,6 +57,7 @@ export interface NormalizeConversationsOptions {
 }
 
 interface BuildContextKeyPayload {
+  isVideoContext?: boolean;
   site?: unknown;
   bvid?: unknown;
   cid?: unknown;
@@ -97,6 +98,7 @@ export function buildContextKey(payload: BuildContextKeyPayload | null | undefin
   if (!payload) {
     return "";
   }
+  if (payload.isVideoContext === false) return "general";
   const ref = resolveConversationVideoRef(payload);
   if (ref) {
     switch (ref.site) {
@@ -226,6 +228,14 @@ export function normalizeConversations(
                   }
                 }
                 const quote = normalizeChatMessageQuote(msg.quote);
+                if (Array.isArray(msg.webSources)) {
+                  userMsg.webSources = msg.webSources.slice(0, 10).flatMap((source: unknown) => {
+                    if (!isRecord(source) || typeof source.title !== "string") return [];
+                    const url = typeof source.url === "string" && /^https?:\/\//i.test(source.url)
+                      ? source.url.split(/[?#]/)[0] || "" : "";
+                    return [{ title: source.title, url }];
+                  });
+                }
                 if (quote) {
                   userMsg.quote = quote;
                 }
@@ -302,7 +312,9 @@ export function normalizeConversations(
       const normalized: OrdinaryConversation = {
         id,
         kind: "chat",
-        title: normalizeConversationTitle(item?.title, contextTitle, contextRef, contextUrl),
+        title: item?.isVideoContext === false
+          ? generalConversationTitle(String(item.title || ""))
+          : normalizeConversationTitle(item?.title, contextTitle, contextRef, contextUrl),
         contextKey: resolveConversationStorageKey(item?.contextKey, contextRef, contextUrl),
         contextTitle,
         contextUrl,
@@ -448,6 +460,10 @@ export function buildContextPlaceholder(ref: unknown): AiContext | null {
     ...buildAiContextRef(ref),
     hotComments: []
   };
+}
+
+export function generalConversationTitle(firstQuestion: string): string {
+  return Array.from(firstQuestion.trim().replace(/\s+/g, " ")).slice(0, 32).join("") || "通用对话";
 }
 
 export function buildConversationTitle(context: AiContext | null | undefined): string {

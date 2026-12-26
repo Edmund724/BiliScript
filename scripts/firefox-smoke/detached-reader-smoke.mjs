@@ -1299,7 +1299,7 @@ export async function runDetachedReaderSmoke({
     record("fx-video-pip", videoPip.web === videoPip.browser && videoPip.restored, videoPip);
     stepTag = "F7-sidebar";
     await checkFirefoxSidebar({ client, findAndClick, waitFor, record, videoUrl: TEST_VIDEO_URL, otherVideoUrl: `https://www.bilibili.com/video/${PIP_BVID}/` });
-    const allOk = checks.length === 10 && checks.every((c) => c.ok);
+    const allOk = checks.length === 11 && checks.every((c) => c.ok);
     return {
       ok: allOk,
       status: allOk ? "passed" : "failed",

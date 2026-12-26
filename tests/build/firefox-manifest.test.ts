@@ -143,6 +143,8 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
       "storage",
       "unlimitedStorage",
       "tabs",
+      "activeTab",
+      "contextMenus",
       "alarms",
       "scripting",
       "declarativeNetRequest",

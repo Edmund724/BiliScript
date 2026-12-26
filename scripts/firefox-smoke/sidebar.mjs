@@ -91,4 +91,29 @@ export async function checkFirefoxSidebar({ client, findAndClick, waitFor, recor
   record("fx-sidebar-open-close-and-return-to-page",
     Number(sidebar.tabId) > 0 && sidebar.width > 0 && other.tabId !== sidebar.tabId && restored.tabId === sidebar.tabId,
     { sidebar, other, restored });
+  await client.setContext("chrome");
+  await toggleSidebar(client);
+  await waitFor("video sidebar closed", () => client.executeSync("return !window.SidebarController.isOpen;"));
+  await client.setContext("content");
+  await client.send("WebDriver:Navigate", { url: new URL("/", videoUrl).href });
+  await client.setContext("chrome");
+  await findAndClick(client, "#unified-extensions-button", "open extension menu on a non-video page");
+  await findAndClick(client, action, "open general sidebar");
+  const general = await waitFor("general chat in native sidebar", () => client.executeAsync(`
+    const done = arguments[arguments.length - 1];
+    const panel = window.SidebarController.browser.contentDocument?.querySelector("browser");
+    const actor = panel?.browsingContext?.currentWindowGlobal?.getActor("MarionetteCommands");
+    if (!actor) return done(null);
+    actor.executeScript(\`
+      const doc = document.querySelector(".general-chat-frame")?.contentDocument;
+      const card = doc?.querySelector(".chat-input-card");
+      if (!card?.offsetWidth || !doc.querySelector(".general-page-add")) return null;
+      return { width: doc.documentElement.clientWidth, composer: card.offsetWidth,
+        title: doc.querySelector(".general-chat-title")?.textContent,
+        videoTabs: doc.querySelector(".biliscript-reading-tabs")?.offsetWidth };
+    \`, [], {}).then(done, () => done(null));
+  `));
+  record("fx-general-sidebar-on-non-video-page", general.composer >= general.width - 48 &&
+    general.title === "通用对话" && !general.videoTabs, general);
+  await client.setContext("content");
 }

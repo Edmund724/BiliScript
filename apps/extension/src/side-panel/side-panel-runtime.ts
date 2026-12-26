@@ -430,9 +430,7 @@ export function renderSidePanelStatus(
   root.appendChild(box);
 }
 
-export async function startSidePanelRuntime(
-  options: StartSidePanelRuntimeOptions = {}
-): Promise<SidePanelRuntimeHandle> {
+function initializePanel(options: StartSidePanelRuntimeOptions) {
   registerDebugLogGate();
 
   const saveSettingsImpl =
@@ -444,6 +442,22 @@ export async function startSidePanelRuntime(
       }
     });
   ensureContentCapabilitiesRegistered(saveSettingsImpl);
+}
+
+export async function startGeneralReader(): Promise<void> {
+  document.documentElement.dataset.generalChat = "1";
+  initializePanel({});
+  state.setSettings(await getSettings());
+  bindSettingsWatcher();
+  await applyPrePaintReaderTheme(state.settings);
+  const shell = await ensureReaderShell();
+  await shell.enterReaderShell({ readerUrl: "", intent: "open" });
+}
+
+export async function startSidePanelRuntime(
+  options: StartSidePanelRuntimeOptions = {}
+): Promise<SidePanelRuntimeHandle> {
+  initializePanel(options);
 
   const host = options.host ?? (await mountSidePanelHost(options.hostOptions));
   const sendTabMessage = options.sendTabMessage ?? defaultSendTabMessage;

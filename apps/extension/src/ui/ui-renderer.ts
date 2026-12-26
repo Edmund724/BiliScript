@@ -99,6 +99,7 @@ function buildChatMoreSliderRowHtml(
 
 export function buildUiHtml(): string {
   const capabilities = getRuntimeCapabilities();
+  const general = !capabilities.hasEmbeddedPlayer;
   const activeSite =
     state.clip.site === "youtube" || detectActiveSite() === "youtube" ? "youtube" : "bilibili";
   const siteCaps = getSiteCapabilities(activeSite);
@@ -108,12 +109,15 @@ export function buildUiHtml(): string {
   const themeHiddenAttr = state.settings?.showReaderThemeButton === false ? " hidden" : "";
   return `
     <section id="${ids.readingView}" hidden aria-hidden="true" data-biliscript-reader-ready="0" aria-busy="true">
-      <aside id="${ids.readingScriptPanel}" class="biliscript-reading-script-panel" data-active-tab="subtitle" aria-label="文摘面板">
+      <aside id="${ids.readingScriptPanel}" class="biliscript-reading-script-panel" data-active-tab="subtitle" aria-label="${general ? "通用对话" : "文摘面板"}">
             <header class="biliscript-reading-header">
               <div class="biliscript-reading-header-copy">
+                ${general ? '<strong class="general-chat-title">通用对话</strong>' : ""}
                 <div id="${ids.readingMeta}" class="biliscript-reading-meta" hidden></div>
               </div>
               <div class="biliscript-reading-actions">
+                ${general ? `<button type="button" class="biliscript-reading-icon-btn" id="${ids.readingChatNewBtn}" title="新建对话" aria-label="新建对话">${renderUiIcon("newChat")}</button>
+                <button type="button" class="biliscript-reading-icon-btn" id="${ids.readingChatHistoryBtn}" title="历史对话" aria-label="历史对话">${renderUiIcon("history")}</button>` : ""}
                 <button id="${ids.readingChatNoteDraftBtn}" type="button" class="biliscript-reading-icon-btn chat-note-draft-trigger" title="笔记草稿" aria-label="笔记草稿" aria-haspopup="dialog" aria-controls="${ids.readingChatNoteDraftDrawer}" aria-expanded="false" hidden>
                   ${renderUiIcon("notebookPen")}
                   <span id="${ids.readingChatNoteDraftBadge}" class="chat-note-draft-badge" aria-hidden="true" hidden></span>
@@ -155,7 +159,10 @@ export function buildUiHtml(): string {
                   ${renderUiIcon("moreVertical")}
                 </button>
                 <div id="${ids.readingChatMoreMenu}" class="biliscript-reading-chat-more-menu" hidden>
-                  <div class="biliscript-reading-chat-more-actions">
+                  ${general ? "" : `<div class="biliscript-reading-chat-more-actions">
+                    <button id="${ids.chatGeneralBtn}" type="button" class="biliscript-reading-chat-more-item">
+                      ${renderUiIcon("sparkle")}<span>打开通用对话</span>
+                    </button>
                     <button id="${ids.readingChatNewBtn}" type="button" class="biliscript-reading-chat-more-item">
                       ${renderUiIcon("newChat")}
                       <span>开启新会话</span>
@@ -168,7 +175,7 @@ export function buildUiHtml(): string {
                       ${renderUiIcon("notebookPen")}
                       <span>笔记草稿</span>
                     </button>${supportsBatchSummary ? buildChatBatchMenuItemHtml() : ""}
-                  </div>
+                  </div>`}
                   <div class="biliscript-reading-chat-more-typography">${buildChatMoreSliderRowHtml("chatLineHeight", {
                     inputId: ids.readingChatLineHeight,
                     valueId: ids.readingChatLineHeightValue,
@@ -199,7 +206,7 @@ export function buildUiHtml(): string {
             </div>
 
             <div id="${ids.readingTabBodyChat}" class="biliscript-reading-tab-body" role="tabpanel" aria-label="AI 对话" hidden>
-              ${buildChatTabBodyHtml()}
+              ${buildChatTabBodyHtml(activeSite, general)}
             </div>
 
             ${capabilities.supportsHoverExplain ? buildExplainPopHtml() + buildExplainCardHostHtml() : ""}

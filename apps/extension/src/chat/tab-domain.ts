@@ -96,7 +96,7 @@ export { isPinnedContextStrict } from "./context-load.js";
 
 export type { ChatTurnKind, CommittedChatTurnInfo };
 
-export const NON_VIDEO_CONTEXT_MESSAGE = "当前不是视频播放页，<br>无法获取视频信息，<br>仅支持常规对话。";
+export const NON_VIDEO_CONTEXT_MESSAGE = "有什么想聊的？";
 
 export interface ScheduleLiveContextSyncOptions {
   forceRefresh?: boolean;
@@ -246,6 +246,7 @@ export interface ChatTabDomain {
   isScrollFollowActive: () => boolean;
   getTimestampNavDeps: () => TimestampNavDeps;
   loadConversations: () => Promise<void>;
+  bindGeneralSession: (windowId: number) => Promise<void>;
   restoreLatestConversation: () => Promise<boolean>;
   loadContextState: (opts?: LoadContextStateOptions) => Promise<boolean>;
   renderInitialState: () => void;
@@ -638,6 +639,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
       notifyPresenter: false
     });
   const runtime = createChatRuntime({
+    onGeneralHistoryChange: deps.renderHistoryList,
     messages: deps.messages,
     input: deps.input,
     store,
@@ -787,6 +789,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     isScrollFollowActive: runtime.isScrollFollowActive,
     getTimestampNavDeps,
     loadConversations: store.loadAll,
+    bindGeneralSession: (windowId) => runtime.bindGeneralSession(windowId),
     restoreLatestConversation: () => restoreLatestSilently(),
     loadContextState: contextLoad.loadContextState,
     renderInitialState,

@@ -653,6 +653,10 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
   }
 
   async function ensureContextForSend(): Promise<GateOutcome> {
+    if (chatSessionState.contextData?.isVideoContext === false) {
+      await deps.replayInFlight();
+      return { pass: true };
+    }
     const hadNoSubtitleNotice =
       noSubtitleBlocked || deps.inputNotice.getActiveTag?.() === NO_SUBTITLE_NOTICE_TAG;
     noSubtitleBlocked = false;

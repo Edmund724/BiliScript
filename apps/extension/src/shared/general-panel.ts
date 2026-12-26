@@ -1,0 +1,14 @@
+import { SIDE_PANEL_PAGE_PATH } from "./side-panel-protocol.js";
+
+export const GENERAL_PANEL_PATH = `${SIDE_PANEL_PAGE_PATH}?general=1`;
+export const OPEN_GENERAL_CHAT = "open-general-chat";
+export const TAKE_GENERAL_INTENT = "take-general-intent";
+export const GENERAL_INTENT_READY = "general-intent-ready";
+export const GENERAL_PANEL_PORT = "general-panel";
+
+export interface GeneralPanelIntent {
+  tabId: number;
+  explicit: boolean;
+  selectionText?: string;
+  conversationId?: string;
+}

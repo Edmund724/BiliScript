@@ -61,6 +61,7 @@ export const ids = {
   readingChatMoreBtn: "biliscript-reading-chat-more-btn",
   readingChatMoreMenu: "biliscript-reading-chat-more-menu",
   readingChatBatchBtn: "biliscript-reading-chat-batch-btn",
+  chatGeneralBtn: "biliscript-chat-general-btn",
   readingChatBatchPopover: "biliscript-reading-chat-batch-popover",
   readingChatBatchBar: "biliscript-reading-chat-batch-bar",
   readingChatMoreNoteDraftBtn: "biliscript-reading-chat-more-note-draft-btn",

@@ -12,6 +12,9 @@ import {
 } from "../../apps/extension/src/shared/side-panel-protocol.js";
 import { installSidePanelChunkLoader } from "../../apps/extension/src/side-panel/chunk-loader.js";
 import { mountSidePanelHost } from "../../apps/extension/src/side-panel/host-bootstrap.js";
+import { createGeneralPanel } from "../../apps/extension/src/core/general-panel.js";
+import { listenGeneralPanel } from "../../apps/extension/src/shared/general-panel-client.js";
+import { GENERAL_PANEL_PATH, GENERAL_INTENT_READY } from "../../apps/extension/src/shared/general-panel.js";
 
 const BILI_VIDEO_A = "https://www.bilibili.com/video/BV1xx411c7mD/";
 const BILI_VIDEO_B = "https://www.bilibili.com/video/BV1yy411c7mD/?p=2";
@@ -146,7 +149,7 @@ function createHarness(options?: {
 }
 
 describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () => {
-  it("初始化时禁用全局侧边栏与 openPanelOnActionClick，并按当前所有标签页对账启用/禁用", async () => {
+  it("初始化时启用窗口通用对话，按文摘偏好注册视频标签页侧栏", async () => {
     const { controller, sidePanel } = createHarness({
       initialSettings: { readerSplitLayout: true },
       tabs: [
@@ -160,7 +163,7 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
     await controller.initialize();
 
     expect(sidePanel.setPanelBehavior).toHaveBeenCalledWith({ openPanelOnActionClick: false });
-    expect(sidePanel.setOptions).toHaveBeenCalledWith({ enabled: false });
+    expect(sidePanel.setOptions).toHaveBeenCalledWith({ path: GENERAL_PANEL_PATH, enabled: true });
     expect(sidePanel.setOptions).toHaveBeenCalledWith({
       tabId: 10,
       path: SIDE_PANEL_PAGE_PATH,
@@ -171,8 +174,8 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
       path: SIDE_PANEL_PAGE_PATH,
       enabled: true
     });
-    expect(sidePanel.setOptions).toHaveBeenCalledWith({ tabId: 12, enabled: false });
-    expect(sidePanel.setOptions).toHaveBeenCalledWith({ tabId: 13, enabled: false });
+    expect(sidePanel.setOptions).not.toHaveBeenCalledWith({ tabId: 12, enabled: false });
+    expect(sidePanel.setOptions).not.toHaveBeenCalledWith({ tabId: 13, enabled: false });
     expect(controller.isModeEnabled()).toBe(true);
   });
 
@@ -405,7 +408,7 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
     expect(queryB).toHaveBeenCalledWith({ ok: true, enabled: true, open: true });
   });
 
-  it("关闭 readerSplitLayout 模式后全局禁用、关闭所有存活侧栏并拒绝 open 请求", async () => {
+  it("关闭 readerSplitLayout 只关闭文摘侧栏并拒绝文摘请求，保留通用对话", async () => {
     const { controller, sidePanel } = createHarness({
       initialSettings: { readerSplitLayout: true },
       tabs: [{ id: 70, url: BILI_VIDEO_A }]
@@ -420,7 +423,7 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
     await Promise.resolve();
 
     expect(controller.isModeEnabled()).toBe(false);
-    expect(sidePanel.setOptions).toHaveBeenCalledWith({ enabled: false });
+    expect(sidePanel.setOptions).not.toHaveBeenCalledWith({ enabled: false });
     expect(sidePanel.setOptions).toHaveBeenCalledWith({ tabId: 70, enabled: false });
     expect(port.posted).toContainEqual({ type: "side-panel-close", reason: "mode-disabled" });
 
@@ -575,7 +578,7 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
     expect(controller.isModeEnabled()).toBe(false);
     expect(port91.posted).toContainEqual({ type: "side-panel-close", reason: "mode-disabled" });
     expect(port92.posted).toContainEqual({ type: "side-panel-close", reason: "mode-disabled" });
-    expect(sidePanel.setOptions).toHaveBeenCalledWith({ enabled: false });
+    expect(sidePanel.setOptions).not.toHaveBeenCalledWith({ enabled: false });
     expect(sidePanel.setOptions).toHaveBeenCalledWith({ tabId: 91, enabled: false });
     expect(sidePanel.setOptions).toHaveBeenCalledWith({ tabId: 92, enabled: false });
     expect(persistSidePanelMode).toHaveBeenCalledWith(false);
@@ -870,6 +873,104 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
 
     fakePort.emitDisconnect();
     expect(notifyTabStateChanged).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("通用对话入口", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function setupGeneralPanel() {
+    const { controller, sidePanel } = createHarness({ initialSettings: { readerSplitLayout: false } });
+    const panel = createGeneralPanel(controller);
+    const id = "biliscript";
+    const getURL = (path: string) => `chrome-extension://${id}/${path}`;
+    const query = vi.fn(async () => [{ id: 42, windowId: 5 }]);
+    let listener: ((msg: unknown, sender: chrome.runtime.MessageSender) => void) | undefined;
+    vi.stubGlobal("chrome", {
+      runtime: {
+        id,
+        getURL,
+        onMessage: {
+          addListener(fn: (msg: unknown, sender: chrome.runtime.MessageSender) => void) {
+            listener = fn;
+          },
+          removeListener() {
+            listener = undefined;
+          }
+        },
+        sendMessage(msg: { type: string }) {
+          if (msg.type === GENERAL_INTENT_READY) {
+            listener?.(msg, { id });
+            return Promise.resolve();
+          }
+          return new Promise(resolve => {
+            panel.handleMessage(msg, { id, url: getURL(GENERAL_PANEL_PATH) }, resolve);
+          });
+        }
+      },
+      tabs: { query }
+    });
+    return { panel, controller, sidePanel, query };
+  }
+
+  it("文摘模式关闭时右键引用先于侧栏加载，已有侧栏再次唤起只投递新来源", async () => {
+    const { panel, controller, sidePanel, query } = setupGeneralPanel();
+    await controller.initialize();
+    const onIntent = vi.fn();
+    panel.onMenu({ menuItemId: "quote-general-chat", selectionText: "引用原文", editable: false },
+      { id: 41, windowId: 5, url: BILI_HOME });
+    expect(sidePanel.setOptions).not.toHaveBeenCalledWith(expect.objectContaining({ tabId: 41 }));
+    expect(sidePanel.open).toHaveBeenCalledWith({ windowId: 5 });
+    const dispose = listenGeneralPanel(5, onIntent);
+    await vi.waitFor(() => expect(onIntent).toHaveBeenCalledOnce());
+    expect(onIntent).toHaveBeenCalledWith({ tabId: 41, explicit: true, selectionText: "引用原文" });
+    expect(query).not.toHaveBeenCalled();
+    await panel.open({ id: 42, windowId: 5, url: BILI_VIDEO_A });
+    await vi.waitFor(() => expect(onIntent).toHaveBeenCalledTimes(2));
+    expect(onIntent).toHaveBeenLastCalledWith({ tabId: 42, explicit: true });
+    dispose();
+  });
+
+  it("浏览器直接打开时读取当前标签，不接收其他窗口的引用", async () => {
+    const { panel } = setupGeneralPanel();
+    const onIntent = vi.fn();
+    await panel.open({ id: 3, windowId: 2, url: BILI_HOME }, { selectionText: "另一个窗口" });
+    const dispose = listenGeneralPanel(5, onIntent);
+    await vi.waitFor(() => expect(onIntent).toHaveBeenCalledWith({ tabId: 42, explicit: false }));
+    await panel.open({ id: 4, windowId: 2, url: BILI_HOME }, { selectionText: "仍在另一个窗口" });
+    expect(onIntent).toHaveBeenCalledOnce();
+    dispose();
+  });
+
+  it("文摘侧栏从历史打开通用对话时保留会话标识，下次使用文摘快捷键仍回到视频", async () => {
+    const { panel, controller, sidePanel } = setupGeneralPanel();
+    await controller.initialize();
+    controller.setModeEnabled(true);
+    const onIntent = vi.fn();
+    const reply = vi.fn();
+    panel.handleMessage(
+      { type: "open-general-chat", tabId: 41, windowId: 5, conversationId: "general-8" },
+      { id: "biliscript", url: chrome.runtime.getURL(SIDE_PANEL_PAGE_PATH) },
+      reply
+    );
+    expect(sidePanel.open).toHaveBeenCalledWith({ windowId: 5 });
+    const dispose = listenGeneralPanel(5, onIntent);
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledWith({ ok: true }));
+    expect(onIntent).toHaveBeenCalledWith({ tabId: 41, explicit: true, conversationId: "general-8" });
+    controller.handleCommand("toggle-reader", { id: 41, windowId: 5, url: BILI_VIDEO_A });
+    expect(sidePanel.open).toHaveBeenLastCalledWith({ tabId: 41 });
+    dispose();
+  });
+
+  it("无痕标签、输入框选区和其他扩展的请求不能唤起通用对话", async () => {
+    const { panel, sidePanel } = setupGeneralPanel();
+    await panel.open({ id: 41, windowId: 5, incognito: true });
+    panel.onMenu({ menuItemId: "quote-general-chat", selectionText: "编辑中", editable: true },
+      { id: 41, windowId: 5, url: BILI_HOME });
+    panel.handleMessage({ type: "open-general-chat" }, { id: "another", tab: { id: 41, windowId: 5 } }, vi.fn());
+    expect(sidePanel.open).not.toHaveBeenCalled();
   });
 });
 

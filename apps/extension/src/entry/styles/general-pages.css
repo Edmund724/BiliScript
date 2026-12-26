@@ -1,0 +1,167 @@
+@scope (#biliscript-reading-view) {
+  .general-page-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--bs-gap-related);
+    max-height: min(22vh, 132px);
+    overflow: auto;
+    padding: var(--biliscript-space-xs);
+  }
+
+  .general-page-bar button {
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    font-size: var(--biliscript-font-size-sm);
+    padding: 0;
+  }
+
+  .general-page-bar .general-page-add,
+  .general-page-chip {
+    display: inline-flex;
+    align-items: center;
+    border-radius: var(--biliscript-radius-pill);
+    background: var(--biliscript-reader-surface-2);
+    padding-inline: var(--biliscript-space-md);
+    color: var(--biliscript-reader-text);
+    min-height: 28px;
+  }
+
+  .general-page-bar .general-page-add {
+    color: var(--biliscript-reader-accent);
+  }
+
+  .general-page-chip {
+    max-width: min(100%, 220px);
+    padding-right: var(--biliscript-space-xs);
+    gap: var(--bs-gap-detail);
+  }
+
+  .general-page-bar .general-page-label,
+  .general-page-row > span > * {
+    display: block;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .general-page-bar .general-page-remove {
+    flex: none;
+    display: grid;
+    place-items: center;
+    height: 22px;
+    width: 22px;
+    border-radius: var(--biliscript-radius-circle);
+    color: var(--biliscript-reader-muted);
+  }
+
+  .general-page-bar .general-page-remove:is(:hover, :focus-visible) {
+    background: var(--biliscript-reader-danger-soft);
+    color: var(--biliscript-reader-danger);
+  }
+
+  .general-page-dialog {
+    width: min(420px, calc(100vw - 24px));
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 0;
+    box-sizing: border-box;
+    background: var(--biliscript-reader-popover-bg);
+    color: var(--biliscript-reader-text);
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape);
+    box-shadow: var(--biliscript-reader-shadow);
+    font: inherit;
+    font-size: var(--biliscript-font-size-base);
+    overflow-wrap: anywhere;
+  }
+
+  .general-page-dialog::backdrop {
+    background: var(--biliscript-reader-mask-bg);
+  }
+
+  .general-page-dialog .confirm-dialog-message {
+    white-space: pre-line;
+  }
+
+  .general-page-dialog .confirm-dialog-foot {
+    flex-wrap: wrap;
+  }
+
+  .general-page-dialog .confirm-dialog-foot > span {
+    margin-inline-end: auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .general-page-dialog input {
+    accent-color: var(--biliscript-reader-accent);
+  }
+
+  .general-page-dialog input[type="search"] {
+    display: block;
+    box-sizing: border-box;
+    margin: var(--bs-gap-item) var(--biliscript-space-lg);
+    width: calc(100% - 2 * var(--biliscript-space-lg));
+    padding: var(--biliscript-space-sm) var(--biliscript-space-md);
+    border-radius: var(--biliscript-radius-panel-inner);
+    border: 1px solid var(--biliscript-reader-border);
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+    font: inherit;
+  }
+
+  .general-page-list {
+    max-height: 42dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-inline: var(--biliscript-space-sm);
+  }
+
+  .general-page-row:not([hidden]),
+  .general-page-option {
+    display: flex;
+    align-items: center;
+    gap: var(--bs-gap-related);
+    padding: var(--biliscript-space-sm);
+    cursor: pointer;
+    border-radius: var(--biliscript-radius-panel-inner);
+    corner-shape: var(--biliscript-corner-shape);
+  }
+
+  .general-page-row > span {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .general-page-row small,
+  .general-page-dialog .confirm-dialog-foot > span {
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+  }
+
+  .general-page-row:has(:disabled) {
+    color: var(--biliscript-reader-muted);
+    cursor: default;
+  }
+
+  .general-page-option {
+    margin: var(--bs-gap-related) var(--biliscript-space-sm);
+  }
+
+  .general-page-row:has(:enabled):hover,
+  .general-page-option:hover,
+  .general-page-add:hover,
+  .general-page-chip:hover {
+    background: var(--biliscript-reader-fill-hover);
+  }
+
+  .general-page-bar button:focus-visible,
+  .general-page-dialog :is(input, button):focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: -2px;
+  }
+}

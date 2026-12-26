@@ -12,7 +12,7 @@ import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { speechButton } from "@biliscript/reader/ui/speech-button";
 import type { SiteId } from "@biliscript/reader/shared/site";
 
-export function buildChatTabBodyHtml(_site?: SiteId): string {
+export function buildChatTabBodyHtml(_site?: SiteId, general = false): string {
   return `
       <div id="${ids.readingChatRoot}" class="biliscript-reading-chat">
         ${buildChatHistoryHtml(true)}
@@ -95,7 +95,7 @@ export function buildChatTabBodyHtml(_site?: SiteId): string {
                 <div id="${ids.readingChatFileStrip}" class="chat-file-strip" hidden></div>
               </div>
             </div>
-            ${buildChatEditorHtml("聊聊这个视频，@ 引用，/ 调用技能")}
+            ${buildChatEditorHtml(general ? "输入问题，@ 添加网页" : "聊聊这个视频，@ 引用，/ 调用技能")}
             <div id="${ids.readingChatInputBar}" class="chat-input-bar">
               <div class="chat-tools-anchor">
                 <button id="${ids.readingChatToolsBtn}" type="button" class="chat-tools-btn" title="添加文件、技能、笔记与联网" aria-label="添加文件、技能、笔记与联网" aria-haspopup="true" aria-controls="${ids.readingChatToolsMenu}" aria-expanded="false">

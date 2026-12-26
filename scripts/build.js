@@ -177,6 +177,17 @@ function classicContentScriptsOptions() {
     plugins: [localImportGuard],
   };
   return [
+    ...["extract", "crop"].map((task) => {
+      const name = "BiliScriptPage" + task[0].toUpperCase() + task.slice(1);
+      const entry = "general/page-" + task;
+      return {
+        ...options,
+        entryPoints: { [entry]: path.join(extensionRoot, entry + ".ts") },
+        globalName: name,
+        banner: { js: "(() => {" },
+        footer: { js: "return " + name + ".default;})();" },
+      };
+    }),
     {
       ...options,
       entryPoints: {

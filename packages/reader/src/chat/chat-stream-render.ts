@@ -63,6 +63,7 @@ export interface BeginInPlaceTurnOptions {
 }
 
 export interface AppendUserMessageOptions {
+  webSources?: import("@biliscript/core/ai/conversation-types").WebSource[];
   source?: ChatMessageSource;
   messageId?: string;
   images?: ImagePart[];
@@ -419,9 +420,10 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const messageArea: ChatMessageArea = {
     appendUserMessage(
       text,
-      { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, quote, historyIndex } = {}
+      { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, quote, historyIndex, webSources } = {}
     ) {
       return messageActions.appendUserMessageNode(text, source, messageId, images, {
+        ...(webSources?.length ? { webSources } : {}),
         ...(attachments.length ? { attachments } : {}),
         ...(slashSkill ? { slashSkill } : {}),
         ...(userInput !== undefined ? { userInput } : {}),

@@ -82,6 +82,7 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
       }
       if (message.role === "user") {
         deps.renderer.messageArea.appendUserMessage(message.content, {
+          ...(message.webSources ? { webSources: message.webSources } : {}),
           source: "replay",
           historyIndex: index,
           ...(message.images?.length ? { images: message.images } : {}),

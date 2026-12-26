@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { isLiveRoomPage, parseLiveRoomId } from "../../apps/extension/src/bilibili/video-id-shared.js";
 import {
   createLiveRoomScriptRegistrar,
+  LIVE_ROOM_ENABLED,
   LIVE_ROOM_CONTENT_SCRIPT,
   LIVE_ROOM_ORIGIN_PATTERN,
   LIVE_ROOM_SCRIPT_ID
@@ -43,6 +44,31 @@ describe("直播间内嵌播放器与按需内容脚本注册", () => {
       allFrames: true,
       persistAcrossSessions: true
     });
+  });
+
+  it("全站授权不自动打开直播，单独关闭直播后仍保留全站权限", async () => {
+    const state: Record<string, unknown> = {};
+    const scripts = new Set<string>();
+    const registrar = createLiveRoomScriptRegistrar({
+      preferences: {
+        get: async () => state,
+        set: async items => { Object.assign(state, items); }
+      },
+      permissions: { contains: async () => true },
+      scripting: {
+        getRegisteredContentScripts: async () => Array.from(scripts, id => ({ id })),
+        registerContentScripts: async entries => { entries.forEach(entry => scripts.add(entry.id)); },
+        unregisterContentScripts: async filter => { filter?.ids?.forEach(id => scripts.delete(id)); }
+      }
+    });
+    await registrar.sync();
+    expect(scripts.size).toBe(0);
+    state[LIVE_ROOM_ENABLED] = true;
+    await registrar.sync();
+    expect(scripts.has(LIVE_ROOM_SCRIPT_ID)).toBe(true);
+    state[LIVE_ROOM_ENABLED] = false;
+    await registrar.sync();
+    expect(scripts.size).toBe(0);
   });
 
   it("直播间脚本仅在授权后注册，权限撤销时注销", async () => {

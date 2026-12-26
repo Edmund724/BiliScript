@@ -9,6 +9,8 @@
     "storage",
     "unlimitedStorage",
     "tabs",
+    "activeTab",
+    "contextMenus",
     "alarms",
     "scripting",
     "offscreen",
@@ -147,6 +149,9 @@
     }
   },
   "commands": {
+    "open-general-chat": {
+      "description": "打开通用对话"
+    },
     "toggle-reader": {
       "suggested_key": {
         "default": "Alt+B",

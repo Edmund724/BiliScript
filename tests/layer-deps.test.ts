@@ -25,6 +25,7 @@ const LAYERS = [
   "bilibili",
   "chat",
   "credential-transfer",
+  "general",
   "live",
   "notes",
   "ocr",

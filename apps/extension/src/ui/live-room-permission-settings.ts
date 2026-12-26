@@ -1,8 +1,9 @@
 import {
+  ALL_URLS_MATCH_PATTERN,
   checkHostPermissionViaBackground,
   requestProviderOriginsViaBackground
 } from "../core/host-permissions.js";
-import { LIVE_ROOM_ORIGIN_PATTERN } from "../live/live-room-script-registration.js";
+import { LIVE_ROOM_ENABLED, LIVE_ROOM_ORIGIN_PATTERN } from "../live/live-room-script-registration.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 
@@ -46,9 +47,11 @@ export function bindLiveRoomPermissionSettings(
     if (disposed) return;
     const generation = ++refreshGeneration;
     try {
-      const result = await checkHostPermissionViaBackground(LIVE_ROOM_ORIGIN_PATTERN);
+      const [result, stored] = await Promise.all([
+        checkHostPermissionViaBackground(LIVE_ROOM_ORIGIN_PATTERN), chrome.storage.local.get(LIVE_ROOM_ENABLED)
+      ]);
       if (disposed || generation !== refreshGeneration) return;
-      granted = result.granted;
+      granted = result.granted && stored[LIVE_ROOM_ENABLED] !== false;
     } catch {
       if (disposed || generation !== refreshGeneration) return;
       granted = false;
@@ -65,12 +68,19 @@ export function bindLiveRoomPermissionSettings(
         const result = await requestProviderOriginsViaBackground([LIVE_ROOM_ORIGIN_PATTERN]);
         if (disposed) return;
         if (result.ok) {
+          await chrome.storage.local.set({ [LIVE_ROOM_ENABLED]: true });
           granted = true;
           setStatus("已授权直播字幕与伴看，请刷新已打开的直播间");
         } else {
           setStatus(result.error || "未授权 B 站直播间权限", true);
         }
       } else {
+        await chrome.storage.local.set({ [LIVE_ROOM_ENABLED]: false });
+        if ((await checkHostPermissionViaBackground(ALL_URLS_MATCH_PATTERN)).granted) {
+          granted = false;
+          setStatus("已关闭直播字幕与伴看，保留其他功能的网页访问权限。");
+          return;
+        }
         const result = await sendRuntimeMessage({
           type: "revoke-provider-origin",
           origin: LIVE_ROOM_ORIGIN_PATTERN

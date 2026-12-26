@@ -31,6 +31,10 @@ import {
   type SummaryAnchorLike
 } from "@biliscript/core/ai/compaction";
 import { buildContextKey, generateConversationId } from "@biliscript/core/ai/conversation";
+import type { ChatSessionUserMessage } from "@biliscript/core/ai/conversation-types";
+import { prepareGeneralTurn } from "../general/composer.js";
+import { createGeneralSession } from "../general/session.js";
+import { GENERAL_SESSION_PORT } from "../general/session-protocol.js";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import {
   appendChatHistory,
@@ -231,6 +235,7 @@ export interface CreateChatRuntimeDeps {
   consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
   getMcpSelection?: () => ChatMcpSelection | null;
   onEditRollbackReplay?: () => void;
+  onGeneralHistoryChange?: () => void;
   isSessionClosed?: () => boolean;
   resolveProviderOrigin?: (providerId: string) => string | null;
   resolveCurrentProviderOrigin?: () => Promise<string | null | undefined> | string | null | undefined;
@@ -272,6 +277,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     userNode: HTMLDivElement | null;
     userPrompt: string;
     outgoingPrompt: string;
+    webSources?: { title: string; url: string }[];
     slashSkill: SlashSkillMeta | undefined;
     userInput: string;
     quote: ChatMessageQuote | undefined;
@@ -301,6 +307,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   let activeTurnState: ActiveTurnState | null = null;
+  let generalSession: ReturnType<typeof createGeneralSession> | undefined;
   let activeBranch: ActiveBranch | null = null;
   let lastResolvedTranscriptMode: { conversationId: string; mode: ChatTranscriptMode } | null = null;
   let sendInFlight = false;
@@ -455,13 +462,17 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       thinkingLevel: resolveChatThinkingLevel(chatSessionState.chatThinkingLevel),
       webSearchEnabled: forceWebSearch || chatSessionState.webSearchEnabled === true,
       mcpSelection: deps.getMcpSelection?.() ?? null,
-      nativeVideo: deps.getNativeVideoPayload?.() ?? null,
+      nativeVideo: isGeneralChat() ? null : deps.getNativeVideoPayload?.() ?? null,
       contextKey: chatSessionState.currentContextKey
     };
   }
 
   async function sendManualTurn(text: string, options: SendTurnOptions = {}, reverse = false): Promise<SendVerdict> {
     if (!isTurnActive()) return sendTurn(text, options);
+    if (isGeneralChat()) {
+      deps.ui.inputNotice.show("当前回复尚未完成，草稿已保留。请等回复完成或停止生成后再发送。", 4000);
+      return "blocked";
+    }
     const conversationId = chatSessionState.currentConversationId;
     if (!activeTurnState || !conversationId || activeTurnState.conversationId !== conversationId) return "ignored";
     const snapshot = selection(Boolean(options.forceWebSearch));
@@ -515,6 +526,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   function requestTurnStop(): void {
     queue.pause();
+    if (generalSession?.isRemote()) {
+      generalSession.stopRemote();
+      return;
+    }
     if (!isStreaming()) {
       if (sendInFlight) {
         stopWhenPortReady = true;
@@ -609,6 +624,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
     if (committed) {
       activeBranch.session.commit();
+      if (generalSession) deps.onEditRollbackReplay?.();
     } else {
       activeBranch.session.restore();
     }
@@ -700,6 +716,43 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     },
     isRegenerationDisabled: () => isTurnActive() || activeBranch !== null
   });
+
+  function isGeneralChat(): boolean {
+    return chatSessionState.currentContextKey === "general" && chatSessionState.contextData?.isVideoContext === false;
+  }
+
+  function unbindGeneralSession(): void {
+    if (!generalSession) return;
+    generalSession.dispose();
+    generalSession = undefined;
+    if (isTurnActive()) resetStreamState();
+  }
+
+  async function bindGeneralSession(windowId: number): Promise<void> {
+    const sessionId = chatSessionState.currentConversationId;
+    if (!sessionId || !isGeneralChat()) {
+      unbindGeneralSession();
+      return;
+    }
+    if (generalSession?.sessionId !== sessionId || generalSession.windowId !== windowId) {
+      unbindGeneralSession();
+      generalSession = createGeneralSession({
+        sessionId,
+        windowId,
+        messages: deps.messages,
+        messageArea,
+        ui: deps.ui,
+        setStreaming(active) {
+          setStreamingUiState(active);
+          if (!active) resolveTurnSettles();
+        },
+        replay: () => deps.onEditRollbackReplay?.(),
+        onHistoryChange: () => deps.onGeneralHistoryChange?.()
+      });
+    }
+    await generalSession.bind();
+  }
+
   function dispatchChatPortMessage(current: ActiveTurnState, msg: ChatPortMessage, port: ChatRuntimePort): void {
     if (typeof msg.cachedContextKey === "string" && msg.cachedContextKey) {
       lastAckedContextKey = msg.cachedContextKey;
@@ -1561,6 +1614,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     pendingSendOptions = null;
     const preserveInputDraft = Boolean(sendOptions?.preserveInputDraft);
     const interactionAnchor = sendOptions?.interactionAnchor;
+    let releaseReservation: (() => void) | undefined;
     try {
       deps.ui.hideHistoryPopover();
 
@@ -1615,6 +1669,19 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       if (!outcome.pass) {
         return "blocked";
       }
+      const general = isGeneralChat() ? generalSession : undefined;
+      if (isGeneralChat() && (!general || general.sessionId !== chatSessionState.currentConversationId)) {
+        deps.ui.inputNotice.show("通用对话正在连接，请稍后重试", 4000);
+        return "blocked";
+      }
+      const page = general ? await prepareGeneralTurn() : undefined;
+      if (page === null || epoch !== acceptanceEpoch) return "blocked";
+      const turnId = general ? await general.reserve() : undefined;
+      if (general && !turnId) return "blocked";
+      if (general && turnId) {
+        releaseReservation = () => general.release(turnId);
+        if (epoch !== acceptanceEpoch || general !== generalSession || !deps.store.isCurrent(general.sessionId)) return "blocked";
+      }
       if (queued && (!deps.store.isCurrent(queued.conversationId) || snapshot.contextKey !== chatSessionState.currentContextKey)) {
         deps.ui.inputNotice.show("待发送消息所属的对话或视频已变化，请回到原对话继续发送。", 5000);
         return "blocked";
@@ -1650,6 +1717,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         }
         const appendedUserNode = messageArea.appendUserMessage(text, {
           source: "live",
+          ...(page?.sources.length ? { webSources: page.sources } : {}),
           images: imageSnapshot,
           ...(attachmentSnapshot.length ? { attachments: attachmentSnapshot } : {}),
           ...(effectiveSlashSkill ? { slashSkill: effectiveSlashSkill, userInput: effectiveUserInput } : {}),
@@ -1750,6 +1818,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         userNode,
         userPrompt: text,
         outgoingPrompt: effectiveOutgoingPrompt,
+        ...(page?.sources.length ? { webSources: page.sources } : {}),
         slashSkill: effectiveSlashSkill,
         userInput: effectiveUserInput,
         quote: effectiveQuote ? { ...effectiveQuote } : undefined,
@@ -1789,7 +1858,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         deps.ui.messagesNotice.show("已发送原文，保留了后来修改的草稿与图片", 4000);
       }
 
-      const port = await deps.connectPort();
+      const port = general && turnId
+        ? await openGeneralTurnPort(general, turnId, current, branch)
+        : await deps.connectPort();
+      releaseReservation = undefined;
       if (current !== activeTurnState) {
         try { port.disconnect(); } catch {}
         return "blocked";
@@ -1930,12 +2002,14 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           delete context.subtitleBody;
         }
       }
-      const rawPlaybackCursor = queued ? queued.cursor : !contextMismatched && sameLiveVideo ? deps.getPlaybackCursorSeconds?.() : undefined;
+      const rawPlaybackCursor = general ? undefined :
+        queued ? queued.cursor : !contextMismatched && sameLiveVideo ? deps.getPlaybackCursorSeconds?.() : undefined;
       const playbackCursorSeconds =
         typeof rawPlaybackCursor === "number" && Number.isFinite(rawPlaybackCursor) && rawPlaybackCursor >= 0
           ? rawPlaybackCursor
           : undefined;
       const videoFrameToolEnabled =
+        !general &&
         !wasNativeVideoTurn &&
         !contextMismatched &&
         sameLiveVideo &&
@@ -1983,7 +2057,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
       port.postMessage({
         action: "chat",
-        supportsSteering: !branch && current.kind === "user",
+        supportsSteering: !general && !branch && current.kind === "user",
         providerId,
         model: selectedModel,
         conversationId: chatSessionState.currentConversationId,
@@ -1995,7 +2069,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(videoFrameToolEnabled ? { videoFrameToolEnabled: true } : {}),
         ...(playerControlToolEnabled ? { playerControlToolEnabled: true } : {}),
         ...(nativeVideo ? { nativeVideo } : {}),
-        ...(interactionAnchor ? { interactionAnchor } : {}),
+        ...(!general && interactionAnchor ? { interactionAnchor } : {}),
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         ...(sessionApprovedTools.length > 0 ? { sessionApprovedTools } : {}),
         ...(mcpSelection?.enabled ? { mcpSelection } : {}),
@@ -2003,7 +2077,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(noteDownloadSubdir ? { noteDownloadSubdir } : {}),
         context,
         contextKey,
-        prompt: current.outgoingPrompt || text,
+        prompt: page?.prompt ? page.prompt + "\n\n" + (current.outgoingPrompt || text) : current.outgoingPrompt || text,
         ...(images.length ? { images } : {}),
         ...(attachments.length ? { attachments } : {}),
         history: requestHistory
@@ -2023,8 +2097,56 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
       resolveTurnSettles();
       return "accepted";
+    } finally {
+      releaseReservation?.();
     }
     return "accepted";
+  }
+
+  function userMessageForHistory(current: ActiveTurnState): ChatSessionUserMessage {
+    return {
+      role: "user",
+      content: current.userPrompt,
+      ...(current.slashSkill ? { slashSkill: current.slashSkill, userInput: current.userInput } : {}),
+      ...(current.quote ? { quote: { ...current.quote } } : {}),
+      ...(current.images.length ? { images: current.images } : {}),
+      ...(current.attachments.length ? { attachments: current.attachments } : {}),
+      ...(current.webSources ? { webSources: current.webSources } : {}),
+      ...(current.contextKey ? { contextKey: current.contextKey } : {})
+    };
+  }
+
+  function openGeneralTurnPort(
+    general: ReturnType<typeof createGeneralSession>, turnId: string, current: ActiveTurnState, branch: ActiveBranch | null
+  ): Promise<ChatRuntimePort> {
+    current.contextKey = chatSessionState.currentContextKey;
+    if (!branch) {
+      const questions = [...current.prefix, userMessageForHistory(current)]
+        .filter((item): item is ChatSessionUserMessage => item.role === "user");
+      return general.turnPort(turnId, { questions, initialRaw: "", initialThinking: "" },
+        [...chatSessionState.chatHistory, ...questions], current.clearSummaryAnchorOnCommit);
+    }
+    const history = branch.originalHistory.slice(0, getBranchSliceEnd(branch));
+    const question = updateBranchSources(current, branch, history);
+    const answer = branch.originalHistory[branch.historyIndex];
+    const initialThinking = branch.kind !== "regenerate" && answer?.role === "assistant" ? answer.thinking ?? "" : "";
+    const mutationIndex = branch.kind === "continue-append" ? branch.historyIndex : branch.userIndex;
+    const clearAnchor = shouldInvalidateSummaryAnchor(chatSessionState.currentConversationMeta?.summaryAnchor, mutationIndex, history);
+    return general.turnPort(turnId, {
+      questions: [question], initialRaw: branch.initialRaw, initialThinking, replaceFrom: branch.userIndex
+    }, history, clearAnchor);
+  }
+
+  function updateBranchSources(
+    current: ActiveTurnState, branch: ActiveBranch, history: ChatSessionMessage[]
+  ): ChatSessionUserMessage {
+    const question = history[branch.userIndex];
+    if (!question || question.role !== "user") throw new Error("找不到原问题，请重新打开该对话");
+    const updated = { ...question };
+    if (current.webSources) updated.webSources = current.webSources;
+    else delete updated.webSources;
+    history[branch.userIndex] = updated;
+    return updated;
   }
 
   function endStream(current: ActiveTurnState, renderStep: (turn: ChatAssistantTurn) => void): void {
@@ -2206,7 +2328,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           }
         : null;
       const persistPromise = Promise.resolve(
-        deps.store.persistCurrent(Object.keys(persistOpts).length > 0 ? persistOpts : undefined)
+        current.port?.name === GENERAL_SESSION_PORT
+          ? undefined
+          : deps.store.persistCurrent(Object.keys(persistOpts).length > 0 ? persistOpts : undefined)
       )
         .then(() => {
           if (compactionSnapshot) {
@@ -2239,6 +2363,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         return false;
       }
       const history = activeBranch.originalHistory.slice(0, getBranchSliceEnd(activeBranch));
+      if (current.port?.name === GENERAL_SESSION_PORT) updateBranchSources(current, activeBranch, history);
       history.push(...current.toolMessages, assistantMsg);
       const mutationIndex =
         activeBranch.kind === "continue-append" ? activeBranch.historyIndex : activeBranch.userIndex;
@@ -2262,15 +2387,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       const committedUserIndex = chatSessionState.chatHistory.length;
       appendChatHistory(
         ...current.prefix,
-        {
-          role: "user",
-          content: current.userPrompt,
-          ...(current.slashSkill ? { slashSkill: current.slashSkill, userInput: current.userInput } : {}),
-          ...(current.quote ? { quote: { ...current.quote } } : {}),
-          ...(current.images.length ? { images: current.images } : {}),
-          ...(current.attachments.length ? { attachments: current.attachments } : {}),
-          ...(current.contextKey ? { contextKey: current.contextKey } : {})
-        },
+        userMessageForHistory(current),
         ...current.toolMessages,
         assistantMsg
       );
@@ -2508,11 +2625,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   function isStreaming(): boolean {
-    return Boolean(activeTurnState?.port);
+    return Boolean(activeTurnState?.port || generalSession?.isRemote());
   }
 
   function hasPendingUserPrompt(): boolean {
-    return Boolean(activeTurnState?.userPrompt);
+    return Boolean(activeTurnState?.userPrompt || generalSession?.isRemote());
   }
 
   function stopSpeech(): void {
@@ -2550,6 +2667,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   return {
+    bindGeneralSession,
+    unbindGeneralSession,
     sendTurn,
     sendManualTurn,
     followUps: queue.controls,

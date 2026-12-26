@@ -1,3 +1,4 @@
+import { forgetGeneralSessions } from "../general/registry.js";
 import { defineStorageMessageFamily } from "@biliscript/core/settings/storage-message-family";
 import { normalizeLiveTextToolRecord } from "@biliscript/core/settings/live-text-tool-history";
 import {
@@ -316,10 +317,12 @@ export function createSubtitleCacheHandler(
       },
       "delete-conversation-atomic": async (m) => {
         const res = await store.deleteConversationAtomic(Array.isArray(m.ids) ? m.ids : []);
+        forgetGeneralSessions(res.removedIds);
         return ok({ removedIds: res.removedIds, removedImageIds: res.removedImageIds });
       },
       "clear-conversations-atomic": async () => {
         const res = await store.clearConversationsAtomic();
+        forgetGeneralSessions();
         return ok({ removedIds: res.removedIds, removedImageIds: res.removedImageIds });
       },
       "migrate-legacy-conversations": async (m) => {

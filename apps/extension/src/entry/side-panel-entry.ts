@@ -1,10 +1,17 @@
 import { installSidePanelChunkLoader } from "../side-panel/chunk-loader.js";
-import { renderSidePanelStatus, startSidePanelRuntime } from "../side-panel/side-panel-runtime.js";
+import { renderSidePanelStatus, startGeneralReader, startSidePanelRuntime } from "../side-panel/side-panel-runtime.js";
+import { startGeneralPanel } from "../general/host.js";
 
 installSidePanelChunkLoader();
 
 function launchSidePanel(root: HTMLElement): void {
-  void startSidePanelRuntime().catch(() => {
+  const query = new URLSearchParams(location.search);
+  const general = query.get("general");
+  const isGeneral = general === "1" || (__BILISCRIPT_TARGET__ === "firefox" && !query.has("tabId"));
+  const start = general === "chat" && window.parent !== window
+    ? startGeneralReader()
+    : isGeneral ? startGeneralPanel(root) : startSidePanelRuntime();
+  void start.catch(() => {
     renderSidePanelStatus(
       root,
       "error",
@@ -15,17 +22,6 @@ function launchSidePanel(root: HTMLElement): void {
 }
 
 const root = typeof document !== "undefined" && document.getElementById("biliscriptSidePanelRoot");
-if (root) {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox" &&
-    !new URLSearchParams(location.search).has("tabId")) {
-    renderSidePanelStatus(
-      root,
-      "unbound",
-      "请打开 B 站或 YouTube 视频，在文摘的「设置 → 外观、朗读与播放器」中开启浏览器侧边栏模式。"
-    );
-  } else {
-    launchSidePanel(root);
-  }
-}
+if (root) launchSidePanel(root);
 
 export {};

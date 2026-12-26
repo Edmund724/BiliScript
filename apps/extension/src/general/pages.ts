@@ -1,0 +1,287 @@
+import { isRecord } from "@biliscript/core/shared/record";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { detectActiveAtMentionQuery, stripAtMentionToken } from "../chat/at-mentions.js";
+import { ALL_URLS_MATCH_PATTERN } from "../core/host-permissions.js";
+import { formatPageMaterials } from "./page-body.js";
+import { capturePageRegion, PageCaptureError } from "./page-capture.js";
+import { button, choose, pickPages } from "./page-dialog.js";
+import {
+  PAGE_COUNT_LIMIT, SHARING_KEY, matchesPage, pageFromTab, type GeneralPage, type PageText
+} from "./page-source.js";
+
+export type { GeneralPage };
+
+interface GeneralPageOptions {
+  root: HTMLElement;
+  input: HTMLTextAreaElement;
+  notice: (message: string) => void;
+  onChange: (pages: GeneralPage[]) => void;
+  addImage: (file: File) => void;
+}
+
+const ALL_SITES = { origins: [ALL_URLS_MATCH_PATTERN] };
+const NO_ACCESS = "无法读取，请在目标页点击扩展图标临时授权，或在「@ 网页」开启自动共享";
+const CHANGED = "网页已跳转，请在「@ 网页」重新选择";
+const CLOSED = "标签页已关闭，请移除或重新选择";
+const FILE_ACCESS = "请在浏览器的扩展权限中开启本地文件访问，再重新选择文件";
+
+async function sharingMode() {
+  const mode = (await chrome.storage.local.get(SHARING_KEY))[SHARING_KEY];
+  if (mode === "auto") {
+    if (await chrome.permissions.contains(ALL_SITES)) return "auto";
+    await chrome.storage.local.set({ [SHARING_KEY]: "manual" });
+  }
+  return mode === "auto" || mode === "manual" ? "manual" : undefined;
+}
+
+type ReadResult = { page: GeneralPage; body: PageText } | { error: string };
+
+export function createGeneralPages({ root, input, notice, onChange, addImage }: GeneralPageOptions) {
+  let pages: GeneralPage[] = [];
+  const paused = new Map<number, string>();
+  let localPaths = new Map<number, string>();
+  let view = new AbortController();
+  let picking = false;
+  let capturing = false;
+
+  const bar = document.createElement("div");
+  bar.className = "general-page-bar";
+  const open = button("@ 网页", "general-page-add", () => void pick(null));
+  open.title = "选择要共享的标签页";
+  open.setAttribute("aria-haspopup", "dialog");
+  root.append(bar);
+
+  function draw() {
+    bar.replaceChildren(open);
+    for (const page of pages) {
+      const chip = document.createElement("span");
+      chip.className = "general-page-chip";
+      const reason = paused.get(page.tabId);
+      const label = button((reason ? "已暂停 · " : "") + page.title, "general-page-label", () => void pick(null));
+      label.title = [page.title, page.url, reason].filter(Boolean).join("\n");
+      const remove = button("", "general-page-remove", () => {
+        commit(pages.filter(item => item !== page));
+        input.focus();
+      });
+      remove.setAttribute("aria-label", "移除网页 " + page.title);
+      remove.innerHTML = renderUiIcon("close", { size: 12 });
+      chip.append(label, remove);
+      bar.append(chip);
+    }
+  }
+
+  function setPages(next: GeneralPage[], keepPaused = false) {
+    view.abort();
+    view = new AbortController();
+    pages = next.slice(0, PAGE_COUNT_LIMIT);
+    if (!keepPaused) paused.clear();
+    for (const id of paused.keys()) {
+      if (!pages.some(page => page.tabId === id)) paused.delete(id);
+    }
+    for (const id of localPaths.keys()) {
+      if (!pages.some(page => page.tabId === id && page.origin === "file:")) localPaths.delete(id);
+    }
+    for (const page of pages) {
+      if (page.paused) paused.set(page.tabId, page.paused === "closed" ? CLOSED : CHANGED);
+      else if (page.origin === "file:" && !localPaths.has(page.tabId)) paused.set(page.tabId, "请重新选择本地文件");
+    }
+    draw();
+  }
+
+  function commit(next: GeneralPage[]) {
+    const changed = next.length !== pages.length || next.some((p, i) =>
+      pages[i]?.tabId !== p.tabId || pages[i]?.title !== p.title || pages[i]?.url !== p.url || pages[i]?.paused !== p.paused);
+    setPages(next, true);
+    if (changed) onChange([...pages]);
+  }
+
+  function update(tabId: number, tab?: chrome.tabs.Tab) {
+    const page = pages.find(item => item.tabId === tabId);
+    if (!page || paused.has(tabId)) return;
+    if (!tab || !matchesPage(page, tab, localPaths.get(tabId))) {
+      paused.set(tabId, tab ? CHANGED : CLOSED);
+      pages = pages.map(item => item === page ? { ...page, paused: tab ? "changed" : "closed" } : item);
+      draw();
+      onChange([...pages]);
+      return;
+    }
+    const latest = pageFromTab(tab);
+    if (latest && (latest.title !== page.title || latest.url !== page.url)) {
+      pages = pages.map(item => item === page ? latest : item);
+      draw();
+      onChange([...pages]);
+    }
+  }
+
+  async function askSharing(signal: AbortSignal, allowOnce: boolean) {
+    const answer = await choose(root, signal, "共享网页内容",
+      "发送消息时，所选网页的标题和最新正文会一并发给当前模型。开启自动共享将申请所有网站访问权限，新对话会默认附上当前网页。可在「@ 网页」关闭。",
+      [
+        ...(allowOnce ? [{ label: "仅此对话", run: () => "once" }] : []),
+        {
+          label: "开启自动共享",
+          run: () => chrome.permissions.request(ALL_SITES).then(granted => granted ? "auto" : "denied", () => "denied")
+        }
+      ], "暂不开启");
+    if (signal.aborted) return false;
+    await chrome.storage.local.set({ [SHARING_KEY]: answer === "auto" ? "auto" : "manual" });
+    if (answer === "denied") notice("未开启自动共享。可在目标页点击扩展图标临时授权，再用 @ 选择。");
+    return answer === "auto" || answer === "once";
+  }
+
+  async function addCurrent(tabId: number) {
+    const { signal } = view;
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    const page = tab && pageFromTab(tab);
+    if (!page || page.origin === "file:" || pages.length || signal.aborted) return;
+    const mode = await sharingMode();
+    if (mode === "manual" || (!mode && !await askSharing(signal, true))) return;
+    if (signal.aborted || pages.length) return;
+    const latest = await chrome.tabs.get(tabId).catch(() => null);
+    if (!latest || !matchesPage(page, latest, undefined) || signal.aborted) return;
+    commit([pageFromTab(latest) ?? page]);
+  }
+
+  async function pick(token: ReturnType<typeof detectActiveAtMentionQuery>) {
+    const { signal } = view;
+    if (signal.aborted || picking) return;
+    picking = true;
+    const original = input.value;
+    try {
+      const picked = await pickPages({
+        root, signal,
+        chosen: pages.filter(p => !paused.has(p.tabId)),
+        query: token?.query ?? "",
+        automatic: await sharingMode() === "auto",
+        async setAutomatic(active) {
+          if (active) return askSharing(signal, false);
+          await chrome.storage.local.set({ [SHARING_KEY]: "manual" });
+          return false;
+        }
+      });
+      if (!picked || signal.aborted) return;
+      const next = picked.pages;
+      if (next.length && !await sharingMode() && !await askSharing(signal, true)) return;
+      const available = await Promise.all(next.map(page => chrome.tabs.get(page.tabId).catch(() => null)));
+      if (signal.aborted) return;
+      const material: GeneralPage[] = [];
+      for (const page of next) {
+        const tab = available.find(t => t?.id === page.tabId);
+        const current = tab && pageFromTab(tab);
+        if (!tab || !current || !matchesPage(page, tab, picked.files.get(page.tabId))) {
+          notice("所选标签页已变化，请重新选择。");
+          return;
+        }
+        material.push(current);
+      }
+      if (token && input.value === original && material.length) {
+        const stripped = stripAtMentionToken(original, token.triggerStart, token.triggerEnd);
+        input.value = stripped.value;
+        input.setSelectionRange(stripped.caret, stripped.caret);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      paused.clear();
+      localPaths = picked.files;
+      commit(material);
+    } catch {
+      if (!signal.aborted) notice("无法获取网页列表，请重新打开侧栏后重试。");
+    } finally {
+      picking = false;
+      input.focus({ preventScroll: true });
+    }
+  }
+
+  async function read(page: GeneralPage, signal: AbortSignal): Promise<ReadResult> {
+    const reason = paused.get(page.tabId);
+    if (reason) return { error: reason };
+    const tab = await chrome.tabs.get(page.tabId).catch(() => null);
+    if (signal.aborted) return { error: CHANGED };
+    update(page.tabId, tab ?? undefined);
+    if (!tab) return { error: CLOSED };
+    if (!matchesPage(page, tab, localPaths.get(page.tabId))) return { error: CHANGED };
+    if (tab.pendingUrl || tab.discarded || tab.status === "loading") return { error: "请打开标签页并等待加载完成" };
+    if (page.origin === "file:" && !await chrome.extension.isAllowedFileSchemeAccess()) return { error: FILE_ACCESS };
+    if (signal.aborted) return { error: CHANGED };
+    const [hit] = await chrome.scripting.executeScript({
+      target: { tabId: page.tabId }, files: ["general/page-extract.js"]
+    }).catch(() => []);
+    if (!isRecord(hit?.result)) return { error: NO_ACCESS };
+    const latest = await chrome.tabs.get(page.tabId).catch(() => null);
+    const current = latest && pageFromTab(latest);
+    if (signal.aborted || paused.has(page.tabId) || !latest || !current || latest.pendingUrl || latest.url !== tab.url ||
+        hit.result.origin !== page.origin) return { error: CHANGED };
+    const body = hit.result.body;
+    if (!isRecord(body) || typeof body.text !== "string" || !body.text || typeof body.length !== "number") {
+      return { error: "没有可读取的正文，请改用框选截图或粘贴文字" };
+    }
+    update(page.tabId, latest);
+    return { page: current, body: { text: body.text, length: body.length } };
+  }
+
+  async function prepare() {
+    const { signal } = view;
+    while (!signal.aborted) {
+      const selected = [...pages];
+      const results = await Promise.all(selected.map(page => read(page, signal)));
+      if (signal.aborted) return null;
+      const failures = results.flatMap((result, i) =>
+        "error" in result ? [selected[i]?.title + " · " + result.error] : []);
+      if (failures.length) {
+        const answer = await choose(root, signal, "以下网页无法附上", failures.join("\n"), [
+          { label: "本次跳过", run: () => "skip" },
+          { label: "重试", run: () => "retry" }
+        ]);
+        if (!answer || signal.aborted) return null;
+        if (answer === "retry") continue;
+      }
+      const { prompt, sources, clipped } = formatPageMaterials(results.flatMap(r => "body" in r ? [r] : []));
+      if (clipped.length && !await choose(root, signal, "正文过长，将截取部分内容", clipped.join("\n"), [
+        { label: "按此范围发送", run: () => "send" }
+      ])) return null;
+      if (signal.aborted) return null;
+      if (results.some(r => "body" in r && paused.has(r.page.tabId))) continue;
+      return { prompt, sources };
+    }
+    return null;
+  }
+
+  async function screenshot() {
+    const { signal } = view;
+    if (capturing || signal.aborted) return;
+    capturing = true;
+    try {
+      const file = await capturePageRegion(signal);
+      if (file && !signal.aborted) addImage(file);
+    } catch (error) {
+      if (!signal.aborted) notice(error instanceof PageCaptureError
+        ? error.message : "截图失败，请在当前页点击扩展图标授权后重试。");
+    } finally {
+      capturing = false;
+    }
+  }
+
+  const onUpdated = (id: number, change: { title?: string; status?: string; url?: string }, tab: chrome.tabs.Tab) => {
+    if (change.url || change.title !== undefined || change.status === "complete") update(id, tab);
+  };
+  const onRemoved = (id: number) => update(id);
+  const onInput = (event: Event) => {
+    if (event instanceof InputEvent && event.isComposing) return;
+    const token = detectActiveAtMentionQuery(input.value, input.selectionStart);
+    if (token) void pick(token);
+  };
+  input.addEventListener("input", onInput);
+  chrome.tabs.onUpdated.addListener(onUpdated);
+  chrome.tabs.onRemoved.addListener(onRemoved);
+  draw();
+  return {
+    setPages: (next: GeneralPage[]) => setPages(next), addCurrent, prepare, screenshot,
+    dispose() {
+      view.abort();
+      input.removeEventListener("input", onInput);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      chrome.tabs.onRemoved.removeListener(onRemoved);
+      bar.remove();
+      localPaths.clear();
+    }
+  };
+}

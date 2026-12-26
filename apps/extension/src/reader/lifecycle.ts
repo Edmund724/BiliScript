@@ -125,6 +125,7 @@ import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
 import { disposeAllWidgets } from "../ui/lazy-widget.js";
 import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
+import { generalPanel } from "../general/panel-link.js";
 
 installDesktopReaderWidgets();
 registerReaderPorts({
@@ -619,6 +620,11 @@ export async function enterReaderMode(mode: "open" | "restore" = "open") {
     },
     { signal: readerPanelScope.signal }
   );
+  if (generalPanel()) {
+    openReaderViewShell(readingView, mode);
+    await activateScriptTab("chat", { persist: false, consumeIntent: false });
+    return;
+  }
   const restoredScriptTab = await loadReaderScriptTab();
   await activateScriptTab(restoredScriptTab, { persist: false });
   await waitForScriptAnchor();

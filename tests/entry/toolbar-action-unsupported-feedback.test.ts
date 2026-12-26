@@ -21,12 +21,16 @@ function flushMicrotasks() {
   return new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
-describe("SW 半边：非支持页 action 点击的可见反馈", () => {
+describe("工具栏与视频快捷键在不同页面的入口", () => {
   let onClickedListener: (tab: chrome.tabs.Tab) => void;
   let updatedListeners: Array<
     (tabId: number, changeInfo: { status?: string; url?: string }, tab: unknown) => void
   >;
   const actionOnClickedAddListener = vi.fn();
+  const commandAddListener = vi.fn();
+  const open = vi.fn(async (_target: { windowId: number }) => {});
+  let onCommand: (command: string, tab: chrome.tabs.Tab) => void;
+  const videoCommand = (tab: chrome.tabs.Tab) => onCommand("toggle-reader", tab);
   const tabsOnUpdatedAddListener = vi.fn();
   const setBadgeText = vi.fn<(details: { tabId?: number; text: string }) => Promise<void>>(async () => {});
   const setBadgeBackgroundColor = vi.fn<
@@ -45,12 +49,14 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
         ...globalThis.chrome.runtime,
         lastError: null,
         getURL: (path: string) => `chrome-extension://test/${path}`,
-        sendMessage: vi.fn(),
+        sendMessage: vi.fn(async () => undefined),
         getManifest: () => ({ version: "9.9.9" }),
         onInstalled: { addListener: vi.fn() },
         onMessage: { addListener: vi.fn() }
       },
       tabs: { ...globalThis.chrome.tabs, onUpdated: { addListener: tabsOnUpdatedAddListener } },
+      commands: { ...globalThis.chrome.commands, onCommand: { addListener: commandAddListener } },
+      sidePanel: { open, setOptions: vi.fn(async () => {}) },
       action: {
         ...globalThis.chrome.action,
         onClicked: { addListener: actionOnClickedAddListener },
@@ -68,6 +74,7 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
     });
     await import("../../apps/extension/src/entry/background.js");
     onClickedListener = actionOnClickedAddListener.mock.calls[0][0] as typeof onClickedListener;
+    onCommand = commandAddListener.mock.calls[0][0] as typeof onCommand;
     updatedListeners = tabsOnUpdatedAddListener.mock.calls.map(
       (call) =>
         call[0] as (tabId: number, changeInfo: { status?: string; url?: string }, tab: unknown) => void
@@ -84,6 +91,7 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
     setBadgeText.mockClear();
     setBadgeBackgroundColor.mockClear();
     setTitle.mockClear();
+    open.mockClear();
     executeScript.mockReset();
     executeScript.mockResolvedValue([]);
   });
@@ -102,8 +110,24 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
     expect(executeScript).not.toHaveBeenCalled();
   });
 
+  it.each(["https://www.bilibili.com/", "https://example.org/", "https://www.youtube.com/"])(
+    "普通网页 %s 从工具栏打开通用窗口侧栏，不注入脚本", async url => {
+      onClickedListener({ id: 9, windowId: 3, url });
+      await vi.waitFor(() => expect(open).toHaveBeenCalledWith({ windowId: 3 }));
+      expect(executeScript).not.toHaveBeenCalled();
+      expect(setBadgeText).not.toHaveBeenCalledWith({ tabId: 9, text: "!" });
+    }
+  );
+
+  it("无痕窗口不打开通用对话", async () => {
+    onClickedListener({ id: 9, windowId: 3, url: "https://example.org/", incognito: true });
+    await flushMicrotasks();
+    expect(open).not.toHaveBeenCalled();
+    expect(executeScript).not.toHaveBeenCalled();
+  });
+
   it("受支持页成功打开面板后：清掉本标签页的非支持反馈（徽标清空、标题回落默认）", async () => {
-    onClickedListener({ id: 7, url: "https://www.bilibili.com/" });
+    videoCommand({ id: 7, url: "https://www.bilibili.com/" });
     await vi.waitFor(() => expect(setBadgeText).toHaveBeenCalledWith({ tabId: 7, text: "!" }));
 
     onClickedListener({ id: 7, url: VIDEO_URL });
@@ -114,7 +138,7 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
   });
 
   it("首页（www.bilibili.com 非支持页）：! 徽标 + 标题引导 + 页内提示注入", async () => {
-    onClickedListener({ id: 7, url: "https://www.bilibili.com/" });
+    videoCommand({ id: 7, url: "https://www.bilibili.com/" });
 
     await vi.waitFor(() => expect(setBadgeText).toHaveBeenCalledWith({ tabId: 7, text: "!" }));
     await flushMicrotasks();
@@ -148,8 +172,8 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
   });
 
   it("非播放子页（如 /anime/、/bangumi/media/ 介绍页）：同属 www.bilibili.com 非支持页，同样徽标 + 页内提示", async () => {
-    onClickedListener({ id: 8, url: "https://www.bilibili.com/anime/" });
-    onClickedListener({ id: 9, url: "https://www.bilibili.com/bangumi/media/md123456" });
+    videoCommand({ id: 8, url: "https://www.bilibili.com/anime/" });
+    videoCommand({ id: 9, url: "https://www.bilibili.com/bangumi/media/md123456" });
 
     await vi.waitFor(() => expect(setBadgeText).toHaveBeenCalledWith({ tabId: 8, text: "!" }));
     await vi.waitFor(() => expect(setBadgeText).toHaveBeenCalledWith({ tabId: 9, text: "!" }));
@@ -163,11 +187,11 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
   });
 
   it("权限边界：search./space. 子域、裸域与站外页只徽标+标题，绝不尝试注入", async () => {
-    onClickedListener({ id: 7, url: "https://search.bilibili.com/all?keyword=x" });
-    onClickedListener({ id: 8, url: "https://space.bilibili.com/123" });
-    onClickedListener({ id: 9, url: "https://bilibili.com/" });
-    onClickedListener({ id: 10, url: "https://example.com/" });
-    onClickedListener({ id: 11, url: "https://m.youtube.com/watch?v=dQw4w9WgXcQ" });
+    videoCommand({ id: 7, url: "https://search.bilibili.com/all?keyword=x" });
+    videoCommand({ id: 8, url: "https://space.bilibili.com/123" });
+    videoCommand({ id: 9, url: "https://bilibili.com/" });
+    videoCommand({ id: 10, url: "https://example.com/" });
+    videoCommand({ id: 11, url: "https://m.youtube.com/watch?v=dQw4w9WgXcQ" });
 
     await vi.waitFor(() => expect(setBadgeText).toHaveBeenCalledTimes(5));
     await flushMicrotasks();
@@ -180,8 +204,8 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
   });
 
   it("YouTube 桌面非视频页（首页 / 搜索页）：触发 ! 徽标 + 标题 + 页内提示注入", async () => {
-    onClickedListener({ id: 21, url: "https://www.youtube.com/" });
-    onClickedListener({ id: 22, url: "https://www.youtube.com/results?search_query=test" });
+    videoCommand({ id: 21, url: "https://www.youtube.com/" });
+    videoCommand({ id: 22, url: "https://www.youtube.com/results?search_query=test" });
 
     await vi.waitFor(() => expect(executeScript).toHaveBeenCalledTimes(2));
     await flushMicrotasks();
@@ -193,7 +217,7 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
   });
 
   it("缺 tab.url 的非支持页：仍给徽标+标题（所有不支持页都有反馈），不注入", async () => {
-    onClickedListener({ id: 7 });
+    videoCommand({ id: 7 });
 
     await vi.waitFor(() => expect(setBadgeText).toHaveBeenCalledWith({ tabId: 7, text: "!" }));
     await flushMicrotasks();
@@ -206,7 +230,7 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
     executeScript.mockRejectedValue(new Error("Cannot inject"));
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    onClickedListener({ id: 7, url: "https://www.bilibili.com/" });
+    videoCommand({ id: 7, url: "https://www.bilibili.com/" });
 
     await vi.waitFor(() => expect(warnSpy).toHaveBeenCalled());
     await flushMicrotasks();

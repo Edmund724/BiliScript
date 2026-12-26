@@ -6,7 +6,9 @@ import {
   ASR_DECODE_PORT_NAME, ASR_DECODE_ACTION, ASR_PROBE_ACTION, ASR_MSG_ERROR, ASR_MSG_PROBE_RESULT, DICTATION_PORT
 } from "../asr/protocol.js";
 import { createSubtitleBodySlot } from "./offscreen-subtitle-slot.js";
-import { attachOffscreenChatPort } from "./offscreen-chat-port.js";
+import { attachOffscreenChatPort, type AttachOffscreenChatPortDeps } from "./offscreen-chat-port.js";
+import { createGeneralSessionHost } from "./offscreen-general-session.js";
+import { GENERAL_SESSION_PORT } from "../general/session-protocol.js";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../chat/protocol.js";
 import { MOSS_LIVE_PORT_NAME } from "../live/moss-live-protocol.js";
@@ -401,6 +403,8 @@ const mcpGatewayLoader = createLazyLoader(async () => {
   });
 });
 
+let generalSessions: ReturnType<typeof createGeneralSessionHost> | undefined;
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name === SAMBERT_PORT) {
     if (port.sender?.id !== chrome.runtime.id || port.sender.tab) {
@@ -527,11 +531,20 @@ chrome.runtime.onConnect.addListener((port) => {
     return;
   }
 
+  if (port?.name === GENERAL_SESSION_PORT) {
+    generalSessions ??= createGeneralSessionHost(lifetime, chatPortDeps());
+    generalSessions.attach(port);
+    return;
+  }
   if (!port || port.name !== OFFSCREEN_CHAT_PORT_NAME) {
     return;
   }
   lifetime.trackPort(port);
-  attachOffscreenChatPort(port, {
+  attachOffscreenChatPort(port, chatPortDeps());
+});
+
+function chatPortDeps(): AttachOffscreenChatPortDeps {
+  return {
     subtitleSlot,
     withTask: (run) => lifetime.withTask(run),
     loadLadder: async () => (await ladderLoader.load()).runLadderChat,
@@ -609,8 +622,8 @@ chrome.runtime.onConnect.addListener((port) => {
       const build = await crossVideoLoader.load();
       return build({ msg, provider, signal });
     }
-  });
-});
+  };
+}
 
 async function dispatchAsrTask(
   kind: "decode" | "probe" | "dictate",

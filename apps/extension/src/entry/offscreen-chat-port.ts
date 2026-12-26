@@ -1067,6 +1067,15 @@ export function attachOffscreenChatPort(
   port: chrome.runtime.Port,
   deps: AttachOffscreenChatPortDeps
 ): void {
+  const handler = createOffscreenChatHandler(port, deps);
+  port.onMessage.addListener(handler.receive);
+  port.onDisconnect.addListener(() => {
+    consumeRuntimeLastError();
+    handler.disconnect();
+  });
+}
+
+export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOffscreenChatPortDeps) {
   const session = new TurnSession(deps.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS);
 
   const postCompactHistoryFailure = (conversationId: string): void => {
@@ -1152,7 +1161,7 @@ export function attachOffscreenChatPort(
     });
   }
 
-  port.onMessage.addListener(async (rawMsg) => {
+  async function receive(rawMsg: unknown): Promise<void> {
     const msg = parseOffscreenChatPortMessage(rawMsg);
     if (!msg) return;
     switch (msg.action) {
@@ -1194,7 +1203,7 @@ export function attachOffscreenChatPort(
 
     const isNativeVideoRequested = Boolean(msg.nativeVideo?.enabled && msg.nativeVideo.videoUrl);
     let settledContextKey = String(msg.contextKey || "");
-    if (!isNativeVideoRequested) {
+    if (!isNativeVideoRequested && msg.context?.isVideoContext !== false) {
       const settled = deps.subtitleSlot.settle(msg);
       if (!settled.ok) {
         safePostMessage(port, { type: "error", error: settled.error, code: settled.code });
@@ -1301,7 +1310,7 @@ export function attachOffscreenChatPort(
               onNotice: (text) => safePostMessage(ackedPort, { type: "notice", data: text })
             })
           : Promise.resolve(undefined),
-        deps.resolveCrossVideoTools
+        deps.resolveCrossVideoTools && chatContext?.isVideoContext !== false
           ? deps.resolveCrossVideoTools({ msg, provider, signal: turn.signal })
           : Promise.resolve(undefined)
       ]);
@@ -1475,10 +1484,7 @@ export function attachOffscreenChatPort(
       }
       turn.finish();
     }
-  });
+  }
 
-  port.onDisconnect.addListener(() => {
-    consumeRuntimeLastError();
-    session.abort("disconnect");
-  });
+  return { receive, disconnect: () => session.abort("disconnect") };
 }

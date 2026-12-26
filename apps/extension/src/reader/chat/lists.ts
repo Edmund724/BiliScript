@@ -27,6 +27,7 @@ import type { LiveTextToolRecord } from "../../live/live-text-tool-records.js";
 import { renderLiveTextToolRecordHtml } from "./live-text-records.js";
 import { hydrateMarkdownContent } from "@biliscript/reader/ui/markdown";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { generalPanel } from "../../general/panel-link.js";
 import type { ConversationDeletion } from "../../chat/conversation-store.js";
 import {
   invalidateReaderUndoAction,
@@ -367,6 +368,11 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     if (!conversation) {
       return;
     }
+    if (generalPanel() && conversation.isVideoContext) {
+      const url = resolveConversationVideoUrl(conversation, resolveConversationSite(conversation));
+      if (url) window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
     clearOpenLiveHistoryState();
     pendingSwitchId = id;
     const seq = ++switchSeq;
@@ -662,7 +668,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
         const timestamp = formatConversationTimestamp(conversation.updatedAt || conversation.createdAt);
         const metaText = isSwitching ? "正在保存当前回答…" : liveEntry ? `${timestamp} · ${liveEntry.recordCount} 条记录` : timestamp;
         const site = resolveConversationSite(conversation);
-        const siteLabel = formatSiteBadgeLabel(site);
+        const siteLabel = conversation.isVideoContext ? formatSiteBadgeLabel(site) : "通用";
         const videoUrl = resolveConversationVideoUrl(conversation, site);
         const siteHtml = videoUrl
           ? `<a class="chat-history-site chat-history-site-link" data-site="${escapeHtml(site)}" href="${escapeHtml(videoUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(`在新标签页打开原视频：${videoUrl}`)}" aria-label="${escapeHtml(`在新标签页打开 ${siteLabel} 原视频`)}">${escapeHtml(siteLabel)}${HISTORY_LINK_ARROW_ICON}</a>`

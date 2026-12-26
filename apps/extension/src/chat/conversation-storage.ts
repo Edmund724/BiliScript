@@ -484,7 +484,7 @@ function toPersistedOrdinaryConversation(
   };
 }
 
-function extractImagesForAtomicWrite(
+export function extractImagesForAtomicWrite(
   conversations: readonly StoredConversation[]
 ): {
   persisted: PersistedConversationRecord[];

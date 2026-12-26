@@ -1,0 +1,261 @@
+#!/usr/bin/env node
+import path from "node:path";
+import {
+  CDP, artifactDir, attachPage, createWorkerSession, log, screenshot, waitFor, watchPage, withBrowser, writeEvidence
+} from "../harness.mjs";
+
+const out = artifactDir(path.join("scenarios", "general-chat"));
+const checks = [];
+const errors = [];
+const requests = [];
+const source = "https://api.deepseek.com/reading?private=page-secret#part";
+const html = `<!doctype html><meta charset="utf-8"><title>海洋观察</title>
+  <nav>UNWANTED_NAV</nav><article><h1>海水盐度</h1>
+  <p id="article">LATEST_SAMPLE_01 海水中的盐分来自岩石风化，也随洋流、海水蒸发量和降水变化。</p>
+  <div class="advertisement">UNWANTED_AD</div><form><textarea>PRIVATE_DRAFT</textarea></form>
+  <div contenteditable="true">UNSENT_POST</div></article>`;
+
+function check(name, ok) {
+  checks.push({ name, ok: Boolean(ok) });
+  log((ok ? "PASS " : "FAIL ") + name);
+  if (!ok) throw new Error(name);
+}
+
+async function attach(ctx, suffix) {
+  const target = await waitFor(suffix, async () => {
+    const all = await (await fetch(`http://127.0.0.1:${ctx.browser.port}/json/list`)).json();
+    return all.find(t => t.url.endsWith(suffix));
+  });
+  const cdp = await CDP.connect(target.webSocketDebuggerUrl);
+  ctx.cdps.push(cdp);
+  cdp.on("Runtime.exceptionThrown", ({ exceptionDetails }) => {
+    errors.push(exceptionDetails.exception?.description || exceptionDetails.text);
+  });
+  await cdp.send("Runtime.enable");
+  return cdp;
+}
+
+const child = expression => `(() => {
+  const d = document.querySelector("iframe")?.contentDocument;
+  if (!d) return null;
+  const input = d.querySelector("#biliscript-reading-chat-input");
+  return ${expression};
+})()`;
+
+async function click(cdp, selector, label = "") {
+  const point = await waitFor("命中 " + (label || selector), () => cdp.evaluate(child(`(() => {
+    if (d.body?.dataset.biliscriptReaderMode !== "1") return null;
+    const el = [...d.querySelectorAll(${JSON.stringify(selector)})].find(node =>
+      !node.disabled && node.textContent.includes(${JSON.stringify(label)}));
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const frame = document.querySelector("iframe");
+    return r.width && r.height && el.contains(d.elementFromPoint(x,y)) &&
+      document.elementFromPoint(x,y) === frame ? {x, y} : null;
+  })()`)), { timeoutMs: 8000 });
+  await cdp.send("Input.dispatchMouseEvent", { ...point, type: "mousePressed", button: "left", clickCount: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { ...point, type: "mouseReleased", button: "left", clickCount: 1 });
+}
+
+async function send(cdp, text, n) {
+  await click(cdp, "#biliscript-reading-chat-input");
+  await cdp.send("Input.insertText", { text });
+  await click(cdp, ".chat-send-btn");
+  await waitFor("收到回复 " + n, () => cdp.evaluate(child(`d.body.innerText.includes("已收到问题 ${n}")`)), { timeoutMs: 12000 });
+}
+
+async function checkLayout(panel, width) {
+  await panel.send("Emulation.setDeviceMetricsOverride", { width, height: 760, deviceScaleFactor: 1, mobile: false });
+  await waitFor("侧栏布局更新", () => panel.evaluate(child(`d.documentElement.clientWidth === ${width} && !!input`)));
+  const ok = await panel.evaluate(child(`(() => {
+    const card = d.querySelector(".chat-input-card").getBoundingClientRect();
+    const heading = d.querySelector(".chat-center-error").getBoundingClientRect();
+    const width = d.documentElement.clientWidth;
+    const tools = [...d.querySelectorAll(".biliscript-reading-actions button, #biliscript-reading-chat-more-btn")]
+      .map(el => el.getBoundingClientRect()).filter(r => r.width);
+    return card.width >= width - 48 && Math.abs(card.x * 2 + card.width - width) < 4 &&
+      tools.length >= 4 && tools.every((r, i) => r.x >= (tools[i - 1]?.right || 0) && r.right <= width) &&
+      input.clientWidth > width * .72 && Math.abs(heading.x * 2 + heading.width - width) < 4 &&
+      d.documentElement.scrollWidth === width;
+  })()`));
+  check(`${width}px 侧栏输入框铺满可用宽度，提示居中`, ok);
+}
+
+async function checkCrop(panel, page) {
+  await click(panel, ".chat-tools-btn");
+  await click(panel, ".chat-screenshot-btn");
+  const dialog = 'document.querySelector(\'dialog[aria-label*="框选截图"]\')';
+  await waitFor("框选遮罩", () => page.evaluate(`${dialog}?.contains(document.elementFromPoint(50, 120))`), {timeoutMs: 5000});
+  await page.send("Input.dispatchMouseEvent", { type:"mousePressed", button:"left", x:50, y:120, clickCount:1 });
+  await page.send("Input.dispatchMouseEvent", { type:"mouseMoved", buttons:1, x:340, y:250 });
+  await page.send("Input.dispatchMouseEvent", { type:"mouseReleased", button:"left", x:340, y:250, clickCount:1 });
+  await waitFor("框选完成", () => page.evaluate(`${dialog}?.innerText.includes("确认截图")`), {timeoutMs: 5000});
+  check("框选区域与拖拽位置一致", await page.evaluate(`(() => {
+    const r = ${dialog}.firstElementChild.getBoundingClientRect();
+    return r.x === 50 && r.y === 120 && r.width === 290 && r.height === 130;
+  })()`));
+  await page.send("Input.dispatchKeyEvent", { type:"keyDown", key:"Escape", code:"Escape", windowsVirtualKeyCode:27 });
+  await page.send("Input.dispatchKeyEvent", { type:"keyUp", key:"Escape", code:"Escape", windowsVirtualKeyCode:27 });
+  await waitFor("退出框选", () => page.evaluate(`!${dialog}`), {timeoutMs: 5000});
+  check("取消截图后不添加附件", !await panel.evaluate(child('!!d.querySelector(".chat-image-item")')));
+}
+
+async function checkMultiplePages(ctx, panel, worker) {
+  const win = await worker.evaluate('chrome.windows.create({url:"about:blank#general-extra",focused:false})');
+  const extra = await attach(ctx, "#general-extra");
+  await extra.send("Fetch.enable", {patterns:[{urlPattern:"https://api.deepseek.com/*"}]});
+  extra.on("Fetch.requestPaused", ({requestId}) => extra.send("Fetch.fulfillRequest", {
+    requestId, responseCode:200, responseHeaders:[{name:"Content-Type",value:"text/html; charset=utf-8"}],
+    body:Buffer.from('<title>海洋生物</title><main>SECOND_PAGE 海水盐度会影响鱼类的渗透压。</main>').toString("base64")
+  }));
+  await extra.send("Page.navigate", {url:"https://api.deepseek.com/biology"});
+  await waitFor("第二个窗口", () => extra.evaluate('document.title === "海洋生物" && document.readyState === "complete"'));
+  await click(panel, ".general-page-add");
+  await click(panel, ".general-page-row", "海洋生物");
+  await click(panel, ".general-page-dialog .confirm-dialog-confirm", "完成");
+  await waitFor("两页共享", () => panel.evaluate(child('d.querySelectorAll(".general-page-chip").length === 2')));
+  await send(panel, "结合两页解释", 3);
+  check("跨窗口共享两页，按编号区分来源", requests[2].includes("[1] 海洋观察") && requests[2].includes("[2] 海洋生物")
+    && requests[2].includes("LATEST_SAMPLE_02") && requests[2].includes("SECOND_PAGE"));
+  await click(panel, '.general-page-remove[aria-label*="海洋生物"]');
+  await worker.evaluate(`chrome.windows.remove(${win.id})`);
+}
+
+try {
+  await withBrowser({ muted: true }, async ctx => {
+    const { cdp: initial } = await attachPage(ctx.browser);
+    const worker = createWorkerSession({ pageCdp: initial, browser: ctx.browser });
+    await worker.ensureAlive();
+    ctx.cdps = [initial, worker.handle.cdp];
+    await worker.evaluate('chrome.tabs.create({active:true,url:"about:blank#general-source"})');
+    const cdp = await attach(ctx, "#general-source");
+    const contexts = [];
+    cdp.on("Runtime.executionContextCreated", ({ context }) => contexts.push(context));
+    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "https://api.deepseek.com/*" }, { urlPattern: "https://api.openai.com/*" }] });
+    cdp.on("Fetch.requestPaused", ({ requestId }) => cdp.send("Fetch.fulfillRequest", {
+      requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }],
+      body: Buffer.from(html).toString("base64")
+    }));
+    await cdp.send("Page.navigate", { url: source });
+    await waitFor("载入普通网页", () => cdp.evaluate("!!document.querySelector('#article')"));
+    await worker.evaluate(`chrome.storage.sync.set({ webSearchEnabled:false, aiProviders: [{
+      id: "page-test", presetId: "custom", name: "本地测试", baseUrl: "https://api.openai.com/v1",
+      enabled: true, requiresKey: false, protocol: "openai", models: ["article-test"]
+    }], defaultAiModel:"page-test::article-test" })`);
+    const panelPath = "/side-panel.html?general=1";
+    const {id: sourceId} = await worker.evaluate("chrome.tabs.query({active:true,currentWindow:true}).then(tabs => tabs[0])");
+    const extensionId = await worker.evaluate("chrome.runtime.id");
+    await worker.evaluate(`chrome.scripting.executeScript({target:{tabId:${sourceId}},func:()=>true})`);
+    const context = await waitFor("扩展隔离环境", () => contexts.find(c => c.origin.includes(extensionId)));
+    const {result, exceptionDetails} = await cdp.send("Runtime.evaluate", {
+      expression: 'chrome.runtime.sendMessage({type:"open-general-chat"})',
+      userGesture: true, contextId: context.id, awaitPromise: true, returnByValue: true
+    });
+    if (!result?.value?.ok) throw new Error(result?.value?.error || exceptionDetails?.text || "打开失败");
+    check("由网页入口打开浏览器侧栏", result.value.ok);
+    await waitFor("原生侧栏上下文", async () =>
+      await worker.evaluate('chrome.runtime.getContexts({contextTypes:["SIDE_PANEL"]}).then(t=>t.some(c=>c.documentUrl.endsWith("/side-panel.html?general=1")))'),
+      { timeoutMs: 6000 });
+    const panel = await attach(ctx, panelPath);
+    const watched = watchPage(panel);
+    await panel.send("Page.enable");
+    await panel.send("Log.enable");
+    try {
+      await waitFor("共享授权提示", () => panel.evaluate(child('!!d.querySelector(".general-page-dialog[open]")')));
+      await checkLayout(panel, 216);
+      await screenshot(panel, path.join(out, "compact.png"));
+      await checkLayout(panel, 320);
+      await checkLayout(panel, 420);
+      await screenshot(panel, path.join(out, "sharing.png"));
+      await click(panel, ".general-page-dialog button", "仅此对话");
+      await waitFor("网页共享", () => panel.evaluate(child('d.querySelector(".general-page-chip")?.textContent.includes("海洋观察")')));
+      check("原生侧栏宿主直接打开通用对话", await panel.evaluate(child('input && !d.querySelector(".biliscript-reading-tabs").getClientRects().length')));
+      await screenshot(panel, path.join(out, "ready.png"));
+      await checkCrop(panel, cdp);
+      const offscreen = await attach(ctx, "/entry/offscreen.html");
+      await offscreen.send("Fetch.enable", { patterns: [{ urlPattern: "https://api.openai.com/*" }] });
+      const release = Promise.withResolvers();
+      offscreen.on("Fetch.requestPaused", ({ requestId, request }) => {
+        requests.push(request.postData || "");
+        const data = { choices: [{ index: 0, delta: { content: "已收到问题 " + requests.length }, finish_reason: "stop" }] };
+        const respond = () => offscreen.send("Fetch.fulfillRequest", {
+          requestId, responseCode: 200, responseHeaders: [{name:"Content-Type",value:"text/event-stream"}],
+          body: Buffer.from("data: " + JSON.stringify(data) + "\n\ndata: [DONE]\n\n").toString("base64")
+        });
+        if (requests.length === 4) void release.promise.then(respond);
+        else void respond();
+      });
+      await send(panel, "这篇文章讲了什么？", 1);
+      check("发送正文且排除广告、导航、表单和网址", requests[0].includes("LATEST_SAMPLE_01")
+        && !/UNWANTED_|PRIVATE_DRAFT|UNSENT_POST|page-secret|api\.deepseek\.com/.test(requests[0]));
+      await cdp.evaluate('document.querySelector("#article").textContent = "LATEST_SAMPLE_02 新观测数据表明，海冰形成也会影响周围水体的盐度。"');
+      await send(panel, "有什么变化？", 2);
+      check("追问重新取正文且不重发历史版本", requests.length === 2 && requests[1].includes("LATEST_SAMPLE_02")
+        && !/LATEST_SAMPLE_01|page-secret|api\.deepseek\.com/.test(requests[1]));
+      check("来源链接只保留本地路径", await panel.evaluate(child(`d.querySelector(".chat-web-sources a")?.href === "https://api.deepseek.com/reading"`)));
+      await screenshot(panel, path.join(out, "conversation.png"));
+      await click(panel, "#biliscript-reading-chat-history-btn");
+      await waitFor("历史列表", () => panel.evaluate(child('d.querySelector(".chat-history-title-main")?.textContent.includes("这篇文章")')));
+      check("历史标识为通用", await panel.evaluate(child('d.querySelector(".chat-history-site")?.textContent === "通用"')));
+      const saved = await panel.evaluate(`(async () => {
+        const id = window.biliscriptGeneralPanel.id;
+        const {conversation} = await chrome.runtime.sendMessage({type:"subtitle-cache",op:"get-conversation",id});
+        const raw = JSON.stringify(conversation);
+        return conversation?.messages?.length === 4 && raw.includes("海洋观察") &&
+          !/LATEST_SAMPLE|page-secret|UNSENT_POST/.test(raw);
+      })()`);
+      check("历史只保存来源与对话", saved);
+      await click(panel, "#biliscript-reading-chat-history-back-btn");
+      await checkMultiplePages(ctx, panel, worker);
+      await click(panel, "#biliscript-reading-chat-input");
+      await panel.send("Input.insertText", { text: "保留草稿" });
+      const id = await panel.evaluate("window.biliscriptGeneralPanel.id");
+      const other = await worker.evaluate('chrome.tabs.create({active:true,url:"about:blank"})');
+      await waitFor("切到独立标签", () => panel.evaluate(`!!document.querySelector(".general-chat-start") ||
+        (!!window.biliscriptGeneralPanel && window.biliscriptGeneralPanel.id !== "${id}" && !!document.querySelector("iframe")?.contentDocument?.querySelector(".chat-input-card"))`));
+      check("未共享标签不展示原会话", !await panel.evaluate(child('d.body.innerText.includes("已收到问题 2") || input?.value === "保留草稿"')));
+      await worker.evaluate(`chrome.tabs.update(${sourceId},{active:true})`);
+      await waitFor("恢复草稿与历史", () => panel.evaluate(child('input?.value === "保留草稿" && d.body.innerText.includes("已收到问题 3") && !!d.querySelector(".general-page-chip")')));
+      check("切回后恢复草稿、记录与共享", await panel.evaluate(`window.biliscriptGeneralPanel.id === "${id}"`));
+      await cdp.send("Page.navigate", { url: "https://api.openai.com/other" });
+      await waitFor("暂停", () => panel.evaluate(child('d.querySelector(".general-page-chip")?.textContent.includes("已暂停")')));
+      await cdp.send("Page.navigate", { url: source });
+      await waitFor("回到原站", () => cdp.evaluate('location.host === "api.deepseek.com" && !!document.querySelector("#article")'));
+      await click(panel, ".chat-send-btn");
+      await waitFor("提示缺失", () => panel.evaluate(child('d.querySelector(".general-page-dialog")?.textContent.includes("无法附上")')));
+      await click(panel, ".general-page-dialog .confirm-dialog-cancel");
+      check("跨站后不会自行恢复共享，取消后保留草稿", requests.length === 3 && await panel.evaluate(child('input.value === "保留草稿"')));
+      await click(panel, ".chat-send-btn");
+      await click(panel, ".general-page-dialog button", "本次跳过");
+      await waitFor("第四轮开始", () => requests.length === 4);
+      check("跳过时不使用上次正文", !/LATEST_SAMPLE|SECOND_PAGE/.test(requests[3]));
+      await worker.evaluate(`chrome.tabs.update(${other.id},{active:true})`);
+      await waitFor("切换中", () => panel.evaluate(`window.biliscriptGeneralPanel?.id !== "${id}"`));
+      release.resolve();
+      await waitFor("在后台完成回复", () => panel.evaluate(`chrome.runtime.sendMessage({
+        type:"subtitle-cache",op:"get-conversation",id:"${id}"
+      }).then(r=>r.conversation?.messages.at(-1)?.content === "已收到问题 4")`));
+      await worker.evaluate(`chrome.tabs.update(${sourceId},{active:true})`);
+      await waitFor("切回后显示已完成回复", () => panel.evaluate(child('d.body?.textContent.includes("已收到问题 4")')), { timeoutMs: 8000 });
+      await waitFor("定位到最后一轮", () => panel.evaluate(child(`(() => {
+        const answer = [...d.querySelectorAll(".chat-msg-assistant")].at(-1);
+        return answer?.textContent.includes("已收到问题 4") && answer.getBoundingClientRect().top < input.getBoundingClientRect().top;
+      })()`)), {timeoutMs: 5000});
+      check("离开期间生成完成，返回不重复请求", requests.length === 4);
+      await screenshot(panel, path.join(out, "restored.png"));
+      const winId = await panel.evaluate("window.biliscriptGeneralPanel.windowId");
+      await worker.evaluate(`chrome.sidePanel.close({windowId:${winId}})`);
+      await waitFor("关闭最后一个视图后解除关联", () => worker.evaluate(`chrome.storage.session.get("generalChatSessions")
+        .then(v=>!v.generalChatSessions?.some(s=>s.id==="${id}"))`), { timeoutMs: 5000 });
+      check("主动关闭后不保留共享页面", await worker.evaluate('chrome.runtime.getContexts({contextTypes:["SIDE_PANEL"]}).then(v=>!v.length)'));
+      check("无脚本异常", errors.length === 0);
+    } catch (error) {
+      await screenshot(panel, path.join(out, "failure.png")).catch(() => {});
+      log(JSON.stringify({ errors, log: watched.consoleLog.slice(-10), text: await panel.evaluate(child("d.body.innerText.slice(0,350)")).catch(() => null) }));
+      throw error;
+    }
+  });
+} finally {
+  await writeEvidence(out, { checks, errors, requestCount: requests.length });
+}

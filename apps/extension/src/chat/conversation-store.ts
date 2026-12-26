@@ -136,6 +136,7 @@ function normalizeHistoryMessage(item: ChatSessionMessage): ChatSessionMessage {
   switch (item.role) {
     case "user": {
       const userMsg: ChatSessionUserMessage = { role: "user", content, ...meta };
+      if (item.webSources?.length) userMsg.webSources = item.webSources;
       const images = normalizeImageParts(item.images);
       if (images) {
         userMsg.images = images;
@@ -698,7 +699,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       contextKey: String(meta?.contextKey || chatSessionState.currentContextKey || "").trim(),
       contextTitle: String(meta?.contextTitle || context.title || "").trim(),
       contextUrl: String(meta?.contextUrl || context.url || "").trim(),
-      isVideoContext: meta?.isVideoContext !== false,
+      isVideoContext: context.isVideoContext !== false && meta?.isVideoContext !== false,
       createdAt: Number(meta?.createdAt) || now,
       updatedAt: now,
       contextRef: meta?.contextRef || buildAiContextRef(context),

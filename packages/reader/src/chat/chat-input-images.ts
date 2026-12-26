@@ -27,6 +27,7 @@ export interface PasteEventLike {
 }
 
 export interface ChatInputImagesDeps {
+  onChange?: () => void;
   strip: HTMLElement | null;
   compress?: (blob: Blob) => Promise<CompressedImage>;
   onReject: (message: string) => void;
@@ -104,6 +105,7 @@ export function createChatInputImages(deps: ChatInputImagesDeps): ChatInputImage
   }
 
   function render(options: { animate?: boolean } = {}): void {
+    deps.onChange?.();
     const strip = deps.strip;
     if (!strip) {
       return;

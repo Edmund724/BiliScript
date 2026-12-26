@@ -712,7 +712,7 @@ describe("本地 Agent 设置", () => {
   it("语音转写设置页展示 B 站直播间权限状态并支持按需授权与撤销", async () => {
     let granted = false;
     const { host, sent } = await mountPanel({
-      "check-provider-origin": () => (granted ? { granted: true, status: "granted" } : { granted: false, status: "denied" }),
+      "check-provider-origin": ({ origin }) => ({ granted: granted && origin === "https://live.bilibili.com/*" }),
       "request-provider-origins": () => {
         granted = true;
         return { ok: true };

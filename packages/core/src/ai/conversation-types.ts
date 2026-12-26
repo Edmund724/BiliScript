@@ -45,8 +45,14 @@ export interface ChatSessionMessageMeta {
   contextKey?: string;
 }
 
+export interface WebSource {
+  title: string;
+  url: string;
+}
+
 export type ChatSessionUserMessage = Omit<UserChatMessage, "parts"> &
   ChatSessionMessageMeta & {
+    webSources?: WebSource[];
     slashSkill?: SlashSkillMeta;
     userInput?: string;
     quote?: ChatMessageQuote;

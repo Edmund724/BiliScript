@@ -1,6 +1,8 @@
 import { logWarn } from "@biliscript/core/shared/logging";
+import { ALL_URLS_MATCH_PATTERN } from "../core/host-permissions.js";
 
 export const LIVE_ROOM_ORIGIN_PATTERN = "https://live.bilibili.com/*" as const;
+export const LIVE_ROOM_ENABLED = "liveRoomEnabled";
 export const LIVE_ROOM_SCRIPT_ID = "biliscript-live-room" as const;
 
 export const LIVE_ROOM_CONTENT_SCRIPT: chrome.scripting.RegisteredContentScript = {
@@ -13,6 +15,7 @@ export const LIVE_ROOM_CONTENT_SCRIPT: chrome.scripting.RegisteredContentScript 
 };
 
 export interface LiveRoomScriptRegistrationDeps {
+  preferences?: Pick<chrome.storage.StorageArea, "get" | "set">;
   permissions?: {
     contains?: (query: { origins: string[] }) => Promise<boolean>;
     onAdded?: {
@@ -70,6 +73,15 @@ export function createLiveRoomScriptRegistrar(deps: LiveRoomScriptRegistrationDe
     let granted = false;
     try {
       granted = Boolean(await permissions.contains({ origins: [LIVE_ROOM_ORIGIN_PATTERN] }));
+      if (granted && deps.preferences) {
+        const enabled = (await deps.preferences.get(LIVE_ROOM_ENABLED))[LIVE_ROOM_ENABLED];
+        if (typeof enabled === "boolean") {
+          granted = enabled;
+        } else {
+          granted = !await permissions.contains({ origins: [ALL_URLS_MATCH_PATTERN] });
+          await deps.preferences.set({ [LIVE_ROOM_ENABLED]: granted });
+        }
+      }
     } catch (error) {
       warn("[BILISCRIPT] live room permission check failed", error);
       return { supported: true, granted: false, registered: false };
@@ -171,7 +183,8 @@ let defaultLiveRoomScriptRegistrar: ReturnType<typeof createLiveRoomScriptRegist
 
 function getDefaultLiveRoomScriptRegistrar(): ReturnType<typeof createLiveRoomScriptRegistrar> {
   if (!defaultLiveRoomScriptRegistrar) {
-    defaultLiveRoomScriptRegistrar = createLiveRoomScriptRegistrar();
+    const firefox = typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox";
+    defaultLiveRoomScriptRegistrar = createLiveRoomScriptRegistrar(firefox ? {} : { preferences: chrome.storage.local });
   }
   return defaultLiveRoomScriptRegistrar;
 }
@@ -182,4 +195,9 @@ export function syncLiveRoomContentScriptRegistration(): Promise<LiveRoomScriptS
 
 export function attachLiveRoomPermissionListeners(onChanged?: () => void): void {
   getDefaultLiveRoomScriptRegistrar().attachPermissionListeners(onChanged);
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !(LIVE_ROOM_ENABLED in changes)) return;
+    void syncLiveRoomContentScriptRegistration();
+    onChanged?.();
+  });
 }

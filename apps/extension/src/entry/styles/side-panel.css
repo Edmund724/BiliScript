@@ -1,3 +1,107 @@
+.general-chat-start {
+  margin: auto;
+  font: 500 14px/1.6 system-ui, sans-serif;
+  padding: var(--biliscript-space-sm) var(--biliscript-space-lg);
+  border-radius: var(--biliscript-radius-pill);
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  cursor: pointer;
+}
+
+.general-chat-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+html[data-general-chat] #biliscript-reading-view {
+  .biliscript-reading-tabs, .biliscript-reading-meta,
+  .chat-note-draft-trigger, .chat-native-video-bar, .chat-tools-note-section {
+    display: none;
+  }
+
+  .general-chat-title {
+    font-size: var(--biliscript-font-size-lg);
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .biliscript-reading-script-panel > .biliscript-reading-header {
+    grid-column: 1;
+    min-width: 0;
+    padding-inline-end: calc(var(--bs-gutter) + 2 * var(--biliscript-space-xl));
+  }
+
+  .biliscript-reading-actions {
+    margin-inline-end: 0;
+  }
+
+  @media (max-width: 320px) {
+    .biliscript-reading-script-panel > .biliscript-reading-header,
+    .biliscript-reading-actions {
+      column-gap: 0;
+    }
+  }
+
+  @media (max-width: 279px) {
+    .general-chat-title, .chat-model-chip-level, .chat-model-chip-model {
+      display: none;
+    }
+
+    .biliscript-reading-header .biliscript-reading-actions {
+      grid-column: 1 / -1;
+      justify-content: space-between;
+    }
+
+    .chat-model-chip {
+      padding-inline: var(--biliscript-space-xs);
+    }
+  }
+
+  .biliscript-reading-tabs-row {
+    grid-row: 1;
+    grid-column: 1;
+    align-self: center;
+    justify-self: end;
+    width: 36px;
+    margin: var(--biliscript-space-xs) var(--bs-gutter) 0 0;
+    display: flex;
+  }
+
+  .chat-center-error {
+    font-size: var(--biliscript-font-size-lg);
+    color: var(--biliscript-reader-text);
+    font-weight: 500;
+  }
+
+  .chat-messages > .chat-msg {
+    flex-shrink: 0;
+  }
+
+  .chat-web-sources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--bs-gap-detail);
+    justify-content: end;
+    max-width: 100%;
+    margin-bottom: var(--biliscript-space-xs);
+  }
+
+  .chat-web-sources a {
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-web-sources a[href]:hover { color: var(--biliscript-reader-accent); }
+}
+
 html[data-biliscript-side-panel="1"],
 body.biliscript-side-panel-body {
   margin: 0;

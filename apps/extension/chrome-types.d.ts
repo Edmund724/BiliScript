@@ -1,6 +1,7 @@
 declare namespace browser.sidebarAction {
-  function setPanel(details: { tabId: number; panel: string | null }): Promise<void>;
+  function setPanel(details: { tabId?: number; panel: string | null }): Promise<void>;
   function open(): Promise<void>;
+  function isOpen(details: { windowId: number }): Promise<boolean>;
   function close(): Promise<void>;
 }
 
@@ -17,7 +18,7 @@ declare namespace chrome {
     }
 
     interface MessageSender {
-      tab?: { id?: number; url?: string };
+      tab?: tabs.Tab;
       frameId?: number;
       origin?: string;
       id?: string;
@@ -36,6 +37,7 @@ declare namespace chrome {
     function getContexts(query: {
       contextTypes?: string[];
       documentUrls?: string[];
+      windowIds?: number[];
     }): Promise<unknown[]>;
 
     interface Port {
@@ -145,6 +147,29 @@ declare namespace chrome {
     function getAll(): Promise<Command[]>;
   }
 
+  namespace contextMenus {
+    interface OnClickData {
+      menuItemId: number | string;
+      selectionText?: string;
+      editable: boolean;
+      pageUrl?: string;
+    }
+
+    function create(properties: {
+      id: string;
+      title: string;
+      contexts: ("action" | "selection")[];
+      documentUrlPatterns?: string[];
+    }): number | string;
+    const onClicked: {
+      addListener(listener: (info: OnClickData, tab?: tabs.Tab) => void): void;
+    };
+  }
+
+  namespace extension {
+    function isAllowedFileSchemeAccess(): Promise<boolean>;
+  }
+
   namespace tabs {
     function connect(tabId: number, connectInfo: { name: string; frameId: number }): runtime.Port;
 
@@ -152,8 +177,10 @@ declare namespace chrome {
       id?: number;
       windowId?: number;
       active?: boolean;
+      incognito?: boolean;
       discarded?: boolean;
       status?: string;
+      pendingUrl?: string;
       url?: string;
       title?: string;
     }
@@ -169,14 +196,19 @@ declare namespace chrome {
       muted?: boolean;
     }
 
+    interface OnActivatedEvent {
+      addListener(listener: (info: { tabId: number; windowId: number }) => void): void;
+      removeListener(listener: (info: { tabId: number; windowId: number }) => void): void;
+    }
+
     interface OnUpdatedEvent {
-      addListener(
-        listener: (tabId: number, changeInfo: { status?: string; url?: string }, tab: Tab) => void
-      ): void;
+      addListener(listener: (tabId: number, changeInfo: { status?: string; url?: string; title?: string }, tab: Tab) => void): void;
+      removeListener(listener: (tabId: number, changeInfo: { status?: string; url?: string; title?: string }, tab: Tab) => void): void;
     }
 
     interface OnRemovedEvent {
       addListener(listener: (tabId: number, removeInfo: { windowId?: number; isWindowClosing?: boolean }) => void): void;
+      removeListener(listener: (tabId: number, removeInfo: { windowId?: number; isWindowClosing?: boolean }) => void): void;
     }
 
     function get(tabId: number): Promise<Tab>;
@@ -184,6 +216,7 @@ declare namespace chrome {
       active?: boolean;
       currentWindow?: boolean;
       windowId?: number;
+      windowType?: "normal";
       url?: string | string[];
     }): Promise<Tab[]>;
     function create(createProperties: CreateProperties): Promise<Tab>;
@@ -196,6 +229,7 @@ declare namespace chrome {
     ): Promise<string>;
     function sendMessage(tabId: number, message: unknown, responseCallback?: (response: unknown) => void): void;
 
+    const onActivated: OnActivatedEvent;
     const onUpdated: OnUpdatedEvent;
     const onRemoved: OnRemovedEvent;
   }
@@ -250,6 +284,7 @@ declare namespace chrome {
 
     interface Window {
       id?: number;
+      incognito?: boolean;
       focused?: boolean;
       top?: number;
       left?: number;

@@ -234,7 +234,7 @@ function fromWireChatImage(wire: WireChatImageRecord | null | undefined): ChatIm
   };
 }
 
-async function toWirePutChatImageInput(input: PutChatImageInput): Promise<PutChatImageInput> {
+export async function toWirePutChatImageInput(input: PutChatImageInput): Promise<PutChatImageInput> {
   if (typeof Blob !== "undefined" && input.blob instanceof Blob) {
     const b64 = await chatImageBlobToBase64(input.blob);
     const mime = input.mime || input.blob.type || "application/octet-stream";
