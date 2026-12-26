@@ -18,7 +18,8 @@ const TEST_AVD = "test_phone_37";
 const BOOT_TIMEOUT_MS = 180_000;
 const SQLITE_BUSY = 5;
 
-export function parseArgs(argv) {
+export function parseArgs(input) {
+  const argv = input[0] === "--" ? input.slice(1) : input;
   const options = {
     help: { type: "boolean", short: "h" },
     install: { type: "boolean" },

@@ -15,6 +15,15 @@ import {
 } from "../../apps/android/scripts/run-android-tests.mjs";
 
 describe("run-android-tests helpers", () => {
+  it("accepts a single leading pnpm separator without hiding invalid options", () => {
+    expect(parseArgs(["--", "--install", "--classes", "HomeHistoryTest"])).toMatchObject({
+      install: true,
+      classes: ["HomeHistoryTest"]
+    });
+    expect(() => parseArgs(["--", "--unknown"])).toThrow(/--unknown/);
+    expect(() => parseArgs(["--install", "--", "--classes", "HomeHistoryTest"])).toThrow(/未知参数/);
+  });
+
   it("parses CLI flags and validates numeric and key=value arguments", () => {
     const parsed = parseArgs([
       "--serial",
