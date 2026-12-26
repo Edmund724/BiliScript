@@ -80,6 +80,31 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     };
   })()`);
 
+  const numberedMd = [
+    "| # | 主题 | 说明 |",
+    "| --- | --- | --- |",
+    "| 12 | 挑战一：快照长链与死块 | 高频 CoW 会叠加上百代增量快照，增加读取和垃圾回收的成本。每卷和每份快照都持有扁平索引，将数据块映射到存储包。包数量或死块率超过阈值时，按块合并。 |",
+    "| 13 | 挑战二：离线写块设备 | 没有虚拟机时，宿主机要在用户态响应读写请求，离线写入还要维护目录项、块分配位图、日志和页缓存的一致性。 |"
+  ].join("\n");
+  const numbered = await cdp.evaluate(`(() => {
+    const shell = window.__renderTableFixture(${JSON.stringify(numberedMd)}, 640);
+    const scroll = shell.querySelector(".biliscript-md-table-scroll");
+    const range = document.createRange();
+    const lines = [...shell.querySelectorAll("tbody td:first-child")].map((cell) => {
+      range.selectNodeContents(cell);
+      return range.getClientRects().length;
+    });
+    return { layout: shell.dataset.tableLayout, lines, scrollW: scroll.scrollWidth, clientW: scroll.clientWidth };
+  })()`);
+  record({
+    name: "自动模式长说明表的两位序号保持单行",
+    ok: numbered.layout === "wrap" && numbered.lines.length === 2 && numbered.lines.every((n) => n === 1) &&
+      numbered.scrollW <= numbered.clientW + 1,
+    detail: `layout=${numbered.layout} lines=${numbered.lines} width=${numbered.clientW}`,
+    ...numbered
+  });
+  await screenshot(cdp, path.join(out, "numbered-table-640-auto.png"));
+
   const wideTextMd = [
     "| 维度 | 核心机制 | 代表方案 | 适用场景 | 主要限制 |",
     "| --- | --- | --- | --- | --- |",
