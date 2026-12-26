@@ -75,9 +75,8 @@ async function checkMicrophone(ctx, panel) {
   async function grantWindow() {
     await waitFor("为扩展单独申请麦克风", async () => !await closed(), { timeoutMs: 5000 });
     const grant = await attach(ctx, grantPath);
-    await grant.send("Emulation.setDeviceMetricsOverride", { width: 460, height: 240, deviceScaleFactor: 1, mobile: false });
-    await waitFor("授权窗口就绪", () => grant.evaluate('document.title.includes("麦克风")'));
-    await waitFor("授权期间恢复编辑", idle);
+    await grant.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 144, deviceScaleFactor: 1, mobile: false });
+    await waitFor("拒绝后提供设置入口", () => grant.evaluate('document.getElementById("permissionGrantAllowBtn")?.textContent === "打开设置"'), { timeoutMs: 4000 });
     return grant;
   }
   async function clickGrant(grant, id) {
@@ -90,35 +89,46 @@ async function checkMicrophone(ctx, panel) {
     await clickPoint(grant, point);
   }
   await setPermission(new URL(source).origin, "granted");
+  await setPermission(origin, "denied");
   await click(panel, "#biliscript-reading-chat-input");
   await panel.send("Input.insertText", { text: "录音前的草稿" });
   await click(panel, mic);
   await click(panel, ".confirm-dialog-confirm");
   const first = await grantWindow();
-  await screenshot(first, path.join(out, "microphone-grant.png"));
+  check("授权窗口完整显示，按钮下方没有大块留白", await first.evaluate(`(() => {
+    const action = document.querySelector(".grant-actions").getBoundingClientRect();
+    return action.bottom <= innerHeight && innerHeight - action.bottom <= 24 && document.body.scrollWidth === innerWidth;
+  })()`));
+  await screenshot(first, path.join(out, "microphone-blocked.png"));
   await clickGrant(first, "permissionGrantCancelBtn");
   await waitFor("取消授权", closed);
+  await waitFor("关闭弹窗后恢复编辑", idle);
   check("网页获准后仍需单独授权，取消保留草稿", await panel.evaluate(child('input.value === "录音前的草稿" && !input.readOnly')));
 
   await click(panel, mic);
-  const grant = await grantWindow();
-  await setPermission(origin, "denied");
-  await clickGrant(grant, "permissionGrantAllowBtn");
-  await waitFor("拒绝后提供设置入口", () => grant.evaluate('document.getElementById("permissionGrantAllowBtn").textContent === "打开设置"'));
-  await screenshot(grant, path.join(out, "microphone-blocked.png"));
-  await clickGrant(grant, "permissionGrantCancelBtn");
-  await waitFor("关闭拒绝提示", closed);
+  await grantWindow();
+  await click(panel, ".chat-dictation-cancel");
+  await waitFor("从侧栏取消时关闭授权窗口", closed);
   check("拒绝授权后保持待机", await idle());
 
-  await panel.send("Browser.resetPermissions");
   await click(panel, mic);
-  const retry = await grantWindow();
-  await setPermission(origin, "granted");
-  await clickGrant(retry, "permissionGrantAllowBtn");
+  await grantWindow();
+  const otherTab = await panel.evaluate('chrome.tabs.create({windowId: window.biliscriptGeneralPanel.windowId, url:"about:blank", active:true}).then(tab => tab.id)');
+  await waitFor("切换标签后取消待授权的录音", closed, { timeoutMs: 5000 });
+  await panel.evaluate(`chrome.tabs.remove(${otherTab})`);
+  await waitFor("原对话恢复草稿且未录音", () => panel.evaluate(child('input?.value === "录音前的草稿" && !input.readOnly')));
+
+  await setPermission(origin, "prompt");
+  await click(panel, mic);
+  const recording = () => panel.evaluate(child('!!d.querySelector("[data-dictating=recording]")'));
+  await waitFor("只点一次麦克风，允许后自动开始录音", recording, { timeoutMs: 5000 });
   await waitFor("授权完成后关闭窗口", closed);
-  check("授权完成后不会自动录音", await idle());
+  check("无需再点申请权限或麦克风", await recording());
+  await click(panel, ".chat-dictation-cancel");
+  await waitFor("取消首次录音", idle);
+  await setPermission(origin, "granted");
   await click(panel, mic);
-  await waitFor("再次点击后开始录音", () => panel.evaluate(child('!!d.querySelector("[data-dictating=recording]")')));
+  await waitFor("再次点击后开始录音", recording);
   check("已授权时不再打开窗口", await closed());
   await click(panel, ".chat-dictation-cancel");
   await waitFor("取消录音后恢复编辑", idle);
@@ -330,7 +340,7 @@ async function checkMultiplePages(ctx, panel, worker) {
 }
 
 try {
-  await withBrowser({ muted: true, extraArgs: ["--use-fake-device-for-media-stream"] }, async ctx => {
+  await withBrowser({ muted: true, extraArgs: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] }, async ctx => {
     const { cdp: initial } = await attachPage(ctx.browser);
     const worker = createWorkerSession({ pageCdp: initial, browser: ctx.browser });
     await worker.ensureAlive();
