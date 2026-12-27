@@ -110,6 +110,26 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    private func finishModelEditing() {
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            let dismiss = element("model-dismiss-keyboard")
+            XCTAssertTrue(dismiss.isHittable)
+            dismiss.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
+        }
+    }
+
+    @MainActor
+    private func modelAction(_ identifier: String) -> XCUIElement {
+        let button = element(identifier)
+        if !button.isHittable { app.swipeUp() }
+        if !button.isHittable { capture("模型操作不可见-\(identifier)") }
+        XCTAssertTrue(button.isHittable, "操作无法点击：\(identifier)")
+        return button
+    }
+
+    @MainActor
     func testModelProfiles() throws {
         #if !targetEnvironment(simulator)
         throw XCTSkip("使用模拟器专用钥匙串记录")
@@ -126,6 +146,7 @@ final class ReaderTests: XCTestCase {
             let key = element("model-key")
             key.tap()
             key.typeText("fixture")
+            finishModelEditing()
         }
         func relaunch() {
             app.terminate()
@@ -133,13 +154,15 @@ final class ReaderTests: XCTestCase {
             element("model-settings").tap()
         }
         func save() {
-            let button = element("model-save")
+            let button = modelAction("model-save")
             button.tap()
-            XCTAssertTrue(button.waitForNonExistence(timeout: 10))
+            let saved = button.waitForNonExistence(timeout: 10)
+            if !saved { capture("模型保存未完成") }
+            XCTAssertTrue(saved)
         }
         func remove() {
             element("edit-model-0").tap()
-            element("model-delete").tap()
+            modelAction("model-delete").tap()
             let confirm = element("confirm-model-delete")
             confirm.tap()
             XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
@@ -147,7 +170,7 @@ final class ReaderTests: XCTestCase {
         }
         element("model-settings").tap()
         fill("first")
-        element("model-cost-guard").tap()
+        modelAction("model-cost-guard").tap()
         save()
         relaunch()
         XCTAssertTrue(element("select-model-0").label.contains("使用中"))
@@ -167,6 +190,7 @@ final class ReaderTests: XCTestCase {
         let name = element("model-name")
         name.tap()
         name.typeText("updated")
+        finishModelEditing()
         save()
         element("model-settings").tap()
         XCTAssertTrue(element("model-title-0").label.lowercased().contains("updated"))
