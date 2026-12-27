@@ -2,7 +2,7 @@ package com.biliscript.android.ui.chat
 
 import com.biliscript.android.chatToolResultProgress
 import com.biliscript.android.model.ActiveTaskItem
-import com.biliscript.android.model.ChatToolStep
+import com.biliscript.mobile.chat.ChatToolStep
 import com.biliscript.android.model.ReaderUiEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job

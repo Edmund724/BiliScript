@@ -29,7 +29,7 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.model.ActiveTaskItem
-import com.biliscript.android.model.ChatQuoteAttachment
+import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode

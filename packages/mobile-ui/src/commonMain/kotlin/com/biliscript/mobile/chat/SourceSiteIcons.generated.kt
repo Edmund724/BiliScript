@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.chat
+package com.biliscript.mobile.chat
 
 internal val sourceSiteDomains = mapOf(
     "developer.mozilla.org" to "mdn",

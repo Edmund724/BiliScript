@@ -25,7 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.painterResource
 import com.biliscript.android.R
 import com.biliscript.android.ReaderHost
-import com.biliscript.android.ui.chat.AiSetupPrompt
+import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.android.ui.chat.speechTextFromMarkdown
 import com.biliscript.android.ui.chat.rememberChatSpeech
 import com.biliscript.mobile.settings.SettingsSection

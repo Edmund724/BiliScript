@@ -1,6 +1,5 @@
-package com.biliscript.android.ui.chat
+package com.biliscript.mobile.chat
 
-import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -39,7 +38,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -50,13 +48,12 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
-import com.biliscript.android.model.ChatToolStep
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
+import com.biliscript.mobile.theme.LocalVisualPreferences
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlinx.coroutines.delay
 
@@ -78,11 +75,12 @@ private fun processSeconds(startedAtMs: Long?, elapsedMs: Long?): String? {
         return if (tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
     }
     if (startedAtMs == null) return null
-    var seconds by remember(startedAtMs) { mutableLongStateOf((SystemClock.elapsedRealtime() - startedAtMs) / 1000) }
+    val elapsedRealtime = LocalElapsedRealtime.current
+    var seconds by remember(startedAtMs) { mutableLongStateOf((elapsedRealtime() - startedAtMs) / 1000) }
     LaunchedEffect(startedAtMs) {
         while (true) {
             delay(1000L)
-            seconds = (SystemClock.elapsedRealtime() - startedAtMs) / 1000
+            seconds = (elapsedRealtime() - startedAtMs) / 1000
         }
     }
     return seconds.toString()
@@ -101,7 +99,7 @@ internal fun ChatProcessDuration(seconds: String, running: Boolean) {
     val digitWidth = remember(style, measurer, density) {
         with(density) { measurer.measure("0", style).size.width.toDp() }
     }
-    val animate = remember { running } && !rememberBiliReducedMotionEnabled()
+    val animate = remember { running } && !LocalVisualPreferences.current.reducedMotion
     Row(
         modifier = Modifier
             .testTag("chat_process_duration")
@@ -195,14 +193,14 @@ internal fun ChatProcess(
                 ChatProcessDuration(seconds, running = elapsedMs == null)
             } else {
                 Icon(
-                    painter = painterResource(R.drawable.ms_schedule),
+                    imageVector = ReaderIcons.schedule,
                     contentDescription = "处理过程",
                     tint = colors.textSecondary,
                     modifier = Modifier.size(16.dp)
                 )
             }
             Icon(
-                painter = painterResource(if (expanded) R.drawable.ms_expand_more else R.drawable.ms_keyboard_arrow_right),
+                imageVector = if (expanded) ReaderIcons.expandMore else ReaderIcons.keyboardArrowRight,
                 contentDescription = null,
                 tint = colors.textSecondary,
                 modifier = Modifier.size(16.dp)

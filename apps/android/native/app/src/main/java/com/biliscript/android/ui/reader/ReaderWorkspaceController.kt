@@ -8,7 +8,7 @@ import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
-import com.biliscript.android.model.ChatQuoteAttachment
+import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.android.model.MobileSettings

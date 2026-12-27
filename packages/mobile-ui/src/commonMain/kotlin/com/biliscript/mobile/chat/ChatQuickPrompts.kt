@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.chat
+package com.biliscript.mobile.chat
 
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -37,11 +36,11 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.biliHorizontalScroll
 
 @Composable
@@ -98,7 +97,7 @@ private fun ChatQuickPromptChip(
         },
         inlineContent = mapOf(
             "arrow" to InlineTextContent(Placeholder(style.lineHeight, style.lineHeight, PlaceholderVerticalAlign.TextCenter)) {
-                Icon(painterResource(R.drawable.ms_north_east), contentDescription = null, tint = colors.tintedAccentText)
+                Icon(ReaderIcons.northEast, contentDescription = null, tint = colors.tintedAccentText)
             }
         ),
         style = style,

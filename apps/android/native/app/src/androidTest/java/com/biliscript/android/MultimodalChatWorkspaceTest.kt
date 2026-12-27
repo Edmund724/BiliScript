@@ -1,5 +1,6 @@
 package com.biliscript.android
 
+import com.biliscript.android.model.chatSearchSource
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -60,12 +61,11 @@ import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatMessageRecord
-import com.biliscript.android.model.ChatQuoteAttachment
-import com.biliscript.android.model.ChatSearchSourceItem
+import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.android.model.readerJson
 import com.biliscript.android.model.SettingsOptions
 import com.biliscript.android.model.ChatTextAttachment
-import com.biliscript.android.model.ChatToolStep
+import com.biliscript.mobile.chat.ChatToolStep
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.ProviderItem
@@ -77,7 +77,7 @@ import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.ThinkingEntry
 import com.biliscript.android.model.ThinkingView
 import com.biliscript.android.model.VideoClip
-import com.biliscript.android.model.stripMarkdownToPlainText
+import com.biliscript.mobile.chat.stripMarkdownToPlainText
 import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.chat.ConversationResults
@@ -406,7 +406,7 @@ class MultimodalChatWorkspaceTest {
                     query = "Android IME WindowInsetsAnimation",
                     status = "done",
                     sources = listOf(
-                        ChatSearchSourceItem(
+                        chatSearchSource(
                             title = "Android IME Animation Guide",
                             url = "https://developer.android.com/develop/ui/views/layout/sw-keyboard",
                             snippet = "Synchronize keyboard animations with app content"
@@ -452,13 +452,13 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithText("流式补充结论...", substring = true).assertIsDisplayed()
 
         val delta = ReaderUiEvent.ChatStream("clip", task.requestId, "conversation", "token", "重试结果")
-        val firstSource = ChatSearchSourceItem("GitHub Docs", "https://docs.github.com/")
+        val firstSource = chatSearchSource("GitHub Docs", "https://docs.github.com/")
         val search = delta.copy(eventType = "tool-result", toolId = "search", toolSources = listOf(firstSource))
         composeRule.runOnUiThread { stream.acceptChat(search) { _, _ -> "" } }
         composeRule.onNode(hasTestTag("chat_search_sources_toggle") and hasAnyAncestor(hasTestTag("reader_chat_streaming")))
             .performScrollTo().performClick()
         composeRule.onNodeWithText("GitHub Docs").assertIsDisplayed()
-        val nextSource = ChatSearchSourceItem("浏览器文档", "https://developer.mozilla.org/")
+        val nextSource = chatSearchSource("浏览器文档", "https://developer.mozilla.org/")
         composeRule.runOnUiThread {
             stream.acceptChat(search.copy(toolId = "more", toolSources = listOf(firstSource.copy(paid = true), nextSource))) { _, _ -> "" }
         }
@@ -548,8 +548,8 @@ class MultimodalChatWorkspaceTest {
 
     @Test
     fun liveReplyKeepsManualExpansionAndCitationNumbersThroughCompletion() {
-        val first = ChatSearchSourceItem("第一篇", "https://example.com/one")
-        val second = ChatSearchSourceItem("第二篇", "https://example.com/two")
+        val first = chatSearchSource("第一篇", "https://example.com/one")
+        val second = chatSearchSource("第二篇", "https://example.com/two")
         val steps = listOf(
             ChatToolStep("one", "web_search", sources = listOf(first)),
             ChatToolStep("two", "web_search", sources = listOf(first, second))

@@ -45,7 +45,7 @@ import com.biliscript.android.export.QuoteCardSpec
 import com.biliscript.android.export.SubtitleExportFormat
 import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.export.SubtitleExportPayload
-import com.biliscript.android.model.ChatQuoteAttachment
+import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.android.model.ReaderPalette

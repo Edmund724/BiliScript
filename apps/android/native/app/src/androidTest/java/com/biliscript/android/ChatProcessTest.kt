@@ -14,12 +14,12 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatMessageRecord
-import com.biliscript.android.model.ChatToolStep
+import com.biliscript.mobile.chat.ChatToolStep
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ReaderUiEvent
-import com.biliscript.android.ui.chat.ChatProcess
-import com.biliscript.android.ui.chat.ChatProcessDuration
+import com.biliscript.mobile.chat.ChatProcess
+import com.biliscript.mobile.chat.ChatProcessDuration
 import com.biliscript.android.ui.chat.GenerationStream
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking

@@ -1,41 +1,36 @@
 package com.biliscript.android.ui.chat
 
+import com.biliscript.mobile.chat.AiSetupPrompt
+import com.biliscript.mobile.chat.ChatMessages
+import com.biliscript.mobile.chat.ChatError
+import com.biliscript.mobile.chat.ChatUserMessageView
+import com.biliscript.mobile.chat.ChatAssistantMessageView
+import com.biliscript.mobile.chat.ChatQuickPromptsColumn
+import com.biliscript.mobile.chat.ChatQuickPromptsRow
+import com.biliscript.mobile.chat.ChatSourcesSelection
+import com.biliscript.mobile.chat.ChatSourcesSheet
+import com.biliscript.mobile.chat.collectChatSources
+import com.biliscript.mobile.chat.rememberChatFollow
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -51,10 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -62,10 +54,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
 import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatImageAttachment
@@ -74,16 +63,9 @@ import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.mobile.markdown.isSafeMarkdownUrl
 import com.biliscript.android.ui.navigation.CtrlShortcut
 import com.biliscript.android.ui.reader.AsrProgressBar
-import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliConfirmDialog
-import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.BiliScriptTouchMin
-import com.biliscript.mobile.theme.biliSurfaceBorder
-import com.biliscript.android.ui.theme.biliSurfaceShadow
-import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
-import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.mobile.theme.rememberBoundTextFieldState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -133,40 +115,6 @@ internal data class ChatPanelInput(
     val imeVisibleOverride: Boolean? = null
 )
 
-@Composable
-internal fun AiSetupPrompt(
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-    message: String? = null,
-    actionModifier: Modifier = Modifier
-) {
-    val colors = BiliScriptTheme.colors
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-        ) {
-            Text(
-                text = message ?: "还没有配置 AI 平台",
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.textSecondary,
-                textAlign = TextAlign.Center
-            )
-            TextButton(
-                onClick = onOpenSettings,
-                modifier = actionModifier.heightIn(min = BiliScriptTouchMin),
-                shape = CircleShape,
-                colors = ButtonDefaults.textButtonColors(
-                    containerColor = colors.accentSoft,
-                    contentColor = colors.tintedAccentText
-                ),
-                contentPadding = PaddingValues(horizontal = BiliScriptSpacing.group)
-            ) {
-                Text("前往设置", style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -228,24 +176,6 @@ internal fun ChatPanel(
     val follow = rememberChatFollow(
         listState, displayMessages.firstOrNull()?.id, input.chatStream, input.activeChatTask, readingOverview
     )
-    val highContrast = rememberBiliHighContrastEnabled()
-    val reducedMotion = rememberBiliReducedMotionEnabled()
-    val topFadeAlpha by animateFloatAsState(
-        targetValue = if (listState.canScrollBackward) 1f else 0f,
-        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 160),
-        label = "chat_messages_top_fade_alpha"
-    )
-    val bottomFadeAlpha by animateFloatAsState(
-        targetValue = if (listState.canScrollForward) 1f else 0f,
-        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 160),
-        label = "chat_messages_bottom_fade_alpha"
-    )
-    val topFadeBrush = remember(colors.canvas) {
-        Brush.verticalGradient(0f to colors.canvas, 1f to colors.canvas.copy(alpha = 0f))
-    }
-    val bottomFadeBrush = remember(colors.canvas) {
-        Brush.verticalGradient(0f to colors.canvas.copy(alpha = 0f), 1f to colors.canvas)
-    }
     fun resumeConversation() {
         openedFromOverview = false
         follow.resume()
@@ -390,240 +320,164 @@ internal fun ChatPanel(
                 }
             }
     ) {
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+        ChatMessages(
+            listState = listState,
+            follow = follow,
+            hasMessages = displayMessages.isNotEmpty() || hasStreamingItem,
+            modifier = Modifier.weight(1f)
         ) {
-            BiliLazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("reader_chat_messages"),
-                contentPadding = PaddingValues(
-                    horizontal = BiliScriptTheme.pageGutter,
-                    vertical = BiliScriptSpacing.item
-                ),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
-            ) {
-                input.overview?.let { overview ->
-                    item(key = "video_overview") {
-                        val empty = displayMessages.isEmpty() && !hasStreamingItem && input.transcription == null
-                        overview(if (empty) Modifier.fillParentMaxHeight() else Modifier)
-                    }
+            input.overview?.let { overview ->
+                item(key = "video_overview") {
+                    val empty = displayMessages.isEmpty() && !hasStreamingItem && input.transcription == null
+                    overview(if (empty) Modifier.fillParentMaxHeight() else Modifier)
                 }
-                if (displayMessages.isEmpty() && !hasStreamingItem) {
-                    if (!input.isVideoContext) {
-                        item(key = "chat_empty") {
-                            Box(
-                                modifier = Modifier
-                                    .fillParentMaxSize()
-                                    .padding(horizontal = BiliScriptSpacing.detail)
-                                    .testTag("chat_empty_general"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (input.onConfigureAi != null) {
-                                    AiSetupPrompt(input.onConfigureAi)
-                                } else {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                                    ) {
-                                        Text(
-                                            text = "有什么可以帮你？",
-                                            style = MaterialTheme.typography.headlineSmall,
-                                            color = colors.textPrimary,
-                                            textAlign = TextAlign.Center
-                                        )
-                                        Text(
-                                            text = "可直接提问，或粘贴 B 站视频链接、查询收藏与观看历史",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = colors.textSecondary,
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
+            }
+            if (displayMessages.isEmpty() && !hasStreamingItem) {
+                if (!input.isVideoContext) {
+                    item(key = "chat_empty") {
+                        Box(
+                            modifier = Modifier
+                                .fillParentMaxSize()
+                                .padding(horizontal = BiliScriptSpacing.detail)
+                                .testTag("chat_empty_general"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (input.onConfigureAi != null) {
+                                AiSetupPrompt(input.onConfigureAi)
+                            } else {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+                                ) {
+                                    Text(
+                                        text = "有什么可以帮你？",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = colors.textPrimary,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = "可直接提问，或粘贴 B 站视频链接、查询收藏与观看历史",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textSecondary,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
                             }
                         }
                     }
-                } else {
-                    items(
-                        count = displayMessages.size + if (hasStreamingItem) 1 else 0,
-                        key = { index -> "chat_${displayMessages.getOrNull(index)?.id ?: pendingId}" }
-                    ) { index ->
-                        val saved = displayMessages.getOrNull(index)
-                        val preview = if (saved == null) stream?.value ?: input.activeChatTask else null
-                        val message = saved ?: preview?.let {
-                            ChatMessageRecord(
-                                id = checkNotNull(pendingId),
-                                role = "assistant",
-                                content = it.partialText,
-                                thinking = it.partialThinking,
-                                processElapsedMs = it.processElapsedMs,
-                                toolSteps = it.partialToolSteps
-                            )
-                        } ?: return@items
-                        if (message.role == "user") {
-                            ChatUserMessageView(
-                                message = message,
-                                busy = busy,
-                                sendOnEnter = input.sendOnEnter,
-                                onEditAndResend = { target, newText ->
-                                    resumeConversation()
-                                    input.onEditAndResend(target, newText)
-                                },
-                                onPreviewImage = { previewImage = it },
-                                onPreviewTextAttachment = { previewTextAttachment = it },
-                                onRequestFullSheet = input.onRequestFullSheet
-                            )
-                        } else {
-                            ChatAssistantMessageView(
-                                message = message,
-                                isStreaming = preview != null,
-                                notice = preview?.chatNotice,
-                                processStartedAtMs = preview?.processStartedAtMs,
-                                busy = busy,
-                                videoTitle = input.videoTitle,
-                                onJumpToTime = input.onJumpToTime,
-                                onOpenUrl = openUrlHandler,
-                                onShowSources = { selectedSources = ChatSourcesSelection(it, preview?.requestId) },
-                                onRegenerate = { target ->
-                                    speech.stop()
-                                    exitSelection()
-                                    resumeConversation()
-                                    input.onRegenerate(target)
-                                },
-                                onQuoteSelection = { quote ->
-                                    input.onDraftChange(input.draft.copy(quote = quote))
-                                    input.onRequestFullSheet()
-                                },
-                                isReading = speech.activeMessageId == message.id,
-                                onToggleRead = {
-                                    speech.toggle(message.id, speechTextFromMarkdown(message.content))
-                                },
-                                onReadSelection = { selected ->
-                                    speech.speak(message.id, selected)
-                                },
-                                selectionActive = selectingMessageId == message.id,
-                                onEnterSelection = {
-                                    if (preview == null && message.content.isNotBlank()) {
-                                        selectingMessageId = message.id
-                                    }
-                                },
-                                onExitSelection = {
-                                    if (selectingMessageId == message.id) exitSelection()
-                                },
-                                onSelectionBoundsChanged = { bounds ->
-                                    if (selectingMessageId == message.id) selectingBodyBounds = bounds
-                                },
-                                isVideoContext = input.isVideoContext,
-                                diagramSeekLimit = input.diagramSeekLimit
-                            )
-                        }
-                    }
                 }
-                input.transcription?.let { task ->
-                    item(key = "chat_transcription") {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                        ) {
-                            Text(
-                                text = task.progress.ifBlank { "正在转写视频，完成后将发送问题…" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary,
-                                modifier = Modifier.testTag("chat_transcription")
-                            )
-                            AsrProgressBar(
-                                fraction = input.transcriptionFraction,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("chat_transcription_progress_bar")
-                            )
-                        }
-                    }
-                }
-                if (questions.isNotEmpty() && !showKeyboardQuestions) {
-                    item(key = "chat_questions") {
-                        ChatQuickPromptsColumn(questions, ::sendQuestion)
-                    }
-                }
-            }
-
-            if (!highContrast && topFadeAlpha > 0.001f) {
-                Spacer(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(BiliScriptSpacing.section + BiliScriptSpacing.detail)
-                        .drawBehind { drawRect(brush = topFadeBrush, alpha = topFadeAlpha) }
-                        .testTag("chat_messages_top_fade")
-                )
-            }
-            if (!highContrast && bottomFadeAlpha > 0.001f) {
-                Spacer(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(BiliScriptSpacing.section)
-                        .drawBehind { drawRect(brush = bottomFadeBrush, alpha = bottomFadeAlpha) }
-                        .testTag("chat_messages_bottom_fade")
-                )
-            }
-
-            androidx.compose.animation.AnimatedVisibility(
-                visible = follow.showJump && (displayMessages.isNotEmpty() || hasStreamingItem),
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
-            ) {
-                Surface(
-                    onClick = { follow.jumpToBottom() },
-                    shape = CircleShape,
-                    color = colors.card,
-                    border = biliSurfaceBorder(colors = colors),
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp,
-                    modifier = Modifier
-                        .size(BiliScriptTouchMin)
-                        .biliSurfaceShadow(cornerRadius = 22.dp, elevated = true)
-                        .testTag("chat_scroll_to_bottom")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(R.drawable.ms_keyboard_arrow_down),
-                            contentDescription = if (follow.hasNewContent) "有新内容，回到底部" else "回到底部",
-                            tint = if (follow.hasNewContent) colors.accent else colors.textSecondary,
-                            modifier = Modifier.size(22.dp)
+            } else {
+                items(
+                    count = displayMessages.size + if (hasStreamingItem) 1 else 0,
+                    key = { index -> "chat_${displayMessages.getOrNull(index)?.id ?: pendingId}" }
+                ) { index ->
+                    val saved = displayMessages.getOrNull(index)
+                    val preview = if (saved == null) stream?.value ?: input.activeChatTask else null
+                    val message = saved ?: preview?.let {
+                        ChatMessageRecord(
+                            id = checkNotNull(pendingId),
+                            role = "assistant",
+                            content = it.partialText,
+                            thinking = it.partialThinking,
+                            processElapsedMs = it.processElapsedMs,
+                            toolSteps = it.partialToolSteps
                         )
-                        if (follow.hasNewContent) {
-                            Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(7.dp).background(colors.accent, CircleShape))
-                        }
+                    } ?: return@items
+                    if (message.role == "user") {
+                        ChatUserMessageView(
+                            id = message.id,
+                            displayText = remember(message) { message.displayUserText() },
+                            quote = message.quote,
+                            busy = busy,
+                            sendOnEnter = input.sendOnEnter,
+                            onEditAndResend = { newText ->
+                                resumeConversation()
+                                input.onEditAndResend(message, newText)
+                            },
+                            attachments = if (message.images.isEmpty() && message.attachments.isEmpty()) null else { maxWidth ->
+                                ChatUserAttachments(message, maxWidth, { previewImage = it }, { previewTextAttachment = it })
+                            },
+                            onRequestFullSheet = input.onRequestFullSheet
+                        )
+                    } else {
+                        ChatAssistantMessageView(
+                            id = message.id,
+                            message = message,
+                            isStreaming = preview != null,
+                            notice = preview?.chatNotice,
+                            processStartedAtMs = preview?.processStartedAtMs,
+                            busy = busy,
+                            videoTitle = input.videoTitle,
+                            onJumpToTime = input.onJumpToTime,
+                            onOpenUrl = openUrlHandler,
+                            onShowSources = { selectedSources = ChatSourcesSelection(it, preview?.requestId) },
+                            autoReadMenu = { AutoReadMenuItem() },
+                            onRegenerate = {
+                                speech.stop()
+                                exitSelection()
+                                resumeConversation()
+                                input.onRegenerate(message)
+                            },
+                            onQuoteSelection = { quote ->
+                                input.onDraftChange(input.draft.copy(quote = quote))
+                                input.onRequestFullSheet()
+                            },
+                            isReading = speech.activeMessageId == message.id,
+                            onToggleRead = {
+                                speech.toggle(message.id, speechTextFromMarkdown(message.content))
+                            },
+                            onReadSelection = { selected ->
+                                speech.speak(message.id, selected)
+                            },
+                            selectionActive = selectingMessageId == message.id,
+                            onEnterSelection = {
+                                if (preview == null && message.content.isNotBlank()) {
+                                    selectingMessageId = message.id
+                                }
+                            },
+                            onExitSelection = {
+                                if (selectingMessageId == message.id) exitSelection()
+                            },
+                            onSelectionBoundsChanged = { bounds ->
+                                if (selectingMessageId == message.id) selectingBodyBounds = bounds
+                            },
+                            isVideoContext = input.isVideoContext,
+                            diagramSeekLimit = input.diagramSeekLimit
+                        )
                     }
                 }
             }
+            input.transcription?.let { task ->
+                item(key = "chat_transcription") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+                    ) {
+                        Text(
+                            text = task.progress.ifBlank { "正在转写视频，完成后将发送问题…" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            modifier = Modifier.testTag("chat_transcription")
+                        )
+                        AsrProgressBar(
+                            fraction = input.transcriptionFraction,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("chat_transcription_progress_bar")
+                        )
+                    }
+                }
+            }
+            if (questions.isNotEmpty() && !showKeyboardQuestions) {
+                item(key = "chat_questions") {
+                    ChatQuickPromptsColumn(questions, ::sendQuestion)
+                }
+            }
+
         }
 
         val bannerError = voice?.warning ?: input.errorMessage?.takeIf { it.isNotBlank() } ?: attachmentWarning
-        if (!bannerError.isNullOrBlank()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail)
-                    .clip(RoundedCornerShape(BiliScriptRadius.sm))
-                    .background(colors.dangerSoft)
-                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
-                    .testTag("chat_error_banner")
-            ) {
-                Text(
-                    text = bannerError,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.danger
-                )
-            }
-        }
+        ChatError(bannerError)
 
         if (showKeyboardQuestions) {
             ChatQuickPromptsRow(

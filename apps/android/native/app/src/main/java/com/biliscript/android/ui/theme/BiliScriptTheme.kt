@@ -1,5 +1,13 @@
 package com.biliscript.android.ui.theme
 
+import com.biliscript.mobile.chat.LocalChatMenuShadow
+import com.biliscript.mobile.chat.LocalStreamBoundaries
+import com.biliscript.mobile.chat.LocalSendKeyModifier
+import com.biliscript.mobile.chat.LocalElapsedRealtime
+import com.biliscript.android.ui.chat.androidChatMenuShadow
+import com.biliscript.android.ui.chat.AndroidStreamBoundaries
+import com.biliscript.android.ui.chat.androidSendKeyModifier
+import android.os.SystemClock
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +69,10 @@ internal fun BiliScriptTheme(
                 manager != null
             }
         },
+        LocalElapsedRealtime provides SystemClock::elapsedRealtime,
+        LocalStreamBoundaries provides ::AndroidStreamBoundaries,
+        LocalSendKeyModifier provides ::androidSendKeyModifier,
+        LocalChatMenuShadow provides { radius, ambient, contact -> androidChatMenuShadow(radius, ambient, contact) },
         LocalWindowFold provides rememberWindowFold(),
         LocalPillEffects provides AndroidPillEffects,
         LocalRichMediaRenderer provides AndroidRichMediaRenderer,

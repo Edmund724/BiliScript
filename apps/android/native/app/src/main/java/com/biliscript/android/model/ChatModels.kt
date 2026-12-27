@@ -1,9 +1,11 @@
 package com.biliscript.android.model
 
+import com.biliscript.mobile.chat.ChatReply
+import com.biliscript.mobile.chat.ChatQuoteAttachment
+import com.biliscript.mobile.chat.ChatSearchSourceItem
+import com.biliscript.mobile.chat.ChatToolStep
 import android.net.Uri
 import androidx.compose.runtime.Immutable
-import com.biliscript.mobile.reader.formatTimestampSeconds
-import com.biliscript.mobile.reader.SubtitleQuoteDraft
 import kotlinx.serialization.Serializable
 import org.json.JSONArray
 import org.json.JSONObject
@@ -161,101 +163,36 @@ internal data class ChatTextAttachment(
     }
 }
 
-@Immutable
-internal data class ChatQuoteAttachment(
-    val text: String,
-    val secondaryText: String? = null,
-    val startSec: Double? = null,
-    val endSec: Double? = null,
-    val sourceLabel: String = "",
-    val sourceRole: String? = null
-) {
-    val resolvedSourceLabel: String
-        get() {
-            if (sourceLabel.isNotBlank()) return sourceLabel
-            if (startSec != null) {
-                val start = formatTimestampSeconds(startSec)
-                val end = endSec?.let(::formatTimestampSeconds)
-                val range = if (endSec != null && endSec > startSec + 0.5 && end != null && end != start) {
-                    "$start - $end"
-                } else {
-                    start
-                }
-                return "引用字幕 · $range"
-            }
-            return when (sourceRole) {
-                "user" -> "引用用户消息"
-                else -> "引用 AI 回复"
-            }
-        }
-
-    fun toPromptPrefix(): String {
-        val cleanText = text.replace("\r\n", "\n").replace("\r", "\n").trim()
-        if (cleanText.isEmpty()) return ""
-        if (startSec != null) {
-            val start = formatTimestampSeconds(startSec)
-            val end = endSec?.let(::formatTimestampSeconds)
-            val range = if (endSec != null && endSec > startSec + 0.5 && end != null && end != start) {
-                "$start - $end"
-            } else {
-                start
-            }
-            val lines = buildList {
-                val primaryLines = cleanText.lines().filter { it.isNotBlank() }
-                if (primaryLines.isNotEmpty()) {
-                    add("> [$range] ${primaryLines.first()}")
-                    primaryLines.drop(1).forEach { add("> $it") }
-                }
-                secondaryText?.trim()?.lines()?.filter { it.isNotBlank() }?.forEach { add("> $it") }
-            }
-            return if (lines.isEmpty()) "" else "${lines.joinToString("\n")}\n\n"
-        }
-        val roleLabel = if (sourceRole == "user") "用户历史消息" else "AI 回复"
-        val quotedLines = cleanText.lines().joinToString("\n") { "> $it" }
-        return "<quoted_message source=\"$roleLabel\">\n$quotedLines\n</quoted_message>\n\n"
+private fun ChatQuoteAttachment.toJson(): JSONObject = JSONObject().apply {
+    put("text", text)
+    if (!secondaryText.isNullOrBlank()) put("secondaryText", secondaryText)
+    if (startSec != null) put("startSec", startSec)
+    if (endSec != null) put("endSec", endSec)
+    if (sourceLabel.isNotBlank()) put("sourceLabel", sourceLabel)
+    val wireRole = when (sourceRole) {
+        "user", "assistant" -> sourceRole
+        else -> if (startSec == null) "assistant" else null
     }
+    if (wireRole != null) put("sourceRole", wireRole)
+}
 
-    fun toJson(): JSONObject = JSONObject().apply {
-        put("text", text)
-        if (!secondaryText.isNullOrBlank()) put("secondaryText", secondaryText)
-        if (startSec != null) put("startSec", startSec)
-        if (endSec != null) put("endSec", endSec)
-        if (sourceLabel.isNotBlank()) put("sourceLabel", sourceLabel)
-        val wireRole = when (sourceRole) {
-            "user", "assistant" -> sourceRole
-            else -> if (startSec == null) "assistant" else null
-        }
-        if (wireRole != null) put("sourceRole", wireRole)
-    }
-
-    companion object {
-        fun fromJson(json: JSONObject?): ChatQuoteAttachment? {
-            if (json == null) return null
-            val text = json.optStringOrDefault("text", "").trim()
-            if (text.isEmpty()) return null
-            val startSec = json.optDoubleOrNull("startSec")
-            val endSec = json.optDoubleOrNull("endSec")
-            val secondaryText = json.optNullableString("secondaryText")?.trim()?.takeIf { it.isNotEmpty() }
-            val sourceRole = json.optNullableString("sourceRole")
-            val sourceLabel = json.optNullableString("sourceLabel").orEmpty()
-            return ChatQuoteAttachment(
-                text = text,
-                secondaryText = secondaryText,
-                startSec = startSec,
-                endSec = endSec,
-                sourceLabel = sourceLabel,
-                sourceRole = sourceRole
-            )
-        }
-
-        fun fromSubtitleQuote(draft: SubtitleQuoteDraft): ChatQuoteAttachment = ChatQuoteAttachment(
-            text = draft.text,
-            startSec = draft.startSec,
-            endSec = draft.endSec,
-            sourceLabel = "引用字幕 · ${draft.timeRangeLabel}",
-            sourceRole = null
-        )
-    }
+private fun readChatQuote(json: JSONObject?): ChatQuoteAttachment? {
+    if (json == null) return null
+    val text = json.optStringOrDefault("text", "").trim()
+    if (text.isEmpty()) return null
+    val startSec = json.optDoubleOrNull("startSec")
+    val endSec = json.optDoubleOrNull("endSec")
+    val secondaryText = json.optNullableString("secondaryText")?.trim()?.takeIf { it.isNotEmpty() }
+    val sourceRole = json.optNullableString("sourceRole")
+    val sourceLabel = json.optNullableString("sourceLabel").orEmpty()
+    return ChatQuoteAttachment(
+        text = text,
+        secondaryText = secondaryText,
+        startSec = startSec,
+        endSec = endSec,
+        sourceLabel = sourceLabel,
+        sourceRole = sourceRole
+    )
 }
 
 internal fun JSONObject.suggestedQuestions(): List<String> {
@@ -265,128 +202,90 @@ internal fun JSONObject.suggestedQuestions(): List<String> {
     }.distinct()
 }
 
-@Immutable
-internal data class ChatSearchSourceItem(
-    val title: String,
-    val url: String,
-    val snippet: String = "",
-    val paid: Boolean = false
-) {
-    val displayDomain: String
-        get() {
-            val host = runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("")
-            return host.removePrefix("www.").ifBlank { url }
-        }
+internal fun chatSearchSource(title: String, url: String, snippet: String = "", paid: Boolean = false): ChatSearchSourceItem {
+    val host = runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("")
+    return ChatSearchSourceItem(title, url, snippet, paid, host.removePrefix("www.").ifBlank { url })
+}
 
-    fun toJson(): JSONObject = JSONObject().apply {
-        put("title", title)
-        put("url", url)
-        put("snippet", snippet)
-        if (paid) put("paid", true)
-    }
+private fun ChatSearchSourceItem.toJson(): JSONObject = JSONObject().apply {
+    put("title", title)
+    put("url", url)
+    put("snippet", snippet)
+    if (paid) put("paid", true)
+}
 
-    companion object {
-        fun fromJson(json: JSONObject): ChatSearchSourceItem? {
-            val url = json.optStringOrDefault("url", "").trim()
-            val title = json.optStringOrDefault("title", "").trim()
-            val snippet = json.optStringOrDefault("snippet", "").trim()
-            if (url.isEmpty() && title.isEmpty()) return null
-            return ChatSearchSourceItem(
-                title = title.ifBlank { url },
-                url = url,
-                snippet = snippet,
-                paid = json.optBooleanOrDefault("paid", false)
-            )
-        }
+private fun readChatSource(json: JSONObject): ChatSearchSourceItem? {
+    val url = json.optStringOrDefault("url", "").trim()
+    val title = json.optStringOrDefault("title", "").trim()
+    val snippet = json.optStringOrDefault("snippet", "").trim()
+    if (url.isEmpty() && title.isEmpty()) return null
+    return chatSearchSource(
+        title = title.ifBlank { url },
+        url = url,
+        snippet = snippet,
+        paid = json.optBooleanOrDefault("paid", false)
+    )
+}
 
-        fun listFromJsonArray(array: JSONArray?): List<ChatSearchSourceItem> {
-            if (array == null) return emptyList()
-            return buildList(array.length()) {
-                for (index in 0 until array.length()) {
-                    array.optJSONObject(index)?.let { fromJson(it)?.let(::add) }
-                }
-            }
-        }
-
-        fun parseFromToolContent(content: String): List<ChatSearchSourceItem> {
-            val trimmed = content.trim()
-            if (trimmed.isEmpty()) return emptyList()
-            val value = runCatching { JSONTokener(trimmed).nextValue() }.getOrNull()
-            if (value is JSONArray) return listFromJsonArray(value)
-            if (value !is JSONObject) return emptyList()
-            val sources = listFromJsonArray(value.optJSONArray("sources"))
-            if (sources.isNotEmpty()) return sources
-            val url = value.optNullableString("url")?.takeIf { it.isNotBlank() } ?: return emptyList()
-            return listOf(
-                ChatSearchSourceItem(
-                    title = value.optNullableString("title") ?: url,
-                    url = url,
-                    snippet = value.optStringOrDefault("snippet", ""),
-                    paid = value.optBooleanOrDefault("paid", false)
-                )
-            )
+internal fun readChatSources(array: JSONArray?): List<ChatSearchSourceItem> {
+    if (array == null) return emptyList()
+    return buildList(array.length()) {
+        for (index in 0 until array.length()) {
+            array.optJSONObject(index)?.let { readChatSource(it)?.let(::add) }
         }
     }
 }
 
-@Immutable
-internal data class ChatToolStep(
-    val id: String,
-    val name: String,
-    val query: String? = null,
-    val status: String = "done",
-    val sources: List<ChatSearchSourceItem> = emptyList()
-) {
-    val displayName: String
-        get() = when (name) {
-            "web_search" -> "联网搜索"
-            "read_subtitles" -> "检索字幕"
-            "read_transcript_range" -> "读取字幕片段"
-            "read_external_url" -> "读取网页"
-            "capture_video_frame_at_time", "capture_current_video_frame" -> "采样视频画面"
-            "manage_video_notes" -> "管理笔记"
-            "get_bilibili_video_info" -> "查询 B 站视频信息"
-            "get_bilibili_subtitles" -> "获取 B 站字幕"
-            "get_bilibili_hot_comments" -> "读取 B 站热评"
-            "get_bilibili_danmaku_summary" -> "读取 B 站弹幕"
-            "query_bilibili_personal_library" -> "查询 B 站片单与历史"
-            else -> name.ifBlank { "工具调用" }
-        }
+private fun sourcesFromToolContent(content: String): List<ChatSearchSourceItem> {
+    val trimmed = content.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    val value = runCatching { JSONTokener(trimmed).nextValue() }.getOrNull()
+    if (value is JSONArray) return readChatSources(value)
+    if (value !is JSONObject) return emptyList()
+    val sources = readChatSources(value.optJSONArray("sources"))
+    if (sources.isNotEmpty()) return sources
+    val url = value.optNullableString("url")?.takeIf { it.isNotBlank() } ?: return emptyList()
+    return listOf(
+        chatSearchSource(
+            title = value.optNullableString("title") ?: url,
+            url = url,
+            snippet = value.optStringOrDefault("snippet", ""),
+            paid = value.optBooleanOrDefault("paid", false)
+        )
+    )
+}
 
-    fun toJson(): JSONObject = JSONObject().apply {
-        put("id", id)
-        put("name", name)
-        if (!query.isNullOrBlank()) put("query", query)
-        put("status", status)
-        if (sources.isNotEmpty()) {
-            put("sources", JSONArray().apply { sources.forEach { put(it.toJson()) } })
-        }
+private fun ChatToolStep.toJson(): JSONObject = JSONObject().apply {
+    put("id", id)
+    put("name", name)
+    if (!query.isNullOrBlank()) put("query", query)
+    put("status", status)
+    if (sources.isNotEmpty()) {
+        put("sources", JSONArray().apply { sources.forEach { put(it.toJson()) } })
     }
+}
 
-    companion object {
-        fun fromJson(json: JSONObject, fallbackIndex: Int = 0): ChatToolStep {
-            val name = json.optStringOrDefault("name", "web_search")
-            val id = json.optNullableString("id") ?: "tool_${fallbackIndex}_${name}"
-            val query = json.optNullableString("query")
-                ?: json.optJSONObject("args")?.optNullableString("query")
-            val status = json.optStringOrDefault("status", "done")
-            val sources = ChatSearchSourceItem.listFromJsonArray(json.optJSONArray("sources"))
-            return ChatToolStep(
-                id = id,
-                name = name,
-                query = query,
-                status = status,
-                sources = sources
-            )
-        }
+private fun readToolStep(json: JSONObject, fallbackIndex: Int = 0): ChatToolStep {
+    val name = json.optStringOrDefault("name", "web_search")
+    val id = json.optNullableString("id") ?: "tool_${fallbackIndex}_${name}"
+    val query = json.optNullableString("query")
+        ?: json.optJSONObject("args")?.optNullableString("query")
+    val status = json.optStringOrDefault("status", "done")
+    val sources = readChatSources(json.optJSONArray("sources"))
+    return ChatToolStep(
+        id = id,
+        name = name,
+        query = query,
+        status = status,
+        sources = sources
+    )
+}
 
-        fun listFromJsonArray(array: JSONArray?): List<ChatToolStep> {
-            if (array == null) return emptyList()
-            return buildList(array.length()) {
-                for (index in 0 until array.length()) {
-                    array.optJSONObject(index)?.let { add(fromJson(it, fallbackIndex = index)) }
-                }
-            }
+internal fun readToolSteps(array: JSONArray?): List<ChatToolStep> {
+    if (array == null) return emptyList()
+    return buildList(array.length()) {
+        for (index in 0 until array.length()) {
+            array.optJSONObject(index)?.let { add(readToolStep(it, fallbackIndex = index)) }
         }
     }
 }
@@ -395,18 +294,18 @@ internal data class ChatToolStep(
 internal data class ChatMessageRecord(
     val id: String,
     val role: String,
-    val content: String,
+    override val content: String,
     val userInput: String? = null,
-    val thinking: String? = null,
-    val toolSteps: List<ChatToolStep> = emptyList(),
+    override val thinking: String? = null,
+    override val toolSteps: List<ChatToolStep> = emptyList(),
     val images: List<ChatImageAttachment> = emptyList(),
     val attachments: List<ChatTextAttachment> = emptyList(),
     val quote: ChatQuoteAttachment? = null,
-    val stopped: Boolean = false,
+    override val stopped: Boolean = false,
     val rawExtraJson: JSONObject? = null,
-    val processElapsedMs: Long? = null,
+    override val processElapsedMs: Long? = null,
     val questions: List<String> = emptyList()
-) {
+) : ChatReply {
     fun displayUserText(): String {
         if (!userInput.isNullOrBlank()) return userInput
         val trimmed = content.trim()
@@ -471,11 +370,11 @@ internal data class ChatMessageRecord(
                 content = content,
                 userInput = json.optNullableString("userInput"),
                 thinking = json.optNullableString("thinking"),
-                toolSteps = ChatToolStep.listFromJsonArray(json.optJSONArray("toolSteps")),
+                toolSteps = readToolSteps(json.optJSONArray("toolSteps")),
                 images = ChatImageAttachment.listFromJsonArray(json.optJSONArray("images")),
                 attachments = ChatTextAttachment.listFromJsonArray(json.optJSONArray("attachments")),
                 questions = json.suggestedQuestions(),
-                quote = ChatQuoteAttachment.fromJson(json.optJSONObject("quote")),
+                quote = readChatQuote(json.optJSONObject("quote")),
                 processElapsedMs = json.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
                 stopped = json.optBooleanOrDefault("stopped", false),
                 rawExtraJson = json.extraFields(KNOWN_KEYS)
@@ -526,7 +425,7 @@ internal data class ChatMessageRecord(
                     }
                     "tool" -> {
                         val callId = msg.rawExtraJson?.optNullableString("tool_call_id").orEmpty()
-                        val sources = ChatSearchSourceItem.parseFromToolContent(msg.content)
+                        val sources = sourcesFromToolContent(msg.content)
                         val targetIdx = if (callId.isNotEmpty()) {
                             pendingStepIndexByCallId[callId]
                         } else {
@@ -672,52 +571,4 @@ internal data class ChatConversationRecord(
             )
         }
     }
-}
-
-private val THINK_BLOCK_REGEX = Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE)
-private val FENCE_HEADER_REGEX = Regex("^```[a-zA-Z0-9_-]*\\s*$", RegexOption.MULTILINE)
-private val IMAGE_MD_REGEX = Regex("!\\[([^\\]]*)]\\([^)]+\\)")
-private val LINK_MD_REGEX = Regex("\\[([^\\]]+)]\\([^)]+\\)")
-private val HEADING_PREFIX_REGEX = Regex("^#{1,6}\\s+", RegexOption.MULTILINE)
-private val BLOCKQUOTE_PREFIX_REGEX = Regex("^>\\s?", RegexOption.MULTILINE)
-private val HORIZONTAL_RULE_REGEX = Regex("^\\s*(?:[-*_]\\s*){3,}$", RegexOption.MULTILINE)
-private val TABLE_DIVIDER_REGEX = Regex("^\\s*\\|?(?:\\s*:?-{3,}:?\\s*\\|)+\\s*:?-{3,}:?\\s*\\|?\\s*$", RegexOption.MULTILINE)
-private val BOLD_STAR_REGEX = Regex("\\*\\*(.+?)\\*\\*")
-private val BOLD_UNDER_REGEX = Regex("__(.+?)__")
-private val STRIKE_REGEX = Regex("~~(.+?)~~")
-private val ITALIC_STAR_REGEX = Regex("(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)")
-private val INLINE_CODE_REGEX = Regex("`([^`\\n]+)`")
-private val MULTI_BLANK_LINES_REGEX = Regex("\n{3,}")
-
-/**
- * Strips common Markdown syntax into clean readable plain text for clipboard copy.
- */
-internal fun stripMarkdownToPlainText(markdown: String): String {
-    if (markdown.isBlank()) return ""
-    var text = markdown
-        .replace("\r\n", "\n")
-        .replace("\r", "\n")
-        .replace(THINK_BLOCK_REGEX, "")
-    text = text.replace(FENCE_HEADER_REGEX, "")
-    text = text.replace(IMAGE_MD_REGEX, "$1")
-    text = text.replace(LINK_MD_REGEX, "$1")
-    text = text.replace(HEADING_PREFIX_REGEX, "")
-    text = text.replace(BLOCKQUOTE_PREFIX_REGEX, "")
-    text = text.replace(HORIZONTAL_RULE_REGEX, "")
-    text = text.replace(TABLE_DIVIDER_REGEX, "")
-    text = text.lines().joinToString("\n") { line ->
-        val trimmed = line.trim()
-        if (trimmed.startsWith("|") && trimmed.endsWith("|") && trimmed.length > 2) {
-            trimmed.trim('|').split('|').joinToString("  ") { it.trim() }
-        } else {
-            line
-        }
-    }
-    text = text.replace(BOLD_STAR_REGEX, "$1")
-    text = text.replace(BOLD_UNDER_REGEX, "$1")
-    text = text.replace(STRIKE_REGEX, "$1")
-    text = text.replace(ITALIC_STAR_REGEX, "$1")
-    text = text.replace(INLINE_CODE_REGEX, "$1")
-    text = text.replace(MULTI_BLANK_LINES_REGEX, "\n\n")
-    return text.trim()
 }

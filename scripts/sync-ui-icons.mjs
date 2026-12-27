@@ -325,8 +325,8 @@ for (const [source, target] of [
 }
 
 syncFile(
-  path.join(rootDir, "apps/android/native/app/src/main/java/com/biliscript/android/ui/chat/SourceSiteIcons.generated.kt"),
-  `package com.biliscript.android.ui.chat
+  path.join(rootDir, "packages/mobile-ui/src/commonMain/kotlin/com/biliscript/mobile/chat/SourceSiteIcons.generated.kt"),
+  `package com.biliscript.mobile.chat
 
 internal val sourceSiteDomains = mapOf(
 ${DOMAIN_ICON_RULES.map(([host, site]) => `    "${host}" to "${site}"`).join(",\n")}

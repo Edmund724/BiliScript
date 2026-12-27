@@ -87,7 +87,7 @@ import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.TranslationLanguageView
 import com.biliscript.android.model.VideoClip
-import com.biliscript.android.ui.chat.ChatFloatingMenu
+import com.biliscript.mobile.chat.ChatFloatingMenu
 import com.biliscript.android.ui.chat.rememberChatSpeech
 import com.biliscript.android.ui.navigation.CtrlShortcut
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding

@@ -1,6 +1,5 @@
-package com.biliscript.android.ui.chat
+package com.biliscript.mobile.chat
 
-import android.icu.text.BreakIterator
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,12 +12,22 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
-import com.biliscript.android.model.ActiveTaskItem
-import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
-import java.util.Locale
+import com.biliscript.mobile.theme.LocalVisualPreferences
 import kotlin.math.abs
+import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.StateFlow
+
+internal fun interface StreamBoundaries {
+    fun following(text: String, offset: Int): Int
+}
+
+// 有字素边界服务时按帧拆分突发包，其他宿主按帧消费完整增量。
+internal val LocalStreamBoundaries = staticCompositionLocalOf<() -> StreamBoundaries?> { { null } }
+
+private val origin = TimeSource.Monotonic.markNow()
+internal val LocalElapsedRealtime = staticCompositionLocalOf<() -> Long> { { origin.elapsedNow().inWholeMilliseconds } }
 
 @Stable
 internal class ChatFollowState {
@@ -65,8 +74,8 @@ internal class ChatFollowState {
 internal fun rememberChatFollow(
     listState: LazyListState,
     conversationKey: String?,
-    stream: StateFlow<ActiveTaskItem?>?,
-    activeTask: ActiveTaskItem?,
+    stream: StateFlow<ChatProgress?>?,
+    activeTask: ChatProgress?,
     readingOverview: Boolean
 ): ChatFollowState {
     val follow = rememberSaveable(listState, conversationKey, saver = ChatFollowState.Saver) { ChatFollowState() }
@@ -152,18 +161,18 @@ private fun LazyListState.alignChatEnd() {
 @Composable
 internal fun rememberChatStreamText(requestId: String, text: String, isStreaming: Boolean): String {
     if (!isStreaming) return text
-    if (rememberBiliReducedMotionEnabled()) return text.withoutTrailingHighSurrogate()
+    if (LocalVisualPreferences.current.reducedMotion) return text.withoutTrailingHighSurrogate()
+    val createBoundaries = LocalStreamBoundaries.current
     val latest by rememberUpdatedState(text)
     var visible by remember(requestId) { mutableStateOf(text.withoutTrailingHighSurrogate()) }
 
-    LaunchedEffect(requestId) {
-        val boundaries = BreakIterator.getCharacterInstance(Locale.ROOT)
+    LaunchedEffect(requestId, createBoundaries) {
+        val boundaries = createBoundaries()
         snapshotFlow { latest }.collect { incoming ->
             if (!incoming.startsWith(visible)) {
                 visible = incoming.withoutTrailingHighSurrogate()
                 return@collect
             }
-            var measured: String? = null
             while (visible.length < latest.length) {
                 withFrameNanos { }
                 val target = latest
@@ -180,11 +189,7 @@ internal fun rememberChatStreamText(requestId: String, text: String, isStreaming
                     visible = target.substring(0, end)
                     break
                 }
-                if (measured !== target) {
-                    boundaries.setText(target)
-                    measured = target
-                }
-                val cut = boundaries.following(visible.length + step - 1)
+                val cut = boundaries?.following(target, visible.length + step - 1) ?: end
                 visible = target.substring(0, cut.coerceAtMost(end))
             }
         }

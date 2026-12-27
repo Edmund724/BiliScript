@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
-import com.biliscript.android.model.ChatToolStep
+import com.biliscript.mobile.chat.ChatToolStep
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
 import com.biliscript.android.model.MobileSettings
