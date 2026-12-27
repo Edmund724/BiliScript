@@ -191,6 +191,7 @@ internal fun BilingualReader(
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     BiliStatusDot(search.status(cues.size), modifier = Modifier.weight(1f))
                                     SubtitleSearchCounter(search)
+                                    actions()
                                 }
                             }
                             SubtitleSearchBar(search, query, { query = it }, "搜索 ${cues.size} 条字幕", actions = actions)

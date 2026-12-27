@@ -138,6 +138,25 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testSubtitleExport() {
+        app.launchArguments = ["-OfflineSample"]
+        app.launch()
+        element("reader_subtitle_search").tap()
+        element("reader_subtitle_search").typeText("AI")
+        XCTAssertTrue(element("subtitle_search_match_count").label.contains("1/20"))
+        element("reader-actions").tap()
+        element("export").tap()
+        _ = element("export-srt")
+        _ = element("export-vtt")
+        element("export-txt").tap()
+        let save = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ OR label == %@", "Save to Files", "存储到“文件”")
+        ).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        capture("导出完整字幕")
+    }
+
+    @MainActor
     func testSummaryAndFollowUp() {
         app.launchArguments = ["-OfflineSample"]
         app.launch()

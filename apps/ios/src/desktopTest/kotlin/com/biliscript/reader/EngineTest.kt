@@ -1,6 +1,7 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.reader.formatTimestampSeconds
+import java.io.File
 import java.util.concurrent.Executors
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.filterNotNull
@@ -11,6 +12,46 @@ import org.junit.Test
 
 class EngineTest {
     private fun List<Cue>.content() = joinToString("") { it.content }.replace(Regex("\\s+"), "")
+
+    @Test fun exportFullTrackUsingWorkerFormats() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            suspend fun checkFormat(track: Transcript, extension: String): String {
+                val file = host.reader.subtitleFile(track, extension)
+                assertTrue(file.name.endsWith(".$extension"))
+                assertTrue(file.text.contains(track.cues.first().content))
+                assertTrue(file.text.endsWith(track.cues.last().content.trim()))
+                return file.text
+            }
+            suspend fun checkTrack(track: Transcript) {
+                val srt = checkFormat(track, "srt")
+                val vtt = checkFormat(track, "vtt")
+                val text = checkFormat(track, "txt")
+                assertEquals(track.cues.size, text.lines().size)
+                assertEquals(track.cues.size, srt.lines().count { " --> " in it })
+                assertEquals(track.cues.size, vtt.lines().count { " --> " in it })
+                assertTrue(srt.startsWith("1\n"))
+                assertTrue(vtt.startsWith("WEBVTT\n\n"))
+            }
+            val tracks = host.reader.open().tracks
+            checkTrack(tracks.first())
+            checkTrack(tracks.last())
+        }
+    }
+
+    @Test fun nativeWidgetPayloadUsesTheMobileWorker() = runBlocking {
+        val fixture = File("../../tests/fixtures/native-widgets/widget-contract.json").readText().asObject()
+        DesktopSession { yield() }.use { host ->
+            val clips = host.reader.parseWidgetPayload("clips", fixture.string("clips")).asObject()
+            assertEquals("clips", clips.string("kind"))
+            val item = clips.getValue("data").jsonObject.getValue("clips").jsonArray.single().jsonObject
+            assertEquals("精华", item.string("title"))
+            assertEquals(70.0, item.getValue("from").jsonPrimitive.double, 0.001)
+            assertEquals(125.0, item.getValue("to").jsonPrimitive.double, 0.001)
+            val invalid = host.reader.parseWidgetPayload("quiz", fixture.string("invalid")).asObject()
+            assertEquals("invalid", invalid.string("kind"))
+            assertTrue(invalid.getValue("lines").jsonArray.isNotEmpty())
+        }
+    }
 
     @Test fun overviewUsesSelectedTrackAndFeedsChapterContextToChat() = runBlocking {
         withTimeout(30_000) {

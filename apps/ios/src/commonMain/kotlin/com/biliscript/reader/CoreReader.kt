@@ -11,6 +11,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import kotlin.time.TimeSource
 
+internal data class SubtitleFile(val name: String, val text: String)
+
 internal interface ReaderSource {
     val link: String
     val model: ChatModel?
@@ -243,6 +245,44 @@ internal class CoreReader(
             result.getValue("body").cues().also { check(it.isNotEmpty()) }
         }
     }
+
+    suspend fun parseWidgetPayload(kind: String, source: String): String = mutex.withLock {
+        withContext(dispatcher) {
+            evaluate(buildJsonObject {
+                put("kind", kind)
+                put("source", source)
+            }, """
+                return JSON.stringify(biliscriptCore.parseNativeWidgetBlock(input.kind, input.source));
+            """)
+        }
+    }
+
+    suspend fun subtitleFile(track: Transcript, extension: String): SubtitleFile = mutex.withLock {
+        require(extension in listOf("srt", "vtt", "txt"))
+        withContext(dispatcher) {
+            val input = buildJsonObject {
+                put("track", track.code)
+                put("extension", extension)
+            }
+            val file = evaluate(input, """
+                const {clip} = session;
+                const track = loadedTracks.get(input.track);
+                const body = track ? track.body : clip.subtitleBody;
+                const language = track?.language || clip.selectedSubtitleLang || input.track;
+                const name = biliscriptCore.subtitleFileName({
+                    site:clip.site, title:clip.title, bvid:clip.bvid, uploadDate:clip.uploadDate || "",
+                    extension:input.extension, language, includeDateInFilename:true
+                });
+                const text = biliscriptCore.renderSubtitleBatch({
+                    extension:input.extension, body, offset:0, includeTimestampInBody:true
+                });
+                return JSON.stringify({name, text});
+            """).asObject()
+            output = null
+            SubtitleFile(file.string("name"), file.string("text").also { check(it.isNotBlank()) })
+        }
+    }
+
 
     override suspend fun summarize(track: Transcript, emit: (String) -> Unit): Overview? {
         var result: Overview? = null

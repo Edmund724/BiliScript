@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
@@ -28,6 +29,7 @@ internal fun ReaderApp(
     reading: ReadingState? = null,
     onBack: (() -> Unit)? = null,
     onModels: (() -> Unit)? = null,
+    export: (suspend (Transcript, String) -> Unit)? = null,
     share: ((String) -> Unit)? = null
 ) {
     var video by remember(reader, prepared) { mutableStateOf(prepared) }
@@ -60,7 +62,7 @@ internal fun ReaderApp(
             )
         } else {
             CompositionLocalProvider(LocalReadingFont provides { readingFont }) {
-                Workspace(reader, clip, reading, onBack, onModels, share)
+                Workspace(reader, clip, reading, onBack, onModels, export, share)
             }
         }
     }
@@ -73,6 +75,7 @@ private fun Workspace(
     reading: ReadingState?,
     onBack: (() -> Unit)?,
     onModels: (() -> Unit)?,
+    export: (suspend (Transcript, String) -> Unit)?,
     share: ((String) -> Unit)?
 ) {
     val tracks = remember(video) { video.tracks.toMutableStateList() }
@@ -96,11 +99,13 @@ private fun Workspace(
             dismissButton = { TextButton(onClick = { prompt.decision.complete(false) }) { Text("取消") } }
         )
     }
+    var exporting by remember { mutableStateOf(false) }
+    var exportFailed by remember(track) { mutableStateOf(false) }
     var switching by remember { mutableStateOf(false) }
     var trackError by remember { mutableStateOf<String?>(null) }
     suspend fun switch(code: String) {
         val target = tracks.indexOfFirst { it.code == code }
-        if (switching || chat.generating || target < 0 || target == active) return
+        if (switching || exporting || chat.generating || target < 0 || target == active) return
         switching = true
         trackError = null
         try {
@@ -120,6 +125,8 @@ private fun Workspace(
 
     Column(Modifier.fillMaxSize()) {
         when {
+            exporting -> BiliStatusDot("正在导出字幕…")
+            exportFailed -> BiliStatusDot("导出字幕失败，请重试。", tone = BiliStatusTone.WARN)
             switching -> BiliStatusDot("正在读取字幕…")
             trackError != null -> BiliStatusDot(trackError.orEmpty(), tone = BiliStatusTone.WARN)
             notes?.failed == true -> BiliStatusDot("无法保存本轨记录，请检查本机存储。", tone = BiliStatusTone.WARN)
@@ -129,7 +136,7 @@ private fun Workspace(
             title = video.title,
             language = track.code,
             cues = track.cues,
-            canSwitch = !chat.generating && !switching,
+            canSwitch = !chat.generating && !switching && !exporting,
             onSwitch = { code -> scope.launch { switch(code) } },
             tracks = choices,
             jump = jump,
@@ -144,10 +151,26 @@ private fun Workspace(
             onLongPress = notes?.let { state -> { index: Int -> state.toggle(track.cues[index]) } },
             onBack = onBack,
             actions = {
-                if (share != null && track.cues.any { it.content.isNotBlank() }) {
-                    BiliSecondaryButton(
-                        "发给 AI", { share(video.summaryText(track)) },
-                        modifier = Modifier.testTag("share"), minHeight = BiliScriptTouchMin
+                if (share != null || export != null) {
+                    SubtitleActions(
+                        enabled = !switching && !exporting,
+                        canExport = export != null && !chat.generating,
+                        onShare = share?.let { action -> { action(video.summaryText(track)) } },
+                        onExport = { format ->
+                            scope.launch {
+                                exportFailed = false
+                                exporting = true
+                                try {
+                                    checkNotNull(export)(track, format)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    exportFailed = true
+                                } finally {
+                                    exporting = false
+                                }
+                            }
+                        }
                     )
                 }
             },
@@ -165,5 +188,49 @@ private fun Workspace(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun SubtitleActions(
+    enabled: Boolean,
+    canExport: Boolean,
+    onShare: (() -> Unit)?,
+    onExport: (String) -> Unit
+) {
+    val focus = LocalFocusManager.current
+    var expanded by remember { mutableStateOf(false) }
+    var formats by remember { mutableStateOf(false) }
+    Box {
+        TextButton(
+            onClick = {
+                focus.clearFocus()
+                expanded = true
+            },
+            modifier = Modifier.testTag("reader-actions"),
+            enabled = enabled
+        ) { Text("更多") }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            if (onShare != null) {
+                DropdownMenuItem(text = { Text("发给 AI") }, modifier = Modifier.testTag("share"), onClick = {
+                    expanded = false
+                    onShare()
+                })
+            }
+            DropdownMenuItem(text = { Text("导出字幕") }, modifier = Modifier.testTag("export"),
+                enabled = canExport, onClick = {
+                    expanded = false
+                    formats = true
+                })
+        }
+        DropdownMenu(formats, onDismissRequest = { formats = false }) {
+            listOf("srt", "vtt", "txt").forEach { format ->
+                DropdownMenuItem(text = { Text(format.uppercase()) }, modifier = Modifier.testTag("export-$format"),
+                    onClick = {
+                        formats = false
+                        onExport(format)
+                    })
+            }
+        }
     }
 }

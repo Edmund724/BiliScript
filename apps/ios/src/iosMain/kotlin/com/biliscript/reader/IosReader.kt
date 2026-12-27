@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
+
 package com.biliscript.reader
 
 import androidx.compose.foundation.background
@@ -10,8 +12,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.uikit.LocalUIViewController
 import androidx.compose.ui.window.ComposeUIViewController
 import com.biliscript.mobile.sample.SampleTheme
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.*
-import platform.Foundation.NSProcessInfo
+import platform.Foundation.*
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
@@ -137,17 +141,20 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
     ComposeUIViewController {
         val controller = LocalUIViewController.current
         var sharing by remember { mutableStateOf(false) }
-        val share: (String) -> Unit = { text ->
-            if (!sharing && controller.presentedViewController == null) {
-                val sheet = UIActivityViewController(listOf(text), applicationActivities = null)
-                sheet.popoverPresentationController?.sourceView = controller.view
-                sheet.completionWithItemsHandler = { _, completed, _, _ ->
-                    sharing = false
-                    if (completed && sharedLink != null) entry.finishShare()
-                }
-                sharing = true
-                controller.presentViewController(sheet, animated = true, completion = null)
+        fun present(item: Any, cleanup: () -> Unit = {}) {
+            check(!sharing && controller.presentedViewController == null && controller.view.window != null)
+            val sheet = UIActivityViewController(listOf(item), applicationActivities = null)
+            sheet.popoverPresentationController?.sourceView = controller.view
+            sheet.completionWithItemsHandler = { _, completed, _, _ ->
+                cleanup()
+                sharing = false
+                if (completed && sharedLink != null) entry.finishShare()
             }
+            sharing = true
+            controller.presentViewController(sheet, animated = true, completion = null)
+        }
+        val share: (String) -> Unit = { text ->
+            if (!sharing && controller.presentedViewController == null && controller.view.window != null) present(text)
         }
         val scope = rememberCoroutineScope()
         val flow = remember { VideoFlow(entry, scope, share) }
@@ -171,6 +178,9 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     reading = reading,
                     onBack = if (offline) null else flow::close,
                     onModels = { settings = true },
+                    export = { track, format ->
+                        shareFile(session.reader.subtitleFile(track, format), ::present)
+                    },
                     share = share
                 )
             } else {
@@ -199,3 +209,23 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
         }
     }
+
+private suspend fun shareFile(file: SubtitleFile, present: (Any, () -> Unit) -> Unit) {
+    require(file.name.isNotBlank() && '/' !in file.name && '\\' !in file.name)
+    val manager = NSFileManager.defaultManager
+    val directory = checkNotNull(manager.temporaryDirectory.URLByAppendingPathComponent(NSUUID().UUIDString))
+    val url = checkNotNull(directory.URLByAppendingPathComponent(file.name))
+    fun remove() { manager.removeItemAtURL(directory, error = null) }
+    try {
+        withContext(Dispatchers.Default) {
+            check(manager.createDirectoryAtURL(directory, false, null, null))
+            val bytes = file.text.encodeToByteArray()
+            val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
+            check(data.writeToURL(url, atomically = true))
+        }
+        present(url, ::remove)
+    } catch (e: Exception) {
+        remove()
+        throw e
+    }
+}
