@@ -79,6 +79,10 @@ internal fun ReaderApp(
     }
 }
 
+private enum class Page(val tag: String, val label: String) {
+    Captions("reader-tab", "字幕"), Summary("summary-tab", "总结"), Chat("chat-tab", "对话")
+}
+
 @Composable
 private fun Workspace(
     reader: Reader, video: Video, logo: ImageBitmap, share: ((String) -> Unit)?, reading: ReadingState?
@@ -100,7 +104,16 @@ private fun Workspace(
     val chat = chats.getOrPut(track.code) { ChatState(reader, scope, track, notes) }
     val list = key(track,query) { rememberLazyListState(if (query.isEmpty()) selected else 0) }
     val focus = LocalFocusManager.current
-    var showChat by remember { mutableStateOf(!reader.sample) }
+    var page by remember { mutableStateOf(if (reader.sample) Page.Captions else Page.Chat) }
+    var jumpTo by remember(track) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(jumpTo, list) {
+        val index = jumpTo ?: return@LaunchedEffect
+        if (query.isEmpty()) {
+            selected = index
+            list.scrollToItem(index)
+            jumpTo = null
+        }
+    }
 
     suspend fun switchTrack(index: Int) {
         val next = tracks[index]
@@ -132,25 +145,25 @@ private fun Workspace(
             if (notes?.failed == true) Text("本机阅读记录读写失败，请检查存储空间。", color = MaterialTheme.colorScheme.error)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (failed) Text("这条字幕加载失败，请重新选择。", color = muted)
-            if (compact) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    listOf("字幕",if (chat.busy) "对话 · 接收中" else "对话").forEachIndexed { i, label ->
-                        val active = showChat == (i == 1)
-                        Column(Modifier.weight(1f).testTag(if (i == 0) "reader-tab" else "chat-tab")
-                            .clickable(role = Role.Tab) { focus.clearFocus(); showChat = i == 1 },
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(label,Modifier.padding(vertical = 10.dp),fontWeight = FontWeight.SemiBold,
-                                color = if (active) blue else muted)
-                            Box(Modifier.height(3.dp).width(44.dp).background(if (active) blue else Color.Transparent,radius))
-                        }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                val tabs = if (compact) Page.entries else listOf(Page.Summary, Page.Chat)
+                tabs.forEach { tab ->
+                    val active = tab == page || (!compact && page == Page.Captions && tab == Page.Chat)
+                    val running = (tab == Page.Chat && chat.busy) || (tab == Page.Summary && chat.summarizing)
+                    Column(Modifier.weight(1f).testTag(tab.tag)
+                        .clickable(role = Role.Tab) { focus.clearFocus(); page = tab },
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(tab.label + if (running) "…" else "", Modifier.padding(vertical = 10.dp),
+                            fontWeight = FontWeight.SemiBold, color = if (active) blue else muted)
+                        Box(Modifier.height(3.dp).width(44.dp).background(if (active) blue else Color.Transparent,radius))
                     }
                 }
             }
             HorizontalDivider(color = stroke)
             Row(Modifier.weight(1f)) {
-                if (!compact || !showChat) {
+                if (!compact || page == Page.Captions) {
                     Column(Modifier.weight(0.56f).fillMaxHeight().padding(horizontal = if (compact) 16.dp else 24.dp)) {
-                        TrackSelector(video, track, compact, enabled = !chat.busy && !loading) { index ->
+                        TrackSelector(video, track, compact, enabled = !chat.generating && !loading) { index ->
                             scope.launch(start = CoroutineStart.UNDISPATCHED) { switchTrack(index) }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -176,7 +189,22 @@ private fun Workspace(
                     }
                 }
                 if (!compact) VerticalDivider(color = stroke)
-                if ((!compact || showChat) && !loading) chat.Chat(selected,compact,Modifier.weight(0.44f))
+                if (!loading && page == Page.Summary) {
+                    key(track) {
+                        chat.Summary(Modifier.weight(0.44f), jump = { seconds ->
+                            val index = track.indexAt(seconds)
+                            reading?.select(track, index)
+                            search.clearText()
+                            jumpTo = index
+                            if (compact) page = Page.Captions
+                        }, followUp = { question ->
+                            page = Page.Chat
+                            chat.ask(question, selected)
+                        })
+                    }
+                } else if (!loading && (!compact || page == Page.Chat)) {
+                    chat.Chat(selected, compact, Modifier.weight(0.44f))
+                }
             }
         }
     }

@@ -71,6 +71,27 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testSummaryAndFollowUp() {
+        app.launchArguments = ["-OfflineSample"]
+        app.launch()
+        element("search").tap()
+        element("search").typeText("AI")
+        element("summary-tab").tap()
+        element("summarize").tap()
+        XCTAssertTrue(element("summary-text").label.contains("AI 幻觉"))
+        capture("总结和章节")
+        element("chapter-1").tap()
+        XCTAssertTrue(element("count").label.contains("69 段"))
+        element("chat-tab").tap()
+        XCTAssertFalse(element("selected").label.contains("0:00"))
+        element("summary-tab").tap()
+        element("suggestion-0").tap()
+        _ = element("answer-0")
+        _ = element("send")
+        XCTAssertTrue(element("answer-0").label.contains("幻觉"))
+    }
+
+    @MainActor
     func testSwitchTrackStopAndRetry() {
         app.launchArguments = ["-OfflineSample", "-PauseFirstReply"]
         app.launch()

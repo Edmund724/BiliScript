@@ -88,6 +88,16 @@ internal class Replay(
         }
     }
 
+    fun prepareOverview(track: Transcript) {
+        trackCode = track.code
+        answer = """
+            {"summary":"离线样本讨论了 AI 幻觉与核实信息的方法。","chapters":[
+                {"title":"AI 幻觉","timestamp":"0:00","timestampSeconds":0,"summary":"模型可能生成错误信息。"},
+                {"title":"核实信息","timestamp":"1:00","timestampSeconds":60,"summary":"需要核对原始来源。"}
+            ],"questions":["如何识别幻觉？","如何核实来源？"]}
+        """.trimIndent()
+    }
+
     private fun model(body: ByteArray): Response {
         replyNumber++
         val request = body.decodeToString().asObject()

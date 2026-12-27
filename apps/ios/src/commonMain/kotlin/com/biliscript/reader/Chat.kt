@@ -32,18 +32,56 @@ internal class ChatState(
         private set
     var busy by mutableStateOf(false)
         private set
+    var overview by mutableStateOf(notes?.overview)
+        private set
+    var summarizing by mutableStateOf(false)
+        private set
+    var preview by mutableStateOf("")
+        private set
+    var summaryError by mutableStateOf<String?>(null)
+        private set
+    val generating get() = busy || summarizing
 
     fun stop() = reader.stop()
 
+    fun summarize() {
+        if (generating || !reader.configured) return
+        summarizing = true
+        summaryError = null
+        preview = ""
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val updates = Channel<String>(Channel.CONFLATED)
+            val stream = launch { for (text in updates) preview = text }
+            try {
+                val result = reader.summarize(track) { updates.trySend(it) }
+                if (result == null) {
+                    summaryError = "已停止生成。"
+                } else {
+                    overview = result
+                    notes?.saveOverview(result)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                summaryError = "总结失败，请检查网络和模型设置后重试。"
+            } finally {
+                updates.close()
+                stream.cancel()
+                summarizing = false
+                preview = ""
+            }
+        }
+    }
+
     fun ask(raw: String, at: Int) {
         val question = raw.trim()
-        if (busy || question.isEmpty()) return
+        if (generating || !reader.configured || question.isEmpty()) return
         val row = turns.size
         val previous = turns.toList()
         turns.add(Turn(question, track.cues[at].start))
         busy = true
         error = null
-        draft.clearText()
+        if (raw == draft.text.toString()) draft.clearText()
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val events = Channel<String>(Channel.UNLIMITED)
             val stream = launch {
@@ -53,7 +91,7 @@ internal class ChatState(
                 }
             }
             try {
-                val done = reader.ask(question,track, at,previous) { events.trySend(it) }
+                val done = reader.ask(question, track, at, previous, overview) { events.trySend(it) }
                 events.close()
                 stream.join()
                 turns[row] = turns[row].copy(stopped = !done)
@@ -88,14 +126,13 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
             if (turns.isEmpty() && reader.sample) {
                 Text("输入关键词查找原文，或查看所选字幕的上下文。回答来自离线样本。",color = muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Action("查找 AI","example",true) { ask("查找 AI",selected) }
+                    Action("查找 AI","example",!generating) { ask("查找 AI",selected) }
                     val example = if (track.code == "zh") "幻觉" else "hallucination"
-                    Action("查找 " + example,"topic",true) { ask(example,selected) }
+                    Action("查找 " + example,"topic",!generating) { ask(example,selected) }
                 }
             }
             if (turns.isEmpty() && !reader.sample && reader.configured) {
                 Text("发送问题时，会将当前语言的字幕和对话发送给你配置的模型服务。", color = muted)
-                Action("总结视频", "summarize", true) { ask("请总结这个视频，标出关键时间点。", selected) }
             }
             turns.forEachIndexed { i,turn ->
                 Text(turn.question,Modifier.align(Alignment.End).background(tint,radius)
@@ -108,7 +145,7 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
                 if (turn.stopped) {
                     Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("已停止",color = muted,fontSize = 13.sp)
-                        Action("重试","retry-" + i,!busy && reader.configured) {
+                        Action("重试","retry-" + i,!generating && reader.configured) {
                             ask(turn.question, track.indexAt(turn.seconds))
                         }
                     }
@@ -123,9 +160,9 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
         Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
             Text("已选 " + clock(track.cues[selected].start),Modifier.weight(1f).testTag("selected"),
                 fontSize = 13.sp,color = muted,style = LocalTextStyle.current.merge(numbers))
-            Text("查看上下文",Modifier.testTag("context").clickable(enabled = !busy,role = Role.Button) {
+            Text("查看上下文",Modifier.testTag("context").clickable(enabled = !generating,role = Role.Button) {
                 ask("查看 " + clock(track.cues[selected].start) + " 附近的字幕",selected)
-            }.padding(vertical = 12.dp),fontSize = 14.sp,color = if (busy) muted else blue)
+            }.padding(vertical = 12.dp),fontSize = 14.sp,color = if (generating) muted else blue)
         }
         Row(Modifier.fillMaxWidth().background(Color.White,radius).border(1.dp,stroke,radius)
             .padding(start = 16.dp,top = 8.dp,bottom = 8.dp,end = 8.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -133,9 +170,60 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
                 Modifier.weight(1f).testTag("question")) { ask(draft.text.toString(),selected) }
             Spacer(Modifier.width(8.dp))
             if (busy) Action("停止","stop",true,primary = true) { stop() }
-            else Action("发送","send",draft.text.isNotBlank(),primary = true) { ask(draft.text.toString(),selected) }
+            else Action("发送","send",!generating && draft.text.isNotBlank(),primary = true) { ask(draft.text.toString(),selected) }
         }
         Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
+    }
+}
+
+@Composable
+internal fun ChatState.Summary(modifier: Modifier, jump: (Double) -> Unit, followUp: (String) -> Unit) {
+    val result = overview
+    Column(modifier.fillMaxHeight().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(track.label, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+            if (summarizing) {
+                TextButton(onClick = ::stop, modifier = Modifier.testTag("stop-summary")) { Text("停止") }
+            } else if (reader.configured && result != null) {
+                TextButton(onClick = ::summarize, enabled = !busy) { Text("重新生成") }
+            }
+        }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            summaryError?.let { Text(it, color = muted) }
+            when {
+                summarizing -> {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(preview.ifBlank { "正在生成总结和章节…" })
+                }
+                result == null && !reader.configured -> Text("点右上角「模型」配置总结服务。", color = muted)
+                result == null -> {
+                    Text(if (reader.sample) "使用离线样本演示总结和章节。"
+                        else "生成时会将当前语言的字幕发送给你配置的模型服务。", color = muted)
+                    Action(if (summaryError == null) "生成总结和章节" else "重试", "summarize", !busy, true, ::summarize)
+                }
+                else -> {
+                    if (result.incomplete) Text("部分内容未生成，可重新生成。", color = muted)
+                    if (result.summary.isNotBlank()) {
+                        SelectionContainer { Text(result.summary, Modifier.testTag("summary-text")) }
+                    }
+                    result.chapters.forEachIndexed { index, chapter ->
+                        HorizontalDivider(color = stroke)
+                        Column(Modifier.fillMaxWidth().testTag("chapter-" + index)
+                            .clickable(role = Role.Button) { jump(chapter.seconds) }.padding(vertical = 6.dp)) {
+                            Text(clock(chapter.seconds) + "   " + chapter.title, color = blue, fontWeight = FontWeight.Bold)
+                            if (chapter.summary.isNotBlank()) Text(chapter.summary, Modifier.padding(top = 6.dp))
+                        }
+                    }
+                    if (reader.configured && result.questions.isNotEmpty()) {
+                        Text("继续提问", fontWeight = FontWeight.Bold)
+                        result.questions.forEachIndexed { index, question ->
+                            Action(question, "suggestion-" + index, !busy) { followUp(question) }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

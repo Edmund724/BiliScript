@@ -6,7 +6,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EngineTest {
+    @Test fun overviewUsesSelectedTrackAndFeedsChapterContextToChat() = runBlocking {
+        withTimeout(30000) {
+            DesktopSession { yield() }.use { host ->
+                for (track in host.reader.open().tracks) {
+                    val previews = mutableListOf<String>()
+                    val result = checkNotNull(host.reader.summarize(track) { previews.add(it) })
+                    assertTrue(previews.any { it.isNotEmpty() })
+                    assertEquals("离线样本讨论了 AI 幻觉与核实信息的方法。", result.summary)
+                    assertEquals(listOf(0.0, 60.0), result.chapters.map { it.seconds })
+                    assertEquals(listOf("如何识别幻觉？", "如何核实来源？"), result.questions)
+                    assertTrue(host.reader.ask(result.questions.first(), track, 0, overview = result) {})
+                    assertTrue(host.replay.messages.toString().contains("核实信息"))
+                    assertTrue(host.replay.idle)
+                }
+            }
+        }
+    }
+
     private fun List<Cue>.content() = joinToString("") { it.text }.replace(Regex("\\s+"), "")
+
+    @Test fun cancelSummaryAndGenerateAgain() = runBlocking {
+        withTimeout(30000) {
+            DesktopSession { yield() }.use { host ->
+                val track = host.reader.open().tracks.first()
+                assertNull(host.reader.summarize(track) { host.reader.stop() })
+                assertTrue(host.replay.idle)
+                assertNotNull(host.reader.summarize(track) {})
+            }
+        }
+    }
 
     @Test fun retryDoesNotInheritFirstReplyPause() = runBlocking {
         withTimeout(30000) {

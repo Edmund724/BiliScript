@@ -14,6 +14,20 @@ internal data class Video(
 )
 internal data class Turn(val question: String, val seconds: Double, val answer: String = "", val stopped: Boolean = false)
 
+internal data class Chapter(val seconds: Double, val title: String, val summary: String)
+
+internal class Overview(val analysis: JsonObject) {
+    val summary = analysis.string("summary")
+    val chapters = analysis.getValue("chapters").jsonArray.map {
+        val chapter = it.jsonObject
+        Chapter(chapter.getValue("from").jsonPrimitive.double, chapter.string("title"), chapter.string("summary"))
+    }
+    val questions = analysis["questions"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
+    val incomplete = analysis["summaryFailed"]?.jsonPrimitive?.boolean == true ||
+        !analysis["failedRanges"]?.jsonArray.isNullOrEmpty() ||
+        analysis.getValue("chapters").jsonArray.any { it.jsonObject["missingSummary"]?.jsonPrimitive?.boolean == true }
+}
+
 internal fun Transcript.indexAt(seconds: Double) =
     cues.indexOfLast { it.start <= seconds }.coerceAtLeast(0)
 internal class SubtitleUnavailable(message: String) : Exception(message)
@@ -40,8 +54,10 @@ internal interface Reader {
     val configured: Boolean
     suspend fun open(): Video
     suspend fun loadTrack(id: String): List<Cue>
+    suspend fun summarize(track: Transcript, emit: (String) -> Unit): Overview?
     suspend fun ask(
-        question: String, track: Transcript, index: Int, history: List<Turn> = emptyList(), emit: (String) -> Unit
+        question: String, track: Transcript, index: Int, history: List<Turn> = emptyList(),
+        overview: Overview? = null, emit: (String) -> Unit
     ): Boolean
     fun stop()
 }

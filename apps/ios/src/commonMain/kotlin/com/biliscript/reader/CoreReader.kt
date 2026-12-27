@@ -33,8 +33,7 @@ internal class CoreReader(
     private val active = MutableStateFlow<CompletableDeferred<Boolean>?>(null)
     private var request = 0
     private var clipKey = ""
-    private var receive: ((String) -> Unit)? = null
-    private var finished = false
+    private var receive: ((JsonObject) -> Unit)? = null
     private var runtime: QuickJs? = null
     private var input = ""
     private var output: String? = null
@@ -65,12 +64,7 @@ internal class CoreReader(
         js.function("__aiEvent") { args ->
             val message = (args.single() as String).asObject()
             check(message.string("requestId") == "ask-" + request && message.string("clipKey") == clipKey)
-            val event = message.getValue("event").jsonObject
-            when (event.string("type")) {
-                "token" -> checkNotNull(receive)(event.string("data"))
-                "done" -> finished = true
-                "error" -> failure = event.toString()
-            }
+            checkNotNull(receive)(message)
             Unit
         }
         storage.bind(js)
@@ -168,8 +162,57 @@ internal class CoreReader(
         }
     }
 
+    override suspend fun summarize(track: Transcript, emit: (String) -> Unit): Overview? {
+        var result: Overview? = null
+        val preview = StringBuilder()
+        val done = generate(track, {
+            if (source is Replay) source.prepareOverview(track)
+            put("kind", "overview")
+        }) { message ->
+            when (message.string("type")) {
+                "overview-delta" -> {
+                    if (message["reset"]?.jsonPrimitive?.boolean == true) preview.clear()
+                    preview.append(message.string("text"))
+                    emit(preview.toString())
+                }
+                "overview-ready" -> result = Overview(message.getValue("analysis").jsonObject)
+            }
+        }
+        return if (done) checkNotNull(result) else null
+    }
+
     override suspend fun ask(
-        question: String, track: Transcript, index: Int, history: List<Turn>, emit: (String) -> Unit
+        question: String, track: Transcript, index: Int, history: List<Turn>,
+        overview: Overview?, emit: (String) -> Unit
+    ): Boolean {
+        var finished = false
+        val done = generate(track, {
+            if (source is Replay) source.prepare(question, track, index)
+            put("kind", "chat")
+            put("question", question)
+            overview?.let { put("overview", it.analysis) }
+            putJsonArray("history") {
+                history.filterNot { it.stopped }.forEach { turn ->
+                    addJsonObject { put("role","user"); put("content",turn.question) }
+                    addJsonObject { put("role","assistant"); put("content",turn.answer) }
+                }
+            }
+        }) { message ->
+            if (message.string("type") == "chat") {
+                val event = message.getValue("event").jsonObject
+                when (event.string("type")) {
+                    "token" -> emit(event.string("data"))
+                    "done" -> finished = true
+                    "error" -> failure = event.toString()
+                }
+            }
+        }
+        check(!done || finished) { "缺少对话结束事件" }
+        return done
+    }
+
+    private suspend fun generate(
+        track: Transcript, task: JsonObjectBuilder.() -> Unit, onEvent: (JsonObject) -> Unit
     ): Boolean {
         val signal = CompletableDeferred<Boolean>()
         check(active.compareAndSet(null,signal)) { "正在生成回答" }
@@ -177,32 +220,29 @@ internal class CoreReader(
             return mutex.withLock {
                 withContext(dispatcher) {
                     request++
-                    receive = emit
-                    finished = false
+                    receive = onEvent
                     val model = checkNotNull(source.model)
-                    if (source is Replay) source.prepare(question, track, index)
                     val status = evaluate(buildJsonObject {
                         put("baseUrl", model.baseUrl)
                         put("model", model.name)
                         put("requestId", "ask-" + request)
-                        put("question", question)
                         put("track", track.code)
-                        putJsonArray("history") {
-                            history.filterNot { it.stopped }.forEach { turn ->
-                                addJsonObject { put("role","user"); put("content",turn.question) }
-                                addJsonObject { put("role","assistant"); put("content",turn.answer) }
-                            }
-                        }
+                        task()
                     }, """
                         const {clipKey, clip} = session;
                         if (!conversations.has(input.track)) conversations.set(input.track, __winterUuid());
-                        const task = {
+                        const task = input.kind === "overview" ? {
+                            kind:"overview", requestId:input.requestId, clipKey, forceRefresh:true,
+                            sections:{summary:true,chapters:true}
+                        } : {
                             kind:"chat", requestId:input.requestId, clipKey, conversationId:conversations.get(input.track),
+                            displayedOverview:input.overview,
                             messages:[...input.history,{role:"user",content:input.question}]
                         };
                         const config = {
                             provider:{baseUrl:input.baseUrl, model:input.model, apiKey:"native", protocol:"openai"},
-                            settings:{summaryIncludeDanmaku:false,autoGenerateQuestions:false}, searchProviders:[]
+                            settings:{summaryIncludeDanmaku:false,summaryIncludeComments:false,
+                                autoGenerateQuestions:input.kind === "overview"}, searchProviders:[]
                         };
                         let stopped = false;
                         __aiWaitStop().then(cancel => {
@@ -224,7 +264,6 @@ internal class CoreReader(
                             __aiComplete();
                         }
                     """)
-                    check(status == "stopped" || finished) { "缺少对话结束事件" }
                     status == "done"
                 }
             }
