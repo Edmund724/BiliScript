@@ -32,10 +32,32 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+// 视频切换时只保留当前窗口的未发送内容，不延长网络请求和 QuickJS 的寿命。
+internal class ReaderDrafts {
+    private val saved = mutableMapOf<Pair<String, String>, ConversationDraft>()
+
+    fun leave(page: ReaderSessionState) {
+        page.chats.forEach { (track, chat) ->
+            if (chat.draft.isNotEmpty() || chat.quote != null) {
+                saved[page.video.clipKey to track] = chat.captureDraft()
+            }
+        }
+    }
+
+    fun restore(clip: String, chat: ChatState) {
+        saved.remove(clip to chat.track.code)?.let(chat::restoreDraft)
+    }
+
+    fun forget(clip: String) {
+        saved.keys.removeAll { it.first == clip }
+    }
+}
+
 internal class ReaderSessionState(
     val video: Video,
     val reading: ReadingState?,
-    val scope: CoroutineScope
+    val scope: CoroutineScope,
+    val drafts: ReaderDrafts? = null
 ) {
     val tracks = video.tracks.toMutableStateList()
     var active by mutableIntStateOf(0)
@@ -128,7 +150,9 @@ private fun Workspace(
     val scope = rememberCoroutineScope()
     val notes = reading?.notes(track)
     val elapsed = LocalElapsedRealtime.current
-    val chat = state.chats.getOrPut(track.code) { ChatState(reader, state.scope, track, notes, elapsed) }
+    val chat = state.chats.getOrPut(track.code) {
+        ChatState(reader, state.scope, track, notes, elapsed).also { state.drafts?.restore(video.clipKey, it) }
+    }
     val translation = chat.translation
     LaunchedEffect(translation, reader.translationProfile) { translation.configure() }
     val display = translation.display

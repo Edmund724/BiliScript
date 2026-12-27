@@ -246,6 +246,58 @@ class DesktopTest {
         }
     }
 
+    @Test fun videoDraftsAndQuotesStayWithTheirPartAndTrackUntilDeletion() {
+        DesktopSession { yield() }.use { host ->
+            val first = runBlocking { host.reader.open() }
+            val second = first.copy(clipKey = "other-part")
+            val drafts = ReaderDrafts()
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                var current by mutableStateOf<Video?>(first)
+                setContent {
+                    val scope = rememberCoroutineScope()
+                    current?.let { clip ->
+                        val page = remember(clip) { ReaderSessionState(clip, null, scope, drafts) }
+                        ReaderApp(host.reader, retained = page, copy = {}, onBack = {
+                            drafts.leave(page)
+                            current = null
+                        })
+                    }
+                }
+                onNodeWithTag("subtitle_cue_body_0").performClick()
+                onNodeWithTag("subtitle_action_ask_ai").performClick()
+                onNodeWithTag("question").performTextInput("第一集中文")
+                onNodeWithTag("en").performClick()
+                onNodeWithTag("question").performTextInput("第一集英文")
+                onNodeWithTag("reader_chat_quote_banner").assertDoesNotExist()
+                onNodeWithTag("reader-back").performClick()
+                runOnIdle { current = second }
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("question").assert(!hasText("第一集中文"))
+                onNodeWithTag("reader_chat_quote_banner").assertDoesNotExist()
+                onNodeWithTag("question").performTextInput("第二集草稿")
+                onNodeWithTag("reader-back").performClick()
+                runOnIdle { current = first }
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("question").assertTextContains("第一集中文")
+                onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
+                onNodeWithTag("en").performClick()
+                onNodeWithTag("question").assertTextContains("第一集英文")
+                onNodeWithTag("reader-back").performClick()
+                runOnIdle {
+                    drafts.forget(first.clipKey)
+                    current = first
+                }
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("question").assert(!hasText("第一集中文"))
+                onNodeWithTag("reader_chat_quote_banner").assertDoesNotExist()
+                onNodeWithTag("reader-back").performClick()
+                runOnIdle { current = second }
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("question").assertTextContains("第二集草稿")
+            }
+        }
+    }
+
     @Test fun returningHomeRetainsTheActiveTrackDraftAndAnswer() {
         val frames = Channel<Unit>(2)
         frames.trySend(Unit)

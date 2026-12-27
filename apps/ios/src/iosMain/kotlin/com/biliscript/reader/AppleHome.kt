@@ -101,7 +101,7 @@ internal fun AppleHome(
             onToggleFavorite = { clip -> archive.toggleFavorite(clip); syncShelf() },
             onRemoveRecent = { clip -> archive.hideRecent(clip); syncShelf() },
             onDelete = { clip ->
-                if (flow.session?.video?.clipKey == clip) flow.close()
+                flow.forgetVideo(clip)
                 archive.deleteVideo(clip)
                 syncShelf()
             }

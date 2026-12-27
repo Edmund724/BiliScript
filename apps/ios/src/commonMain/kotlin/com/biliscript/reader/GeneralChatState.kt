@@ -1,7 +1,6 @@
 package com.biliscript.reader
 
 import androidx.compose.runtime.*
-import com.biliscript.mobile.chat.ChatQuoteAttachment
 import kotlinx.coroutines.*
 import kotlin.uuid.Uuid
 
@@ -41,8 +40,7 @@ internal class GeneralChatState(
 internal class GeneralConversations(
     val reader: CoreReader, private val scope: CoroutineScope, private val elapsed: () -> Long
 ) {
-    private data class Draft(val text: String, val quote: ChatQuoteAttachment?, val index: Int, val offset: Int)
-    private val drafts = mutableMapOf<String, Draft>()
+    private val drafts = mutableMapOf<String, ConversationDraft>()
     private fun blank() = GeneralChatState(reader, scope, elapsed, Uuid.random().toString(), TurnHistory())
     private var pending: GeneralChatState? = null
     var current by mutableStateOf(blank())
@@ -79,9 +77,7 @@ internal class GeneralConversations(
             pending = chat
             return
         }
-        drafts[chat.id] = Draft(
-            chat.draft, chat.quote, chat.scroll.firstVisibleItemIndex, chat.scroll.firstVisibleItemScrollOffset
-        )
+        drafts[chat.id] = chat.captureDraft()
     }
 
     private fun canSwitch(): Boolean {
@@ -112,11 +108,7 @@ internal class GeneralConversations(
             }
             leaveCurrent()
             current = GeneralChatState(reader, scope, elapsed, id, history).also { next ->
-                drafts.remove(id)?.let { previous ->
-                    next.draft = previous.text
-                    next.quote = previous.quote
-                    next.scroll.requestScrollToItem(previous.index, previous.offset)
-                }
+                drafts.remove(id)?.let(next::restoreDraft)
             }
         } catch (e: CancellationException) {
             throw e

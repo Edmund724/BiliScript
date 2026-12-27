@@ -11,6 +11,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.serialization.json.JsonObject
 
+internal data class ConversationDraft(
+    val text: String, val quote: ChatQuoteAttachment?, val index: Int, val offset: Int
+)
+
 internal abstract class ConversationState(
     val reader: Reader,
     protected val scope: CoroutineScope,
@@ -31,6 +35,16 @@ internal abstract class ConversationState(
     open val generating get() = busy
     private var reply: Job? = null
     private var stopping = false
+
+    fun captureDraft() = ConversationDraft(
+        draft, quote, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset
+    )
+
+    fun restoreDraft(previous: ConversationDraft) {
+        draft = previous.text
+        quote = previous.quote
+        scroll.requestScrollToItem(previous.index, previous.offset)
+    }
 
     fun stop() {
         if (busy) stopping = true

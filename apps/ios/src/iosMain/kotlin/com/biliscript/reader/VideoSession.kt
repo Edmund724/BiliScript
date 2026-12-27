@@ -6,7 +6,7 @@ import kotlinx.coroutines.channels.Channel
 import platform.Foundation.NSProcessInfo
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
-internal class VideoSession(val link: String?, parent: CoroutineScope) {
+internal class VideoSession(val link: String?, parent: CoroutineScope, private val drafts: ReaderDrafts) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     var page: ReaderSessionState? = null
         private set
@@ -76,7 +76,7 @@ internal class VideoSession(val link: String?, parent: CoroutineScope) {
                 reader.transcription?.let { data -> archive.cacheTranscription(clip.clipKey, data) }
             }
         }
-        page = ReaderSessionState(clip, reading, scope)
+        page = ReaderSessionState(clip, reading, scope, if (reading != null) drafts else null)
     }
 
     fun configure(model: ChatModel?) {
@@ -86,6 +86,7 @@ internal class VideoSession(val link: String?, parent: CoroutineScope) {
     }
 
     fun close() {
+        page?.let { it.drafts?.leave(it) }
         reader.stop()
         scope.cancel()
         if (source is PublicVideo) {
@@ -119,6 +120,7 @@ internal class VideoFlow(
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    private val drafts = ReaderDrafts()
     private var requestedTrack: String? = null
     private var request: Job? = null
     private var pending by mutableStateOf<Destination?>(null)
@@ -153,7 +155,7 @@ internal class VideoFlow(
             return
         }
         if (session?.matches(link) == false) close()
-        val current = session ?: VideoSession(link, scope).also { session = it }
+        val current = session ?: VideoSession(link, scope, drafts).also { session = it }
         refreshModel()
         pending = null
         requestedTrack = track
@@ -205,6 +207,11 @@ internal class VideoFlow(
                 }
             }
         }
+    }
+
+    fun forgetVideo(clip: String) {
+        if (session?.video?.clipKey == clip) close()
+        drafts.forget(clip)
     }
 
     fun resume() {
