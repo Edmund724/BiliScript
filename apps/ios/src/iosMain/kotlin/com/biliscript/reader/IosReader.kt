@@ -44,28 +44,32 @@ class VideoSession(link: String?) {
     // 分享和对话复用同一次解析。只转发时不初始化 Compose 渲染器。
     fun prepare(archive: TranscriptionArchive?, completion: (String?, String?) -> Unit) {
         scope.launch {
-            val clip = try {
+            val publicVideo = try {
                 reader.open()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SubtitleUnavailable) {
-                val cached = if (e.asrEligible) archive?.readTranscription(reader.clipKey) else null
-                val restored = try {
-                    cached?.let { reader.restoreTranscription(it) }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
-                }
-                if (restored == null) {
-                    canTranscribe = e.asrEligible
-                    if (canTranscribe) chunks = archive
+                if (!e.asrEligible) {
                     completion(null, e.message)
                     return@launch
                 }
-                restored
+                null
             } catch (_: Exception) {
                 completion(null, "无法读取视频，请检查链接或网络后重试。")
+                return@launch
+            }
+            val cached = archive?.readTranscription(reader.clipKey)
+            val clip = try {
+                cached?.let { reader.restoreTranscription(it, publicVideo) } ?: publicVideo
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                publicVideo
+            }
+            if (clip == null) {
+                canTranscribe = true
+                chunks = archive
+                completion(null, "当前分 P 暂无可用的公开字幕。")
                 return@launch
             }
             video = clip

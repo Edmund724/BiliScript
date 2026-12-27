@@ -137,6 +137,20 @@ class TranscriptionTest {
                     } finally {
                         reopened.close()
                     }
+                    val updated = CoreReader(dispatcher, replay, ::installPlatform)
+                    try {
+                        val publicVideo = updated.open()
+                        // 回放服务会检查非中文轨请求中是否带有 EN-1。
+                        val data = checkNotNull(reader.transcription).replace("测试转写", "EN-1")
+                        val combined = updated.restoreTranscription(data, publicVideo)
+                        assertEquals(publicVideo.tracks, combined.tracks.dropLast(1))
+                        val old = combined.tracks.single { it.code == track.code }
+                        val overview = checkNotNull(updated.summarize(old) {})
+                        assertTrue(updated.ask("附近的原文", old, 0, emptyList(), overview) {})
+                        assertEquals(1, uploads)
+                    } finally {
+                        updated.close()
+                    }
                 }
             } finally {
                 reader.close()

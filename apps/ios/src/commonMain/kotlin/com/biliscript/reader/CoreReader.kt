@@ -312,14 +312,36 @@ internal class CoreReader(
         }
     }
 
-    suspend fun restoreTranscription(data: String): Video = mutex.withLock {
-        withContext(dispatcher) { applyTranscription(data.asObject()) }
+    suspend fun restoreTranscription(data: String, publicVideo: Video? = null): Video = mutex.withLock {
+        withContext(dispatcher) {
+            val fields = data.asObject()
+            if (publicVideo == null) return@withContext applyTranscription(fields)
+
+            // 后来新增了公开字幕时，仍允许从原转写轨恢复进度和对话。
+            check(publicVideo.clipKey == clipKey)
+            val track = transcriptionTrack(fields)
+            check(publicVideo.tracks.none { it.code == track.code })
+            evaluate(fields, """
+                loadedTracks.set(input.selectedSubtitleId, {
+                    body:input.subtitleBody, language:input.selectedSubtitleLang,
+                    subtitleSource:input.subtitleSource, timestampsReliable:input.timestampsReliable
+                });
+                return "ok";
+            """)
+            publicVideo.copy(tracks = publicVideo.tracks + track)
+        }
+    }
+
+    private fun transcriptionTrack(fields: JsonObject): Transcript {
+        check(fields.string("subtitleSource") == "offscreen_asr")
+        check(fields.string("selectedSubtitleId") == "asr")
+        val cues = fields.getValue("subtitleBody").cues()
+        check(cues.isNotEmpty())
+        return Transcript(fields.string("selectedSubtitleId"), cues, "语音转写")
     }
 
     private suspend fun applyTranscription(fields: JsonObject): Video {
-        check(fields.string("subtitleSource") == "offscreen_asr")
-        val cues = fields.getValue("subtitleBody").cues()
-        check(cues.isNotEmpty())
+        val track = transcriptionTrack(fields)
         val metadata = evaluate(fields, """
             const {clip, asrEligible} = session;
             if (!asrEligible || clip.subtitleBody.length) throw new Error("当前视频不能应用转写");
@@ -334,7 +356,7 @@ internal class CoreReader(
                 duration:clip.videoDuration || 0, page:clip.pageIndex, pages:clip.pageCount
             });
         """).asObject()
-        return metadata.video(listOf(Transcript(fields.string("selectedSubtitleId"), cues, "语音转写")))
+        return metadata.video(listOf(track))
     }
 
     override suspend fun loadTrack(id: String): List<Cue> = mutex.withLock {
@@ -441,6 +463,8 @@ internal class CoreReader(
                         try {
                             const track = loadedTracks.get(input.track);
                             const selected = track ? {...clip, subtitleBody:track.body,
+                                subtitleSource:track.subtitleSource ?? clip.subtitleSource,
+                                timestampsReliable:track.timestampsReliable ?? clip.timestampsReliable,
                                 selectedSubtitleId:input.track, selectedSubtitleLang:track.language} : clip;
                             try {
                                 await biliscriptCore.generate(task, selected, config);
