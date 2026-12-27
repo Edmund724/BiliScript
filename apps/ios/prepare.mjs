@@ -12,7 +12,16 @@ await copyFile(
   resolve(data, "provider_icons_license.txt")
 );
 const worker = (await build({
-  absWorkingDir: android, entryPoints: ["src/core-worker/index.ts"], bundle: true,
+  absWorkingDir: android, bundle: true,
+  stdin: {
+    resolveDir: android,
+    contents: `
+      import "./src/core-worker/index.ts";
+      import { encodeWavBytes } from "@biliscript/core/asr/wav-encode";
+      globalThis.__encodeWav = (bytes, rate) =>
+        encodeWavBytes(new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4), rate);
+    `
+  },
   platform: "neutral", format: "iife", target: "es2022", write: false
 })).outputFiles[0];
 await writeFile(resolve(data, "biliscript-core.js"), worker.contents);

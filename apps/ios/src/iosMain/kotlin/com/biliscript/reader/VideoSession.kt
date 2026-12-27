@@ -1,0 +1,194 @@
+package com.biliscript.reader
+
+import androidx.compose.runtime.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import platform.Foundation.NSProcessInfo
+
+@OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+internal class VideoSession(val link: String?) {
+    val source = if (link != null) PublicVideo(link) else Replay(
+        asset = { sampleBytes(it).decodeToString(throwOnInvalidSequence = true) },
+        nextFrame = if ("-PauseFirstReply" in NSProcessInfo.processInfo.arguments) {
+            pauseAfterFirstEvent()
+        } else {
+            { delay(45) }
+        }
+    )
+    private val thread = newSingleThreadContext("BiliScript-QuickJS")
+    val reader = CoreReader(thread, source, ::installAppleBindings)
+    var video: Video? = null
+        private set
+
+    suspend fun prepare(archive: VideoArchive?): Video {
+        video?.let { return it }
+        val publicVideo = try {
+            reader.open()
+        } catch (e: SubtitleUnavailable) {
+            if (!e.asrEligible) throw e
+            null
+        }
+        val cached = if (reader.sample) null else archive?.readTranscription(reader.clipKey)
+        val restored = try {
+            cached?.let { reader.restoreTranscription(it, publicVideo) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        val result = restored ?: publicVideo ?: throw SubtitleUnavailable("当前分 P 暂无可用的公开字幕。", true)
+        video = result
+        return result
+    }
+
+    suspend fun transcribe(
+        service: ChatModel, audio: AudioSource, archive: VideoArchive, notify: (String) -> Unit
+    ): Video? {
+        check(source is PublicVideo && source.transcription == null)
+        source.transcription = Transcription(service, audio)
+        try {
+            return reader.transcribe(service, archive, notify)?.also { video = it }
+        } finally {
+            audio.close()
+            source.transcription = null
+        }
+    }
+
+    fun configure(model: ChatModel?) {
+        if (source !is PublicVideo || source.model === model || model?.matches(source.model) == true) return
+        if (source.transcription == null) reader.stop()
+        source.model = model
+    }
+
+    fun close() {
+        reader.stop()
+        if (source is PublicVideo) {
+            source.transcription?.audio?.close()
+            source.close()
+        }
+        // 在引擎线程释放 QuickJS 后才可关闭线程。
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                reader.close()
+            } finally {
+                thread.close()
+            }
+        }
+    }
+}
+
+internal enum class Destination { READER, SHARE }
+
+internal class VideoFlow(
+    private val entry: VideoEntry,
+    private val archive: VideoArchive?,
+    private val scope: CoroutineScope,
+    private val share: (String) -> Unit
+) {
+    var session by mutableStateOf<VideoSession?>(null)
+        private set
+    var reading by mutableStateOf(false)
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var requestedTrack: String? = null
+        private set
+    private var request: Job? = null
+    private var pending by mutableStateOf<Destination?>(null)
+    val canTranscribe get() = pending != null && archive != null
+    var progress by mutableStateOf<String?>(null)
+        private set
+
+    fun refreshModel() {
+        session?.takeUnless { it.reader.sample }?.configure(entry.models(false).readModels()?.current)
+    }
+
+    private fun present(destination: Destination, clip: Video) {
+        pending = null
+        when (destination) {
+            Destination.READER -> reading = true
+            Destination.SHARE -> share(clip.summaryText(clip.tracks.first()))
+        }
+    }
+
+    fun open(input: String?, destination: Destination, track: String? = null) {
+        if (loading) return
+        val link = input?.let(entry::normalizeLink)
+        if (input != null && link == null) {
+            close()
+            error = "请粘贴有效的 B 站视频链接或视频编号。"
+            return
+        }
+        if (session?.link != link) close()
+        val current = session ?: VideoSession(link).also { session = it }
+        refreshModel()
+        pending = null
+        requestedTrack = track
+        error = null
+        loading = true
+        request = scope.launch {
+            try {
+                val clip = current.prepare(archive)
+                if (session === current) present(destination, clip)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SubtitleUnavailable) {
+                if (e.asrEligible && archive != null) pending = destination
+                error = e.message
+            } catch (_: Exception) {
+                error = "无法读取视频，请检查链接和网络后重试。"
+            } finally {
+                if (session === current) loading = false
+            }
+        }
+    }
+
+    fun transcribe(service: ChatModel) {
+        val current = session ?: return
+        val destination = pending ?: return
+        if (loading || archive == null) return
+        loading = true
+        progress = "正在获取音轨…"
+        error = null
+        request = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val events = Channel<String>(Channel.CONFLATED)
+            val reporter = launch { for (message in events) progress = message }
+            try {
+                val clip = current.transcribe(service, entry.audioSource(), archive) { events.trySend(it) }
+                if (session !== current) return@launch
+                if (clip == null) error = "已停止转写。" else present(destination, clip)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SubtitleUnavailable) {
+                error = e.message
+            } catch (_: Exception) {
+                error = "转写失败，请检查网络和语音模型后重试。"
+            } finally {
+                events.close()
+                reporter.cancel()
+                if (session === current) {
+                    progress = null
+                    loading = false
+                }
+            }
+        }
+    }
+
+    fun cancel() {
+        if (progress == null) close() else session?.reader?.stop()
+    }
+
+    fun close() {
+        request?.cancel()
+        request = null
+        session?.close()
+        session = null
+        pending = null
+        progress = null
+        reading = false
+        loading = false
+        error = null
+    }
+}

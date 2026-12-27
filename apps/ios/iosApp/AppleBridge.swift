@@ -13,10 +13,25 @@ final class AppleBridge: NSObject, VideoEntry {
 
     func finishShare() { finish() }
 
+    private let chat = ModelStore(.chat)
+    private let speech = ModelStore(.transcription)
+
+    func models(transcription: Bool) -> ModelVault { transcription ? speech : chat }
+    func audioSource() -> AudioSource { VideoAudio() }
+}
+
+private final class ModelStore: NSObject, ModelVault {
+    private let account: ModelProfiles.Account
+
+    init(_ account: ModelProfiles.Account) {
+        self.account = account
+        super.init()
+    }
+
     private var loaded: ModelProfiles?
 
     func readModels() -> SavedModels? {
-        loaded = ModelProfiles.load()
+        loaded = ModelProfiles.load(account)
         guard let loaded else { return nil }
         return SavedModels(items: loaded.items.map(\.model), selected: Int32(loaded.selected ?? -1))
     }
@@ -35,7 +50,7 @@ final class AppleBridge: NSObject, VideoEntry {
     func previewModel(input: ModelInput) -> ChatModel? { draft(input)?.model }
 
     private func commit(_ updated: ModelProfiles) -> Bool {
-        guard let loaded, ModelProfiles.load() == loaded, updated.store() else { return false }
+        guard let loaded, ModelProfiles.load(account) == loaded, updated.store(account) else { return false }
         self.loaded = updated
         return true
     }

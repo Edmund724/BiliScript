@@ -17,7 +17,7 @@ internal class DesktopSession(nextFrame: suspend (Int) -> Unit) : AutoCloseable 
     private val dispatcher = Executors.newSingleThreadExecutor { job ->
         Thread(job, "BiliScript-QuickJS").apply { isDaemon = true }
     }.asCoroutineDispatcher()
-    val replay = Replay(::asset, nextFrame)
+    val replay = Replay(::asset, nextFrame = nextFrame)
     val reader = CoreReader(dispatcher, replay, ::installPlatform)
     override fun close() {
         try {
