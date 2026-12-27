@@ -121,10 +121,10 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
-    private func modelAction(_ identifier: String) -> XCUIElement {
+    private func reachableAction(_ identifier: String) -> XCUIElement {
         let button = element(identifier)
         if !button.isHittable { app.swipeUp() }
-        if !button.isHittable { capture("模型操作不可见-\(identifier)") }
+        if !button.isHittable { capture("操作不可见-\(identifier)") }
         XCTAssertTrue(button.isHittable, "操作无法点击：\(identifier)")
         return button
     }
@@ -154,7 +154,7 @@ final class ReaderTests: XCTestCase {
             element("model-settings").tap()
         }
         func save() {
-            let button = modelAction("model-save")
+            let button = reachableAction("model-save")
             button.tap()
             let saved = button.waitForNonExistence(timeout: 10)
             if !saved { capture("模型保存未完成") }
@@ -162,7 +162,7 @@ final class ReaderTests: XCTestCase {
         }
         func remove() {
             element("edit-model-0").tap()
-            modelAction("model-delete").tap()
+            reachableAction("model-delete").tap()
             let confirm = element("confirm-model-delete")
             confirm.tap()
             XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
@@ -170,7 +170,7 @@ final class ReaderTests: XCTestCase {
         }
         element("model-settings").tap()
         fill("first")
-        modelAction("model-cost-guard").tap()
+        reachableAction("model-cost-guard").tap()
         save()
         relaunch()
         XCTAssertTrue(element("select-model-0").label.contains("使用中"))
@@ -221,7 +221,7 @@ final class ReaderTests: XCTestCase {
         key.tap()
         key.typeText("fixture")
         finishModelEditing()
-        let save = modelAction("model-save")
+        let save = reachableAction("model-save")
         XCTAssertTrue(save.label.contains("保存语音模型"))
         save.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 10))
@@ -289,7 +289,7 @@ final class ReaderTests: XCTestCase {
         element("subtitle_cue_body_1").press(forDuration: 1.0)
         element("subtitle_cue_body_0").tap()
         XCTAssertTrue(element("subtitle_selection_count").label.contains("已选 2 条"))
-        let speech = element("speak-quote")
+        let speech = element("speak_quote")
         speech.tap()
         XCTAssertTrue(speech.label.contains("停止朗读"))
         capture("朗读所选字幕")
@@ -329,14 +329,14 @@ final class ReaderTests: XCTestCase {
         element("reader_subtitle_search").tap()
         element("reader_subtitle_search").typeText("AI")
         element("chat-tab").tap()
-        element("summarize").tap()
-        XCTAssertTrue(element("summary-text").label.contains("AI 幻觉"))
+        element("reader_overview_generate").tap()
+        XCTAssertTrue(element("reader_overview_summary_text_0").label.contains("AI 幻觉"))
         capture("总结和章节")
-        element("chapter-1").tap()
+        reachableAction("reader_overview_chapter_jump_1").tap()
         XCTAssertTrue(element("count").label.contains("69 段"))
         element("chat-tab").tap()
         XCTAssertFalse(element("selected").label.contains("0:00"))
-        element("suggestion-0").tap()
+        reachableAction("chat_quick_prompt_0").tap()
         _ = element("answer-0")
         _ = element("send")
         XCTAssertTrue(element("answer-0").label.contains("幻觉"))
@@ -353,8 +353,8 @@ final class ReaderTests: XCTestCase {
         app.terminate()
         app.launch()
         element("chat-tab").tap()
-        element("summarize").tap()
-        _ = element("summary-text")
+        element("reader_overview_generate").tap()
+        _ = element("reader_overview_summary_text_0")
         element("font-menu").tap()
         XCTAssertEqual(element("font-value").label, "110%")
         capture("对话内调整阅读字号")
