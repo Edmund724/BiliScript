@@ -79,14 +79,26 @@ class ReadingStateTest {
 
     @Test fun chapterUsesFirstStartInTheSameSecondWithoutChangingResumePosition() {
         assertEquals(1, en.chapterIndex(9.0))
-        assertEquals(1, en.chapterIndex(9.0, 9.0))
-        assertEquals(0, en.chapterIndex(8.0, 8.0))
         assertEquals(0, en.indexAt(9.0))
         assertEquals(0, en.chapterIndex(5.0))
         assertEquals(1, en.chapterIndex(20.0))
         val reading = ReadingState(archive, video)
-        reading.select(en, en.chapterIndex(9.0, 9.0))
+        reading.select(en, en.chapterIndex(9.0))
         assertEquals(9.25, progress, 0.0)
+    }
+
+    @Test fun onlyFinalChapterCanExtendAnEmptyRangeToTheEndOfTheSecond() {
+        val result = Overview("""{"summary":"摘要","chapters":[
+            {"from":9,"to":9,"title":"前章","summary":"甲"},
+            {"from":9,"to":9,"title":"片尾","summary":"乙"}
+        ]}""".asObject())
+        val reading = ReadingState(archive, video)
+        val (first, last) = result.chapters
+        reading.select(en, en.chapterIndex(first.seconds, first.end))
+        assertEquals(0.0, progress, 0.0)
+        reading.select(en, en.chapterIndex(last.seconds, last.end))
+        assertEquals(9.25, progress, 0.0)
+        assertEquals(0, en.chapterIndex(8.0, 9.0))
     }
 
     @Test fun chapterInGapUsesClosestCueWithoutSkippingIntoNextChapter() {

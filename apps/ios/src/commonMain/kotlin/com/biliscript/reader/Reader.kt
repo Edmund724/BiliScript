@@ -18,18 +18,27 @@ internal data class Chapter(val seconds: Double, val end: Double, val title: Str
 
 internal class Overview(val analysis: JsonObject) {
     val summary = analysis.string("summary")
-    val chapters = analysis.getValue("chapters").jsonArray.map {
-        val chapter = it.jsonObject
+    private val entries = analysis.getValue("chapters").jsonArray
+    val chapters = entries.mapIndexed { index, item ->
+        val chapter = item.jsonObject
+        val start = chapter.getValue("from").jsonPrimitive.double
+        val next = entries.getOrNull(index + 1)?.jsonObject?.getValue("from")?.jsonPrimitive?.double
+        val end = chapter["to"]?.jsonPrimitive?.doubleOrNull ?: Double.POSITIVE_INFINITY
+        // 相邻章节截到同一秒时，前章仍以后一章起点为界。只为片尾补足最后一秒。
+        val limit = when {
+            next != null -> minOf(end, next)
+            end <= start -> start.toInt() + 1.0
+            else -> end
+        }
         Chapter(
-            chapter.getValue("from").jsonPrimitive.double,
-            chapter["to"]?.jsonPrimitive?.doubleOrNull ?: Double.POSITIVE_INFINITY,
+            start, limit,
             chapter.string("title"), chapter.string("summary")
         )
     }
     val questions = analysis["questions"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
     val incomplete = analysis["summaryFailed"]?.jsonPrimitive?.boolean == true ||
         !analysis["failedRanges"]?.jsonArray.isNullOrEmpty() ||
-        analysis.getValue("chapters").jsonArray.any { it.jsonObject["missingSummary"]?.jsonPrimitive?.boolean == true }
+        entries.any { it.jsonObject["missingSummary"]?.jsonPrimitive?.boolean == true }
 }
 
 internal fun Transcript.indexAt(seconds: Double) =
@@ -41,11 +50,8 @@ internal fun Transcript.chapterIndex(seconds: Double, end: Double = Double.POSIT
     if (next < 0) return cues.lastIndex
     if (next == 0) return 0
     val start = cues[next].start
-    // 片尾不足一秒时起止可被截成同一秒，仍需匹配这最后一秒。
-    val nextSecond = seconds.toInt() + 1.0
-    val limit = if (end > seconds) end else nextSecond
-    if (start >= limit) return next - 1
-    if (start < nextSecond) return next
+    if (start >= end) return next - 1
+    if (start < seconds.toInt() + 1) return next
     return if (seconds - cues[next - 1].end <= start - seconds) next - 1 else next
 }
 
