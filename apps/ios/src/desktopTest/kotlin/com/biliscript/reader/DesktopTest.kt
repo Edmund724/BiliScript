@@ -113,6 +113,31 @@ class DesktopTest {
         }
     }
 
+    @Test fun stopAndRetryFromChat() {
+        DesktopSession(pauseAfterFirstEvent()).use { host ->
+            runDesktopComposeUiTest(width = 960,height = 640) {
+                setContent { DesktopContent(host.reader) }
+                waitFor("workspace")
+                onNodeWithTag("en").performClick()
+                onNodeWithTag("cue-1").performClick()
+                onNodeWithTag("context").performClick()
+                waitFor("answer-0")
+                onNodeWithTag("answer-0").assertTextContains("以下是",substring = true)
+                onNodeWithTag("stop").assertExists()
+                assertTrue(ImageIO.write(onRoot().captureToImage().toAwtImage(),"png",File("build/partial.png")))
+                onNodeWithTag("stop").performClick()
+                waitFor("retry-0")
+                assertEquals(1,host.replay.interrupted)
+                onNodeWithTag("retry-0").performClick()
+                waitFor("answer-1")
+                waitFor("send")
+                onNodeWithTag("answer-1").assertTextContains("EN-",substring = true)
+                assertFalse(host.replay.messages.any { it.jsonObject.string("role") == "assistant" })
+                assertTrue(host.replay.idle)
+            }
+        }
+    }
+
     @Test fun summaryLivesInChatAndKeepsDraftAcrossChapterJump() {
         DesktopSession { yield() }.use { host ->
             runDesktopComposeUiTest(width = 390, height = 844) {
@@ -136,31 +161,6 @@ class DesktopTest {
                 onNodeWithTag("answer-0").assertIsDisplayed()
                 onNodeWithTag("question").assertTextContains("保留草稿")
                 onNodeWithTag("summary-text").performScrollTo().assertIsDisplayed()
-            }
-        }
-    }
-
-    @Test fun stopAndRetryFromChat() {
-        DesktopSession(pauseAfterFirstEvent()).use { host ->
-            runDesktopComposeUiTest(width = 960,height = 640) {
-                setContent { DesktopContent(host.reader) }
-                waitFor("workspace")
-                onNodeWithTag("en").performClick()
-                onNodeWithTag("cue-1").performClick()
-                onNodeWithTag("context").performClick()
-                waitFor("answer-0")
-                onNodeWithTag("answer-0").assertTextContains("以下是",substring = true)
-                onNodeWithTag("stop").assertExists()
-                assertTrue(ImageIO.write(onRoot().captureToImage().toAwtImage(),"png",File("build/partial.png")))
-                onNodeWithTag("stop").performClick()
-                waitFor("retry-0")
-                assertEquals(1,host.replay.interrupted)
-                onNodeWithTag("retry-0").performClick()
-                waitFor("answer-1")
-                waitFor("send")
-                onNodeWithTag("answer-1").assertTextContains("EN-",substring = true)
-                assertFalse(host.replay.messages.any { it.jsonObject.string("role") == "assistant" })
-                assertTrue(host.replay.idle)
             }
         }
     }
