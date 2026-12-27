@@ -1,5 +1,11 @@
 package com.biliscript.android.ui.reader
 
+import com.biliscript.mobile.reader.SubtitleQuoteDraft
+import com.biliscript.mobile.reader.SubtitleSelectionCapsule
+import com.biliscript.mobile.reader.buildSelectedSubtitleCopyText
+import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
+import com.biliscript.mobile.reader.indexSubtitleHighlights
+import com.biliscript.mobile.reader.toggleSubtitleHighlights
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -7,7 +13,6 @@ import android.graphics.Bitmap
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,7 +42,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,7 +56,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -79,7 +82,7 @@ import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.Choice
-import com.biliscript.android.model.HighlightItem
+import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.TranslationLanguageView
@@ -118,82 +121,10 @@ import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.tabularMonospaceStyle
 import com.biliscript.mobile.theme.tabularNumberStyle
-import kotlin.math.abs
-import kotlin.math.floor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private const val HIGHLIGHT_WINDOW_SECONDS = 1.5
-
-internal fun indexSubtitleHighlights(
-    highlights: List<HighlightItem>,
-    cues: List<SubtitleCue>
-): Map<Int, HighlightItem> {
-    if (cues.isEmpty() || highlights.none { it.source == "subtitle" }) return emptyMap()
-    fun bucket(from: Double) = floor(from / HIGHLIGHT_WINDOW_SECONDS).toLong()
-
-    val byTime = cues.indices.groupBy { bucket(cues[it].from) }
-    val matches = mutableMapOf<Int, HighlightItem>()
-    for (item in highlights) {
-        if (item.source != "subtitle") continue
-        val primary = item.text.lineSequence().first().trim()
-        val from = item.from
-        fun match(index: Int) {
-            if (index in matches) return
-            val cue = cues.getOrNull(index) ?: return
-            val sameIndex = index == item.subtitleIndex
-            val near = from != null && abs(cue.from - from) < HIGHLIGHT_WINDOW_SECONDS
-            if (!sameIndex && !near) return
-            val text = cue.content.trim()
-            val textMatches = primary.isNotEmpty() && text.isNotEmpty() &&
-                (primary.contains(text) || text.contains(primary))
-            if ((sameIndex && near) || textMatches) matches[index] = item
-        }
-
-        // Re-segmentation can move a matching line away from its saved index.
-        item.subtitleIndex?.let(::match)
-        if (from == null || primary.isEmpty()) continue
-        val center = bucket(from)
-        for (key in center - 1..center + 1) byTime[key]?.forEach(::match)
-    }
-    return matches
-}
-
-private fun toggleSubtitleHighlights(
-    existing: List<HighlightItem>,
-    selectedIndices: List<Int>,
-    cues: List<SubtitleCue>,
-    matchedByIndex: Map<Int, HighlightItem>,
-    nowMillis: Long = System.currentTimeMillis()
-): Pair<List<HighlightItem>, Boolean> {
-    val sorted = selectedIndices.filter { it in cues.indices }
-    if (sorted.isEmpty()) return existing to false
-    if (sorted.all { it in matchedByIndex }) {
-        val removeIds = sorted.map { matchedByIndex.getValue(it).id }.toSet()
-        return existing.filterNot { it.id in removeIds } to false
-    }
-    val additions = buildList {
-        sorted.forEachIndexed { offset, idx ->
-            if (matchedByIndex[idx] != null) return@forEachIndexed
-            val cue = cues[idx]
-            val text = cue.content.trim()
-            if (text.isEmpty()) return@forEachIndexed
-            add(
-                HighlightItem(
-                    id = "sub-${nowMillis}-${idx}-${offset}",
-                    text = text,
-                    from = cue.from,
-                    source = "subtitle",
-                    subtitleIndex = idx,
-                    createdAt = nowMillis + offset
-                )
-            )
-        }
-    }
-    return (existing + additions) to true
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -749,6 +680,7 @@ internal fun SubtitlePanel(
                         val (updated, added) = toggleSubtitleHighlights(
                             existing = highlights,
                             matchedByIndex = highlighted,
+                            nowMillis = System.currentTimeMillis(),
                             selectedIndices = sortedSelection,
                             cues = currentCues
                         )
@@ -760,7 +692,8 @@ internal fun SubtitlePanel(
                         val draft = buildSubtitleQuoteDraft(
                             clipKey = clip.clipKey,
                             selectedIndices = sortedSelection,
-                            cues = currentCues
+                            cues = currentCues,
+                            endTime = SubtitleCue::to
                         )
                         if (draft != null) {
                             selection.clear()
@@ -841,183 +774,6 @@ private fun SubtitleMenuItem(
 }
 
 private val subtitleLanguages = listOf(BiliSegmentOption(false, "原文"), BiliSegmentOption(true, "译文"))
-
-private fun buildSelectedSubtitleCopyText(
-    sortedIndices: List<Int>,
-    cues: List<SubtitleCue>
-): String = sortedIndices.mapNotNull { index ->
-    cues.getOrNull(index)?.content?.trim()?.takeIf { it.isNotEmpty() }
-}.joinToString("\n")
-
-@Composable
-private fun SubtitleSelectionCapsule(
-    selectedCount: Int,
-    read: @Composable () -> Unit,
-    multiSelectMode: Boolean,
-    allHighlighted: Boolean,
-    onToggleHighlight: () -> Unit,
-    onQuoteToChat: () -> Unit,
-    onCopySubtitle: () -> Unit,
-    onCopyTimestampUrl: () -> Unit,
-    onOpenQuoteCard: () -> Unit,
-    onClearSelection: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = BiliScriptTheme.colors
-    val shape = RoundedCornerShape(BiliScriptRadius.xl)
-    val elevation = if (colors.isEditorial || colors.isDark) 0.dp else 4.dp
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("subtitle_selection_capsule"),
-        shape = shape,
-        color = colors.elevated,
-        contentColor = colors.textPrimary,
-        border = BorderStroke(1.dp, colors.border),
-        tonalElevation = 0.dp,
-        shadowElevation = elevation
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = BiliScriptSpacing.item, end = BiliScriptSpacing.detail),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = if (multiSelectMode) "连选 · 已选 $selectedCount 条" else "已选 $selectedCount 条",
-                    style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
-                    color = colors.textSecondary,
-                    modifier = Modifier.testTag("subtitle_selection_count")
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    read()
-                    Row(
-                        modifier = Modifier
-                            .heightIn(min = BiliScriptTouchMin)
-                            .clip(RoundedCornerShape(BiliScriptRadius.sm))
-                            .clickable(role = Role.Button, onClick = onCopyTimestampUrl)
-                            .padding(horizontal = BiliScriptSpacing.related)
-                            .testTag("subtitle_action_copy_url"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ms_link),
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "复制链接",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.accent,
-                            maxLines = 1
-                        )
-                    }
-                    BiliTouchIconButton(
-                        onClick = onClearSelection,
-                        contentDescription = "退出选择",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.testTag("subtitle_selection_clear")
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ms_close),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-            HorizontalDivider(color = colors.border, thickness = 1.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(BiliScriptSpacing.detail),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CapsuleActionButton(
-                    icon = if (allHighlighted) R.drawable.ms_bookmark_remove else R.drawable.ms_bookmark_add,
-                    label = if (allHighlighted) "取消高亮" else "高亮",
-                    highlighted = allHighlighted,
-                    onClick = onToggleHighlight,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("subtitle_action_highlight")
-                )
-                CapsuleActionButton(
-                    icon = R.drawable.ms_auto_awesome,
-                    label = "引用问 AI",
-                    highlighted = false,
-                    onClick = onQuoteToChat,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("subtitle_action_ask_ai")
-                )
-                CapsuleActionButton(
-                    icon = R.drawable.ms_content_copy,
-                    label = "复制",
-                    highlighted = false,
-                    onClick = onCopySubtitle,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("subtitle_action_copy")
-                )
-                CapsuleActionButton(
-                    icon = R.drawable.ms_image,
-                    label = "金句卡",
-                    highlighted = false,
-                    onClick = onOpenQuoteCard,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("subtitle_action_quote_card")
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CapsuleActionButton(
-    @DrawableRes icon: Int,
-    label: String,
-    highlighted: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = BiliScriptTheme.colors
-    val shape = RoundedCornerShape(BiliScriptRadius.md)
-    val contentColor = if (highlighted) colors.accent else colors.textPrimary
-    val bgColor = if (highlighted) colors.accentSoft else Color.Transparent
-
-    Column(
-        modifier = modifier
-            .heightIn(min = BiliScriptTouchMin)
-            .clip(shape)
-            .background(bgColor, shape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = BiliScriptSpacing.detail, vertical = BiliScriptSpacing.related),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-    ) {
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(18.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
 
 @Composable
 private fun SingleChoicePickerDialog(

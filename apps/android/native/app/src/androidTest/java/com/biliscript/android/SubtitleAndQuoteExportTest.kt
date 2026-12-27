@@ -47,7 +47,7 @@ import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.export.SubtitleExportPayload
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ActiveTaskItem
-import com.biliscript.android.model.HighlightItem
+import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
@@ -67,9 +67,9 @@ import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.SubtitlePanel
-import com.biliscript.android.ui.reader.SubtitleQuoteDraft
+import com.biliscript.mobile.reader.SubtitleQuoteDraft
 import com.biliscript.android.ui.reader.buildTimestampedBilibiliUrl
-import com.biliscript.android.ui.reader.indexSubtitleHighlights
+import com.biliscript.mobile.reader.indexSubtitleHighlights
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.EditorialDarkColors
 import com.biliscript.mobile.theme.EditorialLightColors

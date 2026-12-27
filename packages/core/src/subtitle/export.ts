@@ -65,7 +65,9 @@ export function buildVtt(
     }
     const from = formatTimestamp(item?.from, false);
     const to = formatTimestamp(item?.to, false);
-    cues.push(`${from} --> ${to}\n${cueBody}`);
+    const payload = cueBody.replace(/\r\n?/g, "\n").replace(/\n(?:[ \t]*\n)+/g, "\n")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    cues.push(`${from} --> ${to}\n${payload}`);
   }
 
   if (cues.length === 0) {

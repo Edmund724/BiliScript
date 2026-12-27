@@ -1,56 +1,8 @@
 package com.biliscript.android.ui.reader
 
 import android.net.Uri
-import androidx.compose.runtime.Immutable
-import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
-import com.biliscript.mobile.reader.formatTimestampSeconds
 import kotlin.math.floor
-
-@Immutable
-internal data class SubtitleQuoteDraft(
-    val clipKey: String,
-    val text: String,
-    val startSec: Double,
-    val endSec: Double,
-    val cueIndices: List<Int> = emptyList()
-) {
-    val timeRangeLabel: String
-        get() {
-            val start = formatTimestampSeconds(startSec)
-            val end = formatTimestampSeconds(endSec)
-            return if (endSec > startSec + 0.5 && end != start) "$start - $end" else start
-        }
-}
-
-internal fun buildSubtitleQuoteDraft(
-    clipKey: String,
-    selectedIndices: Collection<Int>,
-    cues: List<SubtitleCue>
-): SubtitleQuoteDraft? {
-    val sorted = selectedIndices
-        .asSequence()
-        .distinct()
-        .filter { it in cues.indices }
-        .sorted()
-        .toList()
-    if (sorted.isEmpty()) return null
-    val selectedCues = sorted.map { cues[it] }
-    val primaryText = selectedCues
-        .map { it.content.trim() }
-        .filter { it.isNotEmpty() }
-        .joinToString("\n")
-    if (primaryText.isEmpty()) return null
-    val startSec = selectedCues.minOf { it.from }.coerceAtLeast(0.0)
-    val endSec = selectedCues.maxOf { maxOf(it.to, it.from) }.coerceAtLeast(startSec)
-    return SubtitleQuoteDraft(
-        clipKey = clipKey,
-        text = primaryText,
-        startSec = startSec,
-        endSec = endSec,
-        cueIndices = sorted
-    )
-}
 
 internal fun buildTimestampedBilibiliUrl(clip: VideoClip, seconds: Double): String {
     val safeSec = if (seconds.isFinite() && seconds > 0.0) floor(seconds).toLong() else 0L
