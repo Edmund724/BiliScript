@@ -163,6 +163,7 @@ internal class PublicVideo(override val link: String, private val listingModels:
                 putJsonObject("headers") {
                     response.valueForHTTPHeaderField("Location")?.let { put("location", it) }
                     response.valueForHTTPHeaderField("Content-Type")?.let { put("content-type", it) }
+                    response.valueForHTTPHeaderField("Retry-After")?.let { put("retry-after", it) }
                 }
             }.toString()
         }
