@@ -179,9 +179,10 @@ private fun Workspace(
                         }
                         if (selection.isNotEmpty()) {
                             val quote = remember(selection, track) { track.quote(selection) }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("已选 ${selection.size} 段", Modifier.weight(1f).testTag("quote-count"))
+                            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                                Text("已选 ${selection.size} 段", Modifier.testTag("quote-count"))
                                 TextButton(onClick = { selection = emptySet() }) { Text("取消") }
+                                if (quote != null) SpeechButton("quote", quote.text)
                                 if (share != null && quote != null) {
                                     TextButton(modifier = Modifier.testTag("share-quote"), onClick = {
                                         share(quote.share(video))

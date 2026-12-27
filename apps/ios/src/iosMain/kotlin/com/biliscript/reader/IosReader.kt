@@ -95,32 +95,35 @@ class VideoSession(link: String?) {
             sharing = true
             controller.presentViewController(sheet, animated = true, completion = null)
         }
-        Box {
-            ReaderApp(reader, FontFamily.Default, logo, video, reading, export = { track, format ->
-                val file = reader.subtitleFile(track, format)
-                val manager = NSFileManager.defaultManager
-                val directory = checkNotNull(manager.temporaryDirectory.URLByAppendingPathComponent(NSUUID().UUIDString))
-                val url = checkNotNull(directory.URLByAppendingPathComponent(file.name))
-                fun remove() { manager.removeItemAtURL(directory, error = null) }
-                try {
-                    withContext(Dispatchers.Default) {
-                        check(manager.createDirectoryAtURL(directory, false, null, null))
-                        val bytes = file.text.encodeToByteArray()
-                        val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
-                        check(data.writeToURL(url, atomically = true))
+        val speech = remember { AppleSpeech() }
+        CompositionLocalProvider(LocalSpeech provides speech) {
+            Box {
+                ReaderApp(reader, FontFamily.Default, logo, video, reading, export = { track, format ->
+                    val file = reader.subtitleFile(track, format)
+                    val manager = NSFileManager.defaultManager
+                    val directory = checkNotNull(manager.temporaryDirectory.URLByAppendingPathComponent(NSUUID().UUIDString))
+                    val url = checkNotNull(directory.URLByAppendingPathComponent(file.name))
+                    fun remove() { manager.removeItemAtURL(directory, error = null) }
+                    try {
+                        withContext(Dispatchers.Default) {
+                            check(manager.createDirectoryAtURL(directory, false, null, null))
+                            val bytes = file.text.encodeToByteArray()
+                            val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
+                            check(data.writeToURL(url, atomically = true))
+                        }
+                        present(url, ::remove)
+                    } catch (e: Exception) {
+                        remove()
+                        throw e
                     }
-                    present(url, ::remove)
-                } catch (e: Exception) {
-                    remove()
-                    throw e
+                }) { text ->
+                    if (!sharing && controller.presentedViewController == null && controller.view.window != null) present(text)
                 }
-            }) { text ->
-                if (!sharing && controller.presentedViewController == null && controller.view.window != null) present(text)
-            }
-            // iOS 27 会把关闭分享面板的点击传给底层，遮住阅读器以免误选字幕。
-            if (sharing) {
-                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.15f))
-                    .pointerInput(Unit) { detectTapGestures { } })
+                // iOS 27 会把关闭分享面板的点击传给底层，遮住阅读器以免误选字幕。
+                if (sharing) {
+                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.15f))
+                        .pointerInput(Unit) { detectTapGestures { } })
+                }
             }
         }
     }

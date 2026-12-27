@@ -143,6 +143,7 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
                     SelectionContainer {
                         Text(turn.answer,Modifier.testTag("answer-" + i).fillMaxWidth(),lineHeight = 25.sp)
                     }
+                    if (!busy || i != turns.lastIndex) SpeechButton("answer-" + i, turn.answer)
                 }
                 if (turn.stopped) {
                     Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -208,6 +209,7 @@ internal fun ChatState.Summary(modifier: Modifier, jump: (Chapter) -> Unit, foll
                     if (result.incomplete) Text("部分内容未生成，可重新生成。", color = muted)
                     if (result.summary.isNotBlank()) {
                         SelectionContainer { Text(result.summary, Modifier.testTag("summary-text")) }
+                        SpeechButton("summary", result.summary)
                     }
                     result.chapters.forEachIndexed { index, chapter ->
                         HorizontalDivider(color = stroke)
