@@ -266,6 +266,70 @@ class DesktopTest {
         }
     }
 
+    @Test fun translationStaysWithItsTrackAndCanBeHidden() {
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                var clipboard = ""
+                setContent { DesktopContent(host.reader, copy = { clipboard = it }) }
+                waitFor("subtitle_translation_toggle")
+                onNodeWithTag("subtitle_translation_toggle").performClick()
+                waitFor("subtitle_language_switch")
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("示例译文", substring = true)
+                onNodeWithTag("subtitle_cue_body_0").performClick()
+                onNodeWithTag("subtitle_action_copy").performClick()
+                assertTrue(clipboard.startsWith("示例译文 "))
+                assertFalse(clipboard.contains("中文第1段"))
+                onNodeWithTag("en").performClick()
+                onNodeWithTag("subtitle_language_switch").assertDoesNotExist()
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("EN-1", substring = true)
+                onNodeWithTag("zh").performClick()
+                onNodeWithTag("translated").assertIsSelected()
+                onNodeWithTag("original").performClick()
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("中文第1段", substring = true)
+                onNodeWithTag("translated").performClick()
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("示例译文", substring = true)
+                onNodeWithTag("reader_subtitle_search").performTextInput("示例译文")
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("1/69")
+                onNodeWithTag("original").performClick()
+                onNodeWithTag("subtitle_search_no_match").assertExists()
+            }
+        }
+    }
+
+    private class BlockableStream {
+        @Volatile var block = false
+        val entered = CompletableDeferred<Unit>()
+
+        suspend fun read() {
+            if (!block) return yield()
+            entered.complete(Unit)
+            awaitCancellation()
+        }
+    }
+
+    @Test fun stoppingRetranslationKeepsTheLastCompleteTrack() {
+        val stream = BlockableStream()
+        DesktopSession { stream.read() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                setContent { DesktopContent(host.reader) }
+                waitFor("subtitle_translation_toggle")
+                onNodeWithTag("subtitle_translation_toggle").performClick()
+                waitFor("subtitle_language_switch")
+                stream.block = true
+                onNodeWithTag("reader-actions").performClick()
+                onNodeWithTag("subtitle_target_lang_picker").performClick()
+                onNodeWithTag("translate-ja").performClick()
+                waitUntil(timeoutMillis = 15000) { stream.entered.isCompleted }
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("示例译文", substring = true)
+                onNodeWithTag("stop-translation").performClick()
+                waitFor("subtitle_language_switch")
+                onNodeWithTag("translated").assertIsSelected()
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("示例译文", substring = true)
+                assertTrue(host.replay.idle)
+            }
+        }
+    }
+
     @Test fun stopAndRetryFromChat() {
         DesktopSession(pauseAfterFirstEvent()).use { host ->
             runDesktopComposeUiTest(width = 960,height = 640) {

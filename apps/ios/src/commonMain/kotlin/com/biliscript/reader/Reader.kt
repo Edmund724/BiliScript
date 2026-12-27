@@ -6,7 +6,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.*
 
 internal data class Cue(override val from: Double, val end: Double, override val content: String) : ReaderCue
-internal data class Transcript(val code: String, val cues: List<Cue>, val label: String = code)
+internal data class Transcript(
+    val code: String, val cues: List<Cue>, val label: String = code, val translatedTo: String? = null
+)
+internal fun Transcript.translated(language: String, lines: List<String>) = copy(
+    cues = cues.mapIndexed { index, cue -> cue.copy(content = lines[index]) },
+    translatedTo = language
+)
+
 internal data class Video(
     val clipKey: String,
     val title: String,
@@ -74,7 +81,14 @@ internal class CostPrompt(val message: String) {
     val decision = CompletableDeferred<Boolean>()
 }
 
+internal class TranslationProfile
+
+internal data class TranslationTargets(val default: String, val options: Map<String, String>)
+
 internal interface Reader {
+    val translationProfile: TranslationProfile?
+    suspend fun translationTargets(track: Transcript): TranslationTargets
+    suspend fun translate(track: Transcript, target: String, progress: (Int) -> Unit): List<String>?
     val costPrompt: StateFlow<CostPrompt?>
     val sample: Boolean
     val configured: Boolean

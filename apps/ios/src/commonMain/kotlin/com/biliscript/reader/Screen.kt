@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.reader.ReaderWorkspace
 import com.biliscript.mobile.reader.rememberSubtitleSelection
@@ -99,8 +100,12 @@ private fun Workspace(
     val scope = rememberCoroutineScope()
     val chats = remember(video, reader) { mutableMapOf<String, ChatState>() }
     val notes = reading?.notes(track)
-    val selection = rememberSubtitleSelection(video.clipKey, track.code, false, track.cues.size)
     val chat = chats.getOrPut(track.code) { ChatState(reader, scope, track, notes) }
+    val translation = chat.translation
+    LaunchedEffect(translation, reader.translationProfile) { translation.configure() }
+    val display = translation.display
+    val translated = display.translatedTo != null
+    val selection = rememberSubtitleSelection(video.clipKey, track.code, translated, track.cues.size)
     val choices = remember(video) {
         video.tracks.map { BiliSegmentOption(it.code, it.label, it.code) }
     }
@@ -147,12 +152,15 @@ private fun Workspace(
             trackError != null -> BiliStatusDot(trackError.orEmpty(), tone = BiliStatusTone.WARN)
             notes?.failed == true -> BiliStatusDot("无法保存本轨记录，请检查本机存储。", tone = BiliStatusTone.WARN)
         }
+        val idle = !chat.generating && !switching && !exporting
+        translation.Status(idle)
         BilingualReader(
             clipKey = video.clipKey,
             title = video.title,
             language = track.code,
-            cues = track.cues,
-            canSwitch = !chat.generating && !switching && !exporting,
+            cues = display.cues,
+            translated = translated,
+            canSwitch = idle,
             onSwitch = { code -> scope.launch { switch(code) } },
             tracks = choices,
             jump = jump,
@@ -162,8 +170,8 @@ private fun Workspace(
             selection = selection,
             selectionActions = {
                 val indices = selection.indices
-                val quote = remember(indices, track) {
-                    buildSubtitleQuoteDraft(video.clipKey, indices, track.cues) { it.end }
+                val quote = remember(indices, display) {
+                    buildSubtitleQuoteDraft(video.clipKey, indices, display.cues) { it.end }
                 }
                 if (quote != null) {
                     SubtitleSelectionCapsule(
@@ -186,29 +194,30 @@ private fun Workspace(
             },
             onBack = onBack,
             actions = {
-                ReadingScaleMenu()
-                if (share != null || export != null) {
-                    SubtitleActions(
-                        enabled = !switching && !exporting,
-                        canExport = export != null && !chat.generating,
-                        onShare = share?.let { action -> { action(video.summaryText(track)) } },
-                        onExport = { format ->
-                            scope.launch {
-                                exportFailed = false
-                                exporting = true
-                                try {
-                                    checkNotNull(export)(track, format)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (_: Exception) {
-                                    exportFailed = true
-                                } finally {
-                                    exporting = false
-                                }
+                translation.Switch(idle)
+                SubtitleActions(
+                    translation = translation,
+                    canTranslate = idle && reader.configured,
+                    onCopy = { copy(video.summaryText(display)) },
+                    enabled = !switching && !exporting,
+                    canExport = export != null && !chat.generating,
+                    onShare = share?.let { action -> { action(video.summaryText(display)) } },
+                    onExport = { format ->
+                        scope.launch {
+                            exportFailed = false
+                            exporting = true
+                            try {
+                                checkNotNull(export)(display, format)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                exportFailed = true
+                            } finally {
+                                exporting = false
                             }
                         }
-                    )
-                }
+                    }
+                )
             },
             companionContent = { index ->
                 if (reader.configured) {
@@ -229,6 +238,9 @@ private fun Workspace(
 
 @Composable
 private fun SubtitleActions(
+    translation: TranslationState,
+    canTranslate: Boolean,
+    onCopy: () -> Unit,
     enabled: Boolean,
     canExport: Boolean,
     onShare: (() -> Unit)?,
@@ -237,16 +249,25 @@ private fun SubtitleActions(
     val focus = LocalFocusManager.current
     var expanded by remember { mutableStateOf(false) }
     var formats by remember { mutableStateOf(false) }
+    var targets by remember { mutableStateOf(false) }
     Box {
-        TextButton(
+        BiliTouchIconButton(
             onClick = {
                 focus.clearFocus()
                 expanded = true
             },
+            contentDescription = "字幕选项",
             modifier = Modifier.testTag("reader-actions"),
-            enabled = enabled
-        ) { Text("更多") }
+            enabled = enabled,
+            tint = BiliScriptTheme.colors.textSecondary
+        ) { Icon(ReaderIcons.moreVert, contentDescription = null, modifier = Modifier.size(20.dp)) }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            ReadingScaleMenu()
+            DropdownMenuItem(text = { Text("复制字幕和提示词") }, modifier = Modifier.testTag("subtitle_copy_summary"),
+                onClick = {
+                    expanded = false
+                    onCopy()
+                })
             if (onShare != null) {
                 DropdownMenuItem(text = { Text("发给 AI") }, modifier = Modifier.testTag("share"), onClick = {
                     expanded = false
@@ -258,6 +279,22 @@ private fun SubtitleActions(
                     expanded = false
                     formats = true
                 })
+            translation.targets?.let { available ->
+                DropdownMenuItem(text = { Text("译至 " + available.options[translation.target].orEmpty()) },
+                    modifier = Modifier.testTag("subtitle_target_lang_picker"), enabled = canTranslate, onClick = {
+                        expanded = false
+                        targets = true
+                    })
+            }
+        }
+        DropdownMenu(targets, onDismissRequest = { targets = false }) {
+            translation.targets?.options?.forEach { (code, name) ->
+                DropdownMenuItem(text = { Text(name) }, modifier = Modifier.testTag("translate-$code"),
+                    enabled = canTranslate && translation.target != code, onClick = {
+                        targets = false
+                        translation.select(code)
+                    })
+            }
         }
         DropdownMenu(formats, onDismissRequest = { formats = false }) {
             listOf("srt", "vtt", "txt").forEach { format ->

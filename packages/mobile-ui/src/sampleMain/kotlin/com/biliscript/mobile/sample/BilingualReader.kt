@@ -58,6 +58,7 @@ internal fun BilingualReader(
     tabs: List<BiliSegmentOption<String>> = videoTabs,
     tracks: List<BiliSegmentOption<String>> = languages,
     initialSelection: Int = -1,
+    translated: Boolean = false,
     jump: ReaderJump? = null,
     highlighted: Set<Int> = emptySet(),
     onSelect: (Int) -> Unit = {},
@@ -180,7 +181,7 @@ internal fun BilingualReader(
                         list.scrollToItem(target.index)
                         pending = null
                     }
-                    val search = rememberSubtitleSearch(query, cues, list, clipKey, language)
+                    val search = rememberSubtitleSearch(query, cues, list, clipKey, language, translated)
                     Column(Modifier.fillMaxSize().testTag("reader_subtitles_panel")) {
                         Column(
                             Modifier.fillMaxWidth().padding(

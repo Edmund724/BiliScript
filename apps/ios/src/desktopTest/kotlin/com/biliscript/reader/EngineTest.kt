@@ -58,6 +58,64 @@ class EngineTest {
         }
     }
 
+    @Test fun translationFollowsTheSelectedTrack() = runBlocking {
+        withTimeout(30_000) {
+            DesktopSession { yield() }.use { host ->
+                val video = host.reader.open()
+                suspend fun checkTrack(track: Transcript, expected: String) {
+                    val options = host.reader.translationTargets(track)
+                    assertEquals(expected, options.default)
+                    assertTrue(expected in options.options)
+                    assertFalse(track.code in options.options)
+                    var count = 0
+                    val translated = checkNotNull(host.reader.translate(track, expected) { count = it })
+                    assertEquals(track.cues.size, translated.size)
+                    assertEquals(track.cues.size, count)
+                    assertTrue(translated.all { it.startsWith("示例译文 ") })
+                    val display = track.translated(expected, translated)
+                    val text = host.reader.subtitleFile(display, "srt").text
+                    assertTrue(text.contains(translated.first()))
+                    assertFalse(text.contains(track.cues.first().content))
+                    assertTrue(host.replay.idle)
+                }
+                checkTrack(video.tracks.first(), "en")
+                checkTrack(video.tracks.last(), "zh")
+            }
+        }
+    }
+
+    @Test fun translationConsentStopAndAccountChanges() = runBlocking {
+        withTimeout(30000) {
+            DesktopSession { yield() }.use { host ->
+                val reader = host.reader
+                val track = reader.open().tracks.first()
+                val original = checkNotNull(host.replay.model)
+                val guarded = ChatModel(original.baseUrl, original.name, "guarded", true)
+                host.replay.model = guarded
+                suspend fun prompt() = reader.costPrompt.filterNotNull().first()
+                val declined = async { reader.translate(track, "en") {} }
+                prompt().decision.complete(false)
+                assertNull(declined.await())
+                val stale = async { reader.translate(track, "en") {} }
+                val pending = prompt()
+                host.replay.model = ChatModel(guarded.baseUrl, guarded.name, "replacement", true)
+                pending.decision.complete(true)
+                assertNull(stale.await())
+                assertTrue(host.replay.messages.isEmpty())
+                host.replay.model = guarded
+                val stopped = async { reader.translate(track, "en") { reader.stop() } }
+                prompt().decision.complete(true)
+                assertNull(stopped.await())
+                assertTrue(host.replay.idle)
+                val retry = async { reader.translate(track, "en") {} }
+                prompt().decision.complete(true)
+                assertEquals(track.cues.size, retry.await()?.size)
+                assertNull(reader.costPrompt.value)
+                assertTrue(host.replay.idle)
+            }
+        }
+    }
+
     @Test fun nativeWidgetPayloadUsesTheMobileWorker() = runBlocking {
         val fixture = File("../../tests/fixtures/native-widgets/widget-contract.json").readText().asObject()
         DesktopSession { yield() }.use { host ->

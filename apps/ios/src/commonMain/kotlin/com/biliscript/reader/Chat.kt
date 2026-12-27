@@ -41,7 +41,8 @@ internal class ChatState(
         private set
     var summaryError by mutableStateOf<String?>(null)
         private set
-    val generating get() = busy || summarizing
+    val translation = TranslationState(reader, scope, track)
+    val generating get() = busy || summarizing || translation.running
 
     fun stop() = reader.stop()
 

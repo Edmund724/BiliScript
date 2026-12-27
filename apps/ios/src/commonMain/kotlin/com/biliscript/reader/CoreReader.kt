@@ -24,6 +24,7 @@ internal interface ReaderSource {
 class ChatModel(
     val baseUrl: String, val name: String, internal val apiKey: String, val enableCostGuard: Boolean = false
 ) {
+    internal val translationProfile = TranslationProfile()
     internal val modelsUrl get() = baseUrl.removeSuffix("/v1") + "/v1/models"
 
     internal fun matches(current: ChatModel?) =
@@ -38,6 +39,7 @@ internal class CoreReader(
 ) : Reader {
     override val sample get() = source is Replay
     override val configured get() = source.model != null
+    override val translationProfile get() = source.model?.translationProfile
     override val costPrompt = MutableStateFlow<CostPrompt?>(null)
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
@@ -49,6 +51,7 @@ internal class CoreReader(
     private var request = 0
     private var clipKey = ""
     private var receive: ((JsonObject) -> Unit)? = null
+    private var translationProgress: (() -> Unit)? = null
     private var runtime: QuickJs? = null
     private var input = ""
     private var output: String? = null
@@ -90,6 +93,7 @@ internal class CoreReader(
             }
         }
         js.function("__aiComplete") { checkNotNull(active.value).stop.complete(false) }
+        js.function("__translationCue") { translationProgress?.invoke() }
         js.function("__aiEvent") { args ->
             val message = (args.single() as String).asObject()
             check(message.string("requestId") == "ask-" + request && message.string("clipKey") == clipKey)
@@ -275,12 +279,18 @@ internal class CoreReader(
             val input = buildJsonObject {
                 put("track", track.code)
                 put("extension", extension)
+                if (track.translatedTo != null) {
+                    put("language", track.translatedTo)
+                    putJsonArray("translation") { track.cues.forEach { add(it.content) } }
+                }
             }
             val file = evaluate(input, """
                 const {clip} = session;
                 const track = loadedTracks.get(input.track);
-                const body = track ? track.body : clip.subtitleBody;
-                const language = track?.language || clip.selectedSubtitleLang || input.track;
+                const original = track ? track.body : clip.subtitleBody;
+                const body = input.translation
+                    ? original.map((cue, index) => ({...cue, content:input.translation[index]})) : original;
+                const language = input.language || track?.language || clip.selectedSubtitleLang || input.track;
                 const name = biliscriptCore.subtitleFileName({
                     site:clip.site, title:clip.title, bvid:clip.bvid, uploadDate:clip.uploadDate || "",
                     extension:input.extension, language, includeDateInFilename:true
@@ -413,6 +423,88 @@ internal class CoreReader(
             receive = null
             active.value = null
             input = ""
+        }
+    }
+
+    override suspend fun translationTargets(track: Transcript): TranslationTargets = mutex.withLock {
+        withContext(dispatcher) {
+            val result = evaluate(buildJsonObject { put("track", track.code) }, """
+                const source = loadedTracks.get(input.track)?.language || session.clip.selectedSubtitleLang;
+                return JSON.stringify(await biliscriptCore.settings.getTranslationLanguageView(source));
+            """).asObject()
+            TranslationTargets(result.string("effectiveTarget"), result.getValue("options").jsonArray.associate {
+                it.jsonObject.string("value") to it.jsonObject.string("label")
+            })
+        }
+    }
+
+    override suspend fun translate(track: Transcript, target: String, progress: (Int) -> Unit): List<String>? {
+        val model = checkNotNull(source.model)
+        val generation = Generation(model)
+        check(active.compareAndSet(null, generation))
+        try {
+            return mutex.withLock {
+                withContext(dispatcher) {
+                    var received = 0
+                    translationProgress = { progress(++received) }
+                    val result = evaluate(buildJsonObject {
+                        put("baseUrl", model.baseUrl)
+                        put("model", model.name)
+                        put("track", track.code)
+                        put("target", target)
+                        put("confirm", model.enableCostGuard)
+                    }, """
+                        const {clip} = session;
+                        const track = loadedTracks.get(input.track);
+                        const items = track?.body || clip.subtitleBody;
+                        const source = track?.language || clip.selectedSubtitleLang;
+                        const provider = {
+                            provider:{id:"reader"}, baseUrl:input.baseUrl, model:input.model,
+                            apiKey:"native", protocol:"openai", presetId:"", isFallback:false
+                        };
+                        const controller = new AbortController();
+                        const {signal} = controller;
+                        __aiWaitStop().then(cancel => { if (cancel) controller.abort(); });
+                        const http = {
+                            supportsStreaming:true,
+                            request:options => biliscriptCore.http.request({...options, signal})
+                        };
+                        try {
+                            if (input.confirm && !await __aiConfirmCost(
+                                "使用 " + input.model + " 翻译整轨 " + items.length + " 段字幕，可能产生多次调用费用。"
+                            )) return "stopped";
+                            signal.throwIfAborted();
+                            // 保持逐句对应，以便复用原轨的选段、定位和标记。
+                            const {body} = await biliscriptCore.translate(http, {
+                                items, source, target:input.target, track:input.track, provider,
+                                glossary:"", segmentationStrategy:"off"
+                            });
+                            if (signal.aborted) return "stopped";
+                            return JSON.stringify(body);
+                        } catch (error) {
+                            if (signal.aborted) return "stopped";
+                            throw error;
+                        } finally {
+                            __aiComplete();
+                        }
+                    """)
+                    if (result == "stopped" || generation.stop.await() || !model.matches(source.model)) {
+                        return@withContext null
+                    }
+                    val translated = Json.parseToJsonElement(result).cues()
+                    check(translated.size == track.cues.size)
+                    translated.mapIndexed { index, cue ->
+                        val original = track.cues[index]
+                        check(cue.from == original.from && cue.end == original.end && cue.content.isNotBlank())
+                        cue.content
+                    }
+                }
+            }
+        } finally {
+            translationProgress = null
+            input = ""
+            output = null
+            active.value = null
         }
     }
 

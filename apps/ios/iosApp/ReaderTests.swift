@@ -119,6 +119,13 @@ final class ReaderTests: XCTestCase {
         app.launchArguments = ["-OfflineSample"]
         app.launch()
         XCTAssertTrue(element("count").label.contains("69 段"))
+        element("subtitle_translation_toggle").tap()
+        _ = element("translated")
+        let first = element("subtitle_cue_body_0")
+        XCTAssertTrue(first.label.contains("示例译文"))
+        capture("逐句译文")
+        element("original").tap()
+        XCTAssertFalse(first.label.contains("示例译文"))
         let search = element("reader_subtitle_search")
         search.tap()
         search.typeText("AI")
@@ -201,6 +208,7 @@ final class ReaderTests: XCTestCase {
     func testReadingScale() {
         app.launchArguments = ["-OfflineSample"]
         app.launch()
+        element("reader-actions").tap()
         element("font-menu").tap()
         element("font-larger").tap()
         XCTAssertEqual(element("font-value").label, "110%")
