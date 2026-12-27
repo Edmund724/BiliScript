@@ -179,7 +179,7 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
 }
 
 @Composable
-internal fun ChatState.Summary(modifier: Modifier, jump: (Double) -> Unit, followUp: (String) -> Unit) {
+internal fun ChatState.Summary(modifier: Modifier, jump: (Chapter) -> Unit, followUp: (String) -> Unit) {
     val result = overview
     Column(modifier.fillMaxHeight().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -212,7 +212,7 @@ internal fun ChatState.Summary(modifier: Modifier, jump: (Double) -> Unit, follo
                     result.chapters.forEachIndexed { index, chapter ->
                         HorizontalDivider(color = stroke)
                         Column(Modifier.fillMaxWidth().testTag("chapter-" + index)
-                            .clickable(role = Role.Button) { jump(chapter.seconds) }.padding(vertical = 6.dp)) {
+                            .clickable(role = Role.Button) { jump(chapter) }.padding(vertical = 6.dp)) {
                             Text(clock(chapter.seconds) + "   " + chapter.title, color = blue, fontWeight = FontWeight.Bold)
                             if (chapter.summary.isNotBlank()) Text(chapter.summary, Modifier.padding(top = 6.dp))
                         }

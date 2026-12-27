@@ -87,6 +87,16 @@ class ReadingStateTest {
         assertEquals(9.25, progress, 0.0)
     }
 
+    @Test fun chapterInGapUsesClosestCueWithoutSkippingIntoNextChapter() {
+        val track = en.copy(cues = listOf(Cue(54.0, 59.0, "前"), Cue(120.0, 124.0, "后")))
+        assertEquals(0, track.chapterIndex(60.0, 150.0))
+        assertEquals(1, track.chapterIndex(115.0, 150.0))
+        assertEquals(0, track.chapterIndex(115.0, 120.0))
+        val reading = ReadingState(archive, video)
+        reading.select(track, track.chapterIndex(60.0, 100.0))
+        assertEquals(54.0, progress, 0.0)
+    }
+
     @Test fun missingCueDoesNotMoveProgressOrEarlierTurns() {
         val turns = listOf(Turn("追问", 9.25, stopped = true))
         ReadingState(archive, video).notes(en).save(turns)

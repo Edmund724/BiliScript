@@ -191,8 +191,8 @@ private fun Workspace(
                 if (!compact) VerticalDivider(color = stroke)
                 if (!loading && page == Page.Summary) {
                     key(track) {
-                        chat.Summary(Modifier.weight(0.44f), jump = { seconds ->
-                            val index = track.chapterIndex(seconds)
+                        chat.Summary(Modifier.weight(0.44f), jump = { chapter ->
+                            val index = track.chapterIndex(chapter.seconds, chapter.end)
                             reading?.select(track, index)
                             search.clearText()
                             jumpTo = index

@@ -14,13 +14,17 @@ internal data class Video(
 )
 internal data class Turn(val question: String, val seconds: Double, val answer: String = "", val stopped: Boolean = false)
 
-internal data class Chapter(val seconds: Double, val title: String, val summary: String)
+internal data class Chapter(val seconds: Double, val end: Double, val title: String, val summary: String)
 
 internal class Overview(val analysis: JsonObject) {
     val summary = analysis.string("summary")
     val chapters = analysis.getValue("chapters").jsonArray.map {
         val chapter = it.jsonObject
-        Chapter(chapter.getValue("from").jsonPrimitive.double, chapter.string("title"), chapter.string("summary"))
+        Chapter(
+            chapter.getValue("from").jsonPrimitive.double,
+            chapter["to"]?.jsonPrimitive?.doubleOrNull ?: Double.POSITIVE_INFINITY,
+            chapter.string("title"), chapter.string("summary")
+        )
     }
     val questions = analysis["questions"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
     val incomplete = analysis["summaryFailed"]?.jsonPrimitive?.boolean == true ||
@@ -31,12 +35,15 @@ internal class Overview(val analysis: JsonObject) {
 internal fun Transcript.indexAt(seconds: Double) =
     cues.indexOfLast { it.start <= seconds }.coerceAtLeast(0)
 
-internal fun Transcript.chapterIndex(seconds: Double): Int {
+internal fun Transcript.chapterIndex(seconds: Double, end: Double = Double.POSITIVE_INFINITY): Int {
     // 章节时间只有整秒精度，优先匹配这一秒内开始的第一句。
     val next = cues.indexOfFirst { it.start >= seconds }
     if (next < 0) return cues.lastIndex
-    if (next == 0 || cues[next].start < seconds.toInt() + 1) return next
-    return if (cues[next - 1].end > seconds) next - 1 else next
+    if (next == 0) return 0
+    val start = cues[next].start
+    if (start >= end) return next - 1
+    if (start < seconds.toInt() + 1) return next
+    return if (seconds - cues[next - 1].end <= start - seconds) next - 1 else next
 }
 
 internal class SubtitleUnavailable(message: String) : Exception(message)
