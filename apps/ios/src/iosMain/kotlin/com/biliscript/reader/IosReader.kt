@@ -146,12 +146,10 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
     ComposeUIViewController {
         val controller = LocalUIViewController.current
         val documents = remember { DocumentExporter() }
-        val scale = remember {
-            val preferences = NSUserDefaults.standardUserDefaults
-            val key = "readerFontSizeScale"
-            ReadingScale(preferences.integerForKey(key).toInt()) {
-                preferences.setInteger(it.toLong(), forKey = key)
-            }
+        val appearance = remember { AppleAppearance() }
+        val interfaceStyle = appearance.interfaceStyle
+        SideEffect {
+            if (controller.overrideUserInterfaceStyle != interfaceStyle) controller.overrideUserInterfaceStyle = interfaceStyle
         }
         var sharing by remember { mutableStateOf(false) }
         fun present(item: Any, cleanup: () -> Unit = {}) {
@@ -177,6 +175,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             if (offline) flow.open(null, Destination.READER)
         }
         var settings by remember { mutableStateOf(false) }
+        var appearanceSettings by remember { mutableStateOf(false) }
         Box {
             val session = flow.session
             val clip = session?.video
@@ -187,7 +186,9 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                 }
                 ReaderApp(
                     reader = session.reader,
-                    scale = scale,
+                    mode = appearance.mode,
+                    palette = appearance.palette,
+                    scale = appearance.scale,
                     speech = remember(session) { AppleSpeech() },
                     copy = { UIPasteboard.generalPasteboard.string = it },
                     prepared = clip,
@@ -212,9 +213,10 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     share = share
                 )
             } else {
-                SampleTheme {
+                SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
                     AppleHome(
                         archive = archive, sharedLink = sharedLink,
+                        onAppearance = { appearanceSettings = true },
                         loading = flow.loading, error = flow.error,
                         onRead = { link, track -> flow.open(link, Destination.READER, track) },
                         onShare = { flow.open(it, Destination.SHARE) },
@@ -222,8 +224,13 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     )
                 }
             }
+            if (appearanceSettings) {
+                SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
+                    appearance.Settings { appearanceSettings = false }
+                }
+            }
             if (settings) {
-                SampleTheme {
+                SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
                     ModelSettings(entry, onSaved = {
                         session?.configure(it)
                         settings = false
