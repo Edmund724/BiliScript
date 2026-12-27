@@ -11,6 +11,7 @@ import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.reader.ActiveTaskItem
 import com.biliscript.mobile.chat.MobileChat
+import com.biliscript.mobile.chat.VideoChatContext
 import com.biliscript.mobile.theme.BiliEmptyStateText
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -188,12 +189,10 @@ internal fun ChatState.Chat(selected: Int, title: String, duration: Double, onMo
         busy = busy,
         draft = draft,
         error = error,
-        selectedSeconds = track.cues[selected].from,
-        language = track.code,
+        conversationKey = track.code,
         onDraft = { draft = it },
         quote = quote,
         onQuoteChange = { quote = it },
-        onAsk = { ask(it, selected) },
         onSubmit = { ask(it, selected, fromComposer = true) },
         onEdit = { index, text -> resend(index, text) },
         onStop = ::stop,
@@ -201,14 +200,18 @@ internal fun ChatState.Chat(selected: Int, title: String, duration: Double, onMo
             speech?.stop()
             resend(index)
         },
-        onJump = { jump(track.indexAt(it)) },
-        title = title,
-        trackLabel = track.label,
-        sample = reader.sample,
+        video = VideoChatContext(
+            selectedSeconds = track.cues[selected].from,
+            trackLabel = track.label,
+            title = title,
+            onAsk = { ask(it, selected) },
+            onJump = { jump(track.indexAt(it)) },
+            sampleLanguage = track.code.takeIf { reader.sample },
+            overview = { ChatOverview(selected, duration, jump) },
+            headerAction = { ReadingScaleMenu() }
+        ),
         blocked = summarizing || translation.running,
         listState = scroll,
-        overview = { ChatOverview(selected, duration, jump) },
-        headerAction = { ReadingScaleMenu() },
         unconfigured = setup,
         activeSpeechId = speech?.active,
         onRead = speech?.let { it::toggle }

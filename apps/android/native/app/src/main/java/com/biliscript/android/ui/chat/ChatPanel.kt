@@ -1,6 +1,7 @@
 package com.biliscript.android.ui.chat
 
 import com.biliscript.mobile.chat.AiSetupPrompt
+import com.biliscript.mobile.chat.GeneralChatEmpty
 import com.biliscript.mobile.chat.ChatMessages
 import com.biliscript.mobile.chat.ChatError
 import com.biliscript.mobile.chat.ChatUserMessageView
@@ -20,7 +21,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -54,7 +53,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextAlign
 import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatImageAttachment
@@ -335,35 +333,10 @@ internal fun ChatPanel(
             if (displayMessages.isEmpty() && !hasStreamingItem) {
                 if (!input.isVideoContext) {
                     item(key = "chat_empty") {
-                        Box(
-                            modifier = Modifier
-                                .fillParentMaxSize()
-                                .padding(horizontal = BiliScriptSpacing.detail)
-                                .testTag("chat_empty_general"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (input.onConfigureAi != null) {
-                                AiSetupPrompt(input.onConfigureAi)
-                            } else {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                                ) {
-                                    Text(
-                                        text = "有什么可以帮你？",
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        color = colors.textPrimary,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Text(
-                                        text = "可直接提问，或粘贴 B 站视频链接、查询收藏与观看历史",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textSecondary,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
+                        GeneralChatEmpty(
+                            hint = "可直接提问，或粘贴 B 站视频链接、查询收藏与观看历史",
+                            unconfigured = input.onConfigureAi?.let { configure -> { AiSetupPrompt(configure) } }
+                        )
                     }
                 }
             } else {

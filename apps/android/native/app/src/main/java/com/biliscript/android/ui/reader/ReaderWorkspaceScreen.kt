@@ -73,7 +73,7 @@ import com.biliscript.android.ui.chat.ChatCompactionTarget
 import com.biliscript.android.ui.chat.ChatDrafts
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
-import com.biliscript.android.ui.chat.ConversationHistoryButton
+import com.biliscript.mobile.chat.ConversationHistoryButton
 import com.biliscript.android.ui.chat.DictationTarget
 import com.biliscript.android.ui.chat.UnifiedChatTopBar
 import com.biliscript.android.ui.chat.VideoChatHistory
