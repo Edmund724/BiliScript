@@ -77,7 +77,7 @@ import com.biliscript.android.RESULT_BILI_RISK
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.findActivity
-import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.mobile.theme.biliVerticalScroll
 import com.biliscript.mobile.theme.BiliDangerButton
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptRadius
@@ -89,7 +89,7 @@ import com.biliscript.android.ui.theme.BiliSubpageScaffold
 import com.biliscript.android.ui.theme.biliFormFieldColors
 import com.biliscript.mobile.theme.inputRadius
 import com.biliscript.mobile.theme.multilineInputRadius
-import com.biliscript.android.ui.theme.BiliSectionHeader
+import com.biliscript.mobile.theme.BiliSectionHeader
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.BiliSurfaceCard

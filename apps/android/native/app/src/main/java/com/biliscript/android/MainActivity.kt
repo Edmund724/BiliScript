@@ -43,7 +43,7 @@ import com.biliscript.android.ui.reader.applyResponsiveOrientation
 import com.biliscript.android.ui.home.BiliCoverImageLoader
 import com.biliscript.android.ui.richmedia.RichMediaSandboxEngine
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow

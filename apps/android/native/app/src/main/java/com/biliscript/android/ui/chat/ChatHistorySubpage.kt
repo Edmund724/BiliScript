@@ -39,7 +39,7 @@ import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.reader.ReaderWorkspaceController
 import com.biliscript.android.ui.reader.ReaderWorkspaceUiState
 import com.biliscript.mobile.theme.BiliEmptyStateText
-import com.biliscript.android.ui.theme.BiliLazyColumn
+import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme

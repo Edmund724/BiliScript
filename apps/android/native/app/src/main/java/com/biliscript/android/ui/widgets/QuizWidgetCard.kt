@@ -50,7 +50,7 @@ import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.performToggleFeedback
+import com.biliscript.mobile.theme.performToggleFeedback
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliStatusDot

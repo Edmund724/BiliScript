@@ -56,10 +56,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
-import com.biliscript.android.ui.SourceCopyButton
+import com.biliscript.mobile.theme.SourceCopyButton
 import com.biliscript.android.ui.richmedia.MathText
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
-import com.biliscript.android.ui.theme.biliHorizontalScroll
+import com.biliscript.mobile.theme.biliHorizontalScroll
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme

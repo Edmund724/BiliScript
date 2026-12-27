@@ -91,9 +91,9 @@ import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.settings.SettingsOption
 import com.biliscript.android.ui.settings.SettingsSection
 import com.biliscript.android.ui.share.SummaryDelivery
-import com.biliscript.android.ui.theme.BiliLazyColumn
+import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.performToggleFeedback
+import com.biliscript.mobile.theme.performToggleFeedback
 import com.biliscript.mobile.reader.LocalCompactVideoReader
 import com.biliscript.mobile.reader.ReaderSegments
 import com.biliscript.mobile.reader.SubtitleSearchBar

@@ -44,9 +44,9 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.OverviewChapter
-import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSectionHeader
+import com.biliscript.mobile.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.mobile.reader.formatTimestampSeconds
 import com.biliscript.mobile.theme.BiliPrimaryButton

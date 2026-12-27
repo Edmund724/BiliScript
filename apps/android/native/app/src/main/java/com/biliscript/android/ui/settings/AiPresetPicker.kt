@@ -45,9 +45,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.model.ProviderItem
-import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliInputField
-import com.biliscript.android.ui.theme.BiliLazyColumn
+import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme

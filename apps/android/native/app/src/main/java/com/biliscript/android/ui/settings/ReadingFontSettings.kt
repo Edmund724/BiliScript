@@ -42,7 +42,7 @@ import androidx.core.net.toUri
 import com.biliscript.android.R
 import com.biliscript.android.ReadingFontStore
 import com.biliscript.android.export.ArtifactExporter
-import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme

@@ -90,10 +90,10 @@ import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.stripMarkdownToPlainText
 import com.biliscript.android.ui.markdown.MarkdownView
 import com.biliscript.mobile.reader.LocalCompactVideoReader
-import com.biliscript.android.ui.theme.biliHorizontalScroll
+import com.biliscript.mobile.theme.biliHorizontalScroll
 import com.biliscript.mobile.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
-import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.mobile.theme.biliVerticalScroll
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing

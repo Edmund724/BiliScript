@@ -53,7 +53,7 @@ import com.biliscript.android.SpeechFailure
 import com.biliscript.android.ui.chat.ChatSpeech
 import com.biliscript.android.ui.chat.playAudio
 import com.biliscript.android.ui.chat.rememberChatSpeech
-import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliDangerButton
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptSpacing

@@ -107,17 +107,24 @@ internal fun BiliScriptColors.surfaceShadows(elevated: Boolean, subtle: Boolean)
     return listOf(layer(base.copy(alpha = 0.08f), 10.dp, 3.dp), contact)
 }
 
-internal val LocalSurfaceShadow = staticCompositionLocalOf<@Composable (Dp, Boolean, Boolean) -> Modifier> {
+internal val LocalSurfaceShadow = staticCompositionLocalOf<@Composable (Dp?, Boolean, Boolean) -> Modifier> {
     { radius, elevated, subtle ->
         val colors = BiliScriptTheme.colors
         remember(colors, radius, elevated, subtle) {
-            val shape = RoundedCornerShape(radius)
+            val shape = if (radius == null) CircleShape else RoundedCornerShape(radius)
             colors.surfaceShadows(elevated, subtle).fold<Shadow, Modifier>(Modifier) { modifier, shadow ->
                 modifier.dropShadow(shape, shadow)
             }
         }
     }
 }
+
+@Composable
+internal fun Modifier.biliSurfaceShadow(
+    cornerRadius: Dp,
+    elevated: Boolean = false,
+    subtle: Boolean = false
+): Modifier = then(LocalSurfaceShadow.current(cornerRadius, elevated, subtle))
 
 internal val LocalInputPauseEffect = staticCompositionLocalOf<@Composable (() -> Unit) -> Unit> { {} }
 

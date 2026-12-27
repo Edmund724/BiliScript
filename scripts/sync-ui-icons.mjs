@@ -154,11 +154,15 @@ async function syncMaterialSymbols() {
   const header = new XMLSerializer().serializeToString(notice);
   const main = path.join(rootDir, "apps/android/native/app/src/main");
   const drawable = path.join(main, "res/drawable");
-  const readerSymbols = ["search", "close", "keyboard_arrow_up", "keyboard_arrow_down"];
-  const names = new Set(readerSymbols);
-  for (const file of fs.globSync("java/**/*.kt", { cwd: main })) {
-    const source = fs.readFileSync(path.join(main, file), "utf8");
-    for (const match of source.matchAll(/\bR\.drawable\.ms_(\w+)/g)) names.add(match[1]);
+  const names = new Set();
+  for (const src of [path.join(main, "java"), path.join(rootDir, "packages/mobile-ui/src")]) {
+    for (const file of fs.globSync("**/*.kt", { cwd: src })) {
+      const source = fs.readFileSync(path.join(src, file), "utf8");
+      for (const match of source.matchAll(/\bR\.drawable\.ms_(\w+)/g)) names.add(match[1]);
+      for (const match of source.matchAll(/\bReaderIcons\.(\w+)/g)) {
+        names.add(match[1].replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`));
+      }
+    }
   }
   for (const file of fs.globSync("ms_*.xml", { cwd: drawable })) {
     if (!names.has(file.slice(3, -4))) throw new Error(`Android 未引用 ${file}，请核对并移除多余的图标资源。`);
@@ -176,17 +180,20 @@ async function syncMaterialSymbols() {
     }
     syncFile(file, `${header}\n${xml.trim()}\n`);
   }
-  const vectors = readerSymbols.map((name) => {
+  const parser = new document.defaultView.DOMParser();
+  const vectors = [...names].sort().map((name) => {
     const xml = fs.readFileSync(path.join(drawable, `ms_${name}.xml`), "utf8");
-    const vector = new JSDOM(xml, { contentType: "text/xml" }).window.document.documentElement;
+    const vector = parser.parseFromString(xml, "text/xml").documentElement;
     const paths = vector.querySelectorAll("path");
     const data = paths[0]?.getAttribute("android:pathData");
-    if (!data || paths.length !== 1 || vector.getAttribute("android:viewportWidth") !== "960" ||
-        vector.getAttribute("android:viewportHeight") !== "960") {
+    const size = Number(vector.getAttribute("android:viewportWidth"));
+    const mirror = vector.getAttribute("android:autoMirrored") === "true";
+    if (!data || paths.length !== 1 || ![24, 960].includes(size) ||
+        Number(vector.getAttribute("android:viewportHeight")) !== size) {
       throw new Error(`请核对共享图标 ms_${name}.xml 的路径和视口。`);
     }
     const property = name.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
-    return `    val ${property} by lazy { symbol("${name}", "${data}") }`;
+    return `    val ${property} by lazy { symbol("${name}", ${size}f, ${mirror}, "${data}") }`;
   });
   syncFile(path.join(rootDir, "packages/mobile-ui/src/commonMain/kotlin/com/biliscript/mobile/theme/ReaderIcons.generated.kt"),
     `package com.biliscript.mobile.theme
@@ -201,8 +208,8 @@ import androidx.compose.ui.unit.dp
 internal object ReaderIcons {
 ${vectors.join("\n")}
 
-    private fun symbol(name: String, data: String) =
-        ImageVector.Builder(name, 24.dp, 24.dp, 960f, 960f)
+    private fun symbol(name: String, size: Float, mirror: Boolean, data: String) =
+        ImageVector.Builder(name, 24.dp, 24.dp, size, size, autoMirror = mirror)
             .addPath(PathParser().parsePathString(data).toNodes(), fill = SolidColor(Color.Black))
             .build()
 }

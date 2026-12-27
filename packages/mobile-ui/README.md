@@ -4,11 +4,13 @@
 
 ## 目录与职责
 
-- 在 [theme](src/commonMain/kotlin/com/biliscript/mobile/theme/) 改色板、语义色、排版、间距、圆角、阴影、按钮、输入框与分段控件。阅读字体覆盖中文字符，显式指定字体的代码和公式保留原样。检索图标由 `pnpm icons:sync` 从仓库的 Material Symbols 资源生成，运行 `pnpm icons:check` 校验。
+- 在 [theme](src/commonMain/kotlin/com/biliscript/mobile/theme/) 改色板、语义色、排版、间距、圆角、阴影、按钮、输入框与分段控件。阅读字体覆盖中文字符，显式指定字体的代码和公式保留原样。共享图标由 `pnpm icons:sync` 从仓库的 Material Symbols 资源生成，运行 `pnpm icons:check` 校验。
 - 在 [reader](src/commonMain/kotlin/com/biliscript/mobile/reader/) 改阅读器。布局依据当前窗口的可用尺寸和宿主传入的竖直折痕计算。分栏比例、检索位置、选择与滚动随页面保存。字幕时间和正文由只读 `ReaderCue` 提供，列表沿用原始顺序和稳定键。
 - [sampleMain](src/sampleMain/kotlin/com/biliscript/mobile/sample/) 提供离线样本页。宿主提供字幕轨、切轨回调和内容区。iOS 注入离线对话，鸿蒙注入所选字幕的摘录。Android 正式包只包含 `commonMain`。仪器测试从 [同一份双语样本](../../tests/fixtures/bilibili/bilingual-walkthrough/) 启动正式阅读器。
 
 ## 宿主接入
+
+各端都从 `commonMain` 编译滚动条、滑块、开关与弹窗。Android 和 iOS 另编译 [materialMain](src/materialMain/kotlin/com/biliscript/mobile/theme/MaterialSlider.kt)。CPF 使用[鸿蒙的滑块适配](../../apps/harmony/src/commonMain/kotlin/com/biliscript/mobile/theme/MaterialSlider.kt)，把变更回调交给 SliderState，沿用共享的轨道、触控范围、刻度和触觉逻辑。
 
 `MobileTheme` 接受系统明暗模式、色板、窗口宽度和字号比例。Android 主题入口补齐 Material 3 的扩展形状与字体层级，并提供系统动效偏好、MiSans、原生阴影和输入框暂停回调。胶囊位置、拖动、回弹和选择语义在共享层计算。Android 的 `PillEffects` 负责 AGSL 和模糊，其他宿主使用同一控件的普通绘制路径。
 

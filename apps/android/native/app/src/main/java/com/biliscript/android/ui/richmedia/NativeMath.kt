@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.Density
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliType
-import com.biliscript.android.ui.theme.biliHorizontalScroll
+import com.biliscript.mobile.theme.biliHorizontalScroll
 import com.biliscript.mobile.theme.codeTextStyle
 import com.hrm.latex.parser.LatexParser
 import com.hrm.latex.parser.ParseDiagnostic

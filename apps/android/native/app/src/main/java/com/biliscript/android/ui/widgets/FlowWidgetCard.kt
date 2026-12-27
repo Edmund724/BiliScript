@@ -31,7 +31,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSlider
+import com.biliscript.mobile.theme.BiliSlider
 import kotlin.math.abs
 import kotlin.math.roundToInt
 

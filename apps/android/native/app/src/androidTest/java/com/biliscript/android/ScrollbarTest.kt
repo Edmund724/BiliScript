@@ -30,7 +30,7 @@ import com.biliscript.android.ui.home.CompanionTabContent
 import com.biliscript.android.ui.markdown.CodeBlockView
 import com.biliscript.android.ui.markdown.MarkdownView
 import com.biliscript.android.ui.reader.MultiPagePickerDialog
-import com.biliscript.android.ui.theme.BiliLazyColumn
+import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import org.junit.Assert.assertEquals

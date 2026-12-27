@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.ui.richmedia.MathText
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.biliHorizontalScroll
+import com.biliscript.mobile.theme.biliHorizontalScroll
 
 private const val LONG_FIELD_CHARS = 40
 private const val STACKED_VALUE_CHARS = 16

@@ -31,7 +31,7 @@ import com.biliscript.android.ui.reader.PendingTranscription
 import com.biliscript.android.ui.settings.SettingsOption
 import com.biliscript.android.ui.settings.SettingsOptionPickerDialog
 import com.biliscript.android.ui.settings.rememberVideoTargets
-import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

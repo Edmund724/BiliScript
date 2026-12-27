@@ -100,7 +100,7 @@ import com.biliscript.android.ui.share.InSheetQuickSettingsContent
 import com.biliscript.android.ui.share.InSheetRoute
 import com.biliscript.android.ui.share.InSheetSubpageScaffold
 import com.biliscript.android.ui.share.rememberInSheetNavigator
-import com.biliscript.android.ui.theme.BiliLazyColumn
+import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.LocalWindowFold
 import com.biliscript.android.ui.theme.WindowFold

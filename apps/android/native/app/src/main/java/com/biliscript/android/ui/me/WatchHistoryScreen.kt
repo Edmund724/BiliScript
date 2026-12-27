@@ -28,7 +28,7 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.mobile.theme.BiliEmptyStateText
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.fullWidthItem
+import com.biliscript.mobile.theme.fullWidthItem
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar

@@ -42,7 +42,7 @@ import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.biliHorizontalScroll
+import com.biliscript.mobile.theme.biliHorizontalScroll
 
 @Composable
 internal fun ChatQuickPromptsColumn(prompts: List<String>, onSend: (String) -> Unit) {

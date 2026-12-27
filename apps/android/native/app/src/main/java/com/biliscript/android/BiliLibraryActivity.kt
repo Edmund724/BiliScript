@@ -63,7 +63,7 @@ import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.navigation.SyncSystemBars
 import com.biliscript.android.ui.reader.applyResponsiveOrientation
 import com.biliscript.android.ui.theme.avoidWindowFold
-import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme

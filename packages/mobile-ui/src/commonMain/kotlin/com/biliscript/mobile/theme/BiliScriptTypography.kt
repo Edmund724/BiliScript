@@ -74,6 +74,7 @@ internal class BiliScriptTypography(palette: ReaderPalette, percent: Int) {
     )
 
     val brand = material.headlineSmall.copy(fontFamily = BiliType.sans)
+    val dialogTitle = material.headlineSmall.copy(fontWeight = FontWeight.Bold)
     val quote = scale.style(15, 24, 19, family = headingFamily)
     val sectionLabel = heading(16, 22, 14, 19)
     val listTitle = scale.style(15, 20, 18, BiliType.strong, headingFamily)

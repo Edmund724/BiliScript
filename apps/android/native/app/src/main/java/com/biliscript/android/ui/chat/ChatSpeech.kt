@@ -6,7 +6,7 @@ import android.widget.Toast
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import com.biliscript.android.ReaderHost
-import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
