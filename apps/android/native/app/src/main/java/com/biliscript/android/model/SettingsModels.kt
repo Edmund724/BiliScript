@@ -309,60 +309,6 @@ internal fun com.biliscript.mobile.settings.ProviderTestResult.Companion.fromJso
 }
 
 @Immutable
-@Serializable
-internal data class AboutLinkModel(
-    val id: String = "",
-    val label: String = "",
-    val subtitle: String = "",
-    val url: String = ""
-)
-
-@Immutable
-@Serializable
-internal data class AboutAttributionModel(
-    val name: String = "",
-    val role: String = "",
-    val url: String = ""
-)
-
-@Immutable
-@Serializable
-internal data class AboutDisclaimerModel(
-    val title: String = "",
-    val body: String = ""
-)
-
-@Immutable
-@Serializable
-internal data class AboutInfoModel(
-    val appName: String = "BiliScript",
-    val tagline: String = "Android 原生视频伴读工作台",
-    val licenseName: String = "MIT + NO CLAUDE License (MITNC-1.0)",
-    val licenseUrl: String = "https://github.com/Edmund724/BiliScript/blob/main/LICENSE",
-    val licenseText: String = "",
-    val links: List<AboutLinkModel> = emptyList(),
-    val attributions: List<AboutAttributionModel> = emptyList(),
-    val disclaimers: List<AboutDisclaimerModel> = emptyList()
-) {
-    companion object {
-        fun fromJson(raw: String): AboutInfoModel {
-            val info = readerJson.decodeFromString<AboutInfoModel>(raw)
-            return info.copy(
-                links = info.links.filter { it.url.isNotBlank() }.map {
-                    AboutLinkModel(it.id.trim(), it.label.trim(), it.subtitle.trim(), it.url.trim())
-                },
-                attributions = info.attributions.filter { it.url.isNotBlank() && it.name.isNotBlank() }.map {
-                    AboutAttributionModel(it.name.trim(), it.role.trim(), it.url.trim())
-                },
-                disclaimers = info.disclaimers.filter { it.title.isNotBlank() || it.body.isNotBlank() }.map {
-                    AboutDisclaimerModel(it.title.trim(), it.body.trim())
-                }
-            )
-        }
-    }
-}
-
-@Immutable
 internal data class ReleaseCheckCandidateModel(
     val version: String,
     val tagName: String,

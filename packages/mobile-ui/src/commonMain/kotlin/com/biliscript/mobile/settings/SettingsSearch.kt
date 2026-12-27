@@ -1,10 +1,14 @@
 package com.biliscript.mobile.settings
 
+import kotlinx.serialization.Serializable
+
 internal enum class SettingsSearchPlatform(val wireKey: String) {
     EXTENSION("extension"),
-    ANDROID("android")
+    ANDROID("android"),
+    IOS("ios")
 }
 
+@Serializable
 internal data class SettingsSearchPlatformMeta(
     val view: String? = null,
     val section: String? = null,
@@ -14,16 +18,20 @@ internal data class SettingsSearchPlatformMeta(
     val path: List<String>? = null
 )
 
+@Serializable
 internal data class SettingsSearchPlatforms(
     val extension: SettingsSearchPlatformMeta? = null,
-    val android: SettingsSearchPlatformMeta? = null
+    val android: SettingsSearchPlatformMeta? = null,
+    val ios: SettingsSearchPlatformMeta? = null
 ) {
     fun forPlatform(platform: SettingsSearchPlatform): SettingsSearchPlatformMeta? = when (platform) {
         SettingsSearchPlatform.EXTENSION -> extension
         SettingsSearchPlatform.ANDROID -> android
+        SettingsSearchPlatform.IOS -> ios
     }
 }
 
+@Serializable
 internal data class SettingsSearchItem(
     val id: String,
     val title: String,
@@ -32,6 +40,7 @@ internal data class SettingsSearchItem(
     val platforms: SettingsSearchPlatforms
 )
 
+@Serializable
 internal data class SettingsSearchIndex(
     val version: Int,
     val items: List<SettingsSearchItem>

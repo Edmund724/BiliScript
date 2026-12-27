@@ -13,7 +13,7 @@ export const BILISCRIPT_ABOUT_URLS = {
   firefoxAmo: "https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/"
 } as const;
 
-export type AboutPlatform = "extension" | "android";
+export type AboutPlatform = "extension" | "android" | "ios";
 
 export type AboutLinkId = "website" | "github" | "releases" | "issues" | "privacy" | "cnb";
 
@@ -213,11 +213,7 @@ const EXTENSION_DISCLAIMERS: readonly AboutDisclaimerItem[] = Object.freeze([
   }
 ]);
 
-const ANDROID_DISCLAIMERS: readonly AboutDisclaimerItem[] = Object.freeze([
-  {
-    title: "本地数据",
-    body: "API Key 与平台凭据由本机 Android Keystore 密钥加密存储，字幕缓存、笔记与会话历史仅保存在本机数据库，不参与系统云备份或设备间迁移；本项目无后端服务器且不提供云端同步服务。请妥善保管您的设备及导出的备份文件。"
-  },
+const MOBILE_NOTICES: readonly AboutDisclaimerItem[] = Object.freeze([
   {
     title: "用户责任",
     body: "请仅在已登录且有访问权限的前提下合规使用，遵守 B 站用户协议、第三方模型服务条款及相关法律法规。因使用本项目而产生的任何后果均由用户个人承担，与开发者无关。"
@@ -228,17 +224,37 @@ const ANDROID_DISCLAIMERS: readonly AboutDisclaimerItem[] = Object.freeze([
   }
 ]);
 
+const ANDROID_DISCLAIMERS: readonly AboutDisclaimerItem[] = Object.freeze([
+  {
+    title: "本地数据",
+    body: "API Key 与平台凭据由本机 Android Keystore 密钥加密存储，字幕缓存、笔记与会话历史仅保存在本机数据库，不参与系统云备份或设备间迁移；本项目无后端服务器且不提供云端同步服务。请妥善保管您的设备及导出的备份文件。"
+  },
+  ...MOBILE_NOTICES
+]);
+
+const IOS_DISCLAIMERS: readonly AboutDisclaimerItem[] = Object.freeze([
+  {
+    title: "本地数据",
+    body: "模型密钥保存在本机钥匙串中。主应用的书架、阅读标记和对话记录保存在本机数据库中，书架目录不参与系统备份。分享扩展内的临时阅读和对话不会写入书架。"
+  },
+  ...MOBILE_NOTICES
+]);
+
+const TAGLINES: Readonly<Record<AboutPlatform, string>> = {
+  android: "Android 原生视频伴读工作台",
+  ios: "iOS 视频伴读工作台",
+  extension: "开源的 B 站与 YouTube 视频伴读浏览器扩展"
+};
+
 export function getAboutDisclaimers(platform: AboutPlatform): readonly AboutDisclaimerItem[] {
+  if (platform === "ios") return IOS_DISCLAIMERS;
   return platform === "android" ? ANDROID_DISCLAIMERS : EXTENSION_DISCLAIMERS;
 }
 
 export function getAboutPayload(platform: AboutPlatform): AboutPayload {
   return {
     appName: "BiliScript",
-    tagline:
-      platform === "android"
-        ? "Android 原生视频伴读工作台"
-        : "开源的 B 站与 YouTube 视频伴读浏览器扩展",
+    tagline: TAGLINES[platform],
     licenseName: BILISCRIPT_LICENSE_NAME,
     licenseUrl: BILISCRIPT_ABOUT_URLS.license,
     licenseText: BILISCRIPT_LICENSE_TEXT,

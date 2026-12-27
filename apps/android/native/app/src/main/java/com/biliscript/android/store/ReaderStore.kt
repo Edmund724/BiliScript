@@ -16,7 +16,7 @@ import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.ui.home.BiliCoverImageLoader
-import com.biliscript.android.model.AboutInfoModel
+import com.biliscript.mobile.settings.AboutInfoModel
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ConversationSummaryModel
@@ -354,7 +354,7 @@ internal class ReaderStore(
 
     suspend fun loadAboutInfo(): Result<AboutInfoModel> = safeCall {
         val raw = host.dispatch("getAboutInfo", JSONArray())
-        AboutInfoModel.fromJson(raw)
+        readerJson.decodeFromString<AboutInfoModel>(raw)
     }
 
     suspend fun checkForUpdates(currentVersion: String): Result<ReleaseCheckResultModel> = safeCall {

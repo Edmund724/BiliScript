@@ -14,14 +14,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.biliscript.android.model.AboutInfoModel
 import com.biliscript.android.model.ReleaseCheckCandidateModel
 import com.biliscript.android.model.ReleaseCheckResultModel
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.theme.BiliAppIcon
-import com.biliscript.mobile.settings.AboutDetails
-import com.biliscript.mobile.settings.AboutDisclaimer
-import com.biliscript.mobile.settings.AboutLink
+import com.biliscript.mobile.settings.AboutInfoModel
 import com.biliscript.mobile.settings.AboutSettings
 import com.biliscript.mobile.settings.AboutUpdate
 import kotlinx.coroutines.launch
@@ -97,15 +94,6 @@ internal fun AboutSettingsPanel(
         onCheckUpdate = ::runUpdateCheck
     )
 }
-
-private fun AboutInfoModel.details() = AboutDetails(
-    licenseName = licenseName,
-    licenseText = licenseText,
-    licenseUrl = licenseUrl,
-    links = links.map { AboutLink(it.label, it.subtitle, it.url, it.id) },
-    attributions = attributions.map { AboutLink(it.name, it.role, it.url) },
-    disclaimers = disclaimers.map { AboutDisclaimer(it.title, it.body) }
-)
 
 private fun ReleaseCheckResultModel.notice(): AboutUpdate = when (this) {
     is ReleaseCheckResultModel.UpToDate -> {

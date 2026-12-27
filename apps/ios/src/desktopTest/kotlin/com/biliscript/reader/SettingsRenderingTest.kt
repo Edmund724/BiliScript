@@ -122,6 +122,43 @@ class SettingsRenderingTest {
         }
     }
 
+    @Test fun appleSettingsSearchNavigatesToShippedLicenseWithoutAndroidUpdateActions() {
+        val data = SettingsResources { File("sample", it).readText() }
+        val logo = loadLogo()
+        runDesktopComposeUiTest(width = 365, height = 730) {
+            var active by mutableStateOf<SettingsSection?>(null)
+            setContent {
+                SampleTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL) {
+                    SettingsWorkspace(
+                        statuses = SettingsSectionStatuses("", ""),
+                        activeSection = active,
+                        onSectionChange = { active = it },
+                        onBack = {},
+                        availableSections = listOf(SettingsSection.ABOUT, SettingsSection.APPEARANCE),
+                        searchEntries = data.entries
+                    ) {
+                        AppleAboutContent(data.about, "0.1.0", logo) { true }
+                    }
+                }
+            }
+            onNodeWithTag("settings_entry_about").performClick()
+            onNodeWithText("iOS 视频伴读工作台").assertIsDisplayed()
+            captureSettings("apple-about-editorial-dark")
+            onNodeWithTag("settings_search_button").performClick()
+            onNodeWithTag("settings_search_input").performTextInput("检查更新")
+            onNodeWithTag("settings_search_empty").assertIsDisplayed()
+            onNodeWithTag("settings_search_input").performTextReplacement("语速")
+            onNodeWithTag("settings_search_result_tts.rate").assertIsDisplayed()
+            onNodeWithTag("settings_search_input").performTextReplacement("MITNC")
+            onNodeWithTag("settings_search_result_about.license").performClick()
+            onNodeWithTag("settings_about_license_collapsible").performScrollTo().performClick()
+            onNodeWithTag("settings_about_license_text").performScrollTo().assertTextContains("MITNC-1.0", substring = true)
+            onNodeWithText("iOS 视频伴读工作台").performScrollTo().assertIsDisplayed()
+            onNodeWithTag("settings_about_check_update").assertDoesNotExist()
+            onNodeWithTag("settings_about_link_cnb").assertDoesNotExist()
+        }
+    }
+
     @Test fun aboutLinksAndCreditsRemainAccessibleWhenTheHostDoesNotOfferUpdates() {
         runDesktopComposeUiTest(width = 320, height = 640) {
             val details = AboutDetails(

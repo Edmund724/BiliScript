@@ -35,6 +35,16 @@ describe("about 共享元数据", () => {
     expect(ABOUT_ATTRIBUTIONS.length).toBeGreaterThanOrEqual(5);
   });
 
+  it("iOS 展示实际钥匙串与书架说明，不提供 Android 安装包", () => {
+    const payload = getAboutPayload("ios");
+    expect(payload.tagline).toContain("iOS");
+    expect(payload.disclaimers[0]?.body).toContain("钥匙串");
+    expect(payload.disclaimers[0]?.body).toContain("分享扩展");
+    expect(payload.disclaimers.slice(1)).toEqual(getAboutDisclaimers("android").slice(1));
+    expect(payload.links).toEqual(ABOUT_EXTERNAL_LINKS);
+    expect(getAboutPayload("android").links[0]?.id).toBe("cnb");
+  });
+
   it("按扩展端与 Android 端分别提供准确免责声明", () => {
     const extDisclaimers = getAboutDisclaimers("extension");
     const androidDisclaimers = getAboutDisclaimers("android");

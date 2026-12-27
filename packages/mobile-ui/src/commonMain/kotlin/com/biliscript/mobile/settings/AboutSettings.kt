@@ -48,14 +48,53 @@ import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.codeTextStyle
 import kotlinx.coroutines.delay
+import kotlinx.serialization.Serializable
 
 private const val COPY_FEEDBACK_DURATION_MS = 1800L
 
 @Immutable
-internal data class AboutLink(val label: String, val subtitle: String, val url: String, val id: String? = null)
+@Serializable
+internal data class AboutLink(val label: String = "", val subtitle: String = "", val url: String = "", val id: String? = null)
 
 @Immutable
-internal data class AboutDisclaimer(val title: String, val body: String)
+@Serializable
+internal data class AboutDisclaimer(val title: String = "", val body: String = "")
+
+@Immutable
+@Serializable
+internal data class AboutAttributionModel(
+    val name: String = "",
+    val role: String = "",
+    val url: String = ""
+)
+
+@Immutable
+@Serializable
+internal data class AboutInfoModel(
+    val appName: String = "BiliScript",
+    val tagline: String? = null,
+    val licenseName: String = "MIT + NO CLAUDE License (MITNC-1.0)",
+    val licenseUrl: String = "https://github.com/Edmund724/BiliScript/blob/main/LICENSE",
+    val licenseText: String = "",
+    val links: List<AboutLink> = emptyList(),
+    val attributions: List<AboutAttributionModel> = emptyList(),
+    val disclaimers: List<AboutDisclaimer> = emptyList()
+) {
+    fun details() = AboutDetails(
+        licenseName = licenseName,
+        licenseText = licenseText,
+        licenseUrl = licenseUrl,
+        links = links.filter { it.url.isNotBlank() }.map {
+            AboutLink(it.label.trim(), it.subtitle.trim(), it.url.trim(), it.id?.trim())
+        },
+        attributions = attributions.filter { it.url.isNotBlank() && it.name.isNotBlank() }.map {
+            AboutLink(it.name.trim(), it.role.trim(), it.url.trim())
+        },
+        disclaimers = disclaimers.filter { it.title.isNotBlank() || it.body.isNotBlank() }.map {
+            AboutDisclaimer(it.title.trim(), it.body.trim())
+        }
+    )
+}
 
 @Immutable
 internal data class AboutDetails(
