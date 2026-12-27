@@ -6,7 +6,11 @@ import kotlinx.coroutines.channels.Channel
 import platform.Foundation.NSProcessInfo
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
-internal class VideoSession(val link: String?) {
+internal class VideoSession(val link: String?, parent: CoroutineScope) {
+    private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
+    var page: ReaderSessionState? = null
+        private set
+
     val source = if (link != null) PublicVideo(link) else Replay(
         asset = { sampleBytes(it).decodeToString(throwOnInvalidSequence = true) },
         nextFrame = if ("-PauseFirstReply" in NSProcessInfo.processInfo.arguments) {
@@ -54,6 +58,25 @@ internal class VideoSession(val link: String?) {
         }
     }
 
+    fun matches(target: String?) = link == target || link != null && target != null && video?.url == target
+
+    fun enter(clip: Video, archive: VideoArchive?, track: String?) {
+        val existing = page
+        if (existing != null) {
+            if (track != null) {
+                existing.pendingTrack = track
+                existing.showConversation = true
+            }
+            return
+        }
+        val reading = if (archive == null || reader.sample) null else {
+            ReadingState(archive, clip, track).also {
+                reader.transcription?.let { data -> archive.cacheTranscription(clip.clipKey, data) }
+            }
+        }
+        page = ReaderSessionState(clip, reading, scope)
+    }
+
     fun configure(model: ChatModel?) {
         if (source !is PublicVideo || source.model === model || model?.matches(source.model) == true) return
         if (source.transcription == null) reader.stop()
@@ -62,6 +85,7 @@ internal class VideoSession(val link: String?) {
 
     fun close() {
         reader.stop()
+        scope.cancel()
         if (source is PublicVideo) {
             source.transcription?.audio?.close()
             source.close()
@@ -93,8 +117,7 @@ internal class VideoFlow(
         private set
     var error by mutableStateOf<String?>(null)
         private set
-    var requestedTrack: String? = null
-        private set
+    private var requestedTrack: String? = null
     private var request: Job? = null
     private var pending by mutableStateOf<Destination?>(null)
     val canTranscribe get() = pending != null && archive != null
@@ -102,13 +125,19 @@ internal class VideoFlow(
         private set
 
     fun refreshModel() {
-        session?.takeUnless { it.reader.sample }?.configure(entry.models(false).readModels()?.current)
+        val current = session?.takeUnless { it.reader.sample } ?: return
+        current.configure(entry.models(false).readModels()?.current)
+        val service = (current.source as? PublicVideo)?.transcription?.service ?: return
+        if (!service.matches(entry.models(true).readModels()?.current)) current.reader.stop()
     }
 
     private fun present(destination: Destination, clip: Video) {
         pending = null
         when (destination) {
-            Destination.READER -> reading = true
+            Destination.READER -> {
+                checkNotNull(session).enter(clip, archive, requestedTrack)
+                reading = true
+            }
             Destination.SHARE -> share(clip.summaryText(clip.tracks.first()))
         }
     }
@@ -117,12 +146,12 @@ internal class VideoFlow(
         if (loading) return
         val link = input?.let(entry::normalizeLink)
         if (input != null && link == null) {
-            close()
+            cancel()
             error = "请粘贴有效的 B 站视频链接或视频编号。"
             return
         }
-        if (session?.link != link) close()
-        val current = session ?: VideoSession(link).also { session = it }
+        if (session?.matches(link) == false) close()
+        val current = session ?: VideoSession(link, scope).also { session = it }
         refreshModel()
         pending = null
         requestedTrack = track
@@ -176,8 +205,19 @@ internal class VideoFlow(
         }
     }
 
+    fun back() {
+        if (archive == null) close() else reading = false
+    }
+
     fun cancel() {
-        if (progress == null) close() else session?.reader?.stop()
+        when {
+            progress != null -> session?.reader?.stop()
+            loading || session?.page == null -> close()
+            else -> {
+                pending = null
+                error = null
+            }
+        }
     }
 
     fun close() {

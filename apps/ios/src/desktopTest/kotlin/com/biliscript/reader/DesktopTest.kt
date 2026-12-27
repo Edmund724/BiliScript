@@ -6,6 +6,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toAwtImage
@@ -203,6 +206,56 @@ class DesktopTest {
                 onNodeWithTag("reader_chat_messages").performScrollToIndex(0)
                 onNodeWithTag("toggle-overview").performScrollTo().performClick()
                 onNodeWithTag("reader_overview_summary_text_0").performScrollTo().assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test fun returningHomeRetainsTheActiveTrackDraftAndAnswer() {
+        val frames = Channel<Unit>(2)
+        frames.trySend(Unit)
+        frames.trySend(Unit)
+        DesktopSession { frames.receiveCatching() }.use { host ->
+            val clip = runBlocking { host.reader.open() }
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                var visible by mutableStateOf(true)
+                setContent {
+                    val holder = rememberSaveableStateHolder()
+                    val scope = rememberCoroutineScope()
+                    val page = remember { ReaderSessionState(clip, null, scope) }
+                    if (visible) holder.SaveableStateProvider("reader") {
+                        ReaderApp(host.reader, retained = page, copy = {}, onBack = { visible = false })
+                    }
+                }
+                onNodeWithTag("en").performClick()
+                onNodeWithTag("subtitle_cue_body_1").performClick()
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("question").performTextInput("等会再问")
+                onNodeWithTag("context").performClick()
+                waitFor("answer-0")
+                onNodeWithTag("reader-back").performClick()
+                onNodeWithTag("workspace").assertDoesNotExist()
+                runOnIdle { visible = true }
+                waitFor("workspace")
+                onNodeWithTag("selected").assertTextEquals("已选 0:09")
+                onNodeWithTag("question").assertTextContains("等会再问")
+                onNodeWithTag("stop").assertIsDisplayed()
+                onNodeWithTag("reader-back").performClick()
+                frames.close()
+                waitUntil(timeoutMillis = 15000) { host.replay.idle }
+                runOnIdle { visible = true }
+                waitFor("send")
+                onNodeWithTag("answer-0").assertTextContains("EN-5", substring = true)
+                onNodeWithTag("answer-1").assertDoesNotExist()
+                onNodeWithTag("question").assertTextContains("等会再问")
+                assertEquals(0, host.replay.interrupted)
+                onNodeWithTag("reader-tab").performClick()
+                onNodeWithTag("reader_subtitles_list").performScrollToIndex(20)
+                onNodeWithTag("subtitle_cue_body_20").assertIsDisplayed()
+                onNodeWithTag("reader-back").performClick()
+                onNodeWithTag("workspace").assertDoesNotExist()
+                runOnIdle { visible = true }
+                waitFor("reader_subtitles_list")
+                onNodeWithTag("subtitle_cue_body_20").assertIsDisplayed()
             }
         }
     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -100,54 +101,53 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         }
         Box {
             val session = flow.session
-            val clip = session?.video
-            if (flow.reading && session != null && clip != null) {
-                val reading = remember(session) {
-                    if (archive == null || session.reader.sample) null
-                    else ReadingState(archive, clip, flow.requestedTrack).also {
-                        session.reader.transcription?.let { data -> archive.cacheTranscription(clip.clipKey, data) }
-                    }
-                }
-                ReaderApp(
-                    reader = session.reader,
-                    mode = appearance.mode,
-                    palette = appearance.palette,
-                    scale = appearance.scale,
-                    speech = remember(session) { AppleSpeech() },
-                    boundaries = ::appleStreamBoundaries,
-                    copy = { UIPasteboard.generalPasteboard.string = it },
-                    prepared = clip,
-                    reading = reading,
-                    onBack = if (offline) null else flow::close,
-                    onModels = { modelPurpose = ModelPurpose.CHAT },
-                    sendAnki = { file, action ->
-                        shareFile(file) { url, cleanup ->
-                            if (action == AnkiAction.SHARE) present(url, cleanup) else {
-                                check(!sharing && controller.presentedViewController == null && controller.view.window != null)
-                                documents.save(controller, url) {
-                                    cleanup()
-                                    sharing = false
+            val page = session?.page
+            val readerState = key(session) { rememberSaveableStateHolder() }
+            val homeState = rememberSaveableStateHolder()
+            if (flow.reading && session != null && page != null) {
+                readerState.SaveableStateProvider("reader") {
+                    ReaderApp(
+                        reader = session.reader,
+                        mode = appearance.mode,
+                        palette = appearance.palette,
+                        scale = appearance.scale,
+                        speech = remember(session) { AppleSpeech() },
+                        boundaries = ::appleStreamBoundaries,
+                        copy = { UIPasteboard.generalPasteboard.string = it },
+                        retained = page,
+                        onBack = if (offline) null else flow::back,
+                        onModels = { modelPurpose = ModelPurpose.CHAT },
+                        sendAnki = { file, action ->
+                            shareFile(file) { url, cleanup ->
+                                if (action == AnkiAction.SHARE) present(url, cleanup) else {
+                                    check(!sharing && controller.presentedViewController == null && controller.view.window != null)
+                                    documents.save(controller, url) {
+                                        cleanup()
+                                        sharing = false
+                                    }
+                                    sharing = true
                                 }
-                                sharing = true
                             }
-                        }
-                    },
-                    export = { track, format ->
-                        shareFile(session.reader.subtitleFile(track, format), ::present)
-                    },
-                    share = share
-                )
-            } else {
-                SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
-                    AppleHome(
-                        archive = archive, sharedLink = sharedLink,
-                        onSettings = { settings = true },
-                        loading = flow.loading, error = flow.error, progress = flow.progress,
-                        onTranscribe = if (flow.canTranscribe) ({ modelPurpose = ModelPurpose.TRANSCRIBE }) else null,
-                        onRead = { link, track -> flow.open(link, Destination.READER, track) },
-                        onShare = { flow.open(it, Destination.SHARE) },
-                        onCancel = flow::cancel, onFinish = entry::finishShare, onModels = { modelPurpose = ModelPurpose.CHAT }
+                        },
+                        export = { track, format ->
+                            shareFile(session.reader.subtitleFile(track, format), ::present)
+                        },
+                        share = share
                     )
+                }
+            } else {
+                homeState.SaveableStateProvider("home") {
+                    SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
+                        AppleHome(
+                            archive = archive, sharedLink = sharedLink,
+                            onSettings = { settings = true },
+                            loading = flow.loading, error = flow.error, progress = flow.progress,
+                            onTranscribe = if (flow.canTranscribe) ({ modelPurpose = ModelPurpose.TRANSCRIBE }) else null,
+                            onRead = { link, track -> flow.open(link, Destination.READER, track) },
+                            onShare = { flow.open(it, Destination.SHARE) },
+                            onCancel = flow::cancel, onFinish = entry::finishShare, onModels = { modelPurpose = ModelPurpose.CHAT }
+                        )
+                    }
                 }
             }
             if (settings) {
@@ -165,10 +165,14 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         revision++
                         when (purpose) {
                             ModelPurpose.CHAT -> session?.configure(service)
-                            ModelPurpose.SPEECH -> Unit
+                            ModelPurpose.SPEECH -> flow.refreshModel()
                             ModelPurpose.TRANSCRIBE -> if (service != null) flow.transcribe(service)
                         }
-                    }, onClose = { modelPurpose = null })
+                    }, onClose = {
+                        modelPurpose = null
+                        flow.refreshModel()
+                        revision++
+                    })
                 }
             }
             // 拦截分享面板关闭时透传到阅读器的点击。
