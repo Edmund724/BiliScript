@@ -103,6 +103,8 @@ internal class Replay(
         val request = body.decodeToString().asObject()
         if (request["stream"]?.jsonPrimitive?.boolean != true) {
             check(request.getValue("messages").jsonArray.last().jsonObject.string("content") == "ping")
+            if (request.string("model") == "html-page") return jsonResponse("<html>Welcome</html>")
+            if (request.string("model") == "error-page") return jsonResponse("""{"error":"bad endpoint"}""")
             return jsonResponse("""{"choices":[{"message":{"role":"assistant","content":"ok"}}]}""")
         }
         messages = request.getValue("messages").jsonArray

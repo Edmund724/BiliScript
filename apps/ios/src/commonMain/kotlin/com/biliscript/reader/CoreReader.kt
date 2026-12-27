@@ -138,7 +138,7 @@ internal class CoreReader(
                     put("model", model.name)
                     put("listModels", listModels)
                 }, """
-                    const {settings, http} = biliscriptCore;
+                    const {http} = biliscriptCore;
                     if (input.listModels) {
                         const response = await http.request({url:input.baseUrl + "/models", method:"GET"});
                         if (!response.ok) {
@@ -150,10 +150,23 @@ internal class CoreReader(
                         return JSON.stringify(data.map(item => item?.id)
                             .filter(id => typeof id === "string" || Number.isFinite(id)).map(String));
                     }
-                    const draft = {id:"ios-probe", baseUrl:input.baseUrl, model:input.model,
-                        apiKey:"native", protocol:"openai"};
-                    const test = await settings.testProvider("ai", draft);
-                    if (!test.ok) throw new Error("连接测试失败");
+                    const response = await http.request({
+                        url:input.baseUrl + "/chat/completions",
+                        method:"POST", headers:{"Content-Type":"application/json"},
+                        body:JSON.stringify({model:input.model, stream:false, max_tokens:1,
+                            messages:[{role:"user", content:"ping"}]})
+                    });
+                    if (!response.ok) {
+                        await response.cancel();
+                        throw new Error("连接测试失败");
+                    }
+                    const result = await response.json();
+                    const choice = result?.choices?.[0];
+                    if (result?.error || !Array.isArray(result?.choices) ||
+                        choice?.message?.role !== "assistant" ||
+                        !(typeof choice.message.content === "string" || choice.finish_reason === "length")) {
+                        throw new Error("未收到有效的模型回复");
+                    }
                     return "[]";
                 """)
                 Json.parseToJsonElement(result).jsonArray.map { it.jsonPrimitive.content }

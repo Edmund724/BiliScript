@@ -82,6 +82,10 @@ class EngineTest {
                 assertTrue(host.reader.probe(listModels = false).isEmpty())
                 host.replay.model = ChatModel("https://service.test/v1beta/openai", "", "fixture")
                 assertEquals(listOf("model-a", "model-b"), host.reader.probe(listModels = true))
+                for (bad in listOf("html-page", "error-page")) {
+                    host.replay.model = ChatModel("https://service.test/v1", bad, "fixture")
+                    assertTrue(runCatching { host.reader.probe(listModels = false) }.isFailure)
+                }
                 assertTrue(host.replay.idle)
             }
         }
