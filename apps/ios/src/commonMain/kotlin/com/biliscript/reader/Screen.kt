@@ -42,7 +42,7 @@ internal val numbers = TextStyle(fontFeatureSettings = "tnum")
 @Composable
 internal fun ReaderApp(
     reader: Reader, font: FontFamily, logo: ImageBitmap,
-    initial: Video? = null, share: ((String) -> Unit)? = null
+    initial: Video? = null, reading: ReadingState? = null, share: ((String) -> Unit)? = null
 ) {
     var video by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -72,7 +72,7 @@ internal fun ReaderApp(
                         if (error != null) TextButton(onClick = { attempt++ }) { Text("重试") }
                     }
                 } else {
-                    Workspace(reader, clip, logo, share)
+                    Workspace(reader, clip, logo, share, reading)
                 }
             }
         }
@@ -80,7 +80,9 @@ internal fun ReaderApp(
 }
 
 @Composable
-private fun Workspace(reader: Reader, video: Video, logo: ImageBitmap, share: ((String) -> Unit)?) {
+private fun Workspace(
+    reader: Reader, video: Video, logo: ImageBitmap, share: ((String) -> Unit)?, reading: ReadingState?
+) {
     var language by remember { mutableIntStateOf(0) }
     val tracks = remember(video) { video.tracks.toMutableStateList() }
     var loading by remember { mutableStateOf(false) }
@@ -89,18 +91,47 @@ private fun Workspace(reader: Reader, video: Video, logo: ImageBitmap, share: ((
     val search = remember(track) { TextFieldState() }
     val query = search.text.toString()
     val shown = remember(track,query) { track.cues.matching(query) }
-    var selected by remember(track,query) { mutableIntStateOf(shown.firstOrNull()?.index ?: 0) }
+    val notes = reading?.notes(track)
+    var selected by remember(track,query) {
+        mutableIntStateOf(if (query.isEmpty()) reading?.selected(track) ?: 0 else shown.firstOrNull()?.index ?: 0)
+    }
     val scope = rememberCoroutineScope()
     val chats = remember(video, reader) { mutableMapOf<String, ChatState>() }
-    val chat = chats.getOrPut(track.code) { ChatState(reader, scope, track) }
-    val list = key(track,query) { rememberLazyListState() }
+    val chat = chats.getOrPut(track.code) { ChatState(reader, scope, track, notes) }
+    val list = key(track,query) { rememberLazyListState(if (query.isEmpty()) selected else 0) }
     val focus = LocalFocusManager.current
     var showChat by remember { mutableStateOf(!reader.sample) }
+
+    suspend fun switchTrack(index: Int) {
+        val next = tracks[index]
+        failed = false
+        loading = true
+        try {
+            if (next.cues.isEmpty()) tracks[index] = next.copy(cues = reader.loadTrack(next.code))
+            language = index
+            if (reading != null) reading.select(tracks[index], reading.selected(tracks[index]))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(reading) {
+        val index = tracks.indexOfFirst { it.code == reading?.preferred }
+        if (index >= 0) switchTrack(index)
+        else if (reading?.preferred != null) failed = true
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag("workspace")) {
         val compact = maxWidth < 820.dp || !reader.sample
         Column(Modifier.fillMaxSize()) {
             ReaderHeader(video.title, logo, compact, reader.sample)
+            if (notes?.failed == true) Text("本机阅读记录读写失败，请检查存储空间。", color = MaterialTheme.colorScheme.error)
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (failed) Text("这条字幕加载失败，请重新选择。", color = muted)
             if (compact) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     listOf("字幕",if (chat.busy) "对话 · 接收中" else "对话").forEachIndexed { i, label ->
@@ -120,28 +151,8 @@ private fun Workspace(reader: Reader, video: Video, logo: ImageBitmap, share: ((
                 if (!compact || !showChat) {
                     Column(Modifier.weight(0.56f).fillMaxHeight().padding(horizontal = if (compact) 16.dp else 24.dp)) {
                         TrackSelector(video, track, compact, enabled = !chat.busy && !loading) { index ->
-                            failed = false
-                            val selectedTrack = tracks[index]
-                            if (selectedTrack.cues.isNotEmpty()) {
-                                language = index
-                            } else {
-                                loading = true
-                                scope.launch {
-                                    try {
-                                        tracks[index] = selectedTrack.copy(cues = reader.loadTrack(selectedTrack.code))
-                                        language = index
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (_: Exception) {
-                                        failed = true
-                                    } finally {
-                                        loading = false
-                                    }
-                                }
-                            }
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) { switchTrack(index) }
                         }
-                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if (failed) Text("这条字幕加载失败，请重新选择。", color = muted)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Search(search, shown.size, Modifier.weight(1f))
                             if (share != null && track.cues.any { it.text.isNotBlank() }) {
@@ -157,14 +168,15 @@ private fun Workspace(reader: Reader, video: Video, logo: ImageBitmap, share: ((
                         if (shown.isEmpty()) {
                             Text("没有匹配的字幕，试试其他关键词。",Modifier.padding(top = 24.dp),color = muted)
                         }
-                        CueList(shown, selected, query.trim(), list, Modifier.weight(1f)) {
+                        CueList(shown, selected, query.trim(), list, Modifier.weight(1f), notes) {
                             selected = it
+                            reading?.select(track, it)
                             focus.clearFocus()
                         }
                     }
                 }
                 if (!compact) VerticalDivider(color = stroke)
-                if (!compact || showChat) chat.Chat(selected,compact,Modifier.weight(0.44f))
+                if ((!compact || showChat) && !loading) chat.Chat(selected,compact,Modifier.weight(0.44f))
             }
         }
     }
@@ -218,7 +230,7 @@ private fun TrackSelector(video: Video, track: Transcript, compact: Boolean, ena
 @Composable
 private fun CueList(
     shown: List<IndexedValue<Cue>>, selected: Int, query: String, list: LazyListState,
-    modifier: Modifier, select: (Int) -> Unit
+    modifier: Modifier, notes: TrackNotes?, select: (Int) -> Unit
 ) {
     LazyColumn(modifier.testTag("subtitles"),state = list,
         contentPadding = PaddingValues(vertical = 14.dp),verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -229,7 +241,14 @@ private fun CueList(
                 .clickable { select(index) }.padding(horizontal = 14.dp,vertical = 13.dp)) {
                 Text(clock(cue.start),Modifier.width(61.dp),color = if (active) blue else muted,
                     fontSize = 14.sp,style = LocalTextStyle.current.merge(numbers),fontWeight = FontWeight.Medium)
-                Text(highlight(cue.text,query),lineHeight = 25.sp)
+                Text(highlight(cue.text,query),Modifier.weight(1f),lineHeight = 25.sp)
+                if (notes != null) {
+                    val marked = cue.start in notes.marks
+                    Text(if (marked) "★" else "☆", Modifier.testTag("mark-" + index)
+                        .clickable(role = Role.Button, onClickLabel = if (marked) "取消标记" else "标记字幕") {
+                            notes.toggle(cue)
+                        }.padding(horizontal = 8.dp), color = if (marked) blue else muted, fontSize = 21.sp)
+                }
             }
         }
     }

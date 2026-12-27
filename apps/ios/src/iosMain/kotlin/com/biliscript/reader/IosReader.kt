@@ -75,12 +75,13 @@ class VideoSession(link: String?) {
         }
     }
 
-    fun readerViewController(): UIViewController = ComposeUIViewController {
+    fun readerViewController(archive: ReadingArchive?, track: String?): UIViewController = ComposeUIViewController {
+        val reading = remember { if (archive == null) null else video?.let { ReadingState(archive, it, track) } }
         val logo = remember { Image.makeFromEncoded(sampleBytes("logo.png")).toComposeImageBitmap() }
         val controller = LocalUIViewController.current
         var sharing by remember { mutableStateOf(false) }
         Box {
-            ReaderApp(reader, FontFamily.Default, logo, video) { text ->
+            ReaderApp(reader, FontFamily.Default, logo, video, reading) { text ->
                 if (!sharing && controller.presentedViewController == null) {
                     val sheet = UIActivityViewController(listOf(text), applicationActivities = null)
                     sheet.popoverPresentationController?.sourceView = controller.view

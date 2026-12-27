@@ -1,0 +1,98 @@
+package com.biliscript.reader
+
+import androidx.compose.runtime.*
+import kotlinx.serialization.json.*
+
+// 由宿主区分可清理的最近阅读记录和长期保存的用户数据。
+interface ReadingArchive {
+    fun visit(clip: String, title: String, author: String, url: String): String?
+    fun select(clip: String, track: String, seconds: Double)
+    fun read(clip: String, track: String): String?
+    fun save(clip: String, track: String, data: String, preview: String): Boolean
+}
+
+internal class ReadingState(private val archive: ReadingArchive, video: Video, requestedTrack: String? = null) {
+    private val clip = video.clipKey
+    // 宿主按最近选择的顺序返回各字幕轨的时间点。
+    private val positions = archive.visit(clip, video.title, video.author, video.url)
+        ?.let { data ->
+            runCatching {
+                Json.parseToJsonElement(data).jsonArray.associate {
+                    it.jsonObject.string("track") to it.jsonObject.getValue("seconds").jsonPrimitive.double
+                }
+            }.getOrNull()
+        }
+        .orEmpty().toMutableMap()
+    val preferred = requestedTrack ?: positions.keys.firstOrNull()
+    private val sessions = mutableMapOf<String, TrackNotes>()
+
+    fun selected(track: Transcript): Int {
+        val time = positions[track.code] ?: return 0
+        return track.cues.indexOfLast { it.start <= time }.coerceAtLeast(0)
+    }
+
+    fun select(track: Transcript, index: Int) {
+        val time = track.cues.getOrNull(index)?.start ?: return
+        positions[track.code] = time
+        archive.select(clip, track.code, time)
+    }
+
+    fun notes(track: Transcript) = sessions.getOrPut(track.code) {
+        TrackNotes(archive, clip, track)
+    }
+}
+
+internal class TrackNotes(
+    private val archive: ReadingArchive, private val clip: String, private val track: Transcript
+) {
+    val marks = mutableStateListOf<Double>()
+    var failed by mutableStateOf(false)
+        private set
+    var history = emptyList<Turn>()
+        private set
+    private var readable = true
+
+    init {
+        archive.read(clip, track.code)?.let { data ->
+            try {
+                val record = data.asObject()
+                history = record.getValue("turns").jsonArray.map {
+                    val turn = it.jsonObject
+                    val at = turn.getValue("at").jsonPrimitive.double
+                    val index = track.cues.indexOfLast { cue -> cue.start <= at }.coerceAtLeast(0)
+                    Turn(turn.string("question"), index, turn.string("answer"), turn.getValue("stopped").jsonPrimitive.boolean)
+                }
+                marks.addAll(record.getValue("marks").jsonArray.map { it.jsonPrimitive.double })
+            } catch (_: Exception) {
+                // 不用空白记录覆盖读取失败的用户资产。
+                readable = false
+                failed = true
+            }
+        }
+    }
+
+    fun toggle(cue: Cue) {
+        if (!readable) return
+        if (!marks.remove(cue.start)) marks.add(cue.start)
+        save(history)
+    }
+
+    fun save(turns: List<Turn>) {
+        if (!readable) return
+        history = turns.toList()
+        val data = buildJsonObject {
+            putJsonArray("marks") { marks.forEach { add(it) } }
+            putJsonArray("turns") {
+                history.forEach { turn ->
+                    addJsonObject {
+                        put("at", track.cues[turn.index].start)
+                        put("question", turn.question)
+                        put("answer", turn.answer)
+                        put("stopped", turn.stopped)
+                    }
+                }
+            }
+        }
+        failed = !archive.save(clip, track.code, data.toString(), history.lastOrNull()?.question.orEmpty().take(80))
+    }
+}

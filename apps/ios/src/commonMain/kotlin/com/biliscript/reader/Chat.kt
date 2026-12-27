@@ -22,9 +22,10 @@ import kotlinx.coroutines.channels.Channel
 internal class ChatState(
     val reader: Reader,
     private val scope: CoroutineScope,
-    val track: Transcript
+    val track: Transcript,
+    private val notes: TrackNotes? = null
 ) {
-    val turns = mutableStateListOf<Turn>()
+    val turns = mutableStateListOf<Turn>().apply { addAll(notes?.history.orEmpty()) }
     val draft = TextFieldState()
     val scroll = ScrollState(0)
     var error by mutableStateOf<String?>(null)
@@ -57,6 +58,7 @@ internal class ChatState(
                 stream.join()
                 turns[row] = turns[row].copy(stopped = !done)
             } catch (e: CancellationException) {
+                turns[row] = turns[row].copy(stopped = true)
                 throw e
             } catch (e: Exception) {
                 error = if (reader.sample) "读取回答失败，请重试。\n" + e.message
@@ -65,6 +67,7 @@ internal class ChatState(
             } finally {
                 events.close()
                 busy = false
+                notes?.save(turns)
             }
         }
     }
@@ -81,10 +84,6 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
                     color = if (busy) blue else muted,fontSize = 13.sp)
             }
         }
-        if (!reader.configured) {
-            Text("点右上角「模型」配置对话服务。你也可以切到字幕页阅读或分享。", color = muted)
-            return@Column
-        }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (turns.isEmpty() && reader.sample) {
                 Text("输入关键词查找原文，或查看所选字幕的上下文。回答来自离线样本。",color = muted)
@@ -94,7 +93,7 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
                     Action("查找 " + example,"topic",true) { ask(example,selected) }
                 }
             }
-            if (turns.isEmpty() && !reader.sample) {
+            if (turns.isEmpty() && !reader.sample && reader.configured) {
                 Text("发送问题时，会将当前语言的字幕和对话发送给你配置的模型服务。", color = muted)
                 Action("总结视频", "summarize", true) { ask("请总结这个视频，标出关键时间点。", selected) }
             }
@@ -109,11 +108,15 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
                 if (turn.stopped) {
                     Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("已停止",color = muted,fontSize = 13.sp)
-                        Action("重试","retry-" + i,!busy) { ask(turn.question,turn.index) }
+                        Action("重试","retry-" + i,!busy && reader.configured) { ask(turn.question,turn.index) }
                     }
                 }
             }
             error?.let { Text(it,color = MaterialTheme.colorScheme.error) }
+        }
+        if (!reader.configured) {
+            Text("点右上角「模型」配置对话服务。你也可以切到字幕页阅读或分享。", Modifier.padding(vertical = 16.dp), color = muted)
+            return@Column
         }
         Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
             Text("已选 " + clock(track.cues[selected].start),Modifier.weight(1f).testTag("selected"),

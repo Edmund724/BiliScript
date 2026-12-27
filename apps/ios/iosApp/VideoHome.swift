@@ -12,6 +12,7 @@ private final class VideoFlow: ObservableObject {
     @Published var loading = false
     @Published var error: String?
     private(set) var session: VideoSession?
+    private var currentLink: String?
     private(set) var text: String?
     private var pending: Destination?
 
@@ -20,6 +21,7 @@ private final class VideoFlow: ObservableObject {
     func reset() {
         session?.close()
         session = nil
+        currentLink = nil
         text = nil
         pending = nil
         error = nil
@@ -31,6 +33,8 @@ private final class VideoFlow: ObservableObject {
             error = "请粘贴有效的 B 站视频链接或视频编号。"
             return
         }
+        if currentLink != link { reset() }
+        currentLink = link
         pending = destination
         if text != nil {
             present()
@@ -70,10 +74,12 @@ private final class VideoFlow: ObservableObject {
 struct VideoHome: View {
     @Environment(\.scenePhase) private var scenePhase
     var sharedLink: String?
+    var library: Library?
     var finish: (() -> Void)?
     @StateObject private var flow = VideoFlow()
     @State private var input = ""
     @State private var editingModel = false
+    @State private var conversationTrack: String?
     @State private var profile = ModelProfile.load()
 
     var body: some View {
@@ -97,6 +103,7 @@ struct VideoHome: View {
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("forward")
                     Button {
+                        conversationTrack = nil
                         flow.open(sharedLink ?? input, destination: .chat)
                     } label: {
                         Label("在 BiliScript 对话", systemImage: "bubble.left.and.bubble.right").frame(maxWidth: .infinity)
@@ -112,7 +119,13 @@ struct VideoHome: View {
                 if let error = flow.error {
                     Text(error).foregroundStyle(.red).accessibilityIdentifier("video-error")
                 }
-                if sharedLink == nil { Spacer() }
+                if let library {
+                    LibraryList(library: library) { video, track in
+                        conversationTrack = track
+                        flow.open(video.url, destination: .chat)
+                    }
+                    .onAppear { library.refresh() }
+                }
             }
             .padding(24)
             .navigationTitle("BiliScript")
@@ -125,13 +138,19 @@ struct VideoHome: View {
             }
             .navigationDestination(isPresented: $flow.reading) {
                 if let session = flow.session {
-                    ReaderController(session: session, model: profile?.model)
+                    ReaderController(session: session, model: profile?.model, archive: library, track: conversationTrack)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar { modelButton }
                 }
             }
         }
         .preferredColorScheme(.light)
+        .onChange(of: flow.reading) { _, reading in
+            if !reading, let library {
+                flow.reset()
+                library.refresh()
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             // 在后台时，另一个入口可能已更换或清除共享的模型配置。
             if phase == .active { profile = ModelProfile.load() }
@@ -159,6 +178,8 @@ struct VideoHome: View {
 struct ReaderController: UIViewControllerRepresentable {
     let session: VideoSession?
     let model: ChatModel?
+    var archive: ReadingArchive?
+    var track: String?
 
     func makeCoordinator() -> VideoSession {
         session ?? VideoSession(link: nil)
@@ -166,7 +187,7 @@ struct ReaderController: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIViewController {
         context.coordinator.configure(model: model)
-        return context.coordinator.readerViewController()
+        return context.coordinator.readerViewController(archive: archive, track: track)
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {
