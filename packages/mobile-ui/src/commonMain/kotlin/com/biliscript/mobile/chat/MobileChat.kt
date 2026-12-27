@@ -1,6 +1,7 @@
 package com.biliscript.mobile.chat
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,7 +38,7 @@ import com.biliscript.mobile.theme.tabularNumberStyle
 @Immutable
 internal data class MobileChatTurn(
     val question: String,
-    val seconds: Double,
+    val seconds: Double = 0.0,
     val answer: String = "",
     override val stopped: Boolean = false,
     override val thinking: String? = null,
@@ -52,38 +54,43 @@ internal data class MobileChatTurn(
     override val partialToolSteps get() = toolSteps
 }
 
+internal class VideoChatContext(
+    val selectedSeconds: Double,
+    val trackLabel: String,
+    val title: String,
+    val onAsk: (String) -> Unit,
+    val onJump: (Double) -> Unit,
+    val sampleLanguage: String? = null,
+    val overview: (@Composable () -> Unit)? = null,
+    val headerAction: (@Composable () -> Unit)? = null
+)
+
 @Composable
 internal fun MobileChat(
     turns: List<MobileChatTurn>,
     busy: Boolean,
     draft: String,
     error: String?,
-    selectedSeconds: Double,
-    language: String,
+    conversationKey: String,
     onDraft: (String) -> Unit,
     quote: ChatQuoteAttachment?,
     onQuoteChange: (ChatQuoteAttachment?) -> Unit,
-    onAsk: (String) -> Unit,
     onSubmit: (String) -> Unit,
     onEdit: (Int, String) -> Unit,
     onStop: () -> Unit,
     onRetry: (Int) -> Unit,
-    onJump: (Double) -> Unit,
     modifier: Modifier = Modifier,
-    title: String = "",
-    trackLabel: String = language,
-    sample: Boolean = false,
+    video: VideoChatContext? = null,
     blocked: Boolean = false,
-    listState: LazyListState = rememberLazyListState(),
-    overview: (@Composable () -> Unit)? = null,
+    listState: LazyListState? = null,
     unconfigured: (@Composable () -> Unit)? = null,
-    headerAction: (@Composable () -> Unit)? = null,
     activeSpeechId: String? = null,
     onRead: ((String, String) -> Unit)? = null,
-    onOpenUrl: ((String) -> Unit)? = null
-) {
+    onOpenUrl: ((String) -> Unit)? = null,
+    composerAction: (@Composable () -> Unit)? = null
+) = key(conversationKey) {
     val colors = BiliScriptTheme.colors
-    val time = formatTimestampSeconds(selectedSeconds)
+    val messages = listState ?: rememberLazyListState()
     val disabled = busy || blocked || unconfigured != null
     val uri = LocalUriHandler.current
     var linkFailed by remember { mutableStateOf(false) }
@@ -96,8 +103,8 @@ internal fun MobileChat(
     var selecting by remember { mutableStateOf<Int?>(null) }
     val editor = rememberBoundTextFieldState(draft, onDraft)
     val follow = rememberChatFollow(
-        listState, language, stream = null, activeTask = if (busy) turns.lastOrNull() else null,
-        readingOverview = turns.isEmpty()
+        messages, conversationKey, stream = null, activeTask = if (busy) turns.lastOrNull() else null,
+        readingOverview = video?.overview != null && turns.isEmpty()
     )
     fun start(action: () -> Unit) {
         if (disabled) return
@@ -105,7 +112,6 @@ internal fun MobileChat(
         follow.resume()
         action()
     }
-    fun ask(text: String) = start { onAsk(text) }
     fun retry(index: Int) = start { onRetry(index) }
     fun submit() {
         val text = editor.text.toString()
@@ -114,36 +120,47 @@ internal fun MobileChat(
     }
 
     Column(modifier.fillMaxSize().testTag("reader_chat_panel")) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = BiliScriptTouchMin).padding(horizontal = BiliScriptTheme.pageGutter),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                trackLabel, Modifier.weight(1f), style = BiliScriptTheme.typography.listTitle,
-                color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            headerAction?.invoke()
-            BiliStatusDot(
-                when {
-                    busy -> "接收中…"
-                    sample -> "离线样本"
-                    else -> "${turns.size} 轮"
-                },
-                tone = if (busy) BiliStatusTone.ACCENT else BiliStatusTone.NEUTRAL,
-                modifier = Modifier.testTag("state")
-            )
+        if (video != null) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = BiliScriptTouchMin).padding(horizontal = BiliScriptTheme.pageGutter),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    video.trackLabel, Modifier.weight(1f), style = BiliScriptTheme.typography.listTitle,
+                    color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                video.headerAction?.invoke()
+                BiliStatusDot(
+                    when {
+                        busy -> "接收中…"
+                        video.sampleLanguage != null -> "离线样本"
+                        else -> "${turns.size} 轮"
+                    },
+                    tone = if (busy) BiliStatusTone.ACCENT else BiliStatusTone.NEUTRAL,
+                    modifier = Modifier.testTag("state")
+                )
+            }
         }
-        ChatMessages(listState, follow, turns.isNotEmpty(), Modifier.weight(1f)) {
-            if (overview != null) item(key = "video_overview") { overview() }
-            if (turns.isEmpty() && sample) {
+        ChatMessages(messages, follow, turns.isNotEmpty(), Modifier.weight(1f)) {
+            video?.overview?.let { overview -> item(key = "video_overview") { overview() } }
+            if (turns.isEmpty() && video == null) {
+                item(key = "chat_empty") { GeneralChatEmpty(unconfigured = unconfigured) }
+            }
+            if (turns.isEmpty() && video?.sampleLanguage != null) {
                 item(key = "examples") {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
-                        BiliSecondaryButton("查找 AI", { ask("查找 AI") }, Modifier.testTag("example"), enabled = !disabled)
-                        val example = if (language == "zh") "幻觉" else "hallucination"
-                        BiliSecondaryButton("查找 $example", { ask(example) }, Modifier.testTag("topic"), enabled = !disabled)
+                        BiliSecondaryButton(
+                            "查找 AI", { start { video.onAsk("查找 AI") } },
+                            Modifier.testTag("example"), enabled = !disabled
+                        )
+                        val example = if (video.sampleLanguage == "zh") "幻觉" else "hallucination"
+                        BiliSecondaryButton(
+                            "查找 $example", { start { video.onAsk(example) } },
+                            Modifier.testTag("topic"), enabled = !disabled
+                        )
                     }
                 }
             }
@@ -171,8 +188,8 @@ internal fun MobileChat(
                         notice = turn.notice,
                         processStartedAtMs = turn.processStartedAtMs,
                         busy = disabled,
-                        videoTitle = title,
-                        onJumpToTime = onJump,
+                        videoTitle = video?.title.orEmpty(),
+                        onJumpToTime = { video?.onJump?.invoke(it) },
                         onOpenUrl = openUrl,
                         onShowSources = { sources = it },
                         onRegenerate = { retry(i) },
@@ -184,7 +201,7 @@ internal fun MobileChat(
                         onEnterSelection = { selecting = i },
                         onExitSelection = { if (selecting == i) selecting = null },
                         onSelectionBoundsChanged = {},
-                        isVideoContext = true,
+                        isVideoContext = video != null,
                         diagramSeekLimit = null,
                         bodyTag = id
                     )
@@ -196,7 +213,7 @@ internal fun MobileChat(
         }
         ChatError(error ?: if (linkFailed) "无法打开链接，请检查地址。" else null)
         if (unconfigured != null) {
-            unconfigured()
+            if (video != null || turns.isNotEmpty()) unconfigured()
             return@Column
         }
         ChatComposerCard {
@@ -210,7 +227,11 @@ internal fun MobileChat(
             val sendKeys = chatSendKeys(true, ::submit)
             ChatEditor(
                 editor = editor,
-                placeholderText = if (sample) "输入字幕关键词" else "问问这个视频",
+                placeholderText = when {
+                    video == null -> "输入问题"
+                    video.sampleLanguage != null -> "输入字幕关键词"
+                    else -> "问问这个视频"
+                },
                 sendKeys = sendKeys,
                 modifier = Modifier.fillMaxWidth().heightIn(min = BiliScriptTouchMin)
                     .padding(horizontal = BiliScriptSpacing.detail).then(sendKeys.modifier).testTag("question")
@@ -220,14 +241,19 @@ internal fun MobileChat(
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "已选 $time", Modifier.weight(1f).testTag("selected"),
-                    style = tabularNumberStyle(BiliScriptTheme.typography.listMetadata), color = colors.textSecondary
-                )
-                BiliSecondaryButton(
-                    "查看上下文", { ask("查看 $time 附近的字幕") },
-                    Modifier.testTag("context"), enabled = !disabled, minHeight = BiliScriptTouchMin
-                )
+                if (video != null) {
+                    val time = formatTimestampSeconds(video.selectedSeconds)
+                    Text(
+                        "已选 $time", Modifier.weight(1f).testTag("selected"),
+                        style = tabularNumberStyle(BiliScriptTheme.typography.listMetadata), color = colors.textSecondary
+                    )
+                    BiliSecondaryButton(
+                        "查看上下文", { start { video.onAsk("查看 $time 附近的字幕") } },
+                        Modifier.testTag("context"), enabled = !disabled, minHeight = BiliScriptTouchMin
+                    )
+                } else {
+                    Box(Modifier.weight(1f)) { composerAction?.invoke() }
+                }
                 ChatSendControls(
                     hasPayload = (editor.text.isNotBlank() || quote != null) && !blocked,
                     busy = busy,

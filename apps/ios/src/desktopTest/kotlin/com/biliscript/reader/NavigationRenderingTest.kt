@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.chat.ChatArchive
 import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.MobileChat
+import com.biliscript.mobile.chat.VideoChatContext
 import com.biliscript.mobile.me.MobileProfile
 import com.biliscript.mobile.navigation.MainTab
 import com.biliscript.mobile.navigation.MobileTabShell
@@ -49,9 +50,10 @@ class NavigationRenderingTest {
                                     var draft by rememberSaveable { mutableStateOf("") }
                                     MobileChat(
                                         turns = emptyList(), busy = false, draft = draft, error = null,
-                                        selectedSeconds = 9.0, language = "en", onDraft = { draft = it },
+                                        conversationKey = "en", onDraft = { draft = it },
                                         quote = null, onQuoteChange = {}, onSubmit = {}, onEdit = { _, _ -> },
-                                        onAsk = {}, onStop = {}, onRetry = {}, onJump = {}
+                                        onStop = {}, onRetry = {},
+                                        video = VideoChatContext(9.0, "英文", "双语字幕", onAsk = {}, onJump = {})
                                     )
                                 }
                                 MainTab.ME -> MobileProfile(

@@ -48,7 +48,7 @@ internal fun ChatHistoryDrawer(
     reducedMotion: Boolean,
     blurBackground: Boolean,
     modifier: Modifier,
-    handleBack: @Composable (Boolean, () -> Unit) -> Unit,
+    handleBack: (@Composable (Boolean, () -> Unit) -> Unit)?,
     drawerContent: @Composable (close: () -> Unit) -> Unit,
     content: @Composable (open: () -> Unit) -> Unit
 ) {
@@ -95,7 +95,7 @@ internal fun ChatHistoryDrawer(
     }
 
     val close = { settle(false, 0f, fromDrag = false) }
-    handleBack(open, close)
+    handleBack?.invoke(open, close)
     Box(
         modifier.fillMaxSize().draggable(
             state = dragState,

@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +39,8 @@ import com.biliscript.mobile.theme.BiliSectionHeader
 import com.biliscript.mobile.theme.BiliSegmentOption
 import com.biliscript.mobile.theme.BiliSegmentedControl
 import com.biliscript.mobile.theme.BiliSurfaceCard
+import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.safeTopPadding
 import com.biliscript.mobile.theme.tabularNumberStyle
 
@@ -59,7 +62,10 @@ internal fun ChatArchive(
     onQueryChange: (String) -> Unit,
     onOpen: (ConversationEntry) -> Unit,
     modifier: Modifier = Modifier,
-    itemActions: (@Composable (ConversationEntry) -> Unit)? = null
+    itemActions: (@Composable (ConversationEntry) -> Unit)? = null,
+    currentId: String? = null,
+    loading: Boolean = false,
+    onClose: (() -> Unit)? = null
 ) {
     val keyword = query.trim()
     val matches = remember(items, keyword) {
@@ -76,11 +82,13 @@ internal fun ChatArchive(
         onQueryChange = onQueryChange,
         emptyMessage = if (keyword.isBlank()) "暂无历史对话。" else "没有找到匹配的对话。",
         modifier = modifier.imePadding(),
+        loading = loading,
+        onClose = onClose,
         searchPlaceholder = "搜索标题、作者、链接或摘要"
     ) { item ->
         ConversationRow(
             item = item,
-            selected = false,
+            selected = item.id == currentId,
             onSelect = {
                 keyboard?.hide()
                 onOpen(item)
@@ -102,6 +110,7 @@ internal fun <T> ConversationList(
     currentVideoOnly: Boolean = false,
     onFilter: ((Boolean) -> Unit)? = null,
     onNewConversation: (() -> Unit)? = null,
+    onClose: (() -> Unit)? = null,
     searchPlaceholder: String = "搜索标题、链接或消息正文",
     row: @Composable (T) -> Unit
 ) {
@@ -132,13 +141,24 @@ internal fun <T> ConversationList(
                                 .padding(vertical = BiliScriptSpacing.item)
                         )
                     }
-                } else if (entries.isNotEmpty()) {
+                } else if (entries.isNotEmpty() || onClose != null) {
                     {
-                        Text(
-                            text = "${entries.size}",
-                            style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                            color = colors.textFaint
-                        )
+                        if (entries.isNotEmpty()) {
+                            Text(
+                                text = "${entries.size}",
+                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                                color = colors.textFaint
+                            )
+                        }
+                        if (onClose != null) {
+                            BiliTouchIconButton(
+                                onClick = onClose,
+                                contentDescription = "关闭全部对话",
+                                modifier = Modifier.testTag("unified_chat_drawer_close")
+                            ) {
+                                Icon(ReaderIcons.close, contentDescription = null)
+                            }
+                        }
                     }
                 } else {
                     null
