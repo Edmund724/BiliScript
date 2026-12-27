@@ -51,6 +51,7 @@ internal object AppleReadingFont : ReadingFontController(AppleFontFiles, Dispatc
 private object FontLicense : NSObject(), QLPreviewControllerDataSourceProtocol, QLPreviewItemProtocol {
     override fun numberOfPreviewItemsInPreviewController(controller: QLPreviewController) = 1L
     override fun previewController(controller: QLPreviewController, previewItemAtIndex: Long) = this
+    override fun previewItemTitle() = "MiSans 许可协议"
     override fun previewItemURL() = NSBundle.mainBundle.URLForResource("MiSans-LICENSE", "pdf", "sample")
 }
 
