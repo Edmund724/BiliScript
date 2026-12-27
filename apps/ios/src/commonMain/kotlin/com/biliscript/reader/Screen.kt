@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -99,6 +100,7 @@ private fun Workspace(
     val search = remember(track) { TextFieldState() }
     val query = search.text.toString()
     val shown = remember(track,query) { track.cues.matching(query) }
+    var selection by remember(track, query) { mutableStateOf(emptySet<Int>()) }
     val notes = reading?.notes(track)
     var selected by remember(track,query) {
         mutableIntStateOf(if (query.isEmpty()) reading?.selected(track) ?: 0 else shown.firstOrNull()?.index ?: 0)
@@ -155,7 +157,11 @@ private fun Workspace(
                     val active = tab == page || (!compact && page == Page.Captions && tab == Page.Chat)
                     val running = (tab == Page.Chat && chat.busy) || (tab == Page.Summary && chat.summarizing)
                     Column(Modifier.weight(1f).testTag(tab.tag)
-                        .clickable(role = Role.Tab) { focus.clearFocus(); page = tab },
+                        .clickable(role = Role.Tab) {
+                            focus.clearFocus()
+                            selection = emptySet()
+                            page = tab
+                        },
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(tab.label + if (running) "…" else "", Modifier.padding(vertical = 10.dp),
                             fontWeight = FontWeight.SemiBold, color = if (active) blue else muted)
@@ -171,7 +177,29 @@ private fun Workspace(
                             exportFailed = false
                             scope.launch(start = CoroutineStart.UNDISPATCHED) { switchTrack(index) }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (selection.isNotEmpty()) {
+                            val quote = remember(selection, track) { track.quote(selection) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("已选 ${selection.size} 段", Modifier.weight(1f).testTag("quote-count"))
+                                TextButton(onClick = { selection = emptySet() }) { Text("取消") }
+                                if (share != null && quote != null) {
+                                    TextButton(modifier = Modifier.testTag("share-quote"), onClick = {
+                                        share(quote.share(video))
+                                    }) { Text("分享选段") }
+                                }
+                                if (quote != null) {
+                                    TextButton(enabled = !chat.generating && reader.configured,
+                                        modifier = Modifier.testTag("ask-quote"), onClick = {
+                                            val draft = chat.draft
+                                            draft.setTextAndPlaceCursorAtEnd(quote.draft() + "\n" + draft.text)
+                                            selected = selection.min()
+                                            reading?.select(track, selected)
+                                            selection = emptySet()
+                                            page = Page.Chat
+                                        }) { Text("引用提问") }
+                                }
+                            }
+                        } else Row(verticalAlignment = Alignment.CenterVertically) {
                             Search(search, shown.size, Modifier.weight(1f))
                             if (export != null) {
                                 var expanded by remember { mutableStateOf(false) }
@@ -218,7 +246,10 @@ private fun Workspace(
                         if (shown.isEmpty()) {
                             Text("没有匹配的字幕，试试其他关键词。",Modifier.padding(top = 24.dp),color = muted)
                         }
-                        CueList(shown, selected, query.trim(), list, Modifier.weight(1f), notes) {
+                        CueList(shown, selected, query.trim(), list, Modifier.weight(1f), notes, selection, toggle = {
+                            focus.clearFocus()
+                            selection = if (it in selection) selection - it else selection + it
+                        }) {
                             selected = it
                             reading?.select(track, it)
                             focus.clearFocus()
@@ -295,15 +326,19 @@ private fun TrackSelector(video: Video, track: Transcript, compact: Boolean, ena
 @Composable
 private fun CueList(
     shown: List<IndexedValue<Cue>>, selected: Int, query: String, list: LazyListState,
-    modifier: Modifier, notes: TrackNotes?, select: (Int) -> Unit
+    modifier: Modifier, notes: TrackNotes?, selection: Set<Int>, toggle: (Int) -> Unit, select: (Int) -> Unit
 ) {
     LazyColumn(modifier.testTag("subtitles"),state = list,
         contentPadding = PaddingValues(vertical = 14.dp),verticalArrangement = Arrangement.spacedBy(3.dp)) {
         items(shown,key = { it.index }) { (index,cue) ->
-            val active = selected == index
+            val active = if (selection.isEmpty()) selected == index else index in selection
             Row(Modifier.fillMaxWidth().testTag("cue-" + index).clip(radius)
                 .background(if (active) tint else Color.White)
-                .clickable { select(index) }.padding(horizontal = 14.dp,vertical = 13.dp)) {
+                .combinedClickable(
+                    onLongClickLabel = "选择字幕",
+                    onLongClick = { toggle(index) },
+                    onClick = { if (selection.isEmpty()) select(index) else toggle(index) }
+                ).padding(horizontal = 14.dp,vertical = 13.dp)) {
                 Text(clock(cue.start),Modifier.width(61.dp),color = if (active) blue else muted,
                     fontSize = 14.sp,style = LocalTextStyle.current.merge(numbers),fontWeight = FontWeight.Medium)
                 Text(highlight(cue.text,query),Modifier.weight(1f),lineHeight = 25.sp)
@@ -359,7 +394,8 @@ internal fun Input(state: TextFieldState, hint: String, modifier: Modifier, send
             send()
             true
         } else false
-    },textStyle = LocalTextStyle.current,cursorBrush = SolidColor(blue),lineLimits = TextFieldLineLimits.SingleLine,
+    },textStyle = LocalTextStyle.current,cursorBrush = SolidColor(blue),
+        lineLimits = if (send == null) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
         decorator = { field ->
             Box(contentAlignment = Alignment.CenterStart) {
                 if (state.text.isEmpty()) Text(hint,color = muted, maxLines = 1,overflow = TextOverflow.Ellipsis)

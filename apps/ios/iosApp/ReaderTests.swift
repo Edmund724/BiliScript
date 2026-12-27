@@ -140,6 +140,21 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testSubtitleQuote() {
+        app.launchArguments = ["-OfflineSample"]
+        app.launch()
+        element("cue-1").press(forDuration: 1.0)
+        element("cue-0").tap()
+        XCTAssertTrue(element("quote-count").label.contains("已选 2 段"))
+        _ = element("share-quote")
+        capture("分享选段和引用提问")
+        element("ask-quote").tap()
+        XCTAssertTrue(element("selected").label.contains("0:00"))
+        XCTAssertTrue(element("send").isEnabled)
+        capture("引用提问草稿")
+    }
+
+    @MainActor
     func testSubtitleExport() {
         app.launchArguments = ["-OfflineSample"]
         app.launch()

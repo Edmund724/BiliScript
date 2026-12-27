@@ -31,3 +31,26 @@ internal fun Video.summaryText(track: Transcript): String = buildString {
     appendLine()
     append(SUMMARY_PROMPT)
 }
+
+internal data class SubtitleQuote(val start: Double, val end: Double, val text: String) {
+    fun draft(): String {
+        val from = clock(start)
+        val to = clock(end)
+        val range = if (end > start + 0.5 && to != from) "$from - $to" else from
+        return "[$range] $text"
+    }
+
+    fun share(video: Video): String {
+        val link = video.url.substringBefore('#')
+        val page = link.substringAfter('?', "").split('&').firstOrNull { it.matches(Regex("p=[1-9][0-9]*")) }
+        val params = listOfNotNull(page, "t=" + start.toLong()).joinToString("&")
+        return video.title + "\n" + draft() + "\n" + link.substringBefore('?') + "?" + params
+    }
+}
+
+internal fun Transcript.quote(indices: Set<Int>): SubtitleQuote? {
+    val lines = indices.sorted().mapNotNull { cues.getOrNull(it) }.filter { it.text.isNotBlank() }
+    if (lines.isEmpty()) return null
+    return SubtitleQuote(lines.minOf { it.start }.coerceAtLeast(0.0),
+        lines.maxOf { maxOf(it.start, it.end) }, lines.joinToString("\n") { it.text.trim() })
+}

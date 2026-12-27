@@ -17,6 +17,35 @@ class DesktopTest {
         waitUntil(timeoutMillis = 15000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun selectedSubtitlesKeepDraftAndVideoOrder() {
+        val track = Transcript("zh", listOf(
+            Cue(7.9, 9.0, " 第一段 "), Cue(9.0, 12.0, "跳过"), Cue(12.0, 14.0, "末段")
+        ))
+        val video = Video("id", "测试", "", "https://www.bilibili.com/video/av42?from=x&p=2&t=9#test",
+            listOf(track), 15.0)
+        assertEquals("测试\n[0:07 - 0:14] 第一段\n末段\nhttps://www.bilibili.com/video/av42?p=2&t=7",
+            track.quote(setOf(2, 0))?.share(video))
+        assertNull(track.quote(emptySet()))
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                setContent { DesktopContent(host.reader) }
+                waitFor("workspace")
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("question").performTextInput("请解释")
+                onNodeWithTag("reader-tab").performClick()
+                onNodeWithTag("cue-1").performTouchInput { longClick() }
+                onNodeWithTag("cue-0").performClick()
+                onNodeWithTag("quote-count").assertTextEquals("已选 2 段")
+                onNodeWithTag("ask-quote").performClick()
+                onNodeWithTag("question").assertTextContains("请解释", substring = true)
+                onNodeWithTag("question").assertTextContains("[0:00", substring = true)
+                onNodeWithTag("answer-0").assertDoesNotExist()
+                onNodeWithTag("reader-tab").performClick()
+                onNodeWithTag("quote-count").assertDoesNotExist()
+            }
+        }
+    }
+
     @Test fun phonePreservesStreamAndSelectionAcrossTabs() {
         val frames = Channel<Unit>(2)
         frames.trySend(Unit)
