@@ -1,26 +1,19 @@
 package com.biliscript.android.ui.me
 
-import androidx.annotation.DrawableRes
+import com.biliscript.mobile.me.MobileProfile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -45,16 +37,10 @@ import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.AccountIdentity
 import com.biliscript.android.ui.auth.LogoutConfirmation
-import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
-import com.biliscript.mobile.theme.biliVerticalScroll
-import com.biliscript.mobile.theme.BiliMenuIconSize
-import com.biliscript.mobile.theme.BiliMenuTextIndent
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.BiliSeamlessTopBar
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
-import com.biliscript.mobile.theme.BiliSurfaceCard
 import kotlinx.coroutines.launch
 
 @Composable
@@ -115,96 +101,14 @@ internal fun MeTabContent(
     onRequestLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = BiliScriptTheme.colors
-    val bottomOverlayPadding = LocalBottomOverlayPadding.current
-
-    Surface(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("me_tab_screen"),
-        color = colors.canvas
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            BiliSeamlessTopBar(
-                title = "我",
-                titleStyle = MaterialTheme.typography.headlineMedium
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .biliVerticalScroll()
-                    .padding(
-                        start = BiliScriptTheme.pageGutter,
-                        end = BiliScriptTheme.pageGutter,
-                        top = BiliScriptSpacing.item,
-                        bottom = bottomOverlayPadding + BiliScriptSpacing.section
-                    )
-            ) {
-                MeAccountHeader(
-                    accountState = accountState,
-                    onRefreshAccount = onRefreshAccount,
-                    onOpenAuthLogin = onOpenAuthLogin
-                )
-
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.group))
-
-                BiliSurfaceCard(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                MeMenuRow(
-                    icon = R.drawable.ms_history,
-                    title = "历史记录",
-                    onClick = onOpenWatchHistory,
-                    modifier = Modifier.testTag("me_item_history")
-                )
-                MeMenuDivider()
-                MeMenuRow(
-                    icon = R.drawable.ms_bookmark,
-                    title = "我的收藏",
-                    onClick = onOpenFavorites,
-                    modifier = Modifier.testTag("me_item_favorites")
-                )
-                MeMenuDivider()
-                MeMenuRow(
-                    icon = R.drawable.ms_schedule,
-                    title = "稍后再看",
-                    onClick = onOpenWatchLater,
-                    modifier = Modifier.testTag("me_item_watchlater")
-                )
-                MeMenuDivider()
-                MeMenuRow(
-                    icon = R.drawable.ms_settings,
-                    title = "设置",
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("me_item_settings")
-                )
-                if (accountState is AuthAccountState.Authenticated) {
-                    MeMenuDivider()
-                    MeMenuRow(
-                        icon = R.drawable.ms_logout,
-                        title = "退出登录",
-                        onClick = onRequestLogout,
-                        iconTint = colors.danger,
-                        titleColor = colors.danger,
-                        showChevron = false,
-                        modifier = Modifier.testTag("me_item_logout")
-                    )
-                }
-            }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MeMenuDivider() {
-    HorizontalDivider(
-        color = BiliScriptTheme.colors.divider,
-        thickness = 0.5.dp,
-        modifier = Modifier.padding(start = BiliMenuTextIndent, end = BiliScriptSpacing.group)
+    MobileProfile(
+        onOpenSettings = onOpenSettings,
+        modifier = modifier,
+        onOpenWatchHistory = onOpenWatchHistory,
+        onOpenFavorites = onOpenFavorites,
+        onOpenWatchLater = onOpenWatchLater,
+        onRequestLogout = onRequestLogout.takeIf { accountState is AuthAccountState.Authenticated },
+        account = { MeAccountHeader(accountState, onRefreshAccount, onOpenAuthLogin) }
     )
 }
 
@@ -306,52 +210,6 @@ private fun MeAccountHeader(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun MeMenuRow(
-    @DrawableRes icon: Int,
-    title: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    iconTint: Color = BiliScriptTheme.colors.textSecondary,
-    titleColor: Color = BiliScriptTheme.colors.textPrimary,
-    showChevron: Boolean = true
-) {
-    val colors = BiliScriptTheme.colors
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 54.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-    ) {
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(BiliMenuIconSize)
-        )
-        Text(
-            text = title,
-            style = BiliScriptTheme.typography.emphasizedBody,
-            color = titleColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        if (showChevron) {
-            Spacer(modifier = Modifier.size(BiliScriptSpacing.detail))
-            Icon(
-                painter = painterResource(R.drawable.ms_keyboard_arrow_right),
-                contentDescription = null,
-                tint = colors.textFaint,
-                modifier = Modifier.size(20.dp)
-            )
         }
     }
 }
