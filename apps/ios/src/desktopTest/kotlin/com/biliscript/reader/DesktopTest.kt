@@ -107,6 +107,31 @@ class DesktopTest {
         }
     }
 
+    @Test fun chapterJumpKeepsTheSummaryAndFeedsAFollowUp() {
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                setContent { DesktopContent(host.reader) }
+                waitFor("workspace")
+                onNodeWithTag("reader_subtitle_search").performTextInput("AI")
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("summarize").performClick()
+                waitFor("summary-text")
+                onNodeWithTag("summary-text").assertTextContains("AI 幻觉", substring = true)
+                onNodeWithTag("chapter-1").performScrollTo().performClick()
+                waitFor("reader_subtitle_search")
+                onNodeWithTag("reader-tab").assertIsSelected()
+                onNodeWithTag("subtitle_search_match_count").assertDoesNotExist()
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("selected").assert(!hasText("已选 0:00"))
+                onNodeWithTag("suggestion-0").performScrollTo().performClick()
+                waitFor("answer-0")
+                waitFor("send")
+                onNodeWithTag("answer-0").assertTextContains("幻觉", substring = true)
+                assertTrue(host.replay.messages.toString().contains("核实信息"))
+            }
+        }
+    }
+
     @Test fun phonePreservesStreamAndSelectionAcrossTabs() {
         val frames = Channel<Unit>(2)
         frames.trySend(Unit)

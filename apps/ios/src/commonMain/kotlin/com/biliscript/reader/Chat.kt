@@ -19,31 +19,76 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 
 internal class ChatState(
-    private val reader: Reader,
+    val reader: Reader,
     private val scope: CoroutineScope,
     val track: Transcript,
     private val notes: TrackNotes?
 ) {
-    val sample = reader.sample
-    val turns = mutableStateListOf<Turn>().apply { notes?.let { addAll(it.history) } }
+    val turns = mutableStateListOf<Turn>().apply { addAll(notes?.history.orEmpty()) }
     var draft by mutableStateOf("")
     val scroll = ScrollState(0)
     var error by mutableStateOf<String?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
+    var overview by mutableStateOf(notes?.overview)
+        private set
+    var summarizing by mutableStateOf(false)
+        private set
+    var preview by mutableStateOf("")
+        private set
+    var summaryError by mutableStateOf<String?>(null)
+        private set
+    val generating get() = busy || summarizing
 
     fun stop() = reader.stop()
 
+    fun summarize() {
+        if (generating || !reader.configured) return
+        summarizing = true
+        summaryError = null
+        preview = ""
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val updates = Channel<String>(Channel.CONFLATED)
+            val stream = launch { for (text in updates) preview = text }
+            try {
+                val result = reader.summarize(track) { updates.trySend(it) }
+                if (result == null) {
+                    summaryError = "已停止生成。"
+                } else {
+                    updateOverview(result)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                summaryError = "总结失败，请检查网络和模型设置后重试。"
+            } finally {
+                updates.close()
+                stream.cancel()
+                summarizing = false
+                preview = ""
+            }
+        }
+    }
+
+    fun updateOverview(result: Overview) {
+        if (result.incomplete && overview?.incomplete == false) {
+            summaryError = "本次生成的内容不完整，已保留原总结。"
+            return
+        }
+        overview = result
+        notes?.saveOverview(result)
+    }
+
     fun ask(raw: String, at: Int) {
         val question = raw.trim()
-        if (busy || question.isEmpty()) return
+        if (generating || !reader.configured || question.isEmpty()) return
         val row = turns.size
         val previous = turns.toList()
         turns.add(Turn(question, track.cues[at].from))
         busy = true
         error = null
-        draft = ""
+        if (raw == draft) draft = ""
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val events = Channel<String>(Channel.UNLIMITED)
             val stream = launch {
@@ -53,7 +98,7 @@ internal class ChatState(
                 }
             }
             try {
-                val done = reader.ask(question,track, at,previous) { events.trySend(it) }
+                val done = reader.ask(question, track, at, previous, overview) { events.trySend(it) }
                 events.close()
                 stream.join()
                 turns[row] = turns[row].copy(stopped = !done)
@@ -61,23 +106,23 @@ internal class ChatState(
                 turns[row] = turns[row].copy(stopped = true)
                 throw e
             } catch (_: Exception) {
-                error = "读取回答失败，请检查网络和模型设置。"
+                error = "回答失败，请检查网络和模型设置后重试。"
                 turns[row] = turns[row].copy(stopped = true)
             } finally {
                 events.close()
-                notes?.save(turns)
                 busy = false
+                notes?.save(turns)
             }
         }
     }
 }
 
 @Composable
-internal fun ChatState.Chat(selected: Int) {
+internal fun ChatState.Chat(selected: Int, jump: (Int) -> Unit) {
     val colors = BiliScriptTheme.colors
     val gutter = BiliScriptTheme.pageGutter
     val time = formatTimestampSeconds(track.cues[selected].from)
-    LaunchedEffect(scroll.maxValue, track) { scroll.scrollTo(scroll.maxValue) }
+    LaunchedEffect(scroll.maxValue, track) { if (turns.isNotEmpty()) scroll.scrollTo(scroll.maxValue) }
     Column(Modifier.fillMaxSize().padding(horizontal = gutter)) {
         Row(
             Modifier.heightIn(min = BiliScriptTouchMin).fillMaxWidth(),
@@ -92,7 +137,7 @@ internal fun ChatState.Chat(selected: Int) {
             BiliStatusDot(
                 when {
                     busy -> "接收中…"
-                    sample -> "离线样本"
+                    reader.sample -> "离线样本"
                     else -> "${turns.size} 轮"
                 },
                 tone = if (busy) BiliStatusTone.ACCENT else BiliStatusTone.NEUTRAL,
@@ -103,7 +148,8 @@ internal fun ChatState.Chat(selected: Int) {
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
         ) {
-            if (turns.isEmpty() && sample) {
+            OverviewPanel(selected, jump)
+            if (turns.isEmpty() && reader.sample) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
@@ -136,7 +182,7 @@ internal fun ChatState.Chat(selected: Int) {
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
                         Text("已停止", style = BiliScriptTheme.typography.supportingText, color = colors.textSecondary)
-                        BiliSecondaryButton("重试", { ask(turn.question, track.indexAt(turn.seconds)) }, Modifier.testTag("retry-$i"), enabled = !busy)
+                        BiliSecondaryButton("重试", { ask(turn.question, track.indexAt(turn.seconds)) }, Modifier.testTag("retry-$i"), enabled = !generating)
                     }
                 }
             }
@@ -153,7 +199,7 @@ internal fun ChatState.Chat(selected: Int) {
             )
             BiliSecondaryButton(
                 "查看上下文", { ask("查看 $time 附近的字幕", selected) },
-                Modifier.testTag("context"), enabled = !busy, minHeight = BiliScriptTouchMin
+                Modifier.testTag("context"), enabled = !generating, minHeight = BiliScriptTouchMin
             )
         }
         Row(
@@ -164,7 +210,7 @@ internal fun ChatState.Chat(selected: Int) {
             BiliInputField(
                 value = draft,
                 onValueChange = { draft = it },
-                placeholder = if (sample) "输入字幕关键词" else "询问视频内容",
+                placeholder = if (reader.sample) "输入字幕关键词" else "询问视频内容",
                 inputTestTag = "question",
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 onKeyboardAction = { ask(draft, selected) },
@@ -178,7 +224,7 @@ internal fun ChatState.Chat(selected: Int) {
             if (busy) {
                 BiliSecondaryButton("停止", ::stop, Modifier.testTag("stop"))
             } else {
-                BiliPrimaryButton("发送", { ask(draft, selected) }, Modifier.testTag("send"), enabled = draft.isNotBlank())
+                BiliPrimaryButton("发送", { ask(draft, selected) }, Modifier.testTag("send"), enabled = !generating && draft.isNotBlank())
             }
         }
     }

@@ -8,6 +8,8 @@ interface ReadingArchive {
     fun visit(clip: String, title: String, author: String, url: String): String?
     fun select(clip: String, track: String, seconds: Double)
     fun read(clip: String, track: String): String?
+    fun readOverview(clip: String, track: String, revision: String): String?
+    fun cacheOverview(clip: String, track: String, revision: String, data: String): Boolean
     fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean): Boolean
 }
 
@@ -56,6 +58,11 @@ internal class TrackNotes(
         private set
     var history = emptyList<Turn>()
         private set
+    // 同一个轨道可能重新发布字幕，旧概览不能用作新字幕的对话上下文。
+    private val revision = track.cues.hashCode().toString()
+    val overview = archive.readOverview(clip, track.code, revision)?.let {
+        runCatching { Overview(it.asObject()) }.getOrNull()
+    }
     private var readable = true
 
     init {
@@ -86,6 +93,10 @@ internal class TrackNotes(
         if (!readable) return
         history = turns.toList()
         persist(conversationChanged = true)
+    }
+
+    fun saveOverview(value: Overview) {
+        if (!archive.cacheOverview(clip, track.code, revision, value.analysis.toString())) failed = true
     }
 
     private fun persist(conversationChanged: Boolean) {

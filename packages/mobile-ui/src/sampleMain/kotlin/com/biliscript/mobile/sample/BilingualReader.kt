@@ -45,6 +45,8 @@ private val languages = listOf(
     BiliSegmentOption("en", "英文", "en")
 )
 
+internal class ReaderJump(val index: Int)
+
 @Composable
 internal fun BilingualReader(
     clipKey: String,
@@ -56,6 +58,7 @@ internal fun BilingualReader(
     tabs: List<BiliSegmentOption<String>> = videoTabs,
     tracks: List<BiliSegmentOption<String>> = languages,
     initialSelection: Int = -1,
+    jump: ReaderJump? = null,
     highlighted: Set<Int> = emptySet(),
     onSelect: (Int) -> Unit = {},
     onLongPress: ((Int) -> Unit)? = null,
@@ -66,6 +69,7 @@ internal fun BilingualReader(
     val focus = LocalFocusManager.current
     var tab by rememberSaveable(clipKey) { mutableStateOf(READER_TAB_SUBTITLES) }
     var selected by rememberSaveable(clipKey, language) { mutableIntStateOf(initialSelection) }
+    var pending by remember(clipKey, language) { mutableStateOf<ReaderJump?>(null) }
     var query by rememberSaveable(clipKey, language) { mutableStateOf("") }
 
     fun switch(code: String) {
@@ -77,6 +81,15 @@ internal fun BilingualReader(
         focus.clearFocus()
         selected = index
         onSelect(index)
+    }
+
+    LaunchedEffect(jump) {
+        if (jump != null && jump.index in cues.indices) {
+            query = ""
+            tab = READER_TAB_SUBTITLES
+            select(jump.index)
+            pending = jump
+        }
     }
 
     Box(Modifier.fillMaxSize().testTag("workspace")) {
@@ -160,6 +173,11 @@ internal fun BilingualReader(
             subtitlesContent = {
                 key(language) {
                     val list = rememberLazyListState(initialFirstVisibleItemIndex = selected.coerceAtLeast(0))
+                    LaunchedEffect(list, pending) {
+                        val target = pending ?: return@LaunchedEffect
+                        list.scrollToItem(target.index)
+                        pending = null
+                    }
                     val search = rememberSubtitleSearch(query, cues, list, clipKey, language)
                     Column(Modifier.fillMaxSize().testTag("reader_subtitles_panel")) {
                         Column(

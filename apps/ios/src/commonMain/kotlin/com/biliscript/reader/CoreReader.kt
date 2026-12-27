@@ -5,6 +5,7 @@ import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
@@ -15,10 +16,18 @@ internal interface ReaderSource {
     val model: ChatModel?
     val idle: Boolean
     fun loadSource(): String
-    fun bind(js: QuickJs)
+    fun bind(js: QuickJs, generationModel: () -> ChatModel)
 }
 
-class ChatModel(val baseUrl: String, val name: String, internal val apiKey: String)
+class ChatModel(
+    val baseUrl: String, val name: String, internal val apiKey: String, val enableCostGuard: Boolean = false
+) {
+    internal val modelsUrl get() = baseUrl.removeSuffix("/v1") + "/v1/models"
+
+    internal fun matches(current: ChatModel?) =
+        current != null && baseUrl == current.baseUrl && name == current.name && apiKey == current.apiKey &&
+            enableCostGuard == current.enableCostGuard
+}
 
 internal class CoreReader(
     private val dispatcher: CoroutineDispatcher,
@@ -27,14 +36,17 @@ internal class CoreReader(
 ) : Reader {
     override val sample get() = source is Replay
     override val configured get() = source.model != null
+    override val costPrompt = MutableStateFlow<CostPrompt?>(null)
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
     private val storage = MemoryStorage()
-    private val active = MutableStateFlow<CompletableDeferred<Boolean>?>(null)
+    private class Generation(val model: ChatModel) {
+        val stop = CompletableDeferred<Boolean>()
+    }
+    private val active = MutableStateFlow<Generation?>(null)
     private var request = 0
     private var clipKey = ""
-    private var receive: ((String) -> Unit)? = null
-    private var finished = false
+    private var receive: ((JsonObject) -> Unit)? = null
     private var runtime: QuickJs? = null
     private var input = ""
     private var output: String? = null
@@ -60,21 +72,35 @@ internal class CoreReader(
         js.function("__winterResolve") { output = it.single() as String }
         js.function("__winterReject") { failure = it.single() as String }
         js.asyncFunction("__aiTakeSteers") { "[]" }
-        js.asyncFunction("__aiWaitStop") { checkNotNull(active.value).await() }
-        js.function("__aiComplete") { checkNotNull(active.value).complete(false) }
+        js.asyncFunction("__aiWaitStop") { checkNotNull(active.value).stop.await() }
+        js.asyncFunction("__aiConfirmCost") { args ->
+            val generation = checkNotNull(active.value)
+            val prompt = CostPrompt(args.single() as String)
+            costPrompt.value = prompt
+            try {
+                val approved = select {
+                    generation.stop.onAwait { false }
+                    prompt.decision.onAwait { it }
+                }
+                approved && generation.model.matches(source.model)
+            } finally {
+                costPrompt.value = null
+            }
+        }
+        js.function("__aiComplete") { checkNotNull(active.value).stop.complete(false) }
         js.function("__aiEvent") { args ->
             val message = (args.single() as String).asObject()
             check(message.string("requestId") == "ask-" + request && message.string("clipKey") == clipKey)
-            val event = message.getValue("event").jsonObject
-            when (event.string("type")) {
-                "token" -> checkNotNull(receive)(event.string("data"))
-                "done" -> finished = true
-                "error" -> failure = event.toString()
-            }
+            checkNotNull(receive)(message)
             Unit
         }
         storage.bind(js)
-        source.bind(js)
+        source.bind(js) {
+            // 长任务每次请求都校验原配置，避免切换模型后用另一个账户续费。
+            val original = checkNotNull(active.value).model
+            check(original.matches(source.model))
+            original
+        }
         js.installText()
         platform(js)
     }
@@ -98,6 +124,56 @@ internal class CoreReader(
         storage.assertIdle()
         check(source.idle) { "仍有未关闭的请求" }
         return checkNotNull(output) { "QuickJS 未返回结果" }
+    }
+
+    suspend fun probe(listModels: Boolean): List<String> = mutex.withLock {
+        val model = checkNotNull(source.model)
+        check(active.compareAndSet(null, Generation(model)))
+        try {
+            withContext(dispatcher) {
+                val result = evaluate(buildJsonObject {
+                    put("baseUrl", model.baseUrl)
+                    put("model", model.name)
+                    put("listModels", listModels)
+                }, """
+                    const {http} = biliscriptCore;
+                    const provider = {
+                        id:"ios-probe", baseUrl:input.baseUrl, model:input.model,
+                        apiKey:"native", protocol:"openai"
+                    };
+                    if (input.listModels) {
+                        return JSON.stringify(await biliscriptCore.settings.listModels(provider));
+                    }
+                    // 由共享适配器按模型选择输出上限参数。仅在独立探测会话中额外校验成功响应。
+                    const request = http.request;
+                    http.request = async options => {
+                        const response = await request(options);
+                        if (!response.ok) return response;
+                        const result = await response.json();
+                        const choice = result?.choices?.[0];
+                        if (result?.error || !Array.isArray(result?.choices) ||
+                            choice?.message?.role !== "assistant" ||
+                            !(typeof choice.message.content === "string" || choice.finish_reason === "length")) {
+                            throw new Error("未收到有效的模型回复");
+                        }
+                        return response;
+                    };
+                    try {
+                        const test = await biliscriptCore.settings.testProvider("ai", provider);
+                        if (!test.ok) throw new Error("连接测试失败");
+                    } finally {
+                        http.request = request;
+                    }
+                    return "[]";
+                """)
+                Json.parseToJsonElement(result).jsonArray.map { it.jsonPrimitive.content }
+                    .filterNot { it.isBlank() || it.contains(model.apiKey) }.distinct()
+            }
+        } finally {
+            active.value = null
+            input = ""
+            output = null
+        }
     }
 
     override suspend fun open(): Video = mutex.withLock {
@@ -168,41 +244,87 @@ internal class CoreReader(
         }
     }
 
+    override suspend fun summarize(track: Transcript, emit: (String) -> Unit): Overview? {
+        var result: Overview? = null
+        val preview = StringBuilder()
+        val done = generate(track, {
+            if (source is Replay) source.prepareOverview(track)
+            put("kind", "overview")
+        }) { message ->
+            when (message.string("type")) {
+                "overview-delta" -> {
+                    if (message["reset"]?.jsonPrimitive?.boolean == true) preview.clear()
+                    preview.append(message.string("text"))
+                    emit(preview.toString())
+                }
+                "overview-ready" -> result = Overview(message.getValue("analysis").jsonObject)
+            }
+        }
+        return if (done) checkNotNull(result) else null
+    }
+
     override suspend fun ask(
-        question: String, track: Transcript, index: Int, history: List<Turn>, emit: (String) -> Unit
+        question: String, track: Transcript, index: Int, history: List<Turn>,
+        overview: Overview?, emit: (String) -> Unit
     ): Boolean {
-        val signal = CompletableDeferred<Boolean>()
-        check(active.compareAndSet(null,signal)) { "正在生成回答" }
+        var finished = false
+        val done = generate(track, {
+            if (source is Replay) source.prepare(question, track, index)
+            put("kind", "chat")
+            put("question", question)
+            overview?.let { put("overview", it.analysis) }
+            putJsonArray("history") {
+                history.filterNot { it.stopped }.forEach { turn ->
+                    addJsonObject { put("role","user"); put("content",turn.question) }
+                    addJsonObject { put("role","assistant"); put("content",turn.answer) }
+                }
+            }
+        }) { message ->
+            if (message.string("type") == "chat") {
+                val event = message.getValue("event").jsonObject
+                when (event.string("type")) {
+                    "token" -> emit(event.string("data"))
+                    "done" -> finished = true
+                    "error" -> failure = event.toString()
+                }
+            }
+        }
+        check(!done || finished) { "缺少对话结束事件" }
+        return done
+    }
+
+    private suspend fun generate(
+        track: Transcript, task: JsonObjectBuilder.() -> Unit, onEvent: (JsonObject) -> Unit
+    ): Boolean {
+        val model = checkNotNull(source.model)
+        check(active.compareAndSet(null, Generation(model))) { "正在生成回答" }
         try {
             return mutex.withLock {
                 withContext(dispatcher) {
                     request++
-                    receive = emit
-                    finished = false
-                    val model = checkNotNull(source.model)
-                    if (source is Replay) source.prepare(question, track, index)
+                    receive = onEvent
                     val status = evaluate(buildJsonObject {
+                        put("enableCostGuard", model.enableCostGuard)
                         put("baseUrl", model.baseUrl)
                         put("model", model.name)
                         put("requestId", "ask-" + request)
-                        put("question", question)
                         put("track", track.code)
-                        putJsonArray("history") {
-                            history.filterNot { it.stopped }.forEach { turn ->
-                                addJsonObject { put("role","user"); put("content",turn.question) }
-                                addJsonObject { put("role","assistant"); put("content",turn.answer) }
-                            }
-                        }
+                        task()
                     }, """
                         const {clipKey, clip} = session;
                         if (!conversations.has(input.track)) conversations.set(input.track, __winterUuid());
-                        const task = {
+                        const task = input.kind === "overview" ? {
+                            kind:"overview", requestId:input.requestId, clipKey, forceRefresh:true,
+                            sections:{summary:true,chapters:true}
+                        } : {
                             kind:"chat", requestId:input.requestId, clipKey, conversationId:conversations.get(input.track),
+                            displayedOverview:input.overview,
                             messages:[...input.history,{role:"user",content:input.question}]
                         };
                         const config = {
                             provider:{baseUrl:input.baseUrl, model:input.model, apiKey:"native", protocol:"openai"},
-                            settings:{summaryIncludeDanmaku:false,autoGenerateQuestions:false}, searchProviders:[]
+                            settings:{enableCostGuard:input.enableCostGuard,summaryIncludeDanmaku:false,summaryIncludeComments:false,
+                                autoGenerateQuestions:input.kind === "overview"}, searchProviders:[]
                         };
                         let stopped = false;
                         __aiWaitStop().then(cancel => {
@@ -215,7 +337,15 @@ internal class CoreReader(
                             const track = loadedTracks.get(input.track);
                             const selected = track ? {...clip, subtitleBody:track.body,
                                 selectedSubtitleId:input.track, selectedSubtitleLang:track.language} : clip;
-                            await biliscriptCore.generate(task, selected, config);
+                            try {
+                                await biliscriptCore.generate(task, selected, config);
+                            } catch (error) {
+                                const prefix = "费用确认：";
+                                if (!input.enableCostGuard || !error?.message?.startsWith(prefix)) throw error;
+                                if (stopped || !await __aiConfirmCost(error.message.slice(prefix.length)) || stopped)
+                                    return "stopped";
+                                await biliscriptCore.generate({...task, costConfirmed:true}, selected, config);
+                            }
                             return stopped ? "stopped" : "done";
                         } catch (e) {
                             if (stopped && e?.name === "AbortError") return "stopped";
@@ -224,7 +354,6 @@ internal class CoreReader(
                             __aiComplete();
                         }
                     """)
-                    check(status == "stopped" || finished) { "缺少对话结束事件" }
                     status == "done"
                 }
             }
@@ -235,7 +364,7 @@ internal class CoreReader(
         }
     }
 
-    override fun stop() { active.value?.complete(true) }
+    override fun stop() { active.value?.stop?.complete(true) }
 
     suspend fun close() {
         stop()

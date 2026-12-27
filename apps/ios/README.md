@@ -4,6 +4,10 @@
 
 在主应用粘贴视频链接或编号，或在系统分享菜单选择 BiliScript。阅读公开字幕时，宿主通过临时 URLSession 提供网络并调用同源 QuickJS worker。进入主应用的正式阅读页后，SQLite 书架按视频分 P 和轨道记录最近阅读、位置、标记和对话。长按字幕可切换标记。从最近移除保留书架内容。确认删除时会清除该视频的本机记录。直接转发和扩展内阅读不建立书架历史。
 
+在“模型”添加 OpenAI 兼容服务的 HTTPS 地址、模型名与密钥。切换或删除模型时，主应用和分享扩展使用同一组本机钥匙串记录。编辑已保存的地址需重填密钥。获取模型与测试连接使用独立的 QuickJS 会话，测试会向指定服务发出请求。开启高费用确认后，当前任务达到核心估算阈值时须先确认，每次确认仅用于该任务。
+
+对话区可以生成概览、定位章节并继续追问，使用的是当前轨道的字幕。会将请求所需内容发送给当前配置的模型。书架按视频、轨道和字幕版本保存概览，刷新中断时仍可查看原有完整结果。
+
 使用“打开离线双语样本”或启动参数 `-OfflineSample` 运行测试素材。样本在内存中提供合成字幕、存储和分块 SSE 应答，不连接 B 站或模型服务。切换字幕轨会保留各轨的对话。
 
 ## 从 Git 检出后构建
@@ -22,10 +26,11 @@ bash apps/ios/verify-ios.sh
 脚本从仓库源码生成样本资源并链接 `iosArm64` 调试框架，再新建专用模拟器，使用共享 scheme `BiliScript` 构建并运行 `ReaderTests`。结束时只清理本次创建的设备。结果位于 `apps/ios/build/reports/ios.*/`，包括 Xcode 日志、`Reader.xcresult` 和截图。正常结果应同时满足下列条件。
 
 - 系统分享链接解析保留分 P，非法链接在发给 AI 和阅读入口都被拒绝。
+- 用隔离的模拟器钥匙串记录验证模型添加、切换、修改和删除。离线概览支持从第二章跳回字幕，再用推荐问题追问。
 - 中文 69 个阅读段，检索 AI 命中 20 段。对话返回相应字幕，再次请求上下文能收到完整回答。
 - 英文 51 个阅读段，选中第二段显示 0:09。停止后可重试，回答包含所选轨道的 `EN-5`。
 
-手动调试时先运行 `node apps/ios/prepare.mjs`，再打开 `apps/ios/iosApp/BiliScript.xcodeproj`，选择 BiliScript 和 iPhone 模拟器。Xcode 构建阶段调用 `embedAndSignAppleFrameworkForXcode` 生成静态框架。部署版本由 `iosApp/Deployment.xcconfig` 统一提供，按 quickjs-kt 1.0.5 的预编译库设为 18.5。Bundle ID 仅用于样本。
+手动调试时先运行 `node apps/ios/prepare.mjs`，再打开 `apps/ios/iosApp/BiliScript.xcodeproj`，选择 BiliScript 和 iPhone 模拟器。Xcode 构建阶段调用 `embedAndSignAppleFrameworkForXcode` 生成静态框架。部署版本由 `iosApp/Deployment.xcconfig` 统一提供，按 quickjs-kt 1.0.5 的预编译库设为 18.5。Bundle ID 仅用于样本。真机联调需同时设置主应用和分享扩展的签名，使用同一开发团队与钥匙串访问组。模拟器以独立记录测试，不验证两目标间的真机钥匙串授权。
 
 ## 在 Windows 上构建和复测
 

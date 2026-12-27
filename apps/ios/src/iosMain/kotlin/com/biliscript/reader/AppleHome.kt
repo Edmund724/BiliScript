@@ -22,7 +22,7 @@ private val shelves = listOf(
 internal fun AppleHome(
     archive: VideoArchive?, sharedLink: String?, loading: Boolean, error: String?,
     onRead: (String?, String?) -> Unit, onShare: (String) -> Unit,
-    onCancel: () -> Unit, onFinish: () -> Unit
+    onCancel: () -> Unit, onFinish: () -> Unit, onModels: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val focus = LocalFocusManager.current
@@ -46,6 +46,7 @@ internal fun AppleHome(
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("BiliScript", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
+                TextButton(onClick = onModels, modifier = Modifier.testTag("model-settings")) { Text("模型") }
                 if (sharedLink != null) TextButton(onClick = onFinish) { Text("完成") }
             }
         }

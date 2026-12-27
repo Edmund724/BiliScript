@@ -1,7 +1,7 @@
 package com.biliscript.reader
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -12,6 +12,7 @@ import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.reader.ReaderWorkspace
 import com.biliscript.mobile.sample.BilingualReader
 import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.sample.ReaderJump
 import com.biliscript.mobile.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -26,6 +27,7 @@ internal fun ReaderApp(
     prepared: Video? = null,
     reading: ReadingState? = null,
     onBack: (() -> Unit)? = null,
+    onModels: (() -> Unit)? = null,
     share: ((String) -> Unit)? = null
 ) {
     var video by remember(reader, prepared) { mutableStateOf(prepared) }
@@ -58,7 +60,7 @@ internal fun ReaderApp(
             )
         } else {
             CompositionLocalProvider(LocalReadingFont provides { readingFont }) {
-                Workspace(reader, clip, reading, onBack, share)
+                Workspace(reader, clip, reading, onBack, onModels, share)
             }
         }
     }
@@ -70,6 +72,7 @@ private fun Workspace(
     video: Video,
     reading: ReadingState?,
     onBack: (() -> Unit)?,
+    onModels: (() -> Unit)?,
     share: ((String) -> Unit)?
 ) {
     val tracks = remember(video) { video.tracks.toMutableStateList() }
@@ -82,11 +85,22 @@ private fun Workspace(
     val choices = remember(video) {
         video.tracks.map { BiliSegmentOption(it.code, it.label, it.code) }
     }
+    var jump by remember(track) { mutableStateOf<ReaderJump?>(null) }
+    val cost by reader.costPrompt.collectAsState()
+    cost?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = { prompt.decision.complete(false) },
+            title = { Text("确认本次费用") },
+            text = { Text(prompt.message) },
+            confirmButton = { TextButton(onClick = { prompt.decision.complete(true) }) { Text("继续") } },
+            dismissButton = { TextButton(onClick = { prompt.decision.complete(false) }) { Text("取消") } }
+        )
+    }
     var switching by remember { mutableStateOf(false) }
     var trackError by remember { mutableStateOf<String?>(null) }
     suspend fun switch(code: String) {
         val target = tracks.indexOfFirst { it.code == code }
-        if (switching || chat.busy || target < 0 || target == active) return
+        if (switching || chat.generating || target < 0 || target == active) return
         switching = true
         trackError = null
         try {
@@ -115,9 +129,10 @@ private fun Workspace(
             title = video.title,
             language = track.code,
             cues = track.cues,
-            canSwitch = !chat.busy && !switching,
+            canSwitch = !chat.generating && !switching,
             onSwitch = { code -> scope.launch { switch(code) } },
             tracks = choices,
+            jump = jump,
             initialSelection = reading?.selected(track) ?: -1,
             highlighted = if (notes == null) emptySet() else remember(track, notes) {
                 derivedStateOf {
@@ -138,10 +153,14 @@ private fun Workspace(
             },
             companionContent = { index ->
                 if (reader.configured) {
-                    key(track.code) { chat.Chat(index) }
+                    key(track.code) { chat.Chat(index) { jump = ReaderJump(it) } }
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        BiliEmptyStateText("可在字幕页将原文发给 AI。")
+                        if (onModels != null) {
+                            BiliPrimaryButton("设置对话模型", onModels)
+                        } else {
+                            BiliEmptyStateText("可在字幕页将原文发给 AI。")
+                        }
                     }
                 }
             }

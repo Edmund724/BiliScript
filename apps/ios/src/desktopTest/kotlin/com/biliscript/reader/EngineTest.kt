@@ -3,12 +3,109 @@ package com.biliscript.reader
 import com.biliscript.mobile.reader.formatTimestampSeconds
 import java.util.concurrent.Executors
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class EngineTest {
     private fun List<Cue>.content() = joinToString("") { it.content }.replace(Regex("\\s+"), "")
+
+    @Test fun overviewUsesSelectedTrackAndFeedsChapterContextToChat() = runBlocking {
+        withTimeout(30_000) {
+            DesktopSession { yield() }.use { host ->
+                suspend fun checkTrack(track: Transcript) {
+                    val previews = mutableListOf<String>()
+                    val result = checkNotNull(host.reader.summarize(track) { previews.add(it) })
+                    assertTrue(previews.any { it.isNotEmpty() })
+                    assertEquals("离线样本讨论了 AI 幻觉与核实信息的方法。", result.summary)
+                    assertEquals(listOf(0.0, 60.0), result.chapters.map { it.seconds })
+                    assertEquals(listOf("如何识别幻觉？", "如何核实来源？"), result.questions)
+                    assertTrue(host.reader.ask(result.questions.first(), track, 0, overview = result) {})
+                    assertTrue(host.replay.messages.toString().contains("核实信息"))
+                    assertTrue(host.replay.idle)
+                }
+                val tracks = host.reader.open().tracks
+                checkTrack(tracks.first())
+                checkTrack(tracks.last())
+            }
+        }
+    }
+
+    @Test fun costConsentAppliesOnlyToOneTaskAndStopClosesPrompt() = runBlocking {
+        withTimeout(45_000) {
+            DesktopSession { yield() }.use { host ->
+                val reader = host.reader
+                val original = ChatModel("https://service.test/v1", "fixture-model", "fixture", true)
+                host.replay.model = original
+                val track = reader.open().tracks.first()
+                val question = "AI " + "书".repeat(950_000)
+                suspend fun prompt() = reader.costPrompt.filterNotNull().first()
+                val declined = async { reader.ask(question, track, 0) {} }
+                prompt().decision.complete(false)
+                assertFalse(declined.await())
+                suspend fun changeAccount(model: ChatModel?) {
+                    val stale = async { reader.ask(question, track, 0) {} }
+                    val pending = prompt()
+                    host.replay.model = model
+                    pending.decision.complete(true)
+                    assertFalse(stale.await())
+                    assertNull(reader.costPrompt.value)
+                    host.replay.model = original
+                }
+                changeAccount(ChatModel(original.baseUrl, original.name, "replacement", true))
+                changeAccount(null)
+                assertTrue(host.replay.messages.isEmpty())
+                val cancelled = async { reader.ask(question, track, 0) {} }
+                prompt()
+                reader.stop()
+                assertFalse(cancelled.await())
+                assertNull(reader.costPrompt.value)
+                val accepted = async { reader.ask(question, track, 0) {} }
+                prompt().decision.complete(true)
+                assertTrue(accepted.await())
+                assertTrue(host.replay.idle)
+            }
+        }
+    }
+
+    @Test fun modelProbeUsesWorkerWithoutOpeningVideo() = runBlocking {
+        withTimeout(30000) {
+            DesktopSession { yield() }.use { host ->
+                assertEquals(setOf("model-a", "model-b"), host.reader.probe(listModels = true).toSet())
+                assertTrue(host.reader.probe(listModels = false).isEmpty())
+                host.replay.model = ChatModel("https://service.test/v1", "gpt-5.1", "fixture")
+                assertTrue(host.reader.probe(listModels = false).isEmpty())
+                host.replay.model = ChatModel("https://service.test/v1beta/openai", "", "fixture")
+                assertEquals(listOf("model-a", "model-b"), host.reader.probe(listModels = true))
+                host.replay.model = ChatModel("https://service.test/v1", "html-page", "fixture")
+                assertTrue(runCatching { host.reader.probe(listModels = false) }.isFailure)
+                host.replay.model = ChatModel("https://service.test/v1", "error-page", "fixture")
+                assertTrue(runCatching { host.reader.probe(listModels = false) }.isFailure)
+                assertTrue(host.replay.idle)
+            }
+        }
+    }
+
+    @Test fun generationRequiresTheOriginalAccount() {
+        val model = ChatModel("https://service.test/v1", "model", "first")
+        assertTrue(model.matches(ChatModel(model.baseUrl, model.name, "first")))
+        assertFalse(model.matches(ChatModel(model.baseUrl, model.name, "second")))
+        assertFalse(model.matches(ChatModel(model.baseUrl, "other", "first")))
+        assertFalse(model.matches(null))
+    }
+
+    @Test fun cancelSummaryAndGenerateAgain() = runBlocking {
+        withTimeout(30000) {
+            DesktopSession { yield() }.use { host ->
+                val track = host.reader.open().tracks.first()
+                assertNull(host.reader.summarize(track) { host.reader.stop() })
+                assertTrue(host.replay.idle)
+                assertNotNull(host.reader.summarize(track) {})
+            }
+        }
+    }
 
     @Test fun publicVideoLoadsOnlyTheChosenTrackByItsPlatformId() = runBlocking {
         withTimeout(30_000) {

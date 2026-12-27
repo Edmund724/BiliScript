@@ -32,6 +32,73 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testModelProfiles() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("使用模拟器专用钥匙串记录")
+        #else
+        app.launchEnvironment["BILISCRIPT_TEST_PROFILE"] = UUID().uuidString
+        app.launch()
+        func fill(_ name: String) {
+            let endpoint = element("model-endpoint")
+            endpoint.tap()
+            endpoint.typeText("https://example.test/v1")
+            let model = element("model-name")
+            model.tap()
+            model.typeText(name)
+            let key = element("model-key")
+            key.tap()
+            key.typeText("fixture")
+        }
+        func relaunch() {
+            app.terminate()
+            app.launch()
+            element("model-settings").tap()
+        }
+        func save() {
+            let button = element("model-save")
+            button.tap()
+            XCTAssertTrue(button.waitForNonExistence(timeout: 10))
+        }
+        func remove() {
+            element("edit-model-0").tap()
+            element("model-delete").tap()
+            let confirm = element("confirm-model-delete")
+            confirm.tap()
+            XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
+            relaunch()
+        }
+        element("model-settings").tap()
+        fill("first")
+        element("model-cost-guard").tap()
+        save()
+        relaunch()
+        XCTAssertTrue(element("select-model-0").label.contains("使用中"))
+        element("model-add").tap()
+        fill("second")
+        save()
+        relaunch()
+        XCTAssertTrue(element("select-model-1").label.contains("使用中"))
+        let first = element("select-model-0")
+        first.tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 10))
+        relaunch()
+        XCTAssertTrue(element("select-model-0").label.contains("使用中"))
+        capture("模型切换")
+        element("edit-model-0").tap()
+        XCTAssertEqual(element("model-cost-guard").value as? String, "1")
+        let name = element("model-name")
+        name.tap()
+        name.typeText("updated")
+        save()
+        element("model-settings").tap()
+        XCTAssertTrue(element("model-title-0").label.lowercased().contains("updated"))
+        remove()
+        remove()
+        _ = element("model-endpoint")
+        #endif
+    }
+
+    @MainActor
     func testVideoActions() {
         app.launch()
         let field = element("video-link")
@@ -68,6 +135,26 @@ final class ReaderTests: XCTestCase {
         _ = element("send")
         XCTAssertTrue(element("answer-1").label.contains("附近的原文"))
         capture("对话与追问")
+    }
+
+    @MainActor
+    func testSummaryAndFollowUp() {
+        app.launchArguments = ["-OfflineSample"]
+        app.launch()
+        element("reader_subtitle_search").tap()
+        element("reader_subtitle_search").typeText("AI")
+        element("chat-tab").tap()
+        element("summarize").tap()
+        XCTAssertTrue(element("summary-text").label.contains("AI 幻觉"))
+        capture("总结和章节")
+        element("chapter-1").tap()
+        XCTAssertTrue(element("count").label.contains("69 段"))
+        element("chat-tab").tap()
+        XCTAssertFalse(element("selected").label.contains("0:00"))
+        element("suggestion-0").tap()
+        _ = element("answer-0")
+        _ = element("send")
+        XCTAssertTrue(element("answer-0").label.contains("幻觉"))
     }
 
     @MainActor

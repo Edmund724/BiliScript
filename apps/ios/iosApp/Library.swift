@@ -41,6 +41,12 @@ final class Library: NSObject, VideoArchive {
                     PRIMARY KEY(clip, track)
                 )
                 """)
+            try execute("""
+                CREATE TABLE IF NOT EXISTS overviews (
+                    clip TEXT REFERENCES videos(id) ON DELETE CASCADE, track TEXT NOT NULL,
+                    revision TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(clip, track)
+                )
+                """)
             refresh()
         } catch {
             self.error = "无法打开本机书架。"
@@ -111,6 +117,22 @@ final class Library: NSObject, VideoArchive {
         } catch {
             // 非法记录会让阅读器只读，避免查询失败后覆盖已有笔记。
             return ""
+        }
+    }
+
+    func readOverview(clip: String, track: String, revision: String) -> String? {
+        try? value("SELECT body FROM overviews WHERE clip=? AND track=? AND revision=?", [clip, track, revision])
+    }
+
+    func cacheOverview(clip: String, track: String, revision: String, data: String) -> Bool {
+        do {
+            try execute("""
+                INSERT INTO overviews(clip, track, revision, body) VALUES(?, ?, ?, ?)
+                ON CONFLICT(clip, track) DO UPDATE SET revision=excluded.revision, body=excluded.body
+                """, [clip, track, revision, data])
+            return true
+        } catch {
+            return false
         }
     }
 

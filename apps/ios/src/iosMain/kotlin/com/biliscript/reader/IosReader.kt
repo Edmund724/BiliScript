@@ -16,7 +16,7 @@ import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
 
-interface VideoEntry {
+interface VideoEntry : ModelVault {
     fun normalizeLink(text: String): String?
     fun finishShare()
 }
@@ -49,6 +49,12 @@ private class VideoSession(val link: String?) {
     private val thread = newSingleThreadContext("BiliScript-QuickJS")
     val reader = CoreReader(thread, source, ::installAppleBindings)
     var video: Video? = null
+
+    fun configure(model: ChatModel?) {
+        if (source !is PublicVideo || source.model === model || model?.matches(source.model) == true) return
+        reader.stop()
+        source.model = model
+    }
 
     fun close() {
         reader.stop()
@@ -92,6 +98,7 @@ private class VideoFlow(
         }
         if (session?.link != link) close()
         val current = session ?: VideoSession(link).also { session = it }
+        if (current.source is PublicVideo) current.configure(entry.readModels()?.current)
         requestedTrack = track
         error = null
         loading = true
@@ -149,6 +156,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         LaunchedEffect(flow) {
             if (offline) flow.open(null, Destination.READER)
         }
+        var settings by remember { mutableStateOf(false) }
         Box {
             val session = flow.session
             val clip = session?.video
@@ -162,6 +170,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     prepared = clip,
                     reading = reading,
                     onBack = if (offline) null else flow::close,
+                    onModels = { settings = true },
                     share = share
                 )
             } else {
@@ -171,8 +180,16 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         loading = flow.loading, error = flow.error,
                         onRead = { link, track -> flow.open(link, Destination.READER, track) },
                         onShare = { flow.open(it, Destination.SHARE) },
-                        onCancel = flow::close, onFinish = entry::finishShare
+                        onCancel = flow::close, onFinish = entry::finishShare, onModels = { settings = true }
                     )
+                }
+            }
+            if (settings) {
+                SampleTheme {
+                    ModelSettings(entry, onSaved = {
+                        session?.configure(it)
+                        settings = false
+                    }, onClose = { settings = false })
                 }
             }
             // 拦截分享面板关闭时透传到阅读器的点击。

@@ -1,10 +1,12 @@
 package com.biliscript.reader
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
 class ReadingStateTest {
     private val saved = mutableMapOf<Pair<String, String>, String>()
+    private val cache = mutableMapOf<Triple<String, String, String>, String>()
     private var progress = 0.0
     private var latestConversation: String? = null
     private val archive = object : ReadingArchive {
@@ -12,6 +14,11 @@ class ReadingStateTest {
             """[{"track":"en","seconds":9.25},{"track":"zh","seconds":0}]"""
         override fun select(clip: String, track: String, seconds: Double) { progress = seconds }
         override fun read(clip: String, track: String) = saved[clip to track]
+        override fun readOverview(clip: String, track: String, revision: String) = cache[Triple(clip, track, revision)]
+        override fun cacheOverview(clip: String, track: String, revision: String, data: String): Boolean {
+            cache[Triple(clip, track, revision)] = data
+            return true
+        }
         override fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean): Boolean {
             if (conversationChanged) latestConversation = track
             saved[clip to track] = data
@@ -36,6 +43,77 @@ class ReadingStateTest {
         assertEquals(listOf(9.25), reopened.notes(en).marks)
         assertTrue(reopened.notes(zh).history.isEmpty())
         assertTrue(ReadingState(archive, video.copy(clipKey = "part-2")).notes(en).history.isEmpty())
+    }
+
+    @Test fun overviewRestoresOnlyOnItsTrackWithoutMovingTheConversation() {
+        val reading = ReadingState(archive, video)
+        reading.notes(zh).save(listOf(Turn("问题", 0.0)))
+        val result = Overview("""{"summary":"摘要","chapters":[{"from":9.25,"title":"标题","summary":"说明"}],"questions":["问题？"]}""".asObject())
+        reading.notes(en).saveOverview(result)
+        reading.notes(en).toggle(en.cues.first())
+        assertEquals("zh", latestConversation)
+        val restored = ReadingState(archive, video)
+        assertEquals(result.analysis, restored.notes(en).overview?.analysis)
+        assertNull(restored.notes(zh).overview)
+        assertNull(ReadingState(archive, video).notes(en.copy(cues = en.cues.take(1))).overview)
+        cache.clear()
+        assertEquals(listOf(0.0), ReadingState(archive, video).notes(en).marks)
+        assertNull(ReadingState(archive, video.copy(clipKey = "part-2")).notes(en).overview)
+    }
+
+    @Test fun incompleteRefreshKeepsCompleteOverviewAndCache() = runBlocking {
+        val complete = Overview("""{"summary":"完整","chapters":[{"from":0,"title":"开始","summary":"说明"}]}""".asObject())
+        ReadingState(archive, video).notes(en).saveOverview(complete)
+        DesktopSession {}.use { host ->
+            val chat = ChatState(host.reader, this, en, ReadingState(archive, video).notes(en))
+            chat.updateOverview(Overview("""{"summary":"","summaryFailed":true,"chapters":[]}""".asObject()))
+            assertEquals(complete.analysis, chat.overview?.analysis)
+            assertEquals(complete.analysis, ReadingState(archive, video).notes(en).overview?.analysis)
+            assertNotNull(chat.summaryError)
+        }
+    }
+
+    @Test fun chapterUsesFirstStartInTheSameSecondWithoutChangingResumePosition() {
+        assertEquals(1, en.chapterIndex(9.0))
+        assertEquals(0, en.indexAt(9.0))
+        assertEquals(0, en.chapterIndex(5.0))
+        assertEquals(1, en.chapterIndex(20.0))
+        val reading = ReadingState(archive, video)
+        reading.select(en, en.chapterIndex(9.0))
+        assertEquals(9.25, progress, 0.0)
+    }
+
+    @Test fun overlappingChaptersKeepTheirOwnEndTime() {
+        val first = Overview("""{"summary":"摘要","chapters":[
+            {"from":9,"to":12,"title":"前章","summary":"甲"},
+            {"from":9,"to":15,"title":"后章","summary":"乙"}
+        ]}""".asObject()).chapters.first()
+        ReadingState(archive, video).select(en, en.chapterIndex(first.seconds, first.end))
+        assertEquals(9.25, progress, 0.0)
+    }
+
+    @Test fun onlyFinalChapterCanExtendAnEmptyRangeToTheEndOfTheSecond() {
+        val result = Overview("""{"summary":"摘要","chapters":[
+            {"from":9,"to":9,"title":"前章","summary":"甲"},
+            {"from":9,"to":9,"title":"片尾","summary":"乙"}
+        ]}""".asObject())
+        val reading = ReadingState(archive, video)
+        val (first, last) = result.chapters
+        reading.select(en, en.chapterIndex(first.seconds, first.end))
+        assertEquals(0.0, progress, 0.0)
+        reading.select(en, en.chapterIndex(last.seconds, last.end))
+        assertEquals(9.25, progress, 0.0)
+        assertEquals(0, en.chapterIndex(8.0, 9.0))
+    }
+
+    @Test fun chapterInGapUsesClosestCueWithoutSkippingIntoNextChapter() {
+        val track = en.copy(cues = listOf(Cue(54.0, 59.0, "前"), Cue(120.0, 124.0, "后")))
+        assertEquals(0, track.chapterIndex(60.0, 150.0))
+        assertEquals(1, track.chapterIndex(115.0, 150.0))
+        assertEquals(0, track.chapterIndex(115.0, 120.0))
+        val reading = ReadingState(archive, video)
+        reading.select(track, track.chapterIndex(60.0, 100.0))
+        assertEquals(54.0, progress, 0.0)
     }
 
     @Test fun missingCueDoesNotMoveProgressOrEarlierTurns() {
