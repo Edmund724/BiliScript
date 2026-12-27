@@ -147,11 +147,11 @@ internal class ChatState(
 }
 
 @Composable
-internal fun ChatState.Chat(selected: Int, title: String, onModels: (() -> Unit)?, jump: (Int) -> Unit) {
+internal fun ChatState.Chat(selected: Int, title: String, duration: Double, onModels: (() -> Unit)?, jump: (Int) -> Unit) {
     val speech = LocalSpeech.current
     DisposableEffect(speech, track) {
         onDispose {
-            if (speech?.active?.startsWith("answer-") == true) speech.stop()
+            if (speech?.active != "quote") speech?.stop()
         }
     }
     val setup: (@Composable () -> Unit)? = if (reader.configured) null else {
@@ -180,14 +180,10 @@ internal fun ChatState.Chat(selected: Int, title: String, onModels: (() -> Unit)
         sample = reader.sample,
         blocked = summarizing || translation.running,
         listState = scroll,
-        overview = { OverviewPanel(selected, jump) },
+        overview = { ChatOverview(selected, duration, jump) },
         headerAction = { ReadingScaleMenu() },
         unconfigured = setup,
         activeSpeechId = speech?.active,
-        onRead = speech?.let { host ->
-            { id, text ->
-                if (host.active == id) host.stop() else host.play(id, text)
-            }
-        }
+        onRead = speech?.let { it::toggle }
     )
 }

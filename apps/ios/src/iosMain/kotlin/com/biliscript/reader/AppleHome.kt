@@ -23,7 +23,7 @@ internal fun AppleHome(
     archive: VideoArchive?, sharedLink: String?, loading: Boolean, error: String?,
     progress: String?, onTranscribe: (() -> Unit)?,
     onRead: (String?, String?) -> Unit, onShare: (String) -> Unit,
-    onCancel: () -> Unit, onFinish: () -> Unit, onModels: () -> Unit, onAppearance: () -> Unit
+    onCancel: () -> Unit, onFinish: () -> Unit, onModels: () -> Unit, onSettings: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val focus = LocalFocusManager.current
@@ -48,9 +48,9 @@ internal fun AppleHome(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("BiliScript", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
                 BiliTouchIconButton(
-                    onClick = onAppearance, contentDescription = "外观与阅读",
+                    onClick = onSettings, contentDescription = "设置",
                     modifier = Modifier.testTag("appearance-settings")
-                ) { Icon(ReaderIcons.palette, contentDescription = null) }
+                ) { Icon(ReaderIcons.settings, contentDescription = null) }
                 TextButton(onClick = onModels, enabled = !loading, modifier = Modifier.testTag("model-settings")) { Text("模型") }
                 if (sharedLink != null) TextButton(onClick = onFinish) { Text("完成") }
             }

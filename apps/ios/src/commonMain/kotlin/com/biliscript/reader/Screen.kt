@@ -186,7 +186,7 @@ private fun Workspace(
                 if (quote != null) {
                     SubtitleSelectionCapsule(
                         selectedCount = indices.size,
-                        read = { SpeechButton("quote", quote.text) },
+                        read = { ReadSelection(quote.text) },
                         multiSelectMode = selection.multiple,
                         allHighlighted = notes != null && indices.all { it in notes.marked },
                         onToggleHighlight = notes?.let { state -> { state.toggle(quote.cueIndices) } },
@@ -231,7 +231,7 @@ private fun Workspace(
                 )
             },
             companionContent = { index ->
-                key(track.code) { chat.Chat(index, video.title, onModels) { jump = ReaderJump(it) } }
+                key(track.code) { chat.Chat(index, video.title, video.duration, onModels) { jump = ReaderJump(it) } }
             }
         )
     }

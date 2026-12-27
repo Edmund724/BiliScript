@@ -1,10 +1,7 @@
 package com.biliscript.reader
 
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
+import com.biliscript.mobile.reader.SpeechButton
 
 internal interface ReaderSpeech {
     val active: String?
@@ -14,17 +11,16 @@ internal interface ReaderSpeech {
 
 internal val LocalSpeech = staticCompositionLocalOf<ReaderSpeech?> { null }
 
+internal fun ReaderSpeech.toggle(id: String, text: String) {
+    if (active == id) stop() else play(id, text)
+}
+
 @Composable
-internal fun SpeechButton(id: String, text: String) {
+internal fun ReadSelection(text: String) {
     val speech = LocalSpeech.current ?: return
     if (text.isBlank()) return
-    val playing = speech.active == id
-    DisposableEffect(speech, id, text) {
-        onDispose { if (speech.active == id) speech.stop() }
+    DisposableEffect(speech, text) {
+        onDispose { if (speech.active == "quote") speech.stop() }
     }
-    TextButton(onClick = {
-        if (speech.active == id) speech.stop() else speech.play(id, text)
-    }, modifier = Modifier.testTag("speak-" + id)) {
-        Text(if (playing) "停止朗读" else "朗读")
-    }
+    SpeechButton(speech.active, "quote", "朗读", speech::toggle) { text }
 }

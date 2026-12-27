@@ -73,10 +73,17 @@ internal fun AppleSettingsSheet(title: String, onClose: () -> Unit, content: @Co
     }
 }
 
+internal enum class ModelPurpose(val transcription: Boolean, val saveLabel: String) {
+    CHAT(false, "保存并使用"),
+    SPEECH(true, "保存语音模型"),
+    TRANSCRIBE(true, "确认上传并转写")
+}
+
 @Composable
 internal fun ModelSettings(
-    vault: ModelVault, transcription: Boolean = false, onSaved: (ChatModel?) -> Unit, onClose: () -> Unit
+    vault: ModelVault, purpose: ModelPurpose, onSaved: (ChatModel?) -> Unit, onClose: () -> Unit
 ) {
+    val transcription = purpose.transcription
     val saved = remember(vault) { vault.readModels() }
     var editing by remember(vault) {
         mutableStateOf(when {
@@ -92,14 +99,14 @@ internal fun ModelSettings(
         else error = "模型设置已更改或钥匙串不可用，请解锁设备并重新打开设置。"
     }
     AppleSettingsSheet(if (transcription) "语音转写" else "模型设置", onClose) {
-        if (transcription) {
+        if (purpose == ModelPurpose.TRANSCRIBE) {
             Text("将分段上传当前分 P 的音频至以下语音识别服务，可能产生费用。密钥保存在本机钥匙串。",
                 style = BiliScriptTheme.typography.supportingText, color = colors.textSecondary)
         }
         val index = editing
         when {
             saved == null -> Text("无法读取钥匙串，请解锁设备后重试。", color = colors.danger)
-            index != null -> ModelForm(index, saved.items.getOrNull(index), vault, transcription, ::commit)
+            index != null -> ModelForm(index, saved.items.getOrNull(index), vault, purpose, ::commit)
             else -> ModelAccounts(
                 items = saved.items.map { ModelAccount(it.name, it.baseUrl) },
                 selected = saved.selected,
@@ -115,8 +122,9 @@ internal fun ModelSettings(
 @Composable
 private fun ModelForm(
     index: Int, current: ChatModel?, vault: ModelVault,
-    transcription: Boolean, commit: (Boolean, ChatModel?) -> Unit
+    purpose: ModelPurpose, commit: (Boolean, ChatModel?) -> Unit
 ) {
+    val transcription = purpose.transcription
     val focus = LocalFocusManager.current
     var endpoint by remember { mutableStateOf(current?.baseUrl.orEmpty()) }
     var name by remember { mutableStateOf(current?.name ?: if (transcription) "whisper-1" else "") }
@@ -178,6 +186,6 @@ private fun ModelForm(
             else commit(vault.saveModel(draft), model)
         },
         onDelete = current?.let { { commit(vault.removeModel(index), null) } },
-        saveLabel = if (transcription) "确认上传并转写" else "保存并使用"
+        saveLabel = purpose.saveLabel
     )
 }
