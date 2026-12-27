@@ -147,6 +147,79 @@ function entries(sources) {
 
 const checkOnly = process.argv.includes("--check");
 
+function providerColor(value) {
+  if (!/^#[a-f\d]{6}([a-f\d]{2})?$/i.test(value)) throw new Error(`模型图标包含不支持的颜色 ${value}。`);
+  return `Color(0x${value.length === 7 ? "FF" : ""}${value.slice(1)})`;
+}
+
+function providerPath(node) {
+  const attr = (name) => node.getAttribute("android:" + name);
+  const args = [`PathParser().parsePathString(${JSON.stringify(attr("pathData"))}).toNodes()`];
+  const gradient = node.querySelector("gradient");
+  if (gradient) {
+    if (gradient.getAttribute("android:type") !== "linear") throw new Error("模型图标仅支持线性渐变。");
+    const stops = [...gradient.querySelectorAll("item")].map(item =>
+      `${item.getAttribute("android:offset")}f to ${providerColor(item.getAttribute("android:color"))}`
+    );
+    for (const point of ["start", "end"]) {
+      const x = gradient.getAttribute(`android:${point}X`);
+      const y = gradient.getAttribute(`android:${point}Y`);
+      stops.push(`${point} = Offset(${x}f, ${y}f)`);
+    }
+    args.push(`fill = Brush.linearGradient(${stops.join(", ")})`);
+  } else if (attr("fillColor")) {
+    args.push(`fill = SolidColor(${providerColor(attr("fillColor"))})`);
+  }
+  if (attr("fillType") === "evenOdd") args.push("pathFillType = PathFillType.EvenOdd");
+  if (attr("strokeColor")) {
+    args.push(`stroke = SolidColor(${providerColor(attr("strokeColor"))})`, `strokeLineWidth = ${attr("strokeWidth")}f`);
+    if (attr("strokeLineCap") === "round") args.push("strokeLineCap = StrokeCap.Round");
+    if (attr("strokeLineJoin") === "round") args.push("strokeLineJoin = StrokeJoin.Round");
+  }
+  return `            .addPath(\n                ${args.join(",\n                ")}\n            )`;
+}
+
+function syncProviderIcons() {
+  const drawable = path.join(rootDir, "apps/android/native/app/src/main/res/drawable");
+  const { DOMParser } = new JSDOM().window;
+  const parser = new DOMParser();
+  const symbols = fs.globSync("provider_*.xml", { cwd: drawable }).sort().map(file => {
+    const xml = fs.readFileSync(path.join(drawable, file), "utf8");
+    const vector = parser.parseFromString(xml, "text/xml").documentElement;
+    const paths = [...vector.children];
+    if (vector.getAttribute("android:viewportWidth") !== "24" || vector.getAttribute("android:viewportHeight") !== "24" ||
+        !paths.length || paths.some(node => node.tagName !== "path" || !node.getAttribute("android:pathData"))) {
+      throw new Error(`请核对 ${file} 的图层和视口。`);
+    }
+    const name = file.slice("provider_".length, -4);
+    const property = name.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+    return `    val ${property} by lazy {
+        ImageVector.Builder("provider_${name}", 24.dp, 24.dp, 24f, 24f)
+${paths.map(providerPath).join("\n")}
+            .build()
+    }`;
+  });
+  syncFile(path.join(rootDir, "packages/mobile-ui/src/commonMain/kotlin/com/biliscript/mobile/theme/ProviderIcons.generated.kt"),
+    `package com.biliscript.mobile.theme
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.dp
+
+// @lobehub/icons-static-svg 1.107.0, MIT. See provider_icons_license.txt.
+internal object ProviderIcons {
+${symbols.join("\n\n")}
+}
+`);
+}
+
 async function syncMaterialSymbols() {
   const revision = "10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7";
   const { document, XMLSerializer } = new JSDOM().window;
@@ -265,4 +338,5 @@ ${Object.entries(SOURCE_SITE_ICON_PATHS).map(([site, data]) => `    "${site}" to
 `
 );
 await syncMaterialSymbols();
+syncProviderIcons();
 console.log("UI icons are in sync.");

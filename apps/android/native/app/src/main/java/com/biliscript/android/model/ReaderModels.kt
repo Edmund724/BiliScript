@@ -2,6 +2,7 @@ package com.biliscript.android.model
 
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.ReaderEvent
+import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.mobile.reader.ReaderCue
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -235,41 +236,29 @@ internal data class ActiveTaskItem(
     }
 }
 
-@Immutable
-internal data class HighlightItem(
-    val id: String,
-    val text: String,
-    val from: Double? = null,
-    val source: String = "subtitle",
-    val subtitleIndex: Int? = null,
-    val createdAt: Long = 0L
-) {
-    fun toJson(): JSONObject = JSONObject().apply {
-        put("id", id)
-        put("text", text)
-        put("from", from ?: JSONObject.NULL)
-        put("source", source)
-        if (subtitleIndex != null) put("subtitleIndex", subtitleIndex)
-        put("createdAt", createdAt)
-    }
+internal fun HighlightItem.toJson(): JSONObject = JSONObject().apply {
+    put("id", id)
+    put("text", text)
+    put("from", from ?: JSONObject.NULL)
+    put("source", source)
+    if (subtitleIndex != null) put("subtitleIndex", subtitleIndex)
+    put("createdAt", createdAt)
+}
 
-    companion object {
-        fun fromJson(json: JSONObject): HighlightItem = HighlightItem(
-            id = json.optStringOrDefault("id", ""),
-            text = json.optStringOrDefault("text", ""),
-            from = json.optDoubleOrNull("from"),
-            source = if (json.optNullableString("source") == "overview") "overview" else "subtitle",
-            subtitleIndex = json.optNullableInt("subtitleIndex")?.takeIf { it >= 0 },
-            createdAt = json.optLongFlexible("createdAt", 0L)
-        )
+private fun readHighlight(json: JSONObject): HighlightItem = HighlightItem(
+    id = json.optStringOrDefault("id", ""),
+    text = json.optStringOrDefault("text", ""),
+    from = json.optDoubleOrNull("from"),
+    source = if (json.optNullableString("source") == "overview") "overview" else "subtitle",
+    subtitleIndex = json.optNullableInt("subtitleIndex")?.takeIf { it >= 0 },
+    createdAt = json.optLongFlexible("createdAt", 0L)
+)
 
-        fun listFromJsonArray(array: JSONArray?): List<HighlightItem> {
-            if (array == null) return emptyList()
-            return buildList(array.length()) {
-                for (index in 0 until array.length()) {
-                    array.optJSONObject(index)?.let { add(fromJson(it)) }
-                }
-            }
+private fun readHighlights(array: JSONArray?): List<HighlightItem> {
+    if (array == null) return emptyList()
+    return buildList(array.length()) {
+        for (index in 0 until array.length()) {
+            array.optJSONObject(index)?.let { add(readHighlight(it)) }
         }
     }
 }
@@ -371,7 +360,7 @@ internal data class ReaderSnapshotModel(
                 conversationId = snapshot.optNullableString("conversationId"),
                 overview = unchanged("overview")?.overview ?: overviewJson?.let(OverviewAnalysisModel::fromJson),
                 highlights = unchanged("highlights")?.highlights
-                    ?: HighlightItem.listFromJsonArray(snapshot.optJSONArray("highlights")),
+                    ?: readHighlights(snapshot.optJSONArray("highlights")),
                 activeTasks = unchanged("activeTasks")?.activeTasks
                     ?: ActiveTaskItem.listFromJsonArray(snapshot.optJSONArray("activeTasks"))
             )

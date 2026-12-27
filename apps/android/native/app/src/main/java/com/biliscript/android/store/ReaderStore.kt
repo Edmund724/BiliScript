@@ -19,7 +19,8 @@ import com.biliscript.android.model.AboutInfoModel
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ConversationSummaryModel
-import com.biliscript.android.model.HighlightItem
+import com.biliscript.android.model.toJson
+import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel

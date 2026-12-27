@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.reader
 
+import com.biliscript.mobile.reader.SubtitleQuoteDraft
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.VideoOpening
 import com.biliscript.android.model.ActiveTaskItem
@@ -9,7 +10,7 @@ import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ConversationSummaryModel
-import com.biliscript.android.model.HighlightItem
+import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.ReaderSnapshotModel
