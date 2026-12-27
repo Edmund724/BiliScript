@@ -85,8 +85,8 @@ import json, sys
 
 report = Path(sys.argv[1])
 summary = json.loads((report / "summary.json").read_text())
-if summary.get("passedTests") != 12 or summary.get("totalTestCount") != 12:
-    sys.exit(f"12 项验收测试未全部通过，请检查 {report / 'summary.json'}")
+if summary.get("passedTests") != 13 or summary.get("totalTestCount") != 13:
+    sys.exit(f"13 项验收测试未全部通过，请检查 {report / 'summary.json'}")
 images = [p for p in (report / "screenshots").rglob("*")
           if p.suffix.lower() in (".png", ".jpeg", ".jpg", ".heic") and p.stat().st_size]
 if len(images) < 3:
