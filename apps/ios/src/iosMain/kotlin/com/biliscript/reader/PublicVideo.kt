@@ -109,8 +109,7 @@ internal class PublicVideo(override val link: String, private val listingModels:
         val request = NSMutableURLRequest.requestWithURL(url)
         if (listingModels) {
             val service = generationModel()
-            val root = service.baseUrl.replace(Regex("/v1$", RegexOption.IGNORE_CASE), "")
-            require(method == "GET" && body == null && url.absoluteString == root + "/v1/models")
+            require(method == "GET" && body == null && url.absoluteString == service.baseUrl + "/models")
             request.setValue("Bearer " + service.apiKey, forHTTPHeaderField = "Authorization")
             request.setTimeoutInterval(20.0)
         } else if (method == "POST") {

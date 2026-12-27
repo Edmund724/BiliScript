@@ -141,7 +141,7 @@ internal class Replay(
         js.function("__httpReserve") { (++serial).toString() }
         js.asyncFunction("__httpOpen") { args ->
             val url = (args[1] as String).asObject().string("url")
-            val reply = if (url == "https://service.test/v1/models") {
+            val reply = if (url.startsWith("https://service.test/") && url.endsWith("/models")) {
                 check(url == generationModel().baseUrl + "/models")
                 jsonResponse("""{"data":[{"id":"model-a"},{"id":"model-b"},{"id":"fixture-secret"}]}""")
             } else if (url.startsWith("https://service.test/")) {

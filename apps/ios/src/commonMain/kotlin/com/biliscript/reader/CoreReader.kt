@@ -138,10 +138,20 @@ internal class CoreReader(
                     put("model", model.name)
                     put("listModels", listModels)
                 }, """
-                    const {settings} = biliscriptCore;
+                    const {settings, http} = biliscriptCore;
+                    if (input.listModels) {
+                        const response = await http.request({url:input.baseUrl + "/models", method:"GET"});
+                        if (!response.ok) {
+                            await response.cancel();
+                            throw new Error("无法获取模型列表");
+                        }
+                        const {data} = await response.json();
+                        if (!Array.isArray(data)) throw new Error("模型列表格式错误");
+                        return JSON.stringify(data.map(item => item?.id)
+                            .filter(id => typeof id === "string" || Number.isFinite(id)).map(String));
+                    }
                     const draft = {id:"ios-probe", baseUrl:input.baseUrl, model:input.model,
                         apiKey:"native", protocol:"openai"};
-                    if (input.listModels) return JSON.stringify(await settings.listModels(draft));
                     const test = await settings.testProvider("ai", draft);
                     if (!test.ok) throw new Error("连接测试失败");
                     return "[]";
