@@ -40,9 +40,13 @@ final class ReaderTests: XCTestCase {
         app.launch()
         func focus(_ field: XCUIElement) {
             // 新模拟器首次切换键盘布局时会弹出系统键盘介绍。
-            let intro = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
-            if !field.isHittable && intro.waitForExistence(timeout: 2) {
-                intro.tap()
+            if !field.isHittable {
+                let intro = app.buttons["Continue"]
+                if intro.waitForExistence(timeout: 2) {
+                    intro.tap()
+                } else if app.buttons["继续"].exists {
+                    app.buttons["继续"].tap()
+                }
             }
             field.tap()
         }
@@ -58,7 +62,11 @@ final class ReaderTests: XCTestCase {
         }
         app.buttons["模型"].tap()
         add("first")
+        XCTAssertTrue(app.buttons["模型"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
         app.buttons["模型"].tap()
+        XCTAssertEqual(element("select-model-0").value as? String, "使用中")
         app.buttons["添加模型"].tap()
         add("second")
         XCTAssertTrue(app.buttons["模型"].waitForExistence(timeout: 5))
