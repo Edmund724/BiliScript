@@ -49,65 +49,7 @@ pnpm run build:android
 
 ### Chrome 商店权限理由预检
 
-构建后自动读取 README 中 BiliScript 的 Chrome 商店详情页，用公开的 Version 匹配本地标签。记录查询来源、线上版本和权限基线。
-
-```powershell
-$chromeBase = $null
-$storeUrl = [regex]::Match((Get-Content -Raw README.md), 'https://chromewebstore\.google\.com/detail/[a-p]{32}').Value
-if (!$storeUrl -or ($env:CWS_ITEM_ID -and $storeUrl.Split('/')[-1] -cne $env:CWS_ITEM_ID)) {
-  throw "请核对 README 的 Chrome 商店链接和 CWS_ITEM_ID"
-}
-try {
-  $page = Invoke-WebRequest "${storeUrl}?hl=en" -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
-  $versions = [regex]::Matches($page.Content, '>Version</div>\s*<div[^>]*>(\d+\.\d+\.\d+)</div>')
-  if ($versions.Count -ne 1) { throw "未能唯一识别 Chrome 商店 Version 字段" }
-  $online = $versions[0].Groups[1].Value
-  "$storeUrl  线上版本 $online"
-  if (git tag --list "v$online") { $chromeBase = "v$online" }
-  else { Write-Warning "本地缺少线上版本标签 v$online" }
-} catch { Write-Warning $_.Exception.Message }
-```
-
-公开页不可用或结果有疑问时，使用已配置的 Chrome 商店凭据只读查询 [fetchStatus](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/fetchStatus)。从 `publishedItemRevisionStatus.distributionChannels[].crxVersion` 取已发布版本，待审版本只用于防止重复提交。确认唯一线上版本及对应标签后设置 `$chromeBase`。多版本并存、来源冲突或标签缺失时将 `$chromeBase` 置为 `$null`。
-
-```powershell
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$OutputEncoding = [System.Text.Encoding]::UTF8
-$chromeBaseVerified = [bool]$chromeBase
-if (!$chromeBaseVerified) {
-  Write-Warning "Chrome 基线未核实，$lastTag 仅供参考，需核对全部权限理由"
-  $chromeBase = $lastTag
-}
-"Chrome 权限对比标签 $chromeBase"
-$manifestPath = git ls-tree -r --name-only $chromeBase -- apps/extension/public/manifest.json extension/manifest.json
-if (@($manifestPath).Count -ne 1) { throw "请核对 Chrome 基线标签及 manifest 路径" }
-$previous = (git show "${chromeBase}:$manifestPath" | Out-String) | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0 -or !$previous) { throw "无法读取 Chrome 权限基线，请核对标签和 manifest 路径" }
-$current = Get-Content -Raw -Encoding UTF8 dist/manifest.json -ErrorAction Stop | ConvertFrom-Json
-if (!$current) { throw "无法读取 Chromium 构建结果，请检查 dist/manifest.json" }
-$addedCapabilities = @()
-$addedHosts = @()
-foreach ($field in 'permissions','optional_permissions','host_permissions','optional_host_permissions') {
-  foreach ($item in $current.$field) {
-    if ($item -cnotin $previous.$field) {
-      "新增 $field  $item"
-      if ($field -in 'permissions','optional_permissions') { $addedCapabilities += "$field $item" }
-      else { $addedHosts += "$field $item" }
-    }
-  }
-}
-$broadHostExpansion = @($addedHosts | Where-Object {
-  $_ -match '<all_urls>|\*://\*/\*' -or
-  ($previous.host_permissions.Count -eq 0 -and $current.host_permissions.Count -gt 0)
-}).Count -gt 0
-$chromeRequiresJustification = !$chromeBaseVerified -or $addedCapabilities.Count -gt 0 -or $broadHostExpansion
-"Chrome 需补填理由: $chromeRequiresJustification"
-```
-
-按预检结果区分处理：
-
-- 在已有 `host_permissions` 上仅追加若干具体域名（含既有主机清单内的子域或镜像域名）时，不重填 Chrome 后台权限理由，也不阻断自动上传；在审批消息中简报新增域名清单即可。
-- 出现新增或重新引入的能力权限（`permissions`、`optional_permissions`）、可选转必需、首次引入 `host_permissions`，或主机范围扩大到 `<all_urls>` / `*://*/*` 等全站范围时，逐项核对实际调用点；基线未核实或上次有未补填项时同样核对全部现有权限，不能凭差异为空推断后台已保存。此时在第 5 步审批消息中单列 Chrome 后台填写清单，与公开发行说明分开。按后台字段生成可粘贴的中文理由，每项不超过 1000 字，写清触发条件、访问范围、具体功能及必要性；主机权限合并说明各域名用途。
+构建后按[权限预检](references/chrome-permissions.md)核实线上基线、权限变化及待补理由，记录 `$chromeBaseVerified` 和 `$chromeRequiresJustification`。基线未知或上次未补齐时核对全部权限。审批时单列后台填写清单，与公开发行说明分开。
 
 ## 4. 提交并推送 `main`
 
@@ -125,57 +67,14 @@ $chromeRequiresJustification = !$chromeBaseVerified -or $addedCapabilities.Count
 
 ## 6. 打标签并发布 GitHub 与 CNB Release
 
-仅在获显式批准后，将批准后的发行说明写入仓库外临时文件 `<github-notes-file>`，先创建 Release 页面再逐个上传归档（避免单文件超时导致整次创建回滚）：
+- 仅获显式批准后执行[标签与 GitHub Release](references/github.md)。先创建页面再逐件上传，核实附件或列明待手动补传的路径。
+- 附带 Android APK 且 CNB 说明已获批才执行 [CNB 发布](references/cnb.md)。同一 APK，核对 SHA-256 和匿名直链。CNB 失败单列待办，其他渠道继续。
 
-```powershell
-git tag -a "v<version>" -m "<Release Title>"
-git push origin "v<version>"
-gh release create "v<version>" --title "<Release Title>" --notes-file "<github-notes-file>"
-gh release upload "v<version>" "release/BiliScript-v<version>-Chromium.zip" --clobber
-gh release upload "v<version>" "release/BiliScript-v<version>-Firefox.zip" --clobber
-gh release upload "v<version>" "release/BiliScript-v<version>-Source.zip" --clobber
-# 本次发版包含 Android 安装包时追加上传：
-gh release upload "v<version>" "release/BiliScript-v<version>-Android.apk" --clobber
-```
+## 7. 商店提交与收尾
 
-通过 `gh release view "v<version>"` 核验发布链接与本次计划附件完整。上传超时先按下文「上传异常排查」检查代理。若仍无法完成，可终止卡住的上传并提示维护者在 Release 编辑页手动拖拽补传，不阻断下一阶段。
+GitHub Release 页面创建后即可按[商店提交规则](references/stores.md)依次处理 AMO、Edge 和 Chrome，无需等 GitHub 补传。Chrome 需补权限理由时禁止直接自动提审，手动上传后不得重复上传。
 
-**完成条件**：标签已推送，GitHub Release 页面已创建，且本次计划的全部归档附件已核验完整（或已向维护者明确列出待手动补传的归档路径）。
-
-### 发布 CNB Android Release
-
-仅在包含 Android APK 且维护者已显式批准 CNB 发行说明后执行。发布目标为公开仓库 `https://cnb.cool/Edmund724/BiliScript`，附件为同一个 `release/BiliScript-v<version>-Android.apk`。将审批时确认的 CNB 标题与 Android 发行说明（包含 APK 文件名与 SHA-256）写入仓库外临时文件 `<cnb-notes-file>`，然后执行：
-
-```powershell
-pnpm run publish:cnb -- --tag "v<version>" --title "<CNB 标题>" --notes-file "<cnb-notes-file>"
-```
-
-脚本默认通过 `gh api` 核对 GitHub Release APK 附件的 `digest` 与本地 SHA-256；若维护者明确批准在 CNB 单独发布预览版，追加 `--prerelease --skip-github-check`，使用审批时核验的本地 APK SHA-256。脚本从 `CNB_TOKEN` 环境变量或 `%LOCALAPPDATA%\BiliScript\cnb-release-token.dpapi` 读取访问令牌（创建 Release 和上传附件需 `repo-release:rw`，补齐 CNB 标签需 `repo-code:rw`），核对并补齐标签，幂等创建或复用内容一致的发行版，上传并确认附件，公开后以 Android 浏览器 User-Agent 无凭据下载校验直链。脚本不输出令牌与预签名地址，并拒绝缺少 APK 文件名或 SHA-256 的发行说明。
-
-**完成条件**：回报脚本输出的 CNB 发布页 `https://cnb.cool/Edmund724/BiliScript/-/releases/tag/<tag>` 和已通过匿名下载校验的 APK 直链；若缺令牌、标签推送权限或发布校验失败，单独报告 CNB 待办和原因，继续其他商店提交流程。
-
-## 7. 提交至三大浏览器商店
-
-GitHub Release 页面创建后（三大商店提交仅依赖本地 `release/` 归档，无需等待 GitHub 附件补传完成），按 `docs/rules/release.md` 的 Firefox AMO 口径从 `<github-notes-file>` 自动派生纯文本 `<amo-notes-file>`（无需二次审批），随后依次执行：
-
-```powershell
-pnpm run publish:amo -- --notes-file "<amo-notes-file>"
-pnpm run publish:edge -- --notes-file "<github-notes-file>"
-```
-
-Chrome 单独处理：
-
-- `$chromeBaseVerified` 为真且 `$chromeRequiresJustification` 为假时，直接执行 `pnpm run publish:chrome`。仅在既有 `host_permissions` 上追加具体域名不触发补填，也不阻断自动上传。
-- `$chromeRequiresJustification` 为真时，提醒维护者在 Chrome 开发者后台核对隐私权页面并补填理由。若需上传新包才能看到字段，使用本次 Chromium ZIP 手动上传草稿，补齐理由并保存，然后在后台提审。自动脚本上传后立即提审，不会填写理由，已手动上传时勿重复运行。若维护者确认理由已保存且尚未上传本次包，可执行 `pnpm run publish:chrome`。
-
-### 上传异常排查
-
-归档或商店上传返回 HTTP 503、超时、`fetch failed` 或连接重置时，先排查代理节点。
-
-1. 核对失败命令实际使用的代理。浏览器商店脚本的代理选择见 `scripts/publish-proxy-bootstrap.mjs`。记录失败阶段、耗时、已发送字节数与总量、速率和状态码，隐藏凭据及预签名地址。公开接口可读只说明查询成功，单次 503 不足以判定商店故障。
-2. 若上传缓慢、未发完就断开或多个渠道同时异常，提示维护者切换上传稳定的节点。切换后新建连接。
-3. 每次重试前确认原请求已结束，回查目标版本的附件、草稿和审核状态。Chrome 核对 `submittedItemRevisionStatus` 和后台草稿，AMO 用认证接口核对版本、源码与中文说明。已上传的包只补缺失步骤，已提审的版本不重复提交。状态不明时暂停该渠道并说明待核实项。
-4. 仅对确认未完成的上传使用同一份已核验归档串行重试，比较耗时与结果。若仍失败，结合响应头和错误正文定位失败环节，避免在同一条件下反复上传。
+遇上传异常按[上传排查](references/upload.md)核实代理和远端状态。状态不明暂停该渠道，已提交的版本不重提。
 
 全部命令结束后删除 GitHub、AMO 与 CNB 的临时说明文件，按以下固定表格逐渠道回报目标版本、后台状态和未完成项，不省略任何渠道：
 

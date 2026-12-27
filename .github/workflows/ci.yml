@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -33,6 +35,11 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+
+      - name: Check agent context size
+        env:
+          CONTEXT_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
+        run: node scripts/check-agent-context.mjs
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

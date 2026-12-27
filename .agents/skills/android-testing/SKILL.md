@@ -7,6 +7,8 @@ description: BiliScript Android 模拟器启动、APK 分阶段构建、流式�
 
 用于可靠执行 `apps/android` 的设备验证与回归测试。设备矩阵、前台服务专项与真机验收口径以 [apps/android/README.md](../../../apps/android/README.md) 与 [docs/rules/verification.md](../../../docs/rules/verification.md) 为准。
 
+安装、选机和关机遵循[仪器测试与设备释放](references/instrument.md)。重启也须核实设备和独占状态。
+
 ## 1. 模拟器保活与图形加速
 
 - **默认自动选机**：直接运行 `test:instrument`，省略 `--serial`。脚本按 AVD 名称精确匹配 `test_phone_37`，未在线时后台启动，等待系统与包管理器就绪并检查负载、内存和 Swap。缺少 AVD 时用 `emulator -list-avds` 核对本机配置。禁止按端口或设备顺序猜测，禁止回退到登录联调设备 `medium_phone_37`。

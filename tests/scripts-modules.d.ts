@@ -900,6 +900,12 @@ declare module "*/apps/android/scripts/signing-config.mjs" {
   }): SigningConfigResolution;
 }
 
+declare module "*/scripts/check-agent-context.mjs" {
+  type Budget = { rules: number; skills: number };
+  export function measure(root: string, personal?: boolean): Budget;
+  export function verify(actual: Budget, budget: Budget, previous?: Budget): void;
+}
+
 declare module "*/apps/android/scripts/build-release-apk.mjs" {
   export interface ApkEntryInspection {
     ok: boolean;
