@@ -99,7 +99,12 @@ internal class CoreReader(
             Unit
         }
         // 保存和停止只有第一个能完成 deferred，先停止时必须拒绝写入字幕。
-        js.function("__subtitleBeginSave") { checkNotNull(active.value).stop.complete(false) }
+        js.function("__subtitleBeginSave") {
+            // complete 只允许停止和开始保存中的一方成功。
+            val saving = checkNotNull(active.value).stop.complete(false)
+            if (saving) storage.detachChunks()
+            saving
+        }
         js.function("__aiEvent") { args ->
             val message = (args.single() as String).asObject()
             check(message.string("requestId") == "ask-" + request && message.string("clipKey") == clipKey)

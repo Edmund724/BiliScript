@@ -17,12 +17,10 @@ class TranscriptionTest {
 
     private class Chunks : TranscriptionChunks {
         val stored = mutableMapOf<String, String>()
-        var checkpoint = emptyMap<String, String>()
 
         override fun readChunks(clip: String) = stored.values.toList()
         override fun saveChunk(clip: String, key: String, data: String) {
             stored[key] = data
-            checkpoint = stored.toMap()
         }
 
         override fun removeChunk(key: String) {
@@ -117,17 +115,15 @@ class TranscriptionTest {
                     assertEquals(2, opened)
                     assertEquals(2, closed)
                     assertEquals(1, uploads)
-                    assertEquals(1, chunks.checkpoint.size)
-                    assertTrue(chunks.stored.isEmpty())
+                    assertEquals(1, chunks.stored.size)
 
                     // 模拟已写入分片但进程在保存完整字幕前退出。
-                    chunks.stored.putAll(chunks.checkpoint)
                     val resumed = CoreReader(dispatcher, source, ::installPlatform)
                     try {
                         assertTrue(runCatching { resumed.open() }.exceptionOrNull() is SubtitleUnavailable)
                         val recovered = checkNotNull(resumed.transcribe(service, chunks) {})
                         assertEquals(track.cues, recovered.tracks.single().cues)
-                        assertTrue(chunks.stored.isEmpty())
+                        assertEquals(1, chunks.stored.size)
                         assertEquals(1, uploads)
                     } finally {
                         resumed.close()

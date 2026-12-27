@@ -124,7 +124,7 @@ final class Library: NSObject, ObservableObject, ReadingArchive, TranscriptionAr
         }
     }
 
-    // 直接分享也可能中途失败。暂存分片不创建历史，成功后由转写器清理。
+    // 直接分享时不创建书架记录，未入库的分片按七天期限清理。
     func readChunks(clip: String) -> [String] {
         var rows: [String] = []
         try? execute("SELECT body FROM transcription_chunks WHERE clip=?", [clip]) { statement in
@@ -153,6 +153,7 @@ final class Library: NSObject, ObservableObject, ReadingArchive, TranscriptionAr
                 INSERT INTO transcriptions(clip, body) VALUES(?, ?)
                 ON CONFLICT(clip) DO UPDATE SET body=excluded.body
                 """, [clip, data])
+            try? execute("DELETE FROM transcription_chunks WHERE clip=?", [clip])
         } catch {
             self.error = "转写字幕未能保存到书架。"
         }

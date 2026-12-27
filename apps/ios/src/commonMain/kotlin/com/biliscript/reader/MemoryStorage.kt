@@ -18,6 +18,11 @@ internal class MemoryStorage {
     private val held = mutableMapOf<String,Int>()
     private var locks = 0
 
+    // worker 接下来只会把完整字幕写入内存。磁盘分片由宿主在书架存档成功后清理。
+    fun detachChunks() {
+        chunks = null
+    }
+
     fun resumeChunks(clip: String, archive: TranscriptionChunks?) {
         chunks = archive ?: return
         for (data in archive.readChunks(clip)) {
