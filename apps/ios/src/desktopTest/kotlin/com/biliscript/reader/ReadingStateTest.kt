@@ -79,11 +79,13 @@ class ReadingStateTest {
 
     @Test fun chapterUsesFirstStartInTheSameSecondWithoutChangingResumePosition() {
         assertEquals(1, en.chapterIndex(9.0))
+        assertEquals(1, en.chapterIndex(9.0, 9.0))
+        assertEquals(0, en.chapterIndex(8.0, 8.0))
         assertEquals(0, en.indexAt(9.0))
         assertEquals(0, en.chapterIndex(5.0))
         assertEquals(1, en.chapterIndex(20.0))
         val reading = ReadingState(archive, video)
-        reading.select(en, en.chapterIndex(9.0))
+        reading.select(en, en.chapterIndex(9.0, 9.0))
         assertEquals(9.25, progress, 0.0)
     }
 

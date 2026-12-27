@@ -41,8 +41,11 @@ internal fun Transcript.chapterIndex(seconds: Double, end: Double = Double.POSIT
     if (next < 0) return cues.lastIndex
     if (next == 0) return 0
     val start = cues[next].start
-    if (start >= end) return next - 1
-    if (start < seconds.toInt() + 1) return next
+    // 片尾不足一秒时起止可被截成同一秒，仍需匹配这最后一秒。
+    val nextSecond = seconds.toInt() + 1.0
+    val limit = if (end > seconds) end else nextSecond
+    if (start >= limit) return next - 1
+    if (start < nextSecond) return next
     return if (seconds - cues[next - 1].end <= start - seconds) next - 1 else next
 }
 
