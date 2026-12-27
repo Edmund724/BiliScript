@@ -91,6 +91,9 @@ final class ReaderTests: XCTestCase {
             element("edit-model-0").tap()
             app.buttons["删除模型"].tap()
             app.buttons["确认删除"].tap()
+            XCTAssertTrue(app.navigationBars["模型设置"].waitForNonExistence(timeout: 5))
+            app.terminate()
+            app.launch()
             app.buttons["模型"].tap()
         }
         _ = element("model-endpoint")
