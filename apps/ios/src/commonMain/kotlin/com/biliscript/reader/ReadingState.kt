@@ -1,6 +1,10 @@
 package com.biliscript.reader
 
 import androidx.compose.runtime.*
+import com.biliscript.mobile.reader.HighlightItem
+import com.biliscript.mobile.reader.indexSubtitleHighlights
+import com.biliscript.mobile.reader.toggleSubtitleHighlights
+import kotlin.time.Clock
 import kotlinx.serialization.json.*
 
 // 由宿主区分可清理的最近阅读记录和长期保存的用户数据。
@@ -53,7 +57,9 @@ internal class ReadingState(private val archive: ReadingArchive, video: Video, r
 internal class TrackNotes(
     private val archive: ReadingArchive, private val clip: String, private val track: Transcript
 ) {
-    val marks = mutableStateListOf<Double>()
+    private var highlights by mutableStateOf<List<HighlightItem>>(emptyList())
+    val marked by derivedStateOf { indexSubtitleHighlights(highlights, track.cues) }
+    val marks get() = highlights.mapNotNull { it.from }
     var failed by mutableStateOf(false)
         private set
     var history = emptyList<Turn>()
@@ -74,7 +80,18 @@ internal class TrackNotes(
                     val at = turn.getValue("at").jsonPrimitive.double
                     Turn(turn.string("question"), at, turn.string("answer"), turn.getValue("stopped").jsonPrimitive.boolean)
                 }
-                marks.addAll(record.getValue("marks").jsonArray.map { it.jsonPrimitive.double })
+                val times = record.getValue("marks").jsonArray
+                if (times.isNotEmpty()) {
+                    val rows = track.cues.indices.associateBy { track.cues[it].from }
+                    highlights = times.mapIndexed { index, value ->
+                        val from = value.jsonPrimitive.double
+                        val row = rows[from]
+                        HighlightItem(
+                            id = "saved-$index", from = from, subtitleIndex = row,
+                            text = row?.let { track.cues[it].content }.orEmpty()
+                        )
+                    }
+                }
             } catch (_: Exception) {
                 // 不用空白记录覆盖读取失败的用户资产。
                 readable = false
@@ -83,9 +100,11 @@ internal class TrackNotes(
         }
     }
 
-    fun toggle(cue: Cue) {
-        if (!readable) return
-        if (!marks.remove(cue.from)) marks.add(cue.from)
+    fun toggle(indices: List<Int>) {
+        if (!readable || indices.isEmpty()) return
+        highlights = toggleSubtitleHighlights(
+            highlights, indices, track.cues, marked, Clock.System.now().toEpochMilliseconds()
+        ).first
         persist(conversationChanged = false)
     }
 

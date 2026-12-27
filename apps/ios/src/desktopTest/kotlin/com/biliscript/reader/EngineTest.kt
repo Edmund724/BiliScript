@@ -15,6 +15,24 @@ import org.junit.Test
 class EngineTest {
     private fun List<Cue>.content() = joinToString("") { it.content }.replace(Regex("\\s+"), "")
 
+    @Test fun webVttPreservesLiteralMarkupInTheEnglishTrack() = runBlocking {
+        val bodies = asset("bodies.json").replace("EN-1 hallucination AI", "EN-1 List<String> &lt; A --> B")
+        val fixture = mapOf("bodies.json" to bodies)
+        val replay = Replay({ name -> fixture.getOrElse(name) { asset(name) } }) { yield() }
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val reader = CoreReader(dispatcher, replay, ::installPlatform)
+            try {
+                val english = reader.open().tracks.last()
+                assertTrue(english.cues.first().content.contains("List<String> &lt; A --> B"))
+                val vtt = reader.subtitleFile(english, "vtt").text
+                assertTrue(vtt.contains("List&lt;String&gt; &amp;lt; A --&gt; B"))
+                assertEquals(english.cues.size, vtt.lines().count { " --> " in it })
+            } finally {
+                reader.close()
+            }
+        }
+    }
+
     @Test fun exportFullTrackUsingWorkerFormats() = runBlocking {
         DesktopSession { yield() }.use { host ->
             suspend fun checkFormat(track: Transcript, extension: String): String {

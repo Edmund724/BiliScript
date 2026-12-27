@@ -10,6 +10,8 @@ import com.biliscript.mobile.theme.ReaderFontScale
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import java.awt.Dimension
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.io.File
 import javax.imageio.ImageIO
 import kotlinx.coroutines.delay
@@ -22,9 +24,10 @@ internal fun DesktopContent(
     reader: Reader,
     mode: ReaderThemeMode = ReaderThemeMode.SYSTEM,
     palette: ReaderPalette = ReaderPalette.FLYME,
-    fontSizeScale: Int = ReaderFontScale.DEFAULT
+    fontSizeScale: Int = ReaderFontScale.DEFAULT,
+    copy: (String) -> Unit = { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(it), null) }
 ) {
-    ReaderApp(reader, mode, palette, fontSizeScale, remember { FontFamily("Microsoft YaHei") })
+    ReaderApp(reader, mode, palette, fontSizeScale, remember { FontFamily("Microsoft YaHei") }, copy = copy)
 }
 
 fun main() {

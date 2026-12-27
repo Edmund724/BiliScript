@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import com.biliscript.mobile.markdown.MarkdownView
+import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.widgets.LocalWidgetHost
 import com.biliscript.mobile.theme.ReaderPalette
@@ -107,6 +108,42 @@ class DesktopTest {
                 onNodeWithTag("chat-tab").assertIsSelected()
                 onNodeWithTag("question").assertTextContains("继续阅读")
                 onNodeWithTag("reader_pane_divider").assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test fun selectedSubtitlesKeepDraftAndVideoOrder() {
+        val track = Transcript("zh", listOf(
+            Cue(7.9, 9.0, " 第一段 "), Cue(9.0, 12.0, "跳过"), Cue(12.0, 14.0, "末段")
+        ))
+        val video = Video("id", "测试", "", "https://www.bilibili.com/video/av42?from=x&p=2&t=9#test",
+            listOf(track), 15.0)
+        assertEquals("测试\n[0:07 - 0:14] 第一段\n末段\nhttps://www.bilibili.com/video/av42?p=2&t=7",
+            buildSubtitleQuoteDraft(video.clipKey, setOf(2, 0), track.cues) { it.end }?.share(video))
+        assertNull(buildSubtitleQuoteDraft(video.clipKey, emptySet(), track.cues) { it.end })
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                var clipboard = ""
+                setContent { DesktopContent(host.reader, copy = { clipboard = it }) }
+                waitFor("workspace")
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("question").performTextInput("请解释")
+                onNodeWithTag("reader-tab").performClick()
+                onNodeWithTag("subtitle_cue_body_0").performTouchInput { longClick() }
+                onNodeWithTag("reader_subtitles_list").performScrollToIndex(45)
+                onNodeWithTag("subtitle_cue_body_45").performClick()
+                onNodeWithTag("subtitle_selection_count").assertTextEquals("连选 · 已选 46 条")
+                onNodeWithTag("subtitle_action_copy").performClick()
+                assertTrue(clipboard.contains("中文第1段"))
+                onNodeWithTag("subtitle_action_copy_url").performClick()
+                assertTrue(clipboard.endsWith("t=0"))
+                onNodeWithTag("subtitle_action_ask_ai").performClick()
+                onNodeWithTag("question").assertTextContains("请解释", substring = true)
+                onNodeWithTag("question").assertTextContains("[0:00", substring = true)
+                onNodeWithTag("answer-0").assertDoesNotExist()
+                onNodeWithTag("reader-tab").performClick()
+                onNodeWithTag("subtitle_selection_count").assertDoesNotExist()
+                onNodeWithTag("subtitle_cue_body_0").assertIsDisplayed()
             }
         }
     }

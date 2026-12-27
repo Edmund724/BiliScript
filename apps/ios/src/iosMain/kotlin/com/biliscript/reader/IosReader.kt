@@ -21,6 +21,7 @@ import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIViewController
+import platform.UIKit.UIPasteboard
 import platform.darwin.NSObject
 import platform.UIKit.popoverPresentationController
 
@@ -179,6 +180,8 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                 }
                 ReaderApp(
                     reader = session.reader,
+                    speech = remember(session) { AppleSpeech() },
+                    copy = { UIPasteboard.generalPasteboard.string = it },
                     prepared = clip,
                     reading = reading,
                     onBack = if (offline) null else flow::close,

@@ -36,7 +36,7 @@ class ReadingStateTest {
         assertEquals(0, first.selected(zh))
         val turns = listOf(Turn("追问", 9.25, "回答"), Turn("停止", 0.0, "片段", stopped = true))
         first.notes(en).save(turns)
-        first.notes(en).toggle(en.cues.last())
+        first.notes(en).toggle(listOf(en.cues.lastIndex))
         val reopened = ReadingState(archive, video, "zh")
         assertEquals("zh", reopened.preferred)
         assertEquals(turns, reopened.notes(en).history)
@@ -45,12 +45,26 @@ class ReadingStateTest {
         assertTrue(ReadingState(archive, video.copy(clipKey = "part-2")).notes(en).history.isEmpty())
     }
 
+    @Test fun batchHighlightUsesOriginalTimesAndKeepsUnmatchedMarks() {
+        val first = ReadingState(archive, video).notes(en)
+        first.toggle(listOf(1))
+        first.toggle(listOf(0, 1))
+        val shorter = en.copy(cues = en.cues.take(1))
+        val reopened = ReadingState(archive, video).notes(shorter)
+        assertEquals(setOf(0), reopened.marked.keys)
+        reopened.toggle(listOf(0))
+        val restored = ReadingState(archive, video).notes(en)
+        assertEquals(setOf(1), restored.marked.keys)
+        assertEquals(listOf(9.25), restored.marks)
+        assertNull(latestConversation)
+    }
+
     @Test fun overviewRestoresOnlyOnItsTrackWithoutMovingTheConversation() {
         val reading = ReadingState(archive, video)
         reading.notes(zh).save(listOf(Turn("问题", 0.0)))
         val result = Overview("""{"summary":"摘要","chapters":[{"from":9.25,"title":"标题","summary":"说明"}],"questions":["问题？"]}""".asObject())
         reading.notes(en).saveOverview(result)
-        reading.notes(en).toggle(en.cues.first())
+        reading.notes(en).toggle(listOf(0))
         assertEquals("zh", latestConversation)
         val restored = ReadingState(archive, video)
         assertEquals(result.analysis, restored.notes(en).overview?.analysis)
@@ -124,7 +138,7 @@ class ReadingStateTest {
         reading.activate(shorter)
         assertEquals(0, reading.selected(shorter))
         assertEquals(9.25, progress, 0.0)
-        reading.notes(shorter).toggle(shorter.cues.first())
+        reading.notes(shorter).toggle(listOf(0))
         val restored = ReadingState(archive, video).notes(en).history
         assertEquals(turns, restored)
         assertEquals(1, en.indexAt(restored.first().seconds))
@@ -137,7 +151,7 @@ class ReadingStateTest {
         val turn = Turn("同一个问题", 0.0)
         reading.notes(en).save(listOf(turn))
         reading.notes(zh).save(listOf(turn))
-        reading.notes(en).toggle(en.cues.first())
+        reading.notes(en).toggle(listOf(0))
         assertEquals("zh", latestConversation)
         reading.notes(en).save(listOf(turn, turn))
         assertEquals("en", latestConversation)
@@ -148,7 +162,7 @@ class ReadingStateTest {
         saved[key] = "broken"
         val notes = ReadingState(archive, video).notes(en)
         assertTrue(notes.failed)
-        notes.toggle(en.cues.first())
+        notes.toggle(listOf(0))
         notes.save(listOf(Turn("新提问", 0.0)))
         assertEquals("broken", saved[key])
     }

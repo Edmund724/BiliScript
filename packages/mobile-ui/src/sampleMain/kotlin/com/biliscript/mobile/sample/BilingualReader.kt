@@ -45,7 +45,7 @@ private val languages = listOf(
     BiliSegmentOption("en", "英文", "en")
 )
 
-internal class ReaderJump(val index: Int)
+internal class ReaderJump(val index: Int, val toChat: Boolean = false)
 
 @Composable
 internal fun BilingualReader(
@@ -61,7 +61,8 @@ internal fun BilingualReader(
     jump: ReaderJump? = null,
     highlighted: Set<Int> = emptySet(),
     onSelect: (Int) -> Unit = {},
-    onLongPress: ((Int) -> Unit)? = null,
+    selection: SubtitleSelection? = null,
+    selectionActions: @Composable () -> Unit = {},
     onBack: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {},
     companionContent: @Composable (index: Int) -> Unit
@@ -86,7 +87,8 @@ internal fun BilingualReader(
     LaunchedEffect(jump) {
         if (jump != null && jump.index in cues.indices) {
             query = ""
-            tab = READER_TAB_SUBTITLES
+            tab = if (jump.toChat) READER_TAB_CHAT else READER_TAB_SUBTITLES
+            selection?.clear()
             select(jump.index)
             pending = jump
         }
@@ -202,19 +204,25 @@ internal fun BilingualReader(
                         }
                         LazyColumn(
                             state = list,
-                            modifier = Modifier.fillMaxSize().testTag("reader_subtitles_list"),
+                            modifier = Modifier.weight(1f).fillMaxWidth().testTag("reader_subtitles_list"),
                             contentPadding = subtitlePadding(),
                             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                         ) {
                             subtitleItems(
                                 cues, search,
-                                selectedIndices = if (selected >= 0) setOf(selected) else emptySet(),
+                                selectedIndices = selection?.indices ?: if (selected >= 0) setOf(selected) else emptySet(),
                                 highlighted = highlighted,
                                 onJump = ::select,
-                                onSelect = ::select,
-                                onLongPress = onLongPress
+                                onSelect = { index ->
+                                    selection?.select(index)
+                                    select(index)
+                                },
+                                onLongPress = selection?.let { state ->
+                                    { index -> state.extend(index); select(index) }
+                                }
                             )
                         }
+                        if (selection?.indices?.isNotEmpty() == true) selectionActions()
                     }
                 }
             },

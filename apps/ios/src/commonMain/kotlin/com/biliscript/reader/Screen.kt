@@ -11,6 +11,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.reader.ReaderWorkspace
+import com.biliscript.mobile.reader.rememberSubtitleSelection
+import com.biliscript.mobile.reader.SubtitleSelectionCapsule
+import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
 import com.biliscript.mobile.sample.BilingualReader
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.sample.ReaderJump
@@ -27,6 +30,8 @@ internal fun ReaderApp(
     palette: ReaderPalette = ReaderPalette.FLYME,
     fontSizeScale: Int = ReaderFontScale.DEFAULT,
     readingFont: FontFamily? = null,
+    copy: (String) -> Unit,
+    speech: ReaderSpeech? = null,
     prepared: Video? = null,
     reading: ReadingState? = null,
     onBack: (() -> Unit)? = null,
@@ -65,10 +70,11 @@ internal fun ReaderApp(
             )
         } else {
             CompositionLocalProvider(
+                LocalSpeech provides speech,
                 LocalReadingFont provides { readingFont },
                 LocalWidgetHost provides remember(reader, sendAnki) { ReaderWidgets(reader, sendAnki) }
             ) {
-                Workspace(reader, clip, reading, onBack, onModels, export, share)
+                Workspace(reader, clip, reading, onBack, onModels, export, copy, share)
             }
         }
     }
@@ -82,6 +88,7 @@ private fun Workspace(
     onBack: (() -> Unit)?,
     onModels: (() -> Unit)?,
     export: (suspend (Transcript, String) -> Unit)?,
+    copy: (String) -> Unit,
     share: ((String) -> Unit)?
 ) {
     val tracks = remember(video) { video.tracks.toMutableStateList() }
@@ -90,6 +97,7 @@ private fun Workspace(
     val scope = rememberCoroutineScope()
     val chats = remember(video, reader) { mutableMapOf<String, ChatState>() }
     val notes = reading?.notes(track)
+    val selection = rememberSubtitleSelection(video.clipKey, track.code, false, track.cues.size)
     val chat = chats.getOrPut(track.code) { ChatState(reader, scope, track, notes) }
     val choices = remember(video) {
         video.tracks.map { BiliSegmentOption(it.code, it.label, it.code) }
@@ -147,14 +155,33 @@ private fun Workspace(
             tracks = choices,
             jump = jump,
             initialSelection = reading?.selected(track) ?: -1,
-            highlighted = if (notes == null) emptySet() else remember(track, notes) {
-                derivedStateOf {
-                    val marks = notes.marks.toSet()
-                    track.cues.indices.filterTo(mutableSetOf()) { track.cues[it].from in marks }
-                }
-            }.value,
+            highlighted = notes?.marked?.keys ?: emptySet(),
             onSelect = { reading?.select(track, it) },
-            onLongPress = notes?.let { state -> { index: Int -> state.toggle(track.cues[index]) } },
+            selection = selection,
+            selectionActions = {
+                val indices = selection.indices
+                val quote = remember(indices, track) {
+                    buildSubtitleQuoteDraft(video.clipKey, indices, track.cues) { it.end }
+                }
+                if (quote != null) {
+                    SubtitleSelectionCapsule(
+                        selectedCount = indices.size,
+                        read = { SpeechButton("quote", quote.text) },
+                        multiSelectMode = selection.multiple,
+                        allHighlighted = notes != null && indices.all { it in notes.marked },
+                        onToggleHighlight = notes?.let { state -> { state.toggle(quote.cueIndices) } },
+                        onQuoteToChat = {
+                            chat.draft = quote.draft() + "\n" + chat.draft
+                            jump = ReaderJump(quote.cueIndices.first(), toChat = true)
+                        },
+                        onCopySubtitle = { copy(quote.text) },
+                        onCopyTimestampUrl = { copy(quote.timestampUrl(video)) },
+                        onShare = share?.let { action -> { action(quote.share(video)) } },
+                        onClearSelection = selection::clear,
+                        modifier = Modifier.padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
+                    )
+                }
+            },
             onBack = onBack,
             actions = {
                 if (share != null || export != null) {

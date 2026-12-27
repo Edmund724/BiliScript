@@ -34,6 +34,7 @@ internal fun ChatState.OverviewPanel(selected: Int, jump: (Int) -> Unit) {
         } else if (expanded && current != null) {
             if (current.incomplete) Text("部分内容未生成，可重新生成。", color = colors.warn)
             SelectionContainer { Text(current.summary, Modifier.testTag("summary-text")) }
+            SpeechButton("summary", current.summary)
             current.chapters.forEachIndexed { i, chapter ->
                 TextButton(onClick = { jump(track.chapterIndex(chapter.seconds, chapter.end)) },
                     modifier = Modifier.testTag("chapter-$i")) {

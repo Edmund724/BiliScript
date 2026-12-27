@@ -183,6 +183,7 @@ internal fun ChatState.Chat(selected: Int, title: String, jump: (Int) -> Unit) {
                         )
                     }
                 }
+                if ((!busy || i < turns.lastIndex) && !turn.stopped) SpeechButton("answer-$i", turn.answer)
                 if (turn.stopped) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
