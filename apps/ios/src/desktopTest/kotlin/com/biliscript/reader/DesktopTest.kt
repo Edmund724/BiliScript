@@ -303,6 +303,35 @@ class DesktopTest {
         }
     }
 
+    @Test fun lastSubtitleStaysVisibleAboveActionsUntilTheReaderScrollsAway() {
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 860, height = 810) {
+                var size by mutableStateOf(DpSize(320.dp, 740.dp))
+                setContent {
+                    Box(Modifier.requiredSize(size)) {
+                        DesktopContent(host.reader, fontSizeScale = 130)
+                    }
+                }
+                waitFor("workspace")
+                val list = onNodeWithTag("reader_subtitles_list")
+                val last = onNodeWithTag("subtitle_cue_body_68")
+                list.performScrollToIndex(68)
+                last.assertIsDisplayed().performClick()
+                onNodeWithTag("subtitle_selection_count").assertIsDisplayed()
+                last.assertIsSelected().assertIsDisplayed()
+                runOnIdle { size = DpSize(600.dp, 740.dp) }
+                onNodeWithTag("reader_pane_divider").assertIsDisplayed()
+                last.assertIsSelected().assertIsDisplayed()
+                list.performScrollToIndex(20)
+                onNodeWithTag("subtitle_cue_body_20").assertIsDisplayed()
+                runOnIdle { size = DpSize(840.dp, 740.dp) }
+                onNodeWithTag("subtitle_cue_body_20").assertIsDisplayed()
+                last.assertDoesNotExist()
+                onNodeWithTag("subtitle_selection_count").assertIsDisplayed()
+            }
+        }
+    }
+
     @Test fun selectedSubtitlesKeepDraftAndVideoOrder() {
         val track = Transcript("zh", listOf(
             Cue(7.9, 9.0, " 第一段 "), Cue(9.0, 12.0, "跳过"), Cue(12.0, 14.0, "末段")

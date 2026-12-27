@@ -3,6 +3,7 @@ package com.biliscript.mobile.sample
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
@@ -20,6 +21,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.reader.*
 import com.biliscript.mobile.theme.*
@@ -188,6 +190,7 @@ internal fun BilingualReader(
             subtitlesContent = {
                 key(language) {
                     val list = rememberLazyListState(initialFirstVisibleItemIndex = selected.coerceAtLeast(0))
+                    if (selection != null && selected in selection.indices) KeepSelectionVisible(list, selected)
                     LaunchedEffect(list, pending) {
                         val target = pending ?: return@LaunchedEffect
                         list.scrollToItem(target.index)
@@ -241,6 +244,28 @@ internal fun BilingualReader(
             },
             chatContent = { companionContent(selected.coerceAtLeast(0)) }
         )
+    }
+}
+
+@Composable
+private fun KeepSelectionVisible(list: LazyListState, index: Int) {
+    var wasVisible by rememberSaveable(index) { mutableStateOf(true) }
+    LaunchedEffect(list, index) {
+        var previous = IntSize.Zero
+        snapshotFlow { list.layoutInfo }.collect { layout ->
+            val size = layout.viewportSize
+            if (size.height == 0 || index !in 0 until layout.totalItemsCount) return@collect
+            val row = layout.visibleItemsInfo.firstOrNull { it.index == index }
+            val visible = row != null && row.offset >= layout.viewportStartOffset &&
+                row.offset + row.size <= layout.viewportEndOffset
+            // 操作栏或分栏可能挤掉刚点过的一行。用户主动滚走后保留新的阅读位置。
+            if (size != previous && wasVisible && !visible) {
+                list.scrollToItem(index)
+            } else {
+                wasVisible = visible
+            }
+            previous = size
+        }
     }
 }
 
