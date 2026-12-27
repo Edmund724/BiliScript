@@ -12,7 +12,10 @@ internal data class Video(
     val tracks: List<Transcript>,
     val duration: Double
 )
-internal data class Turn(val question: String, val index: Int, val answer: String = "", val stopped: Boolean = false)
+internal data class Turn(val question: String, val seconds: Double, val answer: String = "", val stopped: Boolean = false)
+
+internal fun Transcript.indexAt(seconds: Double) =
+    cues.indexOfLast { it.start <= seconds }.coerceAtLeast(0)
 internal class SubtitleUnavailable(message: String) : Exception(message)
 
 internal fun List<Cue>.matching(query: String): List<IndexedValue<Cue>> {

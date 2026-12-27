@@ -109,7 +109,7 @@ private fun Workspace(
         try {
             if (next.cues.isEmpty()) tracks[index] = next.copy(cues = reader.loadTrack(next.code))
             language = index
-            if (reading != null) reading.select(tracks[index], reading.selected(tracks[index]))
+            reading?.activate(tracks[index])
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

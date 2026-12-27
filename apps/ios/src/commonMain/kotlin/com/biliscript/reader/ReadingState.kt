@@ -28,7 +28,13 @@ internal class ReadingState(private val archive: ReadingArchive, video: Video, r
 
     fun selected(track: Transcript): Int {
         val time = positions[track.code] ?: return 0
-        return track.cues.indexOfLast { it.start <= time }.coerceAtLeast(0)
+        return track.indexAt(time)
+    }
+
+    fun activate(track: Transcript) {
+        // 切轨只更新最近使用顺序，缺段时保留原始进度。
+        val time = positions[track.code] ?: track.cues.firstOrNull()?.start ?: return
+        archive.select(clip, track.code, time)
     }
 
     fun select(track: Transcript, index: Int) {
@@ -59,8 +65,7 @@ internal class TrackNotes(
                 history = record.getValue("turns").jsonArray.map {
                     val turn = it.jsonObject
                     val at = turn.getValue("at").jsonPrimitive.double
-                    val index = track.cues.indexOfLast { cue -> cue.start <= at }.coerceAtLeast(0)
-                    Turn(turn.string("question"), index, turn.string("answer"), turn.getValue("stopped").jsonPrimitive.boolean)
+                    Turn(turn.string("question"), at, turn.string("answer"), turn.getValue("stopped").jsonPrimitive.boolean)
                 }
                 marks.addAll(record.getValue("marks").jsonArray.map { it.jsonPrimitive.double })
             } catch (_: Exception) {
@@ -85,7 +90,7 @@ internal class TrackNotes(
             putJsonArray("turns") {
                 history.forEach { turn ->
                     addJsonObject {
-                        put("at", track.cues[turn.index].start)
+                        put("at", turn.seconds)
                         put("question", turn.question)
                         put("answer", turn.answer)
                         put("stopped", turn.stopped)

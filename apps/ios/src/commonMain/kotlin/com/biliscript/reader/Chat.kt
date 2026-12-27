@@ -40,7 +40,7 @@ internal class ChatState(
         if (busy || question.isEmpty()) return
         val row = turns.size
         val previous = turns.toList()
-        turns.add(Turn(question,at))
+        turns.add(Turn(question, track.cues[at].start))
         busy = true
         error = null
         draft.clearText()
@@ -108,7 +108,9 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
                 if (turn.stopped) {
                     Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("已停止",color = muted,fontSize = 13.sp)
-                        Action("重试","retry-" + i,!busy && reader.configured) { ask(turn.question,turn.index) }
+                        Action("重试","retry-" + i,!busy && reader.configured) {
+                            ask(turn.question, track.indexAt(turn.seconds))
+                        }
                     }
                 }
             }

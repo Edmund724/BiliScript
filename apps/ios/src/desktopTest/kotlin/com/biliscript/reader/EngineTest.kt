@@ -63,7 +63,7 @@ class EngineTest {
                 assertEquals("这条字幕轨中有 20 个阅读段包含「AI」。\n\n" + excerpt,answer)
                 assertTrue(host.replay.idle)
                 println("QuickJS SSE deltas " + parts.size + ", early token, terminal done")
-                val prior = listOf(Turn("AI",0,answer))
+                val prior = listOf(Turn("AI", 0.0, answer))
                 assertTrue(host.reader.ask("幻觉",main,1,prior) {})
                 val assistant = host.replay.messages.map { it.jsonObject }.last { it.string("role") == "assistant" }
                 assertEquals(answer,assistant.string("content"))
