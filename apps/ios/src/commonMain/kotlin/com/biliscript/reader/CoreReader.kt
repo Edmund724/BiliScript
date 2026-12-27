@@ -11,7 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import kotlin.time.TimeSource
 
-internal data class SubtitleFile(val name: String, val text: String)
+internal data class ReaderFile(val name: String, val text: String)
 
 internal interface ReaderSource {
     val link: String
@@ -246,7 +246,19 @@ internal class CoreReader(
         }
     }
 
-    suspend fun parseWidgetPayload(kind: String, source: String): String = mutex.withLock {
+    override suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile = mutex.withLock {
+        withContext(dispatcher) {
+            val file = evaluate(buildJsonObject {
+                put("cards", cards)
+                put("title", title)
+            }, """
+                return JSON.stringify(biliscriptCore.buildAnkiExport(input.cards, input.title));
+            """).asObject()
+            ReaderFile(file.string("filename"), file.string("content"))
+        }
+    }
+
+    override suspend fun parseWidgetPayload(kind: String, source: String): String = mutex.withLock {
         withContext(dispatcher) {
             evaluate(buildJsonObject {
                 put("kind", kind)
@@ -257,7 +269,7 @@ internal class CoreReader(
         }
     }
 
-    suspend fun subtitleFile(track: Transcript, extension: String): SubtitleFile = mutex.withLock {
+    suspend fun subtitleFile(track: Transcript, extension: String): ReaderFile = mutex.withLock {
         require(extension in listOf("srt", "vtt", "txt"))
         withContext(dispatcher) {
             val input = buildJsonObject {
@@ -279,7 +291,7 @@ internal class CoreReader(
                 return JSON.stringify({name, text});
             """).asObject()
             output = null
-            SubtitleFile(file.string("name"), file.string("text").also { check(it.isNotBlank()) })
+            ReaderFile(file.string("name"), file.string("text").also { check(it.isNotBlank()) })
         }
     }
 

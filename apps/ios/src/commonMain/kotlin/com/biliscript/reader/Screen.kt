@@ -15,6 +15,8 @@ import com.biliscript.mobile.sample.BilingualReader
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.sample.ReaderJump
 import com.biliscript.mobile.theme.*
+import com.biliscript.mobile.widgets.AnkiAction
+import com.biliscript.mobile.widgets.LocalWidgetHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -29,6 +31,7 @@ internal fun ReaderApp(
     reading: ReadingState? = null,
     onBack: (() -> Unit)? = null,
     onModels: (() -> Unit)? = null,
+    sendAnki: (suspend (ReaderFile, AnkiAction) -> Unit)? = null,
     export: (suspend (Transcript, String) -> Unit)? = null,
     share: ((String) -> Unit)? = null
 ) {
@@ -61,7 +64,10 @@ internal fun ReaderApp(
                 chatContent = {}
             )
         } else {
-            CompositionLocalProvider(LocalReadingFont provides { readingFont }) {
+            CompositionLocalProvider(
+                LocalReadingFont provides { readingFont },
+                LocalWidgetHost provides remember(reader, sendAnki) { ReaderWidgets(reader, sendAnki) }
+            ) {
                 Workspace(reader, clip, reading, onBack, onModels, export, share)
             }
         }
@@ -176,7 +182,7 @@ private fun Workspace(
             },
             companionContent = { index ->
                 if (reader.configured) {
-                    key(track.code) { chat.Chat(index) { jump = ReaderJump(it) } }
+                    key(track.code) { chat.Chat(index, video.title) { jump = ReaderJump(it) } }
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         if (onModels != null) {

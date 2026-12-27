@@ -79,6 +79,8 @@ internal interface Reader {
     val sample: Boolean
     val configured: Boolean
     suspend fun open(): Video
+    suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile
+    suspend fun parseWidgetPayload(kind: String, source: String): String
     suspend fun loadTrack(id: String): List<Cue>
     suspend fun summarize(track: Transcript, emit: (String) -> Unit): Overview?
     suspend fun ask(

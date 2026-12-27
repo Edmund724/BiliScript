@@ -2,6 +2,7 @@ package com.biliscript.reader
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +14,9 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import com.biliscript.mobile.markdown.MarkdownView
+import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.widgets.LocalWidgetHost
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import java.io.File
@@ -103,6 +107,33 @@ class DesktopTest {
                 onNodeWithTag("chat-tab").assertIsSelected()
                 onNodeWithTag("question").assertTextContains("继续阅读")
                 onNodeWithTag("reader_pane_divider").assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test fun workerClipsBecomeClickableAfterTheMarkdownFenceCloses() {
+        DesktopSession { yield() }.use { host ->
+            val samples = File("../../tests/fixtures/native-widgets/widget-contract.json").readText().asObject()
+            val cards = ReaderWidgets(host.reader)
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                var streaming by mutableStateOf(true)
+                var jumped = -1.0
+                val open = "~~~biliscript-clips\n" + samples.string("clips")
+                setContent {
+                    SampleTheme {
+                        CompositionLocalProvider(LocalWidgetHost provides cards) {
+                            MarkdownView(
+                                if (streaming) open else open + "\n~~~",
+                                isStreaming = streaming, onJumpToTime = { jumped = it }
+                            )
+                        }
+                    }
+                }
+                onNodeWithTag("widget_clip_item_0").assertDoesNotExist()
+                runOnIdle { streaming = false }
+                waitFor("widget_clip_item_0")
+                onNodeWithTag("widget_clip_item_0").performClick()
+                assertEquals(70.0, jumped, 0.001)
             }
         }
     }

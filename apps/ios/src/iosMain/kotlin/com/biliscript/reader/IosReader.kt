@@ -12,12 +12,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.uikit.LocalUIViewController
 import androidx.compose.ui.window.ComposeUIViewController
 import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.widgets.AnkiAction
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.*
 import platform.Foundation.*
 import platform.UIKit.UIActivityViewController
+import platform.UIKit.UIDocumentPickerDelegateProtocol
+import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIViewController
+import platform.darwin.NSObject
 import platform.UIKit.popoverPresentationController
 
 interface VideoEntry : ModelVault {
@@ -140,6 +144,7 @@ private class VideoFlow(
 fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: String?): UIViewController =
     ComposeUIViewController {
         val controller = LocalUIViewController.current
+        val documents = remember { DocumentExporter() }
         var sharing by remember { mutableStateOf(false) }
         fun present(item: Any, cleanup: () -> Unit = {}) {
             check(!sharing && controller.presentedViewController == null && controller.view.window != null)
@@ -178,6 +183,18 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     reading = reading,
                     onBack = if (offline) null else flow::close,
                     onModels = { settings = true },
+                    sendAnki = { file, action ->
+                        shareFile(file) { url, cleanup ->
+                            if (action == AnkiAction.SHARE) present(url, cleanup) else {
+                                check(!sharing && controller.presentedViewController == null && controller.view.window != null)
+                                documents.save(controller, url) {
+                                    cleanup()
+                                    sharing = false
+                                }
+                                sharing = true
+                            }
+                        }
+                    },
                     export = { track, format ->
                         shareFile(session.reader.subtitleFile(track, format), ::present)
                     },
@@ -210,8 +227,27 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         }
     }
 
-private suspend fun shareFile(file: SubtitleFile, present: (Any, () -> Unit) -> Unit) {
-    require(file.name.isNotBlank() && '/' !in file.name && '\\' !in file.name)
+private class DocumentExporter : NSObject(), UIDocumentPickerDelegateProtocol {
+    private var finish: (() -> Unit)? = null
+
+    fun save(host: UIViewController, url: NSURL, cleanup: () -> Unit) {
+        val picker = UIDocumentPickerViewController(forExportingURLs = listOf(url), asCopy = true)
+        finish = cleanup
+        picker.delegate = this
+        host.presentViewController(picker, animated = true, completion = null)
+    }
+
+    override fun documentPicker(controller: UIDocumentPickerViewController, didPickDocumentsAtURLs: List<*>) = complete()
+    override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) = complete()
+
+    private fun complete() {
+        finish?.invoke()
+        finish = null
+    }
+}
+
+private suspend fun shareFile(file: ReaderFile, present: (NSURL, () -> Unit) -> Unit) {
+    require(file.text.isNotBlank() && file.name.isNotBlank() && '/' !in file.name && '\\' !in file.name)
     val manager = NSFileManager.defaultManager
     val directory = checkNotNull(manager.temporaryDirectory.URLByAppendingPathComponent(NSUUID().UUIDString))
     val url = checkNotNull(directory.URLByAppendingPathComponent(file.name))

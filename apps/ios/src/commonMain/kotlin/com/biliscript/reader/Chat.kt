@@ -3,7 +3,6 @@ package com.biliscript.reader
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -11,9 +10,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.reader.formatTimestampSeconds
+import com.biliscript.mobile.markdown.MarkdownView
 import com.biliscript.mobile.theme.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -118,8 +120,10 @@ internal class ChatState(
 }
 
 @Composable
-internal fun ChatState.Chat(selected: Int, jump: (Int) -> Unit) {
+internal fun ChatState.Chat(selected: Int, title: String, jump: (Int) -> Unit) {
     val colors = BiliScriptTheme.colors
+    val uri = LocalUriHandler.current
+    var linkFailed by remember { mutableStateOf(false) }
     val gutter = BiliScriptTheme.pageGutter
     val time = formatTimestampSeconds(track.cues[selected].from)
     LaunchedEffect(scroll.maxValue, track) { if (turns.isNotEmpty()) scroll.scrollTo(scroll.maxValue) }
@@ -168,11 +172,14 @@ internal fun ChatState.Chat(selected: Int, jump: (Int) -> Unit) {
                     color = colors.textPrimary
                 )
                 if (turn.answer.isNotEmpty()) {
-                    SelectionContainer {
-                        Text(
-                            turn.answer, Modifier.testTag("answer-$i").fillMaxWidth(),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colors.textPrimary
+                    Box(Modifier.testTag("answer-$i").semantics(mergeDescendants = true) {}) {
+                        MarkdownView(
+                            markdown = turn.answer,
+                            videoTitle = title,
+                            isStreaming = busy && i == turns.lastIndex,
+                            onJumpToTime = { jump(track.indexAt(it)) },
+                            onOpenUrl = { url -> linkFailed = runCatching { uri.openUri(url) }.isFailure },
+                            selectable = true
                         )
                     }
                 }
@@ -186,6 +193,7 @@ internal fun ChatState.Chat(selected: Int, jump: (Int) -> Unit) {
                     }
                 }
             }
+            if (linkFailed) Text("无法打开链接，请检查地址。", color = colors.danger)
             error?.let { Text(it, color = colors.danger) }
         }
         Row(

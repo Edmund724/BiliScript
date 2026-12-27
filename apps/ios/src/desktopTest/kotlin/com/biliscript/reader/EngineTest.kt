@@ -1,6 +1,8 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.reader.formatTimestampSeconds
+import com.biliscript.mobile.widgets.NativeWidgetKind
+import com.biliscript.mobile.widgets.NativeWidgetResult
 import java.io.File
 import java.util.concurrent.Executors
 import kotlinx.coroutines.*
@@ -41,15 +43,18 @@ class EngineTest {
     @Test fun nativeWidgetPayloadUsesTheMobileWorker() = runBlocking {
         val fixture = File("../../tests/fixtures/native-widgets/widget-contract.json").readText().asObject()
         DesktopSession { yield() }.use { host ->
-            val clips = host.reader.parseWidgetPayload("clips", fixture.string("clips")).asObject()
-            assertEquals("clips", clips.string("kind"))
-            val item = clips.getValue("data").jsonObject.getValue("clips").jsonArray.single().jsonObject
-            assertEquals("精华", item.string("title"))
-            assertEquals(70.0, item.getValue("from").jsonPrimitive.double, 0.001)
-            assertEquals(125.0, item.getValue("to").jsonPrimitive.double, 0.001)
-            val invalid = host.reader.parseWidgetPayload("quiz", fixture.string("invalid")).asObject()
-            assertEquals("invalid", invalid.string("kind"))
-            assertTrue(invalid.getValue("lines").jsonArray.isNotEmpty())
+            val widgets = ReaderWidgets(host.reader)
+            val clips = widgets.parse(NativeWidgetKind.CLIPS, fixture.string("clips")) as NativeWidgetResult.Clips
+            val item = clips.data.clips.single()
+            assertEquals("精华", item.title)
+            assertEquals(70.0, item.from, 0.001)
+            assertEquals(125.0, item.to, 0.001)
+            val invalid = widgets.parse(NativeWidgetKind.QUIZ, fixture.string("invalid")) as NativeWidgetResult.Invalid
+            assertTrue(invalid.lines.isNotEmpty())
+            val cards = widgets.parse(NativeWidgetKind.CARDS, fixture.string("cards")) as NativeWidgetResult.Cards
+            val export = widgets.ankiFile(cards.data, "离线双语样本")
+            assertEquals(fixture.string("filename"), export.name)
+            assertEquals(fixture.string("content"), export.text)
         }
     }
 
