@@ -1,4 +1,4 @@
-## 7. 提交至三大浏览器商店
+# 提交至三大浏览器商店
 
 GitHub Release 页面创建后（三大商店提交仅依赖本地 `release/` 归档，无需等待 GitHub 附件补传完成），按 `docs/rules/release.md` 的 Firefox AMO 口径从 `<github-notes-file>` 自动派生纯文本 `<amo-notes-file>`（无需二次审批），随后依次执行：
 

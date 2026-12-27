@@ -1,4 +1,4 @@
-### Chrome 商店权限理由预检
+# Chrome 商店权限理由预检
 
 构建后自动读取 README 中 BiliScript 的 Chrome 商店详情页，用公开的 Version 匹配本地标签。记录查询来源、线上版本和权限基线。
 

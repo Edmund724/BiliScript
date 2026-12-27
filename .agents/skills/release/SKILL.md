@@ -1,6 +1,6 @@
 ---
 name: release
-description: 执行 BiliScript 版本升级、文档同步、桌面三包与按需 Android 签名 APK 构建校验、发行说明审批门禁、GitHub Release、CNB Android Release 及 Chrome / Edge / Firefox AMO 商店提交流程。
+description: 执行 BiliScript 版本升级、文档同步、桌面三端归档与按需 Android 签名 APK 构建校验、发行说明审批门禁、GitHub 与 CNB Release 发布及 Chrome / Edge / Firefox AMO 商店提交。
 disable-model-invocation: true
 ---
 
@@ -49,7 +49,7 @@ pnpm run build:android
 
 ### Chrome 商店权限理由预检
 
-构建后按[权限预检](references/chrome-permissions.md)核实线上基线、权限变化及待补理由，记录 `$chromeBaseVerified` 和 `$chromeRequiresJustification`。基线未知或上次未补齐时核对全部权限。审批时单列后台填写清单，与公开发行说明分开。
+构建后按 [Chrome 权限理由预检](references/chrome-permissions.md) 核实线上版本基线与权限差异，记录 `$chromeBaseVerified` 与 `$chromeRequiresJustification`。基线未核实或上次有未补填项时须核对全部现有权限；需补填理由时，在第 5 步审批消息中单列 Chrome 后台填写清单，与公开发行说明分开呈现。
 
 ## 4. 提交并推送 `main`
 
@@ -67,14 +67,14 @@ pnpm run build:android
 
 ## 6. 打标签并发布 GitHub 与 CNB Release
 
-- 仅获显式批准后执行[标签与 GitHub Release](references/github.md)。先创建页面再逐件上传，核实附件或列明待手动补传的路径。
-- 附带 Android APK 且 CNB 说明已获批才执行 [CNB 发布](references/cnb.md)。同一 APK，核对 SHA-256 和匿名直链。CNB 失败单列待办，其他渠道继续。
+- 获显式批准后，按 [GitHub Release 发布步骤](references/github.md) 打标签、先建发布页再逐件上传归档，最后核验附件完整或列明待手动补传的路径。
+- 本次包含 Android APK 且 CNB 发行说明已获批时，按 [CNB Android Release 发布步骤](references/cnb.md) 上传同一份 APK，核验 SHA-256 与匿名下载直链；若 CNB 失败，单列待办与原因并继续其余商店提交流程。
 
 ## 7. 商店提交与收尾
 
-GitHub Release 页面创建后即可按[商店提交规则](references/stores.md)依次处理 AMO、Edge 和 Chrome，无需等 GitHub 补传。Chrome 需补权限理由时禁止直接自动提审，手动上传后不得重复上传。
+GitHub Release 页面创建后（无需等待附件补传完成），按 [浏览器商店提交步骤](references/stores.md) 依次提交 Firefox AMO、Edge 与 Chrome。Chrome 需补填权限理由时禁止直接运行自动提审脚本；已手动上传草稿后禁止重复运行脚本。
 
-遇上传异常按[上传排查](references/upload.md)核实代理和远端状态。状态不明暂停该渠道，已提交的版本不重提。
+遇到上传超时或报错时，按 [上传异常排查](references/upload.md) 核实代理节点与后台远端状态；远端状态不明时暂停该渠道，已提审版本严禁重复提交。
 
 全部命令结束后删除 GitHub、AMO 与 CNB 的临时说明文件，按以下固定表格逐渠道回报目标版本、后台状态和未完成项，不省略任何渠道：
 

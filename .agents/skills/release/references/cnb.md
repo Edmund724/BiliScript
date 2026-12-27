@@ -1,4 +1,4 @@
-### 发布 CNB Android Release
+# 发布 CNB Android Release
 
 仅在包含 Android APK 且维护者已显式批准 CNB 发行说明后执行。发布目标为公开仓库 `https://cnb.cool/Edmund724/BiliScript`，附件为同一个 `release/BiliScript-v<version>-Android.apk`。将审批时确认的 CNB 标题与 Android 发行说明（包含 APK 文件名与 SHA-256）写入仓库外临时文件 `<cnb-notes-file>`，然后执行：
 

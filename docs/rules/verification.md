@@ -12,17 +12,17 @@
 
 ## 智能体上下文
 
-在仓库根运行 `node scripts/check-agent-context.mjs`。根指令、无路径限制的 Claude 规则和记忆索引计入 `rules`，技能的 `name` 与 `description` 字段计入 `skills`。按 UTF-8 字节计量，换行统一为 LF。按需正文、嵌套指南与限定路径的规则不计入。
+在仓库根运行 `node scripts/check-agent-context.mjs`。根级指令（`AGENTS.md`、`CLAUDE.md` 等）、未限定 `paths` 的 `.claude/rules/**/*.md` 与根级 `MEMORY.md` 计入 `rules`；仓库技能 frontmatter 中的 `name` 与 `description` 计入 `skills`。统计统一按 LF 换行计算 UTF-8 字节数；技能按需正文、嵌套指南与限定路径的规则不计入预算。
 
-各项缩小时同步下调 `scripts/agent-context-budget.json`，不得上调或跨项抵消。PR 对照目标提交，本地对照 HEAD。CI 只检查仓库。
+任一指标缩小时须同步下调 `scripts/agent-context-budget.json`，严禁上调基线或跨项抵消。PR 对照目标分支基线，本地默认对照 `HEAD`；CI 仅校验仓库预算。
 
-本机可追加从仓库根启动的 Codex 新会话 JSONL 路径。脚本只解析会话开头的技能目录，按 `~/.agents/skills/context-budget.json` 分别核对个人规则、技能字段与实际目录 `catalog`。会话文件不入库。
+本机核对全局上下文时，可追加从当前仓库根启动的 Codex 新会话 JSONL 路径（`node scripts/check-agent-context.mjs <session.jsonl>`，会话文件不入库）：脚本提取会话开头注入的 `<skills_instructions>` 清单，按 `~/.agents/skills/context-budget.json` 分别校验个人 `rules`、`skills` 与实际注入清单 `catalog`。
 
 ## 测试资源
 
-每轮先记录已有模拟器和后台进程。测试结束、失败或中断后，关闭本轮启动且无人共用的模拟器、测试浏览器和本地服务。检查本轮启动的 Gradle、Kotlin 编译守护进程，确认空闲且独占后停止。复查并报告本轮遗留资源及原因。
+每轮测试前先记录已有模拟器与后台进程。测试结束、失败或中断后，关闭本轮启动且无人共用的模拟器、测试浏览器和本地服务，检查本轮启动的 Gradle、Kotlin 编译守护进程并在确认空闲且独占后停止，最后复查并报告本轮遗留资源及原因。
 
-保留测试前已运行、用户指定保留或归属不明的资源。禁止按进程名批量终止 Java、模拟器或浏览器进程。Android 设备释放遵循 [仪器测试与关机条件](../../.agents/skills/android-testing/references/instrument.md)。
+保留测试前已运行、用户指定保留或归属不明的资源，禁止按进程名批量终止 Java、模拟器或浏览器进程。Android 设备释放条件遵循 [仪器测试与设备释放](../../.agents/skills/android-testing/references/instrument.md)。
 
 ## 真机验证边界与编写纪律
 

@@ -1,11 +1,6 @@
 ---
 name: android-intent-security
-description: Audits, detects, and remediates Android Intent and component security
-  vulnerabilities. Use this skill when auditing component configurations in AndroidManifest.xml
-  (activities, services, receivers) or source code handling incoming Intents (getIntent,
-  getParcelableExtra) to prevent Intent Redirection and unauthorized access. Don't
-  use for network security, TLS configuration, or general runtime permission request
-  flows.
+description: Audit and fix Android component and Intent security in AndroidManifest.xml and source (exported components, getIntent, getParcelableExtra, IntentSanitizer, PendingIntent, ContentProvider, IPC callers) against intent redirection and unauthorized access; excludes network, TLS and runtime permissions.
 license: Complete terms in LICENSE.txt
 metadata:
   author: Google LLC

@@ -1,6 +1,6 @@
 ---
 name: adaptive
-description: Adapt Android Compose UIs to phones, tablets, foldables, desktop, TV, Auto and XR. Handle letterboxing, window resizing, Navigation 3 panes, Grid, FlexBox, MediaQuery, state, media, mouse and keyboard input.
+description: Adapt Android Compose UIs across phones, tablets, foldables, desktop, TV, Auto and XR: letterboxing, window resizing, nav rails, Navigation 3 panes, Grid, FlexBox, MediaQuery, state, media, keyboard shortcuts, tooltips and cursors.
 license: Complete terms in LICENSE.txt
 metadata:
   author: Google LLC
@@ -37,7 +37,7 @@ Apply the sections for the requested form factors and features.
 
 - [Verify the current UI](references/previews.md) with screenshot tests across form factors. Add Compose Preview Screenshot Testing if needed.
 - For black bars or compatibility mode follow [letterboxing](references/letterboxing.md).
-- For navigation bars, rails, visibility and target sizes use [adaptive navigation](references/navigation-bars.md). Deactivate mobile full-screen detail on larger screens.
+- For navigation bars, rails and visibility use [adaptive navigation](references/navigation-bars.md). Deactivate mobile full-screen detail on larger screens.
 - Use [Navigation 3 scenes](references/panes.md) for list-detail or supporting panes and verify them with screenshots.
 - [Adjust columns](references/lists.md) for lazy lists and non-lazy grids.
 - Preserve [UI, scroll, navigation and playback state](references/state.md) across rotation, resizing and folding.

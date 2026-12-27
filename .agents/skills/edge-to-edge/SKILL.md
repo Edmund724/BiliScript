@@ -52,7 +52,7 @@ metadata:
 
   <br />
 
-  1. **PREFERRED:** When available, use the automatic inset handling or padding modifiers in material components.
+  2. **PREFERRED:** When available, use the automatic inset handling or padding modifiers in material components.
 
      - Material 3 Components manages safe areas for its own components, including:
        - `TopAppBar`
@@ -67,11 +67,11 @@ metadata:
        - `ModalBottomSheet`
        - `NavigationBar`
        - `NavigationRail`
-     - For Material 2 Components, use the `windowInsets`parameter to apply insets manually for `BottomAppBar`, `TopAppBar` and `BottomNavigation`. **DO NOT** apply padding to the parent container; instead, pass insets directly to the App Bar component. Applying padding to the parent container prevents the App Bar background from drawing into the system bar area. For example, for `TopAppBar`, choose only one of the following options:
+     - For Material 2 Components, use the `windowInsets` parameter to apply insets manually for `BottomAppBar`, `TopAppBar` and `BottomNavigation`. **DO NOT** apply padding to the parent container; instead, pass insets directly to the App Bar component. Applying padding to the parent container prevents the App Bar background from drawing into the system bar area. For example, for `TopAppBar`, choose only one of the following options:
        1. **PREFERRED:** `TopAppBar(windowInsets = AppBarDefaults.topAppBarWindowInsets)`
        2. `TopAppBar(windowInsets = WindowInsets.systemBars.exclude(WindowInsets.navigationBars))`
        3. `TopAppBar(windowInsets = WindowInsets.systemBars.add(WindowInsets.captionBar))`
-  2. For components outside a Scaffold, use padding modifiers, such as `Modifier.safeDrawingPadding()` or `Modifier.windowInsetsPadding(WindowInsets.safeDrawing)`.
+  3. For components outside a Scaffold, use padding modifiers, such as `Modifier.safeDrawingPadding()` or `Modifier.windowInsetsPadding(WindowInsets.safeDrawing)`.
 
 
      ```kotlin
@@ -91,9 +91,9 @@ metadata:
 
      <br />
 
-  3. For deeply nested components with excessive padding, use `WindowInsetsRulers` (e.g. `Modifier.fitInside(WindowInsetsRulers.SafeDrawing.current)`). See [IME](references/ime.md) for a code sample.
+  4. For deeply nested components with excessive padding, use `WindowInsetsRulers` (e.g. `Modifier.fitInside(WindowInsetsRulers.SafeDrawing.current)`). See [IME](references/ime.md) for a code sample.
 
-  4. When you need an element (e.g. a custom header or decorative scrim) to
+  5. When you need an element (e.g. a custom header or decorative scrim) to
      equal the dimensions of a system bar, use inset size modifiers (e.g.
      `Modifier.windowInsetsTopHeight(WindowInsets.systemBars)`).
      See [Lists](references/lists.md) for a code sample.
@@ -114,6 +114,6 @@ metadata:
 - \[ \] Does every `Activity` call `enableEdgeToEdge()`?
 - \[ \] Is `adjustResize` set in the `AndroidManifest.xml`?
 - \[ \] Does every `TextField`, `OutlinedTextField`, or `BasicTextField` have a parent with `imePadding()`, `fitInside`, `Modifier.safeDrawingPadding()`, `Modifier.safeContentPadding()`, `Modifier.safeGesturesPadding()`, or `contentWindowInsets` set to `WindowInsets.safeDrawing` or `WindowInsets.ime`?
-- \[\] Does the first and last list item draw away from the system bars by passing insets to `contentPadding`?
-- \[\] Do FABs draw above the navigation bars by either being inside a Scaffold or by applying `Modifier.safeDrawingPadding()`?
-- \[\] Does the project build? Run `./gradlew build` to be sure.
+- \[ \] Does the first and last list item draw away from the system bars by passing insets to `contentPadding`?
+- \[ \] Do FABs draw above the navigation bars by either being inside a Scaffold or by applying `Modifier.safeDrawingPadding()`?
+- \[ \] Does the project build? Run `./gradlew build` to be sure.

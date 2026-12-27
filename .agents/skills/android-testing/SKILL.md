@@ -1,13 +1,13 @@
 ---
 name: android-testing
-description: BiliScript Android 模拟器启动、APK 分阶段构建、流式仪器测试执行与劣化故障恢复操作指南。在启动/重启 Android 模拟器、排查仪器测试启动 ANR 或卡死、或在 Android 17/16 设备上运行 `apps/android` 仪器测试与回归验收时使用。
+description: 在 Android 16/17 设备或模拟器上分阶段构建并运行 `apps/android` 流式仪器测试与回归验收，处理模拟器选机排队、冷重启、启动 ANR、卡死及劣化恢复。
 ---
 
 # BiliScript Android 模拟器与仪器测试
 
 用于可靠执行 `apps/android` 的设备验证与回归测试。设备矩阵、前台服务专项与真机验收口径以 [apps/android/README.md](../../../apps/android/README.md) 与 [docs/rules/verification.md](../../../docs/rules/verification.md) 为准。
 
-安装、选机和关机遵循[仪器测试与设备释放](references/instrument.md)。重启也须核实设备和独占状态。
+统一安装入口、队列锁、自动关机与手动 `emu kill` 前置核查遵循 [仪器测试与设备释放](references/instrument.md)；冷重启故障模拟器前同样须核实序列号、AVD 名与独占状态。
 
 ## 1. 模拟器保活与图形加速
 

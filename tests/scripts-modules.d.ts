@@ -901,9 +901,13 @@ declare module "*/apps/android/scripts/signing-config.mjs" {
 }
 
 declare module "*/scripts/check-agent-context.mjs" {
-  type Budget = { rules: number; skills: number };
-  export function measure(root: string, personal?: boolean): Budget;
-  export function verify(actual: Budget, budget: Budget, previous?: Budget): void;
+  export type ContextBudget = Record<string, number>;
+  export function unscopedSize(text: string): number;
+  export function skillSize(file: string): number;
+  export function measure(root: string, personal?: boolean, projectDir?: string): { rules: number; skills: number };
+  export function catalogBytes(file: string, projectDir?: string): Promise<number>;
+  export function verify(actual: ContextBudget, budget: ContextBudget, previous?: ContextBudget): void;
+  export function check(root: string, path: string, actual: ContextBudget, base?: string): ContextBudget;
 }
 
 declare module "*/apps/android/scripts/build-release-apk.mjs" {
