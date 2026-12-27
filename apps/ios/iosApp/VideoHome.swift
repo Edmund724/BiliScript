@@ -80,7 +80,8 @@ struct VideoHome: View {
     @State private var input = ""
     @State private var editingModel = false
     @State private var conversationTrack: String?
-    @State private var profile = ModelProfile.load()
+    @State private var profiles = ModelProfiles.load()
+    @State private var settingsSnapshot: ModelProfiles?
 
     var body: some View {
         NavigationStack {
@@ -138,7 +139,7 @@ struct VideoHome: View {
             }
             .navigationDestination(isPresented: $flow.reading) {
                 if let session = flow.session {
-                    ReaderController(session: session, model: profile?.model, archive: library, track: conversationTrack)
+                    ReaderController(session: session, model: profiles?.current?.model, archive: library, track: conversationTrack)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar { modelButton }
                 }
@@ -153,13 +154,13 @@ struct VideoHome: View {
         }
         .onChange(of: scenePhase) { _, phase in
             // 在后台时，另一个入口可能已更换或清除共享的模型配置。
-            if phase == .active { profile = ModelProfile.load() }
+            if phase == .active { profiles = ModelProfiles.load() }
         }
         .task {
             if let sharedLink, flow.session == nil { flow.open(sharedLink) }
         }
-        .sheet(isPresented: $editingModel) {
-            ModelSettings(profile: profile ?? ModelProfile()) { profile = $0 }
+        .sheet(isPresented: $editingModel, onDismiss: { settingsSnapshot = nil }) {
+            ModelSettings(profiles: settingsSnapshot) { profiles = $0 }
         }
         .sheet(isPresented: $flow.sharing) {
             if let text = flow.text {
@@ -170,7 +171,10 @@ struct VideoHome: View {
 
     private var modelButton: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Button("模型") { editingModel = true }
+            Button("模型") {
+                settingsSnapshot = ModelProfiles.load()
+                editingModel = true
+            }
         }
     }
 }

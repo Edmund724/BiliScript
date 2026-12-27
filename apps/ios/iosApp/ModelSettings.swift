@@ -2,7 +2,7 @@ import BiliScriptKit
 import Security
 import SwiftUI
 
-struct ModelProfile: Codable {
+struct ModelProfile: Codable, Equatable {
     var endpoint = ""
     var name = ""
     var key = ""
@@ -10,35 +10,79 @@ struct ModelProfile: Codable {
     var model: ChatModel {
         ChatModel(baseUrl: endpoint, name: name, apiKey: key)
     }
+}
 
-    // 主应用和分享扩展只共享模型配置。密钥与服务地址作为同一条钥匙串记录更新。
+// 主应用和分享扩展共用一条钥匙串记录，模型列表和当前选择一起提交。
+struct ModelProfiles: Codable, Equatable {
+    var items: [ModelProfile] = []
+    var selected: Int?
+
+    var current: ModelProfile? {
+        guard let selected, items.indices.contains(selected) else { return nil }
+        return items[selected]
+    }
+
+    mutating func save(_ profile: ModelProfile, at index: Int?) {
+        if let index {
+            items[index] = profile
+            selected = index
+        } else {
+            items.append(profile)
+            selected = items.count - 1
+        }
+    }
+
+    mutating func remove(at index: Int) {
+        items.remove(at: index)
+        if let selected {
+            if selected == index { self.selected = nil }
+            if selected > index { self.selected = selected - 1 }
+        }
+    }
+
+    static func decode(_ data: Data) -> ModelProfiles? {
+        let decoder = JSONDecoder()
+        if let profiles = try? decoder.decode(ModelProfiles.self, from: data) {
+            return profiles
+        }
+        // 旧版只有一个模型，首次编辑后再写入列表格式。
+        guard let legacy = try? decoder.decode(ModelProfile.self, from: data) else { return nil }
+        return ModelProfiles(items: [legacy], selected: 0)
+    }
+
     private static var query: [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "BiliScript",
             kSecAttrAccount as String: "chat"
         ]
-        #if !targetEnvironment(simulator)
+        #if targetEnvironment(simulator)
+        if let testID = ProcessInfo.processInfo.environment["BILISCRIPT_TEST_PROFILE"] {
+            query[kSecAttrAccount as String] = "test-" + testID
+        }
+        #else
         query[kSecAttrAccessGroup as String] = Bundle.main.object(forInfoDictionaryKey: "ModelGroup")
         #endif
         return query
     }
 
-    static func load() -> ModelProfile? {
+    static func load() -> ModelProfiles? {
         var request = query
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
-        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(ModelProfile.self, from: data)
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound { return ModelProfiles() }
+        guard status == errSecSuccess, let data = result as? Data else { return nil }
+        return decode(data)
     }
 
-    static func store(_ profile: ModelProfile?) -> Bool {
-        guard let profile else {
+    func store() -> Bool {
+        let query = Self.query
+        if items.isEmpty {
             let status = SecItemDelete(query as CFDictionary)
             return status == errSecSuccess || status == errSecItemNotFound
         }
-        guard let data = try? JSONEncoder().encode(profile) else { return false }
+        guard let data = try? JSONEncoder().encode(self) else { return false }
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
@@ -53,24 +97,79 @@ struct ModelProfile: Codable {
 
 struct ModelSettings: View {
     @Environment(\.dismiss) private var dismiss
-    @State var profile: ModelProfile
-    let apply: (ModelProfile?) -> Void
+    let profiles: ModelProfiles?
+    let apply: (ModelProfiles) -> Void
+    @State private var editing: Int?
+    @State private var adding = false
+    @State private var profile = ModelProfile()
     @State private var error: String?
+    @State private var confirmingDelete = false
+
+    private var showingForm: Bool {
+        adding || editing != nil || profiles?.items.isEmpty == true
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("OpenAI 兼容服务") {
-                    TextField("服务地址，例如 https://api.openai.com/v1", text: $profile.endpoint)
-                        .keyboardType(.URL)
-                        .onChange(of: profile.endpoint) { _, _ in profile.key = "" }
-                    TextField("模型名称", text: $profile.name)
-                    SecureField("API Key", text: $profile.key)
+                if let profiles {
+                    if showingForm {
+                        Section("OpenAI 兼容服务") {
+                            TextField("服务地址，例如 https://api.openai.com/v1", text: $profile.endpoint)
+                                .keyboardType(.URL)
+                                .accessibilityIdentifier("model-endpoint")
+                                .onChange(of: profile.endpoint) { _, _ in profile.key = "" }
+                            TextField("模型名称", text: $profile.name).accessibilityIdentifier("model-name")
+                            SecureField("API Key", text: $profile.key).accessibilityIdentifier("model-key")
+                        }
+                        if let editing {
+                            Button("删除模型", role: .destructive) { confirmingDelete = true }
+                                .confirmationDialog("删除模型及其密钥？", isPresented: $confirmingDelete) {
+                                    Button("确认删除", role: .destructive) {
+                                        var next = profiles
+                                        next.remove(at: editing)
+                                        save(next)
+                                    }
+                                }
+                        }
+                    } else {
+                        Section("对话和总结使用的模型") {
+                            ForEach(profiles.items.indices, id: \.self) { index in
+                                let item = profiles.items[index]
+                                HStack {
+                                    Button {
+                                        var next = profiles
+                                        next.selected = index
+                                        save(next)
+                                    } label: {
+                                        HStack {
+                                            VStack(alignment: .leading) {
+                                                Text(item.name)
+                                                Text(item.endpoint).font(.caption).foregroundStyle(.secondary)
+                                            }
+                                            Spacer()
+                                            if profiles.selected == index {
+                                                Image(systemName: "checkmark").accessibilityLabel("使用中")
+                                            }
+                                        }
+                                    }
+                                    .accessibilityIdentifier("select-model-\(index)")
+                                    .accessibilityValue(profiles.selected == index ? "使用中" : "")
+                                    Button("编辑") {
+                                        profile = item
+                                        editing = index
+                                    }
+                                    .accessibilityIdentifier("edit-model-\(index)")
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                        Button("添加模型") { adding = true }
+                    }
+                } else {
+                    Text("无法读取钥匙串，请解锁设备后重试。")
                 }
                 if let error { Text(error).foregroundStyle(.red) }
-                Section {
-                    Button("清除配置", role: .destructive) { save(nil) }
-                }
             }
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
@@ -78,27 +177,40 @@ struct ModelSettings: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        let base = profile.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let key = profile.key.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard let url = URLComponents(string: base), url.scheme == "https",
-                              url.host?.isEmpty == false, url.user == nil, url.password == nil,
-                              url.query == nil, url.fragment == nil, let address = url.url?.absoluteString,
-                              !name.isEmpty, !key.isEmpty, !key.contains(where: { $0.isWhitespace }) else {
-                            error = "请填写有效的 HTTPS 服务地址、模型名称和密钥。"
-                            return
+                if showingForm, let profiles {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("保存并使用") {
+                            saveProfile(in: profiles)
                         }
-                        save(ModelProfile(endpoint: address.replacing(/\/+$/, with: ""), name: name, key: key))
                     }
                 }
             }
         }
     }
 
-    private func save(_ value: ModelProfile?) {
-        guard ModelProfile.store(value) else {
+    private func saveProfile(in profiles: ModelProfiles) {
+        let base = profile.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = profile.key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URLComponents(string: base), url.scheme == "https",
+              url.host?.isEmpty == false, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil, let address = url.url?.absoluteString,
+              !name.isEmpty, !key.isEmpty, !key.contains(where: { $0.isWhitespace }) else {
+            error = "请填写有效的 HTTPS 服务地址、模型名称和密钥。"
+            return
+        }
+        let normalized = ModelProfile(endpoint: address.replacing(/\/+$/, with: ""), name: name, key: key)
+        var next = profiles
+        next.save(normalized, at: editing)
+        save(next)
+    }
+
+    private func save(_ value: ModelProfiles) {
+        guard let profiles, ModelProfiles.load() == profiles else {
+            error = "模型配置已变更或无法读取，请关闭设置再打开。"
+            return
+        }
+        guard value.store() else {
             error = "钥匙串更新失败，请检查签名和钥匙串共享配置。"
             return
         }

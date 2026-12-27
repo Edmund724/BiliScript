@@ -32,6 +32,46 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testModelProfiles() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("使用独立的模拟器钥匙串记录")
+        #else
+        app.launchEnvironment["BILISCRIPT_TEST_PROFILE"] = UUID().uuidString
+        app.launch()
+        func add(_ name: String) {
+            let endpoint = element("model-endpoint")
+            endpoint.tap()
+            endpoint.typeText("https://example.test/v1")
+            element("model-name").tap()
+            element("model-name").typeText(name)
+            element("model-key").tap()
+            element("model-key").typeText("fixture")
+            app.buttons["保存并使用"].tap()
+        }
+        app.buttons["模型"].tap()
+        add("first")
+        app.buttons["模型"].tap()
+        app.buttons["添加模型"].tap()
+        add("second")
+        app.buttons["模型"].tap()
+        XCTAssertEqual(element("select-model-1").value as? String, "使用中")
+        element("select-model-0").tap()
+        app.terminate()
+        app.launch()
+        app.buttons["模型"].tap()
+        XCTAssertEqual(element("select-model-0").value as? String, "使用中")
+        capture("模型切换")
+        for _ in 0..<2 {
+            element("edit-model-0").tap()
+            app.buttons["删除模型"].tap()
+            app.buttons["确认删除"].tap()
+            app.buttons["模型"].tap()
+        }
+        _ = element("model-endpoint")
+        #endif
+    }
+
+    @MainActor
     func testVideoActions() {
         app.launch()
         let field = element("video-link")
