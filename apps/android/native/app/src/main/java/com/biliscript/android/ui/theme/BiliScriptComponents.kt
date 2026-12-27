@@ -9,16 +9,12 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -163,41 +159,4 @@ internal fun BiliAppIcon(modifier: Modifier = Modifier) {
         contentDescription = null,
         modifier = modifier.size(64.dp).background(Color.White, MaterialTheme.shapes.large).padding(2.dp)
     )
-}
-
-@Composable
-internal fun BiliSegmentedListItem(
-    index: Int,
-    count: Int,
-    title: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    subtitle: String = "",
-    leadingContent: (@Composable () -> Unit)? = null,
-    trailingContent: @Composable () -> Unit
-) {
-    val colors = BiliScriptTheme.colors
-    SegmentedListItem(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        enabled = enabled,
-        shapes = ListItemDefaults.segmentedShapes(index, count),
-        colors = ListItemDefaults.segmentedColors(
-            containerColor = colors.card,
-            leadingContentColor = colors.tintedAccentText,
-            trailingContentColor = colors.textSecondary,
-            disabledContainerColor = colors.card,
-            disabledContentColor = colors.textFaint,
-            disabledLeadingContentColor = colors.textFaint,
-            disabledTrailingContentColor = colors.textFaint
-        ),
-        leadingContent = leadingContent,
-        trailingContent = trailingContent,
-        supportingContent = if (subtitle.isBlank()) null else {
-            { Text(subtitle, style = MaterialTheme.typography.bodySmall) }
-        }
-    ) {
-        Text(title, style = MaterialTheme.typography.bodyLargeEmphasized)
-    }
 }

@@ -12,6 +12,9 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.settings.AboutDetails
+import com.biliscript.mobile.settings.AboutLink
+import com.biliscript.mobile.settings.AboutSettings
 import com.biliscript.mobile.settings.AppearancePreferences
 import com.biliscript.mobile.settings.Choice
 import com.biliscript.mobile.settings.MobileSettings
@@ -27,6 +30,7 @@ import com.biliscript.mobile.settings.ProviderItem
 import com.biliscript.mobile.settings.ProviderListSection
 import com.biliscript.mobile.settings.ReadingScaleSettings
 import com.biliscript.mobile.settings.ResolvedSettingsSearchEntry
+import com.biliscript.mobile.settings.SettingsOption
 import com.biliscript.mobile.settings.SettingsOptions
 import com.biliscript.mobile.settings.SettingsSearchIndex
 import com.biliscript.mobile.settings.SettingsSearchItem
@@ -36,7 +40,11 @@ import com.biliscript.mobile.settings.SettingsSearchPlatforms
 import com.biliscript.mobile.settings.SettingsSection
 import com.biliscript.mobile.settings.SettingsSectionStatuses
 import com.biliscript.mobile.settings.SettingsWorkspace
+import com.biliscript.mobile.settings.SpeechPreferences
+import com.biliscript.mobile.settings.SpeechPreset
+import com.biliscript.mobile.settings.SpeechProvider
 import com.biliscript.mobile.settings.SubtitleSettingsPanel
+import com.biliscript.mobile.settings.SystemVoicePicker
 import com.biliscript.mobile.settings.resolveSettingsSearchEntries
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.ReaderFontScale
@@ -51,6 +59,104 @@ import org.junit.Test
 
 @OptIn(ExperimentalTestApi::class)
 class SettingsRenderingTest {
+    @Test fun switchingFromCloudPlaybackToSystemVoiceReplacesQuotaAndStopsPreview() {
+        runDesktopComposeUiTest(width = 360, height = 740) {
+            val provider = SpeechProvider("demo", "sambert", "云端朗读", "example.org", "中文", "按字符计费", true)
+            var active by mutableStateOf(provider.id)
+            var playing by mutableStateOf(false)
+            var voice by mutableStateOf("first")
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT) {
+                    SpeechPreferences(
+                        rows = listOf(provider),
+                        presets = listOf(SpeechPreset(provider.kind, provider.name, provider.quota)),
+                        active = active,
+                        rate = 1.0,
+                        volume = 0.8,
+                        playing = playing,
+                        busy = false,
+                        error = "",
+                        onRetry = {},
+                        onAdd = {},
+                        onEdit = {},
+                        onDelete = {},
+                        onProviderChange = { active = it },
+                        onRateChange = {},
+                        onVolumeChange = {},
+                        onTogglePreview = { playing = !playing },
+                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter)
+                    ) {
+                        SystemVoicePicker(
+                            selected = voice,
+                            options = listOf(SettingsOption("first", "普通话"), SettingsOption("second", "粤语")),
+                            loading = false,
+                            notice = null,
+                            onSelect = { voice = it }
+                        )
+                    }
+                }
+            }
+            onNodeWithTag("tts_row_demo").assertTextContains("使用中")
+            onNodeWithText("系统音色").assertDoesNotExist()
+            onNodeWithTag("tts_preview").assertTextContains("按字符计费", substring = true)
+            captureSettings("speech-360-flyme-light")
+            onNodeWithTag("tts_active").performClick()
+            onNodeWithText("系统语音").performClick()
+            onNodeWithText("系统音色").performClick()
+            onNodeWithText("粤语").performClick()
+            onNodeWithTag("tts_preview").performScrollTo().assertTextContains("系统语音引擎", substring = true).performClick()
+            onNodeWithTag("tts_preview").assertTextContains("停止试听").performClick()
+            runOnIdle {
+                assertEquals("", active)
+                assertEquals("second", voice)
+                assertEquals(false, playing)
+            }
+        }
+    }
+
+    @Test fun aboutLinksAndCreditsRemainAccessibleWhenTheHostDoesNotOfferUpdates() {
+        runDesktopComposeUiTest(width = 320, height = 640) {
+            val details = AboutDetails(
+                licenseName = "许可",
+                licenseText = "测试许可内容",
+                licenseUrl = "https://example.org/license",
+                links = listOf(
+                    AboutLink("项目主页", "仓库", "https://example.org", "source"),
+                    AboutLink("反馈", "问题列表", "https://example.org/issues", "issues")
+                ),
+                attributions = listOf(AboutLink("依赖", "组件", "https://example.org/library")),
+                disclaimers = emptyList()
+            )
+            val opened = mutableListOf<String>()
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, 130) {
+                    AboutSettings(
+                        appName = "BiliScript",
+                        tagline = "视频伴读",
+                        versionName = "1.0.0",
+                        info = details,
+                        onCopyVersion = { true },
+                        onOpenUrl = { opened.add(it) },
+                        appIcon = {},
+                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter)
+                    )
+                }
+            }
+            onNodeWithTag("settings_about_check_update").assertDoesNotExist()
+            onNodeWithTag("settings_about_link_issues").performScrollTo().performClick()
+            onNodeWithTag("settings_about_license_collapsible").performScrollTo().performClick()
+            onNodeWithText("依赖").performScrollTo().performClick()
+            onNodeWithTag("settings_about_license_text").performScrollTo().assertTextEquals("测试许可内容")
+            onNodeWithText("查看 GitHub LICENSE 原文").performScrollTo().performClick()
+            runOnIdle {
+                assertEquals(
+                    listOf("https://example.org/issues", "https://example.org/library", details.licenseUrl),
+                    opened
+                )
+            }
+        }
+    }
+
     @Test fun translationPlatformAndDefaultModelChangeTogetherWithoutChangingExportOrLanguage() {
         runDesktopComposeUiTest(width = 360, height = 640) {
             val options = SettingsOptions(
