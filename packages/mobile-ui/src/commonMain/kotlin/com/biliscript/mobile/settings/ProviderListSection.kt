@@ -50,17 +50,21 @@ internal const val SILICONFLOW_ASR_MODEL_NOTE =
 internal const val SILICONFLOW_ASR_PRESET_NOTE =
     "XingChenAGI/* 系列语音转写模型已按量计费（¥0.000168/秒），需先填写硅基流动 API Key。免费模型可选 $SILICONFLOW_SENSEVOICE_MODEL_ID（$SILICONFLOW_SENSEVOICE_BADGE_LABEL）。"
 
+internal class ProviderActions(
+    val providerHost: (String) -> String,
+    val onToggleEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
+    val onEditProvider: (ProviderFamily, String) -> Unit,
+    val onAddFromPreset: (ProviderFamily, String) -> Unit,
+    val onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit
+)
+
 @Composable
 internal fun ProviderListSection(
     title: String,
     family: ProviderFamily,
     providers: List<ProviderItem>,
     presets: List<ProviderItem>,
-    providerHost: (String) -> String,
-    onToggleEnabled: (ProviderItem, Boolean) -> Unit,
-    onEditProvider: (providerId: String) -> Unit,
-    onAddFromPreset: (presetId: String) -> Unit,
-    onDeleteProvider: (ProviderItem) -> Unit,
+    actions: ProviderActions,
     modifier: Modifier = Modifier,
     emptyHint: String = "暂未配置平台，点击右上角添加。",
     addSearchKey: String? = null,
@@ -76,7 +80,7 @@ internal fun ProviderListSection(
         addLabel = "添加平台",
         onAdd = {
             if (family == ProviderFamily.AI) {
-                onAddFromPreset(presets.firstOrNull()?.id ?: "custom")
+                actions.onAddFromPreset(family, presets.firstOrNull()?.id ?: "custom")
             } else {
                 showAddDialog = true
             }
@@ -90,9 +94,9 @@ internal fun ProviderListSection(
         ProviderListRow(
             family = family,
             item = item,
-            providerHost = providerHost,
-            onToggleEnabled = { enabled -> onToggleEnabled(item, enabled) },
-            onEdit = { onEditProvider(item.id) },
+            providerHost = actions.providerHost,
+            onToggleEnabled = { enabled -> actions.onToggleEnabled(family, item, enabled) },
+            onEdit = { actions.onEditProvider(family, item.id) },
             onRequestDelete = { pendingDelete = item }
         )
     }
@@ -101,10 +105,10 @@ internal fun ProviderListSection(
         PresetPickerDialog(
             family = family,
             presets = presets,
-            providerHost = providerHost,
+            providerHost = actions.providerHost,
             onSelectPreset = { presetId ->
                 showAddDialog = false
-                onAddFromPreset(presetId)
+                actions.onAddFromPreset(family, presetId)
             },
             onDismiss = { showAddDialog = false }
         )
@@ -118,7 +122,7 @@ internal fun ProviderListSection(
             destructive = true,
             onConfirm = {
                 pendingDelete = null
-                onDeleteProvider(target)
+                actions.onDeleteProvider(family, target)
             },
             onDismiss = { pendingDelete = null }
         )

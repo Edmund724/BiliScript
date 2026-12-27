@@ -1,8 +1,7 @@
 package com.biliscript.reader
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,16 +10,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.settings.AppearancePreferences
+import com.biliscript.mobile.settings.Choice
+import com.biliscript.mobile.settings.MobileSettings
 import com.biliscript.mobile.settings.ModelAccount
 import com.biliscript.mobile.settings.ModelAccountEditor
 import com.biliscript.mobile.settings.ModelAccounts
+import com.biliscript.mobile.settings.ProviderActions
+import com.biliscript.mobile.settings.ProviderEditor
+import com.biliscript.mobile.settings.ProviderEditorStatus
 import com.biliscript.mobile.settings.ProviderFamily
+import com.biliscript.mobile.settings.ProviderForm
 import com.biliscript.mobile.settings.ProviderItem
 import com.biliscript.mobile.settings.ProviderListSection
 import com.biliscript.mobile.settings.ReadingScaleSettings
-import com.biliscript.mobile.settings.ThemeSettings
-import com.biliscript.mobile.theme.BiliScriptSpacing
+import com.biliscript.mobile.settings.ResolvedSettingsSearchEntry
+import com.biliscript.mobile.settings.SettingsOptions
+import com.biliscript.mobile.settings.SettingsSearchIndex
+import com.biliscript.mobile.settings.SettingsSearchItem
+import com.biliscript.mobile.settings.SettingsSearchPlatform
+import com.biliscript.mobile.settings.SettingsSearchPlatformMeta
+import com.biliscript.mobile.settings.SettingsSearchPlatforms
+import com.biliscript.mobile.settings.SettingsSection
+import com.biliscript.mobile.settings.SettingsSectionStatuses
+import com.biliscript.mobile.settings.SettingsWorkspace
+import com.biliscript.mobile.settings.SubtitleSettingsPanel
+import com.biliscript.mobile.settings.resolveSettingsSearchEntries
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.ReaderFontScale
 import com.biliscript.mobile.theme.ReaderPalette
@@ -34,6 +51,218 @@ import org.junit.Test
 
 @OptIn(ExperimentalTestApi::class)
 class SettingsRenderingTest {
+    @Test fun translationPlatformAndDefaultModelChangeTogetherWithoutChangingExportOrLanguage() {
+        runDesktopComposeUiTest(width = 360, height = 640) {
+            val options = SettingsOptions(
+                targetLanguages = listOf(Choice("zh", "中文"), Choice("en", "英文")),
+                subtitleExportFormats = listOf(Choice("srt", "SRT"), Choice("vtt", "VTT")),
+                indexTranslateProviderId = "bilibili-index-translate",
+                indexTranslateLabel = "内置翻译",
+                indexTranslateDefaultModel = "index"
+            )
+            val available = ProviderItem(
+                id = "demo",
+                name = "可用平台",
+                baseUrl = "https://example.test/v1",
+                presetId = "openai",
+                translationAvailable = true,
+                models = listOf("first", "second"),
+                modelLabels = mapOf("first" to "首选模型", "second" to "备用模型")
+            )
+            val providers = listOf(available, available.copy(id = "other", name = "不可用平台", translationAvailable = false))
+            var settings by mutableStateOf(MobileSettings(options = options))
+            val selections = mutableListOf<Pair<String, String>>()
+            setContent {
+                SampleTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL) {
+                    SubtitleSettingsPanel(
+                        settings = settings,
+                        aiProviders = providers,
+                        onTranslationProviderChange = { provider, model ->
+                            selections.add(provider to model)
+                            settings = settings.copy(subtitleTranslateProviderId = provider, subtitleTranslateModel = model)
+                        },
+                        onModelChange = { settings = settings.copy(subtitleTranslateModel = it) },
+                        onLanguageChange = { settings = settings.copy(readerBilingualTargetLang = it) },
+                        onExportFormatChange = { settings = settings.copy(defaultSubtitleExportFormat = it) },
+                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter)
+                    )
+                }
+            }
+            onNodeWithTag("settings_translate_model_picker").assertDoesNotExist()
+            onNodeWithTag("settings_translate_provider_picker").performClick()
+            onNodeWithText("不可用平台").assertDoesNotExist()
+            onNodeWithText("可用平台").performClick()
+            onNodeWithTag("settings_translate_model_picker").assertTextContains("首选模型").performClick()
+            onNodeWithText("备用模型").performClick()
+            onNodeWithTag("settings_target_lang_picker").performClick()
+            onNodeWithText("英文").performClick()
+            onNodeWithText("VTT").performClick()
+            runOnIdle { assertEquals("second", settings.subtitleTranslateModel) }
+            captureSettings("translation-360-editorial-dark")
+            onNodeWithTag("settings_translate_provider_picker").performClick()
+            onNodeWithText("内置翻译").performClick()
+            onNodeWithTag("settings_translate_model_picker").assertDoesNotExist()
+            runOnIdle {
+                assertEquals(listOf("demo" to "first", "bilibili-index-translate" to "index"), selections)
+                assertEquals("vtt", settings.defaultSubtitleExportFormat)
+                assertEquals("en", settings.readerBilingualTargetLang)
+            }
+        }
+    }
+
+    @Test fun settingsKeepsSelectionAcrossBreakpointAndSearchesOnlyAvailableSections() {
+        runDesktopComposeUiTest(width = 840, height = 600) {
+            var width by mutableStateOf(599.dp)
+            var active by mutableStateOf<SettingsSection?>(null)
+            var scale by mutableStateOf(130)
+            var search by mutableStateOf<List<ResolvedSettingsSearchEntry>?>(null)
+            var exits = 0
+            val index = SettingsSearchIndex(
+                version = 1,
+                items = listOf(
+                    SettingsSearchItem(
+                        "appearance.fontSizeScale", "阅读字号", listOf("字大小"), listOf("外观与阅读"),
+                        SettingsSearchPlatforms(android = SettingsSearchPlatformMeta(section = "appearance"))
+                    ),
+                    SettingsSearchItem(
+                        "subtitle.translateModel", "翻译模型", listOf("翻译"), listOf("字幕与翻译"),
+                        SettingsSearchPlatforms(android = SettingsSearchPlatformMeta(section = "subtitle"))
+                    )
+                )
+            )
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, scale) {
+                    SettingsWorkspace(
+                        statuses = SettingsSectionStatuses("", ""),
+                        activeSection = active,
+                        onSectionChange = { active = it },
+                        onBack = { exits++ },
+                        modifier = Modifier.width(width),
+                        availableSections = listOf(SettingsSection.APPEARANCE),
+                        sectionSubtitles = mapOf(SettingsSection.APPEARANCE to "阅读字号"),
+                        searchEntries = search
+                    ) {
+                        ReadingScaleSettings(scale, { scale = it })
+                    }
+                }
+            }
+            onNodeWithTag("settings_master_pane").assertDoesNotExist()
+            onNodeWithTag("settings_entry_ai").assertDoesNotExist()
+            onNodeWithTag("settings_search_button").assertDoesNotExist()
+            onNodeWithTag("settings_entry_appearance").assertTextContains("阅读字号").performClick()
+            onNodeWithTag("settings_font_scale_value").assertTextEquals("130%")
+            runOnIdle { width = 600.dp }
+            onNodeWithTag("settings_master_pane").assertIsDisplayed()
+            onNodeWithTag("settings_entry_appearance").assertIsSelected()
+            onNodeWithTag("settings_entry_ai").assertDoesNotExist()
+            onNodeWithTag("settings_font_scale_value").assertTextEquals("130%")
+            captureSettings("settings-600-flyme-light", onNodeWithTag("settings_screen"))
+            onNodeWithTag("settings_font_scale_reset").performClick()
+            runOnIdle {
+                width = 840.dp
+                search = resolveSettingsSearchEntries(SettingsSearchPlatform.ANDROID, index = index)
+            }
+            onNodeWithTag("settings_search_button").performClick()
+            onNodeWithTag("settings_search_input").performTextInput("翻译")
+            onNodeWithTag("settings_search_empty").assertIsDisplayed()
+            onNodeWithTag("settings_search_input").performTextReplacement("字大小")
+            onNodeWithTag("settings_search_result_appearance.fontSizeScale").performClick()
+            onNodeWithTag("settings_search_view").assertDoesNotExist()
+            runOnIdle { width = 599.dp }
+            onNodeWithTag("settings_master_pane").assertDoesNotExist()
+            onNodeWithTag("settings_font_scale_value").assertTextEquals("100%")
+            onNodeWithTag("settings_back_button").performClick()
+            onNodeWithTag("settings_root_view").assertIsDisplayed()
+            runOnIdle { assertEquals(0, exits) }
+            onNodeWithTag("settings_back_button").performClick()
+            runOnIdle { assertEquals(1, exits) }
+        }
+    }
+
+    @Test fun advancedEditorKeepsCustomEndpointAndSavesOnlySelectedModels() {
+        runDesktopComposeUiTest(width = 600, height = 820) {
+            val options = SettingsOptions(aiProtocols = listOf(Choice("openai", "对话"), Choice("responses", "响应")))
+            val preset = ProviderItem(
+                id = "demo",
+                name = "Demo",
+                baseUrl = "https://example.org/v1",
+                protocolBaseUrls = mapOf("openai" to "https://example.org/v1", "responses" to "https://example.test/v1")
+            )
+            val initial = ProviderForm(id = "first", name = "Demo", baseUrl = preset.baseUrl, presetId = preset.id)
+            var draft by mutableStateOf(initial)
+            var remote by mutableStateOf(emptyList<String>())
+            var saved: ProviderForm? = null
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT, ReaderPalette.EDITORIAL) {
+                    ProviderEditor(
+                        options = options,
+                        family = ProviderFamily.AI,
+                        presets = listOf(preset),
+                        draft = draft,
+                        initialDraft = initial,
+                        status = ProviderEditorStatus(
+                            loading = false,
+                            loadError = null,
+                            isEditing = true,
+                            isDirty = draft != initial,
+                            hasSavedKey = true,
+                            isTencent = false,
+                            baseUrlError = null,
+                            baseUrlChangedWithSavedKey = initial.baseUrl != draft.baseUrl,
+                            idError = null,
+                            modelMissing = false,
+                            testing = false,
+                            testPassed = false,
+                            testFailure = null,
+                            canTest = draft.models.isNotEmpty(),
+                            fetchingModels = false,
+                            remoteModelsFailure = null,
+                            saving = false,
+                            saveError = null,
+                            canSave = true
+                        ),
+                        remoteModels = remote,
+                        providerHost = { it.removePrefix("https://") },
+                        onDraftChange = { draft = it },
+                        onSelectPresetForCreate = {},
+                        onTestConnection = {},
+                        onFetchRemoteModels = { remote = listOf("speech", "Translate-A") },
+                        onSave = { saved = draft },
+                        onBack = {},
+                        onOpenKeyPage = {},
+                        credentials = {}
+                    )
+                }
+            }
+            onNodeWithTag("provider_advanced").performClick()
+            onNodeWithTag("provider_field_id").assertIsNotEnabled()
+            onNodeWithTag("provider_ai_protocol_picker").performScrollTo().performClick()
+            onNodeWithText("响应").performClick()
+            onNodeWithTag("provider_field_base_url").assertTextContains("https://example.test/v1")
+            onNodeWithTag("provider_field_base_url").performTextReplacement("https://example.com/v1")
+            onNodeWithTag("provider_ai_protocol_picker").performClick()
+            onNodeWithText("对话").performClick()
+            onNodeWithTag("provider_field_base_url").assertTextContains("https://example.com/v1")
+            onNodeWithTag("provider_test_button").assertIsNotEnabled()
+            onNodeWithTag("provider_custom_model_input").performScrollTo().performTextInput("manual")
+            onNodeWithTag("provider_custom_model_add").performClick()
+            onNodeWithTag("provider_fetch_models_button").performScrollTo().performClick()
+            onNodeWithTag("provider_remote_model_filter").performScrollTo().performTextInput("trans")
+            onNodeWithText("speech").assertDoesNotExist()
+            onNodeWithTag("provider_test_button").performScrollTo().assertIsEnabled()
+            onNodeWithText("Translate-A").performScrollTo().assertIsDisplayed().performClick()
+            runOnIdle { assertEquals(listOf("manual", "Translate-A"), draft.models) }
+            onNodeWithContentDescription("移除 manual").performScrollTo().performClick()
+            onNodeWithTag("provider_test_button").performScrollTo().assertIsEnabled()
+            captureSettings("editor-600-editorial-light")
+            onNodeWithTag("provider_save_button").performClick()
+            runOnIdle {
+                assertEquals("https://example.com/v1", saved?.baseUrl)
+                assertEquals(listOf("Translate-A"), saved?.models)
+            }
+        }
+    }
+
     @Test fun presetRowsKeepLogoSwitchMenuAndEditActionsSeparate() {
         runDesktopComposeUiTest(width = 360, height = 640) {
             val presets = listOf(
@@ -52,15 +281,17 @@ class SettingsRenderingTest {
                         family = ProviderFamily.AI,
                         providers = providers,
                         presets = presets,
-                        providerHost = { it.removePrefix("https://") },
-                        onToggleEnabled = { item, enabled ->
-                            providers = providers.toMutableList().apply {
-                                this[indexOf(item)] = item.copy(enabled = enabled)
-                            }
-                        },
-                        onEditProvider = { edited = it },
-                        onAddFromPreset = {},
-                        onDeleteProvider = { deleted = it.id },
+                        actions = ProviderActions(
+                            providerHost = { it.removePrefix("https://") },
+                            onToggleEnabled = { _, item, enabled ->
+                                providers = providers.toMutableList().apply {
+                                    this[indexOf(item)] = item.copy(enabled = enabled)
+                                }
+                            },
+                            onEditProvider = { _, id -> edited = id },
+                            onAddFromPreset = { _, _ -> },
+                            onDeleteProvider = { _, item -> deleted = item.id }
+                        ),
                         modifier = Modifier.padding(BiliScriptTheme.pageGutter)
                     )
                 }
@@ -224,13 +455,13 @@ class SettingsRenderingTest {
             var scale by mutableStateOf(ReaderFontScale.range.last)
             setContent {
                 SampleTheme(mode, palette, scale) {
-                    Column(
-                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
-                    ) {
-                        ThemeSettings(mode, palette, { mode = it }, { palette = it })
-                        ReadingScaleSettings(scale, { scale = it })
-                    }
+                    AppearancePreferences(
+                        settings = MobileSettings(readerTheme = mode, readerPalette = palette, readerFontSizeScale = scale),
+                        onModeChange = { mode = it },
+                        onPaletteChange = { palette = it },
+                        onScaleChange = { scale = it },
+                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter)
+                    )
                 }
             }
             onNodeWithText("系统").performClick()
@@ -248,9 +479,9 @@ class SettingsRenderingTest {
         }
     }
 
-    private fun ComposeUiTest.captureSettings(name: String) {
+    private fun ComposeUiTest.captureSettings(name: String, node: SemanticsNodeInteraction = onRoot()) {
         val file = File("build/reports/settings-screenshots/$name.png")
         file.parentFile.mkdirs()
-        assertTrue(ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file))
+        assertTrue(ImageIO.write(node.captureToImage().toAwtImage(), "png", file))
     }
 }

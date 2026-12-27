@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +44,37 @@ import com.biliscript.mobile.theme.readerPaletteOptions
 import com.biliscript.mobile.theme.readingPreviewStyle
 import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlin.math.roundToInt
+
+@Composable
+internal fun AppearancePreferences(
+    settings: MobileSettings,
+    onModeChange: (ReaderThemeMode) -> Unit,
+    onPaletteChange: (ReaderPalette) -> Unit,
+    onScaleChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    readingFont: @Composable () -> Unit = {},
+    additionalSettings: @Composable () -> Unit = {}
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings_panel_appearance"),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
+    ) {
+        ThemeSettings(
+            mode = settings.readerTheme,
+            palette = settings.readerPalette,
+            onModeChange = onModeChange,
+            onPaletteChange = onPaletteChange
+        )
+        readingFont()
+        ReadingScaleSettings(
+            percent = settings.readerFontSizeScale,
+            onChange = onScaleChange
+        )
+        additionalSettings()
+    }
+}
 
 @Composable
 internal fun ThemeSettings(

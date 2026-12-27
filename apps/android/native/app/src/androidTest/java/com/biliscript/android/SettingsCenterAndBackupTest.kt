@@ -113,6 +113,7 @@ import java.io.File
 import java.security.KeyStore
 import java.util.UUID
 import com.biliscript.android.model.toInput
+import com.biliscript.mobile.settings.ProviderForm
 
 @RunWith(AndroidJUnit4::class)
 class SettingsCenterAndBackupTest {
@@ -1094,10 +1095,12 @@ class SettingsCenterAndBackupTest {
         assertFalse(JSONObject(packedNoApp).has("appId"))
 
         val partialTencentDraft = ProviderEditorDraft(
-            id = "tencent-asr",
-            presetId = "tencent-asr",
-            type = "tencent-asr",
-            baseUrl = "https://asr.tencentcloudapi.com",
+            form = ProviderForm(
+                id = "tencent-asr",
+                presetId = "tencent-asr",
+                type = "tencent-asr",
+                baseUrl = "https://asr.tencentcloudapi.com"
+            ),
             tencentSecretId = "AKID_ONLY",
             tencentSecretKey = ""
         )
