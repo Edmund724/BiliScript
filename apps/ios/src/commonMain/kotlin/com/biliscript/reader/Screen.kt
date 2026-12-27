@@ -23,7 +23,20 @@ import com.biliscript.mobile.theme.*
 import com.biliscript.mobile.widgets.AnkiAction
 import com.biliscript.mobile.widgets.LocalWidgetHost
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+
+internal class ReaderSessionState(
+    val video: Video,
+    val reading: ReadingState?,
+    val scope: CoroutineScope
+) {
+    val tracks = video.tracks.toMutableStateList()
+    var active by mutableIntStateOf(0)
+    val chats = mutableMapOf<String, ChatState>()
+    var pendingTrack by mutableStateOf(reading?.preferred)
+    var showConversation by mutableStateOf(false)
+}
 
 @Composable
 internal fun ReaderApp(
@@ -38,17 +51,18 @@ internal fun ReaderApp(
     scale: ReadingScale? = null,
     prepared: Video? = null,
     reading: ReadingState? = null,
+    retained: ReaderSessionState? = null,
     onBack: (() -> Unit)? = null,
     onModels: (() -> Unit)? = null,
     sendAnki: (suspend (ReaderFile, AnkiAction) -> Unit)? = null,
     export: (suspend (Transcript, String) -> Unit)? = null,
     share: ((String) -> Unit)? = null
 ) {
-    var video by remember(reader, prepared) { mutableStateOf(prepared) }
+    var video by remember(reader, prepared, retained) { mutableStateOf(retained?.video ?: prepared) }
     var error by remember(reader) { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reader, attempt) {
-        if (prepared != null) return@LaunchedEffect
+    LaunchedEffect(reader, attempt, prepared, retained) {
+        if (retained != null || prepared != null) return@LaunchedEffect
         error = null
         try {
             video = reader.open()
@@ -81,7 +95,9 @@ internal fun ReaderApp(
                 LocalReadingFont provides { readingFont },
                 LocalWidgetHost provides remember(reader, sendAnki) { ReaderWidgets(reader, sendAnki) }
             ) {
-                Workspace(reader, clip, reading, onBack, onModels, export, copy, share)
+                val scope = rememberCoroutineScope()
+                val state = retained ?: remember(clip, reader, reading) { ReaderSessionState(clip, reading, scope) }
+                Workspace(reader, state, onBack, onModels, export, copy, share)
             }
         }
     }
@@ -90,22 +106,21 @@ internal fun ReaderApp(
 @Composable
 private fun Workspace(
     reader: Reader,
-    video: Video,
-    reading: ReadingState?,
+    state: ReaderSessionState,
     onBack: (() -> Unit)?,
     onModels: (() -> Unit)?,
     export: (suspend (Transcript, String) -> Unit)?,
     copy: (String) -> Unit,
     share: ((String) -> Unit)?
 ) {
-    val tracks = remember(video) { video.tracks.toMutableStateList() }
-    var active by remember(video) { mutableIntStateOf(0) }
-    val track = tracks[active]
+    val video = state.video
+    val reading = state.reading
+    val tracks = state.tracks
+    val track = tracks[state.active]
     val scope = rememberCoroutineScope()
-    val chats = remember(video, reader) { mutableMapOf<String, ChatState>() }
     val notes = reading?.notes(track)
     val elapsed = LocalElapsedRealtime.current
-    val chat = chats.getOrPut(track.code) { ChatState(reader, scope, track, notes, elapsed) }
+    val chat = state.chats.getOrPut(track.code) { ChatState(reader, state.scope, track, notes, elapsed) }
     val translation = chat.translation
     LaunchedEffect(translation, reader.translationProfile) { translation.configure() }
     val display = translation.display
@@ -114,7 +129,7 @@ private fun Workspace(
     val choices = remember(video) {
         video.tracks.map { BiliSegmentOption(it.code, it.label, it.code) }
     }
-    var jump by remember(track) { mutableStateOf<ReaderJump?>(null) }
+    var jump by remember(state) { mutableStateOf<ReaderJump?>(null) }
     val cost by reader.costPrompt.collectAsState()
     cost?.let { prompt ->
         AlertDialog(
@@ -135,13 +150,14 @@ private fun Workspace(
             trackError = "原字幕轨已不可用，请选择其他字幕轨。"
             return
         }
-        if (switching || exporting || chat.generating || target == active) return
+        if (switching || exporting || chat.generating || target == state.active) return
         switching = true
         trackError = null
         try {
             val next = tracks[target]
             if (next.cues.isEmpty()) tracks[target] = next.copy(cues = reader.loadTrack(code))
-            active = target
+            jump = null
+            state.active = target
             reading?.activate(tracks[target])
         } catch (e: CancellationException) {
             throw e
@@ -151,7 +167,16 @@ private fun Workspace(
             switching = false
         }
     }
-    LaunchedEffect(video, reading) { reading?.preferred?.let { switch(it) } }
+    LaunchedEffect(state, state.pendingTrack) {
+        val requested = state.pendingTrack ?: return@LaunchedEffect
+        switch(requested)
+        val restored = tracks[state.active]
+        if (state.showConversation && restored.code == requested) {
+            jump = ReaderJump(reading?.selected(restored) ?: 0, toChat = true)
+        }
+        state.pendingTrack = null
+        state.showConversation = false
+    }
 
     Column(Modifier.fillMaxSize()) {
         when {
