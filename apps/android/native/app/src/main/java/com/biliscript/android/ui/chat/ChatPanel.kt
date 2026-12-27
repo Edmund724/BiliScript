@@ -2,6 +2,7 @@ package com.biliscript.android.ui.chat
 
 import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.mobile.chat.GeneralChatEmpty
+import com.biliscript.mobile.chat.ChatCostGuardDialog
 import com.biliscript.mobile.chat.ChatMessages
 import com.biliscript.mobile.chat.ChatError
 import com.biliscript.mobile.chat.ChatUserMessageView
@@ -61,7 +62,6 @@ import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.mobile.markdown.isSafeMarkdownUrl
 import com.biliscript.android.ui.navigation.CtrlShortcut
 import com.biliscript.mobile.reader.AsrProgressBar
-import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.rememberBoundTextFieldState
@@ -277,13 +277,10 @@ internal fun ChatPanel(
         ChatTextAttachmentPreviewDialog(attachment = file, onDismiss = { previewTextAttachment = null })
     }
     if (!input.costGuardMessage.isNullOrBlank()) {
-        BiliConfirmDialog(
-            title = "费用确认",
+        ChatCostGuardDialog(
             message = input.costGuardMessage,
-            confirmLabel = "确认继续",
             onConfirm = input.onConfirmCostGuard,
-            onDismiss = input.onDismissCostGuard,
-            modifier = Modifier.testTag("chat_cost_guard_dialog")
+            onDismiss = input.onDismissCostGuard
         )
     }
 
