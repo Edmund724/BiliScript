@@ -8,6 +8,20 @@ import org.junit.Test
 class EngineTest {
     private fun List<Cue>.content() = joinToString("") { it.text }.replace(Regex("\\s+"), "")
 
+    @Test fun retryDoesNotInheritFirstReplyPause() = runBlocking {
+        withTimeout(30000) {
+            DesktopSession(pauseAfterFirstEvent()).use { host ->
+                val track = host.reader.open().tracks.first()
+                assertFalse(host.reader.ask("AI", track, 0) { host.reader.stop() })
+                assertEquals(1, host.replay.interrupted)
+                val answer = StringBuilder()
+                assertTrue(host.reader.ask("AI", track, 0) { answer.append(it) })
+                assertTrue(track.cues.first().text in answer)
+                assertTrue(host.replay.idle)
+            }
+        }
+    }
+
     @Test fun workerReadsBothTracksAndStreamsSelectedSubtitles() = runBlocking {
         withTimeout(30000) {
             DesktopSession { yield() }.use { host ->

@@ -12,15 +12,16 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
 // 首个 SSE 事件由两个字节块组成。等待 HTTP 取消信号，避免 UI 测试依赖模拟器速度。
-internal fun pauseAfterFirstEvent(): suspend () -> Unit {
+internal fun pauseAfterFirstEvent(): suspend (Int) -> Unit {
     var delivered = 0
-    return { if (delivered++ == 2) awaitCancellation() }
+    // 首段一到就停止时，第三次读取可能已经属于重试。
+    return { reply -> if (reply == 1 && delivered++ == 2) awaitCancellation() }
 }
 
 /** 用确定的应答代替视频站和推理服务。只在宿主 HTTP 接口分块，SSE 由现有 worker 解析。 */
 internal class Replay(
     private val asset: (String) -> String,
-    private val nextFrame: suspend () -> Unit
+    private val nextFrame: suspend (reply: Int) -> Unit
 ) {
     private val meta = asset("meta.json").asObject()
     val bvid = meta.string("sampleBvid")
@@ -50,6 +51,7 @@ internal class Replay(
         val closed = CompletableDeferred<Unit>()
     }
     private var serial = 0
+    private var replyNumber = 0
     private val requests = mutableMapOf<String,Response>()
     private var answer = ""
     private var trackCode = ""
@@ -85,6 +87,7 @@ internal class Replay(
     }
 
     private fun model(body: ByteArray): Response {
+        replyNumber++
         val request = body.decodeToString().asObject()
         check(request.getValue("stream").jsonPrimitive.boolean)
         messages = request.getValue("messages").jsonArray
@@ -132,7 +135,7 @@ internal class Replay(
         js.asyncFunction("__httpRead") { args ->
             val call = requests[args[0] as String] ?: return@asyncFunction null
             if (call.stream && call.chunks.isNotEmpty()) coroutineScope {
-                val pacing = launch { nextFrame() }
+                val pacing = launch { nextFrame(replyNumber) }
                 val signal = launch { call.closed.await(); pacing.cancel() }
                 pacing.join()
                 signal.cancel()
