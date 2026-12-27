@@ -6,19 +6,11 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import com.biliscript.mobile.theme.BiliScriptTypography
 import com.biliscript.mobile.theme.BiliType
+import com.biliscript.mobile.theme.miSansReadingFamily
 import java.io.File
 
-internal fun miSansReadingFamily(file: File): FontFamily {
-    fun face(weight: FontWeight, axis: Int) = Font(
-        file = file,
-        weight = weight,
-        variationSettings = FontVariation.Settings(FontVariation.weight(axis))
-    )
-    return FontFamily(
-        face(BiliType.regular, 330),
-        face(BiliType.emphasis, 380),
-        face(BiliType.strong, 520)
-    )
+internal fun miSansReadingFamily(file: File): FontFamily = miSansReadingFamily { weight, axis ->
+    Font(file = file, weight = weight, variationSettings = FontVariation.Settings(FontVariation.weight(axis)))
 }
 
 internal fun BiliScriptTypography.androidEmphasis() = material.copy(
