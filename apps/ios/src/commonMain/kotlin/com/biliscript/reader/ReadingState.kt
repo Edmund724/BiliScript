@@ -76,11 +76,7 @@ internal class TrackNotes(
         archive.read(clip, track.code)?.let { data ->
             try {
                 val record = data.asObject()
-                history = record.getValue("turns").jsonArray.map {
-                    val turn = it.jsonObject
-                    val at = turn.getValue("at").jsonPrimitive.double
-                    Turn(turn.string("question"), at, turn.string("answer"), turn.getValue("stopped").jsonPrimitive.boolean)
-                }
+                history = record.getValue("turns").jsonArray.map { it.jsonObject.turn() }
                 val times = record.getValue("marks").jsonArray
                 if (times.isNotEmpty()) {
                     val rows = track.cues.indices.associateBy { track.cues[it].from }
@@ -122,16 +118,7 @@ internal class TrackNotes(
     private fun persist(conversationChanged: Boolean) {
         val data = buildJsonObject {
             putJsonArray("marks") { marks.forEach { add(it) } }
-            putJsonArray("turns") {
-                history.forEach { turn ->
-                    addJsonObject {
-                        put("at", turn.seconds)
-                        put("question", turn.question)
-                        put("answer", turn.answer)
-                        put("stopped", turn.stopped)
-                    }
-                }
-            }
+            putJsonArray("turns") { history.forEach { add(it.record()) } }
         }
         val preview = history.lastOrNull()?.question.orEmpty().take(80)
         failed = !archive.save(clip, track.code, data.toString(), preview, conversationChanged)

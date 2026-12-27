@@ -139,10 +139,10 @@ class EngineTest {
             DesktopSession { yield() }.use { host ->
                 suspend fun checkTrack(track: Transcript) {
                     val previews = mutableListOf<String>()
-                    val result = checkNotNull(host.reader.summarize(track) { previews.add(it) })
+                    val result = checkNotNull(host.reader.summarize(track) { previews.add(it.text) })
                     assertTrue(previews.any { it.isNotEmpty() })
                     assertEquals("离线样本讨论了 AI 幻觉与核实信息的方法。", result.summary)
-                    assertEquals(listOf(0.0, 60.0), result.chapters.map { it.seconds })
+                    assertEquals(listOf(0.0, 60.0), result.chapters.map { it.timeSec })
                     assertEquals(listOf("如何识别幻觉？", "如何核实来源？"), result.questions)
                     assertTrue(host.reader.ask(result.questions.first(), track, 0, overview = result) {})
                     assertTrue(host.replay.messages.toString().contains("核实信息"))
@@ -261,7 +261,7 @@ class EngineTest {
                 assertFalse(host.reader.ask("AI", track, 0) { host.reader.stop() })
                 assertEquals(1, host.replay.interrupted)
                 val answer = StringBuilder()
-                assertTrue(host.reader.ask("AI", track, 0) { answer.append(it) })
+                assertTrue(host.reader.ask("AI", track, 0) { answer.append(it.data) })
                 assertTrue(track.cues.first().content in answer)
                 assertTrue(host.replay.idle)
             }
@@ -313,7 +313,7 @@ class EngineTest {
                 val parts = mutableListOf<String>()
                 val mid = mutableListOf<Boolean>()
                 assertTrue(host.reader.ask("AI",main,0) {
-                    parts += it
+                    parts += it.data
                     mid += host.replay.streaming
                 })
                 assertTrue(host.replay.messages.toString().contains("中文第1段"))
@@ -342,7 +342,7 @@ class EngineTest {
             }.use { host ->
                 val video = host.reader.open()
                 val parts = mutableListOf<String>()
-                val pending = async { host.reader.ask("AI",video.tracks.first(),0) { parts.add(it) } }
+                val pending = async { host.reader.ask("AI",video.tracks.first(),0) { parts.add(it.data) } }
                 entered.await()
                 host.reader.stop()
                 assertFalse(pending.await())
@@ -351,7 +351,7 @@ class EngineTest {
                 assertTrue(host.replay.idle)
                 gate.complete(Unit)
                 val english = video.tracks.last()
-                assertTrue(host.reader.ask("查看上下文",english,2) { parts.add(it) })
+                assertTrue(host.reader.ask("查看上下文",english,2) { parts.add(it.data) })
                 assertTrue(host.replay.messages.toString().contains("EN-1"))
                 assertTrue(parts.joinToString("").contains(english.cues[2].content))
                 assertTrue(host.replay.idle)

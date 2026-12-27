@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.chat.LocalElapsedRealtime
 import com.biliscript.mobile.chat.LocalStreamBoundaries
 import com.biliscript.mobile.chat.StreamBoundaries
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
@@ -103,7 +104,8 @@ private fun Workspace(
     val scope = rememberCoroutineScope()
     val chats = remember(video, reader) { mutableMapOf<String, ChatState>() }
     val notes = reading?.notes(track)
-    val chat = chats.getOrPut(track.code) { ChatState(reader, scope, track, notes) }
+    val elapsed = LocalElapsedRealtime.current
+    val chat = chats.getOrPut(track.code) { ChatState(reader, scope, track, notes, elapsed) }
     val translation = chat.translation
     LaunchedEffect(translation, reader.translationProfile) { translation.configure() }
     val display = translation.display
