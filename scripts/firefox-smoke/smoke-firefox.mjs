@@ -6,7 +6,9 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runDetachedReaderSmoke } from "./detached-reader-smoke.mjs";
+import { TABLE_VIEWER_CHANNEL_NAME, TABLE_VIEWER_HTML_PATH } from "../../apps/extension/src/shared/table-viewer-protocol.ts";
+import { waitFor } from "../browser-harness/harness.mjs";
+import { findAndClick, runDetachedReaderSmoke } from "./detached-reader-smoke.mjs";
 import { runYoutubeSmoke } from "./youtube-smoke.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -377,6 +379,51 @@ export async function waitForChromeExtensionReady(client, extensionId) {
   return result;
 }
 
+async function checkTableViewer(client) {
+  const source = await client.getWindowHandle();
+  const before = new Set(await client.getWindowHandles());
+  await client.executeSync(`
+    const channel = new BroadcastChannel(arguments[0]);
+    const owner = "firefox-smoke";
+    channel.onmessage = ({ data }) => {
+      if (data.owner !== owner) return;
+      if (data.type === "ready") {
+        channel.postMessage({
+          type: "render", owner, mode: "wrap", fontSizeScale: 100, reduceTransparency: false,
+          html: "<table><thead><tr><th>章节</th></tr></thead><tbody><tr><td>运镜</td></tr></tbody></table>"
+        });
+      } else if (data.type === "mode") {
+        window.__tableMode = data.mode;
+        channel.close();
+      }
+    };
+    browser.windows.create({ type: "popup", url: browser.runtime.getURL(arguments[1]) + "?owner=" + owner });
+  `, [TABLE_VIEWER_CHANNEL_NAME, TABLE_VIEWER_HTML_PATH]);
+  const handle = await waitFor("Firefox 表格独立窗口", async () =>
+    (await client.getWindowHandles()).find(id => !before.has(id)));
+  await client.send("WebDriver:SwitchToWindow", { handle, focus: true });
+  const selector = '[data-table-display-mode="scroll"]';
+  await waitFor("表格加载并命中横滚按钮", () => client.executeSync(`
+    const button = document.querySelector(arguments[0]);
+    const rect = button?.getBoundingClientRect();
+    return document.querySelector('td')?.textContent.includes("运镜") &&
+      document.querySelector('[aria-checked="true"]')?.dataset.tableDisplayMode === "wrap" &&
+      rect?.width > 0 && rect.height > 0 && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  `, [selector]));
+  await findAndClick(client, selector, "table-scroll");
+  const height = await waitFor("横滚滑块对齐", () => client.executeSync(`
+    const target = document.querySelector('[data-table-display-mode="scroll"][aria-checked="true"]')?.getBoundingClientRect();
+    const pill = document.querySelector(".biliscript-seg-indicator");
+    const rect = pill.getBoundingClientRect();
+    return target && getComputedStyle(pill).visibility === "visible" && rect.height > 0 &&
+      Math.abs(rect.left - target.left) < 1 && Math.abs(rect.width - target.width) < 1 && target.height;
+  `));
+  await client.send("WebDriver:CloseWindow", {});
+  await client.send("WebDriver:SwitchToWindow", { handle: source, focus: true });
+  const mode = await waitFor("Firefox 表格模式回写", () => client.executeSync("return window.__tableMode;"));
+  return { name: "table-viewer-segmented-control", ok: mode === "scroll" && height === 32, detail: { mode, height } };
+}
+
 async function runExtensionChecksInContent(client, expectedVersion) {
   await client.setContext("content");
 
@@ -706,6 +753,7 @@ async function runExtensionChecksInContent(client, expectedVersion) {
     }
   });
 
+  coreSuite.results.push(await checkTableViewer(client));
   return coreSuite;
 }
 

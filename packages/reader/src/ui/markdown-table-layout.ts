@@ -1,5 +1,6 @@
 import type { ReaderTableDisplay } from "@biliscript/core/settings/defaults";
 import { isHtmlElement, isTagElement } from "../shared/cross-doc.js";
+import { attachSegmentedControl } from "./segmented-control.js";
 
 export const TABLE_SHELL_CLASS = "biliscript-md-table";
 const TABLE_SCROLL_CLASS = "biliscript-md-table-scroll";
@@ -52,7 +53,7 @@ export interface TableShellController {
   readonly shell: HTMLElement;
   readonly table: HTMLTableElement;
   readonly scroll: HTMLElement;
-  readonly modeGroups: HTMLElement[];
+  syncMode?: (mode: ReaderTableDisplay) => void;
   readonly abort: AbortController;
   overrideMode: ReaderTableDisplay | null;
   onLocalModeChange?: (mode: ReaderTableDisplay) => void;
@@ -335,7 +336,7 @@ function effectiveDisplay(controller: TableShellController): ReaderTableDisplay 
 export function createModeGroup(doc: Document): HTMLElement {
   const group = doc.createElement("div");
   group.className = TABLE_MODE_GROUP_CLASS;
-  group.setAttribute("role", "group");
+  group.setAttribute("role", "radiogroup");
   group.setAttribute("aria-label", "表格显示方式");
   for (const option of TABLE_MODE_OPTIONS) {
     const button = doc.createElement("button");
@@ -345,31 +346,43 @@ export function createModeGroup(doc: Document): HTMLElement {
     button.textContent = option.label;
     button.title = option.title;
     button.setAttribute("aria-label", option.ariaLabel);
-    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("role", "radio");
     group.appendChild(button);
   }
   return group;
 }
 
-function syncModeGroup(group: HTMLElement, activeMode: ReaderTableDisplay): void {
-  for (const button of Array.from(group.querySelectorAll("button"))) {
-    const pressed = button.dataset.tableDisplayMode === activeMode;
-    const next = pressed ? "true" : "false";
-    if (button.getAttribute("aria-pressed") !== next) {
-      button.setAttribute("aria-pressed", next);
-    }
-  }
-}
-
 function bindModeGroup(controller: TableShellController, group: HTMLElement): void {
-  controller.modeGroups.push(group);
-  for (const button of Array.from(group.querySelectorAll("button"))) {
-    button.addEventListener("click", () => {
-      const mode = normalizeTableDisplay(button.dataset.tableDisplayMode);
-      setControllerOverride(controller, mode, true);
-    }, { signal: controller.abort.signal });
+  const buttons = Array.from(group.querySelectorAll("button"));
+  const { signal } = controller.abort;
+  const select = (index: number, moveFocus: boolean) => {
+    const button = buttons[index];
+    if (!button) return;
+    setControllerOverride(controller, normalizeTableDisplay(button.dataset.tableDisplayMode), true);
+    if (moveFocus) button.focus({ preventScroll: true });
+  };
+  const syncButtons = (mode: ReaderTableDisplay) => {
+    for (const button of buttons) {
+      const selected = button.dataset.tableDisplayMode === mode;
+      button.setAttribute("aria-checked", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    }
+  };
+  syncButtons(effectiveDisplay(controller));
+  const control = attachSegmentedControl({
+    tablist: group,
+    getTabs: () => buttons,
+    getActiveIndex: () => buttons.findIndex(button => button.tabIndex === 0),
+    onSelect: (index, { moveFocus }) => select(index, moveFocus)
+  });
+  for (const [index, button] of buttons.entries()) {
+    button.addEventListener("click", () => select(index, false), { signal });
   }
-  syncModeGroup(group, effectiveDisplay(controller));
+  controller.syncMode = (mode) => {
+    syncButtons(mode);
+    control.sync();
+  };
+  signal.addEventListener("abort", () => control.destroy(), { once: true });
 }
 
 function updateScrollState(controller: TableShellController, layout: TableLayoutKind): void {
@@ -414,8 +427,8 @@ function applyController(controller: TableShellController): void {
   const effectiveMode = effectiveDisplay(controller);
   const layout = chooseTableLayout(controller.table, controller.shell, effectiveMode);
   const nextLayout = layout.kind;
-  for (const group of controller.modeGroups) {
-    syncModeGroup(group, effectiveMode);
+  if (controller.effectiveMode !== null && controller.effectiveMode !== effectiveMode) {
+    controller.syncMode?.(effectiveMode);
   }
   if (controller.layout !== nextLayout || controller.effectiveMode !== effectiveMode) {
     controller.layout = nextLayout;
@@ -517,7 +530,6 @@ export function mountTableShell(table: HTMLTableElement, options: TableShellOpti
     shell,
     table,
     scroll,
-    modeGroups: [],
     abort: new AbortCtor(),
     overrideMode: options.initialMode ?? null,
     layout: null,
@@ -621,7 +633,6 @@ export function mountMarkdownTableViewer(
     const group = createModeGroup(doc);
     options.toolbarContainer.replaceChildren(group);
     bindModeGroup(controller, group);
-    syncModeGroup(group, effectiveDisplay(controller));
   }
   return {
     setMode(mode) {

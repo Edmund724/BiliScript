@@ -7214,6 +7214,7 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 }
 
 .markdown-body .biliscript-md-table-tools .biliscript-md-table-mode-group {
+  --pill-track-bg: transparent;
   margin-inline-end: var(--bs-gap-related);
 }
 
@@ -7222,35 +7223,46 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 }
 
 .biliscript-md-table-mode-group {
+  --pill-pad-x: calc(var(--biliscript-space-xs) / 2);
+  --pill-gap: 0px;
   position: relative;
+  isolation: isolate;
+  flex: none;
   display: inline-grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  padding: 0;
+  grid-auto-columns: 1fr;
+  padding-inline: var(--pill-pad-x);
+  border-radius: var(--biliscript-radius-pill);
+  background: var(--pill-track-bg);
+  outline: 1px solid var(--pill-track-border);
+  outline-offset: -1px;
+  touch-action: pan-y;
+  user-select: none;
 }
 
-.biliscript-md-table-mode-group::before {
-  content: "";
+.biliscript-md-table-mode-group > .biliscript-seg-indicator {
   position: absolute;
-  inset: auto 0 var(--biliscript-space-xs);
-  height: 2px;
-  grid-column: 1 / 2;
-  clip-path: inset(0 28% round var(--biliscript-radius-pill));
-  background: var(--biliscript-reader-accent);
+  inset: var(--pill-pad-x) auto var(--pill-pad-x) 0;
+  width: calc((100% - 2 * var(--pill-pad-x)) / 3);
+  transform: translateX(var(--pill-pad-x));
+  border-radius: var(--biliscript-radius-pill);
+  background: var(--pill-indicator-glass-bg);
   pointer-events: none;
-  transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
 }
 
-.biliscript-md-table-mode-group:has(> :nth-child(2)[aria-pressed="true"])::before {
-  transform: translateX(100%);
+.biliscript-md-table-mode-group > .biliscript-seg-glass {
+  position: absolute;
+  z-index: var(--biliscript-z-raised-3);
+  opacity: 0;
+  pointer-events: none;
 }
 
-.biliscript-md-table-mode-group:has(> :nth-child(3)[aria-pressed="true"])::before {
-  transform: translateX(200%);
+.biliscript-md-table-mode-group[data-seg-gl-active="1"] > .biliscript-seg-indicator {
+  visibility: hidden;
 }
 
-:is(html[data-biliscript-panel-resizing="1"], #biliscript-reading-view[data-biliscript-script-resizing="1"]) .biliscript-md-table-mode-group::before {
-  transition: none;
+.biliscript-md-table-mode-group[data-seg-gl-active="1"] > .biliscript-seg-glass {
+  opacity: 1;
 }
 
 .biliscript-md-table-mode-btn,
@@ -7276,8 +7288,14 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 .biliscript-md-table-mode-btn {
   position: relative;
   min-width: var(--table-button-size);
-  font-size: var(--biliscript-font-size-sm);
+  color: var(--pill-text);
+  font-size: var(--pill-font-size);
+  font-weight: 500;
   padding: 0 var(--biliscript-space-sm);
+}
+
+.biliscript-md-table-mode-group[data-seg-dragging="1"] .biliscript-md-table-mode-btn {
+  cursor: grabbing;
 }
 
 .biliscript-md-table-expand,
@@ -7287,16 +7305,16 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   flex: 0 0 auto;
 }
 
-.biliscript-md-table-mode-btn:not([aria-pressed="true"]):hover,
 .biliscript-md-table-expand:hover,
 .biliscript-md-table-dialog-close:hover {
   color: var(--biliscript-reader-text);
   background: var(--biliscript-reader-fill-hover, var(--biliscript-reader-surface-2));
 }
 
-.biliscript-md-table-mode-btn[aria-pressed="true"] {
-  color: var(--biliscript-reader-text);
-  font-weight: 500;
+.biliscript-md-table-mode-group:not([data-seg-dragging]) .biliscript-md-table-mode-btn[aria-checked="true"],
+.biliscript-md-table-mode-btn.is-seg-preview,
+.biliscript-md-table-mode-btn:hover {
+  color: var(--pill-active-text);
 }
 
 .biliscript-md-table-mode-btn:focus-visible,
@@ -7433,7 +7451,6 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
 
 @media (prefers-reduced-motion: reduce) {
   dialog.biliscript-md-table-dialog::backdrop,
-  .biliscript-md-table-mode-group::before,
   .biliscript-md-table-mode-btn,
   .biliscript-md-table-expand,
   .biliscript-md-table-dialog-close {
@@ -7447,17 +7464,17 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
     box-shadow: none;
   }
 
-  .biliscript-md-table-mode-group::before {
+  .biliscript-md-table-mode-group > .biliscript-seg-indicator {
     display: none;
   }
 
-  .biliscript-md-table-mode-group .biliscript-md-table-mode-btn[aria-pressed="true"] {
+  .biliscript-md-table-mode-group .biliscript-md-table-mode-btn[aria-checked="true"] {
     forced-color-adjust: none;
     color: HighlightText;
     background: Highlight;
   }
 
-  #biliscript-reading-view .biliscript-md-table-tools button[aria-pressed="true"]:focus-visible {
+  #biliscript-reading-view .biliscript-md-table-tools button[aria-checked="true"]:focus-visible {
     outline-color: HighlightText;
     outline-offset: -4px;
   }

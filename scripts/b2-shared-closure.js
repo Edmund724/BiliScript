@@ -398,7 +398,7 @@ async function computeCoreAndSharedModules({
   subtitleEntries,
   appEntries,
   liveEntries,
-  onboardingEntries,
+  pageEntries,
   excludeModules = new Set(),
   extensionRoot,
   targetPlatform,
@@ -413,11 +413,11 @@ async function computeCoreAndSharedModules({
     targetDefine,
     plugins,
   };
-  const [buttonsSet, subtitleSet, appSet, onbSet, liveSet] = await Promise.all([
+  const [buttonsSet, subtitleSet, appSet, pageSet, liveSet] = await Promise.all([
     collectStaticInputs({ entries: buttonsEntries, ...probeCommon }),
     collectStaticInputs({ entries: subtitleEntries, ...probeCommon }),
     collectStaticInputs({ entries: appEntries, ...probeCommon }),
-    collectStaticInputs({ entries: onboardingEntries, ...probeCommon }),
+    collectStaticInputs({ entries: pageEntries, ...probeCommon }),
     targetPlatform !== "firefox"
       ? collectStaticInputs({ entries: liveEntries, ...probeCommon })
       : Promise.resolve(new Set()),
@@ -431,7 +431,7 @@ async function computeCoreAndSharedModules({
       }
     }
   }
-  for (const m of onbSet) {
+  for (const m of pageSet) {
     if (appSet.has(m) && !excludeModules.has(m)) {
       if (targetPlatform === "firefox" && m.startsWith("live/")) continue;
       rawShared.add(m);
@@ -459,7 +459,7 @@ async function computeCoreAndSharedModules({
     buttonsSet,
     subtitleSet,
     appSet,
-    onbSet,
+    pageSet,
     liveSet,
   };
 }

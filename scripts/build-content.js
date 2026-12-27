@@ -1067,6 +1067,8 @@ function assertCrossGroupDuplicateGuard(groupResults) {
   return true;
 }
 
+const SHARED_PAGE_ENTRIES = ["entry/onboarding-entry.ts", "entry/table-viewer-entry.ts"];
+
 async function computeCurrentCoreAndShared() {
   const excludeSet = new Set(RESIDENT_RT_EXPORTS.map((item) => item.id));
   return await computeCoreAndSharedModules({
@@ -1074,7 +1076,7 @@ async function computeCurrentCoreAndShared() {
     subtitleEntries: ACTIVE_GROUPS["g-subtitle"].entries,
     appEntries: ACTIVE_GROUPS["g-app"].entries,
     liveEntries: ALL_GROUPS["g-live-room"].entries,
-    onboardingEntries: ["entry/onboarding-entry.ts"],
+    pageEntries: SHARED_PAGE_ENTRIES,
     excludeModules: excludeSet,
     extensionRoot,
     targetPlatform,
@@ -1087,15 +1089,15 @@ async function computeCurrentCoreAndShared() {
   });
 }
 
-function computeCoreExportsMap({ coreModules, buttonsSet, subtitleSet, appSet, onbSet, liveSet }) {
+function computeCoreExportsMap({ coreModules, buttonsSet, subtitleSet, appSet, pageSet, liveSet }) {
   const coreSet = new Set(coreModules);
   const allConsumerFiles = new Set([
     ...buttonsSet,
     ...subtitleSet,
     ...appSet,
-    ...onbSet,
+    ...pageSet,
     ...liveSet,
-    "entry/onboarding-entry.ts",
+    ...SHARED_PAGE_ENTRIES,
     "entry/side-panel-entry.ts",
   ]);
   const consumerFiles = [...allConsumerFiles].filter((m) => !coreSet.has(m));
@@ -1508,7 +1510,7 @@ async function expandCoreAndSharedByActualBundles(closure, initialCoreExportsMap
         closure.appSet.has(id) ||
         closure.buttonsSet.has(id) ||
         closure.subtitleSet.has(id) ||
-        closure.onbSet.has(id) ||
+        closure.pageSet.has(id) ||
         closure.liveSet.has(id)
       ) {
         coreSet.add(id);
@@ -1547,7 +1549,7 @@ async function expandCoreAndSharedByActualBundles(closure, initialCoreExportsMap
       ) {
         continue;
       }
-      if (closure.appSet.has(id) || closure.onbSet.has(id) || closure.liveSet.has(id)) {
+      if (closure.appSet.has(id) || closure.pageSet.has(id) || closure.liveSet.has(id)) {
         sharedSet.add(id);
       }
     }
@@ -1607,6 +1609,7 @@ module.exports = {
   createDynamicGroupBridgePlugin,
   findContentReadableStreamViolations,
   RESIDENT_RT_EXPORTS,
+  SHARED_PAGE_ENTRIES,
   ALL_GROUPS,
   rewriteDynamicImportsInJs,
 };

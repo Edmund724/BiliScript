@@ -787,12 +787,12 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   function handlePointerDown(event: PointerEvent): void {
     if (destroyed || event.button !== 0) return;
     if (!isElementNode(event.target)) return;
-    const hitTab = event.target.closest<HTMLButtonElement>('[role="tab"]');
-    if (!hitTab || !tablist.contains(hitTab)) return;
+    const hitTab = event.target.closest("button");
+    if (!hitTab) return;
 
     const m = measure();
     metrics = m;
-    if (!m || m.tabs.length <= 1) return;
+    if (!m || m.tabs.length <= 1 || !m.tabs.includes(hitTab)) return;
 
     if (!initializedPosition) {
       const activeIdx = resolveClampedActiveIndex(m.tabs.length);
@@ -996,7 +996,10 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   function handleKeyDown(event: KeyboardEvent): void {
     if (!enableKeyboard || destroyed) return;
     const key = event.key;
-    if (key !== "ArrowRight" && key !== "ArrowLeft" && key !== "Home" && key !== "End") {
+    const radio = tablist.getAttribute("role") === "radiogroup";
+    const next = key === "ArrowRight" || (radio && key === "ArrowDown");
+    const previous = key === "ArrowLeft" || (radio && key === "ArrowUp");
+    if (!next && !previous && key !== "Home" && key !== "End") {
       return;
     }
     const tabs = getVisibleTabs();
@@ -1004,9 +1007,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
     const activeIdx = resolveClampedActiveIndex(tabs.length);
     let nextIndex = activeIdx;
-    if (key === "ArrowRight") {
+    if (next) {
       nextIndex = (activeIdx + 1) % tabs.length;
-    } else if (key === "ArrowLeft") {
+    } else if (previous) {
       nextIndex = (activeIdx - 1 + tabs.length) % tabs.length;
     } else if (key === "Home") {
       nextIndex = 0;

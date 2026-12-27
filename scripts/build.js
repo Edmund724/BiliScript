@@ -19,6 +19,7 @@ const {
   sourcemap,
   createDynamicGroupBridgePlugin,
   RESIDENT_RT_EXPORTS,
+  SHARED_PAGE_ENTRIES,
   ALL_GROUPS,
   rewriteDynamicImportsInJs,
 } = require("./build-content.js");
@@ -273,7 +274,7 @@ function toCanonicalAbsPath(rawPath) {
   }
 }
 
-function createOnboardingSharedPlugin(coreModuleMap, sharedModuleMap) {
+function createSharedPagePlugin(coreModuleMap, sharedModuleMap) {
   function resolveCandidates(resolveDir, importPath) {
     const resolved = path.resolve(resolveDir, importPath);
     const candidates = [resolved];
@@ -307,18 +308,18 @@ function createOnboardingSharedPlugin(coreModuleMap, sharedModuleMap) {
     return undefined;
   }
   return {
-    name: "b2-onboarding-shared-sync",
+    name: "b2-page-shared-sync",
     setup(buildApi) {
       buildApi.onResolve({ filter: /^\.\.?\// }, (args) =>
         matchSharedCandidates(resolveCandidates(args.resolveDir, args.path), args.kind)
       );
       buildApi.onResolve({ filter: /^@biliscript\/(?:core|reader)(?:\/|$)/ }, async (args) => {
-        if (args.pluginData?.b2OnboardingResolved) return undefined;
+        if (args.pluginData?.b2PageResolved) return undefined;
         const resolved = await buildApi.resolve(args.path, {
           resolveDir: args.resolveDir,
           kind: args.kind,
           importer: args.importer,
-          pluginData: { b2OnboardingResolved: true },
+          pluginData: { b2PageResolved: true },
         });
         if (!resolved.path) return undefined;
         return matchSharedCandidates([toCanonicalAbsPath(resolved.path)], args.kind);
@@ -369,11 +370,11 @@ function readModuleCacheMap(cacheFileName) {
   );
 }
 
-function onboardingOptions() {
+function sharedPageOptions() {
   const coreModuleMap = readModuleCacheMap(".b2-core-modules.json");
   const sharedModuleMap = readModuleCacheMap(".b2-shared-modules.json");
   return {
-    entryPoints: [path.join(extensionRoot, "entry/onboarding-entry.ts")],
+    entryPoints: SHARED_PAGE_ENTRIES.map(entry => path.join(extensionRoot, entry)),
     outbase: extensionRoot,
     outdir: distDir,
     bundle: true,
@@ -387,7 +388,7 @@ function onboardingOptions() {
     define: targetDefine,
     metafile: true,
     logLevel: "warning",
-    plugins: [localImportGuard, createOnboardingSharedPlugin(coreModuleMap, sharedModuleMap)],
+    plugins: [localImportGuard, createSharedPagePlugin(coreModuleMap, sharedModuleMap)],
   };
 }
 
@@ -582,25 +583,6 @@ function offscreenOptions() {
     format: "esm",
     charset: "utf8",
     chunkNames: "entry/offscreen-chunks/[name]-[hash]",
-    platform: "browser",
-    minify: true,
-    sourcemap,
-    target: esbuildTarget,
-    define: targetDefine,
-    metafile: true,
-    logLevel: "warning",
-    plugins: [localImportGuard],
-  };
-}
-
-function tableViewerOptions() {
-  return {
-    entryPoints: [path.join(extensionRoot, "entry/table-viewer-entry.ts")],
-    outfile: path.join(distDir, "entry", "table-viewer-entry.js"),
-    bundle: true,
-    splitting: false,
-    format: "iife",
-    charset: "utf8",
     platform: "browser",
     minify: true,
     sourcemap,
@@ -1157,10 +1139,9 @@ async function main() {
     restJsOptions(),
     offscreenOptions(),
     cssOptions(),
-    onboardingOptions(),
+    sharedPageOptions(),
     ...classicContentScriptsOptions(),
     sidePanelOptions(),
-    tableViewerOptions(),
   ];
   const esbuildContexts = watchMode
     ? await Promise.all(jobOptions.map((opts) => context({ ...opts, plugins: [...opts.plugins, watchRebuildLog] })))

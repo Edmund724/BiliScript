@@ -50,10 +50,43 @@ async function dispatchRealClick(cdp, x, y) {
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
 }
 
-async function checkToolbarTab(cdp, label) {
-  const tab = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 };
-  await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...tab });
-  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...tab });
+async function buttonCenter(cdp, selector) {
+  return waitFor(`按钮中心命中 ${selector}`, () => cdp.evaluate(`(() => {
+    const button = document.querySelector(${JSON.stringify(selector)});
+    const rect = button.getBoundingClientRect();
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    return rect.width > 0 && rect.height > 0 && button.contains(hit) && { x, y };
+  })()`), { timeoutMs: 3000 });
+}
+
+async function waitForTableMode(cdp, roots, mode) {
+  return waitFor(`表格分段滑块对齐 ${mode}`, async () => {
+    const groups = await cdp.evaluate(`${JSON.stringify(roots)}.map(selector => {
+      const group = document.querySelector(selector + " .biliscript-md-table-mode-group");
+      const selected = group.querySelector('[role="radio"][aria-checked="true"]');
+      const indicator = group.querySelector(".biliscript-seg-indicator");
+      const target = selected.getBoundingClientRect();
+      const rect = indicator.getBoundingClientRect();
+      return {
+        selector, mode: selected.dataset.tableDisplayMode, height: group.offsetHeight,
+        dx: rect.left - target.left, dw: rect.width - target.width, glass: group.dataset.segGlActive, visible: document.visibilityState,
+        single: group.querySelectorAll('[aria-checked="true"], [tabindex="0"]').length === 1 && selected.tabIndex === 0,
+        aligned: getComputedStyle(indicator).visibility === "visible" && rect.height > 0 &&
+          Math.abs(rect.left - target.left) < 1 && Math.abs(rect.width - target.width) < 1
+      };
+    })`);
+    if (!groups.every(group => group.mode === mode && group.single && group.aligned)) {
+      throw new Error(JSON.stringify(groups));
+    }
+    return groups;
+  }, { timeoutMs: 3000 });
+}
+
+async function checkToolbarFocus(cdp, label, key = "Tab") {
+  const input = { key, code: key, windowsVirtualKeyCode: { Tab: 9, ArrowRight: 39 }[key] };
+  await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...input });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...input });
   const focus = await cdp.evaluate(`(() => {
     const button = document.querySelector("#fixture .biliscript-md-table-tools button:focus-visible");
     if (!button) return null;
@@ -62,12 +95,12 @@ async function checkToolbarTab(cdp, label) {
     const shell = button.closest(".biliscript-md-table").getBoundingClientRect();
     const clearance = Math.min(rect.top - shell.top, shell.right - rect.right,
       shell.bottom - rect.bottom, rect.left - shell.left);
-    return { label: button.textContent.trim() || button.ariaLabel, clearance,
+    return { label: button.textContent.trim() || button.ariaLabel, clearance, checked: button.ariaChecked,
       width: parseFloat(style.outlineWidth), offset: parseFloat(style.outlineOffset) };
   })()`);
   record({
     name: `表格工具栏「${label}」的键盘焦点环不被裁切`,
-    ok: focus?.label === label && focus.width > 0 && focus.width + focus.offset <= focus.clearance,
+    ok: focus?.label === label && focus.checked !== "false" && focus.width > 0 && focus.width + focus.offset <= focus.clearance,
     focus
   });
 }
@@ -194,23 +227,23 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
         tdVertical: getComputedStyle(firstTd).verticalAlign,
         role: scroll.getAttribute("role"),
         tabindex: scroll.getAttribute("tabindex"),
-        pressedMode: shell.querySelector('[data-table-display-mode="${mode}"]').getAttribute("aria-pressed"),
+        checkedMode: shell.querySelector('[aria-checked="true"]')?.dataset.tableDisplayMode,
         labelText: label?.textContent || ""
       };
     })()`);
     const noHScroll = r.scrollWidth <= r.scrollClient + 1 && r.tableWidth <= r.shellWidth + 1;
-    const ok = r.layout === expectedLayout && noHScroll && r.pressedMode === "true" &&
+    const ok = r.layout === expectedLayout && noHScroll && r.checkedMode === mode &&
       (expectedLayout !== "cards" || (r.theadDisplay === "none" && r.labelDisplay === "block" && r.labelFontSize >= 12 && r.labelText === "维度")) &&
       (expectedLayout !== "wrap" || (r.tdVertical === "top" && r.role === null && r.tabindex === null));
     record({ name: `文本宽表 width=${width} mode=${mode}`, ok, detail: `layout=${r.layout} table=${r.tableWidth.toFixed(1)} shell=${r.shellWidth} scrollW=${r.scrollWidth}`, ...r });
     if (width === 360 && mode === "auto") {
       await screenshot(cdp, path.join(out, "text-table-360-cards.png"));
-      await checkToolbarTab(cdp, "自动");
+      await checkToolbarFocus(cdp, "自动");
       await screenshot(cdp, path.join(out, "table-focus-auto.png"));
-      await checkToolbarTab(cdp, "换行");
-      await checkToolbarTab(cdp, "横滚");
-      await checkToolbarTab(cdp, "复制表格 Markdown 源码");
-      await checkToolbarTab(cdp, "展开表格");
+      await checkToolbarFocus(cdp, "换行", "ArrowRight");
+      await checkToolbarFocus(cdp, "横滚", "ArrowRight");
+      await checkToolbarFocus(cdp, "复制表格 Markdown 源码");
+      await checkToolbarFocus(cdp, "展开表格");
       await screenshot(cdp, path.join(out, "table-focus-expand.png"));
     }
   }
@@ -330,19 +363,14 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     ...contentWidthResult
   });
 
-  const dialogOpenInfo = await cdp.evaluate(`(() => {
+  const hostPointerEvents = await cdp.evaluate(`(() => {
     const view = document.getElementById("biliscript-reading-view");
-    view.style.width = "360px";
     view.dataset.biliscriptTableDisplay = "scroll";
-    const shell = window.__renderTableFixture(${JSON.stringify(wideTextMd)}, 360);
-    const expand = shell.querySelector(".biliscript-md-table-expand");
-    const r = expand.getBoundingClientRect();
-    return {
-      hostPointerEvents: getComputedStyle(view).pointerEvents,
-      expandCenter: { x: r.left + r.width / 2, y: r.top + r.height / 2 }
-    };
+    window.__renderTableFixture(${JSON.stringify(wideTextMd)}, 360);
+    return getComputedStyle(view).pointerEvents;
   })()`);
-  await dispatchRealClick(cdp, dialogOpenInfo.expandCenter.x, dialogOpenInfo.expandCenter.y);
+  const expandCenter = await buttonCenter(cdp, "#fixture .biliscript-md-table-expand");
+  await dispatchRealClick(cdp, expandCenter.x, expandCenter.y);
   await cdp.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
 
   const dialogMetrics = await cdp.evaluate(`(() => {
@@ -398,12 +426,11 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
   })()`);
 
   const shortMd = "| 级别 | 做法 | 判定标志 |\n| --- | --- | --- |\n| L1 | 搜索 | 完成 |";
-  const shortExpand = await cdp.evaluate(`(() => {
+  await cdp.evaluate(`(() => {
     document.getElementById("biliscript-reading-view").dataset.biliscriptTableDisplay = "auto";
-    const shell = window.__renderTableFixture(${JSON.stringify(shortMd)}, 360);
-    const r = shell.querySelector(".biliscript-md-table-expand").getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    window.__renderTableFixture(${JSON.stringify(shortMd)}, 360);
   })()`);
+  const shortExpand = await buttonCenter(cdp, "#fixture .biliscript-md-table-expand");
   await dispatchRealClick(cdp, shortExpand.x, shortExpand.y);
   await cdp.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
   const backdropPoint = await cdp.evaluate(`(() => {
@@ -421,31 +448,19 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     ...backdropPoint
   });
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
-  const scrollPoint = await cdp.evaluate(`(() => {
-    const button = document.querySelector('dialog.biliscript-md-table-dialog [data-table-display-mode="scroll"]');
-    const rect = button.getBoundingClientRect();
-    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-    return { x, y, hit: button.contains(document.elementFromPoint(x, y)) };
-  })()`);
-  await dispatchRealClick(cdp, scrollPoint.x, scrollPoint.y);
-  const slides = await cdp.evaluate(`["#fixture", "dialog.biliscript-md-table-dialog"].map(selector => {
-    const group = document.querySelector(selector + " .biliscript-md-table-mode-group");
-    const target = group.querySelector('[aria-pressed="true"]').getBoundingClientRect();
-    const animation = group.getAnimations({ subtree: true }).find(a => a.transitionProperty === "transform");
-    if (!animation) return { selector, ok: false };
-    const position = () => new DOMMatrixReadOnly(getComputedStyle(group, "::before").transform).m41;
-    animation.pause();
-    animation.currentTime = animation.effect.getTiming().duration / 4;
-    const mid = position();
-    animation.finish();
-    const end = position();
-    const goal = target.left - group.getBoundingClientRect().left;
-    return { selector, mid, end, goal, ok: mid > 0 && mid < goal && Math.abs(end - goal) < 1 };
-  })`);
+  const roots = ["#fixture", "dialog.biliscript-md-table-dialog"];
+  const initial = await waitForTableMode(cdp, roots, "auto");
+  const autoPoint = await buttonCenter(cdp, 'dialog.biliscript-md-table-dialog [data-table-display-mode="auto"]');
+  const scrollPoint = await buttonCenter(cdp, 'dialog.biliscript-md-table-dialog [data-table-display-mode="scroll"]');
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...autoPoint, button: "left", buttons: 1, clickCount: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...scrollPoint, button: "left", buttons: 1 });
+  const preview = await cdp.evaluate(`document.querySelector('dialog .is-seg-preview')?.dataset.tableDisplayMode`);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...scrollPoint, button: "left", clickCount: 1 });
+  const slides = await waitForTableMode(cdp, roots, "scroll");
   record({
-    name: "表格弹窗切到横滚时，弹窗和正文的选中下划线同步滑动",
-    ok: scrollPoint.hit && slides.every(slide => slide.ok),
-    slides
+    name: "弹窗从自动拖到横滚，正文与弹窗的分段滑块同步对齐选项",
+    ok: preview === "scroll" && slides.every(group => group.height === 32),
+    initial, preview, slides
   });
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await dispatchRealClick(cdp, backdropPoint.x, backdropPoint.y);
@@ -454,10 +469,9 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
 
   const tallRows = Array.from({ length: 30 }, (_, i) => `| 项目 ${i + 1} | 关键过程记录第 ${i + 1} 行内容用于验证长表格滚动 | 学到什么与结局说明 ${i + 1} |`).join("\n");
   const tallMd = `| 产品 | 关键过程 | 学到什么 / 结局 |\n| --- | --- | --- |\n${tallRows}`;
-  await cdp.evaluate(`(() => {
-    const shell = window.__renderTableFixture(${JSON.stringify(tallMd)}, 360);
-    shell.querySelector(".biliscript-md-table-expand").click();
-  })()`);
+  await cdp.evaluate(`void window.__renderTableFixture(${JSON.stringify(tallMd)}, 360)`);
+  const tallExpand = await buttonCenter(cdp, "#fixture .biliscript-md-table-expand");
+  await dispatchRealClick(cdp, tallExpand.x, tallExpand.y);
   const tallDialogCheck = await waitFor("长表 dialog 覆盖滚动条挂载", async () => {
     return cdp.evaluate(`(() => {
       const dialog = document.querySelector("dialog.biliscript-md-table-dialog");
@@ -488,7 +502,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
   const verticalCenterDiff = Math.abs(dialogMetrics.card.top - (dialogMetrics.vh - dialogMetrics.card.bottom));
   const horizontalCenterDiff = Math.abs(dialogMetrics.card.left - (dialogMetrics.vw - dialogMetrics.card.right));
   const dialogOk =
-    dialogOpenInfo.hostPointerEvents === "none" &&
+    hostPointerEvents === "none" &&
     dialogMetrics.opened === true &&
     dialogMetrics.dialogPointerEvents === "auto" &&
     dialogMetrics.scrollBtnHit === true &&
@@ -513,7 +527,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
   record({
     name: "页内表格 dialog 真实鼠标命中/居中自适应高度/遮罩关闭与长表滚动",
     ok: dialogOk,
-    hostPointerEvents: dialogOpenInfo.hostPointerEvents,
+    hostPointerEvents,
     dialogMetrics,
     verticalCenterDiff,
     horizontalCenterDiff,
@@ -671,6 +685,8 @@ if (!process.exitCode) {
     ctx.cdps.push(viewerCdp);
     await viewerCdp.send("Runtime.enable");
     await viewerCdp.send("Page.enable");
+    await viewerCdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await viewerCdp.send("Page.bringToFront");
 
     const openResult = await waitFor("openSidePanelTableViewer 返回 true", async () => {
       const done = await cdp.evaluate("window.__openViewerDone === true");
@@ -685,13 +701,17 @@ if (!process.exitCode) {
       return viewerCdp.evaluate(`(async () => {
         const w = await chrome.windows.getCurrent();
         const table = document.querySelector("#biliscriptTableViewerBody table");
-        return w.state === "fullscreen" && table ? { state: w.state, width: window.innerWidth, height: window.innerHeight, windowId: w.id } : { state: w.state, width: window.innerWidth, hasTable: Boolean(table) };
+        return w.state === "fullscreen" && table ? { state: w.state, width: window.innerWidth, height: window.innerHeight, windowId: w.id } : null;
       })()`).catch(() => null);
     }, { timeoutMs: 15000 });
 
+    const viewerRoots = [".biliscript-table-viewer-toolbar"];
+    await waitForTableMode(viewerCdp, viewerRoots, "wrap");
     await screenshot(viewerCdp, path.join(out, "native-viewer-window-fullscreen.png"));
 
-    await viewerCdp.evaluate(`document.querySelector('.biliscript-table-viewer-toolbar [data-table-display-mode="scroll"]').click()`);
+    const scrollPoint = await buttonCenter(viewerCdp, '.biliscript-table-viewer-toolbar [data-table-display-mode="scroll"]');
+    await dispatchRealClick(viewerCdp, scrollPoint.x, scrollPoint.y);
+    const [viewerMode] = await waitForTableMode(viewerCdp, viewerRoots, "scroll");
     const modeSynced = await waitFor("查看窗口模式回写源页", async () => {
       const modes = await cdp.evaluate("window.__viewerModes");
       return modes.includes("scroll") ? modes : null;
@@ -719,7 +739,7 @@ if (!process.exitCode) {
 
     const winBeforeEsc = viewerState.windowId;
     await cdp.evaluate(`chrome.windows.update(${winBeforeEsc}, { focused: true }).then(() => true)`);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await waitForTableMode(viewerCdp, viewerRoots, "auto");
     await viewerCdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 }).catch(() => {});
     await viewerCdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 }).catch(() => {});
 
@@ -783,6 +803,8 @@ if (!process.exitCode) {
       openResult === true &&
       viewerState.state === "fullscreen" &&
       viewerState.width >= 1000 &&
+      viewerMode.height === 32 &&
+      sourceOverrideApplied === "scroll" &&
       reuseResult.length === 1 &&
       (escOutcome.exists === false || (escOutcome.exists === true && escOutcome.state !== "fullscreen" && closedAfterExitFullscreen === true)) &&
       survivesSourceClose === true &&
