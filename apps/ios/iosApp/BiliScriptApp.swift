@@ -13,7 +13,7 @@ struct BiliScriptApp: App {
 
 private struct ReaderController: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
-        IosReaderKt.readerViewController()
+        IosReaderKt.readerViewController(entry: AppleBridge(), archive: Library(), sharedLink: nil)
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {}

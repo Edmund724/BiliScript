@@ -21,7 +21,8 @@ from pathlib import Path
 import json, sys
 
 devices = json.loads(Path(sys.argv[1]).read_text())
-target = Path("iosApp/Deployment.xcconfig").read_text().split("=")[1].strip()
+target = next(line.split("=")[1].strip() for line in Path("iosApp/Deployment.xcconfig").read_text().splitlines()
+              if line.startswith("IPHONEOS_DEPLOYMENT_TARGET"))
 def version(text):
     return tuple(int(v) for v in text.split("."))
 
@@ -60,8 +61,8 @@ import json, sys
 
 report = Path(sys.argv[1])
 summary = json.loads((report / "summary.json").read_text())
-if summary.get("passedTests") != 2 or summary.get("totalTestCount") != 2:
-    sys.exit(f"两项界面测试未全部通过，请检查 {report / 'summary.json'}")
+if summary.get("passedTests") != 9 or summary.get("totalTestCount") != 9:
+    sys.exit(f"9 项验收测试未全部通过，请检查 {report / 'summary.json'}")
 images = [p for p in (report / "screenshots").rglob("*")
           if p.suffix.lower() in (".png", ".jpeg", ".jpg", ".heic") and p.stat().st_size]
 if len(images) < 3:

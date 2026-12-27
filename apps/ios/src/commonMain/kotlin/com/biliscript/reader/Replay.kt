@@ -15,6 +15,7 @@ import kotlinx.serialization.json.*
 // 首个 SSE 事件由两个字节块组成。等待 HTTP 取消信号，避免 UI 测试依赖模拟器速度。
 internal fun pauseAfterFirstEvent(): suspend (Int) -> Unit {
     var delivered = 0
+    // 首段一到就停止时，第三次读取可能已经属于重试。
     return { reply -> if (reply == 1 && delivered++ == 2) awaitCancellation() }
 }
 
@@ -22,7 +23,9 @@ internal fun pauseAfterFirstEvent(): suspend (Int) -> Unit {
 internal class Replay(
     private val asset: (String) -> String,
     private val nextFrame: suspend (reply: Int) -> Unit
-) {
+) : ReaderSource {
+    override var model: ChatModel? = ChatModel("https://service.test/v1", "fixture-model", "fixture")
+    override val link get() = "https://www.bilibili.com/video/" + bvid
     private val meta = asset("meta.json").asObject()
     val bvid = meta.string("sampleBvid")
     val duration = meta.getValue("sampleDuration").jsonPrimitive.double
@@ -60,9 +63,9 @@ internal class Replay(
     var interrupted = 0
         private set
     val streaming get() = requests.values.any { it.replyNumber != null && it.chunks.isNotEmpty() }
-    val idle get() = requests.isEmpty()
+    override val idle get() = requests.isEmpty()
 
-    fun loadSource() = asset("biliscript-core.js")
+    override fun loadSource() = asset("biliscript-core.js")
 
     fun prepare(question: String, track: Transcript, index: Int) {
         messages = JsonArray(emptyList())
@@ -86,15 +89,47 @@ internal class Replay(
         }
     }
 
+    fun prepareOverview(track: Transcript) {
+        trackCode = track.code
+        answer = """
+            {"summary":"离线样本讨论了 AI 幻觉与核实信息的方法。","chapters":[
+                {"title":"AI 幻觉","timestamp":"0:00","timestampSeconds":0,"summary":"模型可能生成错误信息。"},
+                {"title":"核实信息","timestamp":"1:00","timestampSeconds":60,"summary":"需要核对原始来源。"}
+            ],"questions":["如何识别幻觉？","如何核实来源？"]}
+        """.trimIndent()
+    }
+
     private fun model(body: ByteArray): Response {
         val request = body.decodeToString().asObject()
-        check(request.getValue("stream").jsonPrimitive.boolean)
+        if (request["stream"]?.jsonPrimitive?.boolean != true) {
+            check(request.getValue("messages").jsonArray.last().jsonObject.string("content") == "ping")
+            if (request.string("model") == "gpt-5.1") {
+                check("max_tokens" !in request && request.getValue("max_completion_tokens").jsonPrimitive.int == 1)
+            }
+            if (request.string("model") == "html-page") return jsonResponse("<html>Welcome</html>")
+            if (request.string("model") == "error-page") return jsonResponse("""{"error":"bad endpoint"}""")
+            return jsonResponse("""{"choices":[{"message":{"role":"assistant","content":"ok"}}]}""")
+        }
         messages = request.getValue("messages").jsonArray
-        val marker = if (trackCode == "zh") "中文第1段" else "EN-1"
-        check(marker in messages.toString()) { "请求未包含所选字幕轨" }
+        val content = messages.last().jsonObject.string("content")
+        val translation = messages.first().jsonObject.string("content").contains("\"translation\"")
+        val response = if (translation) {
+            buildJsonArray {
+                for (item in Json.parseToJsonElement(content).jsonArray) {
+                    addJsonObject {
+                        put("id", item.jsonObject.string("id"))
+                        put("translation", "示例译文 " + item.jsonObject.string("id"))
+                    }
+                }
+            }.toString()
+        } else {
+            val marker = if (trackCode == "zh") "中文第1段" else "EN-1"
+            check(marker in messages.toString()) { "请求未包含所选字幕轨" }
+            answer
+        }
         val chunks = ArrayDeque<ByteArray>()
         // 将每条数据帧拆开，包含多字节字符内部的切分点。
-        for (part in answer.chunked(4)) {
+        for (part in response.chunked(if (translation) 256 else 4)) {
             val delta = JsonPrimitive(part).toString()
             val data = ("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":" +
                 delta + "},\"finish_reason\":null}]}\n\n").encodeToByteArray()
@@ -116,14 +151,22 @@ internal class Replay(
             "walkthrough-fixture/" in path -> bodies.getValue(path.substringAfterLast("/").removeSuffix(".json")).toString()
             else -> """{"code":-404}"""
         }
-        return Response(ArrayDeque(listOf(data.encodeToByteArray())), null)
+        return jsonResponse(data)
     }
 
-    fun bind(js: QuickJs) {
+    private fun jsonResponse(data: String) = Response(ArrayDeque(listOf(data.encodeToByteArray())), null)
+
+    override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
         js.function("__httpReserve") { (++serial).toString() }
         js.asyncFunction("__httpOpen") { args ->
             val url = (args[1] as String).asObject().string("url")
-            val reply = if (url.startsWith("https://service.test/")) model((args[2] as UByteArray).asByteArray()) else video(url)
+            val reply = if (url.startsWith("https://service.test/") && url.endsWith("/models")) {
+                check(url == generationModel().modelsUrl)
+                jsonResponse("""{"data":[{"id":"model-a"},{"id":"model-b"},{"id":"fixture-secret"}]}""")
+            } else if (url.startsWith("https://service.test/")) {
+                check(url == generationModel().baseUrl + "/chat/completions")
+                model((args[2] as UByteArray).asByteArray())
+            } else video(url)
             requests[args[0] as String] = reply
             buildJsonObject {
                 put("url",url)

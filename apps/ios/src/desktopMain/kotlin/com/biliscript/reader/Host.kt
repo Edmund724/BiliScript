@@ -28,7 +28,7 @@ internal class DesktopSession(nextFrame: suspend (Int) -> Unit) : AutoCloseable 
     }
 }
 
-private fun installPlatform(js: QuickJs) {
+internal fun installPlatform(js: QuickJs) {
     js.function("__winterSegments") { args ->
         val text = args[0] as String
         val locale = Locale.forLanguageTag(args[1] as String)

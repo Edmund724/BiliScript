@@ -2,6 +2,7 @@ package com.biliscript.reader
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +14,10 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import com.biliscript.mobile.markdown.MarkdownView
+import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
+import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.widgets.LocalWidgetHost
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import java.io.File
@@ -107,6 +112,94 @@ class DesktopTest {
         }
     }
 
+    @Test fun selectedSubtitlesKeepDraftAndVideoOrder() {
+        val track = Transcript("zh", listOf(
+            Cue(7.9, 9.0, " 第一段 "), Cue(9.0, 12.0, "跳过"), Cue(12.0, 14.0, "末段")
+        ))
+        val video = Video("id", "测试", "", "https://www.bilibili.com/video/av42?from=x&p=2&t=9#test",
+            listOf(track), 15.0)
+        assertEquals("测试\n[0:07 - 0:14] 第一段\n末段\nhttps://www.bilibili.com/video/av42?p=2&t=7",
+            buildSubtitleQuoteDraft(video.clipKey, setOf(2, 0), track.cues) { it.end }?.share(video))
+        assertNull(buildSubtitleQuoteDraft(video.clipKey, emptySet(), track.cues) { it.end })
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                var clipboard = ""
+                setContent { DesktopContent(host.reader, copy = { clipboard = it }) }
+                waitFor("workspace")
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("question").performTextInput("请解释")
+                onNodeWithTag("reader-tab").performClick()
+                onNodeWithTag("subtitle_cue_body_0").performTouchInput { longClick() }
+                onNodeWithTag("reader_subtitles_list").performScrollToIndex(45)
+                onNodeWithTag("subtitle_cue_body_45").performClick()
+                onNodeWithTag("subtitle_selection_count").assertTextEquals("连选 · 已选 46 条")
+                onNodeWithTag("subtitle_action_copy").performClick()
+                assertTrue(clipboard.contains("中文第1段"))
+                onNodeWithTag("subtitle_action_copy_url").performClick()
+                assertTrue(clipboard.endsWith("t=0"))
+                onNodeWithTag("subtitle_action_ask_ai").performClick()
+                onNodeWithTag("question").assertTextContains("请解释", substring = true)
+                onNodeWithTag("question").assertTextContains("[0:00", substring = true)
+                onNodeWithTag("answer-0").assertDoesNotExist()
+                onNodeWithTag("reader-tab").performClick()
+                onNodeWithTag("subtitle_selection_count").assertDoesNotExist()
+                onNodeWithTag("subtitle_cue_body_0").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test fun workerClipsBecomeClickableAfterTheMarkdownFenceCloses() {
+        DesktopSession { yield() }.use { host ->
+            val samples = File("../../tests/fixtures/native-widgets/widget-contract.json").readText().asObject()
+            val cards = ReaderWidgets(host.reader)
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                var streaming by mutableStateOf(true)
+                var jumped = -1.0
+                val open = "~~~biliscript-clips\n" + samples.string("clips")
+                setContent {
+                    SampleTheme {
+                        CompositionLocalProvider(LocalWidgetHost provides cards) {
+                            MarkdownView(
+                                if (streaming) open else open + "\n~~~",
+                                isStreaming = streaming, onJumpToTime = { jumped = it }
+                            )
+                        }
+                    }
+                }
+                onNodeWithTag("widget_clip_item_0").assertDoesNotExist()
+                runOnIdle { streaming = false }
+                waitFor("widget_clip_item_0")
+                onNodeWithTag("widget_clip_item_0").performClick()
+                assertEquals(70.0, jumped, 0.001)
+            }
+        }
+    }
+
+    @Test fun chapterJumpKeepsTheSummaryAndFeedsAFollowUp() {
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                setContent { DesktopContent(host.reader) }
+                waitFor("workspace")
+                onNodeWithTag("reader_subtitle_search").performTextInput("AI")
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("summarize").performClick()
+                waitFor("summary-text")
+                onNodeWithTag("summary-text").assertTextContains("AI 幻觉", substring = true)
+                onNodeWithTag("chapter-1").performScrollTo().performClick()
+                waitFor("reader_subtitle_search")
+                onNodeWithTag("reader-tab").assertIsSelected()
+                onNodeWithTag("subtitle_search_match_count").assertDoesNotExist()
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("selected").assert(!hasText("已选 0:00"))
+                onNodeWithTag("suggestion-0").performScrollTo().performClick()
+                waitFor("answer-0")
+                waitFor("send")
+                onNodeWithTag("answer-0").assertTextContains("幻觉", substring = true)
+                assertTrue(host.replay.messages.toString().contains("核实信息"))
+            }
+        }
+    }
+
     @Test fun phonePreservesStreamAndSelectionAcrossTabs() {
         val frames = Channel<Unit>(2)
         frames.trySend(Unit)
@@ -169,6 +262,70 @@ class DesktopTest {
                 onNodeWithTag("answer-0").assertTextContains("20 个阅读段",substring = true)
                 onNodeWithTag("question").performClick()
                 assertTrue(ImageIO.write(onRoot().captureToImage().toAwtImage(),"png",File("build/reader.png")))
+            }
+        }
+    }
+
+    @Test fun translationStaysWithItsTrackAndCanBeHidden() {
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                var clipboard = ""
+                setContent { DesktopContent(host.reader, copy = { clipboard = it }) }
+                waitFor("subtitle_translation_toggle")
+                onNodeWithTag("subtitle_translation_toggle").performClick()
+                waitFor("subtitle_language_switch")
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("示例译文", substring = true)
+                onNodeWithTag("subtitle_cue_body_0").performClick()
+                onNodeWithTag("subtitle_action_copy").performClick()
+                assertTrue(clipboard.startsWith("示例译文 "))
+                assertFalse(clipboard.contains("中文第1段"))
+                onNodeWithTag("en").performClick()
+                onNodeWithTag("subtitle_language_switch").assertDoesNotExist()
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("EN-1", substring = true)
+                onNodeWithTag("zh").performClick()
+                onNodeWithTag("translated").assertIsSelected()
+                onNodeWithTag("original").performClick()
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("中文第1段", substring = true)
+                onNodeWithTag("translated").performClick()
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("示例译文", substring = true)
+                onNodeWithTag("reader_subtitle_search").performTextInput("示例译文")
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("1/69")
+                onNodeWithTag("original").performClick()
+                onNodeWithTag("subtitle_search_no_match").assertExists()
+            }
+        }
+    }
+
+    private class BlockableStream {
+        @Volatile var block = false
+        val entered = CompletableDeferred<Unit>()
+
+        suspend fun read() {
+            if (!block) return yield()
+            entered.complete(Unit)
+            awaitCancellation()
+        }
+    }
+
+    @Test fun stoppingRetranslationKeepsTheLastCompleteTrack() {
+        val stream = BlockableStream()
+        DesktopSession { stream.read() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                setContent { DesktopContent(host.reader) }
+                waitFor("subtitle_translation_toggle")
+                onNodeWithTag("subtitle_translation_toggle").performClick()
+                waitFor("subtitle_language_switch")
+                stream.block = true
+                onNodeWithTag("reader-actions").performClick()
+                onNodeWithTag("subtitle_target_lang_picker").performClick()
+                onNodeWithTag("translate-ja").performClick()
+                waitUntil(timeoutMillis = 15000) { stream.entered.isCompleted }
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("示例译文", substring = true)
+                onNodeWithTag("stop-translation").performClick()
+                waitFor("subtitle_language_switch")
+                onNodeWithTag("translated").assertIsSelected()
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("示例译文", substring = true)
+                assertTrue(host.replay.idle)
             }
         }
     }

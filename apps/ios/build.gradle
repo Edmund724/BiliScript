@@ -1,6 +1,7 @@
 plugins {
     id 'org.jetbrains.kotlin.multiplatform' version '2.5.0'
     id 'org.jetbrains.kotlin.plugin.compose' version '2.5.0'
+    id 'org.jetbrains.kotlin.plugin.serialization' version '2.5.0'
 }
 // quickjs-kt 1.0.5 的两套静态库均指定了 iOS 18.5，保持 Kotlin 与 Xcode 的目标一致。
 def deployment = new Properties()

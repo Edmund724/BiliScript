@@ -1,8 +1,18 @@
 # BiliScript iOS 字幕阅读器
 
-工程使用 [共享移动界面](../../packages/mobile-ui/) 和 QuickJS，提供中英文字幕切换、搜索、上下文摘录、流式对话、停止和重试。明暗模式跟随系统。手机顶栏切换对话、字幕和语言，宽屏可拖动分栏。搜索在原列表中定位匹配项，切页保留选中字幕、草稿和正在接收的回答。
+工程使用 [共享移动界面](../../packages/mobile-ui/) 和 QuickJS，提供中英文字幕切换、搜索、上下文摘录、流式对话、停止和重试。明暗模式跟随系统。字幕页“字幕选项”和对话页的“字号”调整共享阅读字号，主应用与分享扩展分别保存在各自的用户偏好中。手机顶栏切换对话、字幕和语言，宽屏可拖动分栏。搜索在原列表中定位匹配项，切页保留选中字幕、草稿和正在接收的回答。
 
-当前运行离线样本。程序从应用资源加载与 Android 同源的 `biliscript-core.js`，调用 `prepareOpen`、`loadSubtitles`、`generate` 和 `abortGeneration`。宿主在内存提供合成字幕、存储和分块的 OpenAI 格式 SSE 应答。回答是关键词匹配和原文摘录。应用不连接 B 站或模型服务，无需 Cookie、模型密钥和 Apple 签名材料。
+在主应用粘贴视频链接或编号，或在系统分享菜单选择 BiliScript。阅读公开字幕时，宿主通过临时 URLSession 提供网络并调用同源 QuickJS worker。进入主应用的正式阅读页后，SQLite 书架按视频分 P 和轨道记录最近阅读、位置、标记和对话。点击正文选择一段，长按后点击另一段可连选范围。选段后可高亮、引用、复制和分享，支持系统朗读字幕、概览与完整回答。从最近移除保留书架内容。确认删除时会清除该视频的本机记录。直接转发和扩展内阅读不建立书架历史。
+
+在“模型”添加 OpenAI 兼容服务的 HTTPS 地址、模型名与密钥。切换或删除模型时，主应用和分享扩展使用同一组本机钥匙串记录。编辑已保存的地址需重填密钥。获取模型与测试连接使用独立的 QuickJS 会话，测试会向指定服务发出请求。开启高费用确认后，当前任务达到核心估算阈值时须先确认，每次确认仅用于该任务。
+
+字幕页点“翻译”可按原轨逐句翻译，点“字幕选项”选择目标语言。费用确认开启时先确认整轨翻译。译文仅在当前视频、轨道和模型会话内缓存。切换原文、译文后，搜索、复制、引用和导出使用屏幕上的轨道。
+
+在字幕页点“字幕选项”可分享带时间戳的总结提示词，或导出 SRT、VTT、TXT。导出使用当前轨道的全部字幕，搜索范围不影响文件内容。系统分享面板完成或取消后清理临时目录。对话中的互动卡片由同一个 worker 解析，可分享 Anki 卡片或保存到文件。
+
+对话区可以生成概览、定位章节并继续追问，使用的是当前轨道的字幕。会将请求所需内容发送给当前配置的模型。书架按视频、轨道和字幕版本保存概览，刷新中断时仍可查看原有完整结果。
+
+使用“打开离线双语样本”或启动参数 `-OfflineSample` 运行测试素材。样本在内存中提供合成字幕、存储和分块 SSE 应答，不连接 B 站或模型服务。切换字幕轨会保留各轨的对话。
 
 ## 从 Git 检出后构建
 
@@ -19,10 +29,12 @@ bash apps/ios/verify-ios.sh
 
 脚本从仓库源码生成样本资源并链接 `iosArm64` 调试框架，再新建专用模拟器，使用共享 scheme `BiliScript` 构建并运行 `ReaderTests`。结束时只清理本次创建的设备。结果位于 `apps/ios/build/reports/ios.*/`，包括 Xcode 日志、`Reader.xcresult` 和截图。正常结果应同时满足下列条件。
 
+- 系统分享链接解析保留分 P，非法链接在发给 AI 和阅读入口都被拒绝。
+- 用隔离的模拟器钥匙串记录验证模型添加、切换、修改和删除。离线概览支持从第二章跳回字幕，再用推荐问题追问。
 - 中文 69 个阅读段，检索 AI 命中 20 段。对话返回相应字幕，再次请求上下文能收到完整回答。
 - 英文 51 个阅读段，选中第二段显示 0:09。停止后可重试，回答包含所选轨道的 `EN-5`。
 
-手动调试时先运行 `node apps/ios/prepare.mjs`，再打开 `apps/ios/iosApp/BiliScript.xcodeproj`，选择 BiliScript 和 iPhone 模拟器。Xcode 构建阶段调用 `embedAndSignAppleFrameworkForXcode` 生成静态框架。部署版本由 `iosApp/Deployment.xcconfig` 统一提供，按 quickjs-kt 1.0.5 的预编译库设为 18.5。Bundle ID 仅用于样本。
+手动调试时先运行 `node apps/ios/prepare.mjs`，再打开 `apps/ios/iosApp/BiliScript.xcodeproj`，选择 BiliScript 和 iPhone 模拟器。Xcode 构建阶段调用 `embedAndSignAppleFrameworkForXcode` 生成静态框架。部署版本由 `iosApp/Deployment.xcconfig` 统一提供，按 quickjs-kt 1.0.5 的预编译库设为 18.5。Bundle ID 仅用于样本。真机联调需同时设置主应用和分享扩展的签名，使用同一开发团队与钥匙串访问组。模拟器以独立记录测试，不验证两目标间的真机钥匙串授权。
 
 ## 在 Windows 上构建和复测
 
@@ -37,8 +49,8 @@ Set-Location apps/ios
 
 ## 目录
 
-- `src/commonMain` 负责将共享阅读器连接到离线样本，管理分轨对话、QuickJS 串行求值、流式事件、UTF-8 分块解码和内存存储。
-- `src/iosMain` 提供 UIKit 入口、应用包资源读取、Foundation URL 解析和 Apple 分词器。
-- `iosApp` 负责 SwiftUI 入口、Xcode 工程和界面验收。
+- `src/commonMain` 负责将共享阅读器连接到公开视频和离线样本，管理分轨对话、QuickJS 串行求值、流式事件、UTF-8 分块解码和内存存储。
+- `src/iosMain` 提供 UIKit 入口、URLSession 端口、应用包资源读取、Foundation URL 解析和 Apple 分词器。
+- `iosApp` 负责系统入口、分享扩展、链接提取、SQLite 书架、Xcode 工程和界面验收。
 - `src/desktopMain` 与 `src/desktopTest` 用于 Windows 预览和回归。
 - `prepare.mjs` 只读打包 `apps/android/src/core-worker/index.ts` 及其依赖，并复制 `tests/fixtures/bilibili/bilingual-walkthrough` 下的合成样本和仓库图标。生成的 `sample/` 不提交。

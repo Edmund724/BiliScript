@@ -1,0 +1,194 @@
+import BiliScriptKit
+import SQLite3
+import Foundation
+
+// 只有主应用进入阅读页时才记录。直接分享和扩展内的临时对话不创建历史。
+final class Library: NSObject, VideoArchive {
+    private(set) var videos: [LibraryItem] = []
+    var error: String?
+    private var database: OpaquePointer?
+
+    override init() {
+        super.init()
+        do {
+            let files = FileManager.default
+            var directory = try files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                          appropriateFor: nil, create: true).appendingPathComponent("Reader")
+            try files.createDirectory(at: directory, withIntermediateDirectories: true)
+            var resources = URLResourceValues()
+            resources.isExcludedFromBackup = true
+            try directory.setResourceValues(resources)
+            let path = directory.appendingPathComponent("Library.sqlite").path
+            let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
+            guard sqlite3_open_v2(path, &database, flags, nil) == SQLITE_OK else { throw DatabaseError.unavailable }
+            try execute("PRAGMA foreign_keys = ON")
+            try execute("""
+                CREATE TABLE IF NOT EXISTS videos (
+                    id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, url TEXT NOT NULL,
+                    visited REAL NOT NULL, favorite INTEGER NOT NULL DEFAULT 0, recent INTEGER NOT NULL DEFAULT 1
+                )
+                """)
+            try execute("""
+                CREATE TABLE IF NOT EXISTS positions (
+                    clip TEXT REFERENCES videos(id) ON DELETE CASCADE, track TEXT NOT NULL,
+                    seconds REAL NOT NULL, updated REAL NOT NULL, PRIMARY KEY(clip, track)
+                )
+                """)
+            try execute("""
+                CREATE TABLE IF NOT EXISTS notes (
+                    clip TEXT REFERENCES videos(id) ON DELETE CASCADE, track TEXT NOT NULL,
+                    body TEXT NOT NULL, preview TEXT NOT NULL, updated REAL NOT NULL,
+                    PRIMARY KEY(clip, track)
+                )
+                """)
+            try execute("""
+                CREATE TABLE IF NOT EXISTS overviews (
+                    clip TEXT REFERENCES videos(id) ON DELETE CASCADE, track TEXT NOT NULL,
+                    revision TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(clip, track)
+                )
+                """)
+            refresh()
+        } catch {
+            self.error = "无法打开本机书架。"
+        }
+    }
+
+    deinit { sqlite3_close(database) }
+
+    private enum DatabaseError: Error { case unavailable }
+
+    private func execute(_ sql: String, _ params: [String] = [], row: ((OpaquePointer) -> Void)? = nil) throws {
+        var statement: OpaquePointer?
+        guard let database, sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK,
+              let statement else { throw DatabaseError.unavailable }
+        defer { sqlite3_finalize(statement) }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        for (offset, value) in params.enumerated() {
+            guard sqlite3_bind_text(statement, Int32(offset + 1), value, -1, transient) == SQLITE_OK else {
+                throw DatabaseError.unavailable
+            }
+        }
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW: row?(statement)
+            case SQLITE_DONE: return
+            default: throw DatabaseError.unavailable
+            }
+        }
+    }
+
+    private func value(_ sql: String, _ params: [String]) throws -> String? {
+        var result: String?
+        try execute(sql, params) { result = String(cString: sqlite3_column_text($0, 0)) }
+        return result
+    }
+
+    func visit(clip: String, title: String, author: String, url: String) -> String? {
+        do {
+            try execute("""
+                INSERT INTO videos(id, title, author, url, visited) VALUES(?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET title=excluded.title, author=excluded.author,
+                    url=excluded.url, visited=excluded.visited, recent=1
+                """, [clip, title, author, url, String(Date().timeIntervalSince1970)])
+            return try value("""
+                SELECT json_group_array(json_object('track',track,'seconds',seconds)) FROM
+                    (SELECT track, seconds FROM positions WHERE clip=? ORDER BY updated DESC)
+                """, [clip])
+        } catch {
+            self.error = "无法记录最近阅读。"
+            return nil
+        }
+    }
+
+    func select(clip: String, track: String, seconds: Double) {
+        do {
+            try execute("""
+                INSERT INTO positions(clip, track, seconds, updated) VALUES(?, ?, ?, ?)
+                ON CONFLICT(clip, track) DO UPDATE SET seconds=excluded.seconds, updated=excluded.updated
+                """, [clip, track, String(seconds), String(Date().timeIntervalSince1970)])
+        } catch {
+            self.error = "无法保存阅读进度。"
+        }
+    }
+
+    func read(clip: String, track: String) -> String? {
+        do {
+            return try value("SELECT body FROM notes WHERE clip=? AND track=?", [clip, track])
+        } catch {
+            // 非法记录会让阅读器只读，避免查询失败后覆盖已有笔记。
+            return ""
+        }
+    }
+
+    func readOverview(clip: String, track: String, revision: String) -> String? {
+        try? value("SELECT body FROM overviews WHERE clip=? AND track=? AND revision=?", [clip, track, revision])
+    }
+
+    func cacheOverview(clip: String, track: String, revision: String, data: String) -> Bool {
+        do {
+            try execute("""
+                INSERT INTO overviews(clip, track, revision, body) VALUES(?, ?, ?, ?)
+                ON CONFLICT(clip, track) DO UPDATE SET revision=excluded.revision, body=excluded.body
+                """, [clip, track, revision, data])
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func save(clip: String, track: String, data: String, preview: String, conversationChanged: Bool) -> Bool {
+        do {
+            try execute("""
+                INSERT INTO notes(clip, track, body, preview, updated) VALUES(?, ?, ?, ?, ?)
+                ON CONFLICT(clip, track) DO UPDATE SET body=excluded.body, preview=excluded.preview,
+                    updated=CASE WHEN ?='1' THEN excluded.updated ELSE notes.updated END
+                """, [clip, track, data, preview, String(Date().timeIntervalSince1970), conversationChanged ? "1" : "0"])
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func refresh() {
+        do {
+            var items = [LibraryItem]()
+            try execute("""
+                SELECT id, title, author, url, recent, favorite, COALESCE(n.preview,''), n.track, n.updated
+                FROM videos v LEFT JOIN notes n ON n.rowid=(
+                    SELECT rowid FROM notes WHERE clip=v.id AND preview<>'' ORDER BY updated DESC LIMIT 1
+                ) ORDER BY visited DESC
+                """) { statement in
+                    func text(_ column: Int32) -> String { String(cString: sqlite3_column_text(statement, column)) }
+                    items.append(LibraryItem(clip: text(0), title: text(1), author: text(2), url: text(3),
+                                              recent: sqlite3_column_int(statement, 4) != 0,
+                                              favorite: sqlite3_column_int(statement, 5) != 0, preview: text(6),
+                                              conversationTrack: sqlite3_column_type(statement, 7) == SQLITE_NULL ? nil : text(7),
+                                              updated: sqlite3_column_double(statement, 8)))
+                }
+            videos = items
+        } catch {
+            self.error = "无法读取书架。"
+        }
+    }
+
+    private func edit(_ sql: String, clip: String) {
+        do {
+            try execute(sql, [clip])
+            refresh()
+        } catch {
+            self.error = "无法更新书架。"
+        }
+    }
+
+    func toggleFavorite(clip: String) {
+        edit("UPDATE videos SET favorite=1-favorite WHERE id=?", clip: clip)
+    }
+
+    func hideRecent(clip: String) {
+        edit("UPDATE videos SET recent=0 WHERE id=?", clip: clip)
+    }
+
+    func deleteVideo(clip: String) {
+        edit("DELETE FROM videos WHERE id=?", clip: clip)
+    }
+}

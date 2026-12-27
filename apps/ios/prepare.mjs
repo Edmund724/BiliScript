@@ -7,6 +7,10 @@ const data = resolve(import.meta.dirname, "sample");
 await mkdir(data, { recursive: true });
 await copyFile(resolve(root, "assets/store/logo-300.png"), resolve(data, "logo.png"));
 const android = resolve(root, "apps/android");
+await copyFile(
+  resolve(android, "native/app/src/main/resources/META-INF/provider_icons_license.txt"),
+  resolve(data, "provider_icons_license.txt")
+);
 const worker = (await build({
   absWorkingDir: android, entryPoints: ["src/core-worker/index.ts"], bundle: true,
   platform: "neutral", format: "iife", target: "es2022", write: false

@@ -1,12 +1,69 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.reader.ReaderCue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.*
 
 internal data class Cue(override val from: Double, val end: Double, override val content: String) : ReaderCue
-internal data class Transcript(val code: String, val cues: List<Cue>)
-internal data class Video(val clipKey: String, val title: String, val tracks: List<Transcript>, val duration: Double)
-internal data class Turn(val question: String, val index: Int, val answer: String = "", val stopped: Boolean = false)
+internal data class Transcript(
+    val code: String, val cues: List<Cue>, val label: String = code, val translatedTo: String? = null
+)
+internal fun Transcript.translated(language: String, lines: List<String>) = copy(
+    cues = cues.mapIndexed { index, cue -> cue.copy(content = lines[index]) },
+    translatedTo = language
+)
+
+internal data class Video(
+    val clipKey: String,
+    val title: String,
+    val author: String,
+    val url: String,
+    val tracks: List<Transcript>,
+    val duration: Double
+)
+internal data class Turn(val question: String, val seconds: Double, val answer: String = "", val stopped: Boolean = false)
+
+internal data class Chapter(val seconds: Double, val end: Double, val title: String, val summary: String)
+
+internal class Overview(val analysis: JsonObject) {
+    val summary = analysis.string("summary")
+    private val entries = analysis.getValue("chapters").jsonArray
+    val chapters = entries.mapIndexed { index, item ->
+        val chapter = item.jsonObject
+        val start = chapter.getValue("from").jsonPrimitive.double
+        // 章节允许重叠，仅在缺少结束时间时借用下一章起点。
+        val end = chapter["to"]?.jsonPrimitive?.doubleOrNull
+            ?: entries.getOrNull(index + 1)?.jsonObject?.getValue("from")?.jsonPrimitive?.double
+            ?: Double.POSITIVE_INFINITY
+        // 只有不足一秒的片尾章需要补足最后一秒。
+        val limit = if (index == entries.lastIndex && end == start) start.toInt() + 1.0 else end
+        Chapter(
+            start, limit,
+            chapter.string("title"), chapter.string("summary")
+        )
+    }
+    val questions = analysis["questions"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
+    val incomplete = analysis["summaryFailed"]?.jsonPrimitive?.boolean == true ||
+        !analysis["failedRanges"]?.jsonArray.isNullOrEmpty() ||
+        entries.any { it.jsonObject["missingSummary"]?.jsonPrimitive?.boolean == true }
+}
+
+internal fun Transcript.indexAt(seconds: Double) =
+    cues.indexOfLast { it.from <= seconds }.coerceAtLeast(0)
+
+internal fun Transcript.chapterIndex(seconds: Double, end: Double = Double.POSITIVE_INFINITY): Int {
+    // 章节时间只有整秒精度，优先匹配这一秒内开始的第一句。
+    val next = cues.indexOfFirst { it.from >= seconds }
+    if (next < 0) return cues.lastIndex
+    if (next == 0) return 0
+    val start = cues[next].from
+    if (start >= end) return next - 1
+    if (start < seconds.toInt() + 1) return next
+    return if (seconds - cues[next - 1].end <= start - seconds) next - 1 else next
+}
+
+internal class SubtitleUnavailable(message: String) : Exception(message)
 
 internal fun List<Cue>.matching(query: String): List<IndexedValue<Cue>> {
     val term = query.trim()
@@ -20,10 +77,29 @@ internal fun JsonElement.cues() = jsonArray.map { element ->
     Cue(s.getValue("from").jsonPrimitive.double, s.getValue("to").jsonPrimitive.double, s.string("content"))
 }
 
+internal class CostPrompt(val message: String) {
+    val decision = CompletableDeferred<Boolean>()
+}
+
+internal class TranslationProfile
+
+internal data class TranslationTargets(val default: String, val options: Map<String, String>)
+
 internal interface Reader {
+    val translationProfile: TranslationProfile?
+    suspend fun translationTargets(track: Transcript): TranslationTargets
+    suspend fun translate(track: Transcript, target: String, progress: (Int) -> Unit): List<String>?
+    val costPrompt: StateFlow<CostPrompt?>
+    val sample: Boolean
+    val configured: Boolean
     suspend fun open(): Video
+    suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile
+    suspend fun parseWidgetPayload(kind: String, source: String): String
+    suspend fun loadTrack(id: String): List<Cue>
+    suspend fun summarize(track: Transcript, emit: (String) -> Unit): Overview?
     suspend fun ask(
-        question: String, track: Transcript, index: Int, history: List<Turn> = emptyList(), emit: (String) -> Unit
+        question: String, track: Transcript, index: Int, history: List<Turn> = emptyList(),
+        overview: Overview? = null, emit: (String) -> Unit
     ): Boolean
     fun stop()
 }

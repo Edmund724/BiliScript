@@ -1,0 +1,62 @@
+import BiliScriptKit
+import Foundation
+
+final class AppleBridge: NSObject, VideoEntry {
+    private let finish: () -> Void
+
+    init(finish: @escaping () -> Void = {}) {
+        self.finish = finish
+        super.init()
+    }
+
+    func normalizeLink(text: String) -> String? { VideoLink.extract(in: text) }
+
+    func finishShare() { finish() }
+
+    private var loaded: ModelProfiles?
+
+    func readModels() -> SavedModels? {
+        loaded = ModelProfiles.load()
+        guard let loaded else { return nil }
+        return SavedModels(items: loaded.items.map(\.model), selected: Int32(loaded.selected ?? -1))
+    }
+
+    private func draft(_ input: ModelInput) -> ModelProfile? {
+        guard let loaded else { return nil }
+        let index = Int(input.position)
+        guard index == -1 || loaded.items.indices.contains(index) else { return nil }
+        let original = index >= 0 ? loaded.items[index] : nil
+        let reuseKey = input.replacementKey.isEmpty && original?.endpoint == input.endpoint
+        return ModelProfile(endpoint: input.endpoint, name: input.name,
+                            key: reuseKey ? original?.key ?? "" : input.replacementKey,
+                            enableCostGuard: input.enableCostGuard).normalized
+    }
+
+    func previewModel(input: ModelInput) -> ChatModel? { draft(input)?.model }
+
+    private func commit(_ updated: ModelProfiles) -> Bool {
+        guard let loaded, ModelProfiles.load() == loaded, updated.store() else { return false }
+        self.loaded = updated
+        return true
+    }
+
+    func saveModel(input: ModelInput) -> Bool {
+        guard var next = loaded, let profile = draft(input), !profile.name.isEmpty else { return false }
+        next.save(profile, at: input.position == -1 ? nil : Int(input.position))
+        return commit(next)
+    }
+
+    func selectModel(position: Int32) -> Bool {
+        let index = Int(position)
+        guard var next = loaded, next.items.indices.contains(index) else { return false }
+        next.selected = index
+        return commit(next)
+    }
+
+    func removeModel(position: Int32) -> Bool {
+        let index = Int(position)
+        guard var next = loaded, next.items.indices.contains(index) else { return false }
+        next.remove(at: index)
+        return commit(next)
+    }
+}

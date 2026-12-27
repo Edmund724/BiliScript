@@ -5,24 +5,53 @@ import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import kotlin.time.TimeSource
 
+internal data class ReaderFile(val name: String, val text: String)
+
+internal interface ReaderSource {
+    val link: String
+    val model: ChatModel?
+    val idle: Boolean
+    fun loadSource(): String
+    fun bind(js: QuickJs, generationModel: () -> ChatModel)
+}
+
+class ChatModel(
+    val baseUrl: String, val name: String, internal val apiKey: String, val enableCostGuard: Boolean = false
+) {
+    internal val translationProfile = TranslationProfile()
+    internal val modelsUrl get() = baseUrl.removeSuffix("/v1") + "/v1/models"
+
+    internal fun matches(current: ChatModel?) =
+        current != null && baseUrl == current.baseUrl && name == current.name && apiKey == current.apiKey &&
+            enableCostGuard == current.enableCostGuard
+}
+
 internal class CoreReader(
     private val dispatcher: CoroutineDispatcher,
-    private val replay: Replay,
+    private val source: ReaderSource,
     private val platform: (QuickJs) -> Unit
 ) : Reader {
+    override val sample get() = source is Replay
+    override val configured get() = source.model != null
+    override val translationProfile get() = source.model?.translationProfile
+    override val costPrompt = MutableStateFlow<CostPrompt?>(null)
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
     private val storage = MemoryStorage()
-    private val active = MutableStateFlow<CompletableDeferred<Boolean>?>(null)
+    private class Generation(val model: ChatModel) {
+        val stop = CompletableDeferred<Boolean>()
+    }
+    private val active = MutableStateFlow<Generation?>(null)
     private var request = 0
     private var clipKey = ""
-    private var receive: ((String) -> Unit)? = null
-    private var finished = false
+    private var receive: ((JsonObject) -> Unit)? = null
+    private var translationProgress: (() -> Unit)? = null
     private var runtime: QuickJs? = null
     private var input = ""
     private var output: String? = null
@@ -48,21 +77,36 @@ internal class CoreReader(
         js.function("__winterResolve") { output = it.single() as String }
         js.function("__winterReject") { failure = it.single() as String }
         js.asyncFunction("__aiTakeSteers") { "[]" }
-        js.asyncFunction("__aiWaitStop") { checkNotNull(active.value).await() }
-        js.function("__aiComplete") { checkNotNull(active.value).complete(false) }
+        js.asyncFunction("__aiWaitStop") { checkNotNull(active.value).stop.await() }
+        js.asyncFunction("__aiConfirmCost") { args ->
+            val generation = checkNotNull(active.value)
+            val prompt = CostPrompt(args.single() as String)
+            costPrompt.value = prompt
+            try {
+                val approved = select {
+                    generation.stop.onAwait { false }
+                    prompt.decision.onAwait { it }
+                }
+                approved && generation.model.matches(source.model)
+            } finally {
+                costPrompt.value = null
+            }
+        }
+        js.function("__aiComplete") { checkNotNull(active.value).stop.complete(false) }
+        js.function("__translationCue") { translationProgress?.invoke() }
         js.function("__aiEvent") { args ->
             val message = (args.single() as String).asObject()
             check(message.string("requestId") == "ask-" + request && message.string("clipKey") == clipKey)
-            val event = message.getValue("event").jsonObject
-            when (event.string("type")) {
-                "token" -> checkNotNull(receive)(event.string("data"))
-                "done" -> finished = true
-                "error" -> failure = event.toString()
-            }
+            checkNotNull(receive)(message)
             Unit
         }
         storage.bind(js)
-        replay.bind(js)
+        source.bind(js) {
+            // 长任务每次请求都校验原配置，避免切换模型后用另一个账户续费。
+            val original = checkNotNull(active.value).model
+            check(original.matches(source.model))
+            original
+        }
         js.installText()
         platform(js)
     }
@@ -71,7 +115,7 @@ internal class CoreReader(
         val js = runtime ?: QuickJs.create(dispatcher).also {
             runtime = it
             install(it)
-            it.evaluate<Any?>(replay.loadSource(), filename = "biliscript-core.js")
+            it.evaluate<Any?>(source.loadSource(), filename = "biliscript-core.js")
         }
         input = payload.toString()
         output = null
@@ -84,65 +128,265 @@ internal class CoreReader(
         """)
         failure?.let { error(it) }
         storage.assertIdle()
-        check(replay.idle) { "仍有未关闭的请求" }
+        check(source.idle) { "仍有未关闭的请求" }
         return checkNotNull(output) { "QuickJS 未返回结果" }
+    }
+
+    suspend fun probe(listModels: Boolean): List<String> = mutex.withLock {
+        val model = checkNotNull(source.model)
+        check(active.compareAndSet(null, Generation(model)))
+        try {
+            withContext(dispatcher) {
+                val result = evaluate(buildJsonObject {
+                    put("baseUrl", model.baseUrl)
+                    put("model", model.name)
+                    put("listModels", listModels)
+                }, """
+                    const {http} = biliscriptCore;
+                    const provider = {
+                        id:"ios-probe", baseUrl:input.baseUrl, model:input.model,
+                        apiKey:"native", protocol:"openai"
+                    };
+                    if (input.listModels) {
+                        return JSON.stringify(await biliscriptCore.settings.listModels(provider));
+                    }
+                    // 由共享适配器按模型选择输出上限参数。仅在独立探测会话中额外校验成功响应。
+                    const request = http.request;
+                    http.request = async options => {
+                        const response = await request(options);
+                        if (!response.ok) return response;
+                        const result = await response.json();
+                        const choice = result?.choices?.[0];
+                        if (result?.error || !Array.isArray(result?.choices) ||
+                            choice?.message?.role !== "assistant" ||
+                            !(typeof choice.message.content === "string" || choice.finish_reason === "length")) {
+                            throw new Error("未收到有效的模型回复");
+                        }
+                        return response;
+                    };
+                    try {
+                        const test = await biliscriptCore.settings.testProvider("ai", provider);
+                        if (!test.ok) throw new Error("连接测试失败");
+                    } finally {
+                        http.request = request;
+                    }
+                    return "[]";
+                """)
+                Json.parseToJsonElement(result).jsonArray.map { it.jsonPrimitive.content }
+                    .filterNot { it.isBlank() || it.contains(model.apiKey) }.distinct()
+            }
+        } finally {
+            active.value = null
+            input = ""
+            output = null
+        }
     }
 
     override suspend fun open(): Video = mutex.withLock {
         withContext(dispatcher) {
             val result = evaluate(buildJsonObject {
-                put("bvid", replay.bvid)
-                put("english", replay.englishId)
+                put("link", source.link)
+                if (source is Replay) put("english", source.englishId)
             }, """
                 const reader = biliscriptCore.reader;
-                const s = await reader.prepareOpen("https://www.bilibili.com/video/" + input.bvid);
+                const s = await reader.prepareOpen(input.link);
                 reader.finishOpen(s.clipKey);
-                const en = await reader.loadSubtitles(s.clipKey, input.english);
+                const {clip} = s;
                 globalThis.session = s;
-                globalThis.english = en.body;
-                globalThis.conversation = {zh: __winterUuid(), en: __winterUuid()};
+                globalThis.conversations = new Map();
+                globalThis.loadedTracks = new Map();
+                if (input.english) {
+                    globalThis.english = (await reader.loadSubtitles(s.clipKey, input.english)).body;
+                    loadedTracks.set("en", {body:english, language:"en"});
+                }
                 return JSON.stringify({
-                    clipKey:s.clipKey, title:s.clip.title, zh:s.clip.subtitleBody, en:en.body
+                    clipKey:s.clipKey, title:clip.title, author:clip.author || "", url:clip.url,
+                    duration:clip.videoDuration || 0, body:clip.subtitleBody, en:globalThis.english,
+                    options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
+                    state:clip.subtitleFetchState, page:clip.pageIndex, pages:clip.pageCount
                 });
             """).asObject()
             clipKey = result.string("clipKey")
-            Video(clipKey, result.string("title"), listOf("zh","en").map {
-                Transcript(it, result.getValue(it).cues())
-            }, replay.duration)
+            val body = result.getValue("body").cues()
+            if (body.isEmpty()) {
+                throw SubtitleUnavailable(
+                    if (result.string("state") == "empty") "当前分 P 暂无可用的公开字幕。"
+                    else "字幕暂时读取失败，请稍后重试。"
+                )
+            }
+            val tracks = if (sample) {
+                listOf(Transcript("zh", body, "中文"), Transcript("en", result.getValue("en").cues(), "英文"))
+            } else {
+                val selected = result.string("selected")
+                result.getValue("options").jsonArray.map { option ->
+                    val item = option.jsonObject
+                    val id = item.string("id")
+                    val label = item["lanDoc"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { item.string("lan") }
+                    Transcript(id, if (id == selected) body else emptyList(), label)
+                }.sortedByDescending { it.code == selected }
+            }
+            check(tracks.firstOrNull()?.cues?.isNotEmpty() == true) { "未找到可用的字幕轨道。" }
+            val page = if (result.getValue("pages").jsonPrimitive.int > 1) " · P" + result.string("page") else ""
+            Video(
+                clipKey = clipKey,
+                title = result.string("title") + page,
+                author = result.string("author"),
+                url = result.string("url"),
+                tracks = tracks,
+                duration = result.getValue("duration").jsonPrimitive.double
+            )
         }
     }
 
+    override suspend fun loadTrack(id: String): List<Cue> = mutex.withLock {
+        withContext(dispatcher) {
+            val payload = buildJsonObject { put("clipKey", clipKey); put("id", id) }
+            val result = evaluate(payload, """
+                const track = await biliscriptCore.reader.loadSubtitles(input.clipKey, input.id);
+                loadedTracks.set(input.id, track);
+                return JSON.stringify({body:track.body});
+            """).asObject()
+            result.getValue("body").cues().also { check(it.isNotEmpty()) }
+        }
+    }
+
+    override suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile = mutex.withLock {
+        withContext(dispatcher) {
+            val file = evaluate(buildJsonObject {
+                put("cards", cards)
+                put("title", title)
+            }, """
+                return JSON.stringify(biliscriptCore.buildAnkiExport(input.cards, input.title));
+            """).asObject()
+            ReaderFile(file.string("filename"), file.string("content"))
+        }
+    }
+
+    override suspend fun parseWidgetPayload(kind: String, source: String): String = mutex.withLock {
+        withContext(dispatcher) {
+            evaluate(buildJsonObject {
+                put("kind", kind)
+                put("source", source)
+            }, """
+                return JSON.stringify(biliscriptCore.parseNativeWidgetBlock(input.kind, input.source));
+            """)
+        }
+    }
+
+    suspend fun subtitleFile(track: Transcript, extension: String): ReaderFile = mutex.withLock {
+        require(extension in listOf("srt", "vtt", "txt"))
+        withContext(dispatcher) {
+            val input = buildJsonObject {
+                put("track", track.code)
+                put("extension", extension)
+                if (track.translatedTo != null) {
+                    put("language", track.translatedTo)
+                    putJsonArray("translation") { track.cues.forEach { add(it.content) } }
+                }
+            }
+            val file = evaluate(input, """
+                const {clip} = session;
+                const track = loadedTracks.get(input.track);
+                const original = track ? track.body : clip.subtitleBody;
+                const body = input.translation
+                    ? original.map((cue, index) => ({...cue, content:input.translation[index]})) : original;
+                const language = input.language || track?.language || clip.selectedSubtitleLang || input.track;
+                const name = biliscriptCore.subtitleFileName({
+                    site:clip.site, title:clip.title, bvid:clip.bvid, uploadDate:clip.uploadDate || "",
+                    extension:input.extension, language, includeDateInFilename:true
+                });
+                const text = biliscriptCore.renderSubtitleBatch({
+                    extension:input.extension, body, offset:0, includeTimestampInBody:true
+                });
+                return JSON.stringify({name, text});
+            """).asObject()
+            output = null
+            ReaderFile(file.string("name"), file.string("text").also { check(it.isNotBlank()) })
+        }
+    }
+
+
+    override suspend fun summarize(track: Transcript, emit: (String) -> Unit): Overview? {
+        var result: Overview? = null
+        val preview = StringBuilder()
+        val done = generate(track, {
+            if (source is Replay) source.prepareOverview(track)
+            put("kind", "overview")
+        }) { message ->
+            when (message.string("type")) {
+                "overview-delta" -> {
+                    if (message["reset"]?.jsonPrimitive?.boolean == true) preview.clear()
+                    preview.append(message.string("text"))
+                    emit(preview.toString())
+                }
+                "overview-ready" -> result = Overview(message.getValue("analysis").jsonObject)
+            }
+        }
+        return if (done) checkNotNull(result) else null
+    }
+
     override suspend fun ask(
-        question: String, track: Transcript, index: Int, history: List<Turn>, emit: (String) -> Unit
+        question: String, track: Transcript, index: Int, history: List<Turn>,
+        overview: Overview?, emit: (String) -> Unit
     ): Boolean {
-        val signal = CompletableDeferred<Boolean>()
-        check(active.compareAndSet(null,signal)) { "正在生成回答" }
+        var finished = false
+        val done = generate(track, {
+            if (source is Replay) source.prepare(question, track, index)
+            put("kind", "chat")
+            put("question", question)
+            overview?.let { put("overview", it.analysis) }
+            putJsonArray("history") {
+                history.filterNot { it.stopped }.forEach { turn ->
+                    addJsonObject { put("role","user"); put("content",turn.question) }
+                    addJsonObject { put("role","assistant"); put("content",turn.answer) }
+                }
+            }
+        }) { message ->
+            if (message.string("type") == "chat") {
+                val event = message.getValue("event").jsonObject
+                when (event.string("type")) {
+                    "token" -> emit(event.string("data"))
+                    "done" -> finished = true
+                    "error" -> failure = event.toString()
+                }
+            }
+        }
+        check(!done || finished) { "缺少对话结束事件" }
+        return done
+    }
+
+    private suspend fun generate(
+        track: Transcript, task: JsonObjectBuilder.() -> Unit, onEvent: (JsonObject) -> Unit
+    ): Boolean {
+        val model = checkNotNull(source.model)
+        check(active.compareAndSet(null, Generation(model))) { "正在生成回答" }
         try {
             return mutex.withLock {
                 withContext(dispatcher) {
                     request++
-                    receive = emit
-                    finished = false
-                    replay.prepare(question,track,index)
+                    receive = onEvent
                     val status = evaluate(buildJsonObject {
+                        put("enableCostGuard", model.enableCostGuard)
+                        put("baseUrl", model.baseUrl)
+                        put("model", model.name)
                         put("requestId", "ask-" + request)
-                        put("question", question)
                         put("track", track.code)
-                        putJsonArray("history") {
-                            history.filterNot { it.stopped }.forEach { turn ->
-                                addJsonObject { put("role","user"); put("content",turn.question) }
-                                addJsonObject { put("role","assistant"); put("content",turn.answer) }
-                            }
-                        }
+                        task()
                     }, """
                         const {clipKey, clip} = session;
-                        const task = {
-                            kind:"chat", requestId:input.requestId, clipKey, conversationId:conversation[input.track],
+                        if (!conversations.has(input.track)) conversations.set(input.track, __winterUuid());
+                        const task = input.kind === "overview" ? {
+                            kind:"overview", requestId:input.requestId, clipKey, forceRefresh:true,
+                            sections:{summary:true,chapters:true}
+                        } : {
+                            kind:"chat", requestId:input.requestId, clipKey, conversationId:conversations.get(input.track),
+                            displayedOverview:input.overview,
                             messages:[...input.history,{role:"user",content:input.question}]
                         };
                         const config = {
-                            provider:{baseUrl:"https://service.test/v1", model:"fixture-model", apiKey:"fixture", protocol:"openai"},
-                            settings:{summaryIncludeDanmaku:false,autoGenerateQuestions:false}, searchProviders:[]
+                            provider:{baseUrl:input.baseUrl, model:input.model, apiKey:"native", protocol:"openai"},
+                            settings:{enableCostGuard:input.enableCostGuard,summaryIncludeDanmaku:false,summaryIncludeComments:false,
+                                autoGenerateQuestions:input.kind === "overview"}, searchProviders:[]
                         };
                         let stopped = false;
                         __aiWaitStop().then(cancel => {
@@ -152,8 +396,18 @@ internal class CoreReader(
                             }
                         });
                         try {
-                            const selected = input.track === "en" ? {...clip, subtitleBody:english} : clip;
-                            await biliscriptCore.generate(task, selected, config);
+                            const track = loadedTracks.get(input.track);
+                            const selected = track ? {...clip, subtitleBody:track.body,
+                                selectedSubtitleId:input.track, selectedSubtitleLang:track.language} : clip;
+                            try {
+                                await biliscriptCore.generate(task, selected, config);
+                            } catch (error) {
+                                const prefix = "费用确认：";
+                                if (!input.enableCostGuard || !error?.message?.startsWith(prefix)) throw error;
+                                if (stopped || !await __aiConfirmCost(error.message.slice(prefix.length)) || stopped)
+                                    return "stopped";
+                                await biliscriptCore.generate({...task, costConfirmed:true}, selected, config);
+                            }
                             return stopped ? "stopped" : "done";
                         } catch (e) {
                             if (stopped && e?.name === "AbortError") return "stopped";
@@ -162,17 +416,99 @@ internal class CoreReader(
                             __aiComplete();
                         }
                     """)
-                    check(status == "stopped" || finished) { "缺少对话结束事件" }
                     status == "done"
                 }
             }
         } finally {
             receive = null
             active.value = null
+            input = ""
         }
     }
 
-    override fun stop() { active.value?.complete(true) }
+    override suspend fun translationTargets(track: Transcript): TranslationTargets = mutex.withLock {
+        withContext(dispatcher) {
+            val result = evaluate(buildJsonObject { put("track", track.code) }, """
+                const source = loadedTracks.get(input.track)?.language || session.clip.selectedSubtitleLang;
+                return JSON.stringify(await biliscriptCore.settings.getTranslationLanguageView(source));
+            """).asObject()
+            TranslationTargets(result.string("effectiveTarget"), result.getValue("options").jsonArray.associate {
+                it.jsonObject.string("value") to it.jsonObject.string("label")
+            })
+        }
+    }
+
+    override suspend fun translate(track: Transcript, target: String, progress: (Int) -> Unit): List<String>? {
+        val model = checkNotNull(source.model)
+        val generation = Generation(model)
+        check(active.compareAndSet(null, generation))
+        try {
+            return mutex.withLock {
+                withContext(dispatcher) {
+                    var received = 0
+                    translationProgress = { progress(++received) }
+                    val result = evaluate(buildJsonObject {
+                        put("baseUrl", model.baseUrl)
+                        put("model", model.name)
+                        put("track", track.code)
+                        put("target", target)
+                        put("confirm", model.enableCostGuard)
+                    }, """
+                        const {clip} = session;
+                        const track = loadedTracks.get(input.track);
+                        const items = track?.body || clip.subtitleBody;
+                        const source = track?.language || clip.selectedSubtitleLang;
+                        const provider = {
+                            provider:{id:"reader"}, baseUrl:input.baseUrl, model:input.model,
+                            apiKey:"native", protocol:"openai", presetId:"", isFallback:false
+                        };
+                        const controller = new AbortController();
+                        const {signal} = controller;
+                        __aiWaitStop().then(cancel => { if (cancel) controller.abort(); });
+                        const http = {
+                            supportsStreaming:true,
+                            request:options => biliscriptCore.http.request({...options, signal})
+                        };
+                        try {
+                            if (input.confirm && !await __aiConfirmCost(
+                                "使用 " + input.model + " 翻译整轨 " + items.length + " 段字幕，可能产生多次调用费用。"
+                            )) return "stopped";
+                            signal.throwIfAborted();
+                            // 保持逐句对应，以便复用原轨的选段、定位和标记。
+                            const {body} = await biliscriptCore.translate(http, {
+                                items, source, target:input.target, track:input.track, provider,
+                                glossary:"", segmentationStrategy:"off"
+                            });
+                            if (signal.aborted) return "stopped";
+                            return JSON.stringify(body);
+                        } catch (error) {
+                            if (signal.aborted) return "stopped";
+                            throw error;
+                        } finally {
+                            __aiComplete();
+                        }
+                    """)
+                    if (result == "stopped" || generation.stop.await() || !model.matches(source.model)) {
+                        return@withContext null
+                    }
+                    val translated = Json.parseToJsonElement(result).cues()
+                    check(translated.size == track.cues.size)
+                    translated.mapIndexed { index, cue ->
+                        val original = track.cues[index]
+                        check(cue.from == original.from && cue.end == original.end && cue.content.isNotBlank())
+                        cue.content
+                    }
+                }
+            }
+        } finally {
+            translationProgress = null
+            input = ""
+            output = null
+            active.value = null
+        }
+    }
+
+    override fun stop() { active.value?.stop?.complete(true) }
 
     suspend fun close() {
         stop()

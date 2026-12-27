@@ -1,0 +1,138 @@
+package com.biliscript.reader
+
+import androidx.compose.runtime.*
+import com.biliscript.mobile.reader.HighlightItem
+import com.biliscript.mobile.reader.indexSubtitleHighlights
+import com.biliscript.mobile.reader.toggleSubtitleHighlights
+import kotlin.time.Clock
+import kotlinx.serialization.json.*
+
+// 由宿主区分可清理的最近阅读记录和长期保存的用户数据。
+interface ReadingArchive {
+    fun visit(clip: String, title: String, author: String, url: String): String?
+    fun select(clip: String, track: String, seconds: Double)
+    fun read(clip: String, track: String): String?
+    fun readOverview(clip: String, track: String, revision: String): String?
+    fun cacheOverview(clip: String, track: String, revision: String, data: String): Boolean
+    fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean): Boolean
+}
+
+internal class ReadingState(private val archive: ReadingArchive, video: Video, requestedTrack: String? = null) {
+    private val clip = video.clipKey
+    // 宿主按最近选择的顺序返回各字幕轨的时间点。
+    private val positions = archive.visit(clip, video.title, video.author, video.url)
+        ?.let { data ->
+            runCatching {
+                Json.parseToJsonElement(data).jsonArray.associate {
+                    it.jsonObject.string("track") to it.jsonObject.getValue("seconds").jsonPrimitive.double
+                }
+            }.getOrNull()
+        }
+        .orEmpty().toMutableMap()
+    val preferred = requestedTrack ?: positions.keys.firstOrNull()
+    private val sessions = mutableMapOf<String, TrackNotes>()
+
+    fun selected(track: Transcript): Int {
+        val time = positions[track.code] ?: return 0
+        return track.indexAt(time)
+    }
+
+    fun activate(track: Transcript) {
+        // 切轨只更新最近使用顺序，缺段时保留原始进度。
+        val time = positions[track.code] ?: track.cues.firstOrNull()?.from ?: return
+        archive.select(clip, track.code, time)
+    }
+
+    fun select(track: Transcript, index: Int) {
+        val time = track.cues.getOrNull(index)?.from ?: return
+        positions[track.code] = time
+        archive.select(clip, track.code, time)
+    }
+
+    fun notes(track: Transcript) = sessions.getOrPut(track.code) {
+        TrackNotes(archive, clip, track)
+    }
+}
+
+internal class TrackNotes(
+    private val archive: ReadingArchive, private val clip: String, private val track: Transcript
+) {
+    private var highlights by mutableStateOf<List<HighlightItem>>(emptyList())
+    val marked by derivedStateOf { indexSubtitleHighlights(highlights, track.cues) }
+    val marks get() = highlights.mapNotNull { it.from }
+    var failed by mutableStateOf(false)
+        private set
+    var history = emptyList<Turn>()
+        private set
+    // 同一个轨道可能重新发布字幕，旧概览不能用作新字幕的对话上下文。
+    private val revision = track.cues.hashCode().toString()
+    val overview = archive.readOverview(clip, track.code, revision)?.let {
+        runCatching { Overview(it.asObject()) }.getOrNull()
+    }
+    private var readable = true
+
+    init {
+        archive.read(clip, track.code)?.let { data ->
+            try {
+                val record = data.asObject()
+                history = record.getValue("turns").jsonArray.map {
+                    val turn = it.jsonObject
+                    val at = turn.getValue("at").jsonPrimitive.double
+                    Turn(turn.string("question"), at, turn.string("answer"), turn.getValue("stopped").jsonPrimitive.boolean)
+                }
+                val times = record.getValue("marks").jsonArray
+                if (times.isNotEmpty()) {
+                    val rows = track.cues.indices.associateBy { track.cues[it].from }
+                    highlights = times.mapIndexed { index, value ->
+                        val from = value.jsonPrimitive.double
+                        val row = rows[from]
+                        HighlightItem(
+                            id = "saved-$index", from = from, subtitleIndex = row,
+                            text = row?.let { track.cues[it].content }.orEmpty()
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                // 不用空白记录覆盖读取失败的用户资产。
+                readable = false
+                failed = true
+            }
+        }
+    }
+
+    fun toggle(indices: List<Int>) {
+        if (!readable || indices.isEmpty()) return
+        highlights = toggleSubtitleHighlights(
+            highlights, indices, track.cues, marked, Clock.System.now().toEpochMilliseconds()
+        ).first
+        persist(conversationChanged = false)
+    }
+
+    fun save(turns: List<Turn>) {
+        if (!readable) return
+        history = turns.toList()
+        persist(conversationChanged = true)
+    }
+
+    fun saveOverview(value: Overview) {
+        if (!archive.cacheOverview(clip, track.code, revision, value.analysis.toString())) failed = true
+    }
+
+    private fun persist(conversationChanged: Boolean) {
+        val data = buildJsonObject {
+            putJsonArray("marks") { marks.forEach { add(it) } }
+            putJsonArray("turns") {
+                history.forEach { turn ->
+                    addJsonObject {
+                        put("at", turn.seconds)
+                        put("question", turn.question)
+                        put("answer", turn.answer)
+                        put("stopped", turn.stopped)
+                    }
+                }
+            }
+        }
+        val preview = history.lastOrNull()?.question.orEmpty().take(80)
+        failed = !archive.save(clip, track.code, data.toString(), preview, conversationChanged)
+    }
+}
