@@ -103,7 +103,7 @@ final class VideoAudio: AudioSource {
     }
 }
 
-private final class AudioDecoder {
+final class AudioDecoder {
     private let source: URL
     private let reader: AVAssetReader
     private let output: AVAssetReaderTrackOutput

@@ -1,3 +1,6 @@
+import AVFoundation
+import BiliScriptKit
+import SQLite3
 import XCTest
 
 final class ReaderTests: XCTestCase {
@@ -20,6 +23,81 @@ final class ReaderTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    private func writeAudioFixture(to url: URL) throws {
+        let file = try AVAudioFile(forWriting: url, settings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 48000.0,
+            AVNumberOfChannelsKey: 2,
+            AVEncoderBitRateKey: 128000
+        ])
+        defer { file.close() }
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 24000))
+        buffer.frameLength = buffer.frameCapacity
+        let channels = try XCTUnwrap(buffer.floatChannelData)
+        for index in 0..<2 {
+            let channel = channels[index]
+            channel.initialize(repeating: 0, count: Int(buffer.frameLength))
+            channel.advanced(by: 3000).update(repeating: 0.25, count: 480)
+        }
+        try file.write(from: buffer)
+    }
+
+    func testLocalStereoAudioDecodesToMonoPCM() async throws {
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        defer { try? FileManager.default.removeItem(at: source) }
+        try writeAudioFixture(to: source)
+        let decoder = try await AudioDecoder(source: source)
+        defer { decoder.close() }
+        let data = try decoder.read()
+        let samples = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        // 0.5 秒、16 kHz 单声道，允许 AAC 帧填充。
+        XCTAssertLessThan(abs(samples.count - 8000), 1500)
+        XCTAssertTrue(samples.allSatisfy(\.isFinite))
+        XCTAssertTrue(samples.contains { abs($0) > 0.01 })
+        XCTAssertTrue(try decoder.read().isEmpty)
+    }
+
+    private func ageOneChunk(in directory: URL) throws {
+        var database: OpaquePointer?
+        let path = directory.appendingPathComponent("Library.sqlite").path
+        let status = sqlite3_open_v2(path, &database, SQLITE_OPEN_READWRITE, nil)
+        defer { sqlite3_close(database) }
+        XCTAssertEqual(status, SQLITE_OK)
+        let opened = try XCTUnwrap(database)
+        let sql = "UPDATE transcription_chunks SET updated=unixepoch()-8*86400 WHERE id='old'"
+        XCTAssertEqual(sqlite3_exec(opened, sql, nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_changes(opened), 1)
+    }
+
+    func testTranscriptionCacheSurvivesRestartAndExpiresOnlyOldChunks() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = Library(directory: folder)
+        XCTAssertNil(first.error)
+        first.saveChunk(clip: "p1", key: "old", data: "过期分片")
+        first.saveChunk(clip: "p1", key: "pending", data: "续传分片")
+        first.saveChunk(clip: "p2", key: "other", data: "其他分 P")
+        first.cacheTranscription(clip: "p1", data: "还没有书架记录")
+        XCTAssertNotNil(first.error)
+        XCTAssertTrue(first.videos.isEmpty)
+        XCTAssertEqual(first.readChunks(clip: "p1").count, 2)
+        try ageOneChunk(in: folder)
+
+        let resumed = Library(directory: folder)
+        XCTAssertNil(resumed.error)
+        XCTAssertEqual(resumed.readChunks(clip: "p1"), ["续传分片"])
+        _ = resumed.visit(clip: "p1", title: "离线样本", author: "测试", url: "https://example.test/1")
+        resumed.cacheTranscription(clip: "p1", data: "完整字幕")
+        XCTAssertTrue(resumed.readChunks(clip: "p1").isEmpty)
+        XCTAssertEqual(resumed.readChunks(clip: "p2"), ["其他分 P"])
+
+        let reopened = Library(directory: folder)
+        XCTAssertEqual(reopened.readTranscription(clip: "p1"), "完整字幕")
+        reopened.deleteVideo(clip: "p1")
+        XCTAssertNil(reopened.readTranscription(clip: "p1"))
+        XCTAssertEqual(reopened.readChunks(clip: "p2"), ["其他分 P"])
     }
 
     func testSharedVideoLinks() {

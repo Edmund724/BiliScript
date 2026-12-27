@@ -175,15 +175,18 @@ class DesktopTest {
         }
     }
 
-    @Test fun chapterJumpKeepsTheSummaryAndFeedsAFollowUp() {
+    @Test fun summaryLivesInChatAndKeepsDraftAcrossChapterJump() {
         DesktopSession { yield() }.use { host ->
             runDesktopComposeUiTest(width = 390, height = 844) {
                 setContent { DesktopContent(host.reader) }
                 waitFor("workspace")
                 onNodeWithTag("reader_subtitle_search").performTextInput("AI")
                 onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("summary-tab").assertDoesNotExist()
+                onNodeWithTag("question").performTextInput("保留草稿")
                 onNodeWithTag("summarize").performClick()
                 waitFor("summary-text")
+                onNodeWithTag("question").assertTextContains("保留草稿")
                 onNodeWithTag("summary-text").assertTextContains("AI 幻觉", substring = true)
                 onNodeWithTag("chapter-1").performScrollTo().performClick()
                 waitFor("reader_subtitle_search")
@@ -196,6 +199,9 @@ class DesktopTest {
                 waitFor("send")
                 onNodeWithTag("answer-0").assertTextContains("幻觉", substring = true)
                 assertTrue(host.replay.messages.toString().contains("核实信息"))
+                onNodeWithTag("question").assertTextContains("保留草稿")
+                onNodeWithTag("toggle-overview").performScrollTo().performClick()
+                onNodeWithTag("summary-text").performScrollTo().assertIsDisplayed()
             }
         }
     }

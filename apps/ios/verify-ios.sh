@@ -39,30 +39,54 @@ print(iphones[0]["identifier"], runtime["identifier"])
 PY
 )
 
-udid=$(xcrun simctl create "BiliScript-$$" "$device" "$runtime")
+udid=
+collected=0
+collect_results() {
+    local status=0
+    collected=1
+    xcrun xcresulttool get test-results summary --path "$report/Reader.xcresult" > "$report/summary.json" || status=1
+    xcrun xcresulttool export attachments --path "$report/Reader.xcresult" --output-path "$report/screenshots" || status=1
+    return "$status"
+}
 cleanup() {
-    xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
-    xcrun simctl delete "$udid" || echo "专用模拟器 $udid 未能删除，请检查占用。" >&2
+    local status=$?
+    trap - EXIT
+    trap '' HUP INT TERM
+    set +e
+    if [[ -n "$udid" ]]; then
+        xcrun simctl shutdown "$udid" >/dev/null 2>&1
+        if ! xcrun simctl delete "$udid"; then
+            echo "专用模拟器 $udid 未能删除，请检查占用。" >&2
+            if [[ "$status" == 0 ]]; then status=1; fi
+        fi
+    fi
     xcrun simctl list -j > "$report/devices-after.json"
+    if [[ "$collected" == 0 && -d "$report/Reader.xcresult" ]]; then
+        collect_results || echo "测试报告未完整生成，请检查 $report/xcodebuild.log" >&2
+    fi
+    exit "$status"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+udid=$(xcrun simctl create "BiliScript-$$" "$device" "$runtime")
 echo "本次专用模拟器 $udid，设备 $device，运行时 $runtime"
 xcrun simctl bootstatus "$udid" -b
 xcodebuild -project iosApp/BiliScript.xcodeproj -scheme BiliScript \
     -configuration Debug -destination "platform=iOS Simulator,id=$udid" \
     -derivedDataPath "$PWD/build/DerivedData" \
     -parallel-testing-enabled NO -resultBundlePath "$report/Reader.xcresult" \
-    test | tee "$report/xcodebuild.log"
-xcrun xcresulttool get test-results summary --path "$report/Reader.xcresult" > "$report/summary.json"
-xcrun xcresulttool export attachments --path "$report/Reader.xcresult" --output-path "$report/screenshots"
+    test 2>&1 | tee "$report/xcodebuild.log"
+collect_results
 python3 - "$report" <<'PY'
 from pathlib import Path
 import json, sys
 
 report = Path(sys.argv[1])
 summary = json.loads((report / "summary.json").read_text())
-if summary.get("passedTests") != 9 or summary.get("totalTestCount") != 9:
-    sys.exit(f"9 项验收测试未全部通过，请检查 {report / 'summary.json'}")
+if summary.get("passedTests") != 11 or summary.get("totalTestCount") != 11:
+    sys.exit(f"11 项验收测试未全部通过，请检查 {report / 'summary.json'}")
 images = [p for p in (report / "screenshots").rglob("*")
           if p.suffix.lower() in (".png", ".jpeg", ".jpg", ".heic") and p.stat().st_size]
 if len(images) < 3:
