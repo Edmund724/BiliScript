@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.*
 import androidx.compose.ui.uikit.LocalUIViewController
+import com.biliscript.mobile.richmedia.LocalRichMediaRenderer
 import com.biliscript.mobile.theme.LocalInputPauseEffect
 import com.biliscript.mobile.theme.LocalVisualPreferences
 import com.biliscript.mobile.theme.VisualPreferences
@@ -61,6 +62,7 @@ private fun PublishBeforeDeactivation(publish: () -> Unit) {
 internal fun AppleWindow(content: @Composable BoxScope.() -> Unit) {
     CompositionLocalProvider(
         LocalVisualPreferences provides rememberAppleVisualPreferences(),
+        LocalRichMediaRenderer provides AppleRichMediaRenderer,
         LocalInputPauseEffect provides { publish -> PublishBeforeDeactivation(publish) }
     ) {
         Box(content = content)
