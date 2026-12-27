@@ -138,6 +138,7 @@ internal fun ChatState.Chat(selected: Int, title: String, jump: (Int) -> Unit) {
                 style = BiliScriptTheme.typography.listTitle,
                 color = colors.textPrimary
             )
+            ReadingScaleMenu()
             BiliStatusDot(
                 when {
                     busy -> "接收中…"

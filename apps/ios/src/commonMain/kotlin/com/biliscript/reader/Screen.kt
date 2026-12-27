@@ -32,6 +32,7 @@ internal fun ReaderApp(
     readingFont: FontFamily? = null,
     copy: (String) -> Unit,
     speech: ReaderSpeech? = null,
+    scale: ReadingScale? = null,
     prepared: Video? = null,
     reading: ReadingState? = null,
     onBack: (() -> Unit)? = null,
@@ -54,7 +55,7 @@ internal fun ReaderApp(
             error = "读取离线字幕失败，请重新打包样本后重试。"
         }
     }
-    SampleTheme(mode, palette, fontSizeScale) {
+    SampleTheme(mode, palette, scale?.percent ?: fontSizeScale) {
         val clip = video
         if (clip == null) {
             ReaderWorkspace(
@@ -71,6 +72,7 @@ internal fun ReaderApp(
         } else {
             CompositionLocalProvider(
                 LocalSpeech provides speech,
+                LocalReadingScale provides scale,
                 LocalReadingFont provides { readingFont },
                 LocalWidgetHost provides remember(reader, sendAnki) { ReaderWidgets(reader, sendAnki) }
             ) {
@@ -184,6 +186,7 @@ private fun Workspace(
             },
             onBack = onBack,
             actions = {
+                ReadingScaleMenu()
                 if (share != null || export != null) {
                     SubtitleActions(
                         enabled = !switching && !exporting,

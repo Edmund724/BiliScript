@@ -146,6 +146,13 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
     ComposeUIViewController {
         val controller = LocalUIViewController.current
         val documents = remember { DocumentExporter() }
+        val scale = remember {
+            val preferences = NSUserDefaults.standardUserDefaults
+            val key = "readerFontSizeScale"
+            ReadingScale(preferences.integerForKey(key).toInt()) {
+                preferences.setInteger(it.toLong(), forKey = key)
+            }
+        }
         var sharing by remember { mutableStateOf(false) }
         fun present(item: Any, cleanup: () -> Unit = {}) {
             check(!sharing && controller.presentedViewController == null && controller.view.window != null)
@@ -180,6 +187,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                 }
                 ReaderApp(
                     reader = session.reader,
+                    scale = scale,
                     speech = remember(session) { AppleSpeech() },
                     copy = { UIPasteboard.generalPasteboard.string = it },
                     prepared = clip,
