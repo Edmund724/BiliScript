@@ -8,6 +8,17 @@ import org.junit.Test
 class EngineTest {
     private fun List<Cue>.content() = joinToString("") { it.text }.replace(Regex("\\s+"), "")
 
+    @Test fun sharedSubtitlesUseHoursAcrossTheTrackAndSkipBlankCues() {
+        val track = Transcript("zh", listOf(
+            Cue(2.4, 3.0, " 开头 "),
+            Cue(11.0, 12.0, "  "),
+            Cue(3661.2, 3662.0, "结尾")
+        ))
+        val video = Video("sample", "长视频", "", "", listOf(track), 3662.0)
+        val rows = video.summaryText(track).lines().filter { it.startsWith("[") }
+        assertEquals(listOf("[00:00:02] 开头", "[01:01:01] 结尾"), rows)
+    }
+
     @Test fun retryDoesNotInheritFirstReplyPause() = runBlocking {
         withTimeout(30000) {
             DesktopSession(pauseAfterFirstEvent()).use { host ->
