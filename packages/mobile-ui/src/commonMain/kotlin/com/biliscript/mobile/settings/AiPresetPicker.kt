@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.settings
+package com.biliscript.mobile.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,21 +38,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
-import com.biliscript.android.model.ProviderItem
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliInputField
 import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.cardRadius
 import com.biliscript.mobile.theme.concentricRadius
 
@@ -72,6 +70,7 @@ internal fun AiPresetPicker(
     selectedId: String,
     enabled: Boolean,
     hasChanges: Boolean,
+    providerHost: (String) -> String,
     onSelect: (ProviderItem) -> Unit
 ) {
     val byId = remember(presets) { presets.associateBy { it.id } }
@@ -133,6 +132,7 @@ internal fun AiPresetPicker(
             presets = quick + presets.filterNot { it.id in quickPresetIds || it == custom },
             custom = custom,
             selectedId = selectedId,
+            providerHost = providerHost,
             onSelect = ::choose,
             onDismiss = { expanded = false }
         )
@@ -184,7 +184,7 @@ private fun PresetTile(
             if (preset != null) {
                 ProviderLogo(preset.id)
             } else {
-                Icon(painterResource(R.drawable.ms_apps), null, Modifier.size(ProviderLogoSize), tint = colors.textSecondary)
+                Icon(ReaderIcons.apps, null, Modifier.size(ProviderLogoSize), tint = colors.textSecondary)
             }
             Text(
                 text = preset?.pickerName ?: "全部平台",
@@ -199,7 +199,7 @@ private fun PresetTile(
         }
         if (selected && opensList) {
             Icon(
-                painterResource(R.drawable.ms_keyboard_arrow_down),
+                ReaderIcons.keyboardArrowDown,
                 contentDescription = null,
                 tint = colors.tintedAccentText,
                 modifier = Modifier.align(Alignment.TopEnd).padding(BiliScriptSpacing.detail).size(16.dp)
@@ -224,7 +224,7 @@ private fun CustomPresetButton(custom: ProviderItem, selectedId: String, enabled
             color = if (enabled) colors.tintedAccentText else colors.textFaint,
             style = MaterialTheme.typography.labelLarge
         )
-        if (selected) Icon(painterResource(R.drawable.ms_check), null, Modifier.size(18.dp), tint = colors.tintedAccentText)
+        if (selected) Icon(ReaderIcons.check, null, Modifier.size(18.dp), tint = colors.tintedAccentText)
     }
 }
 
@@ -233,6 +233,7 @@ private fun CustomPresetButton(custom: ProviderItem, selectedId: String, enabled
 private fun AiPresetSheet(
     presets: List<ProviderItem>,
     custom: ProviderItem?,
+    providerHost: (String) -> String,
     selectedId: String,
     onSelect: (ProviderItem) -> Unit,
     onDismiss: () -> Unit
@@ -270,7 +271,7 @@ private fun AiPresetSheet(
                     modifier = Modifier.weight(1f).padding(start = BiliScriptTouchMin)
                 )
                 BiliTouchIconButton(onClick = onDismiss, contentDescription = "关闭") {
-                    Icon(painterResource(R.drawable.ms_close), null)
+                    Icon(ReaderIcons.close, null)
                 }
             }
             BiliInputField(
@@ -278,11 +279,11 @@ private fun AiPresetSheet(
                 onValueChange = { query = it },
                 placeholder = "搜索平台名称或域名",
                 inputTestTag = "ai_preset_search",
-                leading = { Icon(painterResource(R.drawable.ms_search), null, tint = colors.textSecondary) },
+                leading = { Icon(ReaderIcons.search, null, tint = colors.textSecondary) },
                 trailing = if (query.isEmpty()) null else {
                     {
                         BiliTouchIconButton(onClick = { query = "" }, contentDescription = "清除搜索内容") {
-                            Icon(painterResource(R.drawable.ms_close), null)
+                            Icon(ReaderIcons.close, null)
                         }
                     }
                 },
@@ -340,7 +341,7 @@ private fun PresetOption(preset: ProviderItem, selected: Boolean, onClick: () ->
             Text("免费", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
         }
         Icon(
-            painterResource(R.drawable.ms_keyboard_arrow_right),
+            ReaderIcons.keyboardArrowRight,
             contentDescription = null,
             tint = if (selected) colors.tintedAccentText else colors.textFaint,
             modifier = Modifier.size(SettingsPickerChevronSize)

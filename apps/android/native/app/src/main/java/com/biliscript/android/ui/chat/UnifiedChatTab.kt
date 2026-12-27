@@ -85,7 +85,7 @@ import com.biliscript.android.R
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
-import com.biliscript.android.ui.settings.SettingsSection
+import com.biliscript.mobile.settings.SettingsSection
 import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliSegmentOption
 import com.biliscript.mobile.theme.BiliSegmentedControl
@@ -99,7 +99,7 @@ import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedTransparencyEnabled
-import com.biliscript.android.ui.theme.safeTopPadding
+import com.biliscript.mobile.theme.safeTopPadding
 import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
 import com.biliscript.android.store.ReaderStore

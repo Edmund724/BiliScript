@@ -84,13 +84,13 @@ import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.findActivity
-import com.biliscript.android.ui.settings.SettingsSection
+import com.biliscript.mobile.settings.SettingsSection
 import com.biliscript.android.ui.share.CompanionInlineHandleWidth
 import com.biliscript.android.ui.share.SummaryDelivery
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSubpageScaffold
+import com.biliscript.mobile.theme.BiliSubpageScaffold
 import com.biliscript.android.ui.theme.LocalWindowFold
-import com.biliscript.android.ui.theme.safeTopPadding
+import com.biliscript.mobile.theme.safeTopPadding
 import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.reader.ReaderWorkspace

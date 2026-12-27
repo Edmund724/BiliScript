@@ -1,0 +1,256 @@
+package com.biliscript.reader
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.settings.ModelAccount
+import com.biliscript.mobile.settings.ModelAccountEditor
+import com.biliscript.mobile.settings.ModelAccounts
+import com.biliscript.mobile.settings.ProviderFamily
+import com.biliscript.mobile.settings.ProviderItem
+import com.biliscript.mobile.settings.ProviderListSection
+import com.biliscript.mobile.settings.ReadingScaleSettings
+import com.biliscript.mobile.settings.ThemeSettings
+import com.biliscript.mobile.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.ReaderFontScale
+import com.biliscript.mobile.theme.ReaderPalette
+import com.biliscript.mobile.theme.ReaderThemeMode
+import com.biliscript.mobile.theme.biliVerticalScroll
+import java.io.File
+import javax.imageio.ImageIO
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalTestApi::class)
+class SettingsRenderingTest {
+    @Test fun presetRowsKeepLogoSwitchMenuAndEditActionsSeparate() {
+        runDesktopComposeUiTest(width = 360, height = 640) {
+            val presets = listOf(
+                ProviderItem("moonshot", "Kimi", "https://example.org", presetId = "moonshot"),
+                ProviderItem("openai", "OpenAI", "https://example.test", presetId = "openai", hasSavedKey = true),
+                ProviderItem("gemini", "Gemini", "https://example.com", presetId = "gemini", models = listOf("demo")),
+                ProviderItem("deepseek", "DeepSeek", "https://demo.test", presetId = "deepseek")
+            )
+            var providers by mutableStateOf(presets)
+            var edited = ""
+            var deleted = ""
+            setContent {
+                SampleTheme(ReaderThemeMode.DARK, ReaderPalette.FLYME) {
+                    ProviderListSection(
+                        title = "已配置平台",
+                        family = ProviderFamily.AI,
+                        providers = providers,
+                        presets = presets,
+                        providerHost = { it.removePrefix("https://") },
+                        onToggleEnabled = { item, enabled ->
+                            providers = providers.toMutableList().apply {
+                                this[indexOf(item)] = item.copy(enabled = enabled)
+                            }
+                        },
+                        onEditProvider = { edited = it },
+                        onAddFromPreset = {},
+                        onDeleteProvider = { deleted = it.id },
+                        modifier = Modifier.padding(BiliScriptTheme.pageGutter)
+                    )
+                }
+            }
+            onNodeWithTag("provider_row_ai_moonshot").assertIsDisplayed()
+            captureSettings("providers-360-flyme-dark")
+            onNodeWithTag("provider_switch_ai_openai").performClick().assertIsOff()
+            runOnIdle { assertEquals("", edited) }
+            onNodeWithTag("provider_row_ai_gemini").performClick()
+            onNodeWithContentDescription("Kimi 的更多操作").performClick()
+            onNodeWithTag("provider_delete_ai_moonshot").performClick()
+            runOnIdle { assertEquals("", deleted) }
+            onNodeWithText("确认删除").performClick()
+            runOnIdle {
+                assertEquals("gemini", edited)
+                assertEquals("moonshot", deleted)
+            }
+        }
+    }
+
+    @Test fun selectAndEditKeepTheirOwnAccountOnNarrowScreens() {
+        runDesktopComposeUiTest(width = 320, height = 640) {
+            val accounts = listOf(
+                ModelAccount("reader-first", "https://example.test/v1"),
+                ModelAccount("reader-translator", "https://example.org/v1")
+            )
+            var selected by mutableStateOf(0)
+            var edited = -1
+            var added = 0
+            setContent {
+                SampleTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, 130) {
+                    ModelAccounts(
+                        items = accounts,
+                        selected = selected,
+                        onSelect = { selected = it },
+                        onEdit = { edited = it },
+                        onAdd = { added++ },
+                        modifier = Modifier.padding(BiliScriptTheme.pageGutter)
+                    )
+                }
+            }
+            onNodeWithTag("model-title-1").assertTextEquals(accounts[1].name)
+            onNodeWithTag("select-model-0").assertIsNotEnabled().assertTextContains("使用中")
+            onNodeWithTag("select-model-1").performClick()
+            onNodeWithTag("select-model-1").assertIsNotEnabled().assertTextContains("使用中")
+            onNodeWithTag("select-model-0").assertIsEnabled()
+            onNodeWithTag("edit-model-0").performClick()
+            onNodeWithTag("model-add").performClick()
+            runOnIdle {
+                assertEquals(0, edited)
+                assertEquals(1, selected)
+                assertEquals(1, added)
+            }
+            captureSettings("accounts-320-editorial-dark")
+        }
+    }
+
+    @Test fun chooseModelStopProbeAndConfirmDeletionFromOneDraft() {
+        runDesktopComposeUiTest(width = 390, height = 844) {
+            val savedEndpoint = "https://example.test/v1"
+            var endpoint by mutableStateOf(savedEndpoint)
+            var name by mutableStateOf("reader")
+            val key = TextFieldState()
+            var guard by mutableStateOf(false)
+            var busy by mutableStateOf(false)
+            var models by mutableStateOf(emptyList<String>())
+            var saved: ModelAccount? = null
+            var deletions = 0
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT) {
+                    ModelAccountEditor(
+                        endpoint = endpoint,
+                        name = name,
+                        secret = key,
+                        costGuard = guard,
+                        savedEndpoint = savedEndpoint,
+                        onEndpointChange = { endpoint = it },
+                        onNameChange = { name = it },
+                        onCostGuardChange = { guard = it },
+                        busy = busy,
+                        status = null,
+                        models = models,
+                        onListModels = { models = listOf("reader", "translator") },
+                        onTest = { busy = true },
+                        onStop = { busy = false },
+                        onDismissModels = { models = emptyList() },
+                        onSave = { saved = ModelAccount(name, endpoint) },
+                        onDelete = { deletions++ },
+                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter)
+                    )
+                }
+            }
+            onNodeWithText("留空保留原密钥", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithTag("model-endpoint").performTextReplacement("https://example.org/v1")
+            onNodeWithText("留空保留原密钥", useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithTag("model-cost-guard").performClick().assertIsOn()
+            onNodeWithTag("model-list").performClick()
+            onNodeWithText("translator").performClick()
+            onNodeWithTag("model-name").assertTextContains("translator")
+            onNodeWithTag("model-test").performClick()
+            onNodeWithTag("model-key").assertIsNotEnabled()
+            onNodeWithTag("model-save").assertIsNotEnabled()
+            onNodeWithTag("model-stop").performClick()
+            onNodeWithTag("model-save").assertIsEnabled().performClick()
+            onNodeWithTag("model-cost-guard").assertIsOn()
+            runOnIdle { assertEquals(ModelAccount("translator", "https://example.org/v1"), saved) }
+            captureSettings("model-390-flyme-light")
+            onNodeWithTag("model-delete").performClick()
+            onNodeWithText("取消").performClick()
+            runOnIdle { assertEquals(0, deletions) }
+            onNodeWithTag("model-delete").performClick()
+            onNodeWithTag("confirm-model-delete").performClick()
+            runOnIdle { assertEquals(1, deletions) }
+        }
+    }
+
+    @Test fun transcriptionFormDoesNotExposeChatProbesOrChargeGuard() {
+        runDesktopComposeUiTest(width = 780, height = 360) {
+            var model by mutableStateOf("")
+            val key = TextFieldState()
+            var saved = ""
+            setContent {
+                SampleTheme(ReaderThemeMode.DARK) {
+                    ModelAccountEditor(
+                        endpoint = "https://example.test/v1",
+                        name = model,
+                        secret = key,
+                        costGuard = null,
+                        savedEndpoint = null,
+                        onEndpointChange = {},
+                        onNameChange = { model = it },
+                        onCostGuardChange = null,
+                        busy = false,
+                        status = null,
+                        models = emptyList(),
+                        onListModels = null,
+                        onTest = null,
+                        onStop = null,
+                        onDismissModels = null,
+                        onSave = { saved = model },
+                        onDelete = null,
+                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter),
+                        saveLabel = "保存转写模型"
+                    )
+                }
+            }
+            onNodeWithTag("model-name").performTextInput("transcriber")
+            onNodeWithTag("model-cost-guard").assertDoesNotExist()
+            onNodeWithTag("model-test").assertDoesNotExist()
+            onNodeWithTag("model-list").assertDoesNotExist()
+            onNodeWithTag("model-delete").assertDoesNotExist()
+            onNodeWithTag("model-save").performScrollTo().assertTextContains("保存转写模型").performClick()
+            runOnIdle { assertEquals("transcriber", saved) }
+        }
+    }
+
+    @Test fun changingThemeKeepsLargeReadingPreviewAndCanResetScale() {
+        runDesktopComposeUiTest(width = 320, height = 640) {
+            var mode by mutableStateOf(ReaderThemeMode.DARK)
+            var palette by mutableStateOf(ReaderPalette.EDITORIAL)
+            var scale by mutableStateOf(ReaderFontScale.range.last)
+            setContent {
+                SampleTheme(mode, palette, scale) {
+                    Column(
+                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter),
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
+                    ) {
+                        ThemeSettings(mode, palette, { mode = it }, { palette = it })
+                        ReadingScaleSettings(scale, { scale = it })
+                    }
+                }
+            }
+            onNodeWithText("系统").performClick()
+            runOnIdle { assertEquals(ReaderThemeMode.SYSTEM, mode) }
+            onNodeWithText("浅色").performClick()
+            onNodeWithTag("settings_font_scale_value").assertTextEquals("130%")
+            onNodeWithTag("settings_font_scale_preview").assertIsDisplayed()
+            runOnIdle { assertEquals(ReaderThemeMode.LIGHT, mode) }
+            captureSettings("appearance-320-editorial-light")
+            onNodeWithTag("settings_font_scale_reset").performClick()
+            onNodeWithTag("settings_font_scale_reset").assertDoesNotExist()
+            onNodeWithText("跟随系统").assertIsDisplayed()
+            onNodeWithTag("settings_font_scale_value").assertTextEquals("100%")
+            runOnIdle { assertEquals(ReaderFontScale.DEFAULT, scale) }
+        }
+    }
+
+    private fun ComposeUiTest.captureSettings(name: String) {
+        val file = File("build/reports/settings-screenshots/$name.png")
+        file.parentFile.mkdirs()
+        assertTrue(ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file))
+    }
+}

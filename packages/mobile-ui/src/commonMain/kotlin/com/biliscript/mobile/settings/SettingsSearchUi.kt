@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.settings
+package com.biliscript.mobile.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +37,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -48,14 +47,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
 import com.biliscript.mobile.theme.BiliInputField
 import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.ReaderIcons
 
 internal val SettingsSearchLabel = "搜索设置"
 
@@ -72,7 +71,7 @@ internal fun SettingsSearchButton(
         active = active
     ) {
         Icon(
-            painter = painterResource(R.drawable.ms_search),
+            imageVector = ReaderIcons.search,
             contentDescription = null
         )
     }
@@ -89,7 +88,7 @@ internal fun SettingsSearchCloseButton(
         modifier = modifier.testTag("settings_search_close_button")
     ) {
         Icon(
-            painter = painterResource(R.drawable.ms_close),
+            imageVector = ReaderIcons.close,
             contentDescription = null
         )
     }
@@ -175,7 +174,7 @@ internal fun SettingsSearchView(
             focusRequester = focusRequester,
             leading = {
                 Icon(
-                    painter = painterResource(R.drawable.ms_search),
+                    imageVector = ReaderIcons.search,
                     contentDescription = null,
                     tint = colors.textFaint,
                     modifier = Modifier.size(18.dp)
@@ -192,7 +191,7 @@ internal fun SettingsSearchView(
                         modifier = Modifier.testTag("settings_search_clear")
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ms_close),
+                            imageVector = ReaderIcons.close,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -284,7 +283,7 @@ private fun SettingsSearchResultRow(
             )
         }
         Icon(
-            painter = painterResource(R.drawable.ms_keyboard_arrow_right),
+            imageVector = ReaderIcons.keyboardArrowRight,
             contentDescription = null,
             tint = if (selected) colors.accent else colors.textFaint,
             modifier = Modifier.size(18.dp)

@@ -104,7 +104,7 @@ import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.ThinkingEntry
 import com.biliscript.android.model.ThinkingView
-import com.biliscript.android.ui.settings.ProviderLogo
+import com.biliscript.mobile.settings.ProviderLogo
 import com.biliscript.mobile.reader.LocalCompactVideoReader
 import com.biliscript.mobile.theme.biliSurfaceBorder
 import com.biliscript.mobile.theme.biliHorizontalScroll

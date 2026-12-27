@@ -1,5 +1,19 @@
 package com.biliscript.android.ui.settings
 
+import com.biliscript.mobile.settings.ProviderListSection
+import com.biliscript.mobile.settings.ProviderLogo
+import com.biliscript.mobile.settings.asrModelLabel
+import com.biliscript.mobile.settings.SILICONFLOW_ASR_PRESET_ID
+import com.biliscript.mobile.settings.SILICONFLOW_ASR_FREE_HINT
+import com.biliscript.mobile.settings.SettingsOption
+import com.biliscript.mobile.settings.formatCacheLimitMb
+import com.biliscript.mobile.settings.settingsSearchAnchor
+import com.biliscript.mobile.settings.SettingsGroupCard
+import com.biliscript.mobile.settings.SettingsDivider
+import com.biliscript.mobile.settings.SettingsToggleRow
+import com.biliscript.mobile.settings.SettingsPickerChevronSize
+import com.biliscript.mobile.settings.SettingsPickerRow
+import com.biliscript.mobile.settings.SettingsSegmentedField
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -7,9 +21,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,9 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,10 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,11 +55,8 @@ import com.biliscript.android.ReaderHost
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
-import com.biliscript.android.model.ReaderFontScale
-import com.biliscript.mobile.theme.readerPaletteOptions
-import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.modelLabel
+import com.biliscript.mobile.settings.modelLabel
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliDangerButton
 import com.biliscript.mobile.theme.BiliPrimaryButton
@@ -63,14 +67,14 @@ import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliSegmentOption
 import com.biliscript.mobile.theme.BiliSegmentedControl
-import com.biliscript.mobile.theme.BiliSlider
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.codeTextStyle
-import com.biliscript.mobile.theme.readingPreviewStyle
 import com.biliscript.mobile.theme.tabularNumberStyle
 import org.json.JSONObject
-import kotlin.math.roundToInt
+import com.biliscript.mobile.settings.CostGuardSettings
+import com.biliscript.mobile.settings.ReadingScaleSettings
+import com.biliscript.mobile.settings.ThemeSettings
 
 @Composable
 internal fun AiProvidersSettingsPanel(
@@ -92,6 +96,7 @@ internal fun AiProvidersSettingsPanel(
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
         ProviderListSection(
+            providerHost = ::providerHost,
             title = "已配置平台",
             family = ProviderFamily.AI,
             providers = aiProviders,
@@ -104,20 +109,10 @@ internal fun AiProvidersSettingsPanel(
             addSearchKey = "ai.addProvider"
         )
 
-        SettingsGroupCard(
-            title = "用量护栏",
-            contentPadding = PaddingValues(horizontal = BiliScriptSpacing.group)
-        ) {
-            SettingsToggleRow(
-                title = "分析长视频用量较大时先确认",
-                checked = settings.enableCostGuard,
-                onCheckedChange = { checked ->
-                    onUpdateSettings(JSONObject().put("enableCostGuard", checked))
-                },
-                testTag = "settings_cost_guard_toggle",
-                searchKey = "ai.costGuard"
-            )
-        }
+        CostGuardSettings(
+            checked = settings.enableCostGuard,
+            onChange = { onUpdateSettings(JSONObject().put("enableCostGuard", it)) }
+        )
     }
 }
 
@@ -164,6 +159,7 @@ internal fun SubtitleRecognitionSettingsPanel(
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
         ProviderListSection(
+            providerHost = ::providerHost,
             title = "语音识别平台",
             family = ProviderFamily.ASR,
             providers = asrProviders,
@@ -223,157 +219,25 @@ internal fun AppearanceSettingsPanel(
     speechHost: ReaderHost? = null,
     modifier: Modifier = Modifier
 ) {
-    val colors = BiliScriptTheme.colors
-    var localFontScale by remember { mutableIntStateOf(settings.readerFontSizeScale) }
-    LaunchedEffect(settings.readerFontSizeScale) {
-        localFontScale = settings.readerFontSizeScale
-    }
-
     Column(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_panel_appearance"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
-        SettingsGroupCard(title = "主题与色板") {
-            Text(
-                text = "明暗模式",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-            BiliSegmentedControl(
-                options = listOf(
-                    BiliSegmentOption(ReaderThemeMode.SYSTEM, "跟随系统"),
-                    BiliSegmentOption(ReaderThemeMode.LIGHT, "浅色"),
-                    BiliSegmentOption(ReaderThemeMode.DARK, "深色")
-                ),
-                selected = settings.readerTheme,
-                onSelect = { mode ->
-                    onUpdateSettings(JSONObject().put("readerTheme", mode.wireValue))
-                },
-                modifier = Modifier
-                    .testTag("settings_theme_segment")
-                    .settingsSearchAnchor("appearance.theme")
-            )
-
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-
-            Text(
-                text = "外观色板",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-            BiliSegmentedControl(
-                options = readerPaletteOptions,
-                selected = settings.readerPalette,
-                onSelect = { palette ->
-                    onUpdateSettings(JSONObject().put("readerPalette", palette.wireValue))
-                },
-                modifier = Modifier
-                    .testTag("settings_palette_segment")
-                    .settingsSearchAnchor("appearance.palette")
-            )
-        }
+        ThemeSettings(
+            mode = settings.readerTheme,
+            palette = settings.readerPalette,
+            onModeChange = { onUpdateSettings(JSONObject().put("readerTheme", it.wireValue)) },
+            onPaletteChange = { onUpdateSettings(JSONObject().put("readerPalette", it.wireValue)) }
+        )
 
         ReadingFontSettings()
 
-        SettingsGroupCard(title = "阅读字号") {
-            val scaleLabel = "阅读字号缩放"
-            val canReset = localFontScale != ReaderFontScale.DEFAULT || settings.readerFontSizeScale != ReaderFontScale.DEFAULT
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .settingsSearchAnchor("appearance.fontSizeScale"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = scaleLabel,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.textPrimary
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                ) {
-                    if (canReset) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .heightIn(min = BiliScriptTouchMin)
-                                .clip(RoundedCornerShape(BiliScriptRadius.pill))
-                                .clickable(role = Role.Button) {
-                                    localFontScale = ReaderFontScale.DEFAULT
-                                    onUpdateSettings(JSONObject().put("readerFontSizeScale", ReaderFontScale.DEFAULT))
-                                }
-                                .padding(horizontal = BiliScriptSpacing.related)
-                                .testTag("settings_font_scale_reset")
-                        ) {
-                            Text(
-                                text = "重置",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.tintedAccentText
-                            )
-                        }
-                    }
-                    Text(
-                        text = "$localFontScale%",
-                        style = tabularNumberStyle(BiliScriptTheme.typography.strongTitle),
-                        color = colors.tintedAccentText,
-                        modifier = Modifier.testTag("settings_font_scale_value")
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
-            Text(
-                text = "打开视频后，点按字幕旁的时间即可跳到对应片段。",
-                style = readingPreviewStyle(localFontScale),
-                color = colors.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_font_scale_preview")
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-            BiliSlider(
-                value = localFontScale.toFloat(),
-                onValueChange = { value ->
-                    localFontScale = value.roundToInt().coerceIn(ReaderFontScale.range)
-                },
-                onValueChangeFinished = {
-                    if (localFontScale != settings.readerFontSizeScale) {
-                        onUpdateSettings(JSONObject().put("readerFontSizeScale", localFontScale))
-                    }
-                },
-                valueRange = ReaderFontScale.range.first.toFloat()..ReaderFontScale.range.last.toFloat(),
-                steps = 11,
-                insetThumb = true,
-                modifier = Modifier.testTag("settings_font_scale_slider").semantics {
-                    contentDescription = scaleLabel
-                    stateDescription = "$localFontScale%"
-                }
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "${ReaderFontScale.range.first}%",
-                    style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                    color = colors.textFaint
-                )
-                Text(
-                    text = "${ReaderFontScale.range.last}%",
-                    style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                    color = colors.textFaint
-                )
-            }
-        }
+        ReadingScaleSettings(
+            percent = settings.readerFontSizeScale,
+            onChange = { onUpdateSettings(JSONObject().put("readerFontSizeScale", it)) }
+        )
 
         QuickCompanionSettings()
 
@@ -508,6 +372,7 @@ internal fun OverviewChatSettingsPanel(
         }
 
         ProviderListSection(
+            providerHost = ::providerHost,
             title = "搜索平台",
             family = ProviderFamily.SEARCH,
             providers = searchProviders,

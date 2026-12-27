@@ -91,8 +91,8 @@ import com.biliscript.android.ui.chat.ChatFloatingMenu
 import com.biliscript.android.ui.chat.rememberChatSpeech
 import com.biliscript.android.ui.navigation.CtrlShortcut
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
-import com.biliscript.android.ui.settings.SettingsOption
-import com.biliscript.android.ui.settings.SettingsSection
+import com.biliscript.mobile.settings.SettingsOption
+import com.biliscript.mobile.settings.SettingsSection
 import com.biliscript.android.ui.share.SummaryDelivery
 import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptTheme
