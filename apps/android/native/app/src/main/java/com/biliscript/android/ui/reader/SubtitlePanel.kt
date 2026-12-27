@@ -12,12 +12,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,15 +28,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
@@ -63,11 +56,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.ReaderHost
@@ -88,7 +76,6 @@ import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.TranslationLanguageView
 import com.biliscript.android.model.VideoClip
-import com.biliscript.mobile.chat.ChatFloatingMenu
 import com.biliscript.android.ui.chat.rememberChatSpeech
 import com.biliscript.android.ui.navigation.CtrlShortcut
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
@@ -99,7 +86,10 @@ import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.performToggleFeedback
 import com.biliscript.mobile.reader.LocalCompactVideoReader
-import com.biliscript.mobile.reader.ReaderSegments
+import com.biliscript.mobile.reader.SubtitleExportDialog
+import com.biliscript.mobile.reader.SubtitleLanguageSwitch
+import com.biliscript.mobile.reader.SubtitleOptionsMenu
+import com.biliscript.mobile.reader.SubtitlePicker
 import com.biliscript.mobile.reader.SubtitleSearchBar
 import com.biliscript.mobile.reader.SubtitleSearchCounter
 import com.biliscript.mobile.reader.SubtitleSearchEmpty
@@ -112,15 +102,12 @@ import com.biliscript.mobile.theme.BiliDangerButton
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliSegmentOption
-import com.biliscript.mobile.theme.BiliSegmentedControl
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.BiliTouchIconButton
-import com.biliscript.mobile.theme.tabularMonospaceStyle
 import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -181,7 +168,6 @@ internal fun SubtitlePanel(
     val searchFocus = remember { FocusRequester() }
 
     val effectiveTargetLang = languageView?.effectiveTarget
-    val targetLabel = languageView?.options?.firstOrNull { it.value == effectiveTargetLang }?.label
     val translatedCount = remember(secondaryCues) { secondaryCues.count { it.content.isNotBlank() } }
     val showingTranslation = showTranslatedSubtitles && translatedCount > 0
     val translationAvailable = translatedCount > 0 && secondaryLang != null && secondaryLang == effectiveTargetLang
@@ -198,9 +184,6 @@ internal fun SubtitlePanel(
     val speech = rememberChatSpeech(listOf(clip.clipKey, clip.selectedSubtitleId, showingTranslation, selectedIndices), host = speechHost)
     var actionNotice by remember(clip.clipKey) { mutableStateOf<String?>(null) }
 
-    var showTrackPicker by remember { mutableStateOf(false) }
-    var showTargetLangPicker by remember { mutableStateOf(false) }
-    var showOptionsMenu by remember { mutableStateOf(false) }
     var deliver by remember(clip.clipKey, currentCues) { mutableStateOf<VideoOpening?>(null) }
     deliver?.let { requested ->
         SummaryDelivery(
@@ -227,45 +210,8 @@ internal fun SubtitlePanel(
         actionNotice = notice
     }
 
-    if (showTrackPicker && clip.subtitleTracks.size > 1) {
-        SingleChoicePickerDialog(
-            title = "选择字幕轨道",
-            options = clip.subtitleTracks.map { track ->
-                SettingsOption(
-                    value = track.id,
-                    label = track.label.ifBlank { track.language.ifBlank { track.id } },
-                    description = if (track.isAuto) "自动生成 / 语音转写" else track.language.takeIf { it.isNotBlank() }
-                )
-            },
-            selected = clip.selectedSubtitleId.orEmpty(),
-            onSelect = { trackId ->
-                showTrackPicker = false
-                if (trackId != clip.selectedSubtitleId) {
-                    selection.clear()
-                    onSelectTrack(trackId)
-                }
-            },
-            onDismiss = { showTrackPicker = false },
-            dialogTestTag = "subtitle_track_picker_dialog"
-        )
-    }
-
-    if (showTargetLangPicker && languageView != null) {
-        SingleChoicePickerDialog(
-            title = "字幕翻译目标语言",
-            options = languageView.options.map { SettingsOption(it.value, it.label) },
-            selected = languageView.effectiveTarget,
-            onSelect = { lang ->
-                showTargetLangPicker = false
-                onSelectTargetLanguage(lang)
-            },
-            onDismiss = { showTargetLangPicker = false },
-            dialogTestTag = "subtitle_target_lang_dialog"
-        )
-    }
-
     if (showExportDialog && currentCues.isNotEmpty()) {
-        SubtitleExportDialog(
+        AndroidSubtitleExport(
             exporter = exporter,
             clip = clip,
             cues = currentCues,
@@ -456,88 +402,46 @@ internal fun SubtitlePanel(
                 ) {
                     if (cues.isNotEmpty() || clip.subtitleTracks.isNotEmpty()) {
                         if (!busyTranslating && cues.isNotEmpty()) {
-                            val canTranslate = languageView != null && !toolbarLocked
-                            if (translationAvailable) {
-                                ReaderSegments(
-                                    options = subtitleLanguages,
-                                    selected = showingTranslation,
-                                    onSelect = { onToggleTranslation() },
-                                    enabled = canTranslate,
-                                    role = Role.RadioButton,
-                                    modifier = Modifier.width(116.dp).testTag("subtitle_language_switch")
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(BiliScriptRadius.md))
-                                        .clickable(enabled = canTranslate, role = Role.Button, onClick = onToggleTranslation)
-                                        .testTag("subtitle_translation_toggle")
-                                        .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "翻译",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (canTranslate) colors.tintedAccentText else colors.textFaint
-                                    )
-                                }
-                            }
+                            SubtitleLanguageSwitch(
+                                translationAvailable = translationAvailable,
+                                showingTranslation = showingTranslation,
+                                enabled = languageView != null && !toolbarLocked,
+                                onToggle = onToggleTranslation
+                            )
                         }
-                        Box {
-                            BiliTouchIconButton(
-                                onClick = { showOptionsMenu = true },
-                                contentDescription = "字幕选项",
-                                enabled = (cues.isNotEmpty() || clip.subtitleTracks.size > 1) && !toolbarLocked,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.testTag("subtitle_options_menu_button")
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ms_more_vert),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(24.dp).rotate(90f)
+                        val canDeliver = cues.isNotEmpty() && !toolbarLocked
+                        val targets = remember(languageView?.options) {
+                            languageView?.options.orEmpty().map { SettingsOption(it.value, it.label) }
+                        }
+                        val tracks = remember(clip.subtitleTracks) {
+                            clip.subtitleTracks.map { track ->
+                                SettingsOption(
+                                    value = track.id,
+                                    label = track.label.ifBlank { track.language.ifBlank { track.id } },
+                                    description = if (track.isAuto) "自动生成 / 语音转写" else track.language.takeIf { it.isNotBlank() }
                                 )
                             }
-                            ChatFloatingMenu(
-                                expanded = showOptionsMenu,
-                                onDismissRequest = { showOptionsMenu = false },
-                                preferEndAligned = true,
-                                cornerRadius = if (colors.isEditorial) 14.dp else 18.dp
-                            ) {
-                                if (cues.isNotEmpty() && !toolbarLocked) {
-                                    SubtitleMenuItem("导出字幕", R.drawable.ms_download, "subtitle_export_button") {
-                                        showOptionsMenu = false
-                                        showExportDialog = true
-                                    }
-                                    SubtitleMenuItem("复制字幕和提示词", R.drawable.ms_content_copy, "subtitle_copy_summary") {
-                                        showOptionsMenu = false
-                                        deliver = VideoOpening(VideoOpenMode.COPY)
-                                    }
-                                    SubtitleMenuItem("发给其他 AI", R.drawable.ms_share, "subtitle_share_summary") {
-                                        showOptionsMenu = false
-                                        deliver = videoOpening.copy(mode = VideoOpenMode.SHARE)
-                                    }
-                                }
-                                if (clip.subtitleTracks.size > 1) {
-                                    val activeTrackLabel = clip.subtitleTracks
-                                        .firstOrNull { it.id == clip.selectedSubtitleId }
-                                        ?.let { it.label.ifBlank { it.language.ifBlank { it.id } } }
-                                        ?: "字幕轨"
-                                    SubtitleMenuItem("字幕轨 · $activeTrackLabel", R.drawable.ms_tune, "subtitle_track_picker") {
-                                        showOptionsMenu = false
-                                        showTrackPicker = true
-                                    }
-                                }
-                                SubtitleMenuItem(
-                                    targetLabel?.let { "译至 $it" } ?: "字幕翻译目标语言",
-                                    R.drawable.ms_translate,
-                                    "subtitle_target_lang_picker",
-                                    enabled = languageView != null && cues.isNotEmpty() && !busyTranslating
-                                ) {
-                                    showOptionsMenu = false
-                                    showTargetLangPicker = true
-                                }
-                            }
                         }
+                        SubtitleOptionsMenu(
+                            enabled = (cues.isNotEmpty() || tracks.size > 1) && !toolbarLocked,
+                            onExport = if (canDeliver) ({ showExportDialog = true }) else null,
+                            onCopy = if (canDeliver) ({ deliver = VideoOpening(VideoOpenMode.COPY) }) else null,
+                            onShare = if (canDeliver) ({ deliver = videoOpening.copy(mode = VideoOpenMode.SHARE) }) else null,
+                            target = SubtitlePicker(
+                                options = targets,
+                                selected = effectiveTargetLang,
+                                enabled = languageView != null && cues.isNotEmpty() && !busyTranslating,
+                                onSelect = onSelectTargetLanguage
+                            ),
+                            tracks = if (tracks.size > 1) {
+                                SubtitlePicker(tracks, clip.selectedSubtitleId, !toolbarLocked) { trackId ->
+                                    if (trackId != clip.selectedSubtitleId) {
+                                        selection.clear()
+                                        onSelectTrack(trackId)
+                                    }
+                                }
+                            } else null
+                        )
                     }
                 }
             }
@@ -758,104 +662,7 @@ internal fun SubtitlePanel(
 }
 
 @Composable
-private fun SubtitleMenuItem(
-    label: String,
-    @DrawableRes icon: Int,
-    tag: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
-    DropdownMenuItem(
-        text = { Text(label) },
-        leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
-        enabled = enabled,
-        onClick = onClick,
-        modifier = Modifier.testTag(tag)
-    )
-}
-
-private val subtitleLanguages = listOf(BiliSegmentOption(false, "原文"), BiliSegmentOption(true, "译文"))
-
-@Composable
-private fun SingleChoicePickerDialog(
-    title: String,
-    options: List<SettingsOption<String>>,
-    selected: String,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit,
-    dialogTestTag: String
-) {
-    val colors = BiliScriptTheme.colors
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag(dialogTestTag),
-        shape = RoundedCornerShape(BiliScriptRadius.xl),
-        containerColor = colors.elevated,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textSecondary,
-        tonalElevation = 0.dp,
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary
-            )
-        },
-        text = {
-            BiliLazyColumn(
-                compact = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 320.dp),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-            ) {
-                itemsIndexed(
-                    items = options,
-                    key = { _, option -> option.value }
-                ) { _, option ->
-                    val isSelected = option.value == selected
-                    val shape = RoundedCornerShape(BiliScriptRadius.md)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = BiliScriptTouchMin)
-                            .clip(shape)
-                            .background(if (isSelected) colors.accentSoft else colors.surface2)
-                            .selectable(
-                                selected = isSelected,
-                                role = Role.RadioButton,
-                                onClick = { onSelect(option.value) }
-                            )
-                            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = option.label,
-                            style = BiliScriptTheme.typography.option(isSelected),
-                            color = if (isSelected) colors.accent else colors.textPrimary
-                        )
-                        if (!option.description.isNullOrBlank()) {
-                            Text(
-                                text = option.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            BiliSecondaryButton(
-                text = "关闭",
-                onClick = onDismiss
-            )
-        }
-    )
-}
-
-@Composable
-private fun SubtitleExportDialog(
+private fun AndroidSubtitleExport(
     exporter: SubtitleExporter,
     clip: VideoClip,
     cues: List<SubtitleCue>,
@@ -865,7 +672,6 @@ private fun SubtitleExportDialog(
     onDismiss: () -> Unit,
     onExportMessage: (String) -> Unit
 ) {
-    val colors = BiliScriptTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedFormat by remember { mutableStateOf(defaultFormat) }
@@ -915,132 +721,45 @@ private fun SubtitleExportDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("subtitle_export_dialog"),
-        shape = RoundedCornerShape(BiliScriptRadius.xl),
-        containerColor = colors.elevated,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textSecondary,
-        tonalElevation = 0.dp,
-        title = {
-            Text(
-                text = "导出字幕",
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-            ) {
-                BiliSegmentedControl(
-                    options = formats.map { BiliSegmentOption(SubtitleExportFormat.fromWire(it.value), it.label) },
-                    selected = selectedFormat,
-                    onSelect = { selectedFormat = it },
-                    enabled = !busy,
-                    backdropColor = colors.elevated,
-                    modifier = Modifier.testTag("subtitle_export_format_segment")
-                )
-
-                payload?.let { file ->
-                    Text(
-                        text = file.fileName,
-                        style = tabularMonospaceStyle(MaterialTheme.typography.bodySmall),
-                        color = colors.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("subtitle_export_filename")
+    SubtitleExportDialog(
+        formats = formats.map { BiliSegmentOption(SubtitleExportFormat.fromWire(it.value), it.label) },
+        selected = selectedFormat,
+        onSelect = { selectedFormat = it },
+        fileName = payload?.fileName,
+        ready = payload != null,
+        busy = busy,
+        error = dialogNotice,
+        onDismiss = onDismiss,
+        onShare = {
+            payload?.let { file ->
+                export(null) {
+                    ArtifactExporter.shareStream(
+                        context, file.fileName, file.mimeType,
+                        chooserTitle = "分享字幕文件", write = file.writeTo
                     )
-                }
-
-                if (!dialogNotice.isNullOrBlank()) {
-                    Text(
-                        text = dialogNotice.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.danger
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                ) {
-                    BiliPrimaryButton(
-                        text = "系统分享",
-                        enabled = payload != null,
-                        busy = busy,
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(R.drawable.ms_share),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        onClick = {
-                            val currentPayload = payload ?: return@BiliPrimaryButton
-                            export(null) {
-                                ArtifactExporter.shareStream(
-                                    context, currentPayload.fileName, currentPayload.mimeType,
-                                    chooserTitle = "分享字幕文件", write = currentPayload.writeTo
-                                )
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("subtitle_export_share_button")
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                    ) {
-                        BiliSecondaryButton(
-                            text = "存入下载",
-                            enabled = payload != null && !busy,
-                            onClick = {
-                                val currentPayload = payload ?: return@BiliSecondaryButton
-                                export("已存入下载目录：Downloads/BiliScript/${currentPayload.fileName}") {
-                                    ArtifactExporter.saveToDownloads(
-                                        context, currentPayload.fileName, currentPayload.mimeType, currentPayload.writeTo
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("subtitle_export_downloads_button")
-                        )
-
-                        BiliSecondaryButton(
-                            text = "另存为",
-                            enabled = payload != null && !busy,
-                            onClick = {
-                                val currentPayload = payload ?: return@BiliSecondaryButton
-                                pendingDocument = currentPayload
-                                ArtifactExporter.launchSafCreateDocument(
-                                    launcher = safLauncher,
-                                    fileName = currentPayload.fileName,
-                                    mimeType = currentPayload.mimeType
-                                ).onFailure { error ->
-                                    pendingDocument = null
-                                    dialogNotice = error.message?.takeIf { it.isNotBlank() }
-                                        ?: "当前环境无法打开系统文件选择器，请稍后重试。"
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("subtitle_export_save_as_button")
-                        )
-                    }
                 }
             }
         },
-        confirmButton = {
-            BiliSecondaryButton(
-                text = "取消",
-                onClick = onDismiss
-            )
+        onDownload = {
+            payload?.let { file ->
+                export("已存入下载目录：Downloads/BiliScript/${file.fileName}") {
+                    ArtifactExporter.saveToDownloads(context, file.fileName, file.mimeType, file.writeTo)
+                }
+            }
+        },
+        onSaveAs = {
+            payload?.let { file ->
+                pendingDocument = file
+                ArtifactExporter.launchSafCreateDocument(
+                    launcher = safLauncher,
+                    fileName = file.fileName,
+                    mimeType = file.mimeType
+                ).onFailure { error ->
+                    pendingDocument = null
+                    dialogNotice = error.message?.takeIf { it.isNotBlank() }
+                        ?: "当前环境无法打开系统文件选择器，请稍后重试。"
+                }
+            }
         }
     )
 }
