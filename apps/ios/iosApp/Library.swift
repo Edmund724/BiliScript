@@ -2,7 +2,7 @@ import BiliScriptKit
 import SQLite3
 import Foundation
 
-// 只有主应用进入阅读页时才记录。直接分享和扩展内的临时对话不创建历史。
+// 只有主应用记录本机历史。直接分享和扩展内的临时对话不创建历史。
 final class Library: NSObject, VideoArchive {
     private(set) var videos: [LibraryItem] = []
     var error: String?
@@ -19,7 +19,7 @@ final class Library: NSObject, VideoArchive {
             resources.isExcludedFromBackup = true
             try directory.setResourceValues(resources)
             let path = directory.appendingPathComponent("Library.sqlite").path
-            // 分片读写在 QuickJS 线程，书架仍在主线程。
+            // 转写分片与普通对话在各自的 QuickJS 线程读写，书架仍在主线程。
             let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
             guard sqlite3_open_v2(path, &database, flags, nil) == SQLITE_OK else { throw DatabaseError.unavailable }
             try execute("PRAGMA foreign_keys = ON")
@@ -27,6 +27,11 @@ final class Library: NSObject, VideoArchive {
                 CREATE TABLE IF NOT EXISTS videos (
                     id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, url TEXT NOT NULL,
                     visited REAL NOT NULL, favorite INTEGER NOT NULL DEFAULT 0, recent INTEGER NOT NULL DEFAULT 1
+                )
+                """)
+            try execute("""
+                CREATE TABLE IF NOT EXISTS general_chat_assets (
+                    id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL
                 )
                 """)
             try execute("""
@@ -93,6 +98,40 @@ final class Library: NSObject, VideoArchive {
         var result: String?
         try execute(sql, params) { result = String(cString: sqlite3_column_text($0, 0)) }
         return result
+    }
+
+    func chatAssetKeys() -> String? {
+        try? value("SELECT json_group_array(id) FROM general_chat_assets", [])
+    }
+
+    func readChatAsset(key: String) -> String? {
+        do {
+            return try value("SELECT body FROM general_chat_assets WHERE id=?", [key])
+        } catch {
+            // nil 表示未保存。返回无效 JSON 让 worker 中止操作，避免把读库失败当成新会话。
+            return ""
+        }
+    }
+
+    func writeChatAssets(rows: String) -> Bool {
+        do {
+            try execute("""
+                INSERT OR REPLACE INTO general_chat_assets(id, body)
+                SELECT json_extract(value,'$.key'), json_extract(value,'$.json') FROM json_each(?)
+                """, [rows])
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func removeChatAssets(keys: String) -> Bool {
+        do {
+            try execute("DELETE FROM general_chat_assets WHERE id IN (SELECT value FROM json_each(?))", [keys])
+            return true
+        } catch {
+            return false
+        }
     }
 
     func visit(clip: String, title: String, author: String, url: String) -> String? {

@@ -4,14 +4,14 @@ import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.define
 import kotlinx.serialization.json.*
 
-// 只跨会话保留 Android 转写器生成的分片结果，模型设置和预览仍属于当前任务。
+// 只有正在处理的分 P 能写入可恢复的转写分片。
 interface TranscriptionChunks {
     fun readChunks(clip: String): List<String>
     fun saveChunk(clip: String, key: String, data: String)
     fun removeChunk(key: String)
 }
 
-internal class MemoryStorage {
+internal class MemoryStorage(private val chat: GeneralChatArchive? = null) {
     private var chunks: TranscriptionChunks? = null
     private val scopes = mutableMapOf<String, MutableMap<String,String>>()
     private val entries = mutableMapOf<String,JsonObject>()
@@ -67,10 +67,21 @@ internal class MemoryStorage {
                 Unit
             }
             function("activeClips") { JsonArray(held.keys.map(::JsonPrimitive)).toString() }
-            function("read") { a -> table(a[0] as String)[a[1] as String] }
-            function("keys") { a -> JsonArray(table(a[0] as String).keys.sorted().map(::JsonPrimitive)).toString() }
+            function("read") { a ->
+                val scope = a[0] as String
+                val key = a[1] as String
+                if (scope == "user-asset" && chat != null) chat.readChatAsset(key) else table(scope)[key]
+            }
+            function("keys") { a ->
+                val scope = a[0] as String
+                if (scope == "user-asset" && chat != null) checkNotNull(chat.chatAssetKeys())
+                else JsonArray(table(scope).keys.sorted().map(::JsonPrimitive)).toString()
+            }
             function("write") { a ->
                 val scope = a[0] as String
+                if (scope == "user-asset" && chat != null) {
+                    return@function if (chat.writeChatAssets(a[1] as String)) null else "无法写入普通对话。"
+                }
                 Json.parseToJsonElement(a[1] as String).jsonArray.forEach {
                     val row = it.jsonObject
                     val key = row.string("key")
@@ -85,7 +96,15 @@ internal class MemoryStorage {
                 remove("cache", a.getOrNull(2) as? String ?: "[]")
                 null
             }
-            function("remove") { a -> remove(a[0] as String, a[1] as String); null }
+            function("remove") { a ->
+                val scope = a[0] as String
+                val keys = a[1] as String
+                if (scope == "user-asset" && chat != null) {
+                    return@function if (chat.removeChatAssets(keys)) null else "无法删除普通对话。"
+                }
+                remove(scope, keys)
+                null
+            }
             function("metadata") { JsonArray(entries.values.toList()).toString() }
             function("totalBytes") { entries.values.sumOf { it.getValue("bytes").jsonPrimitive.double } }
             function("touch") { a ->

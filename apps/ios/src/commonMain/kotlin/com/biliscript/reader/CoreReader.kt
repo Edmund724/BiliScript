@@ -16,7 +16,7 @@ import kotlin.time.TimeSource
 internal data class ReaderFile(val name: String, val text: String)
 
 internal interface ReaderSource {
-    val link: String
+    val link: String?
     val model: ChatModel?
     val idle: Boolean
     fun loadSource(): String
@@ -37,7 +37,8 @@ class ChatModel(
 internal class CoreReader(
     private val dispatcher: CoroutineDispatcher,
     private val source: ReaderSource,
-    private val platform: (QuickJs) -> Unit
+    private val platform: (QuickJs) -> Unit,
+    private val generalArchive: GeneralChatArchive? = null
 ) : Reader {
     override val sample get() = source is Replay
     override val configured get() = source.model != null
@@ -45,7 +46,7 @@ internal class CoreReader(
     override val costPrompt = MutableStateFlow<CostPrompt?>(null)
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
-    private val storage = MemoryStorage()
+    private val storage = MemoryStorage(generalArchive)
     private class Generation(val model: ChatModel) {
         val stop = CompletableDeferred<Boolean>()
     }
@@ -202,7 +203,8 @@ internal class CoreReader(
         withContext(dispatcher) {
             transcription = null
             val result = evaluate(buildJsonObject {
-                put("link", source.link)
+                check(generalArchive == null)
+                put("link", checkNotNull(source.link))
                 if (source is Replay) put("english", source.englishId)
             }, """
                 const reader = biliscriptCore.reader;
@@ -442,13 +444,43 @@ internal class CoreReader(
     override suspend fun ask(
         question: String, track: Transcript, index: Int, history: List<Turn>,
         overview: Overview?, emit: (ChatFrame) -> Unit
+    ): Boolean = chat(track, question, history, emit) {
+        if (source is Replay) source.prepare(question, track, index)
+        overview?.let { put("overview", it.analysis) }
+    }
+
+    internal suspend fun generalHistory(payload: JsonObject, script: String): String = mutex.withLock {
+        check(generalArchive != null)
+        withContext(dispatcher) {
+            try {
+                evaluate(payload, """
+                    const key = biliscriptCore.GENERAL_CHAT_CONTEXT_KEY;
+                    const history = biliscriptCore.reader.history;
+                    $script
+                """)
+            } finally {
+                input = ""
+                output = null
+            }
+        }
+    }
+
+    suspend fun askGeneral(
+        conversationId: String, question: String, history: List<Turn>, emit: (ChatFrame) -> Unit
+    ): Boolean = chat(null, question, history, emit) {
+        require(conversationId.isNotBlank())
+        put("conversationId", conversationId)
+    }
+
+    private suspend fun chat(
+        track: Transcript?, question: String, history: List<Turn>, emit: (ChatFrame) -> Unit,
+        context: JsonObjectBuilder.() -> Unit
     ): Boolean {
         var finished = false
         val done = generate(track, {
-            if (source is Replay) source.prepare(question, track, index)
+            context()
             put("kind", "chat")
             put("question", question)
-            overview?.let { put("overview", it.analysis) }
             putJsonArray("history") {
                 history.filterNot { it.stopped }.forEach { turn ->
                     addJsonObject { put("role","user"); put("content",turn.prompt) }
@@ -471,30 +503,41 @@ internal class CoreReader(
     }
 
     private suspend fun generate(
-        track: Transcript, task: JsonObjectBuilder.() -> Unit, onEvent: (JsonObject) -> Unit
+        track: Transcript?, task: JsonObjectBuilder.() -> Unit, onEvent: (JsonObject) -> Unit
     ): Boolean {
         val model = checkNotNull(source.model)
         check(active.compareAndSet(null, Generation(model))) { "正在生成回答" }
         try {
             return mutex.withLock {
                 withContext(dispatcher) {
+                    check((generalArchive != null) == (track == null)) { "对话上下文与阅读会话不一致" }
+                    if (track == null && clipKey.isEmpty()) {
+                        clipKey = evaluate(buildJsonObject {}, "return biliscriptCore.GENERAL_CHAT_CONTEXT_KEY;")
+                    }
                     request++
-                    receive = onEvent
-                    val status = evaluate(buildJsonObject {
+                    val inputData = buildJsonObject {
                         put("enableCostGuard", model.enableCostGuard)
                         put("baseUrl", model.baseUrl)
                         put("model", model.name)
                         put("requestId", "ask-" + request)
-                        put("track", track.code)
+                        track?.let { put("track", it.code) }
                         task()
-                    }, """
-                        const {clipKey, clip} = session;
-                        if (!conversations.has(input.track)) conversations.set(input.track, __winterUuid());
+                    }
+                    receive = { message ->
+                        if (track == null) check(message.string("conversationId") == inputData.string("conversationId"))
+                        onEvent(message)
+                    }
+                    val status = evaluate(inputData, """
+                        const general = input.conversationId !== undefined;
+                        const clipKey = general ? biliscriptCore.GENERAL_CHAT_CONTEXT_KEY : session.clipKey;
+                        const clip = general ? {isVideoContext:false} : session.clip;
+                        if (!general && !conversations.has(input.track)) conversations.set(input.track, __winterUuid());
                         const task = input.kind === "overview" ? {
                             kind:"overview", requestId:input.requestId, clipKey, forceRefresh:true,
                             sections:{summary:true,chapters:true}
                         } : {
-                            kind:"chat", requestId:input.requestId, clipKey, conversationId:conversations.get(input.track),
+                            kind:"chat", requestId:input.requestId, clipKey,
+                            conversationId:general ? input.conversationId : conversations.get(input.track),
                             displayedOverview:input.overview,
                             messages:[...input.history,{role:"user",content:input.question}]
                         };
@@ -511,7 +554,7 @@ internal class CoreReader(
                             }
                         });
                         try {
-                            const track = loadedTracks.get(input.track);
+                            const track = general ? null : loadedTracks.get(input.track);
                             const selected = track ? {...clip, subtitleBody:track.body,
                                 selectedSubtitleId:track.trackId, selectedSubtitleLang:track.language,
                                 timestampsReliable:track.timestampsReliable,

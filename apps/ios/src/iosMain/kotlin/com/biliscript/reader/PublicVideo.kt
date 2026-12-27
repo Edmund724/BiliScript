@@ -85,7 +85,7 @@ private class Call : NSObject(), NSURLSessionDataDelegateProtocol {
     }
 }
 
-internal class PublicVideo(override val link: String, private val listingModels: Boolean = false) : ReaderSource {
+internal class PublicVideo(override val link: String? = null, private val listingModels: Boolean = false) : ReaderSource {
     var transcription: Transcription? = null
     override var model by mutableStateOf<ChatModel?>(null)
     private val session = NSURLSession.sessionWithConfiguration(
@@ -189,7 +189,7 @@ internal class PublicVideo(override val link: String, private val listingModels:
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 internal class ModelProbe(model: ChatModel, listModels: Boolean, completion: (List<String>?) -> Unit) {
     private val scope = MainScope()
-    private val source = PublicVideo("", listingModels = listModels).also { it.model = model }
+    private val source = PublicVideo(listingModels = listModels).also { it.model = model }
 
     init {
         scope.launch {

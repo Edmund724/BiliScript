@@ -88,8 +88,8 @@ import json, sys
 
 report = Path(sys.argv[1])
 summary = json.loads((report / "summary.json").read_text())
-if summary.get("passedTests") != 16 or summary.get("totalTestCount") != 16:
-    sys.exit(f"16 项验收测试未全部通过，请检查 {report / 'summary.json'}")
+if summary.get("passedTests") != 17 or summary.get("totalTestCount") != 17:
+    sys.exit(f"17 项验收测试未全部通过，请检查 {report / 'summary.json'}")
 cases = [test for xml in report.glob("TEST-*.xml") for test in ElementTree.parse(xml).iter("testcase")]
 if len(cases) < 11 or any(test.find(tag) is not None for test in cases for tag in ("skipped", "error", "failure")):
     sys.exit(f"原生 Kotlin 验收未全部通过，请检查 {report / 'kotlin-tests.log'}")

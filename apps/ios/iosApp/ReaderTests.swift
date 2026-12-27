@@ -150,6 +150,28 @@ final class ReaderTests: XCTestCase {
         XCTAssertNil(original.readOverview(clip: "part-1", track: "en", revision: "v1"))
     }
 
+    func testGeneralChatAssetsStaySeparateFromTheVideoLibrary() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let original = Library(directory: folder)
+        XCTAssertNil(original.error)
+        let record = #"{"kind":"chat","title":"普通提问📚","isVideoContext":false}"#
+        let rows = [["key": "a", "json": record], ["key": "b", "json": "{}"]]
+        let encoded = try JSONSerialization.data(withJSONObject: rows)
+        XCTAssertTrue(original.writeChatAssets(rows: String(decoding: encoded, as: UTF8.self)))
+        XCTAssertTrue(original.videos.isEmpty)
+        _ = original.visit(clip: "a", title: "视频", author: "测试", url: "https://example.test/reader")
+        let restarted = Library(directory: folder)
+        XCTAssertEqual(restarted.readChatAsset(key: "a"), record)
+        XCTAssertFalse(restarted.writeChatAssets(rows: #"[{"key":"a","json":"partial"},{"json":"invalid"}]"#))
+        restarted.deleteVideo(clip: "a")
+        XCTAssertEqual(restarted.readChatAsset(key: "a"), record)
+        XCTAssertTrue(restarted.removeChatAssets(keys: #"["a"]"#))
+        XCTAssertNil(original.readChatAsset(key: "a"))
+        XCTAssertEqual(original.chatAssetKeys(), #"["b"]"#)
+        XCTAssertEqual(original.readChatAsset(key: "b"), "{}")
+    }
+
     func testSharedVideoLinks() {
         let direct = "https://www.bilibili.com/video/BV1qW4y1a7fU?p=2"
         let watchLater = "https://www.bilibili.com/list/watchlater?bvid=BV1qW4y1a7fU&p=2&share_source=copy"
