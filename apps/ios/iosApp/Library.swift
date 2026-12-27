@@ -200,7 +200,8 @@ final class Library: NSObject, VideoArchive {
         do {
             var items = [LibraryItem]()
             try execute("""
-                SELECT id, title, author, url, recent, favorite, COALESCE(n.preview,''), n.track, n.updated
+                SELECT id, title, author, url, recent, favorite, COALESCE(n.preview,''), n.track, n.updated,
+                    EXISTS (SELECT 1 FROM overviews o WHERE o.clip=v.id)
                 FROM videos v LEFT JOIN notes n ON n.rowid=(
                     SELECT rowid FROM notes WHERE clip=v.id AND preview<>'' ORDER BY updated DESC LIMIT 1
                 ) ORDER BY visited DESC
@@ -210,7 +211,8 @@ final class Library: NSObject, VideoArchive {
                                               recent: sqlite3_column_int(statement, 4) != 0,
                                               favorite: sqlite3_column_int(statement, 5) != 0, preview: text(6),
                                               conversationTrack: sqlite3_column_type(statement, 7) == SQLITE_NULL ? nil : text(7),
-                                              updated: sqlite3_column_double(statement, 8)))
+                                              updated: sqlite3_column_double(statement, 8),
+                                              hasOverview: sqlite3_column_int(statement, 9) != 0))
                 }
             videos = items
         } catch {

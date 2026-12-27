@@ -64,6 +64,7 @@ internal class VideoSession(val link: String?, parent: CoroutineScope) {
     fun enter(clip: Video, archive: VideoArchive?, track: String?) {
         val existing = page
         if (existing != null) {
+            existing.reading?.recordVisit()
             if (track != null) {
                 existing.pendingTrack = track
                 existing.showConversation = true
@@ -207,7 +208,11 @@ internal class VideoFlow(
     }
 
     fun resume() {
-        if (session?.page != null && !loading) reading = true
+        if (loading) return
+        val current = session ?: return
+        val page = current.page ?: return
+        current.enter(page.video, archive, track = null)
+        reading = true
     }
 
     fun back() {

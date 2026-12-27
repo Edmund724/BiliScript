@@ -37,7 +37,7 @@ interface VideoEntry {
 class LibraryItem(
     val clip: String, val title: String, val author: String, val url: String,
     val recent: Boolean, val favorite: Boolean, val preview: String,
-    val conversationTrack: String?, val updated: Double
+    val conversationTrack: String?, val updated: Double, val hasOverview: Boolean
 )
 
 interface VideoArchive : ReadingArchive, TranscriptionChunks {
