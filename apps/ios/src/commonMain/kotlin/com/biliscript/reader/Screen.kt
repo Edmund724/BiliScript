@@ -9,6 +9,8 @@ import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.reader.ReaderWorkspace
 import com.biliscript.mobile.sample.BilingualReader
 import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.LocalReadingFont
 import com.biliscript.mobile.theme.ReaderFontScale
 import com.biliscript.mobile.theme.ReaderPalette
@@ -21,7 +23,8 @@ internal fun ReaderApp(
     mode: ReaderThemeMode = ReaderThemeMode.SYSTEM,
     palette: ReaderPalette = ReaderPalette.FLYME,
     fontSizeScale: Int = ReaderFontScale.DEFAULT,
-    readingFont: FontFamily? = null
+    readingFont: FontFamily? = null,
+    share: ((String) -> Unit)? = null
 ) {
     var video by remember(reader) { mutableStateOf<Video?>(null) }
     var error by remember(reader) { mutableStateOf<String?>(null) }
@@ -52,14 +55,14 @@ internal fun ReaderApp(
             )
         } else {
             CompositionLocalProvider(LocalReadingFont provides { readingFont }) {
-                Workspace(reader, clip)
+                Workspace(reader, clip, share)
             }
         }
     }
 }
 
 @Composable
-private fun Workspace(reader: Reader, video: Video) {
+private fun Workspace(reader: Reader, video: Video, share: ((String) -> Unit)?) {
     var language by rememberSaveable(video.clipKey) { mutableStateOf(video.tracks.first().code) }
     val scope = rememberCoroutineScope()
     val chats = remember(video, reader) { video.tracks.associate { it.code to ChatState(reader, scope, it) } }
@@ -71,6 +74,14 @@ private fun Workspace(reader: Reader, video: Video) {
         cues = chat.track.cues,
         canSwitch = !chat.busy,
         onSwitch = { if (!chat.busy) language = it },
+        actions = {
+            if (share != null && chat.track.cues.any { it.content.isNotBlank() }) {
+                BiliSecondaryButton(
+                    "发给 AI", { share(video.summaryText(chat.track)) },
+                    modifier = Modifier.testTag("share"), minHeight = BiliScriptTouchMin
+                )
+            }
+        },
         companionContent = { index -> key(language) { chat.Chat(index) } }
     )
 }

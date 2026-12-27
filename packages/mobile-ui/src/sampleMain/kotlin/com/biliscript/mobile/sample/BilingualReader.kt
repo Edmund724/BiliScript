@@ -52,6 +52,7 @@ internal fun BilingualReader(
     canSwitch: Boolean,
     onSwitch: (String) -> Unit,
     tabs: List<BiliSegmentOption<String>> = videoTabs,
+    actions: @Composable () -> Unit = {},
     companionContent: @Composable (index: Int) -> Unit
 ) {
     val focus = LocalFocusManager.current
@@ -159,7 +160,7 @@ internal fun BilingualReader(
                                     SubtitleSearchCounter(search)
                                 }
                             }
-                            SubtitleSearchBar(search, query, { query = it }, "搜索 ${cues.size} 条字幕") {}
+                            SubtitleSearchBar(search, query, { query = it }, "搜索 ${cues.size} 条字幕", actions = actions)
                             SubtitleSearchEmpty(search, cues.isNotEmpty())
                         }
                         if (!LocalCompactVideoReader.current) {

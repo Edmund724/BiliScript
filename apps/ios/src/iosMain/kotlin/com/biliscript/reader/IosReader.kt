@@ -1,11 +1,20 @@
 package com.biliscript.reader
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.uikit.LocalUIViewController
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.coroutines.*
 import platform.Foundation.NSProcessInfo
+import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIViewController
+import platform.UIKit.popoverPresentationController
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 private class AppleSession {
@@ -40,6 +49,23 @@ fun readerViewController(): UIViewController = ComposeUIViewController {
         Text("无法载入字幕样本，请重新打包应用资源。\n" + opened.exceptionOrNull()?.message)
     } else {
         DisposableEffect(session) { onDispose { session.close() } }
-        ReaderApp(session.reader)
+        val controller = LocalUIViewController.current
+        var sharing by remember { mutableStateOf(false) }
+        Box {
+            ReaderApp(session.reader) { text ->
+                if (!sharing && controller.presentedViewController == null) {
+                    val sheet = UIActivityViewController(listOf(text), applicationActivities = null)
+                    sheet.popoverPresentationController?.sourceView = controller.view
+                    sheet.completionWithItemsHandler = { _, _, _, _ -> sharing = false }
+                    sharing = true
+                    controller.presentViewController(sheet, animated = true, completion = null)
+                }
+            }
+            // 拦截分享面板关闭时透传到阅读器的点击。
+            if (sharing) {
+                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.15f))
+                    .pointerInput(Unit) { detectTapGestures { } })
+            }
+        }
     }
 }

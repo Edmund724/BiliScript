@@ -102,13 +102,19 @@ internal class CoreReader(
                 globalThis.english = en.body;
                 globalThis.conversation = {zh: __winterUuid(), en: __winterUuid()};
                 return JSON.stringify({
-                    clipKey:s.clipKey, title:s.clip.title, zh:s.clip.subtitleBody, en:en.body
+                    clipKey:s.clipKey, title:s.clip.title, author:s.clip.author, url:s.clip.url,
+                    zh:s.clip.subtitleBody, en:en.body
                 });
             """).asObject()
             clipKey = result.string("clipKey")
-            Video(clipKey, result.string("title"), listOf("zh","en").map {
-                Transcript(it, result.getValue(it).cues())
-            }, replay.duration)
+            Video(
+                clipKey = clipKey,
+                title = result.string("title"),
+                author = result.string("author"),
+                url = result.string("url"),
+                tracks = listOf("zh", "en").map { Transcript(it, result.getValue(it).cues()) },
+                duration = replay.duration
+            )
         }
     }
 

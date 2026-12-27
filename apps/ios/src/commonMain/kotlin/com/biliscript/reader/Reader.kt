@@ -5,7 +5,14 @@ import kotlinx.serialization.json.*
 
 internal data class Cue(override val from: Double, val end: Double, override val content: String) : ReaderCue
 internal data class Transcript(val code: String, val cues: List<Cue>)
-internal data class Video(val clipKey: String, val title: String, val tracks: List<Transcript>, val duration: Double)
+internal data class Video(
+    val clipKey: String,
+    val title: String,
+    val author: String,
+    val url: String,
+    val tracks: List<Transcript>,
+    val duration: Double
+)
 internal data class Turn(val question: String, val index: Int, val answer: String = "", val stopped: Boolean = false)
 
 internal fun List<Cue>.matching(query: String): List<IndexedValue<Cue>> {

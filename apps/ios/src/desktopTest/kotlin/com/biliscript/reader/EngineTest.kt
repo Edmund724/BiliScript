@@ -23,6 +23,25 @@ class EngineTest {
         }
     }
 
+    @Test fun sharedSubtitlesUseHoursAcrossTheTrackAndSkipBlankCues() {
+        val track = Transcript("zh", listOf(
+            Cue(2.4, 3.0, " 开头 "),
+            Cue(11.0, 12.0, "  "),
+            Cue(3661.2, 3662.0, "结尾")
+        ))
+        val video = Video("sample", "长视频", "", "", listOf(track), 3662.0)
+        val rows = video.summaryText(track).lines().filter { it.startsWith("[") }
+        assertEquals(listOf("[00:00:02] 开头", "[01:01:01] 结尾"), rows)
+    }
+
+    private fun checkShare(video: Video, track: Transcript, id: String) {
+        val text = video.summaryText(track)
+        assertTrue(text.startsWith("视频标题：${video.title}\nUP 主：BiliScript\n视频链接：https://www.bilibili.com/video/$id"))
+        val rows = text.lines().filter { it.startsWith("[") }
+        assertEquals(track.cues.map { "[${formatTimestampSeconds(it.from).padStart(5, '0')}] ${it.content.trim()}" }, rows)
+        assertTrue(text.substringAfter(rows.last()).contains("请根据以上视频字幕，用中文总结视频内容。"))
+    }
+
     @Test fun workerReadsBothTracksAndStreamsSelectedSubtitles() = runBlocking {
         withTimeout(30000) {
             DesktopSession { yield() }.use { host ->
@@ -39,6 +58,8 @@ class EngineTest {
                 assertEquals(meta.getValue("translationSegments").jsonPrimitive.int, en.size)
                 assertEquals(zh.content(),main.cues.content())
                 assertEquals(en.content(),english.cues.content())
+                checkShare(video, main, id)
+                checkShare(video, english, id)
                 val expected = Json.parseToJsonElement(asset("search-expectations.json")).jsonArray.first()
                     .jsonObject.getValue("hits").jsonArray.first().jsonObject
                 val hits = main.cues.matching(expected.string("token"))
