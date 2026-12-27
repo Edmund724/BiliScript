@@ -13,6 +13,7 @@ internal class VideoSession(val link: String?, parent: CoroutineScope) {
 
     val source = if (link != null) PublicVideo(link) else Replay(
         asset = { sampleBytes(it).decodeToString(throwOnInvalidSequence = true) },
+        richMedia = NSProcessInfo.processInfo.arguments.let { "-OfflineSample" in it && "-RichMediaReply" in it },
         nextFrame = if ("-PauseFirstReply" in NSProcessInfo.processInfo.arguments) {
             pauseAfterFirstEvent()
         } else {

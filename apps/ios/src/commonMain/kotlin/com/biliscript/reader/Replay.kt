@@ -23,6 +23,7 @@ internal fun pauseAfterFirstEvent(): suspend (Int) -> Unit {
 internal class Replay(
     private val asset: (String) -> String,
     private val fixture: ((String, ByteArray?) -> String?)? = null,
+    private val richMedia: Boolean = false,
     private val nextFrame: suspend (reply: Int) -> Unit
 ) : ReaderSource {
     override var model: ChatModel? = ChatModel("https://service.test/v1", "fixture-model", "fixture")
@@ -71,6 +72,21 @@ internal class Replay(
     fun prepare(question: String, track: Transcript, index: Int) {
         messages = JsonArray(emptyList())
         trackCode = track.code
+        if (richMedia) {
+            answer = """
+                离线公式与字幕流程
+
+                $$
+                \frac{1}{2} + \frac{1}{2} = 1
+                $$
+
+                ```mermaid
+                flowchart LR
+                  A[原文] --> B[译文]
+                ```
+            """.trimIndent()
+            return
+        }
         val cues = track.cues
         val query = when {
             question.contains("幻觉") -> "幻觉"

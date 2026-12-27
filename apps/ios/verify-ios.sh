@@ -91,5 +91,23 @@ images = [p for p in (report / "screenshots").rglob("*")
           if p.suffix.lower() in (".png", ".jpeg", ".jpg", ".heic") and p.stat().st_size]
 if len(images) < 3:
     sys.exit(f"缺少验收截图，请检查 {report / 'Reader.xcresult'}")
+app = Path("build/DerivedData/Build/Products/Debug-iphonesimulator/BiliScript.app")
+resources = Path("build/compose-resources")
+fonts = sorted(resources.rglob("*.ttf"))
+if not {"katex_main_regular.ttf", "katex_math_italic.ttf"} <= {font.name for font in fonts}:
+    sys.exit("缺少 KaTeX 字体，请检查 prepareAppleFonts 的输出。")
+assets = [Path("sample") / name for name in (
+    "biliscript-core.js", "rich-media.html", "rich-media.js",
+    "compose_latex_license.txt", "provider_icons_license.txt",
+)]
+expected = [(path, path) for path in assets] + [(font, font.relative_to("build")) for font in fonts]
+for product in (app, app / "PlugIns/BiliScriptShare.appex"):
+    for source, relative in expected:
+        installed = product / relative
+        if not source.is_file() or not source.stat().st_size or not installed.is_file():
+            sys.exit(f"{product.name} 缺少 {relative}，请检查准备脚本和 Xcode 复制资源阶段。")
+        if source.read_bytes() != installed.read_bytes():
+            sys.exit(f"{product.name} 的 {relative} 与本次生成的资源不一致。")
+    print(f"{product.name} 已校验 {len(fonts)} 个字体文件、渲染页面、脚本及许可声明。")
 PY
 echo "验收完成，测试结果和截图在 $report"
