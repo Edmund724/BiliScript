@@ -56,6 +56,8 @@ internal class ChatState(
                 val result = reader.summarize(track) { updates.trySend(it) }
                 if (result == null) {
                     summaryError = "已停止生成。"
+                } else if (result.incomplete && overview?.incomplete == false) {
+                    summaryError = "本次生成的内容不完整，已保留原总结。"
                 } else {
                     overview = result
                     notes?.saveOverview(result)

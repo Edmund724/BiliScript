@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -58,6 +59,23 @@ class ReadingStateTest {
         cache.clear()
         assertEquals(listOf(0.0), ReadingState(archive, video).notes(en).marks)
         assertNull(ReadingState(archive, video.copy(clipKey = "part-2")).notes(en).overview)
+    }
+
+    @Test fun incompleteRefreshKeepsCompleteOverviewAndCache() = runBlocking {
+        val notes = ReadingState(archive, video).notes(en)
+        val complete = Overview("""{"summary":"完整","chapters":[{"from":0,"title":"开始","summary":"说明"}]}""".asObject())
+        notes.saveOverview(complete)
+        DesktopSession {}.use { host ->
+            val reader = object : Reader by host.reader {
+                override suspend fun summarize(track: Transcript, emit: (String) -> Unit) =
+                    Overview("""{"summary":"","summaryFailed":true,"chapters":[]}""".asObject())
+            }
+            val chat = ChatState(reader, this, en, notes)
+            chat.summarize()
+            assertEquals(complete.analysis, chat.overview?.analysis)
+            assertEquals(complete.analysis, ReadingState(archive, video).notes(en).overview?.analysis)
+            assertNotNull(chat.summaryError)
+        }
     }
 
     @Test fun missingCueDoesNotMoveProgressOrEarlierTurns() {
