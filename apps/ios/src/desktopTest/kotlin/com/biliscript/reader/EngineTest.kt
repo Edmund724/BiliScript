@@ -80,6 +80,8 @@ class EngineTest {
             DesktopSession { yield() }.use { host ->
                 assertEquals(setOf("model-a", "model-b"), host.reader.probe(listModels = true).toSet())
                 assertTrue(host.reader.probe(listModels = false).isEmpty())
+                host.replay.model = ChatModel("https://service.test/v1", "gpt-5.1", "fixture")
+                assertTrue(host.reader.probe(listModels = false).isEmpty())
                 host.replay.model = ChatModel("https://service.test/v1beta/openai", "", "fixture")
                 assertEquals(listOf("model-a", "model-b"), host.reader.probe(listModels = true))
                 for (bad in listOf("html-page", "error-page")) {

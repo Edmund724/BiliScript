@@ -103,6 +103,9 @@ internal class Replay(
         val request = body.decodeToString().asObject()
         if (request["stream"]?.jsonPrimitive?.boolean != true) {
             check(request.getValue("messages").jsonArray.last().jsonObject.string("content") == "ping")
+            if (request.string("model") == "gpt-5.1") {
+                check("max_tokens" !in request && request.getValue("max_completion_tokens").jsonPrimitive.int == 1)
+            }
             if (request.string("model") == "html-page") return jsonResponse("<html>Welcome</html>")
             if (request.string("model") == "error-page") return jsonResponse("""{"error":"bad endpoint"}""")
             return jsonResponse("""{"choices":[{"message":{"role":"assistant","content":"ok"}}]}""")

@@ -150,22 +150,28 @@ internal class CoreReader(
                         return JSON.stringify(data.map(item => item?.id)
                             .filter(id => typeof id === "string" || Number.isFinite(id)).map(String));
                     }
-                    const response = await http.request({
-                        url:input.baseUrl + "/chat/completions",
-                        method:"POST", headers:{"Content-Type":"application/json"},
-                        body:JSON.stringify({model:input.model, stream:false, max_tokens:1,
-                            messages:[{role:"user", content:"ping"}]})
-                    });
-                    if (!response.ok) {
-                        await response.cancel();
-                        throw new Error("连接测试失败");
-                    }
-                    const result = await response.json();
-                    const choice = result?.choices?.[0];
-                    if (result?.error || !Array.isArray(result?.choices) ||
-                        choice?.message?.role !== "assistant" ||
-                        !(typeof choice.message.content === "string" || choice.finish_reason === "length")) {
-                        throw new Error("未收到有效的模型回复");
+                    // 由共享适配器按模型选择输出上限参数。仅在独立探测会话中额外校验成功响应。
+                    const request = http.request;
+                    http.request = async options => {
+                        const response = await request(options);
+                        if (!response.ok) return response;
+                        const result = await response.json();
+                        const choice = result?.choices?.[0];
+                        if (result?.error || !Array.isArray(result?.choices) ||
+                            choice?.message?.role !== "assistant" ||
+                            !(typeof choice.message.content === "string" || choice.finish_reason === "length")) {
+                            throw new Error("未收到有效的模型回复");
+                        }
+                        return response;
+                    };
+                    try {
+                        const test = await biliscriptCore.settings.testProvider("ai", {
+                            id:"ios-probe", baseUrl:input.baseUrl, model:input.model,
+                            apiKey:"native", protocol:"openai"
+                        });
+                        if (!test.ok) throw new Error("连接测试失败");
+                    } finally {
+                        http.request = request;
                     }
                     return "[]";
                 """)
