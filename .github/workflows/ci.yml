@@ -39,7 +39,12 @@ jobs:
       - name: Check agent context size
         env:
           CONTEXT_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
-        run: node scripts/check-agent-context.mjs
+        run: |
+          # 堆叠 PR 的基准提交可能在两层浅检出范围外。
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git cat-file -e "$CONTEXT_BASE"; then
+            git fetch --no-tags --depth=1 origin "$CONTEXT_BASE"
+          fi
+          node scripts/check-agent-context.mjs
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
