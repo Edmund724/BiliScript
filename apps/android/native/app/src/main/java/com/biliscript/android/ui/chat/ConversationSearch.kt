@@ -1,26 +1,18 @@
 package com.biliscript.android.ui.chat
 
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
 import com.biliscript.android.model.ConversationSummaryModel
+import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.mobile.theme.BiliInputField
-import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.chat.ConversationEntry
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.delay
 
 internal data class ConversationResults(
@@ -58,49 +50,19 @@ internal fun rememberConversationResults(
     return results
 }
 
-@Composable
-internal fun ConversationSearchField(query: String, onQueryChange: (String) -> Unit, tag: String) {
-    val colors = BiliScriptTheme.colors
-    BiliInputField(
-        value = query,
-        onValueChange = onQueryChange,
-        placeholder = "搜索标题、链接或消息正文",
-        inputTestTag = tag,
-        leading = {
-            Icon(
-                painter = painterResource(R.drawable.ms_search),
-                contentDescription = null,
-                tint = colors.textFaint,
-                modifier = Modifier.size(19.dp)
-            )
-        },
-        trailing = if (query.isNotEmpty()) {
-            {
-                BiliTouchIconButton(
-                    onClick = { onQueryChange("") },
-                    contentDescription = "清空搜索",
-                    tint = colors.textSecondary,
-                    modifier = Modifier.testTag("${tag}_clear")
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ms_close),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        } else null
-    )
+private fun formatConversationTime(epochMs: Long): String {
+    if (epochMs <= 0L) return ""
+    return runCatching {
+        SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(epochMs))
+    }.getOrDefault("")
 }
 
-@Composable
-internal fun ConversationExcerpt(text: String) {
-    if (text.isBlank()) return
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = BiliScriptTheme.colors.textSecondary,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis
-    )
-}
+internal fun ConversationSummaryModel.entry() = ConversationEntry(
+    id = id,
+    title = title,
+    excerpt = excerpt,
+    contextTitle = contextTitle.takeIf { isVideoContext && contextKey != GENERAL_CHAT_CONTEXT_KEY }.orEmpty(),
+    messageCount = messageCount,
+    updatedLabel = formatConversationTime(updatedAtMs),
+    url = contextUrl
+)
