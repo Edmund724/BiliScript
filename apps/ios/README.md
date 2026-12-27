@@ -16,7 +16,7 @@
 
 主应用的设置页共用 Android 的分栏布局。可在“字幕识别”里单独保存语音模型。保存只更新本机钥匙串。当前分 P 没有公开字幕且核心允许转写时，主页显示“语音转写”。填写 OpenAI 兼容的 HTTPS 语音服务、模型名和密钥后，点“确认上传并转写”才会下载音轨、分段解码并上传。语音凭据和对话凭据使用独立钥匙串记录。停止后可再次确认，核心按配置和音频内容复用已有分片。未写入书架的分片在下次启动时清理超过七天的记录。转写后进入阅读页会连同视频保存完整字幕，直接系统分享不会创建阅读记录。
 
-使用“打开离线双语样本”或启动参数 `-OfflineSample` 运行测试素材。样本在内存中提供合成字幕、存储和分块 SSE 应答，不连接 B 站或模型服务。切换字幕轨会保留各轨的对话。
+使用“打开离线双语样本”或启动参数 `-OfflineSample` 运行测试素材。样本在内存中提供合成字幕、存储和分块 SSE 应答，不连接 B 站或模型服务。切换字幕轨会保留各轨的对话。同时传入 `-OfflineSample -RichMediaReply` 时，样本的对话应答包含公式和 Mermaid 流程图。
 
 ## 从 Git 检出后构建
 
@@ -31,7 +31,7 @@ pnpm install --frozen-lockfile
 bash apps/ios/verify-ios.sh
 ```
 
-脚本从仓库源码生成样本资源并链接 `iosArm64` 调试框架，再新建专用模拟器，使用共享 scheme `BiliScript` 构建并运行 `ReaderTests`。结束时只清理本次创建的设备。结果位于 `apps/ios/build/reports/ios.*/`，包括 Xcode 日志、`Reader.xcresult` 和截图。正常结果应同时满足下列条件。
+脚本从仓库源码生成样本资源并链接 `iosArm64` 调试框架，再新建专用模拟器，使用共享 scheme `BiliScript` 构建并运行 `ReaderTests`。结束时只清理本次创建的设备。结果位于 `apps/ios/build/reports/ios.*/`，包括 Xcode 日志、`Reader.xcresult` 和截图。脚本还会核对主应用和分享扩展中的 KaTeX 字体、离线渲染页、脚本及两份许可声明是否与本次生成物一致。正常结果应同时满足下列条件。
 
 - 在测试进程本地生成双声道 AAC，用应用的 AVFoundation 解码器读取 16 kHz 单声道 PCM。无需麦克风或网络。
 - 用独立临时 SQLite 书架验证重启后保留分片、清除过期分片、按分 P 隔离、完整转写入库和删除。
@@ -60,4 +60,4 @@ Set-Location apps/ios
 - `src/iosMain` 提供 UIKit 入口、URLSession 端口、应用包资源读取、Foundation URL 解析和 Apple 分词器。
 - `iosApp` 负责系统入口、分享扩展、链接提取、SQLite 书架、Xcode 工程和界面验收。
 - `src/desktopMain` 与 `src/desktopTest` 用于 Windows 预览和回归。
-- `prepare.mjs` 打包 `apps/android/src/core-worker/index.ts` 和 `@biliscript/core` 的 WAV 编码器，保留服务图标授权声明，并复制 `tests/fixtures/bilibili/bilingual-walkthrough` 下的合成样本和仓库图标。生成的 `sample/` 不提交。
+- `prepare.mjs` 打包 `apps/android/src/core-worker/index.ts` 和 `@biliscript/core` 的 WAV 编码器，打包离线图表脚本和页面，保留图标和公式渲染授权声明，并复制 `tests/fixtures/bilibili/bilingual-walkthrough` 下的合成样本和仓库图标。生成的 `sample/` 不提交。

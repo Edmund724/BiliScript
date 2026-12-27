@@ -1,6 +1,10 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.reader.formatTimestampSeconds
+import com.biliscript.mobile.richmedia.RichMediaKind
+import com.biliscript.mobile.richmedia.RichMediaSegment
+import com.biliscript.mobile.richmedia.splitRichMediaSegments
 import com.biliscript.mobile.widgets.NativeWidgetKind
 import com.biliscript.mobile.widgets.NativeWidgetResult
 import java.io.File
@@ -14,6 +18,28 @@ import org.junit.Test
 
 class EngineTest {
     private fun List<Cue>.content() = joinToString("") { it.content }.replace(Regex("\\s+"), "")
+
+    @Test fun quickJsDeliversCompleteFormulaAndDiagramBlocks() = runBlocking {
+        val source = Replay(::asset, richMedia = true) { yield() }
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val reader = CoreReader(dispatcher, source, ::installPlatform)
+            try {
+                val track = reader.open().tracks.first()
+                val frames = mutableListOf<ChatFrame>()
+                assertTrue(reader.ask("查找 AI", track, 0) { frames.add(it) })
+                val answer = frames.filter { it.eventType == "token" }.joinToString("") { it.data }
+                val blocks = splitRichMediaSegments(answer, isStreaming = false)
+                    .filterIsInstance<RichMediaSegment.Block>()
+                assertEquals(listOf(RichMediaKind.MATH, RichMediaKind.MERMAID), blocks.map { it.spec.kind })
+                assertTrue(blocks.all { it.spec.closed })
+                assertTrue(blocks.first().spec.source.contains("\\frac{1}{2}"))
+                assertTrue(blocks.last().spec.source.contains("A[原文] --> B[译文]"))
+                assertTrue(source.idle)
+            } finally {
+                reader.close()
+            }
+        }
+    }
 
     @Test fun webVttPreservesLiteralMarkupInTheEnglishTrack() = runBlocking {
         val bodies = asset("bodies.json").replace("EN-1 hallucination AI", "EN-1 List<String> &lt; A --> B")
