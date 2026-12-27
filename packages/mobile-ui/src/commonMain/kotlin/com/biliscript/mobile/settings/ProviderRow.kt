@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
@@ -31,6 +32,8 @@ internal fun <T> ProviderGroup(
     addModifier: Modifier,
     modifier: Modifier = Modifier,
     footnote: String? = null,
+    addEnabled: Boolean = true,
+    addMinHeight: Dp = 32.dp,
     row: @Composable (Int, T) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -41,7 +44,8 @@ internal fun <T> ProviderGroup(
         trailing = {
             BiliSecondaryButton(
                 text = addLabel,
-                minHeight = 32.dp,
+                minHeight = addMinHeight,
+                enabled = addEnabled,
                 onClick = onAdd,
                 leadingIcon = {
                     Icon(
@@ -94,6 +98,7 @@ internal fun ProviderRow(
     nameModifier: Modifier = Modifier,
     summary: String = "",
     missingKey: Boolean = false,
+    badge: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -122,6 +127,7 @@ internal fun ProviderRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            badge?.invoke()
             if (host.isNotBlank()) {
                 Text(
                     text = host,

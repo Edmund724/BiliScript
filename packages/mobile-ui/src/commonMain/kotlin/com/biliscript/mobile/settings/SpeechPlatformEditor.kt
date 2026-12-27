@@ -1,0 +1,193 @@
+package com.biliscript.mobile.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliDangerButton
+import com.biliscript.mobile.theme.BiliPrimaryButton
+import com.biliscript.mobile.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.ReaderIcons
+import com.biliscript.mobile.theme.cardRadius
+
+@Immutable
+internal data class SpeechForm(
+    val name: String,
+    val baseUrl: String,
+    val model: String,
+    val voice: String
+)
+
+@Immutable
+internal data class SpeechEditorOptions(
+    val id: String,
+    val kind: String,
+    val quota: String,
+    val voices: List<SettingsOption<String>>,
+    val savedBaseUrl: String?,
+    val keyUrl: String
+)
+
+@Composable
+internal fun SpeechPlatformEditor(
+    options: SpeechEditorOptions,
+    form: SpeechForm,
+    onFormChange: (SpeechForm) -> Unit,
+    secret: TextFieldState,
+    busy: Boolean,
+    error: String,
+    previewing: Boolean,
+    previewError: String,
+    onOpenKeyPage: (String) -> Unit,
+    onTogglePreview: () -> Unit,
+    onStopPreview: () -> Unit,
+    onSave: () -> Unit,
+    onDelete: () -> Unit,
+    onClose: () -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    val id = options.id
+    val kind = options.kind
+    var deleting by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!busy) {
+                onStopPreview()
+                onClose()
+            }
+        },
+        shape = RoundedCornerShape(colors.cardRadius),
+        containerColor = colors.elevated,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        tonalElevation = 0.dp,
+        title = {
+            Text(
+                text = if (id.isBlank()) "添加朗读平台" else "编辑朗读平台",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.textPrimary
+            )
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
+                Text(options.quota, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                SettingsTextField(
+                    label = "平台名称",
+                    value = form.name,
+                    onValueChange = { onFormChange(form.copy(name = it)) },
+                    fieldTestTag = "tts_name"
+                )
+                val address = when (kind) {
+                    "azure" -> "资源区域名"
+                    "sambert" -> "北京业务空间 ID（可留空）"
+                    "openai" -> "完整 HTTPS 语音合成地址"
+                    else -> null
+                }
+                if (address != null) {
+                    SettingsTextField(
+                        label = address,
+                        value = form.baseUrl,
+                        onValueChange = { onFormChange(form.copy(baseUrl = it)) },
+                        fieldTestTag = "tts_url"
+                    )
+                }
+                if (kind == "openai") {
+                    SettingsTextField("模型", form.model, { onFormChange(form.copy(model = it)) })
+                    SettingsTextField("音色", form.voice, { onFormChange(form.copy(voice = it)) })
+                } else {
+                    SettingsPickerRow("音色", options.voices, form.voice, { onFormChange(form.copy(voice = it)) })
+                }
+                val hint = when {
+                    form.baseUrl.trim() == options.savedBaseUrl -> "留空保留原密钥"
+                    kind == "openai" -> "可选，修改地址后请重新填写"
+                    kind == "azure" -> "请填写 Azure 语音资源密钥"
+                    kind == "mimo" -> "填写普通 API Key（Token Plan 不通用）"
+                    else -> "留空复用已启用的同平台官方 API Key"
+                }
+                SettingsSecretField(
+                    label = "API Key",
+                    state = secret,
+                    supportingText = hint,
+                    fieldTestTag = "tts_key"
+                )
+                if (options.keyUrl.isNotBlank()) {
+                    BiliSecondaryButton(text = "获取 API Key", onClick = { onOpenKeyPage(options.keyUrl) })
+                }
+                BiliSecondaryButton(
+                    text = if (previewing) "停止试听" else "试听",
+                    onClick = onTogglePreview,
+                    enabled = !busy,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (previewing) ReaderIcons.stopCircle else ReaderIcons.volumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    modifier = Modifier.testTag("tts_editor_preview")
+                )
+                val shownError = if (previewError.isNotBlank()) previewError else error
+                if (shownError.isNotBlank()) Text(shownError, style = MaterialTheme.typography.bodySmall, color = colors.danger)
+                if (id.isNotBlank()) BiliDangerButton(
+                    text = "删除平台",
+                    onClick = {
+                        onStopPreview()
+                        deleting = true
+                    },
+                    enabled = !busy
+                )
+            }
+        },
+        confirmButton = {
+            BiliPrimaryButton(
+                text = "保存",
+                onClick = {
+                    onStopPreview()
+                    onSave()
+                },
+                enabled = !busy,
+                modifier = Modifier.testTag("tts_save")
+            )
+        },
+        dismissButton = {
+            BiliSecondaryButton(
+                text = "取消",
+                onClick = {
+                    onStopPreview()
+                    onClose()
+                },
+                enabled = !busy
+            )
+        }
+    )
+    if (deleting) BiliConfirmDialog(
+        "删除朗读平台", "将移除平台和独立保存的密钥。若正在使用，将切回系统语音。", "删除",
+        {
+            deleting = false
+            onStopPreview()
+            onDelete()
+        },
+        { deleting = false },
+        destructive = true
+    )
+}

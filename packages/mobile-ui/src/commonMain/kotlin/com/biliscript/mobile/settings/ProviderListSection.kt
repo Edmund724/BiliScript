@@ -143,7 +143,6 @@ private fun ProviderListRow(
     onEdit: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
-    val colors = BiliScriptTheme.colors
     val name = item.name.ifBlank { item.id }
     val host = remember(item.baseUrl, item.streamingUrl) { providerHost(item.baseUrl.ifBlank { item.streamingUrl }) }
     val keyStatus = when {
@@ -161,7 +160,6 @@ private fun ProviderListRow(
     }
     val summary = listOfNotNull(keyStatus, modelInfo).joinToString(" · ")
     val missingKey = item.enabled && !item.hasSavedKey && (item.requiresKey || item.type == "deepseek-asr")
-    var showActions by remember(item.id) { mutableStateOf(false) }
 
     ProviderRow(
         name = name,
@@ -180,38 +178,59 @@ private fun ProviderListRow(
                 .testTag("provider_switch_${family.wireValue}_${item.id}")
                 .semantics { contentDescription = name }
         )
-        Box {
-            BiliTouchIconButton(
-                onClick = { showActions = true },
-                contentDescription = "$name 的更多操作",
-                tint = colors.textSecondary
-            ) {
-                Icon(ReaderIcons.moreVert, contentDescription = null)
-            }
-            DropdownMenu(
-                expanded = showActions,
-                onDismissRequest = { showActions = false },
-                containerColor = colors.elevated
-            ) {
-                DropdownMenuItem(
-                    text = { Text("编辑", color = colors.textPrimary) },
-                    leadingIcon = { Icon(ReaderIcons.edit, contentDescription = null, tint = colors.textSecondary) },
-                    onClick = {
-                        showActions = false
-                        onEdit()
-                    },
-                    modifier = Modifier.testTag("provider_edit_${family.wireValue}_${item.id}")
-                )
-                DropdownMenuItem(
-                    text = { Text("删除", color = colors.danger) },
-                    leadingIcon = { Icon(ReaderIcons.delete, contentDescription = null, tint = colors.danger) },
-                    onClick = {
-                        showActions = false
-                        onRequestDelete()
-                    },
-                    modifier = Modifier.testTag("provider_delete_${family.wireValue}_${item.id}")
-                )
-            }
+        ProviderMenu(
+            name = name,
+            editTag = "provider_edit_${family.wireValue}_${item.id}",
+            deleteTag = "provider_delete_${family.wireValue}_${item.id}",
+            onEdit = onEdit,
+            onRequestDelete = onRequestDelete
+        )
+    }
+}
+
+@Composable
+internal fun ProviderMenu(
+    name: String,
+    editTag: String,
+    deleteTag: String,
+    onEdit: () -> Unit,
+    onRequestDelete: () -> Unit,
+    enabled: Boolean = true
+) {
+    val colors = BiliScriptTheme.colors
+    var showActions by remember(editTag) { mutableStateOf(false) }
+    Box {
+        BiliTouchIconButton(
+            onClick = { showActions = true },
+            contentDescription = "$name 的更多操作",
+            enabled = enabled,
+            tint = colors.textSecondary
+        ) {
+            Icon(ReaderIcons.moreVert, contentDescription = null)
+        }
+        DropdownMenu(
+            expanded = showActions,
+            onDismissRequest = { showActions = false },
+            containerColor = colors.elevated
+        ) {
+            DropdownMenuItem(
+                text = { Text("编辑", color = colors.textPrimary) },
+                leadingIcon = { Icon(ReaderIcons.edit, contentDescription = null, tint = colors.textSecondary) },
+                onClick = {
+                    showActions = false
+                    onEdit()
+                },
+                modifier = Modifier.testTag(editTag)
+            )
+            DropdownMenuItem(
+                text = { Text("删除", color = colors.danger) },
+                leadingIcon = { Icon(ReaderIcons.delete, contentDescription = null, tint = colors.danger) },
+                onClick = {
+                    showActions = false
+                    onRequestDelete()
+                },
+                modifier = Modifier.testTag(deleteTag)
+            )
         }
     }
 }

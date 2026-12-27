@@ -30,6 +30,7 @@ import com.biliscript.mobile.settings.ProviderItem
 import com.biliscript.mobile.settings.ProviderListSection
 import com.biliscript.mobile.settings.ReadingScaleSettings
 import com.biliscript.mobile.settings.ResolvedSettingsSearchEntry
+import com.biliscript.mobile.settings.SettingsOption
 import com.biliscript.mobile.settings.SettingsOptions
 import com.biliscript.mobile.settings.SettingsSearchIndex
 import com.biliscript.mobile.settings.SettingsSearchItem
@@ -39,7 +40,11 @@ import com.biliscript.mobile.settings.SettingsSearchPlatforms
 import com.biliscript.mobile.settings.SettingsSection
 import com.biliscript.mobile.settings.SettingsSectionStatuses
 import com.biliscript.mobile.settings.SettingsWorkspace
+import com.biliscript.mobile.settings.SpeechPreferences
+import com.biliscript.mobile.settings.SpeechPreset
+import com.biliscript.mobile.settings.SpeechProvider
 import com.biliscript.mobile.settings.SubtitleSettingsPanel
+import com.biliscript.mobile.settings.SystemVoicePicker
 import com.biliscript.mobile.settings.resolveSettingsSearchEntries
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.ReaderFontScale
@@ -54,6 +59,61 @@ import org.junit.Test
 
 @OptIn(ExperimentalTestApi::class)
 class SettingsRenderingTest {
+    @Test fun switchingFromCloudPlaybackToSystemVoiceReplacesQuotaAndStopsPreview() {
+        runDesktopComposeUiTest(width = 360, height = 740) {
+            val provider = SpeechProvider("demo", "sambert", "云端朗读", "example.org", "中文", "按字符计费", true)
+            var active by mutableStateOf(provider.id)
+            var playing by mutableStateOf(false)
+            var voice by mutableStateOf("first")
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT) {
+                    SpeechPreferences(
+                        rows = listOf(provider),
+                        presets = listOf(SpeechPreset(provider.kind, provider.name, provider.quota)),
+                        active = active,
+                        rate = 1.0,
+                        volume = 0.8,
+                        playing = playing,
+                        busy = false,
+                        error = "",
+                        onRetry = {},
+                        onAdd = {},
+                        onEdit = {},
+                        onDelete = {},
+                        onProviderChange = { active = it },
+                        onRateChange = {},
+                        onVolumeChange = {},
+                        onTogglePreview = { playing = !playing },
+                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter)
+                    ) {
+                        SystemVoicePicker(
+                            selected = voice,
+                            options = listOf(SettingsOption("first", "普通话"), SettingsOption("second", "粤语")),
+                            loading = false,
+                            notice = null,
+                            onSelect = { voice = it }
+                        )
+                    }
+                }
+            }
+            onNodeWithTag("tts_row_demo").assertTextContains("使用中")
+            onNodeWithText("系统音色").assertDoesNotExist()
+            onNodeWithTag("tts_preview").assertTextContains("按字符计费", substring = true)
+            captureSettings("speech-360-flyme-light")
+            onNodeWithTag("tts_active").performClick()
+            onNodeWithText("系统语音").performClick()
+            onNodeWithText("系统音色").performClick()
+            onNodeWithText("粤语").performClick()
+            onNodeWithTag("tts_preview").performScrollTo().assertTextContains("系统语音引擎", substring = true).performClick()
+            onNodeWithTag("tts_preview").assertTextContains("停止试听").performClick()
+            runOnIdle {
+                assertEquals("", active)
+                assertEquals("second", voice)
+                assertEquals(false, playing)
+            }
+        }
+    }
+
     @Test fun aboutLinksAndCreditsRemainAccessibleWhenTheHostDoesNotOfferUpdates() {
         runDesktopComposeUiTest(width = 320, height = 640) {
             val details = AboutDetails(
