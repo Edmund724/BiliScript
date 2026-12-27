@@ -64,12 +64,16 @@ private fun JsonObject.attachment(): ChatQuoteAttachment? {
     )
 }
 
-internal fun JsonObject.turn() = Turn(
-    question = string("question"),
-    quote = attachment(),
-    seconds = getValue("at").jsonPrimitive.double,
-    answer = string("answer"),
-    stopped = getValue("stopped").jsonPrimitive.boolean,
+internal fun JsonObject.turn() = reply(
+    string("question"), attachment(), getValue("at").jsonPrimitive.double, string("answer")
+)
+
+private fun JsonObject.reply(question: String, quote: ChatQuoteAttachment?, seconds: Double, answer: String) = Turn(
+    question = question,
+    quote = quote,
+    seconds = seconds,
+    answer = answer,
+    stopped = get("stopped")?.jsonPrimitive?.boolean ?: false,
     thinking = label("thinking"),
     processElapsedMs = get("processElapsedMs")?.jsonPrimitive?.longOrNull,
     toolSteps = get("toolSteps")?.jsonArray.orEmpty().map { value ->
@@ -80,6 +84,13 @@ internal fun JsonObject.turn() = Turn(
 
 internal fun Turn.record(): JsonObject = buildJsonObject {
     put("question", question)
+    writeQuote(quote)
+    put("at", seconds)
+    put("answer", answer)
+    writeReply(this@record)
+}
+
+private fun JsonObjectBuilder.writeQuote(quote: ChatQuoteAttachment?) {
     quote?.let { attachment ->
         putJsonObject("quote") {
             put("text", attachment.text)
@@ -90,8 +101,9 @@ internal fun Turn.record(): JsonObject = buildJsonObject {
             attachment.sourceRole?.let { put("sourceRole", it) }
         }
     }
-    put("at", seconds)
-    put("answer", answer)
+}
+
+private fun JsonObjectBuilder.writeReply(turn: Turn) = with(turn) {
     put("stopped", stopped)
     thinking?.let { put("thinking", it) }
     processElapsedMs?.let { put("processElapsedMs", it) }
@@ -114,5 +126,35 @@ internal fun Turn.record(): JsonObject = buildJsonObject {
                 }
             }
         }
+    }
+}
+
+internal fun List<Turn>.generalMessages(id: String) = buildJsonArray {
+    this@generalMessages.forEachIndexed { index, turn ->
+        addJsonObject {
+            put("id", "$id-user-$index")
+            put("role", "user")
+            put("content", turn.prompt)
+            if (turn.quote != null) put("userInput", turn.question)
+            writeQuote(turn.quote)
+        }
+        addJsonObject {
+            put("id", "$id-assistant-$index")
+            put("role", "assistant")
+            put("content", turn.answer)
+            writeReply(turn)
+        }
+    }
+}
+
+internal fun JsonArray.generalTurns(): List<Turn> {
+    require(size % 2 == 0)
+    return chunked(2).map { pair ->
+        val user = pair[0].jsonObject
+        val assistant = pair[1].jsonObject
+        require(user.string("role") == "user" && assistant.string("role") == "assistant")
+        assistant.reply(
+            user.label("userInput") ?: user.string("content"), user.attachment(), 0.0, assistant.string("content")
+        )
     }
 }

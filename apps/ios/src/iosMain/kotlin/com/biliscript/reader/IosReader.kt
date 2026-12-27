@@ -40,7 +40,7 @@ class LibraryItem(
     val conversationTrack: String?, val updated: Double, val hasOverview: Boolean
 )
 
-interface VideoArchive : ReadingArchive, TranscriptionChunks {
+interface VideoArchive : ReadingArchive, TranscriptionChunks, GeneralChatArchive {
     fun readTranscription(clip: String): String?
     fun cacheTranscription(clip: String, data: String)
     val videos: List<LibraryItem>
