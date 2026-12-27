@@ -101,7 +101,7 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.biliFormFieldColors
+import com.biliscript.mobile.theme.biliFormFieldColors
 import com.biliscript.mobile.theme.multilineInputRadius
 import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.BiliTouchIconButton

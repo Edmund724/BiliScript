@@ -74,7 +74,7 @@ import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalOpenInReader
 import com.biliscript.mobile.reader.formatTimestampSeconds
 import com.biliscript.mobile.theme.BiliConfirmDialog
-import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
+import com.biliscript.mobile.theme.BiliFloatingNavCircleButton
 import com.biliscript.mobile.theme.BiliInputField
 import com.biliscript.mobile.theme.BiliLazyVerticalGrid
 import com.biliscript.mobile.theme.BiliPrimaryButton
@@ -84,12 +84,13 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.BiliSubpageScaffold
+import com.biliscript.mobile.theme.BiliSubpageScaffold
 import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.biliVerticalScroll
 import com.biliscript.mobile.theme.fullWidthItem
 import com.biliscript.mobile.theme.tabularNumberStyle
+import com.biliscript.mobile.theme.ReaderIcons
 
 internal fun folderQueryIdentifier(folder: PersonalFolderItem): String = when (folder.kind) {
     "collected_season" -> "https://space.bilibili.com/favlist?season_id=${folder.seasonId ?: folder.id}"
@@ -167,7 +168,7 @@ internal fun MeSubpageScaffold(
                     contentDescription = refreshContentDescription,
                     enabled = !refreshing,
                     busy = refreshing,
-                    icon = R.drawable.ms_refresh,
+                    icon = ReaderIcons.refresh,
                     modifier = if (!refreshTestTag.isNullOrEmpty()) {
                         Modifier.testTag(refreshTestTag)
                     } else {

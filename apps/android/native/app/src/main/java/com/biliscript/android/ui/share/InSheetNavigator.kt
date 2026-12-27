@@ -49,7 +49,7 @@ import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliSectionHeader
 import com.biliscript.mobile.theme.BiliSegmentOption
 import com.biliscript.mobile.theme.BiliSegmentedControl
-import com.biliscript.android.ui.theme.BiliSubpageScaffold
+import com.biliscript.mobile.theme.BiliSubpageScaffold
 import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlinx.coroutines.launch

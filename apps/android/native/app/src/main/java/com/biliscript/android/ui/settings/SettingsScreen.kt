@@ -1,9 +1,23 @@
 package com.biliscript.android.ui.settings
 
+import com.biliscript.mobile.settings.SettingsSection
+import com.biliscript.mobile.settings.deriveSettingsSectionStatuses
+import com.biliscript.mobile.settings.SettingsRootView
+import com.biliscript.mobile.settings.SettingsMasterRail
+import com.biliscript.mobile.settings.SettingsSearchLabel
+import com.biliscript.mobile.settings.SettingsSearchButton
+import com.biliscript.mobile.settings.SettingsSearchCloseButton
+import com.biliscript.mobile.settings.SettingsSearchView
+import com.biliscript.mobile.settings.LocalSettingsSearchAnchorState
+import com.biliscript.mobile.settings.SettingsSearchAnchorState
+import com.biliscript.mobile.settings.SettingsTopBar
+import com.biliscript.mobile.settings.SettingsSearchPlatform
+import com.biliscript.mobile.settings.SettingsSearchHit
+import com.biliscript.mobile.settings.resolveSettingsSearchEntries
+import com.biliscript.mobile.settings.searchSettingsEntries
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -11,30 +25,20 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -50,20 +54,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.biliscript.android.R
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.export.BackupInspection
 import com.biliscript.android.export.CONFIG_BACKUP_MIME_TYPE
@@ -74,16 +72,17 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.SettingsRoute
 import com.biliscript.mobile.theme.biliVerticalScroll
 import com.biliscript.mobile.theme.BiliConfirmDialog
-import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
-import com.biliscript.android.ui.theme.BiliSubpageScaffold
+import com.biliscript.mobile.theme.BiliFloatingNavCircleButton
+import com.biliscript.mobile.theme.BiliSubpageScaffold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.biliscript.android.model.toInput
+import com.biliscript.mobile.theme.ReaderIcons
 
 private val MASTER_DETAIL_BREAKPOINT = 600.dp
 
@@ -556,7 +555,7 @@ internal fun SettingsScreen(
                                 onClick = ::openSearch,
                                 contentDescription = SettingsSearchLabel,
                                 modifier = Modifier.testTag("settings_search_button"),
-                                icon = R.drawable.ms_search
+                                icon = ReaderIcons.search
                             )
                         }
                     }
@@ -643,130 +642,5 @@ internal fun SettingsScreen(
             },
             onDismiss = { pendingImport = null }
         )
-    }
-}
-
-@DrawableRes
-private fun settingsSectionIcon(section: SettingsSection): Int = when (section) {
-    SettingsSection.AI_PROVIDERS -> R.drawable.ms_auto_awesome
-    SettingsSection.SUBTITLE_RECOGNITION -> R.drawable.ms_graphic_eq
-    SettingsSection.APPEARANCE -> R.drawable.ms_palette
-    SettingsSection.OVERVIEW_CHAT -> R.drawable.ms_forum
-    SettingsSection.SUBTITLE -> R.drawable.ms_subtitles
-    SettingsSection.STORAGE -> R.drawable.ms_storage
-    SettingsSection.TRANSFER -> R.drawable.ms_qr_code_scanner
-    SettingsSection.ABOUT -> R.drawable.ms_info
-}
-
-@Composable
-private fun SettingsRootView(
-    statuses: SettingsSectionStatuses,
-    scrollState: ScrollState,
-    topOverlayPadding: Dp,
-    onOpenSection: (SettingsSection) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .biliVerticalScroll(scrollState)
-            .navigationBarsPadding()
-            .padding(
-                start = BiliScriptTheme.pageGutter,
-                end = BiliScriptTheme.pageGutter,
-                top = topOverlayPadding + BiliScriptSpacing.group,
-                bottom = BiliScriptSpacing.group
-            )
-            .testTag("settings_root_view"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
-    ) {
-        SettingsCategory.entries.forEach { category ->
-            val sections = remember(category) { SettingsSection.forCategory(category) }
-            SettingsGroupCard(
-                title = category.title,
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                sections.forEachIndexed { index, section ->
-                    if (index > 0) {
-                        SettingsRowDivider()
-                    }
-                    SettingsEntryRow(
-                        icon = settingsSectionIcon(section),
-                        title = section.title,
-                        subtitle = section.subtitle,
-                        statusText = statuses.forSection(section),
-                        onClick = { onOpenSection(section) },
-                        testTag = "settings_entry_${section.wireKey}"
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsMasterRail(
-    selected: SettingsSection,
-    onSelect: (SettingsSection) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = BiliScriptTheme.colors
-    Column(
-        modifier = modifier
-            .background(colors.card)
-            .biliVerticalScroll()
-            .navigationBarsPadding()
-            .padding(BiliScriptSpacing.item),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
-    ) {
-        SettingsCategory.entries.forEach { category ->
-            Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)) {
-                Text(
-                    text = category.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.textFaint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(
-                        horizontal = BiliScriptSpacing.item,
-                        vertical = BiliScriptSpacing.detail
-                    )
-                )
-                val sections = remember(category) { SettingsSection.forCategory(category) }
-                sections.forEach { section ->
-                    val isSelected = section == selected
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(BiliScriptRadius.md))
-                            .background(if (isSelected) colors.accentSoft else Color.Transparent)
-                            .testTag("settings_entry_${section.wireKey}")
-                            .selectable(
-                                selected = isSelected,
-                                role = Role.Tab,
-                                onClick = { onSelect(section) }
-                            )
-                            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-                    ) {
-                        Icon(
-                            painter = painterResource(settingsSectionIcon(section)),
-                            contentDescription = null,
-                            tint = if (isSelected) colors.tintedAccentText else colors.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = section.title,
-                            style = BiliScriptTheme.typography.actionLabel(isSelected),
-                            color = if (isSelected) colors.tintedAccentText else colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
     }
 }

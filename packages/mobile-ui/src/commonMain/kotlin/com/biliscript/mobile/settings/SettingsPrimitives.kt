@@ -1,6 +1,5 @@
-package com.biliscript.android.ui.settings
+package com.biliscript.mobile.settings
 
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -51,9 +50,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -62,28 +61,28 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
 import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliMenuIconSize
 import com.biliscript.mobile.theme.BiliMenuTextIndent
-import com.biliscript.mobile.theme.BiliSegmentOption
-import com.biliscript.mobile.theme.BiliSegmentedControl
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliSeamlessTopBar
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliSectionHeader
-import com.biliscript.android.ui.theme.BiliSeamlessTopBar
+import com.biliscript.mobile.theme.BiliSegmentOption
+import com.biliscript.mobile.theme.BiliSegmentedControl
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.BiliSwitch
-import com.biliscript.mobile.theme.performToggleFeedback
 import com.biliscript.mobile.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.biliFormFieldColors
+import com.biliscript.mobile.theme.ReaderIcons
+import com.biliscript.mobile.theme.biliFormFieldColors
 import com.biliscript.mobile.theme.codeTextStyle
 import com.biliscript.mobile.theme.inputRadius
+import com.biliscript.mobile.theme.performToggleFeedback
 import com.biliscript.mobile.theme.rememberBoundTextFieldState
 import com.biliscript.mobile.theme.tabularNumberStyle
 
@@ -105,7 +104,7 @@ internal fun SettingsTopBar(
                 modifier = if (backTestTag != null) Modifier.testTag(backTestTag) else Modifier
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ms_arrow_back),
+                    imageVector = ReaderIcons.arrowBack,
                     contentDescription = null
                 )
             }
@@ -122,7 +121,7 @@ internal fun AddQuickSettingsTileButton(onClick: () -> Unit, modifier: Modifier 
         contentPadding = PaddingValues(0.dp),
         colors = ButtonDefaults.textButtonColors(contentColor = BiliScriptTheme.colors.tintedAccentText)
     ) {
-        Icon(painterResource(R.drawable.ms_add), contentDescription = null, modifier = Modifier.size(20.dp))
+        Icon(ReaderIcons.add, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.size(BiliScriptSpacing.related))
         Text("添加到系统快捷设置", style = MaterialTheme.typography.labelLarge)
     }
@@ -175,7 +174,7 @@ internal fun SettingsRowDivider(
 
 @Composable
 internal fun SettingsEntryRow(
-    @DrawableRes icon: Int,
+    icon: ImageVector,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
@@ -198,7 +197,7 @@ internal fun SettingsEntryRow(
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         Icon(
-            painter = painterResource(icon),
+            imageVector = icon,
             contentDescription = null,
             tint = if (enabled) colors.textSecondary else colors.textFaint,
             modifier = Modifier.size(BiliMenuIconSize)
@@ -245,7 +244,7 @@ internal fun SettingsEntryRow(
                 }
             }
             Icon(
-                painter = painterResource(R.drawable.ms_keyboard_arrow_right),
+                imageVector = ReaderIcons.keyboardArrowRight,
                 contentDescription = null,
                 tint = colors.textFaint,
                 modifier = Modifier.size(20.dp)
@@ -315,7 +314,7 @@ internal fun SettingsCollapsibleCard(
                     )
                 }
                 Icon(
-                    painter = painterResource(R.drawable.ms_keyboard_arrow_down),
+                    imageVector = ReaderIcons.keyboardArrowDown,
                     contentDescription = null,
                     tint = colors.textFaint,
                     modifier = Modifier
@@ -464,7 +463,7 @@ internal fun <T> SettingsPickerRow(
                 )
             }
             Icon(
-                painter = painterResource(R.drawable.ms_keyboard_arrow_right),
+                imageVector = ReaderIcons.keyboardArrowRight,
                 contentDescription = null,
                 tint = colors.textFaint,
                 modifier = Modifier.size(SettingsPickerChevronSize)
@@ -717,7 +716,7 @@ internal fun SettingsTextField(
                             enabled = enabled
                         ) {
                             Icon(
-                                painter = painterResource(if (secretVisible) R.drawable.ms_visibility_off else R.drawable.ms_visibility),
+                                imageVector = if (secretVisible) ReaderIcons.visibilityOff else ReaderIcons.visibility,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )

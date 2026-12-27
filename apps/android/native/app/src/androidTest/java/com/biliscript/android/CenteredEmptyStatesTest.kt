@@ -32,7 +32,7 @@ import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.SettingsRoute
 import com.biliscript.android.ui.settings.SettingsScreen
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSubpageScaffold
+import com.biliscript.mobile.theme.BiliSubpageScaffold
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
