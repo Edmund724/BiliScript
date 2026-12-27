@@ -22,6 +22,7 @@ import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -45,6 +46,7 @@ import com.biliscript.android.export.SubtitleExportFormat
 import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.export.SubtitleExportPayload
 import com.biliscript.android.model.ChatQuoteAttachment
+import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
@@ -509,6 +511,8 @@ class SubtitleAndQuoteExportTest {
             }
         }
         var showTranslation by mutableStateOf(false)
+        var translating by mutableStateOf<ActiveTaskItem?>(null)
+        var cancelled = ""
         var scale by mutableIntStateOf(100)
         var query by mutableStateOf("")
 
@@ -520,13 +524,14 @@ class SubtitleAndQuoteExportTest {
                         clip = clip,
                         cues = main,
                         secondaryCues = secondary,
+                        activeTranslationTask = translating,
                         subtitleLoading = false,
                         activeSubtitleTask = null,
                         subtitleProgress = "",
                         searchQuery = query,
                         onSearchQueryChange = { query = it },
                         onSelectTrack = {},
-                        onCancelTask = {},
+                        onCancelTask = { cancelled = it },
                         onJumpToBilibili = {},
                         onOpenAuthLogin = {},
                         onRequestFullSheet = {},
@@ -542,7 +547,8 @@ class SubtitleAndQuoteExportTest {
 
         composeRule.onNodeWithText("开场介绍核心架构").assertIsDisplayed()
         composeRule.onNodeWithText("Opening intro to core architecture").assertDoesNotExist()
-        composeRule.onNodeWithTag("subtitle_translation_toggle").performClick()
+        composeRule.onNodeWithText("原文").assertIsSelected()
+        composeRule.onNodeWithText("译文").performClick().assertIsSelected()
         composeRule.runOnUiThread { scale = 125 }
         composeRule.onNodeWithText("Opening intro to core architecture").assertIsDisplayed()
         composeRule.onNodeWithText("开场介绍核心架构").assertDoesNotExist()
@@ -566,10 +572,18 @@ class SubtitleAndQuoteExportTest {
         composeRule.onNodeWithTag("subtitle_search_match_count").assertTextContains("0/0")
         composeRule.onNodeWithTag("subtitle_search_next").assertIsNotEnabled()
         composeRule.onNodeWithTag("subtitle_search_prev").assertIsNotEnabled()
+        composeRule.runOnUiThread { translating = ActiveTaskItem("translate-1", "translation") }
+        composeRule.onNodeWithText("停止翻译").assertIsDisplayed().performClick()
+        assertEquals("translate-1", cancelled)
 
         // Clear query so compact toolbar actions reappear, then open Subtitle Export dialog
-        composeRule.runOnUiThread { query = "" }
+        composeRule.runOnUiThread {
+            translating = null
+            query = ""
+        }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("subtitle_export_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("subtitle_options_menu_button").performClick()
         composeRule.onNodeWithTag("subtitle_export_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("subtitle_export_dialog").assertIsDisplayed()

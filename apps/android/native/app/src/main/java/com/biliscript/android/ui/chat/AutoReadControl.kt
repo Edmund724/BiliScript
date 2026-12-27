@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,9 +26,23 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.BiliSwitch
 import kotlinx.coroutines.delay
 
 private const val NOTICE_DURATION_MS = 1500L
+
+@Composable
+internal fun AutoReadMenuItem() {
+    val enabled = ChatSpeech.autoReadEnabled
+    DropdownMenuItem(
+        text = { Text("自动朗读新回复") },
+        trailingIcon = { BiliSwitch(checked = enabled, onCheckedChange = null) },
+        onClick = { ChatSpeech.toggleAutoRead() },
+        modifier = Modifier.testTag("chat_auto_read").semantics {
+            stateDescription = if (enabled) "已开启" else "已关闭"
+        }
+    )
+}
 
 internal class AutoReadControl {
     private var notice by mutableIntStateOf(0)

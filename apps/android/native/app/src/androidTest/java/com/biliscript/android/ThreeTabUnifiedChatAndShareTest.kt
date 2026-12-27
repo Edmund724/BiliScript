@@ -36,6 +36,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
@@ -491,10 +492,10 @@ class ThreeTabUnifiedChatAndShareTest {
         }
     }
 
-    private fun captureAiEditor(name: String, tag: String) {
+    private fun captureLayout(name: String, tag: String) {
         if (InstrumentationRegistry.getArguments().getString("layoutScreenshots") != "true") return
         val image = composeRule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
-        File(context.cacheDir, "layout-ai-$name.png").outputStream().use {
+        File(context.cacheDir, "layout-$name.png").outputStream().use {
             image.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
@@ -504,7 +505,7 @@ class ThreeTabUnifiedChatAndShareTest {
         withIsolatedStore { store, _ ->
             openAiEditor(store)
             composeRule.onNode(hasText("DeepSeek") and isSelectable()).assertIsSelected()
-            captureAiEditor("presets", "provider_editor_screen")
+            captureLayout("ai-presets", "provider_editor_screen")
             composeRule.onNodeWithTag("provider_field_id").assertDoesNotExist()
             composeRule.onNodeWithTag("provider_advanced").performScrollTo().performClick()
             composeRule.onNodeWithTag("provider_field_id").assertTextContains("deepseek")
@@ -534,7 +535,7 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithText("ModelScope").assertIsDisplayed().performClick()
             composeRule.onNodeWithText("Kimi").performClick().assertIsSelected()
             composeRule.onNodeWithText("全部平台").performClick()
-            captureAiEditor("sheet", "ai_preset_sheet")
+            captureLayout("ai-sheet", "ai_preset_sheet")
             composeRule.onNodeWithTag("ai_preset_search").performTextInput("googleapis.com")
             composeRule.onNodeWithText("Gemini").performClick()
             composeRule.onNodeWithText("Gemini").assertIsDisplayed()
@@ -573,7 +574,7 @@ class ThreeTabUnifiedChatAndShareTest {
             val first = composeRule.onNodeWithText("ModelScope").getUnclippedBoundsInRoot()
             val second = composeRule.onNodeWithText("Kimi").getUnclippedBoundsInRoot()
             assertTrue(goBounds.bottom - goBounds.top <= second.top - first.top)
-            captureAiEditor("narrow", "provider_editor_screen")
+            captureLayout("ai-narrow", "provider_editor_screen")
             more.performClick()
             val title = composeRule.onNodeWithText("选择 AI 平台").getUnclippedBoundsInRoot()
             val close = composeRule.onNodeWithContentDescription("关闭").getUnclippedBoundsInRoot()
@@ -1311,6 +1312,46 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     @Test
+    fun videoReaderSwitchesBetweenSavedAnswerAndTranslatedCaptions() = withSearchableConversations { store, opened ->
+        runBlocking { store.updateSettings(JSONObject().put("readerBilingualTargetLang", "ja")).getOrThrow() }
+        val launch = MainLaunchRequest(
+            requestId = 1, input = opened.clip.url, clipKey = opened.clipKey,
+            conversationId = "video", skipAutoOverview = true
+        )
+        composeRule.setContent {
+            BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                AppNavHost(store, initialOnboarded = true, launchRequest = launch, onLaunchRequestConsumed = {})
+            }
+        }
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("谈谈开普勒定律").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription("更多回答操作").performScrollTo().assertIsDisplayed()
+        captureLayout("reader-chat", "main_tab_shell")
+        composeRule.onNodeWithTag("chat_tools_button").performClick()
+        composeRule.onNodeWithTag("chat_auto_read").assertIsDisplayed()
+        Espresso.pressBack()
+        composeRule.onNodeWithText("字幕").performClick().assertIsSelected()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodes(hasText("翻译") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("公开字幕").assertIsDisplayed()
+        composeRule.onNodeWithText("搜索 1 条字幕").assertIsDisplayed()
+        captureLayout("reader-subtitles", "main_tab_shell")
+        composeRule.onNodeWithText("翻译").performClick()
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("译文").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("译文").assertIsSelected()
+        composeRule.onNodeWithText("公開字幕").assertIsDisplayed()
+        captureLayout("reader-translated", "main_tab_shell")
+        composeRule.onNodeWithText("原文").performClick().assertIsSelected()
+        composeRule.onNodeWithText("公开字幕").assertIsDisplayed()
+        composeRule.onNode(hasText("对话") and hasAnyAncestor(hasTestTag("reader_video_tabs"))).performClick()
+        composeRule.onNodeWithText("谈谈开普勒定律").assertIsDisplayed()
+    }
+
+    @Test
     fun drawerSearchFindsBothRolesAndSwitchesVideoScope() = withSearchableConversations { store, opened ->
         val launch = MainLaunchRequest(1, input = opened.clip.url, clipKey = opened.clipKey, isNewConversation = true)
         composeRule.setContent {
@@ -1453,12 +1494,14 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithText("字幕").performClick()
             composeRule.onNodeWithTag("reader_subtitles_panel").assertIsDisplayed()
             composeRule.onNodeWithTag("main_bottom_nav").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_subtitle_search").assertDoesNotExist()
             composeRule.onNodeWithText("概览").assertDoesNotExist()
             forcedHeight = 390.dp
             composeRule.onNodeWithTag("reader_top_bar").assertIsDisplayed()
             forcedHeight = 915.dp
             composeRule.onNodeWithTag("reader_subtitles_panel").assertIsDisplayed()
-            composeRule.onNodeWithTag("reader_switch_tab_button").performClick()
+            composeRule.onNode(hasText("对话") and hasAnyAncestor(hasTestTag("reader_video_tabs")))
+                .performClick().assertIsSelected()
 
             composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
             composeRule.waitUntil(5_000) {
@@ -1476,7 +1519,8 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithTag("reader_chat_input").fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithTag("unified_chat_new_button").performClick()
+            composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+            composeRule.onNodeWithTag("drawer_new_conversation").assertIsDisplayed().performClick()
             composeRule.onNodeWithTag("chat_empty_general").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_screen").assertDoesNotExist()
             composeRule.onNodeWithTag("main_bottom_nav").assertIsDisplayed()

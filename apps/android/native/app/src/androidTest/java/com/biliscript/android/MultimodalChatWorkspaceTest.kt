@@ -918,6 +918,7 @@ class MultimodalChatWorkspaceTest {
         )
         var activeConvId by mutableStateOf("c1")
         var newConvCount = 0
+        var regenerateId: String? = null
 
         composeRule.setContent {
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
@@ -957,7 +958,9 @@ class MultimodalChatWorkspaceTest {
                             onOpenConversationHistory = { showHistory = true },
                             applySystemInsets = false,
                             subtitlesContent = { Text("字幕正文") },
-                            chatContent = { ChatPanel(input = ChatPanelInput(messages = longMessages)) }
+                            chatContent = {
+                                ChatPanel(input = ChatPanelInput(messages = longMessages, onRegenerate = { regenerateId = it.id }))
+                            }
                         )
                     }
                 }
@@ -973,6 +976,13 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("chat_scroll_to_bottom").assertIsDisplayed().assertHeightIsAtLeast(44.dp).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_scroll_to_bottom").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("chat_msg_regenerate_a_17").assertDoesNotExist()
+        composeRule.onNodeWithTag("chat_msg_more_a_17").performScrollTo().performClick()
+        composeRule.onNodeWithTag("chat_msg_menu_read_a_17").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_auto_read").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_msg_menu_regenerate_a_17").assertIsDisplayed().performClick()
+        assertEquals("a_17", regenerateId)
 
         // Open conversation history -> switch -> reopen -> delete -> new conversation
         composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()

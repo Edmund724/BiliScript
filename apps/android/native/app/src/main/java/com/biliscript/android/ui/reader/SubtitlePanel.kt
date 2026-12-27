@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -279,12 +280,12 @@ internal fun SubtitlePanel(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val searchFocus = remember { FocusRequester() }
-    CtrlShortcut(KeyEvent.KEYCODE_F, "搜索字幕") { searchFocus.requestFocus() }
 
     val effectiveTargetLang = languageView?.effectiveTarget
     val targetLabel = languageView?.options?.firstOrNull { it.value == effectiveTargetLang }?.label
     val translatedCount = remember(secondaryCues) { secondaryCues.count { it.content.isNotBlank() } }
     val showingTranslation = showTranslatedSubtitles && translatedCount > 0
+    val translationAvailable = translatedCount > 0 && secondaryLang != null && secondaryLang == effectiveTargetLang
     val previewCues = remember(cues, activeSubtitleTask, asrPreview) {
         if (cues.isEmpty() && activeSubtitleTask != null) asrPreview?.flattenedCues.orEmpty() else emptyList()
     }
@@ -445,74 +446,76 @@ internal fun SubtitlePanel(
                 .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.related),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                val (statusLabel, statusTone) = when {
-                    activeSubtitleTask != null -> {
-                        val label = subtitleProgress.ifBlank { activeSubtitleTask.progress }.ifBlank { "语音转写中" }
-                        label to BiliStatusTone.ACCENT
-                    }
-                    busyTranslating -> {
-                        val label = if (translatedCount > 0 && cues.isNotEmpty()) {
-                            "字幕翻译中 · $translatedCount/${cues.size}"
-                        } else {
-                            activeTranslationTask.progress.ifBlank { "正在翻译字幕..." }
-                        }
-                        label to BiliStatusTone.ACCENT
-                    }
-                    subtitleLoading -> "正在获取字幕" to BiliStatusTone.ACCENT
-                    isUpowerExclusive || previewOnly -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.WARN
-                    fetchFailed -> "字幕加载失败" to BiliStatusTone.WARN
-                    loginRequired && (asrEligible || loggedIn) -> "可重新获取 B 站字幕" to BiliStatusTone.NEUTRAL
-                    loginRequired -> formatNoSubtitleReason("bili-login-required") to BiliStatusTone.WARN
-                    cues.isNotEmpty() -> {
-                        val countText = if (trimmedQuery.isNotEmpty()) {
-                            "${matchIndices.size}/${currentCues.size} 条匹配"
-                        } else if (showingTranslation) {
-                            "译文 · ${currentCues.size} 条"
-                        } else {
-                            "字幕 · ${cues.size} 条"
-                        }
-                        countText to BiliStatusTone.NEUTRAL
-                    }
-                    clip.subtitleFetchState == "empty" -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.NEUTRAL
-                    clip.subtitleTracks.isNotEmpty() -> "检测到 ${clip.subtitleTracks.size} 条字幕轨" to BiliStatusTone.ACCENT
-                    else -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.NEUTRAL
+            val status = when {
+                activeSubtitleTask != null -> {
+                    val label = subtitleProgress.ifBlank { activeSubtitleTask.progress }.ifBlank { "语音转写中" }
+                    label to BiliStatusTone.ACCENT
                 }
-                BiliStatusDot(
-                    label = statusLabel,
-                    tone = statusTone,
-                    modifier = Modifier.weight(1f)
-                )
-                if (trimmedQuery.isNotEmpty()) {
-                    Text(
-                        text = if (matchIndices.isEmpty()) "0/0" else "${safeMatchCursor + 1}/${matchIndices.size}",
-                        style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
-                        color = if (matchIndices.isEmpty()) colors.textFaint else colors.tintedAccentText,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .testTag("subtitle_search_match_count")
+                busyTranslating -> {
+                    val label = if (translatedCount > 0 && cues.isNotEmpty()) {
+                        "字幕翻译中 · $translatedCount/${cues.size}"
+                    } else {
+                        activeTranslationTask.progress.ifBlank { "正在翻译字幕..." }
+                    }
+                    label to BiliStatusTone.ACCENT
+                }
+                subtitleLoading -> "正在获取字幕" to BiliStatusTone.ACCENT
+                isUpowerExclusive || previewOnly -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.WARN
+                fetchFailed -> "字幕加载失败" to BiliStatusTone.WARN
+                loginRequired && (asrEligible || loggedIn) -> "可重新获取 B 站字幕" to BiliStatusTone.NEUTRAL
+                loginRequired -> formatNoSubtitleReason("bili-login-required") to BiliStatusTone.WARN
+                cues.isNotEmpty() && trimmedQuery.isNotEmpty() ->
+                    "${matchIndices.size}/${currentCues.size} 条匹配" to BiliStatusTone.NEUTRAL
+                cues.isNotEmpty() -> null
+                clip.subtitleFetchState == "empty" -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.NEUTRAL
+                clip.subtitleTracks.isNotEmpty() -> "检测到 ${clip.subtitleTracks.size} 条字幕轨" to BiliStatusTone.ACCENT
+                else -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.NEUTRAL
+            }
+            if (status != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    BiliStatusDot(
+                        label = status.first,
+                        tone = status.second,
+                        modifier = Modifier.weight(1f)
                     )
-                }
+                    if (trimmedQuery.isNotEmpty()) {
+                        Text(
+                            text = if (matchIndices.isEmpty()) "0/0" else "${safeMatchCursor + 1}/${matchIndices.size}",
+                            style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
+                            color = if (matchIndices.isEmpty()) colors.textFaint else colors.tintedAccentText,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .testTag("subtitle_search_match_count")
+                        )
+                    }
 
-                if (activeSubtitleTask != null) {
-                    Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
-                    BiliDangerButton(
-                        text = "取消",
-                        onClick = { onCancelTask(activeSubtitleTask.requestId) },
-                        modifier = Modifier.testTag("subtitle_${activeSubtitleTask.kind}_cancel_button")
-                    )
-                } else if (loginRequired && !subtitleLoading) {
-                    Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
-                    BiliSecondaryButton(
-                        text = if (loggedIn) "重新获取" else "去登录",
-                        onClick = if (loggedIn) onRetrySubtitles else onOpenAuthLogin,
-                        modifier = Modifier.testTag("reader_subtitle_login_button")
-                    )
+                    if (activeSubtitleTask != null) {
+                        Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
+                        BiliDangerButton(
+                            text = "取消",
+                            onClick = { onCancelTask(activeSubtitleTask.requestId) },
+                            modifier = Modifier.testTag("subtitle_${activeSubtitleTask.kind}_cancel_button")
+                        )
+                    } else if (activeTranslationTask != null) {
+                        Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
+                        BiliSecondaryButton(
+                            text = "停止翻译",
+                            onClick = { onCancelTask(activeTranslationTask.requestId) },
+                            modifier = Modifier.testTag("subtitle_stop_translation")
+                        )
+                    } else if (loginRequired && !subtitleLoading) {
+                        Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
+                        BiliSecondaryButton(
+                            text = if (loggedIn) "重新获取" else "去登录",
+                            onClick = if (loggedIn) onRetrySubtitles else onOpenAuthLogin,
+                            modifier = Modifier.testTag("reader_subtitle_login_button")
+                        )
+                    }
                 }
             }
 
@@ -581,20 +584,28 @@ internal fun SubtitlePanel(
                 }
             }
 
-            Row(
+            val showTools = displayCues.isNotEmpty() || clip.subtitleTracks.size > 1 || searchQuery.isNotEmpty()
+            if (showTools) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("subtitle_controls_strip"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
+                CtrlShortcut(KeyEvent.KEYCODE_F, "搜索字幕") { searchFocus.requestFocus() }
                 BiliInputField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = "搜索字幕",
+                    placeholder = when {
+                        showingTranslation -> "搜索译文"
+                        translationAvailable -> "搜索原文"
+                        cues.isNotEmpty() -> "搜索 ${cues.size} 条字幕"
+                        else -> "搜索字幕"
+                    },
+                    containerColor = if (colors.canvas == colors.card) colors.surface2 else colors.card,
                     inputTestTag = "reader_subtitle_search",
                     modifier = Modifier.weight(1f).focusRequester(searchFocus),
-                    minHeight = 42.dp,
+                    minHeight = BiliScriptTouchMin,
                     onFocusChanged = { focused ->
                         if (focused) onRequestFullSheet()
                     },
@@ -665,47 +676,34 @@ internal fun SubtitlePanel(
                         )
                     }
                 } else if (cues.isNotEmpty() || clip.subtitleTracks.isNotEmpty()) {
-                    val translationActive = showingTranslation || busyTranslating
-                    BiliTouchIconButton(
-                        onClick = {
-                            if (busyTranslating) {
-                                onCancelTask(activeTranslationTask.requestId)
-                            } else {
-                                onToggleTranslation()
+                    if (!busyTranslating && cues.isNotEmpty()) {
+                        val canTranslate = languageView != null && !toolbarLocked
+                        if (translationAvailable) {
+                            ReaderSegments(
+                                options = subtitleLanguages,
+                                selected = showingTranslation,
+                                onSelect = { onToggleTranslation() },
+                                enabled = canTranslate,
+                                role = Role.RadioButton,
+                                modifier = Modifier.width(116.dp).testTag("subtitle_language_switch")
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(BiliScriptRadius.md))
+                                    .clickable(enabled = canTranslate, role = Role.Button, onClick = onToggleTranslation)
+                                    .testTag("subtitle_translation_toggle")
+                                    .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "翻译",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (canTranslate) colors.tintedAccentText else colors.textFaint
+                                )
                             }
-                        },
-                        contentDescription = when {
-                            busyTranslating -> "停止翻译"
-                            showingTranslation -> "显示原文"
-                            else -> "翻译字幕"
-                        },
-                        enabled = busyTranslating || (languageView != null && cues.isNotEmpty() && !toolbarLocked),
-                        busy = busyTranslating,
-                        active = translationActive,
-                        tint = if (translationActive) colors.tintedAccentText else colors.textSecondary,
-                        modifier = Modifier.testTag("subtitle_translation_toggle")
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ms_translate),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        }
                     }
-
-                    BiliTouchIconButton(
-                        onClick = { showExportDialog = true },
-                        contentDescription = "导出字幕",
-                        enabled = cues.isNotEmpty() && !subtitleLoading,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.testTag("subtitle_export_button")
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ms_download),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
                     Box {
                         BiliTouchIconButton(
                             onClick = { showOptionsMenu = true },
@@ -715,9 +713,9 @@ internal fun SubtitlePanel(
                             modifier = Modifier.testTag("subtitle_options_menu_button")
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ms_tune),
+                                painter = painterResource(R.drawable.ms_more_vert),
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(24.dp).rotate(90f)
                             )
                         }
                         ChatFloatingMenu(
@@ -726,60 +724,39 @@ internal fun SubtitlePanel(
                             preferEndAligned = true,
                             cornerRadius = if (colors.isEditorial) 14.dp else 18.dp
                         ) {
-                            if (cues.isNotEmpty() && !subtitleLoading && activeSubtitleTask == null) {
-                                DropdownMenuItem(
-                                    text = { Text("复制字幕和提示词", color = colors.textPrimary) },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        deliver = VideoOpening(VideoOpenMode.COPY)
-                                    },
-                                    modifier = Modifier.testTag("subtitle_copy_summary")
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("发给 AI", color = colors.textPrimary) },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        deliver = videoOpening.copy(mode = VideoOpenMode.SHARE)
-                                    },
-                                    modifier = Modifier.testTag("subtitle_share_summary")
-                                )
+                            if (cues.isNotEmpty() && !toolbarLocked) {
+                                SubtitleMenuItem("导出字幕", R.drawable.ms_download, "subtitle_export_button") {
+                                    showOptionsMenu = false
+                                    showExportDialog = true
+                                }
+                                SubtitleMenuItem("复制字幕和提示词", R.drawable.ms_content_copy, "subtitle_copy_summary") {
+                                    showOptionsMenu = false
+                                    deliver = VideoOpening(VideoOpenMode.COPY)
+                                }
+                                SubtitleMenuItem("发给其他 AI", R.drawable.ms_share, "subtitle_share_summary") {
+                                    showOptionsMenu = false
+                                    deliver = videoOpening.copy(mode = VideoOpenMode.SHARE)
+                                }
                             }
                             if (clip.subtitleTracks.size > 1) {
                                 val activeTrackLabel = clip.subtitleTracks
                                     .firstOrNull { it.id == clip.selectedSubtitleId }
                                     ?.let { it.label.ifBlank { it.language.ifBlank { it.id } } }
                                     ?: "字幕轨"
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "字幕轨 · $activeTrackLabel",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = colors.textPrimary
-                                        )
-                                    },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        showTrackPicker = true
-                                    },
-                                    modifier = Modifier.testTag("subtitle_track_picker")
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = targetLabel?.let { "译至 $it" } ?: "字幕翻译目标语言",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textPrimary
-                                    )
-                                },
-                                enabled = languageView != null && cues.isNotEmpty() && !busyTranslating,
-                                onClick = {
+                                SubtitleMenuItem("字幕轨 · $activeTrackLabel", R.drawable.ms_tune, "subtitle_track_picker") {
                                     showOptionsMenu = false
-                                    showTargetLangPicker = true
-                                },
-                                modifier = Modifier.testTag("subtitle_target_lang_picker")
-                            )
-
+                                    showTrackPicker = true
+                                }
+                            }
+                            SubtitleMenuItem(
+                                targetLabel?.let { "译至 $it" } ?: "字幕翻译目标语言",
+                                R.drawable.ms_translate,
+                                "subtitle_target_lang_picker",
+                                enabled = languageView != null && cues.isNotEmpty() && !busyTranslating
+                            ) {
+                                showOptionsMenu = false
+                                showTargetLangPicker = true
+                            }
                         }
                     }
                 }
@@ -826,7 +803,7 @@ internal fun SubtitlePanel(
             }
         }
 
-        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+        if (!LocalCompactVideoReader.current) HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
 
         Box(
             modifier = Modifier
@@ -1032,8 +1009,27 @@ internal fun SubtitlePanel(
     }
 }
 
+@Composable
+private fun SubtitleMenuItem(
+    label: String,
+    @DrawableRes icon: Int,
+    tag: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
+        enabled = enabled,
+        onClick = onClick,
+        modifier = Modifier.testTag(tag)
+    )
+}
+
 private val subtitleHighlightWidth = 3.dp
 private val subtitleRowShape = RoundedCornerShape(14.dp)
+
+private val subtitleLanguages = listOf(BiliSegmentOption(false, "原文"), BiliSegmentOption(true, "译文"))
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

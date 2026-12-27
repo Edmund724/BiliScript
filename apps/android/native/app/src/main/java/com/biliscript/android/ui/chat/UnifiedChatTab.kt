@@ -194,7 +194,22 @@ internal fun UnifiedChatTab(
                     ) {
                         BiliSectionHeader(
                             title = if (videoKey == null) "全部对话" else "对话历史",
-                            trailing = if (results.items.isNotEmpty()) {
+                            trailing = if (session != null) {
+                                {
+                                    Text(
+                                        text = "新建对话",
+                                        color = colors.tintedAccentText,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier
+                                            .clickable(role = Role.Button) {
+                                                close()
+                                                controller.startNewGeneralConversation()
+                                            }
+                                            .testTag("drawer_new_conversation")
+                                            .padding(vertical = BiliScriptSpacing.item)
+                                    )
+                                }
+                            } else if (results.items.isNotEmpty()) {
                                 {
                                     Text(
                                         text = "${results.items.size}",
@@ -502,17 +517,7 @@ internal fun UnifiedChatTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
-        BiliTouchIconButton(
-            onClick = onOpenHistory,
-            contentDescription = "全部对话",
-            tint = colors.textPrimary,
-            modifier = Modifier.testTag("unified_chat_drawer_button")
-        ) {
-            AsymmetricDrawerIcon(
-                color = colors.textPrimary,
-                modifier = Modifier.size(22.dp)
-            )
-        }
+        ConversationHistoryButton(onOpenHistory)
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center() }
         autoRead.Button()
         BiliTouchIconButton(
@@ -528,6 +533,21 @@ internal fun UnifiedChatTopBar(
         }
     }
 }
+
+@Composable
+internal fun ConversationHistoryButton(onOpenHistory: () -> Unit) {
+    BiliTouchIconButton(
+        onClick = onOpenHistory,
+        contentDescription = "全部对话",
+        modifier = Modifier.testTag("unified_chat_drawer_button")
+    ) {
+        AsymmetricDrawerIcon(
+            color = BiliScriptTheme.colors.textPrimary,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
 @Composable
 private fun AsymmetricDrawerIcon(
     color: Color,

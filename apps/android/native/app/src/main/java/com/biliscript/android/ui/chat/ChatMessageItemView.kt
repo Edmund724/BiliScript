@@ -52,6 +52,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
@@ -88,6 +89,7 @@ import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.stripMarkdownToPlainText
 import com.biliscript.android.ui.markdown.MarkdownView
+import com.biliscript.android.ui.reader.LocalCompactVideoReader
 import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
@@ -348,6 +350,7 @@ internal fun ChatAssistantMessageView(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var showCopyMenu by remember(message.id) { mutableStateOf(false) }
+    val compactReader = LocalCompactVideoReader.current
     var copiedLabel by remember(message.id) { mutableStateOf<String?>(null) }
     var menuOpen by remember(message.id) { mutableStateOf(false) }
 
@@ -510,6 +513,7 @@ internal fun ChatAssistantMessageView(
                             },
                             modifier = Modifier.testTag("chat_msg_menu_read_${message.id}")
                         )
+                        if (compactReader) AutoReadMenuItem()
                     }
                 }
             }
@@ -587,33 +591,49 @@ internal fun ChatAssistantMessageView(
                         }
                     }
 
-                    BiliTouchIconButton(
-                        onClick = onToggleRead,
-                        contentDescription = if (isReading) "停止朗读" else "朗读回答",
-                        active = isReading,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.testTag("chat_msg_read_${message.id}")
-                    ) {
-                        Icon(
-                            painter = painterResource(if (isReading) R.drawable.ms_stop_circle else R.drawable.ms_volume_up),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    if (!compactReader || isReading) {
+                        BiliTouchIconButton(
+                            onClick = onToggleRead,
+                            contentDescription = if (isReading) "停止朗读" else "朗读回答",
+                            active = isReading,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.testTag("chat_msg_read_${message.id}")
+                        ) {
+                            Icon(
+                                painter = painterResource(if (isReading) R.drawable.ms_stop_circle else R.drawable.ms_volume_up),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
 
-                    BiliTouchIconButton(
-                        onClick = { onRegenerate(message) },
-                        contentDescription = "重新生成",
-                        busy = busy,
-                        showBusyIndicator = false,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.testTag("chat_msg_regenerate_${message.id}")
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ms_refresh),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    if (compactReader) {
+                        BiliTouchIconButton(
+                            onClick = {
+                                onExitSelection()
+                                menuOpen = true
+                            },
+                            contentDescription = "更多回答操作",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.testTag("chat_msg_more_${message.id}")
+                        ) {
+                            Icon(painterResource(R.drawable.ms_more_vert), null, Modifier.size(24.dp).rotate(90f))
+                        }
+                    } else {
+                        BiliTouchIconButton(
+                            onClick = { onRegenerate(message) },
+                            contentDescription = "重新生成",
+                            busy = busy,
+                            showBusyIndicator = false,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.testTag("chat_msg_regenerate_${message.id}")
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ms_refresh),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
                 ChatSourcesButton(message.toolSteps, onShowSources)

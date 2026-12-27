@@ -105,6 +105,8 @@ import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.ThinkingEntry
 import com.biliscript.android.model.ThinkingView
 import com.biliscript.android.ui.settings.ProviderLogo
+import com.biliscript.android.ui.reader.LocalCompactVideoReader
+import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
@@ -221,6 +223,7 @@ internal fun ChatComposerBar(
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
     val showFollowUps = steerByDefault != null && draft.hasPayload
+    val compactReader = LocalCompactVideoReader.current
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val haptic = LocalHapticFeedback.current
@@ -251,6 +254,8 @@ internal fun ChatComposerBar(
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
     val thinking = modelPicker.thinking
+    val showThinking = !showFollowUps && (!compactReader || (modelPicker.overridesThinking &&
+        thinking?.entries?.none { it.effective && it.level == "default" } == true))
     val groupedModels = remember(modelPicker.choices) {
         modelPicker.choices.groupBy { it.providerName }
     }
@@ -298,6 +303,7 @@ internal fun ChatComposerBar(
                 .fillMaxWidth()
                 .testTag("chat_composer_card"),
             shape = RoundedCornerShape(if (colors.isEditorial) 18.dp else 24.dp),
+            border = if (colors.canvas == colors.card) biliSurfaceBorder(colors) else null,
             color = if (colors.isDark) colors.elevated else colors.card
         ) {
             Column(
@@ -518,18 +524,19 @@ internal fun ChatComposerBar(
                     // Left circular '+' tools menu anchor
                     Box {
                         val hasActiveTools = draft.images.isNotEmpty() || draft.attachments.isNotEmpty()
+                        val toolsEnabled = !busy || compactReader
                         IconControl(
                             label = "对话工具",
-                            interactive = !busy,
+                            interactive = toolsEnabled,
                             modifier = Modifier
                                 .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
                                 .clip(CircleShape)
                                 .semantics {
                                     contentDescription = "对话工具"
                                     role = Role.Button
-                                    if (busy) stateDescription = "处理中"
+                                    if (!toolsEnabled) stateDescription = "处理中"
                                 }
-                                .clickable(enabled = !busy, role = Role.Button) {
+                                .clickable(enabled = toolsEnabled, role = Role.Button) {
                                     toolsMenuOpen = true
                                 }
                                 .testTag("chat_tools_button")
@@ -617,6 +624,7 @@ internal fun ChatComposerBar(
                                 },
                                 modifier = Modifier.testTag("chat_attach_file_button")
                             )
+                            if (compactReader) AutoReadMenuItem()
                             if (compactionTarget != null) {
                                 HorizontalDivider(color = colors.border)
                                 DropdownMenuItem(
@@ -641,7 +649,7 @@ internal fun ChatComposerBar(
 
                     Box(
                         modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterEnd
+                        contentAlignment = if (compactReader) Alignment.CenterStart else Alignment.CenterEnd
                     ) {
                         Box {
                             Row(
@@ -678,7 +686,7 @@ internal fun ChatComposerBar(
                                     overflow = TextOverflow.StartEllipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                if (thinking != null && !showFollowUps) {
+                                if (thinking != null && showThinking) {
                                     Text(
                                         text = "·",
                                         style = MaterialTheme.typography.labelMedium,

@@ -33,6 +33,7 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
@@ -318,20 +319,23 @@ class ReaderShellAndShareTest {
         assertEquals(52f, barBounds.height.value, 1f)
         val history = composeRule.onNodeWithTag("unified_chat_drawer_button").getUnclippedBoundsInRoot()
         val video = composeRule.onNodeWithTag("reader_open_bilibili_button").getUnclippedBoundsInRoot()
-        val switch = composeRule.onNodeWithTag("reader_switch_tab_button").getUnclippedBoundsInRoot()
-        val speaker = composeRule.onNodeWithTag("chat_auto_read").assertWidthIsAtLeast(44.dp).getUnclippedBoundsInRoot()
-        val newChat = composeRule.onNodeWithTag("unified_chat_new_button").getUnclippedBoundsInRoot()
-        assertTrue(history.right <= video.left && video.right <= switch.left)
-        assertTrue(switch.right <= speaker.left && speaker.right <= newChat.left)
-        assertEquals(history.top, newChat.top)
+        val tabs = composeRule.onNodeWithTag("reader_video_tabs").getUnclippedBoundsInRoot()
+        assertTrue(history.right <= tabs.left && tabs.right <= video.left)
+        assertEquals((tabs.left - barBounds.left).value, (barBounds.right - tabs.right).value, 1f)
+        composeRule.onNodeWithTag("chat_auto_read").assertDoesNotExist()
+        composeRule.onNodeWithTag("unified_chat_new_button").assertDoesNotExist()
+        composeRule.onNodeWithText("去 B 站").assertIsDisplayed()
+        composeRule.onNodeWithText("字幕").assertIsSelected()
         composeRule.onNodeWithTag("reader_multip_button").assertDoesNotExist()
         composeRule.onNodeWithTag("reader_more_button").assertDoesNotExist()
         composeRule.onNodeWithTag("reader_open_bilibili_button").assertIsDisplayed()
 
         composeRule.onNodeWithTag("slot_subtitles").assertIsDisplayed()
         composeRule.onNodeWithText("概览").assertDoesNotExist()
-        composeRule.onNodeWithText("对话").performClick()
+        composeRule.onNodeWithText("对话").performClick().assertIsSelected()
         composeRule.onNodeWithTag("slot_chat").assertIsDisplayed()
+        composeRule.onNodeWithText("字幕").performClick().assertIsSelected()
+        composeRule.onNodeWithTag("slot_subtitles").assertIsDisplayed()
     }
 
     @Test
@@ -433,7 +437,7 @@ class ReaderShellAndShareTest {
         composeRule.onNodeWithTag("reader_chat_messages").assertIsDisplayed()
         composeRule.onNodeWithText("系统拆解分层架构与自动化测试。").assertIsDisplayed()
         composeRule.onNodeWithText("双栏对话内容").assertIsDisplayed()
-        composeRule.onNodeWithTag("reader_switch_tab_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_video_tabs").assertDoesNotExist()
         composeRule.onNodeWithTag("reader_open_bilibili_button").assertIsDisplayed()
 
         // Drag divider to the right to widen left pane, respecting 0.30..0.70 clamp
@@ -1097,7 +1101,7 @@ class ReaderShellAndShareTest {
             composeRule.waitUntil(5_000) { store.snapshot.value?.secondaryBody?.isNotEmpty() == true }
             composeRule.onNodeWithText("公开字幕").assertIsDisplayed()
             composeRule.onNodeWithText("公開字幕").assertDoesNotExist()
-            composeRule.onNodeWithTag("subtitle_translation_toggle").performClick()
+            composeRule.onNodeWithText("译文").performClick().assertIsSelected()
             composeRule.onNodeWithText("公開字幕").assertIsDisplayed()
             composeRule.onNodeWithText("公开字幕").assertDoesNotExist()
 

@@ -1246,7 +1246,8 @@ internal fun <T> BiliSegmentedControl(
     fillWidth: Boolean = true,
     compact: Boolean = false,
     role: Role = Role.RadioButton,
-    backdropColor: Color = BiliScriptTheme.colors.card
+    backdropColor: Color = BiliScriptTheme.colors.card,
+    indicatorColor: Color = BiliScriptTheme.colors.accentSoft
 ) {
     val colors = BiliScriptTheme.colors
     if (options.isEmpty()) return
@@ -1268,7 +1269,8 @@ internal fun <T> BiliSegmentedControl(
         elevatedFloatingBar = false,
         variant = LiquidGlassTrackVariant.INLINE_PILL,
         contentHalfHeight = if (compact) 7.5.dp else 9.dp,
-        backdropColor = backdropColor
+        backdropColor = backdropColor,
+        indicatorColor = indicatorColor
     ) { index, visuallyActive, onTap ->
         val option = options[index]
         val isSelected = option.value == selected

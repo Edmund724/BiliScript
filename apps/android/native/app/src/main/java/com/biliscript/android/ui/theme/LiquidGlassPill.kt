@@ -294,6 +294,7 @@ internal fun BiliLiquidGlassPillTrack(
     },
     contentHalfHeight: Dp = 9.dp,
     backdropColor: Color = BiliScriptTheme.colors.canvas,
+    indicatorColor: Color = BiliScriptTheme.colors.accentSoft,
     backdropLayer: GraphicsLayer? = null,
     backdropOriginInRoot: Offset = Offset.Zero,
     itemContent: @Composable BoxScope.(index: Int, visuallyActive: Boolean, onTap: () -> Unit) -> Unit
@@ -426,7 +427,7 @@ internal fun BiliLiquidGlassPillTrack(
         colors.isEditorial || canBlurLiveBackdrop -> colors.pillTrackBg
         else -> colors.card
     }
-    val resolvedIndicatorColor = if (isFloatingDock) colors.pillIndicatorTop else colors.accentSoft
+    val resolvedIndicatorColor = if (isFloatingDock) colors.pillIndicatorTop else indicatorColor
     val restColor = resolvedIndicatorColor.compositeOver(resolvedTrackBg.compositeOver(backdropColor))
     val restingHalfH = if (trackSize.height > 4) {
         max(4f, trackSize.height * 0.5f - outerPaddingPx)
