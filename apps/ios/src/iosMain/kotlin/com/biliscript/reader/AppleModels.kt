@@ -46,20 +46,32 @@ internal fun AppleSettingsSheet(title: String, onClose: () -> Unit, content: @Co
 }
 
 @Composable
-internal fun ModelSettings(vault: ModelVault, onSaved: (ChatModel?) -> Unit, onClose: () -> Unit) {
+internal fun ModelSettings(
+    vault: ModelVault, transcription: Boolean = false, onSaved: (ChatModel?) -> Unit, onClose: () -> Unit
+) {
     val saved = remember(vault) { vault.readModels() }
-    var editing by remember { mutableStateOf(if (saved?.items?.isEmpty() == true) -1 else null) }
+    var editing by remember(vault) {
+        mutableStateOf(when {
+            transcription -> saved?.selected ?: -1
+            saved?.items?.isEmpty() == true -> -1
+            else -> null
+        })
+    }
     var error by remember { mutableStateOf<String?>(null) }
     val colors = BiliScriptTheme.colors
-    fun commit(success: Boolean) {
-        if (success) onSaved(vault.readModels()?.current)
+    fun commit(success: Boolean, confirmed: ChatModel? = null) {
+        if (success) onSaved(if (transcription) confirmed else vault.readModels()?.current)
         else error = "模型设置已更改或钥匙串不可用，请解锁设备并重新打开设置。"
     }
-    AppleSettingsSheet("模型设置", onClose) {
+    AppleSettingsSheet(if (transcription) "语音转写" else "模型设置", onClose) {
+        if (transcription) {
+            Text("将分段上传当前分 P 的音频至以下语音识别服务，可能产生费用。密钥保存在本机钥匙串。",
+                style = BiliScriptTheme.typography.supportingText, color = colors.textSecondary)
+        }
         val index = editing
         when {
             saved == null -> Text("无法读取钥匙串，请解锁设备后重试。", color = colors.danger)
-            index != null -> ModelForm(index, saved.items.getOrNull(index), vault, ::commit)
+            index != null -> ModelForm(index, saved.items.getOrNull(index), vault, transcription, ::commit)
             else -> ModelAccounts(
                 items = saved.items.map { ModelAccount(it.name, it.baseUrl) },
                 selected = saved.selected,
@@ -73,10 +85,13 @@ internal fun ModelSettings(vault: ModelVault, onSaved: (ChatModel?) -> Unit, onC
 }
 
 @Composable
-private fun ModelForm(index: Int, current: ChatModel?, vault: ModelVault, commit: (Boolean) -> Unit) {
+private fun ModelForm(
+    index: Int, current: ChatModel?, vault: ModelVault,
+    transcription: Boolean, commit: (Boolean, ChatModel?) -> Unit
+) {
     val focus = LocalFocusManager.current
     var endpoint by remember { mutableStateOf(current?.baseUrl.orEmpty()) }
-    var name by remember { mutableStateOf(current?.name.orEmpty()) }
+    var name by remember { mutableStateOf(current?.name ?: if (transcription) "whisper-1" else "") }
     val secret = remember { TextFieldState() }
     var guard by remember { mutableStateOf(current?.enableCostGuard == true) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -107,7 +122,7 @@ private fun ModelForm(index: Int, current: ChatModel?, vault: ModelVault, commit
         endpoint = endpoint,
         name = name,
         secret = secret,
-        costGuard = guard,
+        costGuard = guard.takeUnless { transcription },
         savedEndpoint = current?.baseUrl,
         onEndpointChange = {
             endpoint = it
@@ -120,19 +135,21 @@ private fun ModelForm(index: Int, current: ChatModel?, vault: ModelVault, commit
             models = emptyList()
             status = null
         },
-        onCostGuardChange = { guard = it },
+        onCostGuardChange = if (transcription) null else { value -> guard = value },
         busy = probe != null,
         status = status,
         models = models,
-        onListModels = { probeModels(true) },
-        onTest = { probeModels(false) },
-        onStop = { probe?.cancel(); probe = null },
-        onDismissModels = { models = emptyList() },
+        onListModels = if (transcription) null else ({ probeModels(true) }),
+        onTest = if (transcription) null else ({ probeModels(false) }),
+        onStop = if (transcription) null else ({ probe?.cancel(); probe = null }),
+        onDismissModels = if (transcription) null else ({ models = emptyList() }),
         onSave = {
             val draft = input()
-            if (vault.previewModel(draft)?.name.isNullOrBlank()) status = "请填写 HTTPS 服务地址、模型名称和密钥。"
-            else commit(vault.saveModel(draft))
+            val model = vault.previewModel(draft)
+            if (model?.name.isNullOrBlank()) status = "请填写 HTTPS 服务地址、模型名称和密钥。"
+            else commit(vault.saveModel(draft), model)
         },
-        onDelete = current?.let { { commit(vault.removeModel(index)) } }
+        onDelete = current?.let { { commit(vault.removeModel(index), null) } },
+        saveLabel = if (transcription) "确认上传并转写" else "保存并使用"
     )
 }

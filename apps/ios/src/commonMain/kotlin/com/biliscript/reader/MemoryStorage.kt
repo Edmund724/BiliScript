@@ -4,18 +4,47 @@ import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.define
 import kotlinx.serialization.json.*
 
+// 只跨会话保留 Android 转写器生成的分片结果，模型设置和预览仍属于当前任务。
+interface TranscriptionChunks {
+    fun readChunks(clip: String): List<String>
+    fun saveChunk(clip: String, key: String, data: String)
+    fun removeChunk(key: String)
+}
+
 internal class MemoryStorage {
+    private var chunks: TranscriptionChunks? = null
     private val scopes = mutableMapOf<String, MutableMap<String,String>>()
     private val entries = mutableMapOf<String,JsonObject>()
     private val held = mutableMapOf<String,Int>()
     private var locks = 0
+
+    // worker 接下来只会把完整字幕写入内存。磁盘分片由宿主在书架存档成功后清理。
+    fun detachChunks() {
+        chunks = null
+    }
+
+    fun resumeChunks(clip: String, archive: TranscriptionChunks?) {
+        chunks = archive ?: return
+        for (data in archive.readChunks(clip)) {
+            val row = runCatching { data.asObject() }.getOrNull() ?: continue
+            val key = row["key"]?.jsonPrimitive?.content ?: continue
+            if (!key.startsWith("asr-chunk:$clip:") || row["clipKey"]?.jsonPrimitive?.content != clip ||
+                row["family"]?.jsonPrimitive?.content != "asr-chunk") continue
+            val json = row["json"]?.jsonPrimitive?.content ?: continue
+            if (runCatching { json.asObject() }.isFailure) continue
+            table("cache")[key] = json
+            entries[key] = JsonObject(row - "json")
+        }
+    }
 
     private fun table(scope: String) = scopes.getOrPut(scope) { mutableMapOf() }
     private fun remove(scope: String, keys: String) {
         Json.parseToJsonElement(keys).jsonArray.forEach {
             val key = it.jsonPrimitive.content
             table(scope).remove(key)
-            if (scope == "cache") entries.remove(key)
+            if (scope == "cache" && entries.remove(key)?.string("family") == "asr-chunk") {
+                chunks?.removeChunk(key)
+            }
         }
     }
 
@@ -46,7 +75,12 @@ internal class MemoryStorage {
                     val row = it.jsonObject
                     val key = row.string("key")
                     table(scope)[key] = row.string("json")
-                    if (scope == "cache") entries[key] = JsonObject(row - "json")
+                    if (scope == "cache") {
+                        entries[key] = JsonObject(row - "json")
+                        if (row.string("family") == "asr-chunk") {
+                            chunks?.saveChunk(row.string("clipKey"), key, row.toString())
+                        }
+                    }
                 }
                 remove("cache", a.getOrNull(2) as? String ?: "[]")
                 null

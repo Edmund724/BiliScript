@@ -49,7 +49,11 @@ internal class CoreReader(
     }
     private val active = MutableStateFlow<Generation?>(null)
     private var request = 0
-    private var clipKey = ""
+    var clipKey = ""
+        private set
+    var transcription: String? = null
+        private set
+    private var progress: ((String) -> Unit)? = null
     private var receive: ((JsonObject) -> Unit)? = null
     private var translationProgress: (() -> Unit)? = null
     private var runtime: QuickJs? = null
@@ -99,6 +103,16 @@ internal class CoreReader(
             check(message.string("requestId") == "ask-" + request && message.string("clipKey") == clipKey)
             checkNotNull(receive)(message)
             Unit
+        }
+        js.function("__subtitleProgress") { args ->
+            progress?.invoke((args.single() as String).asObject().string("message"))
+            Unit
+        }
+        js.function("__subtitleBeginSave") {
+            // complete 只允许停止和开始保存中的一方成功。
+            val saving = checkNotNull(active.value).stop.complete(false)
+            if (saving) storage.detachChunks()
+            saving
         }
         storage.bind(js)
         source.bind(js) {
@@ -184,6 +198,7 @@ internal class CoreReader(
 
     override suspend fun open(): Video = mutex.withLock {
         withContext(dispatcher) {
+            transcription = null
             val result = evaluate(buildJsonObject {
                 put("link", source.link)
                 if (source is Replay) put("english", source.englishId)
@@ -196,14 +211,13 @@ internal class CoreReader(
                 globalThis.conversations = new Map();
                 globalThis.loadedTracks = new Map();
                 if (input.english) {
-                    globalThis.english = (await reader.loadSubtitles(s.clipKey, input.english)).body;
-                    loadedTracks.set("en", {body:english, language:"en"});
+                    loadedTracks.set("en", await reader.loadSubtitles(s.clipKey, input.english));
                 }
                 return JSON.stringify({
                     clipKey:s.clipKey, title:clip.title, author:clip.author || "", url:clip.url,
-                    duration:clip.videoDuration || 0, body:clip.subtitleBody, en:globalThis.english,
+                    duration:clip.videoDuration || 0, body:clip.subtitleBody, en:loadedTracks.get("en")?.body,
                     options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
-                    state:clip.subtitleFetchState, page:clip.pageIndex, pages:clip.pageCount
+                    state:clip.subtitleFetchState, eligible:s.asrEligible, page:clip.pageIndex, pages:clip.pageCount
                 });
             """).asObject()
             clipKey = result.string("clipKey")
@@ -211,7 +225,8 @@ internal class CoreReader(
             if (body.isEmpty()) {
                 throw SubtitleUnavailable(
                     if (result.string("state") == "empty") "当前分 P 暂无可用的公开字幕。"
-                    else "字幕暂时读取失败，请稍后重试。"
+                    else "字幕暂时读取失败，请稍后重试。",
+                    asrEligible = result["eligible"]?.jsonPrimitive?.booleanOrNull == true
                 )
             }
             val tracks = if (sample) {
@@ -226,16 +241,118 @@ internal class CoreReader(
                 }.sortedByDescending { it.code == selected }
             }
             check(tracks.firstOrNull()?.cues?.isNotEmpty() == true) { "未找到可用的字幕轨道。" }
-            val page = if (result.getValue("pages").jsonPrimitive.int > 1) " · P" + result.string("page") else ""
-            Video(
-                clipKey = clipKey,
-                title = result.string("title") + page,
-                author = result.string("author"),
-                url = result.string("url"),
-                tracks = tracks,
-                duration = result.getValue("duration").jsonPrimitive.double
-            )
+            result.video(tracks)
         }
+    }
+
+    private fun JsonObject.video(tracks: List<Transcript>): Video {
+        val page = if (getValue("pages").jsonPrimitive.int > 1) " · P" + string("page") else ""
+        return Video(
+            clipKey = clipKey,
+            title = string("title") + page,
+            author = string("author"),
+            url = string("url"),
+            tracks = tracks,
+            duration = getValue("duration").jsonPrimitive.double
+        )
+    }
+
+    suspend fun transcribe(
+        service: ChatModel, chunks: TranscriptionChunks? = null, notify: (String) -> Unit
+    ): Video? = mutex.withLock {
+        val generation = Generation(service)
+        check(active.compareAndSet(null, generation))
+        try {
+            withContext(dispatcher) {
+                progress = notify
+                storage.resumeChunks(clipKey, chunks)
+                val result = evaluate(buildJsonObject {
+                    put("baseUrl", service.baseUrl)
+                    put("model", service.name)
+                }, """
+                    const {clipKey, clip, asrEligible} = session;
+                    if (!asrEligible || clip.subtitleFetchState !== "empty" || clip.subtitleBody.length)
+                        throw new Error("当前视频不能转写");
+                    const controller = new AbortController();
+                    __aiWaitStop().then(stop => { if (stop) controller.abort(); });
+                    try {
+                        const providerId = "ios-transcription";
+                        await biliscriptCore.settings.saveProviders("asr", [{
+                            id:providerId, type:"openai-transcriptions", model:input.model,
+                            baseUrl:input.baseUrl, apiKey:"native", supportsTimestamps:true
+                        }]);
+                        const fields = await biliscriptCore.runSubtitleTask({
+                            kind:"asr", clipKey, providerId, requestId:__winterUuid(),
+                            previewKey:"asr-preview:" + clipKey
+                        }, clip, controller.signal);
+                        if (controller.signal.aborted) return "null";
+                        return JSON.stringify(fields);
+                    } catch (e) {
+                        if (controller.signal.aborted) return "null";
+                        throw e;
+                    } finally {
+                        __aiComplete();
+                    }
+                """)
+                if (result == "null") return@withContext null
+                val fields = result.asObject()
+                fields["error"]?.let { throw SubtitleUnavailable(it.jsonPrimitive.content, true) }
+                applyTranscription(fields).also { transcription = result }
+            }
+        } finally {
+            progress = null
+            storage.detachChunks()
+            active.value = null
+            input = ""
+            output = null
+        }
+    }
+
+    suspend fun restoreTranscription(data: String, publicVideo: Video? = null): Video = mutex.withLock {
+        withContext(dispatcher) {
+            val fields = data.asObject()
+            if (publicVideo == null) return@withContext applyTranscription(fields)
+
+            // 后来新增了公开字幕时，仍允许从原转写轨恢复进度和对话。
+            check(publicVideo.clipKey == clipKey)
+            val track = transcriptionTrack(fields)
+            check(publicVideo.tracks.none { it.code == track.code })
+            evaluate(fields, """
+                loadedTracks.set(input.selectedSubtitleId, {
+                    body:input.subtitleBody, trackId:input.selectedSubtitleId, language:input.selectedSubtitleLang,
+                    subtitleSource:input.subtitleSource, timestampsReliable:input.timestampsReliable
+                });
+                return "ok";
+            """)
+            publicVideo.copy(tracks = publicVideo.tracks + track)
+        }
+    }
+
+    private fun transcriptionTrack(fields: JsonObject): Transcript {
+        check(fields.string("subtitleSource") == "offscreen_asr")
+        check(fields.string("selectedSubtitleId") == "asr")
+        val cues = fields.getValue("subtitleBody").cues()
+        check(cues.isNotEmpty())
+        return Transcript(fields.string("selectedSubtitleId"), cues, "语音转写")
+    }
+
+    private suspend fun applyTranscription(fields: JsonObject): Video {
+        val track = transcriptionTrack(fields)
+        val metadata = evaluate(fields, """
+            const {clip, asrEligible} = session;
+            if (!asrEligible || clip.subtitleBody.length) throw new Error("当前视频不能应用转写");
+            Object.assign(clip, {
+                subtitleBody:input.subtitleBody, subtitleSource:input.subtitleSource,
+                subtitleOptions:input.subtitleOptions, selectedSubtitleId:input.selectedSubtitleId,
+                selectedSubtitleLang:input.selectedSubtitleLang, timestampsReliable:input.timestampsReliable,
+                subtitleFetchState:"ready", noSubtitleReason:null
+            });
+            return JSON.stringify({
+                title:clip.title, author:clip.author || "", url:clip.url,
+                duration:clip.videoDuration || 0, page:clip.pageIndex, pages:clip.pageCount
+            });
+        """).asObject()
+        return metadata.video(listOf(track))
     }
 
     override suspend fun loadTrack(id: String): List<Cue> = mutex.withLock {
@@ -398,7 +515,9 @@ internal class CoreReader(
                         try {
                             const track = loadedTracks.get(input.track);
                             const selected = track ? {...clip, subtitleBody:track.body,
-                                selectedSubtitleId:input.track, selectedSubtitleLang:track.language} : clip;
+                                selectedSubtitleId:track.trackId, selectedSubtitleLang:track.language,
+                                timestampsReliable:track.timestampsReliable,
+                                subtitleSource:track.subtitleSource ?? clip.subtitleSource} : clip;
                             try {
                                 await biliscriptCore.generate(task, selected, config);
                             } catch (error) {
@@ -476,7 +595,7 @@ internal class CoreReader(
                             signal.throwIfAborted();
                             // 保持逐句对应，以便复用原轨的选段、定位和标记。
                             const {body} = await biliscriptCore.translate(http, {
-                                items, source, target:input.target, track:input.track, provider,
+                                items, source, target:input.target, track:track?.trackId ?? clip.selectedSubtitleId, provider,
                                 glossary:"", segmentationStrategy:"off"
                             });
                             if (signal.aborted) return "stopped";

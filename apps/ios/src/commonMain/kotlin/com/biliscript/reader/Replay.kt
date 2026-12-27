@@ -22,6 +22,7 @@ internal fun pauseAfterFirstEvent(): suspend (Int) -> Unit {
 /** 用确定的应答代替视频站和推理服务。只在宿主 HTTP 接口分块，SSE 由现有 worker 解析。 */
 internal class Replay(
     private val asset: (String) -> String,
+    private val fixture: ((String, ByteArray?) -> String?)? = null,
     private val nextFrame: suspend (reply: Int) -> Unit
 ) : ReaderSource {
     override var model: ChatModel? = ChatModel("https://service.test/v1", "fixture-model", "fixture")
@@ -160,7 +161,10 @@ internal class Replay(
         js.function("__httpReserve") { (++serial).toString() }
         js.asyncFunction("__httpOpen") { args ->
             val url = (args[1] as String).asObject().string("url")
-            val reply = if (url.startsWith("https://service.test/") && url.endsWith("/models")) {
+            val replay = fixture?.invoke(url, (args[2] as? UByteArray)?.asByteArray())
+            val reply = if (replay != null) {
+                jsonResponse(replay)
+            } else if (url.startsWith("https://service.test/") && url.endsWith("/models")) {
                 check(url == generationModel().modelsUrl)
                 jsonResponse("""{"data":[{"id":"model-a"},{"id":"model-b"},{"id":"fixture-secret"}]}""")
             } else if (url.startsWith("https://service.test/")) {

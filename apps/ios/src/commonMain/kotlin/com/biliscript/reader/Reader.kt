@@ -63,7 +63,7 @@ internal fun Transcript.chapterIndex(seconds: Double, end: Double = Double.POSIT
     return if (seconds - cues[next - 1].end <= start - seconds) next - 1 else next
 }
 
-internal class SubtitleUnavailable(message: String) : Exception(message)
+internal class SubtitleUnavailable(message: String, val asrEligible: Boolean = false) : Exception(message)
 
 internal fun List<Cue>.matching(query: String): List<IndexedValue<Cue>> {
     val term = query.trim()

@@ -21,6 +21,7 @@ private val shelves = listOf(
 @Composable
 internal fun AppleHome(
     archive: VideoArchive?, sharedLink: String?, loading: Boolean, error: String?,
+    progress: String?, onTranscribe: (() -> Unit)?,
     onRead: (String?, String?) -> Unit, onShare: (String) -> Unit,
     onCancel: () -> Unit, onFinish: () -> Unit, onModels: () -> Unit, onAppearance: () -> Unit
 ) {
@@ -50,13 +51,13 @@ internal fun AppleHome(
                     onClick = onAppearance, contentDescription = "外观与阅读",
                     modifier = Modifier.testTag("appearance-settings")
                 ) { Icon(ReaderIcons.palette, contentDescription = null) }
-                TextButton(onClick = onModels, modifier = Modifier.testTag("model-settings")) { Text("模型") }
+                TextButton(onClick = onModels, enabled = !loading, modifier = Modifier.testTag("model-settings")) { Text("模型") }
                 if (sharedLink != null) TextButton(onClick = onFinish) { Text("完成") }
             }
         }
         item {
             BiliInputField(
-                value = input, onValueChange = { input = it }, placeholder = "B 站视频链接或编号",
+                value = input, onValueChange = { input = it; onCancel() }, placeholder = "B 站视频链接或编号",
                 inputTestTag = "video-link", enabled = !loading && sharedLink == null,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -64,7 +65,7 @@ internal fun AppleHome(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)) {
                 if (loading) {
-                    BiliSecondaryButton("取消读取", onCancel, Modifier.fillMaxWidth())
+                    BiliSecondaryButton(if (progress == null) "取消读取" else "停止转写", onCancel, Modifier.fillMaxWidth())
                 } else {
                     BiliPrimaryButton(
                         "阅读", { focus.clearFocus(); onRead(input, null) },
@@ -78,6 +79,10 @@ internal fun AppleHome(
             }
         }
         if (error != null) item { Text(error, Modifier.testTag("video-error"), color = colors.danger) }
+        if (progress != null) item { BiliStatusDot(progress, tone = BiliStatusTone.ACCENT) }
+        if (!loading && onTranscribe != null) item {
+            BiliPrimaryButton("语音转写", onTranscribe, Modifier.fillMaxWidth().testTag("transcribe"))
+        }
         if (archive != null) {
             item {
                 BiliSegmentedControl(shelves, shelf, { shelf = it }, Modifier.fillMaxWidth())
@@ -99,7 +104,12 @@ internal fun AppleHome(
             }
             items(matches, key = LibraryItem::clip) { video ->
                 var menu by remember { mutableStateOf(false) }
-                BiliSurfaceCard(onClick = { onRead(video.url, video.conversationTrack.takeIf { shelf == 2 }) }) {
+                BiliSurfaceCard(onClick = {
+                    if (!loading) {
+                        input = video.url
+                        onRead(video.url, video.conversationTrack.takeIf { shelf == 2 })
+                    }
+                }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(video.title, style = BiliScriptTheme.typography.listTitle,
@@ -109,7 +119,7 @@ internal fun AppleHome(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Box {
-                            TextButton(onClick = { menu = true }) { Text("更多") }
+                            TextButton(enabled = !loading, onClick = { menu = true }) { Text("更多") }
                             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text(if (video.favorite) "取消收藏" else "收藏") }, onClick = {
                                     menu = false
@@ -139,7 +149,7 @@ internal fun AppleHome(
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("删除《${video.title}》？") },
-            text = { Text("本机保存的阅读进度、标记和对话将一起删除。") },
+            text = { Text("本机保存的阅读进度、标记、转写字幕和对话将一起删除。") },
             confirmButton = {
                 TextButton(onClick = {
                     archive?.deleteVideo(video.clip)

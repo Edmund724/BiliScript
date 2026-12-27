@@ -25,7 +25,7 @@ struct ModelProfile: Codable, Equatable {
     }
 }
 
-// 主应用和分享扩展共用一条钥匙串记录，模型列表和当前选择一起提交。
+// 主应用和分享扩展按用途共用钥匙串记录，模型列表和当前选择一起提交。
 struct ModelProfiles: Codable, Equatable {
     var items: [ModelProfile] = []
     var selected: Int?
@@ -63,15 +63,17 @@ struct ModelProfiles: Codable, Equatable {
         return ModelProfiles(items: [legacy], selected: 0)
     }
 
-    private static var query: [String: Any] {
+    enum Account: String { case chat, transcription }
+
+    private static func query(_ account: Account) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "BiliScript",
-            kSecAttrAccount as String: "chat"
+            kSecAttrAccount as String: account.rawValue
         ]
         #if targetEnvironment(simulator)
         if let testID = ProcessInfo.processInfo.environment["BILISCRIPT_TEST_PROFILE"] {
-            query[kSecAttrAccount as String] = "test-" + testID
+            query[kSecAttrAccount as String] = "test-" + testID + (account == .chat ? "" : "-asr")
         }
         #else
         query[kSecAttrAccessGroup as String] = Bundle.main.object(forInfoDictionaryKey: "ModelGroup")
@@ -79,8 +81,8 @@ struct ModelProfiles: Codable, Equatable {
         return query
     }
 
-    static func load() -> ModelProfiles? {
-        var request = query
+    static func load(_ account: Account = .chat) -> ModelProfiles? {
+        var request = query(account)
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
@@ -89,8 +91,8 @@ struct ModelProfiles: Codable, Equatable {
         return decode(data)
     }
 
-    func store() -> Bool {
-        let query = Self.query
+    func store(_ account: Account = .chat) -> Bool {
+        let query = Self.query(account)
         if items.isEmpty {
             let status = SecItemDelete(query as CFDictionary)
             return status == errSecSuccess || status == errSecItemNotFound

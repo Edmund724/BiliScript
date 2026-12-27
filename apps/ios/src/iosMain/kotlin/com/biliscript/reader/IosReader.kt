@@ -20,12 +20,15 @@ import platform.Foundation.*
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.UIKit.UIViewController
 import platform.UIKit.UIPasteboard
 import platform.darwin.NSObject
 import platform.UIKit.popoverPresentationController
 
-interface VideoEntry : ModelVault {
+interface VideoEntry {
+    fun models(transcription: Boolean): ModelVault
+    fun audioSource(): AudioSource
     fun normalizeLink(text: String): String?
     fun finishShare()
 }
@@ -36,110 +39,15 @@ class LibraryItem(
     val conversationTrack: String?, val updated: Double
 )
 
-interface VideoArchive : ReadingArchive {
+interface VideoArchive : ReadingArchive, TranscriptionChunks {
+    fun readTranscription(clip: String): String?
+    fun cacheTranscription(clip: String, data: String)
     val videos: List<LibraryItem>
     val error: String?
     fun refresh()
     fun toggleFavorite(clip: String)
     fun hideRecent(clip: String)
     fun deleteVideo(clip: String)
-}
-
-@OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
-private class VideoSession(val link: String?) {
-    val source = if (link != null) PublicVideo(link) else Replay(
-        asset = { sampleBytes(it).decodeToString(throwOnInvalidSequence = true) },
-        nextFrame = if ("-PauseFirstReply" in NSProcessInfo.processInfo.arguments) {
-            pauseAfterFirstEvent()
-        } else {
-            { delay(45) }
-        }
-    )
-    private val thread = newSingleThreadContext("BiliScript-QuickJS")
-    val reader = CoreReader(thread, source, ::installAppleBindings)
-    var video: Video? = null
-
-    fun configure(model: ChatModel?) {
-        if (source !is PublicVideo || source.model === model || model?.matches(source.model) == true) return
-        reader.stop()
-        source.model = model
-    }
-
-    fun close() {
-        reader.stop()
-        if (source is PublicVideo) source.close()
-        // 在引擎线程释放 QuickJS 后才可关闭线程。
-        CoroutineScope(Dispatchers.Default).launch {
-            try {
-                reader.close()
-            } finally {
-                thread.close()
-            }
-        }
-    }
-}
-
-private enum class Destination { READER, SHARE }
-
-private class VideoFlow(
-    private val entry: VideoEntry,
-    private val scope: CoroutineScope,
-    private val share: (String) -> Unit
-) {
-    var session by mutableStateOf<VideoSession?>(null)
-        private set
-    var reading by mutableStateOf(false)
-        private set
-    var loading by mutableStateOf(false)
-        private set
-    var error by mutableStateOf<String?>(null)
-        private set
-    var requestedTrack: String? = null
-        private set
-    private var request: Job? = null
-
-    fun open(input: String?, destination: Destination, track: String? = null) {
-        if (loading) return
-        val link = input?.let(entry::normalizeLink)
-        if (input != null && link == null) {
-            error = "请粘贴有效的 B 站视频链接或视频编号。"
-            return
-        }
-        if (session?.link != link) close()
-        val current = session ?: VideoSession(link).also { session = it }
-        if (current.source is PublicVideo) current.configure(entry.readModels()?.current)
-        requestedTrack = track
-        error = null
-        loading = true
-        request = scope.launch {
-            try {
-                val clip = current.video ?: current.reader.open().also { current.video = it }
-                if (session !== current) return@launch
-                when (destination) {
-                    Destination.READER -> reading = true
-                    Destination.SHARE -> share(clip.summaryText(clip.tracks.first()))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SubtitleUnavailable) {
-                error = e.message
-            } catch (_: Exception) {
-                error = "无法读取视频，请检查链接和网络后重试。"
-            } finally {
-                if (session === current) loading = false
-            }
-        }
-    }
-
-    fun close() {
-        request?.cancel()
-        request = null
-        session?.close()
-        session = null
-        reading = false
-        loading = false
-        error = null
-    }
 }
 
 fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: String?): UIViewController =
@@ -168,7 +76,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             if (!sharing && controller.presentedViewController == null && controller.view.window != null) present(text)
         }
         val scope = rememberCoroutineScope()
-        val flow = remember { VideoFlow(entry, scope, share) }
+        val flow = remember { VideoFlow(entry, archive, scope, share) }
         DisposableEffect(flow) { onDispose { flow.close() } }
         val offline = remember { "-OfflineSample" in NSProcessInfo.processInfo.arguments }
         LaunchedEffect(flow) {
@@ -176,13 +84,23 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         }
         var settings by remember { mutableStateOf(false) }
         var appearanceSettings by remember { mutableStateOf(false) }
+        var transcribing by remember { mutableStateOf(false) }
+        DisposableEffect(flow) {
+            val notifications = NSNotificationCenter.defaultCenter
+            val observer = notifications.addObserverForName(
+                UIApplicationDidBecomeActiveNotification, null, NSOperationQueue.mainQueue
+            ) { if (!settings) flow.refreshModel() }
+            onDispose { notifications.removeObserver(observer) }
+        }
         Box {
             val session = flow.session
             val clip = session?.video
             if (flow.reading && session != null && clip != null) {
                 val reading = remember(session) {
                     if (archive == null || session.reader.sample) null
-                    else ReadingState(archive, clip, flow.requestedTrack)
+                    else ReadingState(archive, clip, flow.requestedTrack).also {
+                        session.reader.transcription?.let { data -> archive.cacheTranscription(clip.clipKey, data) }
+                    }
                 }
                 ReaderApp(
                     reader = session.reader,
@@ -217,10 +135,11 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     AppleHome(
                         archive = archive, sharedLink = sharedLink,
                         onAppearance = { appearanceSettings = true },
-                        loading = flow.loading, error = flow.error,
+                        loading = flow.loading, error = flow.error, progress = flow.progress,
+                        onTranscribe = if (flow.canTranscribe) ({ transcribing = true }) else null,
                         onRead = { link, track -> flow.open(link, Destination.READER, track) },
                         onShare = { flow.open(it, Destination.SHARE) },
-                        onCancel = flow::close, onFinish = entry::finishShare, onModels = { settings = true }
+                        onCancel = flow::cancel, onFinish = entry::finishShare, onModels = { settings = true }
                     )
                 }
             }
@@ -231,10 +150,18 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
             if (settings) {
                 SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
-                    ModelSettings(entry, onSaved = {
+                    ModelSettings(entry.models(false), onSaved = {
                         session?.configure(it)
                         settings = false
                     }, onClose = { settings = false })
+                }
+            }
+            if (transcribing) {
+                SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
+                    ModelSettings(entry.models(true), transcription = true, onSaved = { service ->
+                        transcribing = false
+                        if (service != null) flow.transcribe(service)
+                    }, onClose = { transcribing = false })
                 }
             }
             // 拦截分享面板关闭时透传到阅读器的点击。
