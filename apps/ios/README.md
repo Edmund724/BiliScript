@@ -47,7 +47,7 @@ bash apps/ios/verify-ios.sh
 
 `apps/ios/build/reports/ios.*/` 下的 `Reader.xcresult`、`summary.json`、`xcodebuild.log`、`screenshots/` 分别记录测试结果、摘要、日志和截图。iPad 的同名结果位于 `ipad/`，Kotlin/Native 日志和 JUnit XML 位于报告根目录。脚本检查两个目标的设备族、KaTeX 字体、worker、图表脚本、设置索引、样本、阅读字体预览与许可。验收内容包括以下场景。
 
-- 用合成数据在 Kotlin/Native 验证 MiSans 分段边界、重定向拒绝、取消、解压和摘要校验。用离线图片验证封面请求限制、解码和取消。
+- 用合成数据在 Kotlin/Native 验证 MiSans 分段边界、重定向拒绝、取消、解压和摘要校验。用离线图片验证封面请求限制、解码和取消。把四字节字符分到两个传输块，核对 QuickJS 文本桥接和系统字素偏移。
 - 在测试进程本地生成双声道 AAC，用应用的 AVFoundation 解码器读取 16 kHz 单声道 PCM。无需麦克风或网络。
 - 用独立临时 SQLite 书架验证重启后保留分片、清除过期分片、按分 P 隔离、完整转写入库和删除。验证重访会恢复最近记录，收藏与概览标记仍在，删除后迟到的写入不能恢复旧记录。
 - 普通对话与视频内容分开保存。切换标签再返回时保留普通对话回答和未发草稿。设备横屏进入双栏，切到后台后再返回，仍能停止并重试原任务。
@@ -58,7 +58,7 @@ bash apps/ios/verify-ios.sh
 - 中文 69 个阅读段，检索 AI 命中 20 段。对话返回相应字幕，再次请求上下文能收到完整回答。
 - 英文 51 个阅读段，选中第二段显示 0:09。停止后可重试，回答包含所选轨道的 `EN-5`。
 
-手动调试时先运行 `node apps/ios/prepare.mjs`，再打开 `apps/ios/iosApp/BiliScript.xcodeproj`，选择 BiliScript 和 iPhone 模拟器。Xcode 构建阶段调用 `embedAndSignAppleFrameworkForXcode` 生成静态框架。部署版本由 `iosApp/Deployment.xcconfig` 统一提供，按 quickjs-kt 1.0.5 的预编译库设为 18.5。Bundle ID 仅用于样本。真机联调需同时设置主应用和分享扩展的签名，使用同一开发团队与钥匙串访问组。模拟器以独立记录测试，不验证两目标间的真机钥匙串授权。
+手动调试时先运行 `node apps/ios/prepare.mjs`，再打开 `apps/ios/iosApp/BiliScript.xcodeproj`，选择 BiliScript 和 iPhone 模拟器。Xcode 构建阶段调用 `embedAndSignAppleFrameworkForXcode` 生成静态框架。Kotlin 和 Xcode 都从 `iosApp/Deployment.xcconfig` 读取最低部署版本 18.5。Bundle ID 仅用于样本。真机联调需同时设置主应用和分享扩展的签名，使用同一开发团队与钥匙串访问组。模拟器以独立记录测试，不验证两目标间的真机钥匙串授权。
 
 ## 在 Windows 上构建和复测
 
@@ -69,7 +69,7 @@ Set-Location apps/ios
 ```
 
 - 设备和模拟器各自生成主程序与测试 KLIB。Swift 编译、框架链接、执行 Kotlin/Native 测试、系统分词和键盘交互均需 Apple 环境。
-- `desktopTest` 在 JVM 上执行 QuickJS 和 Compose 界面测试，结果写入 `build/reports/tests/desktopTest/index.html`。在 `build/reports/reader-screenshots/` 对照 Android 同名的七个场景。`chat-screenshots/`、`home-screenshots/`、`markdown-screenshots/` 和 `settings-screenshots/` 展示对应共享组件，部分用例使用 Android 的能力组合。执行 `.\gradlew.bat previewReader` 可打开交互窗口。
+- `desktopTest` 在 JVM 上执行 QuickJS 和 Compose 界面测试，覆盖补充平面字符、长回答、停止重试、重开对话和末行选区。结果写入 `build/reports/tests/desktopTest/index.html`。在 `build/reports/reader-screenshots/` 对照 Android 同名的七个场景。`chat-screenshots/`、`home-screenshots/`、`markdown-screenshots/` 和 `settings-screenshots/` 展示对应共享组件，部分用例使用 Android 的能力组合。执行 `.\gradlew.bat previewReader` 可打开交互窗口。
 
 ## 目录
 

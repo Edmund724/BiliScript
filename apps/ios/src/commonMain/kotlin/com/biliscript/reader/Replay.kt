@@ -149,9 +149,14 @@ internal class Replay(
             answer
         }
         val chunks = ArrayDeque<ByteArray>()
-        // 将每条数据帧拆开，包含多字节字符内部的切分点。
-        for (part in response.chunked(if (translation) 256 else 4)) {
-            val delta = JsonPrimitive(part).toString()
+        val width = if (translation) 256 else 4
+        var start = 0
+        while (start < response.length) {
+            var end = (start + width).coerceAtMost(response.length)
+            // SSE 事件包含完整字符，只有传输字节块会从 UTF-8 序列中间断开。
+            if (end < response.length && response[end - 1].isHighSurrogate() && response[end].isLowSurrogate()) end++
+            val delta = JsonPrimitive(response.substring(start, end)).toString()
+            start = end
             val data = ("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":" +
                 delta + "},\"finish_reason\":null}]}\n\n").encodeToByteArray()
             val first = data.indexOfFirst { it < 0 }

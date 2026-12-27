@@ -73,6 +73,32 @@ class GeneralChatTest {
         }
     }
 
+    @Test fun unicodeReplyFromOneLargeHttpChunkSurvivesRestartAndFollowUp() = runBlocking {
+        val piece = "𠮷📚e\u0301"
+        val delta = """data: {"choices":[{"index":0,"delta":{"content":"$piece"},"finish_reason":null}]}""" + "\n\n"
+        val stream = delta.repeat(1024) +
+            """data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}""" + "\n\ndata: [DONE]\n\n"
+        val source = Replay(::asset, fixture = { url, _ ->
+            check(url == "https://service.test/v1/chat/completions")
+            stream
+        }) { yield() }
+        val text = piece.repeat(1024)
+        withEngine(source) { reader ->
+            val answer = StringBuilder()
+            assertTrue(reader.askGeneral("unicode", "读音📚") { answer.append(it.data) })
+            assertEquals(text, answer.toString())
+            assertTrue(source.idle)
+            reader.saveGeneral("unicode", TurnHistory(Turn("读音📚", 0.0, answer.toString())))
+        }
+        withEngine(Replay(::asset, ::respond) { yield() }) { reader ->
+            val history = checkNotNull(reader.loadGeneral("unicode"))
+            assertEquals(text, history.single().answer)
+            assertTrue(reader.askGeneral("unicode", "再来一个例子", history) {})
+            val messages = requests.single().getValue("messages").jsonArray.map { it.jsonObject }
+            assertEquals(text, messages.single { it.string("role") == "assistant" }.string("content"))
+        }
+    }
+
     @Test fun workerKeepsGeneralHistorySeparateAcrossRuntimesAndDeletesByConversation() = runBlocking {
         val turns = TurnHistory(
             Turn("为什么", 0.0, "第一条回复", thinking = "分析", processElapsedMs = 90),

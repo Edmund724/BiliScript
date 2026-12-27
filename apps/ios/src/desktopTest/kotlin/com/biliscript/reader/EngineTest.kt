@@ -41,6 +41,28 @@ class EngineTest {
         }
     }
 
+    @Test fun supplementaryCharactersSurviveSubtitleExportAndStreamedReplies() = runBlocking {
+        val phrase = "📚𠮷 📚𠮷"
+        val fixture = mapOf("bodies.json" to asset("bodies.json").replace("EN-1 hallucination AI", "EN-1 $phrase"))
+        val source = Replay({ name -> fixture.getOrElse(name) { asset(name) } }) { yield() }
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val reader = CoreReader(dispatcher, source, ::installPlatform)
+            try {
+                val english = reader.open().tracks.last()
+                assertTrue(english.cues.first().content, english.cues.first().content.contains(phrase))
+                assertTrue(reader.subtitleFile(english, "vtt").text.contains(phrase))
+                val frames = mutableListOf<ChatFrame>()
+                assertTrue(reader.ask(phrase, english, 0) { frames.add(it) })
+                assertTrue(source.messages.last().jsonObject.string("content").contains(phrase))
+                val answer = frames.filter { it.eventType == "token" }.joinToString("") { it.data }
+                assertTrue(answer, answer.contains("EN-1 $phrase"))
+                assertTrue(source.idle)
+            } finally {
+                reader.close()
+            }
+        }
+    }
+
     @Test fun webVttPreservesLiteralMarkupInTheEnglishTrack() = runBlocking {
         val bodies = asset("bodies.json").replace("EN-1 hallucination AI", "EN-1 List<String> &lt; A --> B")
         val fixture = mapOf("bodies.json" to bodies)

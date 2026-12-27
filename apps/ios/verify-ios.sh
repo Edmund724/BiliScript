@@ -127,7 +127,7 @@ for folder, count, minimum in ((report, 21, 3), (report / "ipad", 1, 2)):
         sys.exit(f"缺少验收截图，请检查 {folder / 'Reader.xcresult'}")
     print(f"{folder.name} 通过 {count} 项，已保存 {len(images)} 张截图。")
 cases = [test for xml in report.glob("TEST-*.xml") for test in ElementTree.parse(xml).iter("testcase")]
-if len(cases) < 21 or any(test.find(tag) is not None for test in cases for tag in ("skipped", "error", "failure")):
+if len(cases) < 22 or any(test.find(tag) is not None for test in cases for tag in ("skipped", "error", "failure")):
     sys.exit(f"原生 Kotlin 验收未全部通过，请检查 {report / 'kotlin-tests.log'}")
 print(f"Kotlin/Native 通过 {len(cases)} 项。")
 app = Path("build/DerivedData/Build/Products/Debug-iphonesimulator/BiliScript.app")
