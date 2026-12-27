@@ -251,6 +251,14 @@ describe("shouldShowHoursInNote：三输入 max 口径", () => {
 });
 
 describe("buildVtt：单语与异构双语 WebVTT 导出", () => {
+  it("保留尖括号与实体原文，并避免段内空行截断字幕", async () => {
+    const { buildVtt } = await import("@biliscript/reader/notes/render");
+    const body = [{ from: 0, to: 1, content: "List<String> &lt;\r\n\r\n末行" }];
+    expect(buildVtt(body, () => "A --> B\n \nC")).toBe(
+      "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nList&lt;String&gt; &amp;lt;\n末行\nA --&gt; B\nC"
+    );
+  });
+
   it("原生异构中英双轨导出：通过 buildSecondaryAlignment 交集聚合对齐并遵循 bilingualDisplayOrder", async () => {
     const { buildVtt } = await import("@biliscript/reader/notes/render");
     const { buildSecondaryAlignment } = await import("@biliscript/reader/subtitle/alignment");

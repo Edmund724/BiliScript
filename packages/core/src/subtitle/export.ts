@@ -65,7 +65,10 @@ export function buildVtt(
     }
     const from = formatTimestamp(item?.from, false);
     const to = formatTimestamp(item?.to, false);
-    cues.push(`${from} --> ${to}\n${cueBody}`);
+    // WebVTT 将空行视为段尾，并会把字幕中的尖括号和实体解析为标记。
+    const payload = cueBody.replace(/\r\n?/g, "\n").replace(/\n(?:[ \t]*\n)+/g, "\n")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    cues.push(`${from} --> ${to}\n${payload}`);
   }
 
   if (cues.length === 0) {
