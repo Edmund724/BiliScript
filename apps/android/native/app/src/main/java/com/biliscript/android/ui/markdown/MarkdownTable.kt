@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.ui.richmedia.MathText
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.biliHorizontalScroll
 

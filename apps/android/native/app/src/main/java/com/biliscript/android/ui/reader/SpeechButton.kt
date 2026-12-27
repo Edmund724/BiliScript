@@ -9,7 +9,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.ui.chat.ChatSpeech
-import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.BiliTouchIconButton
 
 @Composable
 internal fun SpeechButton(speech: ChatSpeech, id: String, label: String, text: () -> String) {

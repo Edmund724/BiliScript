@@ -93,7 +93,7 @@ import com.biliscript.android.ui.chat.TextAttachmentLoader
 import com.biliscript.android.ui.chat.speechTextFromMarkdown
 import com.biliscript.android.ui.chat.splitSpeechText
 import com.biliscript.android.ui.reader.OverviewPanel
-import com.biliscript.android.ui.reader.READER_TAB_CHAT
+import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.reader.SubtitleQuoteDraft
 import com.biliscript.android.ui.theme.BiliScriptTheme

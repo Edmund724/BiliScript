@@ -6,7 +6,6 @@ import android.content.Intent
 import com.biliscript.android.OPEN_READER_TASK
 import com.biliscript.android.READER_TASK_ACTIVITY
 import kotlinx.serialization.Serializable
-import kotlin.math.floor
 
 internal const val OPEN_MAIN_READER = "com.biliscript.android.OPEN_MAIN_READER"
 
@@ -88,19 +87,6 @@ internal fun taskKindToInitialTab(kind: String?): String = when (kind) {
     "overview" -> "overview"
     "chat" -> "chat"
     else -> "subtitles"
-}
-
-internal fun formatTimestampSeconds(seconds: Double): String {
-    if (!seconds.isFinite() || seconds < 0.0) return "0:00"
-    val total = floor(seconds).toLong()
-    val hours = total / 3600L
-    val minutes = (total % 3600L) / 60L
-    val secs = total % 60L
-    return if (hours > 0L) {
-        "%d:%02d:%02d".format(hours, minutes, secs)
-    } else {
-        "%d:%02d".format(minutes, secs)
-    }
 }
 
 private fun internalMainHandoffIntent(context: Context, target: MainLaunchTarget): Intent =

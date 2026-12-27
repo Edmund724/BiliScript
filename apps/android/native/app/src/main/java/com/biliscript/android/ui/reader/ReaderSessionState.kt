@@ -7,11 +7,11 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.taskKindToInitialTab
+import com.biliscript.mobile.reader.READER_TAB_CHAT
+import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import kotlinx.coroutines.sync.Mutex
 
-internal const val READER_TAB_SUBTITLES = "subtitles"
 internal const val READER_TAB_OVERVIEW = "overview"
-internal const val READER_TAB_CHAT = "chat"
 
 internal fun normalizeReaderTab(tab: String?): String = when (tab) {
     READER_TAB_OVERVIEW, "notes" -> READER_TAB_CHAT

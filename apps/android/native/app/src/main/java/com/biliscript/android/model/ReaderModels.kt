@@ -2,6 +2,7 @@ package com.biliscript.android.model
 
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.ReaderEvent
+import com.biliscript.mobile.reader.ReaderCue
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -21,10 +22,10 @@ internal const val GENERAL_CHAT_CONTEXT_KEY = "general"
 @Immutable
 @Serializable
 internal data class SubtitleCue(
-    val from: Double,
+    override val from: Double,
     val to: Double,
-    val content: String
-) {
+    override val content: String
+) : ReaderCue {
     fun toJson(): JSONObject = JSONObject()
         .put("from", from)
         .put("to", to)

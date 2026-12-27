@@ -45,19 +45,19 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.ui.richmedia.MathText
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
-import com.biliscript.android.ui.theme.BiliPrimaryButton
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliPrimaryButton
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.performToggleFeedback
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliSecondaryButton
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.BiliStatusDot
+import com.biliscript.mobile.theme.BiliStatusTone
+import com.biliscript.mobile.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
-import com.biliscript.android.ui.theme.cardRadius
-import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.mobile.theme.cardRadius
+import com.biliscript.mobile.theme.tabularNumberStyle
 
 internal const val TAG_WIDGET_QUIZ_CARD = "widget_quiz_card"
 internal const val TAG_WIDGET_QUIZ_SCORE = "widget_quiz_score"

@@ -1,5 +1,7 @@
 # Android 阅读器
 
+正式应用和仪器包由 `native/` 中的 Android Gradle 工程构建。主题、通用控件和阅读器布局直接编译 [共享移动界面](../../packages/mobile-ui/) 的 Kotlin 源码。Android 保留系统字体、AGSL、阴影、折痕检测、输入法和生命周期适配，字幕任务与对话仍由现有宿主驱动。
+
 需要 Node.js 26 LTS、PATH 上的 pnpm 12、JDK 21、Android SDK Platform 37.1 和 Build Tools 36.0.0。配置 `JAVA_HOME` 和 `ANDROID_HOME`。已安装 Android CLI 时，可用 `android sdk install platforms/android-37.1` 补装编译平台。在仓库根目录运行以下 PowerShell 命令。
 
 ```powershell

@@ -49,13 +49,13 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
-import com.biliscript.android.ui.theme.BiliInputField
+import com.biliscript.mobile.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliLazyColumn
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliTouchIconButton
 
 internal val SettingsSearchLabel = "搜索设置"
 

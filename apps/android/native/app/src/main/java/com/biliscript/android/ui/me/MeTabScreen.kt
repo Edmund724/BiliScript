@@ -47,14 +47,14 @@ import com.biliscript.android.ui.auth.AccountIdentity
 import com.biliscript.android.ui.auth.LogoutConfirmation
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.biliVerticalScroll
-import com.biliscript.android.ui.theme.BiliMenuIconSize
-import com.biliscript.android.ui.theme.BiliMenuTextIndent
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliMenuIconSize
+import com.biliscript.mobile.theme.BiliMenuTextIndent
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSeamlessTopBar
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.BiliSurfaceCard
+import com.biliscript.mobile.theme.BiliStatusDot
+import com.biliscript.mobile.theme.BiliStatusTone
+import com.biliscript.mobile.theme.BiliSurfaceCard
 import kotlinx.coroutines.launch
 
 @Composable

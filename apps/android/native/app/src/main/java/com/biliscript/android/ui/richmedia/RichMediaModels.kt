@@ -5,9 +5,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import com.biliscript.android.ui.theme.BiliScriptColors
+import com.biliscript.mobile.theme.BiliScriptColors
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTypography
+import com.biliscript.mobile.theme.BiliScriptTypography
 import org.json.JSONObject
 
 enum class RichMediaKind {

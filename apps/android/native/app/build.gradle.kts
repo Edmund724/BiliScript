@@ -9,6 +9,7 @@ plugins {
 }
 
 val workspace = rootDir.resolve("../../..")
+val mobileUi = workspace.resolve("packages/mobile-ui/src/commonMain/kotlin")
 val appVersion = (JsonSlurper().parse(workspace.resolve("package.json")) as Map<*, *>)["version"] as String
 val (major, minor, patch) = appVersion.split('.').map(String::toInt)
 
@@ -72,6 +73,7 @@ android {
     compileSdk = rootProject.extra["compileSdkVersion"] as Int
     compileSdkMinor = 1
     buildToolsVersion = "36.0.0"
+    sourceSets.getByName("main").kotlin.directories.add(mobileUi.path)
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/native-widgets").path)
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/cross-platform").path)
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/bilibili/bilingual-walkthrough").path)
@@ -180,6 +182,9 @@ val checkTypography = tasks.register("checkTypography") {
     val sources = fileTree("src/main/java/com/biliscript/android") {
         include("**/*.kt")
         exclude("ui/theme/BiliScriptTypography.kt")
+    } + fileTree(mobileUi) {
+        include("**/*.kt")
+        exclude("com/biliscript/mobile/theme/BiliScriptTypography.kt")
     }
     inputs.files(sources)
     doLast {

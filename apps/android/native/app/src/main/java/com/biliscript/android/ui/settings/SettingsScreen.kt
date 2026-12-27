@@ -74,8 +74,8 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.SettingsRoute
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliConfirmDialog
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
 import com.biliscript.android.ui.theme.BiliSubpageScaffold

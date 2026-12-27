@@ -84,7 +84,7 @@ import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.navigation.MainLaunchRequest
 import com.biliscript.android.ui.navigation.ProviderEditorRoute
 import com.biliscript.android.ui.navigation.ReaderRoute
-import com.biliscript.android.ui.reader.READER_TAB_CHAT
+import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.settings.ProviderEditorScreen

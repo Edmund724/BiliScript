@@ -1,12 +1,27 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.formatTimestampSeconds
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class EngineTest {
-    private fun List<Cue>.content() = joinToString("") { it.text }.replace(Regex("\\s+"), "")
+    private fun List<Cue>.content() = joinToString("") { it.content }.replace(Regex("\\s+"), "")
+
+    @Test fun stoppingOnFirstDeltaDoesNotPauseTheRetry() = runBlocking {
+        withTimeout(30_000) {
+            DesktopSession(pauseAfterFirstEvent()).use { host ->
+                val track = host.reader.open().tracks.first()
+                assertFalse(host.reader.ask("AI", track, 0) { host.reader.stop() })
+                assertEquals(1, host.replay.interrupted)
+                val answer = StringBuilder()
+                assertTrue(host.reader.ask("AI", track, 0) { answer.append(it) })
+                assertTrue(track.cues.first().content in answer)
+                assertTrue(host.replay.idle)
+            }
+        }
+    }
 
     @Test fun workerReadsBothTracksAndStreamsSelectedSubtitles() = runBlocking {
         withTimeout(30000) {
@@ -38,7 +53,7 @@ class EngineTest {
                 assertTrue(host.replay.messages.toString().contains("中文第1段"))
                 assertTrue(parts.size > 1 && mid.first())
                 val answer = parts.joinToString("")
-                val excerpt = hits.take(3).joinToString("\n\n") { clock(it.value.start) + "  " + it.value.text }
+                val excerpt = hits.take(3).joinToString("\n\n") { formatTimestampSeconds(it.value.from) + "  " + it.value.content }
                 assertEquals("这条字幕轨中有 20 个阅读段包含「AI」。\n\n" + excerpt,answer)
                 assertTrue(host.replay.idle)
                 println("QuickJS SSE deltas " + parts.size + ", early token, terminal done")
@@ -72,7 +87,7 @@ class EngineTest {
                 val english = video.tracks.last()
                 assertTrue(host.reader.ask("查看上下文",english,2) { parts.add(it) })
                 assertTrue(host.replay.messages.toString().contains("EN-1"))
-                assertTrue(parts.joinToString("").contains(english.cues[2].text))
+                assertTrue(parts.joinToString("").contains(english.cues[2].content))
                 assertTrue(host.replay.idle)
                 println("Aborted a pending HTTP read and completed the next request")
             }

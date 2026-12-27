@@ -53,8 +53,8 @@ import com.biliscript.android.ui.markdown.parseMarkdownBlocks
 import com.biliscript.android.ui.markdown.parseMarkdownInline
 import com.biliscript.android.ui.richmedia.RichMediaKind
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.EditorialDarkColors
-import com.biliscript.android.ui.theme.FlymeLightColors
+import com.biliscript.mobile.theme.EditorialDarkColors
+import com.biliscript.mobile.theme.FlymeLightColors
 import com.biliscript.android.ui.widgets.ANKI_TSV_MIME_TYPE
 import com.biliscript.android.ui.widgets.CardsWidgetCard
 import com.biliscript.android.ui.widgets.ClipsWidgetCard

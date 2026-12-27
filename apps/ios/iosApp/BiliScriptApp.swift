@@ -7,7 +7,6 @@ struct BiliScriptApp: App {
         WindowGroup {
             ReaderController()
                 .ignoresSafeArea()
-                .preferredColorScheme(.light)
         }
     }
 }

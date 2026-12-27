@@ -24,10 +24,10 @@ import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.probeLiveCaption
 import com.biliscript.android.ui.theme.BiliConfirmDialog
-import com.biliscript.android.ui.theme.BiliPrimaryButton
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliPrimaryButton
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.BiliSecondaryButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject

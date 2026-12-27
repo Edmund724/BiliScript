@@ -22,10 +22,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.biliscript.android.R
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.BiliSwitch
 import kotlinx.coroutines.delay
 

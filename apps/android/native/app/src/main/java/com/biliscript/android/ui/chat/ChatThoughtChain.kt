@@ -52,12 +52,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.model.ChatToolStep
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
-import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlinx.coroutines.delay
 
 private fun toolGroups(steps: List<ChatToolStep>): List<List<ChatToolStep>> =

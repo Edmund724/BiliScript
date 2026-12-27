@@ -3,9 +3,7 @@ package com.biliscript.android.ui.reader
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-
-internal const val WIDE_SCREEN_MIN_WIDTH_DP = 600
-internal const val ULTRA_SHORT_MAX_HEIGHT_DP = 420
+import com.biliscript.mobile.reader.WIDE_SCREEN_MIN_WIDTH_DP
 
 internal fun resolveResponsiveOrientation(smallestScreenWidthDp: Int): Int =
     if (smallestScreenWidthDp >= WIDE_SCREEN_MIN_WIDTH_DP) {

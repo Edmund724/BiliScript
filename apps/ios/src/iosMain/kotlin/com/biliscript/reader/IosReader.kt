@@ -2,17 +2,13 @@ package com.biliscript.reader
 
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.toComposeImageBitmap
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.coroutines.*
-import org.jetbrains.skia.Image
 import platform.Foundation.NSProcessInfo
 import platform.UIKit.UIViewController
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 private class AppleSession {
-    val logo = Image.makeFromEncoded(sampleBytes("logo.png")).toComposeImageBitmap()
     private val replay = Replay(
         asset = { sampleBytes(it).decodeToString(throwOnInvalidSequence = true) },
         nextFrame = if ("-PauseFirstReply" in NSProcessInfo.processInfo.arguments) {
@@ -44,6 +40,6 @@ fun readerViewController(): UIViewController = ComposeUIViewController {
         Text("无法载入字幕样本，请重新打包应用资源。\n" + opened.exceptionOrNull()?.message)
     } else {
         DisposableEffect(session) { onDispose { session.close() } }
-        ReaderApp(session.reader, FontFamily.Default, session.logo)
+        ReaderApp(session.reader)
     }
 }

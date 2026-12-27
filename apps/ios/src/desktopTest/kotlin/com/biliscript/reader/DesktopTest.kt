@@ -1,8 +1,20 @@
 package com.biliscript.reader
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
+import com.biliscript.mobile.theme.ReaderPalette
+import com.biliscript.mobile.theme.ReaderThemeMode
 import java.io.File
 import javax.imageio.ImageIO
 import kotlinx.coroutines.*
@@ -17,6 +29,84 @@ class DesktopTest {
         waitUntil(timeoutMillis = 15000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    private fun ComposeUiTest.captureReader(name: String) {
+        val file = File("build/reports/reader-screenshots/$name.png")
+        file.parentFile.mkdirs()
+        val bitmap = onNodeWithTag("workspace").captureToImage().toAwtImage()
+        assertTrue(ImageIO.write(bitmap, "png", file))
+    }
+
+    @Test fun bilingualReaderAdaptsToThemeScaleAndWindowWithoutLosingItsPlace() {
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 920, height = 900) {
+                var size by mutableStateOf(DpSize(390.dp, 844.dp))
+                var mode by mutableStateOf(ReaderThemeMode.LIGHT)
+                var palette by mutableStateOf(ReaderPalette.FLYME)
+                var scale by mutableStateOf(100)
+                setContent {
+                    Box(Modifier.requiredSize(size)) {
+                        DesktopContent(host.reader, mode, palette, scale)
+                    }
+                }
+                waitFor("workspace")
+                onNodeWithTag("reader-tab").assertIsSelected()
+                captureReader("flyme-light")
+                runOnIdle { mode = ReaderThemeMode.DARK }
+                captureReader("flyme-dark")
+                runOnIdle { palette = ReaderPalette.EDITORIAL }
+                captureReader("editorial-dark")
+                runOnIdle { mode = ReaderThemeMode.LIGHT }
+                captureReader("editorial-light")
+                runOnIdle {
+                    size = DpSize(320.dp, 640.dp)
+                    scale = 130
+                }
+                onNodeWithTag("reader_subtitle_search").assertIsDisplayed()
+                onNodeWithTag("en").assertIsDisplayed()
+                captureReader("narrow-large")
+                runOnIdle { size = DpSize(599.dp, 419.dp) }
+                onNodeWithTag("reader_compact_content").assertIsDisplayed()
+                onNodeWithTag("reader_subtitle_search").performTextInput("AI")
+                onNodeWithTag("subtitle_search_next").performClick()
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("2/20")
+                onNodeWithTag("subtitle_cue_body_3").performClick()
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("question").performTextInput("继续阅读")
+                runOnIdle {
+                    size = DpSize(600.dp, 844.dp)
+                    scale = 100
+                }
+                onNodeWithTag("reader_pane_divider").assertIsDisplayed()
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("2/20")
+                onNodeWithTag("subtitle_cue_body_3").assertIsSelected()
+                onNodeWithTag("question").assertTextContains("继续阅读")
+                captureReader("split-search")
+                runOnIdle { size = DpSize(601.dp, 844.dp) }
+                onNodeWithTag("reader_wide_layout").assertIsDisplayed()
+                runOnIdle {
+                    size = DpSize(840.dp, 720.dp)
+                    scale = 70
+                }
+                onNodeWithTag("en").performClick()
+                onNodeWithTag("subtitle_cue_timestamp_1").assertTextEquals("0:09")
+                onNodeWithTag("subtitle_cue_body_1").assertTextContains("EN-5", substring = true)
+                captureReader("tablet-english")
+                val left = onNodeWithTag("reader_wide_left_pane")
+                val before = left.getUnclippedBoundsInRoot().width
+                onNodeWithTag("reader_pane_divider").performTouchInput {
+                    swipe(center, center + Offset(110f, 0f))
+                }
+                assertTrue(left.getUnclippedBoundsInRoot().width > before)
+                onNodeWithTag("zh").performClick()
+                onNodeWithTag("question").assertTextContains("继续阅读")
+                runOnIdle { size = DpSize(390.dp, 844.dp) }
+                onNodeWithTag("chat-tab").assertIsSelected()
+                onNodeWithTag("question").assertTextContains("继续阅读")
+                onNodeWithTag("reader_pane_divider").assertDoesNotExist()
+            }
+        }
+    }
+
     @Test fun phonePreservesStreamAndSelectionAcrossTabs() {
         val frames = Channel<Unit>(2)
         frames.trySend(Unit)
@@ -26,16 +116,17 @@ class DesktopTest {
                 setContent { DesktopContent(host.reader) }
                 waitFor("workspace")
                 onNodeWithTag("question").assertDoesNotExist()
-                onNodeWithTag("search").performTextInput("AI")
-                onNodeWithTag("matches").assertTextEquals("20 段匹配")
-                onNodeWithTag("cue-0").performClick()
+                onNodeWithTag("reader_subtitle_search").performTextInput("AI")
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("1/20")
+                onNodeWithText("20/69 条匹配").assertIsDisplayed()
+                onNodeWithTag("subtitle_cue_body_0").performClick()
                 assertTrue(ImageIO.write(onRoot().captureToImage().toAwtImage(),"png",File("build/phone-reader.png")))
                 onNodeWithTag("chat-tab").performClick()
                 onNodeWithTag("example").performClick()
                 waitFor("answer-0")
                 onNodeWithTag("answer-0").assertTextContains("这条字幕",substring = true)
                 onNodeWithTag("reader-tab").performClick()
-                onNodeWithTag("matches").assertTextEquals("20 段匹配")
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("1/20")
                 onNodeWithTag("en").assertIsNotEnabled()
                 onNodeWithTag("chat-tab").performClick()
                 onNodeWithTag("stop").assertIsDisplayed()
@@ -45,7 +136,7 @@ class DesktopTest {
                 assertTrue(ImageIO.write(onRoot().captureToImage().toAwtImage(),"png",File("build/phone-chat.png")))
                 onNodeWithTag("reader-tab").performClick()
                 onNodeWithTag("en").performClick()
-                onNodeWithTag("cue-1").performClick()
+                onNodeWithTag("subtitle_cue_body_1").performClick()
                 onNodeWithTag("chat-tab").performClick()
                 onNodeWithTag("answer-0").assertDoesNotExist()
                 onNodeWithTag("selected").assertTextEquals("已选 0:09")
@@ -65,12 +156,12 @@ class DesktopTest {
                 onNodeWithTag("count").assertTextContains("69 段",substring = true)
                 onNodeWithTag("en").performClick()
                 onNodeWithTag("count").assertTextContains("51 段",substring = true)
-                onNodeWithTag("cue-0").assertTextContains("EN-1",substring = true)
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("EN-1",substring = true)
                 onNodeWithTag("zh").performClick()
-                onNodeWithTag("cue-1").performClick()
+                onNodeWithTag("subtitle_cue_body_1").performClick()
                 onNodeWithTag("selected").assert(!hasText("已选 0:00"))
-                onNodeWithTag("search").performTextInput("AI")
-                onNodeWithTag("matches").assertTextEquals("20 段匹配")
+                onNodeWithTag("reader_subtitle_search").performTextInput("AI")
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("1/20")
                 onNodeWithTag("question").performTextInput("查找 AI")
                 onNodeWithTag("send").performClick()
                 waitFor("answer-0")
@@ -88,7 +179,7 @@ class DesktopTest {
                 setContent { DesktopContent(host.reader) }
                 waitFor("workspace")
                 onNodeWithTag("en").performClick()
-                onNodeWithTag("cue-1").performClick()
+                onNodeWithTag("subtitle_cue_body_1").performClick()
                 onNodeWithTag("context").performClick()
                 waitFor("answer-0")
                 onNodeWithTag("answer-0").assertTextContains("以下是",substring = true)

@@ -54,8 +54,8 @@ import com.biliscript.android.ui.navigation.SyncSystemBars
 import com.biliscript.android.ui.navigation.mainAuthLoginIntent
 import com.biliscript.android.ui.navigation.mainSettingsIntent
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
-import com.biliscript.android.ui.reader.READER_TAB_CHAT
-import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.mobile.reader.READER_TAB_CHAT
+import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.share.VideoHandoff
 import com.biliscript.android.ui.reader.ReaderSessionState
 import com.biliscript.android.ui.reader.ReaderWorkspaceController
@@ -70,10 +70,10 @@ import com.biliscript.android.ui.share.InSheetQuickSettingsContent
 import com.biliscript.android.ui.share.InSheetRoute
 import com.biliscript.android.ui.share.InSheetSubpageScaffold
 import com.biliscript.android.ui.share.rememberInSheetNavigator
-import com.biliscript.android.ui.theme.BiliPrimaryButton
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliPrimaryButton
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSurfaceCard
+import com.biliscript.mobile.theme.BiliSurfaceCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch

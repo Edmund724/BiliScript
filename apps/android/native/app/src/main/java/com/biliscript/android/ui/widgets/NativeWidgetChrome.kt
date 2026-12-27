@@ -37,18 +37,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.ReaderApplication
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliSecondaryButton
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.BiliStatusDot
+import com.biliscript.mobile.theme.BiliStatusTone
+import com.biliscript.mobile.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
-import com.biliscript.android.ui.theme.cardRadius
-import com.biliscript.android.ui.theme.codeTextStyle
-import com.biliscript.android.ui.theme.tabularMonospaceStyle
+import com.biliscript.mobile.theme.cardRadius
+import com.biliscript.mobile.theme.codeTextStyle
+import com.biliscript.mobile.theme.tabularMonospaceStyle
 import kotlinx.coroutines.CancellationException
 
 internal const val TAG_WIDGET_STREAMING_SKELETON = "native_widget_streaming_skeleton"

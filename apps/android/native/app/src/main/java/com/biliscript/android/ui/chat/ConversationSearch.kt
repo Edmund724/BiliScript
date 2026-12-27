@@ -18,9 +18,9 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.theme.BiliInputField
+import com.biliscript.mobile.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.BiliTouchIconButton
 import kotlinx.coroutines.delay
 
 internal data class ConversationResults(

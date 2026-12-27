@@ -6,7 +6,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
-import com.biliscript.android.ui.theme.BiliType
+import com.biliscript.mobile.theme.BiliType
 
 internal const val INLINE_MATH_TAG = "biliscript-math"
 private val FENCE_OPEN_REGEX = Regex("^ {0,3}(`{3,})([^\\n`]*)$")

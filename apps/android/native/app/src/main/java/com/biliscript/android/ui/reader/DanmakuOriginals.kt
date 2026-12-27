@@ -24,9 +24,9 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.model.optDoubleOrNull
 import com.biliscript.android.model.optNullableInt
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliScriptTouchMin
 import org.json.JSONObject
 
 private data class Original(val seconds: Double, val text: String)

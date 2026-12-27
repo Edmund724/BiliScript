@@ -31,7 +31,7 @@ import com.biliscript.android.export.videoTargets
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSegmentOption
+import com.biliscript.mobile.theme.BiliSegmentOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

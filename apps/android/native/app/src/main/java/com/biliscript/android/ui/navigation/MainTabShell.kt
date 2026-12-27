@@ -78,15 +78,15 @@ import com.biliscript.android.ui.chat.UnifiedChatController
 import com.biliscript.android.ui.chat.UnifiedChatTab
 import com.biliscript.android.ui.home.CompanionTabScreen
 import com.biliscript.android.ui.me.MeTabScreen
-import com.biliscript.android.ui.theme.BiliLiquidGlassPillTrack
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliLiquidGlassPillTrack
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedTransparencyEnabled
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.LiquidGlassTrackVariant
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.LiquidGlassTrackVariant
 import kotlin.math.abs
 
 private val WIDE_NAVIGATION_BREAKPOINT = 600.dp

@@ -18,7 +18,7 @@ import com.biliscript.android.ui.richmedia.RichMediaKind
 import com.biliscript.android.ui.richmedia.appendFormula
 import com.biliscript.android.ui.richmedia.fenceLangToRichMediaKind
 import com.biliscript.android.ui.richmedia.inlineMathEnd
-import com.biliscript.android.ui.theme.BiliType
+import com.biliscript.mobile.theme.BiliType
 import com.biliscript.android.ui.widgets.NativeWidgetKind
 import com.biliscript.android.ui.widgets.parseClockSeconds
 

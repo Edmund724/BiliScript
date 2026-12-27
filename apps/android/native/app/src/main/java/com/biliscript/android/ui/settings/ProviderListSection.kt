@@ -39,13 +39,13 @@ import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.ui.modelLabel
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliConfirmDialog
-import com.biliscript.android.ui.theme.BiliMenuIconSize
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliMenuIconSize
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliSwitch
-import com.biliscript.android.ui.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.cardRadius
+import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.cardRadius
 import java.net.URI
 
 internal const val PRESET_ROUTE_PREFIX: String = "preset:"

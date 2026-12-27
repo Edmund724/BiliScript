@@ -105,19 +105,19 @@ import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.ThinkingEntry
 import com.biliscript.android.model.ThinkingView
 import com.biliscript.android.ui.settings.ProviderLogo
-import com.biliscript.android.ui.reader.LocalCompactVideoReader
-import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.mobile.reader.LocalCompactVideoReader
+import com.biliscript.mobile.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedTransparencyEnabled
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.IconControl
-import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.IconControl
+import com.biliscript.mobile.theme.BiliTouchIconButton
 import kotlinx.coroutines.launch
 
 @Immutable

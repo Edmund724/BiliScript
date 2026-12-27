@@ -69,10 +69,10 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
-import com.biliscript.android.ui.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.android.ui.navigation.EdgeToEdgeContent
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliScriptTouchMin
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil

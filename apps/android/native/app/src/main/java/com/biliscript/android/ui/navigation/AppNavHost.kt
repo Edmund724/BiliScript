@@ -42,8 +42,8 @@ import com.biliscript.android.ui.me.FavoritesScreen
 import com.biliscript.android.ui.me.WatchHistoryScreen
 import com.biliscript.android.ui.me.WatchLaterScreen
 import com.biliscript.android.ui.onboarding.OnboardingScreen
-import com.biliscript.android.ui.reader.READER_TAB_CHAT
-import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.mobile.reader.READER_TAB_CHAT
+import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.share.VideoHandoff
 import com.biliscript.android.ui.theme.avoidWindowFold
 import kotlinx.coroutines.launch

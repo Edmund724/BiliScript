@@ -40,16 +40,16 @@ import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.home.rememberBiliCoverBitmap
 import com.biliscript.android.ui.theme.BiliConfirmDialog
-import com.biliscript.android.ui.theme.BiliDangerButton
-import com.biliscript.android.ui.theme.BiliPrimaryButton
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliDangerButton
+import com.biliscript.mobile.theme.BiliPrimaryButton
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliSectionHeader
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.BiliSurfaceCard
-import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.mobile.theme.BiliStatusDot
+import com.biliscript.mobile.theme.BiliStatusTone
+import com.biliscript.mobile.theme.BiliSurfaceCard
+import com.biliscript.mobile.theme.tabularNumberStyle
 
 @Composable
 internal fun AccountStatusCard(

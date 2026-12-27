@@ -1,10 +1,38 @@
-package com.biliscript.android.ui.theme
+package com.biliscript.mobile.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.model.ReaderPalette
+
+internal enum class ReaderThemeMode(val wireValue: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark");
+
+    companion object {
+        fun fromWire(value: String?): ReaderThemeMode = when (value) {
+            "light" -> LIGHT
+            "dark" -> DARK
+            else -> SYSTEM
+        }
+    }
+}
+
+internal enum class ReaderPalette(val wireValue: String) {
+    FLYME("flyme"),
+    EDITORIAL("editorial");
+
+    companion object {
+        fun fromWire(value: String?): ReaderPalette =
+            if (value == "editorial") EDITORIAL else FLYME
+    }
+}
+
+internal object ReaderFontScale {
+    const val DEFAULT = 100
+    val range = 70..130
+}
 
 @Immutable
 internal data class BiliScriptColors(
@@ -244,3 +272,5 @@ internal object BiliScriptSpacing {
 internal val BiliMenuIconSize = 21.dp
 internal val BiliMenuTextIndent = BiliScriptSpacing.group + BiliMenuIconSize + BiliScriptSpacing.item
 internal val BiliScriptTouchMin: Dp = 44.dp
+internal val ControlTouchMin = 48.dp
+internal val MediumButtonHeight = 56.dp

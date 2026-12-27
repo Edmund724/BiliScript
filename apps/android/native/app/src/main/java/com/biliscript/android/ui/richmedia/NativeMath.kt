@@ -22,11 +22,11 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliType
+import com.biliscript.mobile.theme.BiliType
 import com.biliscript.android.ui.theme.biliHorizontalScroll
-import com.biliscript.android.ui.theme.codeTextStyle
+import com.biliscript.mobile.theme.codeTextStyle
 import com.hrm.latex.parser.LatexParser
 import com.hrm.latex.parser.ParseDiagnostic
 import com.hrm.latex.renderer.measure.LatexMeasurerState

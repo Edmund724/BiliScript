@@ -41,13 +41,13 @@ import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.settings.PRESET_ROUTE_PREFIX
 import com.biliscript.android.ui.theme.BiliAppIcon
-import com.biliscript.android.ui.theme.BiliPrimaryButton
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliPrimaryButton
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
+import com.biliscript.mobile.theme.BiliStatusDot
+import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSegmentedListItem
-import com.biliscript.android.ui.theme.biliCanvasMist
+import com.biliscript.mobile.theme.biliCanvasMist
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import kotlinx.coroutines.launch
 

@@ -17,6 +17,8 @@ kotlin {
         }
     }
     sourceSets {
+        commonMain.kotlin.srcDir('../../packages/mobile-ui/src/commonMain/kotlin')
+        commonMain.kotlin.srcDir('../../packages/mobile-ui/src/sampleMain/kotlin')
         commonMain.dependencies {
             implementation 'org.jetbrains.compose.foundation:foundation:1.13.0'
             implementation 'org.jetbrains.compose.material3:material3:1.13.0'

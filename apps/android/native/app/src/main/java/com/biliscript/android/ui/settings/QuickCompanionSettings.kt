@@ -21,9 +21,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.biliscript.android.BallMode
 import com.biliscript.android.QuickCompanion
 import com.biliscript.android.SpecialAccess
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.BiliSecondaryButton
 
 @Composable
 internal fun QuickCompanionSettings() {

@@ -26,11 +26,11 @@ import androidx.compose.ui.unit.Dp
 import com.biliscript.android.model.ReaderFontScale
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliScriptTypography
-import com.biliscript.android.ui.theme.resolveBiliScriptColors
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliScriptTypography
+import com.biliscript.mobile.theme.resolveBiliScriptColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 

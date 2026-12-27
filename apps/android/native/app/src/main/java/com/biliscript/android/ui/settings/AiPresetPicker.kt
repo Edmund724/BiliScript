@@ -46,15 +46,15 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.ui.theme.BiliConfirmDialog
-import com.biliscript.android.ui.theme.BiliInputField
+import com.biliscript.mobile.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliLazyColumn
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.cardRadius
-import com.biliscript.android.ui.theme.concentricRadius
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.cardRadius
+import com.biliscript.mobile.theme.concentricRadius
 
 private val quickPresetIds = listOf("modelscope", "deepseek", "moonshot", "minimax", "opencodego")
 private const val FREE_SUFFIX = "（免费）"

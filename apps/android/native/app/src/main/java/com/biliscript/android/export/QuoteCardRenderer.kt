@@ -12,8 +12,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.toArgb
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.VideoClip
-import com.biliscript.android.ui.navigation.formatTimestampSeconds
-import com.biliscript.android.ui.theme.resolveBiliScriptColors
+import com.biliscript.mobile.reader.formatTimestampSeconds
+import com.biliscript.mobile.theme.resolveBiliScriptColors
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date

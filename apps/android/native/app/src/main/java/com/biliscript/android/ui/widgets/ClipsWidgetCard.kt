@@ -31,15 +31,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.ui.richmedia.MathText
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
-import com.biliscript.android.ui.theme.cardRadius
-import com.biliscript.android.ui.theme.tabularMonospaceStyle
-import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.mobile.theme.cardRadius
+import com.biliscript.mobile.theme.tabularMonospaceStyle
+import com.biliscript.mobile.theme.tabularNumberStyle
 
 internal const val TAG_WIDGET_CLIPS_CARD = "widget_clips_card"
 internal const val TAG_WIDGET_CLIP_ITEM_PREFIX = "widget_clip_item_"

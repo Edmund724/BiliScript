@@ -1,20 +1,16 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.ReaderCue
 import kotlinx.serialization.json.*
 
-internal data class Cue(val start: Double, val end: Double, val text: String)
+internal data class Cue(override val from: Double, val end: Double, override val content: String) : ReaderCue
 internal data class Transcript(val code: String, val cues: List<Cue>)
 internal data class Video(val clipKey: String, val title: String, val tracks: List<Transcript>, val duration: Double)
 internal data class Turn(val question: String, val index: Int, val answer: String = "", val stopped: Boolean = false)
 
 internal fun List<Cue>.matching(query: String): List<IndexedValue<Cue>> {
     val term = query.trim()
-    return withIndex().filter { it.value.text.contains(term, ignoreCase = true) }
-}
-
-internal fun clock(seconds: Double): String {
-    val sec = seconds.toInt()
-    return (sec / 60).toString() + ":" + (sec % 60).toString().padStart(2, '0')
+    return withIndex().filter { it.value.content.contains(term, ignoreCase = true) }
 }
 
 internal fun String.asObject() = Json.parseToJsonElement(this).jsonObject

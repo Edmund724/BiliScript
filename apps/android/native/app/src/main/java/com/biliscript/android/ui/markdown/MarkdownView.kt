@@ -54,16 +54,16 @@ import com.biliscript.android.ui.SourceCopyButton
 import com.biliscript.android.ui.richmedia.MathText
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
 import com.biliscript.android.ui.theme.biliHorizontalScroll
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.readingBody
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.codeTextStyle
+import com.biliscript.mobile.theme.readingBody
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliStatusDot
+import com.biliscript.mobile.theme.BiliStatusTone
+import com.biliscript.mobile.theme.codeTextStyle
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
-import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.mobile.theme.tabularNumberStyle
 import com.biliscript.android.ui.widgets.NativeWidgetCard
 import kotlinx.coroutines.delay
 

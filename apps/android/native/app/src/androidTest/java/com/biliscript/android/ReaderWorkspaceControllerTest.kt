@@ -10,8 +10,8 @@ import com.biliscript.android.model.ProviderInput
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.navigation.ReaderRoute
-import com.biliscript.android.ui.reader.READER_TAB_CHAT
-import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.mobile.reader.READER_TAB_CHAT
+import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderWorkspaceController
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope

@@ -40,10 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.biliscript.android.R
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlin.math.roundToInt
 
 const val TAG_FULLSCREEN_RICH_MEDIA_DIALOG = "fullscreen_rich_media_dialog"

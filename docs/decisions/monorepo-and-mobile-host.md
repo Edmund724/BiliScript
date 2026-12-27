@@ -8,6 +8,8 @@
 - **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、原生互动组件数据解析与 Anki 导出、设置合并、LRU 缓存算法与显式宿主端口契约。
 - **`packages/reader`（`@biliscript/reader`）**：跨端阅读器视图组件、Markdown 与富媒体渲染器（KaTeX MathML、Mermaid、SVG 清洗、原生微件渲染）、交互原语及桌面扩展共享样式。仅通过细粒度子路径（`./ui/*`、`./views/*`、`./chat/*`、`./notes/*`、`./subtitle/*`、`./state/*`、`./shared/*`、`./styles/*`）暴露模块，不设顶层 `"."` 入口，不承载独立整页 DOM 挂载层或宿主壳契约。
 - **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动；无头业务入口位于 `src/core-worker/`（输出 QuickJS 核心包 `assets/biliscript-core.js`），块级局部富媒体渲染沙箱位于 `src/rich-media/`（输出 `assets/rich-media/`），Gradle 工程与 Kotlin 源码均在 `native/`。
+- [`packages/mobile-ui`](../../packages/mobile-ui/) 保存移动端共享 Compose 源码。每个宿主从自己的 Gradle 工程编译同一个 `src/commonMain/kotlin`，自行选择工具链和平台依赖。离线演示入口在 `src/sampleMain/kotlin`，不进入 Android 正式包。
+- [`apps/ios`](../../apps/ios/) 以 UIKit 承载共享阅读器。iOS 和桌面回归共用离线样本、内存存储、QuickJS 会话和分块 HTTP 应答，业务入口与 Android 使用同一个 TypeScript worker。
 - **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区仅依赖 `@biliscript/core` 与 `@biliscript/reader`，原生依赖统一由 Gradle 管理。
 
 ## 阅读器源码分工
@@ -15,6 +17,12 @@
 - `apps/extension/src/reader/` 负责扩展宿主的挂载、生命周期与播放器联动。对话、字幕、概览和窗口逻辑分别放在 `chat/`、`subtitle/`、`overview/` 和 `window/`。
 - `packages/reader/src/views/` 负责阅读器视图。页面状态、标签页状态和转写状态分别从 `@biliscript/reader/state/page-state`、`@biliscript/reader/state/tab-state` 和 `@biliscript/reader/state/transcribing` 读取。DOM 标识由 `@biliscript/reader/shared/dom-ids` 提供。
 - 测试通过包名子路径导入共享模块。读取源码或构建产物时使用文件路径。ASR 音频样本和服务商响应放在 `tests/fixtures/asr/`。
+
+## 移动端界面边界
+
+- 移动端色板、排版、尺寸、控件、胶囊手势、阅读器分栏、检索和字幕行由 `com.biliscript.mobile` 提供。共享组件接收 `ReaderCue`、界面状态、事件回调和内容插槽。Android 的 `SubtitleCue` 保留序列化和存储格式，直接作为只读字幕输入。
+- 宿主持有导航、运行时、任务和业务状态。共享组件只保存当前界面需要的选中项、检索位置、滚动位置和栏宽。折痕、输入法边距、系统字体、图形效果与生命周期由宿主接入。切页或改变窗口尺寸不创建新的会话。
+- 移动端交互以 Android 正式界面为基准。扩展使用 `packages/reader` 的 DOM 和 CSS。图标同步由 `scripts/sync-ui-icons.mjs` 统一检查，移动端检索图标从仓库已有的 Material Symbols 矢量资源生成。
 
 ## Android 运行时边界
 

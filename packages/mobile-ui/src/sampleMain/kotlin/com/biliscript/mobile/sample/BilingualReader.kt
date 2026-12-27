@@ -1,0 +1,187 @@
+package com.biliscript.mobile.sample
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.reader.*
+import com.biliscript.mobile.theme.*
+
+@Composable
+internal fun SampleTheme(
+    mode: ReaderThemeMode = ReaderThemeMode.SYSTEM,
+    palette: ReaderPalette = ReaderPalette.FLYME,
+    fontSizeScale: Int = ReaderFontScale.DEFAULT,
+    content: @Composable () -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        MobileTheme(mode, palette, maxWidth, fontSizeScale) {
+            Box(Modifier.fillMaxSize().background(BiliScriptTheme.colors.canvas).safeDrawingPadding()) {
+                content()
+            }
+        }
+    }
+}
+
+private val languages = listOf(
+    BiliSegmentOption("zh", "中文", "zh"),
+    BiliSegmentOption("en", "英文", "en")
+)
+
+@Composable
+internal fun BilingualReader(
+    clipKey: String,
+    title: String,
+    language: String,
+    cues: List<ReaderCue>,
+    canSwitch: Boolean,
+    onSwitch: (String) -> Unit,
+    tabs: List<BiliSegmentOption<String>> = videoTabs,
+    companionContent: @Composable (index: Int) -> Unit
+) {
+    val focus = LocalFocusManager.current
+    var tab by rememberSaveable(clipKey) { mutableStateOf(READER_TAB_SUBTITLES) }
+    var selected by rememberSaveable(clipKey, language) { mutableIntStateOf(-1) }
+    var query by rememberSaveable(clipKey, language) { mutableStateOf("") }
+
+    fun switch(code: String) {
+        focus.clearFocus()
+        onSwitch(code)
+    }
+
+    fun select(index: Int) {
+        focus.clearFocus()
+        selected = index
+    }
+
+    Box(Modifier.fillMaxSize().testTag("workspace")) {
+        ReaderWorkspace(
+            clipKey = clipKey,
+            selectedTab = tab,
+            onRetryLoad = {},
+            header = { wide, _ ->
+                val count: @Composable () -> Unit = {
+                    Text(
+                        "${cues.size} 段",
+                        modifier = Modifier.testTag("count"),
+                        style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
+                        color = BiliScriptTheme.colors.textSecondary,
+                        maxLines = 1
+                    )
+                }
+                if (wide) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(
+                            horizontal = BiliScriptTheme.pageGutter,
+                            vertical = BiliScriptSpacing.detail
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
+                    ) {
+                        count()
+                        Text(
+                            text = title,
+                            modifier = Modifier.weight(1f),
+                            style = BiliScriptTheme.typography.listTitle,
+                            color = BiliScriptTheme.colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        ReaderSegments(
+                            options = languages,
+                            selected = language,
+                            onSelect = ::switch,
+                            enabled = canSwitch,
+                            role = Role.RadioButton,
+                            modifier = Modifier.width(136.dp)
+                        )
+                    }
+                } else {
+                    val alternate = languages.first { it.value != language }
+                    VideoReaderTopBar(
+                        tabs = tabs,
+                        selected = tab,
+                        enabled = true,
+                        onSelectTab = {
+                            focus.clearFocus()
+                            tab = it
+                        },
+                        leading = { Box(Modifier.padding(start = BiliScriptSpacing.related)) { count() } },
+                        trailingLabel = alternate.label,
+                        trailing = {
+                            Box(
+                                Modifier.clip(CircleShape)
+                                    .clickable(enabled = canSwitch, role = Role.Button) { switch(alternate.value) }
+                                    .testTag(alternate.value)
+                                    .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    alternate.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (canSwitch) BiliScriptTheme.colors.textSecondary else BiliScriptTheme.colors.textFaint
+                                )
+                            }
+                        }
+                    )
+                }
+            },
+            subtitlesContent = {
+                key(language) {
+                    val list = rememberLazyListState()
+                    val search = rememberSubtitleSearch(query, cues, list, clipKey, language)
+                    Column(Modifier.fillMaxSize().testTag("reader_subtitles_panel")) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(
+                                horizontal = BiliScriptTheme.pageGutter,
+                                vertical = BiliScriptSpacing.related
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+                        ) {
+                            if (search.query.isNotEmpty()) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    BiliStatusDot(search.status(cues.size), modifier = Modifier.weight(1f))
+                                    SubtitleSearchCounter(search)
+                                }
+                            }
+                            SubtitleSearchBar(search, query, { query = it }, "搜索 ${cues.size} 条字幕") {}
+                            SubtitleSearchEmpty(search, cues.isNotEmpty())
+                        }
+                        if (!LocalCompactVideoReader.current) {
+                            HorizontalDivider(color = BiliScriptTheme.colors.divider, thickness = 0.5.dp)
+                        }
+                        LazyColumn(
+                            state = list,
+                            modifier = Modifier.fillMaxSize().testTag("reader_subtitles_list"),
+                            contentPadding = subtitlePadding(),
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+                        ) {
+                            subtitleItems(
+                                cues, search,
+                                selectedIndices = if (selected >= 0) setOf(selected) else emptySet(),
+                                onJump = ::select,
+                                onSelect = ::select
+                            )
+                        }
+                    }
+                }
+            },
+            chatContent = { companionContent(selected.coerceAtLeast(0)) }
+        )
+    }
+}

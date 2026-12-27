@@ -2,82 +2,54 @@ package com.biliscript.android.ui.reader
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.absolutePadding
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.runtime.key
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import com.biliscript.android.R
-import com.biliscript.android.ui.theme.LocalWindowFold
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -85,61 +57,52 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.withResumed
-import com.biliscript.android.ui.share.SummaryDelivery
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.biliscript.android.ui.chat.ChatDrafts
-import com.biliscript.android.ui.chat.ConversationHistoryButton
+import androidx.lifecycle.withResumed
 import com.biliscript.android.LiveCaptionActivity
+import com.biliscript.android.R
 import com.biliscript.android.VideoOpening
+import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.openPlayer
 import com.biliscript.android.playbackUri
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.export.SubtitleExporter
-import com.biliscript.android.ui.chat.rememberTextAttachmentLoader
-import com.biliscript.android.ui.chat.UnifiedChatTopBar
 import com.biliscript.android.ui.chat.AutoReadControl
-import com.biliscript.android.ui.chat.VideoChatHistory
+import com.biliscript.android.ui.chat.ChatCompactionTarget
+import com.biliscript.android.ui.chat.ChatDrafts
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
-import com.biliscript.android.ui.chat.ChatCompactionTarget
+import com.biliscript.android.ui.chat.ConversationHistoryButton
 import com.biliscript.android.ui.chat.DictationTarget
+import com.biliscript.android.ui.chat.UnifiedChatTopBar
+import com.biliscript.android.ui.chat.VideoChatHistory
 import com.biliscript.android.ui.chat.rememberChatModelPicker
+import com.biliscript.android.ui.chat.rememberTextAttachmentLoader
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.findActivity
 import com.biliscript.android.ui.settings.SettingsSection
 import com.biliscript.android.ui.share.CompanionInlineHandleWidth
-import com.biliscript.android.ui.theme.BiliPrimaryButton
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.android.ui.share.SummaryDelivery
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.biliCanvasMist
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliSegmentOption
-import com.biliscript.android.ui.theme.BiliSegmentedControl
 import com.biliscript.android.ui.theme.BiliSubpageScaffold
-import com.biliscript.android.ui.theme.BiliSurfaceCard
-import com.biliscript.android.ui.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.LocalPageGutter
-import com.biliscript.android.ui.theme.LocalBiliScriptColors
+import com.biliscript.android.ui.theme.LocalWindowFold
 import com.biliscript.android.ui.theme.safeTopPadding
-import com.biliscript.android.ui.theme.tabularNumberStyle
-
-internal const val WIDE_SPLIT_DEFAULT = 0.5f
-internal const val WIDE_SPLIT_MIN = 0.30f
-internal const val WIDE_SPLIT_MAX = 0.70f
-
-internal val LocalCompactVideoReader = staticCompositionLocalOf { false }
-
-private val videoTabs = listOf(
-    BiliSegmentOption(READER_TAB_CHAT, "对话"),
-    BiliSegmentOption(READER_TAB_SUBTITLES, "字幕")
-)
+import com.biliscript.mobile.reader.READER_TAB_CHAT
+import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
+import com.biliscript.mobile.reader.ReaderWorkspace
+import com.biliscript.mobile.reader.VideoReaderTopBar
+import com.biliscript.mobile.reader.WIDE_SPLIT_DEFAULT
+import com.biliscript.mobile.reader.videoTabs
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliSegmentedControl
+import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.tabularNumberStyle
 
 internal fun snapshotMatchesTarget(
     snapshot: ReaderSnapshotModel?,
@@ -273,7 +236,6 @@ internal fun ReaderWorkspaceScreen(
             }
         }
     }
-
 
     val matchedSnapshot = uiState.matchedSnapshot
     if (showMultiPagePicker && matchedSnapshot != null && matchedSnapshot.pages.size > 1) {
@@ -564,44 +526,27 @@ internal fun ReaderWorkspaceContent(
     }
 
     val stackedSelectedTab = if (activeTab == READER_TAB_SUBTITLES) READER_TAB_SUBTITLES else READER_TAB_CHAT
-    val density = LocalDensity.current
     val autoRead = remember { AutoReadControl() }
-    val fold = LocalWindowFold.current?.takeIf { it.vertical }
-    var foldStart by remember(fold) { mutableStateOf(Dp.Unspecified) }
-    var splitFraction by rememberSaveable {
-        mutableFloatStateOf(initialSplitFraction.coerceIn(WIDE_SPLIT_MIN, WIDE_SPLIT_MAX))
-    }
-
-    Surface(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("reader_screen"),
-        color = colors.canvas
-    ) {
-        BoxWithConstraints(
-            Modifier.fillMaxSize().then(
-                if (fold == null) Modifier else Modifier.onGloballyPositioned { coordinates ->
-                    val local = coordinates.windowToLocal(Offset(fold.bounds.left.toFloat(), fold.bounds.top.toFloat()))
-                    foldStart = with(density) { local.x.toDp() }
-                }
-            )
-        ) {
-            val foldWidth = with(density) { (fold?.bounds?.width ?: 0).toDp() }
-            val intersects = fold != null && foldStart.value.isFinite() && foldStart > 0.dp && foldStart < maxWidth
-            val trailing = maxWidth - foldStart - foldWidth
-            val span = intersects && foldStart >= MinReaderPane && trailing >= MinReaderPane
-            val useSingleSide = intersects && !span
-            val leftInset = if (useSingleSide && trailing >= foldStart) foldStart + foldWidth else 0.dp
-            val rightInset = if (useSingleSide && trailing < foldStart) maxWidth - foldStart else 0.dp
-            val availableWidth = maxWidth - leftInset - rightInset
-            val availableHeight = maxHeight
-            val isWide = span || availableWidth >= WIDE_SCREEN_MIN_WIDTH_DP.dp
-            val compactReader = !isWide && !shareFocusChatMode
-            val whiteCanvas = compactReader && !colors.isDark && !colors.isEditorial
-            val readerColors = remember(colors, whiteCanvas) {
-                if (whiteCanvas) colors.copy(canvas = colors.card, surface2 = colors.canvas) else colors
-            }
-            val isUltraShort = !isWide && availableHeight < ULTRA_SHORT_MAX_HEIGHT_DP.dp
+    ReaderWorkspace(
+        clipKey = activeClip?.clipKey,
+        selectedTab = stackedSelectedTab,
+        loadingVideo = loadingVideo,
+        loadError = loadError,
+        onRetryLoad = onRetryLoad,
+        modifier = modifier,
+        playerError = playerError,
+        shareFocusChatMode = shareFocusChatMode,
+        verticalFold = LocalWindowFold.current?.takeIf { it.vertical }?.bounds,
+        bottomOverlayPadding = LocalBottomOverlayPadding.current,
+        contentInsets = if (applySystemInsets) Modifier.imePadding() else Modifier,
+        dividerModifier = Modifier.pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW)),
+        initialSplitFraction = initialSplitFraction,
+        onSplitFractionChange = onSplitFractionChange,
+        subtitlesContent = subtitlesContent,
+        chatContent = chatContent,
+        overlay = { autoRead.Feedback() },
+        header = { isWide, availableWidth ->
+            val density = LocalDensity.current
             val compactHeader = shareFocusChatMode && !isWide && run {
                 val side = (availableWidth - CompanionInlineHandleWidth) / 2 - BiliScriptSpacing.related
                 val pageWidth = if (hasMultiPages) {
@@ -614,165 +559,71 @@ internal fun ReaderWorkspaceContent(
                 onSelectTab(READER_TAB_CHAT)
             }
 
-            Column(
-                modifier = Modifier.fillMaxSize()
-                    .then(if (whiteCanvas) Modifier.background(readerColors.canvas) else Modifier.biliCanvasMist())
-                    .absolutePadding(left = leftInset, right = rightInset)
-            ) {
-                if (shareFocusChatMode) {
-                    ShareFocusChatHeaderBar(
-                        onClose = onExitVideo,
-                        autoRead = autoRead,
-                        hasMultiPages = hasMultiPages && !compactHeader,
-                        multiPageLabel = multiPageLabel,
-                        canOpenDetails = activeClip != null,
-                        sheetIsFullscreen = sheetIsFullscreen,
-                        showHistory = sheetIsFullscreen && !compactHeader,
-                        onOpenMultiPagePicker = onOpenMultiPagePicker,
-                        onOpenConversationHistory = onOpenConversationHistory,
-                        onToggleSheetFullscreen = onToggleSheetFullscreen,
-                        onTransferToMain = onTransferToMain,
-                        applyStatusBarPadding = applySystemInsets
-                    )
-                } else if (compactReader) {
-                    VideoReaderTopBar(
-                        selected = stackedSelectedTab,
-                        enabled = activeClip != null,
-                        onOpenHistory = onOpenConversationHistory,
-                        onSelectTab = onSelectTab,
-                        onOpenVideo = { onJumpToBilibili(null) },
-                        modifier = if (applySystemInsets) Modifier.safeTopPadding() else Modifier
-                    )
-                } else {
-                    UnifiedChatTopBar(
-                        onOpenHistory = onOpenConversationHistory,
-                        onNewConversation = onExitVideo,
-                        autoRead = autoRead,
-                        modifier = Modifier
-                            .then(if (applySystemInsets) Modifier.safeTopPadding() else Modifier)
-                            .testTag("reader_top_bar")
-                    ) {
-                        OpenVideoLink(enabled = activeClip != null) { onJumpToBilibili(null) }
-                    }
-                }
-                if (!isWide && shareFocusChatMode) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.related)
-                            .testTag("reader_stacked_tab_bar"),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (compactHeader && sheetIsFullscreen) {
-                            ShareHistoryButton(activeClip != null, onOpenConversationHistory)
-                        }
-                        BiliSegmentedControl(
-                            role = Role.Tab,
-                            options = videoTabs,
-                            selected = stackedSelectedTab,
-                            onSelect = onSelectTab,
-                            modifier = Modifier.weight(1f),
-                            backdropColor = colors.canvas
-                        )
-                        if (compactHeader && hasMultiPages) {
-                            MultiPageChip(label = multiPageLabel, onClick = onOpenMultiPagePicker)
-                        }
-                    }
-                }
-
-                if (!playerError.isNullOrBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(colors.warnSoft)
-                            .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
-                            .testTag("reader_player_error")
-                    ) {
-                        Text(
-                            text = playerError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.warn
-                        )
-                    }
-                }
-
-                Box(
+            if (shareFocusChatMode) {
+                ShareFocusChatHeaderBar(
+                    onClose = onExitVideo,
+                    autoRead = autoRead,
+                    hasMultiPages = hasMultiPages && !compactHeader,
+                    multiPageLabel = multiPageLabel,
+                    canOpenDetails = activeClip != null,
+                    sheetIsFullscreen = sheetIsFullscreen,
+                    showHistory = sheetIsFullscreen && !compactHeader,
+                    onOpenMultiPagePicker = onOpenMultiPagePicker,
+                    onOpenConversationHistory = onOpenConversationHistory,
+                    onToggleSheetFullscreen = onToggleSheetFullscreen,
+                    onTransferToMain = onTransferToMain,
+                    applyStatusBarPadding = applySystemInsets
+                )
+            } else if (!isWide) {
+                VideoReaderTopBar(
+                    selected = stackedSelectedTab,
+                    enabled = activeClip != null,
+                    leading = { ConversationHistoryButton(onOpenConversationHistory) },
+                    onSelectTab = onSelectTab,
+                    trailing = { showLabel ->
+                        OpenVideoLink(activeClip != null, showLabel) { onJumpToBilibili(null) }
+                    },
+                    trailingLabel = "去 B 站",
+                    modifier = if (applySystemInsets) Modifier.safeTopPadding() else Modifier
+                )
+            } else {
+                UnifiedChatTopBar(
+                    onOpenHistory = onOpenConversationHistory,
+                    onNewConversation = onExitVideo,
+                    autoRead = autoRead,
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .let { if (applySystemInsets) it.imePadding() else it }
+                        .then(if (applySystemInsets) Modifier.safeTopPadding() else Modifier)
+                        .testTag("reader_top_bar")
                 ) {
-                    when {
-                        loadingVideo && activeClip == null -> {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(24.dp),
-                                        strokeWidth = 2.dp,
-                                        color = colors.accent
-                                    )
-                                    Text(
-                                        text = "正在加载视频信息...",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textSecondary
-                                    )
-                                }
-                            }
-                        }
-                        loadError != null && activeClip == null -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(bottom = LocalBottomOverlayPadding.current)
-                                    .padding(BiliScriptTheme.pageGutter),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = loadError,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.warn
-                                    )
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                                    BiliPrimaryButton(
-                                        text = "重新加载",
-                                        onClick = onRetryLoad
-                                    )
-                                }
-                            }
-                        }
-                        activeClip != null -> key(activeClip.clipKey) {
-                            CompositionLocalProvider(
-                                LocalBiliScriptColors provides readerColors,
-                                LocalCompactVideoReader provides compactReader
-                            ) {
-                                ReaderPanes(
-                                    wide = isWide,
-                                    short = isUltraShort,
-                                    selected = stackedSelectedTab,
-                                    hinge = if (span) foldStart to foldWidth else null,
-                                    splitFraction = splitFraction,
-                                    onSplitFractionChange = { next ->
-                                        splitFraction = next
-                                        onSplitFractionChange(next)
-                                    },
-                                    subtitlesContent = subtitlesContent,
-                                    chatContent = chatContent
-                                )
-                            }
-                        }
+                    OpenVideoLink(enabled = activeClip != null) { onJumpToBilibili(null) }
+                }
+            }
+            if (!isWide && shareFocusChatMode) {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.related)
+                        .testTag("reader_stacked_tab_bar"),
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (compactHeader && sheetIsFullscreen) {
+                        ShareHistoryButton(activeClip != null, onOpenConversationHistory)
+                    }
+                    BiliSegmentedControl(
+                        role = Role.Tab,
+                        options = videoTabs,
+                        selected = stackedSelectedTab,
+                        onSelect = onSelectTab,
+                        modifier = Modifier.weight(1f),
+                        backdropColor = colors.canvas
+                    )
+                    if (compactHeader && hasMultiPages) {
+                        MultiPageChip(label = multiPageLabel, onClick = onOpenMultiPagePicker)
                     }
                 }
             }
-            autoRead.Feedback()
         }
-    }
+    )
 }
 
 @Composable
@@ -889,70 +740,6 @@ private fun SheetFullscreenOrTransferButton(
 }
 
 @Composable
-private fun VideoReaderTopBar(
-    selected: String,
-    enabled: Boolean,
-    onOpenHistory: () -> Unit,
-    onSelectTab: (String) -> Unit,
-    onOpenVideo: () -> Unit,
-    modifier: Modifier
-) {
-    BoxWithConstraints(
-        modifier.fillMaxWidth()
-            .padding(horizontal = BiliScriptSpacing.related)
-            .testTag("reader_top_bar")
-    ) {
-        val textWidth = rememberTextMeasurer().measure("去 B 站", MaterialTheme.typography.labelLarge).size.width
-        val linkWidth = with(LocalDensity.current) { textWidth.toDp() } + 18.dp + BiliScriptSpacing.related
-        val minTabsWidth = BiliScriptTouchMin * 2 + BiliScriptSpacing.item
-        val showLabel = maxWidth >= linkWidth * 2 + minTabsWidth
-        val side = if (showLabel) linkWidth else BiliScriptTouchMin
-        val tabsWidth = (maxWidth - side * 2).coerceIn(0.dp, 168.dp)
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = BiliScriptSpacing.detail),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.weight(1f)) { ConversationHistoryButton(onOpenHistory) }
-            ReaderSegments(
-                options = videoTabs,
-                selected = selected,
-                onSelect = onSelectTab,
-                enabled = enabled,
-                role = Role.Tab,
-                modifier = Modifier.width(tabsWidth).testTag("reader_video_tabs")
-            )
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                OpenVideoLink(enabled, showLabel, onOpenVideo)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun <T> ReaderSegments(
-    options: List<BiliSegmentOption<T>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    enabled: Boolean,
-    role: Role,
-    modifier: Modifier
-) {
-    val colors = BiliScriptTheme.colors
-    val light = !colors.isEditorial && !colors.isDark
-    val track = colors.surface2
-    BiliSegmentedControl(
-        options = options,
-        selected = selected,
-        onSelect = onSelect,
-        enabled = enabled,
-        role = role,
-        modifier = modifier.background(track, CircleShape),
-        backdropColor = track,
-        indicatorColor = if (light) colors.card else colors.accentSoft
-    )
-}
-
-@Composable
 private fun OpenVideoLink(enabled: Boolean, showLabel: Boolean = true, onClick: () -> Unit) {
     val colors = BiliScriptTheme.colors
     val tint = if (enabled) colors.textSecondary else colors.textFaint
@@ -1009,132 +796,5 @@ private fun MultiPageChip(
                 modifier = Modifier.size(16.dp)
             )
         }
-    }
-}
-
-private val MinReaderPane = 272.dp
-
-@Composable
-private fun ReaderPanes(
-    wide: Boolean,
-    short: Boolean,
-    selected: String,
-    hinge: Pair<Dp, Dp>?,
-    splitFraction: Float,
-    onSplitFractionChange: (Float) -> Unit,
-    subtitlesContent: @Composable () -> Unit,
-    chatContent: @Composable () -> Unit
-) {
-    val panels = rememberSaveableStateHolder()
-    val layoutTag = when {
-        wide -> "reader_wide_layout"
-        short -> "reader_compact_content"
-        else -> "reader_standard_layout"
-    }
-    BoxWithConstraints(Modifier.fillMaxSize().testTag(layoutTag)) {
-        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        val gap = hinge?.second ?: if (wide) BiliScriptTouchMin else 0.dp
-        val panesWidth = maxWidth - gap
-        val range = (MinReaderPane / panesWidth).coerceIn(WIDE_SPLIT_MIN, 0.5f)
-        val limits = range..(1f - range)
-        val fraction = splitFraction.coerceIn(limits)
-        val subtitleWidth = when {
-            !wide -> maxWidth
-            hinge == null -> panesWidth * fraction
-            rtl -> panesWidth - hinge.first
-            else -> hinge.first
-        }
-        val chatWidth = if (wide) panesWidth - subtitleWidth else maxWidth
-        Row(Modifier.fillMaxSize()) {
-            if (wide || selected == READER_TAB_SUBTITLES) {
-                Box(Modifier.width(subtitleWidth).fillMaxHeight().then(
-                    if (wide) Modifier.testTag("reader_wide_left_pane") else Modifier
-                )) {
-                    CompositionLocalProvider(LocalPageGutter provides BiliScriptSpacing.gutterFor(subtitleWidth)) {
-                        panels.SaveableStateProvider(READER_TAB_SUBTITLES, subtitlesContent)
-                    }
-                }
-            }
-            if (hinge != null) {
-                Spacer(Modifier.width(gap))
-            } else if (wide) {
-                ReaderDivider(panesWidth, fraction, limits, rtl, onSplitFractionChange)
-            }
-            if (wide || selected == READER_TAB_CHAT) {
-                Box(Modifier.weight(1f).fillMaxHeight().then(
-                    if (wide) Modifier.testTag("reader_wide_right_pane") else Modifier
-                )) {
-                    CompositionLocalProvider(LocalPageGutter provides BiliScriptSpacing.gutterFor(chatWidth)) {
-                        panels.SaveableStateProvider(READER_TAB_CHAT, chatContent)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReaderDivider(
-    panesWidth: Dp,
-    fraction: Float,
-    limits: ClosedFloatingPointRange<Float>,
-    rtl: Boolean,
-    onChange: (Float) -> Unit
-) {
-    val colors = BiliScriptTheme.colors
-    val widthPx = with(LocalDensity.current) { panesWidth.toPx() }
-    val direction = if (rtl) -1f else 1f
-    val currentFraction by rememberUpdatedState(fraction)
-    val haptic = LocalHapticFeedback.current
-    val currentChange by rememberUpdatedState(onChange)
-    var focused by remember { mutableStateOf(false) }
-
-    Box(
-        Modifier.width(BiliScriptTouchMin).fillMaxHeight()
-            .pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW))
-            .pointerInput(widthPx, direction) {
-                var live = currentFraction
-                detectHorizontalDragGestures(
-                    onDragStart = { live = currentFraction },
-                    onHorizontalDrag = { change, amount ->
-                        change.consume()
-                        val next = (live + direction * amount / widthPx).coerceIn(limits)
-                        if (next == live) return@detectHorizontalDragGestures
-                        if (next == limits.start || next == limits.endInclusive) {
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        }
-                        live = next
-                        currentChange(live)
-                    }
-                )
-            }
-            .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                val next = when (event.key) {
-                    Key.DirectionLeft -> fraction - direction * 0.05f
-                    Key.DirectionRight -> fraction + direction * 0.05f
-                    else -> return@onKeyEvent false
-                }
-                onChange(next.coerceIn(limits))
-                true
-            }
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .semantics {
-                contentDescription = "调整左右分栏比例"
-                stateDescription = "${(fraction * 100).toInt()}%"
-                progressBarRangeInfo = ProgressBarRangeInfo(fraction, limits)
-                setProgress { next ->
-                    val value = next.coerceIn(limits)
-                    if (value != fraction) onChange(value)
-                    value != fraction
-                }
-            }
-            .testTag("reader_pane_divider"),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(Modifier.width(1.dp).fillMaxHeight().background(if (focused) colors.accent else colors.border))
-        Box(Modifier.width(4.dp).height(32.dp).clip(CircleShape)
-            .background(if (focused) colors.accent else colors.textFaint.copy(alpha = 0.45f)))
     }
 }

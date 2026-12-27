@@ -154,7 +154,8 @@ async function syncMaterialSymbols() {
   const header = new XMLSerializer().serializeToString(notice);
   const main = path.join(rootDir, "apps/android/native/app/src/main");
   const drawable = path.join(main, "res/drawable");
-  const names = new Set();
+  const readerSymbols = ["search", "close", "keyboard_arrow_up", "keyboard_arrow_down"];
+  const names = new Set(readerSymbols);
   for (const file of fs.globSync("java/**/*.kt", { cwd: main })) {
     const source = fs.readFileSync(path.join(main, file), "utf8");
     for (const match of source.matchAll(/\bR\.drawable\.ms_(\w+)/g)) names.add(match[1]);
@@ -175,16 +176,46 @@ async function syncMaterialSymbols() {
     }
     syncFile(file, `${header}\n${xml.trim()}\n`);
   }
+  const vectors = readerSymbols.map((name) => {
+    const xml = fs.readFileSync(path.join(drawable, `ms_${name}.xml`), "utf8");
+    const vector = new JSDOM(xml, { contentType: "text/xml" }).window.document.documentElement;
+    const paths = vector.querySelectorAll("path");
+    const data = paths[0]?.getAttribute("android:pathData");
+    if (!data || paths.length !== 1 || vector.getAttribute("android:viewportWidth") !== "960" ||
+        vector.getAttribute("android:viewportHeight") !== "960") {
+      throw new Error(`请核对共享图标 ms_${name}.xml 的路径和视口。`);
+    }
+    const property = name.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+    return `    val ${property} by lazy { symbol("${name}", "${data}") }`;
+  });
+  syncFile(path.join(rootDir, "packages/mobile-ui/src/commonMain/kotlin/com/biliscript/mobile/theme/ReaderIcons.generated.kt"),
+    `package com.biliscript.mobile.theme
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.dp
+
+// Google Material Symbols ${revision}, Apache-2.0
+internal object ReaderIcons {
+${vectors.join("\n")}
+
+    private fun symbol(name: String, data: String) =
+        ImageVector.Builder(name, 24.dp, 24.dp, 960f, 960f)
+            .addPath(PathParser().parsePathString(data).toNodes(), fill = SolidColor(Color.Black))
+            .build()
+}
+`);
 }
 
 function syncFile(file, expected) {
+  if (fs.existsSync(file) && fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n") === expected) return;
   if (!checkOnly) {
     fs.writeFileSync(file, expected, "utf8");
     return;
   }
-  if (!fs.existsSync(file) || fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n") !== expected) {
-    throw new Error(`${path.relative(rootDir, file)} is out of sync. Run pnpm icons:sync.`);
-  }
+  throw new Error(`${path.relative(rootDir, file)} is out of sync. Run pnpm icons:sync.`);
 }
 
 syncFile(path.join(uiDir, "player-icons.generated.ts"), `export const PLAYER_ICON_PATHS = {

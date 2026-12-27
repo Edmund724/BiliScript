@@ -72,24 +72,24 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.home.VideoCoverThumbnail
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalOpenInReader
-import com.biliscript.android.ui.navigation.formatTimestampSeconds
+import com.biliscript.mobile.reader.formatTimestampSeconds
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
-import com.biliscript.android.ui.theme.BiliInputField
+import com.biliscript.mobile.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliLazyVerticalGrid
-import com.biliscript.android.ui.theme.BiliPrimaryButton
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliPrimaryButton
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSecondaryButton
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
+import com.biliscript.mobile.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.BiliStatusDot
+import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSubpageScaffold
-import com.biliscript.android.ui.theme.BiliSurfaceCard
-import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.BiliSurfaceCard
+import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.fullWidthItem
-import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.mobile.theme.tabularNumberStyle
 
 internal fun folderQueryIdentifier(folder: PersonalFolderItem): String = when (folder.kind) {
     "collected_season" -> "https://space.bilibili.com/favlist?season_id=${folder.seasonId ?: folder.id}"

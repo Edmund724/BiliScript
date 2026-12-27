@@ -22,9 +22,9 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.me.WatchHistoryScreen
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.BiliLazyColumn
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.BiliSecondaryButton
 
 @Composable
 internal fun QuickCompanionContent(

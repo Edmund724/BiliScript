@@ -64,11 +64,11 @@ import com.biliscript.android.ui.navigation.SyncSystemBars
 import com.biliscript.android.ui.reader.applyResponsiveOrientation
 import com.biliscript.android.ui.theme.avoidWindowFold
 import com.biliscript.android.ui.theme.BiliConfirmDialog
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliTouchIconButton
 import org.json.JSONArray
 
 internal const val EXTRA_THEME_MODE = "com.biliscript.android.EXTRA_THEME_MODE"

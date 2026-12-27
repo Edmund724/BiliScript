@@ -53,10 +53,10 @@ import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.richmedia.splitRichMediaSegments
 import com.biliscript.android.ui.richmedia.toRichMediaThemeSnapshot
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTypography
-import com.biliscript.android.ui.theme.EditorialLightColors
-import com.biliscript.android.ui.theme.FlymeDarkColors
-import com.biliscript.android.ui.theme.FlymeLightColors
+import com.biliscript.mobile.theme.BiliScriptTypography
+import com.biliscript.mobile.theme.EditorialLightColors
+import com.biliscript.mobile.theme.FlymeDarkColors
+import com.biliscript.mobile.theme.FlymeLightColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers

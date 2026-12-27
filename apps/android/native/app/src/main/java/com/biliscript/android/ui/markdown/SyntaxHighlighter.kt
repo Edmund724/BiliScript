@@ -5,8 +5,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.withStyle
-import com.biliscript.android.ui.theme.BiliScriptColors
-import com.biliscript.android.ui.theme.BiliType
+import com.biliscript.mobile.theme.BiliScriptColors
+import com.biliscript.mobile.theme.BiliType
 
 internal enum class CodeSyntaxLanguage {
     KOTLIN,

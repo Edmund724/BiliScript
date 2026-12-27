@@ -13,7 +13,7 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.ReaderRoute
-import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderWorkspaceController
 import com.biliscript.android.ui.reader.ReaderWorkspaceUiState
 import com.biliscript.android.ui.reader.SubtitlePanel

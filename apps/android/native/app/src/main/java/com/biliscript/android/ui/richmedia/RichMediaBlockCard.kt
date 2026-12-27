@@ -42,16 +42,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.ui.SourceCopyButton
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.mobile.theme.BiliStatusDot
+import com.biliscript.mobile.theme.BiliStatusTone
+import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
-import com.biliscript.android.ui.theme.cardRadius
-import com.biliscript.android.ui.theme.codeTextStyle
+import com.biliscript.mobile.theme.cardRadius
+import com.biliscript.mobile.theme.codeTextStyle
 
 const val TAG_RICH_MEDIA_SKELETON = "rich_media_skeleton"
 const val TAG_RICH_MEDIA_IMAGE = "rich_media_image"

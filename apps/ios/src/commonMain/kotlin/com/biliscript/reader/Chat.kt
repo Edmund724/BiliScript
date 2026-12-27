@@ -2,20 +2,19 @@ package com.biliscript.reader
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.biliscript.mobile.reader.formatTimestampSeconds
+import com.biliscript.mobile.theme.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 
@@ -25,7 +24,7 @@ internal class ChatState(
     val track: Transcript
 ) {
     val turns = mutableStateListOf<Turn>()
-    val draft = TextFieldState()
+    var draft by mutableStateOf("")
     val scroll = ScrollState(0)
     var error by mutableStateOf<String?>(null)
         private set
@@ -42,7 +41,7 @@ internal class ChatState(
         turns.add(Turn(question,at))
         busy = true
         error = null
-        draft.clearText()
+        draft = ""
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val events = Channel<String>(Channel.UNLIMITED)
             val stream = launch {
@@ -70,65 +69,109 @@ internal class ChatState(
 }
 
 @Composable
-internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier) {
-    LaunchedEffect(scroll.maxValue,track) { scroll.scrollTo(scroll.maxValue) }
-    Column(modifier.fillMaxHeight().background(Color(0xfff8faff)).padding(horizontal = if (compact) 16.dp else 24.dp)) {
-        Row(Modifier.height(if (compact) 56.dp else 76.dp).fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-            Text(if (track.code == "zh") "中文字幕" else "英文字幕",Modifier.weight(1f),fontSize = 19.sp,fontWeight = FontWeight.Bold)
-            if (busy || !compact) {
-                Text(if (busy) "接收中…" else "离线样本",Modifier.testTag("state"),
-                    color = if (busy) blue else muted,fontSize = 13.sp)
-            }
+internal fun ChatState.Chat(selected: Int) {
+    val colors = BiliScriptTheme.colors
+    val gutter = BiliScriptTheme.pageGutter
+    val time = formatTimestampSeconds(track.cues[selected].from)
+    LaunchedEffect(scroll.maxValue, track) { scroll.scrollTo(scroll.maxValue) }
+    Column(Modifier.fillMaxSize().padding(horizontal = gutter)) {
+        Row(
+            Modifier.heightIn(min = BiliScriptTouchMin).fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                if (track.code == "zh") "中文字幕" else "英文字幕",
+                Modifier.weight(1f),
+                style = BiliScriptTheme.typography.listTitle,
+                color = colors.textPrimary
+            )
+            BiliStatusDot(
+                if (busy) "接收中…" else "离线样本",
+                tone = if (busy) BiliStatusTone.ACCENT else BiliStatusTone.NEUTRAL,
+                modifier = Modifier.testTag("state")
+            )
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
+        ) {
             if (turns.isEmpty()) {
-                Text("输入关键词查找原文，或查看所选字幕的上下文。回答来自离线样本。",color = muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Action("查找 AI","example",true) { ask("查找 AI",selected) }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+                ) {
+                    BiliSecondaryButton("查找 AI", { ask("查找 AI", selected) }, Modifier.testTag("example"))
                     val example = if (track.code == "zh") "幻觉" else "hallucination"
-                    Action("查找 " + example,"topic",true) { ask(example,selected) }
+                    BiliSecondaryButton("查找 $example", { ask(example, selected) }, Modifier.testTag("topic"))
                 }
             }
-            turns.forEachIndexed { i,turn ->
-                Text(turn.question,Modifier.align(Alignment.End).background(tint,radius)
-                    .padding(horizontal = 16.dp,vertical = 10.dp),color = Color(0xff183e79))
+            turns.forEachIndexed { i, turn ->
+                Text(
+                    turn.question,
+                    Modifier.align(Alignment.End).background(colors.accentSoft, MaterialTheme.shapes.large)
+                        .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.textPrimary
+                )
                 if (turn.answer.isNotEmpty()) {
                     SelectionContainer {
-                        Text(turn.answer,Modifier.testTag("answer-" + i).fillMaxWidth(),lineHeight = 25.sp)
+                        Text(
+                            turn.answer, Modifier.testTag("answer-$i").fillMaxWidth(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.textPrimary
+                        )
                     }
                 }
                 if (turn.stopped) {
-                    Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("已停止",color = muted,fontSize = 13.sp)
-                        Action("重试","retry-" + i,!busy) { ask(turn.question,turn.index) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
+                    ) {
+                        Text("已停止", style = BiliScriptTheme.typography.supportingText, color = colors.textSecondary)
+                        BiliSecondaryButton("重试", { ask(turn.question, turn.index) }, Modifier.testTag("retry-$i"), enabled = !busy)
                     }
                 }
             }
-            error?.let { Text(it,color = MaterialTheme.colorScheme.error) }
+            error?.let { Text(it, color = colors.danger) }
         }
-        Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
-            Text("已选 " + clock(track.cues[selected].start),Modifier.weight(1f).testTag("selected"),
-                fontSize = 13.sp,color = muted,style = LocalTextStyle.current.merge(numbers))
-            Text("查看上下文",Modifier.testTag("context").clickable(enabled = !busy,role = Role.Button) {
-                ask("查看 " + clock(track.cues[selected].start) + " 附近的字幕",selected)
-            }.padding(vertical = 12.dp),fontSize = 14.sp,color = if (busy) muted else blue)
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = BiliScriptSpacing.related),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "已选 $time", Modifier.weight(1f).testTag("selected"),
+                style = tabularNumberStyle(BiliScriptTheme.typography.listMetadata),
+                color = colors.textSecondary
+            )
+            BiliSecondaryButton(
+                "查看上下文", { ask("查看 $time 附近的字幕", selected) },
+                Modifier.testTag("context"), enabled = !busy, minHeight = BiliScriptTouchMin
+            )
         }
-        Row(Modifier.fillMaxWidth().background(Color.White,radius).border(1.dp,stroke,radius)
-            .padding(start = 16.dp,top = 8.dp,bottom = 8.dp,end = 8.dp),verticalAlignment = Alignment.CenterVertically) {
-            Input(draft,"输入字幕关键词",Modifier.weight(1f).testTag("question")) { ask(draft.text.toString(),selected) }
-            Spacer(Modifier.width(8.dp))
-            if (busy) Action("停止","stop",true,primary = true) { stop() }
-            else Action("发送","send",draft.text.isNotBlank(),primary = true) { ask(draft.text.toString(),selected) }
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = BiliScriptSpacing.item),
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BiliInputField(
+                value = draft,
+                onValueChange = { draft = it },
+                placeholder = "输入字幕关键词",
+                inputTestTag = "question",
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                onKeyboardAction = { ask(draft, selected) },
+                modifier = Modifier.weight(1f).onPreviewKeyEvent {
+                    if (it.key == Key.Enter && it.type == KeyEventType.KeyDown && !it.isShiftPressed) {
+                        ask(draft, selected)
+                        true
+                    } else false
+                }
+            )
+            if (busy) {
+                BiliSecondaryButton("停止", ::stop, Modifier.testTag("stop"))
+            } else {
+                BiliPrimaryButton("发送", { ask(draft, selected) }, Modifier.testTag("send"), enabled = draft.isNotBlank())
+            }
         }
-        Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
     }
-}
-
-@Composable
-private fun Action(label: String, tag: String, enabled: Boolean, primary: Boolean = false, click: () -> Unit) {
-    val bg = if (primary && enabled) blue else if (enabled) tint else shade
-    val fg = if (!enabled) muted else if (primary) Color.White else blue
-    Text(label,Modifier.testTag(tag).clip(radius).background(bg)
-        .clickable(enabled = enabled,role = Role.Button,onClick = click).padding(horizontal = 16.dp,vertical = 12.dp),
-        fontSize = 14.sp,color = fg,fontWeight = FontWeight.Medium)
 }

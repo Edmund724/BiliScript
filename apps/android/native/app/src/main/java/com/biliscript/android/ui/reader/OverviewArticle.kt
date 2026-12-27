@@ -53,22 +53,22 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
-import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
 import com.biliscript.android.ui.richmedia.RichMediaSegment
 import com.biliscript.android.ui.richmedia.INLINE_MATH_TAG
 import com.biliscript.android.ui.richmedia.MathText
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.richmedia.splitRichMediaSegments
-import com.biliscript.android.ui.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.readingBody
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliType
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
-import com.biliscript.android.ui.theme.tabularNumberStyle
 import com.biliscript.android.ui.widgets.parseClockSeconds
+import com.biliscript.mobile.reader.formatTimestampSeconds
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliType
+import com.biliscript.mobile.theme.readingBody
+import com.biliscript.mobile.theme.tabularNumberStyle
 import java.time.LocalDate
 
 @Composable

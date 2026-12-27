@@ -22,7 +22,7 @@ import android.widget.TextView
 import androidx.compose.ui.graphics.toArgb
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
-import com.biliscript.android.ui.theme.resolveBiliScriptColors
+import com.biliscript.mobile.theme.resolveBiliScriptColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 

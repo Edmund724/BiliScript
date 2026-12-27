@@ -45,29 +45,9 @@ internal data class TranslationLanguageView(
     val effectiveTarget: String
 )
 
-internal enum class ReaderThemeMode(val wireValue: String) {
-    SYSTEM("system"),
-    LIGHT("light"),
-    DARK("dark");
-
-    companion object {
-        fun fromWire(value: String?): ReaderThemeMode = when (value) {
-            "light" -> LIGHT
-            "dark" -> DARK
-            else -> SYSTEM
-        }
-    }
-}
-
-internal enum class ReaderPalette(val wireValue: String) {
-    FLYME("flyme"),
-    EDITORIAL("editorial");
-
-    companion object {
-        fun fromWire(value: String?): ReaderPalette =
-            if (value == "editorial") EDITORIAL else FLYME
-    }
-}
+internal typealias ReaderThemeMode = com.biliscript.mobile.theme.ReaderThemeMode
+internal typealias ReaderPalette = com.biliscript.mobile.theme.ReaderPalette
+internal typealias ReaderFontScale = com.biliscript.mobile.theme.ReaderFontScale
 
 internal enum class ProviderFamily(val wireValue: String) {
     AI("ai"),
@@ -81,11 +61,6 @@ internal enum class ProviderFamily(val wireValue: String) {
             else -> AI
         }
     }
-}
-
-internal object ReaderFontScale {
-    const val DEFAULT = 100
-    val range = 70..130
 }
 
 @Immutable

@@ -39,19 +39,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ReaderFontScale
-import com.biliscript.android.ui.theme.readerPaletteOptions
+import com.biliscript.mobile.theme.readerPaletteOptions
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliSectionHeader
-import com.biliscript.android.ui.theme.BiliSegmentOption
-import com.biliscript.android.ui.theme.BiliSegmentedControl
+import com.biliscript.mobile.theme.BiliSegmentOption
+import com.biliscript.mobile.theme.BiliSegmentedControl
 import com.biliscript.android.ui.theme.BiliSubpageScaffold
-import com.biliscript.android.ui.theme.BiliSurfaceCard
-import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.mobile.theme.BiliSurfaceCard
+import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 

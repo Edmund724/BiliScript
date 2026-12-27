@@ -13,7 +13,7 @@ import kotlinx.serialization.json.*
 
 fun asset(name: String) = File("sample",name).readText()
 
-internal class DesktopSession(nextFrame: suspend () -> Unit) : AutoCloseable {
+internal class DesktopSession(nextFrame: suspend (Int) -> Unit) : AutoCloseable {
     private val dispatcher = Executors.newSingleThreadExecutor { job ->
         Thread(job, "BiliScript-QuickJS").apply { isDaemon = true }
     }.asCoroutineDispatcher()

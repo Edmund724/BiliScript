@@ -24,7 +24,7 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
-import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.reader.SubtitlePanel
 import com.biliscript.android.ui.theme.BiliScriptTheme

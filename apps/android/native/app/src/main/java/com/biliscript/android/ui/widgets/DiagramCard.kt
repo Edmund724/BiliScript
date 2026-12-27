@@ -27,13 +27,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.biliscript.android.R
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
-import com.biliscript.android.ui.theme.cardRadius
-import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.mobile.theme.cardRadius
+import com.biliscript.mobile.theme.tabularNumberStyle
 
 @Composable
 internal fun DiagramCard(title: String, content: @Composable (expanded: Boolean) -> Unit) {

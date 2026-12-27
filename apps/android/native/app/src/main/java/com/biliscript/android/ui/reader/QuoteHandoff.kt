@@ -4,7 +4,7 @@ import android.net.Uri
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
-import com.biliscript.android.ui.navigation.formatTimestampSeconds
+import com.biliscript.mobile.reader.formatTimestampSeconds
 import kotlin.math.floor
 
 @Immutable

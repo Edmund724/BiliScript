@@ -44,16 +44,16 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.OverviewChapter
-import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.theme.BiliConfirmDialog
-import com.biliscript.android.ui.theme.BiliPrimaryButton
-import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSectionHeader
-import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
-import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.mobile.reader.formatTimestampSeconds
+import com.biliscript.mobile.theme.BiliPrimaryButton
+import com.biliscript.mobile.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlinx.coroutines.flow.StateFlow
 
 private const val SUMMARY_LINES = 3

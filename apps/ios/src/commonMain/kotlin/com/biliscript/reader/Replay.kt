@@ -2,6 +2,7 @@
 
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.formatTimestampSeconds
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
@@ -12,15 +13,15 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
 // 首个 SSE 事件由两个字节块组成。等待 HTTP 取消信号，避免 UI 测试依赖模拟器速度。
-internal fun pauseAfterFirstEvent(): suspend () -> Unit {
+internal fun pauseAfterFirstEvent(): suspend (Int) -> Unit {
     var delivered = 0
-    return { if (delivered++ == 2) awaitCancellation() }
+    return { reply -> if (reply == 1 && delivered++ == 2) awaitCancellation() }
 }
 
 /** 用确定的应答代替视频站和推理服务。只在宿主 HTTP 接口分块，SSE 由现有 worker 解析。 */
 internal class Replay(
     private val asset: (String) -> String,
-    private val nextFrame: suspend () -> Unit
+    private val nextFrame: suspend (reply: Int) -> Unit
 ) {
     private val meta = asset("meta.json").asObject()
     val bvid = meta.string("sampleBvid")
@@ -46,10 +47,11 @@ internal class Replay(
             }
         }
     }
-    private class Response(val chunks: ArrayDeque<ByteArray>, val stream: Boolean) {
+    private class Response(val chunks: ArrayDeque<ByteArray>, val replyNumber: Int?) {
         val closed = CompletableDeferred<Unit>()
     }
     private var serial = 0
+    private var replyNumber = 0
     private val requests = mutableMapOf<String,Response>()
     private var answer = ""
     private var trackCode = ""
@@ -57,7 +59,7 @@ internal class Replay(
         private set
     var interrupted = 0
         private set
-    val streaming get() = requests.values.any { it.stream && it.chunks.isNotEmpty() }
+    val streaming get() = requests.values.any { it.replyNumber != null && it.chunks.isNotEmpty() }
     val idle get() = requests.isEmpty()
 
     fun loadSource() = asset("biliscript-core.js")
@@ -77,10 +79,10 @@ internal class Replay(
             cues.withIndex().filter { it.index in index - 1..index + 1 }
         } else matches.take(3)
         val intro = if (matches.isEmpty()) {
-            "以下是 " + clock(cues[index].start) + " 附近的原文。"
+            "以下是 " + formatTimestampSeconds(cues[index].from) + " 附近的原文。"
         } else "这条字幕轨中有 " + matches.size + " 个阅读段包含「" + query + "」。"
         answer = intro + "\n\n" + sample.joinToString("\n\n") {
-            clock(it.value.start) + "  " + it.value.text
+            formatTimestampSeconds(it.value.from) + "  " + it.value.content
         }
     }
 
@@ -102,7 +104,7 @@ internal class Replay(
             chunks.add(data.copyOfRange(cut,data.size))
         }
         chunks.add("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".encodeToByteArray())
-        return Response(chunks,true)
+        return Response(chunks, ++replyNumber)
     }
 
     private fun video(url: String): Response {
@@ -114,7 +116,7 @@ internal class Replay(
             "walkthrough-fixture/" in path -> bodies.getValue(path.substringAfterLast("/").removeSuffix(".json")).toString()
             else -> """{"code":-404}"""
         }
-        return Response(ArrayDeque(listOf(data.encodeToByteArray())),false)
+        return Response(ArrayDeque(listOf(data.encodeToByteArray())), null)
     }
 
     fun bind(js: QuickJs) {
@@ -126,13 +128,13 @@ internal class Replay(
             buildJsonObject {
                 put("url",url)
                 put("status",200)
-                putJsonObject("headers") { put("content-type", if (reply.stream) "text/event-stream" else "application/json") }
+                putJsonObject("headers") { put("content-type", if (reply.replyNumber != null) "text/event-stream" else "application/json") }
             }.toString()
         }
         js.asyncFunction("__httpRead") { args ->
             val call = requests[args[0] as String] ?: return@asyncFunction null
-            if (call.stream && call.chunks.isNotEmpty()) coroutineScope {
-                val pacing = launch { nextFrame() }
+            if (call.replyNumber != null && call.chunks.isNotEmpty()) coroutineScope {
+                val pacing = launch { nextFrame(call.replyNumber) }
                 val signal = launch { call.closed.await(); pacing.cancel() }
                 pacing.join()
                 signal.cancel()
@@ -142,7 +144,7 @@ internal class Replay(
         js.function("__httpCancel") { args ->
             val call = requests.remove(args[0] as String)
             if (call != null) {
-                if (call.stream && call.chunks.isNotEmpty()) interrupted++
+                if (call.replyNumber != null && call.chunks.isNotEmpty()) interrupted++
                 call.closed.complete(Unit)
             }
             Unit

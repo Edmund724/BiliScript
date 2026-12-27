@@ -1,6 +1,6 @@
 # BiliScript iOS 字幕阅读器
 
-工程使用 Compose Multiplatform 和 QuickJS，提供中英文字幕切换、搜索、上下文摘录、流式对话、停止和重试。手机宽度下切换字幕与对话时保留当前选择和进行中的请求。
+工程使用 [共享移动界面](../../packages/mobile-ui/) 和 QuickJS，提供中英文字幕切换、搜索、上下文摘录、流式对话、停止和重试。明暗模式跟随系统。手机顶栏切换对话、字幕和语言，宽屏可拖动分栏。搜索在原列表中定位匹配项，切页保留选中字幕、草稿和正在接收的回答。
 
 当前运行离线样本。程序从应用资源加载与 Android 同源的 `biliscript-core.js`，调用 `prepareOpen`、`loadSubtitles`、`generate` 和 `abortGeneration`。宿主在内存提供合成字幕、存储和分块的 OpenAI 格式 SSE 应答。回答是关键词匹配和原文摘录。应用不连接 B 站或模型服务，无需 Cookie、模型密钥和 Apple 签名材料。
 
@@ -33,11 +33,11 @@ Set-Location apps/ios
 ```
 
 - `compileKotlinIosArm64` 和 `compileKotlinIosSimulatorArm64` 生成 Kotlin/Native KLIB。链接、Swift 编译、系统分词、键盘和真机表现仍需在 Apple 环境验证。
-- `desktopTest` 在 JVM 上执行 QuickJS 和 Compose 界面测试。报告写入 `build/reports/tests/desktopTest/index.html`。手机宽度的离屏截图为 `build/phone-reader.png` 和 `build/phone-chat.png`。执行 `.\gradlew.bat previewReader` 可打开交互窗口。
+- `desktopTest` 在 JVM 上执行 QuickJS 和 Compose 界面测试。报告写入 `build/reports/tests/desktopTest/index.html`。七张配色、字号与分栏截图写入 `build/reports/reader-screenshots/`，与 Android 的同名场景对照。另有手机检索和流式对话截图 `build/phone-reader.png`、`build/phone-chat.png`、`build/reader.png` 和 `build/partial.png`。执行 `.\gradlew.bat previewReader` 可打开交互窗口。
 
 ## 目录
 
-- `src/commonMain` 包含界面、QuickJS 串行求值、流式事件处理、UTF-8 分块解码、内存存储及样本应答。
+- `src/commonMain` 负责将共享阅读器连接到离线样本，管理分轨对话、QuickJS 串行求值、流式事件、UTF-8 分块解码和内存存储。
 - `src/iosMain` 提供 UIKit 入口、应用包资源读取、Foundation URL 解析和 Apple 分词器。
 - `iosApp` 负责 SwiftUI 入口、Xcode 工程和界面验收。
 - `src/desktopMain` 与 `src/desktopTest` 用于 Windows 预览和回归。

@@ -25,8 +25,8 @@ import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.WatchHistoryCursor
 import com.biliscript.android.model.WatchHistoryItem
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.theme.BiliEmptyStateText
-import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliEmptyStateText
+import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.fullWidthItem
 import kotlinx.coroutines.launch

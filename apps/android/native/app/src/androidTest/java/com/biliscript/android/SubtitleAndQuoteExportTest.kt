@@ -62,8 +62,8 @@ import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
 import com.biliscript.android.ui.navigation.ReaderRoute
-import com.biliscript.android.ui.reader.READER_TAB_CHAT
-import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.mobile.reader.READER_TAB_CHAT
+import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.SubtitlePanel
@@ -71,10 +71,10 @@ import com.biliscript.android.ui.reader.SubtitleQuoteDraft
 import com.biliscript.android.ui.reader.buildTimestampedBilibiliUrl
 import com.biliscript.android.ui.reader.indexSubtitleHighlights
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.EditorialDarkColors
-import com.biliscript.android.ui.theme.EditorialLightColors
-import com.biliscript.android.ui.theme.FlymeDarkColors
-import com.biliscript.android.ui.theme.FlymeLightColors
+import com.biliscript.mobile.theme.EditorialDarkColors
+import com.biliscript.mobile.theme.EditorialLightColors
+import com.biliscript.mobile.theme.FlymeDarkColors
+import com.biliscript.mobile.theme.FlymeLightColors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch

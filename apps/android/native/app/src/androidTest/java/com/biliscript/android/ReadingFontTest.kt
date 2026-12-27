@@ -19,8 +19,8 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.settings.ReadingFontSettings
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliType
-import com.biliscript.android.ui.theme.withReadingFont
+import com.biliscript.mobile.theme.BiliType
+import com.biliscript.mobile.theme.withReadingFont
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.security.MessageDigest
