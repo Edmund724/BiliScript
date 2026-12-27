@@ -78,6 +78,16 @@ class ReadingStateTest {
         }
     }
 
+    @Test fun chapterUsesFirstStartInTheSameSecondWithoutChangingResumePosition() {
+        assertEquals(1, en.chapterIndex(9.0))
+        assertEquals(0, en.indexAt(9.0))
+        assertEquals(0, en.chapterIndex(5.0))
+        assertEquals(1, en.chapterIndex(20.0))
+        val reading = ReadingState(archive, video)
+        reading.select(en, en.chapterIndex(9.0))
+        assertEquals(9.25, progress, 0.0)
+    }
+
     @Test fun missingCueDoesNotMoveProgressOrEarlierTurns() {
         val turns = listOf(Turn("追问", 9.25, stopped = true))
         ReadingState(archive, video).notes(en).save(turns)

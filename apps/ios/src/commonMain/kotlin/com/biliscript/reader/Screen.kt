@@ -192,7 +192,7 @@ private fun Workspace(
                 if (!loading && page == Page.Summary) {
                     key(track) {
                         chat.Summary(Modifier.weight(0.44f), jump = { seconds ->
-                            val index = track.indexAt(seconds)
+                            val index = track.chapterIndex(seconds)
                             reading?.select(track, index)
                             search.clearText()
                             jumpTo = index

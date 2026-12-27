@@ -30,6 +30,15 @@ internal class Overview(val analysis: JsonObject) {
 
 internal fun Transcript.indexAt(seconds: Double) =
     cues.indexOfLast { it.start <= seconds }.coerceAtLeast(0)
+
+internal fun Transcript.chapterIndex(seconds: Double): Int {
+    // 章节时间只有整秒精度，优先匹配这一秒内开始的第一句。
+    val next = cues.indexOfFirst { it.start >= seconds }
+    if (next < 0) return cues.lastIndex
+    if (next == 0 || cues[next].start < seconds.toInt() + 1) return next
+    return if (cues[next - 1].end > seconds) next - 1 else next
+}
+
 internal class SubtitleUnavailable(message: String) : Exception(message)
 
 internal fun List<Cue>.matching(query: String): List<IndexedValue<Cue>> {
