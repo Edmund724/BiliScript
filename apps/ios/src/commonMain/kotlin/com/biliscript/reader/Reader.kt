@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.chat.OverviewFrame
@@ -26,7 +27,9 @@ internal data class Video(
     val url: String,
     val tracks: List<Transcript>,
     val duration: Double,
-    val coverUrl: String = ""
+    val coverUrl: String = "",
+    val pageIndex: Int = 1,
+    val pages: List<VideoPageItem> = emptyList()
 )
 internal typealias Turn = MobileChatTurn
 

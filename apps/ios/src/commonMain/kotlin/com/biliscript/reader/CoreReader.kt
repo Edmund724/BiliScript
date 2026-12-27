@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.OverviewFrame
 import com.dokar.quickjs.QuickJs
@@ -37,7 +38,7 @@ class ChatModel(
 // 公开字幕和转写完成后都从当前 worker 会话读取同一份视频信息。
 private const val VIDEO_METADATA = """
     title:clip.title, author:clip.author || "", url:clip.url, cover:clip.coverUrl || "",
-    duration:clip.videoDuration || 0, page:clip.pageIndex, pages:clip.pageCount
+    duration:clip.videoDuration || 0, page:clip.pageIndex, pageCount:clip.pageCount, pages:session.pages
 """
 
 internal class CoreReader(
@@ -256,7 +257,8 @@ internal class CoreReader(
     }
 
     private fun JsonObject.video(tracks: List<Transcript>): Video {
-        val page = if (getValue("pages").jsonPrimitive.int > 1) " · P" + string("page") else ""
+        val current = getValue("page").jsonPrimitive.int
+        val page = if (getValue("pageCount").jsonPrimitive.int > 1) " · P$current" else ""
         return Video(
             clipKey = clipKey,
             title = string("title") + page,
@@ -264,7 +266,12 @@ internal class CoreReader(
             url = string("url"),
             tracks = tracks,
             duration = getValue("duration").jsonPrimitive.double,
-            coverUrl = string("cover").substringBefore('?').substringBefore('#')
+            coverUrl = string("cover").substringBefore('?').substringBefore('#'),
+            pageIndex = current,
+            pages = getValue("pages").jsonArray.mapIndexed { index, value ->
+                val item = value.jsonObject
+                VideoPageItem(item.string("title"), item.string("input"), pageIndex = index + 1)
+            }
         )
     }
 

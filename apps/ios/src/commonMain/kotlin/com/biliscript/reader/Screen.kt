@@ -3,15 +3,21 @@ package com.biliscript.reader
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.window.Dialog
 import com.biliscript.mobile.chat.ChatCostGuardDialog
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.LocalElapsedRealtime
 import com.biliscript.mobile.chat.LocalStreamBoundaries
 import com.biliscript.mobile.chat.StreamBoundaries
+import com.biliscript.mobile.reader.LocalCompactVideoReader
+import com.biliscript.mobile.reader.MultiPageChip
+import com.biliscript.mobile.reader.MultiPagePickerDialog
+import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.reader.ReaderWorkspace
 import com.biliscript.mobile.reader.rememberSubtitleSelection
@@ -82,6 +88,7 @@ internal fun ReaderApp(
     retained: ReaderSessionState? = null,
     onBack: (() -> Unit)? = null,
     onOpenVideo: (() -> Unit)? = null,
+    onSelectPage: (suspend (VideoPageItem) -> Unit)? = null,
     onModels: (() -> Unit)? = null,
     sendAnki: (suspend (ReaderFile, AnkiAction) -> Unit)? = null,
     export: (suspend (Transcript, String) -> Unit)? = null,
@@ -126,7 +133,7 @@ internal fun ReaderApp(
             ) {
                 val scope = rememberCoroutineScope()
                 val state = retained ?: remember(clip, reader, reading) { ReaderSessionState(clip, reading, scope) }
-                Workspace(reader, state, onBack, onOpenVideo, onModels, export, copy, share)
+                Workspace(reader, state, onBack, onOpenVideo, onSelectPage, onModels, export, copy, share)
             }
         }
     }
@@ -138,6 +145,7 @@ private fun Workspace(
     state: ReaderSessionState,
     onBack: (() -> Unit)?,
     onOpenVideo: (() -> Unit)?,
+    onSelectPage: (suspend (VideoPageItem) -> Unit)?,
     onModels: (() -> Unit)?,
     export: (suspend (Transcript, String) -> Unit)?,
     copy: (String) -> Unit,
@@ -169,6 +177,17 @@ private fun Workspace(
             onConfirm = { prompt.decision.complete(true) },
             onDismiss = { prompt.decision.complete(false) }
         )
+    }
+    var pagesOpen by rememberSaveable(video.clipKey) { mutableStateOf(false) }
+    val pageLabel = if (onSelectPage != null && video.pages.size > 1) {
+        "P${video.pageIndex}/${video.pages.size}"
+    } else null
+    var pageError by remember(video) { mutableStateOf<String?>(null) }
+    if (pagesOpen && onSelectPage != null) {
+        VideoPages(video, onSelectPage, onDismiss = { message ->
+            pagesOpen = false
+            pageError = message
+        })
     }
     var linkFailed by remember(video) { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
@@ -215,6 +234,7 @@ private fun Workspace(
             exportFailed -> BiliStatusDot("导出字幕失败，请重试。", tone = BiliStatusTone.WARN)
             switching -> BiliStatusDot("正在读取字幕…")
             trackError != null -> BiliStatusDot(trackError.orEmpty(), tone = BiliStatusTone.WARN)
+            pageError != null -> BiliStatusDot(pageError.orEmpty(), tone = BiliStatusTone.WARN)
             linkFailed -> BiliStatusDot("无法打开原视频，请检查系统浏览器。", tone = BiliStatusTone.WARN)
             notes?.failed == true -> BiliStatusDot("无法保存本轨记录，请检查本机存储。", tone = BiliStatusTone.WARN)
         }
@@ -223,7 +243,9 @@ private fun Workspace(
         val selectTrack: (String) -> Unit = { code -> scope.launch { switch(code) } }
         BilingualReader(
             clipKey = video.clipKey,
-            title = video.title,
+            title = if (pageLabel == null) video.title else {
+                video.pages.getOrNull(video.pageIndex - 1)?.title?.takeIf { it.isNotBlank() } ?: video.title
+            },
             language = track.code,
             cues = display.cues,
             translated = translated,
@@ -262,10 +284,15 @@ private fun Workspace(
             },
             onBack = onBack,
             onOpenVideo = onOpenVideo?.let { open -> { linkFailed = runCatching(open).isFailure } },
+            wideHeaderAction = pageLabel?.let { label ->
+                { MultiPageChip(label, enabled = idle) { pagesOpen = true } }
+            },
             actions = {
                 translation.Switch(idle)
                 SubtitleActions(
                     translation = translation,
+                    pageLabel = if (LocalCompactVideoReader.current) pageLabel else null,
+                    onOpenPages = { pagesOpen = true },
                     tracks = if (onOpenVideo == null || choices.size < 2) null else SubtitlePicker(
                         choices.map { SettingsOption(it.value, it.label) }, track.code, idle, selectTrack
                     ),
@@ -301,11 +328,51 @@ private fun Workspace(
     }
 }
 
+@Composable
+private fun VideoPages(
+    video: Video, onSelect: suspend (VideoPageItem) -> Unit, onDismiss: (String?) -> Unit
+) {
+    var pending by remember(video.clipKey) { mutableStateOf<VideoPageItem?>(null) }
+    val page = pending
+    if (page == null) {
+        MultiPagePickerDialog(
+            pages = video.pages,
+            currentPageIndex = video.pageIndex,
+            currentCid = 0L,
+            onSelectPage = {
+                if (it.pageIndex == video.pageIndex) onDismiss(null) else pending = it
+            },
+            onDismiss = { onDismiss(null) }
+        )
+        return
+    }
+    LaunchedEffect(page) {
+        try {
+            onSelect(page)
+            onDismiss(null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SubtitleUnavailable) {
+            onDismiss(e.message)
+        } catch (_: Exception) {
+            onDismiss("无法打开 P${page.pageIndex}，请检查网络后重试。")
+        }
+    }
+    Dialog(onDismissRequest = { onDismiss(null) }) {
+        BiliSurfaceCard {
+            BiliStatusDot("正在打开 P${page.pageIndex}…")
+            BiliSecondaryButton("取消", { onDismiss(null) }, Modifier.testTag("reader_multip_cancel"))
+        }
+    }
+}
+
 private val exportFormats = listOf("srt", "vtt", "txt").map { BiliSegmentOption(it, it.uppercase(), "export-$it") }
 
 @Composable
 private fun SubtitleActions(
     translation: TranslationState,
+    pageLabel: String?,
+    onOpenPages: () -> Unit,
     tracks: SubtitlePicker?,
     canTranslate: Boolean,
     onCopy: () -> Unit,
@@ -335,6 +402,17 @@ private fun SubtitleActions(
         tags = SubtitleMenuTags("reader-actions", "export", "share"),
         onOpen = { focus.clearFocus() }
     ) { dismiss ->
+        if (pageLabel != null) {
+            DropdownMenuItem(
+                text = { Text("分 P 选集 · $pageLabel") },
+                modifier = Modifier.testTag("reader_multip_button"),
+                enabled = canExport,
+                onClick = {
+                    dismiss()
+                    onOpenPages()
+                }
+            )
+        }
         ReadingScaleMenu()
         if (onModels != null) {
             DropdownMenuItem(text = { Text("模型设置") }, modifier = Modifier.testTag("reader-models"), onClick = {

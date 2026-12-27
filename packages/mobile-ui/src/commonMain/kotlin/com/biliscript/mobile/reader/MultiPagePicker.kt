@@ -47,15 +47,17 @@ internal data class VideoPageItem(
 @Composable
 internal fun MultiPageChip(
     label: String,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val shape = RoundedCornerShape(BiliScriptRadius.pill)
+    val accent = if (enabled) colors.accent else colors.textFaint
     Surface(
         modifier = Modifier
             .heightIn(min = BiliScriptTouchMin)
             .clip(shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "选择分 P：$label" }
             .testTag("reader_multip_button"),
         shape = shape,
@@ -71,13 +73,13 @@ internal fun MultiPageChip(
             Text(
                 text = label,
                 style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
-                color = colors.accent,
+                color = accent,
                 maxLines = 1
             )
             Icon(
                 imageVector = ReaderIcons.keyboardArrowDown,
                 contentDescription = null,
-                tint = colors.accent,
+                tint = accent,
                 modifier = Modifier.size(16.dp)
             )
         }

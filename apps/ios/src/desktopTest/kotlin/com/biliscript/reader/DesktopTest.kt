@@ -18,12 +18,14 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import com.biliscript.mobile.markdown.MarkdownView
+import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.widgets.LocalWidgetHost
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import java.io.File
+import java.util.concurrent.Executors
 import javax.imageio.ImageIO
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -145,6 +147,101 @@ class DesktopTest {
                 onNodeWithTag("subtitle_track_picker").performClick()
                 onNodeWithTag("track-en").assertIsSelected()
                 runOnIdle { assertEquals(2, launches) }
+            }
+        }
+    }
+
+    private fun twoPartView(url: String): String? {
+        if ("/x/web-interface/view?" !in url) return null
+        val meta = asset("meta.json").asObject()
+        return """{"code":0,"data":{
+            "bvid":"${meta.string("sampleBvid")}","aid":${meta.string("sampleAid")},"title":"双语课程",
+            "owner":{"name":"BiliScript"},"pages":[
+                {"cid":${meta.string("sampleCid")},"page":1,"part":"导论","duration":461},
+                {"cid":${meta.string("sampleCid").toLong() + 1},"page":2,"part":"实例","duration":461}
+            ]}}"""
+    }
+
+    @Test fun workerPagesSwitchFromCompactMenuToWideChip() {
+        val replay = Replay(::asset, fixture = { url, _ -> twoPartView(url) }) { yield() }
+        val source = object : ReaderSource by replay {
+            override var link: String = replay.link
+            override val model: ChatModel? = null
+        }
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val reader = CoreReader(dispatcher, source, ::installPlatform)
+            try {
+                val first = runBlocking { reader.open() }
+                assertEquals(listOf("导论", "实例"), first.pages.map { it.title })
+                runDesktopComposeUiTest(width = 860, height = 790) {
+                    var video by mutableStateOf(first)
+                    var size by mutableStateOf(DpSize(320.dp, 670.dp))
+                    setContent {
+                        Box(Modifier.requiredSize(size)) {
+                            ReaderApp(
+                                reader = reader, prepared = video, copy = {}, fontSizeScale = 130,
+                                onBack = {}, onOpenVideo = {}, onModels = {}, onSelectPage = { page ->
+                                    source.link = page.input
+                                    video = reader.open()
+                                }
+                            )
+                        }
+                    }
+                    onNodeWithTag("reader-actions").performClick()
+                    onNodeWithTag("reader_multip_button").assertIsDisplayed().performClick()
+                    onNodeWithTag("reader_multip_item_2").assertIsDisplayed().performClick()
+                    waitUntil(timeoutMillis = 15_000) { video.pageIndex == 2 }
+                    runOnIdle {
+                        assertNotEquals(first.clipKey, video.clipKey)
+                        assertTrue(video.url.endsWith("?p=2"))
+                        size = DpSize(840.dp, 720.dp)
+                    }
+                    onNodeWithTag("reader_multip_button").assertTextContains("P2/2").performClick()
+                    onNodeWithTag("reader_multip_item_2").performClick()
+                    onNodeWithTag("reader_multip_picker").assertDoesNotExist()
+                    onNodeWithText("实例").assertIsDisplayed()
+                    onNodeWithTag("setup-chat").assertIsDisplayed()
+                    captureReader("tablet-part-two")
+                    onNodeWithTag("reader_multip_button").performClick()
+                    onNodeWithTag("reader_multip_item_1").performClick()
+                    waitUntil(timeoutMillis = 15_000) { video.pageIndex == 1 }
+                    runOnIdle { assertEquals(first.clipKey, video.clipKey) }
+                    onNodeWithTag("reader_multip_button").assertTextContains("P1/2")
+                }
+            } finally {
+                runBlocking { reader.close() }
+            }
+        }
+    }
+
+    @Test fun cancellingOrFailingToOpenAnotherPartLeavesTheCurrentDraftAndSearch() {
+        DesktopSession { yield() }.use { host ->
+            val first = runBlocking { host.reader.open() }.copy(pages = listOf(
+                VideoPageItem("导论", "first", 1), VideoPageItem("实例", "second", 2)
+            ))
+            val request = CompletableDeferred<Unit>()
+            runDesktopComposeUiTest(width = 840, height = 760) {
+                setContent {
+                    ReaderApp(host.reader, prepared = first, copy = {}, onBack = {}, onOpenVideo = {},
+                        onSelectPage = { request.await() })
+                }
+                onNodeWithTag("reader_subtitle_search").performTextInput("AI")
+                onNodeWithTag("question").performTextInput("第一集草稿")
+                onNodeWithTag("reader_multip_button").performClick()
+                onNodeWithTag("reader_multip_item_2").performClick()
+                waitFor("reader_multip_cancel")
+                onNodeWithTag("reader_multip_cancel").performClick()
+                onNodeWithTag("question").assertTextContains("第一集草稿")
+                onNodeWithTag("reader_multip_button").performClick()
+                onNodeWithTag("reader_multip_item_2").performClick()
+                waitFor("reader_multip_cancel")
+                request.completeExceptionally(IllegalStateException("offline"))
+                waitUntil(timeoutMillis = 15_000) {
+                    onAllNodesWithText("无法打开 P2", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                onNodeWithTag("reader_multip_button").assertTextContains("P1/2")
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("1/20")
+                onNodeWithTag("question").assertTextContains("第一集草稿")
             }
         }
     }

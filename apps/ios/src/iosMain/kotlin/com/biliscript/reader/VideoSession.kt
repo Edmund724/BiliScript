@@ -1,6 +1,7 @@
 package com.biliscript.reader
 
 import androidx.compose.runtime.*
+import com.biliscript.mobile.reader.VideoPageItem
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import platform.Foundation.NSProcessInfo
@@ -206,6 +207,37 @@ internal class VideoFlow(
                     loading = false
                 }
             }
+        }
+    }
+
+    suspend fun selectPage(page: VideoPageItem) {
+        val previous = checkNotNull(session)
+        val video = checkNotNull(previous.video)
+        // 选集参数来自 worker 的当前快照，包含番剧和课程的内部单集标识。
+        require(page in video.pages && page.input.isNotBlank())
+        if (loading || !reading || page.pageIndex == video.pageIndex) return
+        val next = VideoSession(page.input, scope, drafts)
+        try {
+            val target = try {
+                next.prepare(archive)
+            } catch (e: SubtitleUnavailable) {
+                if (!e.asrEligible || archive == null) throw e
+                null
+            }
+            currentCoroutineContext().ensureActive()
+            if (session !== previous || !reading) return
+            next.configure(entry.models(false).readModels()?.current)
+            if (target != null) next.enter(target, archive, track = null)
+            session = next
+            previous.close()
+            requestedTrack = null
+            if (target == null) {
+                pending = Destination.READER
+                error = "所选分 P 暂无公开字幕。"
+                reading = false
+            }
+        } finally {
+            if (session !== next) next.close()
         }
     }
 

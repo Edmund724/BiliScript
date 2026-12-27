@@ -152,6 +152,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         retained = page,
                         onBack = if (offline && !offlineChat) null else flow::back,
                         onOpenVideo = original?.let { url -> { uri.openUri(url) } },
+                        onSelectPage = if (page.reading != null) flow::selectPage else null,
                         onModels = { modelPurpose = ModelPurpose.CHAT },
                         sendAnki = sendAnki,
                         export = { track, format ->

@@ -68,6 +68,7 @@ internal fun BilingualReader(
     selectionActions: @Composable () -> Unit = {},
     onBack: (() -> Unit)? = null,
     onOpenVideo: (() -> Unit)? = null,
+    wideHeaderAction: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
     companionContent: @Composable (index: Int) -> Unit
 ) {
@@ -134,7 +135,7 @@ internal fun BilingualReader(
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
                         if (onBack != null) back()
-                        count()
+                        if (wideHeaderAction == null) count() else wideHeaderAction()
                         Text(
                             text = title,
                             modifier = Modifier.weight(1f),
