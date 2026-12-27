@@ -3,6 +3,7 @@ package com.biliscript.mobile.theme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
@@ -20,6 +21,12 @@ internal object BiliType {
     val headingSpacing = (-0.015).em
     const val MATH_SCALE = 0.95f
 }
+
+internal fun miSansReadingFamily(face: (FontWeight, Int) -> Font) = FontFamily(
+    face(BiliType.regular, 330),
+    face(BiliType.emphasis, 380),
+    face(BiliType.strong, 520)
+)
 
 private class TypeScale(percent: Int) {
     private val factor = percent.coerceIn(ReaderFontScale.range) / 100f
