@@ -1,0 +1,151 @@
+@file:OptIn(ExperimentalUnsignedTypes::class)
+
+package com.biliscript.reader
+
+import com.dokar.quickjs.QuickJs
+import com.dokar.quickjs.binding.asyncFunction
+import com.dokar.quickjs.binding.function
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.*
+
+// 首个 SSE 事件由两个字节块组成。等待 HTTP 取消信号，避免 UI 测试依赖模拟器速度。
+internal fun pauseAfterFirstEvent(): suspend () -> Unit {
+    var delivered = 0
+    return { if (delivered++ == 2) awaitCancellation() }
+}
+
+/** 用确定的应答代替视频站和推理服务。只在宿主 HTTP 接口分块，SSE 由现有 worker 解析。 */
+internal class Replay(
+    private val asset: (String) -> String,
+    private val nextFrame: suspend () -> Unit
+) {
+    private val meta = asset("meta.json").asObject()
+    val bvid = meta.string("sampleBvid")
+    val duration = meta.getValue("sampleDuration").jsonPrimitive.double
+    private val bundle = asset("bundles.json").asObject().getValue(bvid).jsonObject
+    private val bodies = asset("bodies.json").asObject()
+    val englishId = bundle.getValue("data").jsonObject.getValue("subtitle").jsonObject
+        .getValue("subtitles").jsonArray.first { it.jsonObject.string("lan") == "ai-en" }.jsonObject.string("id_str")
+    private val view = buildJsonObject {
+        put("code",0)
+        putJsonObject("data") {
+            put("bvid",bvid)
+            put("aid",meta.getValue("sampleAid"))
+            put("title","AI 与幻觉的讨论")
+            putJsonObject("owner") { put("name","BiliScript") }
+            putJsonArray("pages") {
+                addJsonObject {
+                    put("cid", meta.getValue("sampleCid"))
+                    put("page",1)
+                    put("part","双语样本")
+                    put("duration",duration)
+                }
+            }
+        }
+    }
+    private class Response(val chunks: ArrayDeque<ByteArray>, val stream: Boolean) {
+        val closed = CompletableDeferred<Unit>()
+    }
+    private var serial = 0
+    private val requests = mutableMapOf<String,Response>()
+    private var answer = ""
+    private var trackCode = ""
+    var messages = JsonArray(emptyList())
+        private set
+    var interrupted = 0
+        private set
+    val streaming get() = requests.values.any { it.stream && it.chunks.isNotEmpty() }
+    val idle get() = requests.isEmpty()
+
+    fun loadSource() = asset("biliscript-core.js")
+
+    fun prepare(question: String, track: Transcript, index: Int) {
+        messages = JsonArray(emptyList())
+        trackCode = track.code
+        val cues = track.cues
+        val query = when {
+            question.contains("幻觉") -> "幻觉"
+            question.contains("hallucination", true) -> "hallucination"
+            question.contains("AI", true) -> "AI"
+            else -> question.trim()
+        }
+        val matches = cues.matching(query)
+        val sample = if (matches.isEmpty()) {
+            cues.withIndex().filter { it.index in index - 1..index + 1 }
+        } else matches.take(3)
+        val intro = if (matches.isEmpty()) {
+            "以下是 " + clock(cues[index].start) + " 附近的原文。"
+        } else "这条字幕轨中有 " + matches.size + " 个阅读段包含「" + query + "」。"
+        answer = intro + "\n\n" + sample.joinToString("\n\n") {
+            clock(it.value.start) + "  " + it.value.text
+        }
+    }
+
+    private fun model(body: ByteArray): Response {
+        val request = body.decodeToString().asObject()
+        check(request.getValue("stream").jsonPrimitive.boolean)
+        messages = request.getValue("messages").jsonArray
+        val marker = if (trackCode == "zh") "中文第1段" else "EN-1"
+        check(marker in messages.toString()) { "请求未包含所选字幕轨" }
+        val chunks = ArrayDeque<ByteArray>()
+        // 将每条数据帧拆开，包含多字节字符内部的切分点。
+        for (part in answer.chunked(4)) {
+            val delta = JsonPrimitive(part).toString()
+            val data = ("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":" +
+                delta + "},\"finish_reason\":null}]}\n\n").encodeToByteArray()
+            val first = data.indexOfFirst { it < 0 }
+            val cut = if (first >= 0) first + 1 else 3
+            chunks.add(data.copyOfRange(0,cut))
+            chunks.add(data.copyOfRange(cut,data.size))
+        }
+        chunks.add("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".encodeToByteArray())
+        return Response(chunks,true)
+    }
+
+    private fun video(url: String): Response {
+        val path = url.substringAfter("://").substringAfter("/").substringBefore("?")
+        val data = when {
+            path == "x/web-interface/view" -> view.toString()
+            path.startsWith("x/player/") -> bundle.toString()
+            path == "x/tag/archive/tags" -> """{"code":0,"data":[]}"""
+            "walkthrough-fixture/" in path -> bodies.getValue(path.substringAfterLast("/").removeSuffix(".json")).toString()
+            else -> """{"code":-404}"""
+        }
+        return Response(ArrayDeque(listOf(data.encodeToByteArray())),false)
+    }
+
+    fun bind(js: QuickJs) {
+        js.function("__httpReserve") { (++serial).toString() }
+        js.asyncFunction("__httpOpen") { args ->
+            val url = (args[1] as String).asObject().string("url")
+            val reply = if (url.startsWith("https://service.test/")) model((args[2] as UByteArray).asByteArray()) else video(url)
+            requests[args[0] as String] = reply
+            buildJsonObject {
+                put("url",url)
+                put("status",200)
+                putJsonObject("headers") { put("content-type", if (reply.stream) "text/event-stream" else "application/json") }
+            }.toString()
+        }
+        js.asyncFunction("__httpRead") { args ->
+            val call = requests[args[0] as String] ?: return@asyncFunction null
+            if (call.stream && call.chunks.isNotEmpty()) coroutineScope {
+                val pacing = launch { nextFrame() }
+                val signal = launch { call.closed.await(); pacing.cancel() }
+                pacing.join()
+                signal.cancel()
+            }
+            if (call.closed.isCompleted) null else call.chunks.removeFirstOrNull()?.asUByteArray()
+        }
+        js.function("__httpCancel") { args ->
+            val call = requests.remove(args[0] as String)
+            if (call != null) {
+                if (call.stream && call.chunks.isNotEmpty()) interrupted++
+                call.closed.complete(Unit)
+            }
+            Unit
+        }
+    }
+}

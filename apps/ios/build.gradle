@@ -1,0 +1,83 @@
+plugins {
+    id 'org.jetbrains.kotlin.multiplatform' version '2.5.0'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.5.0'
+}
+// quickjs-kt 1.0.5 的两套静态库均指定了 iOS 18.5，保持 Kotlin 与 Xcode 的目标一致。
+def deployment = new Properties()
+file('iosApp/Deployment.xcconfig').withInputStream { deployment.load(it) }
+kotlin {
+    jvmToolchain(21)
+    jvm('desktop')
+    [iosArm64(), iosSimulatorArm64()].each { target ->
+        target.binaries.framework {
+            baseName = 'BiliScriptKit'
+            setStatic(true)
+            binaryOption('bundleId', 'com.biliscript.reader.kit')
+            freeCompilerArgs += "-Xoverride-konan-properties=minVersion.ios=${deployment.IPHONEOS_DEPLOYMENT_TARGET}".toString()
+        }
+    }
+    sourceSets {
+        commonMain.dependencies {
+            implementation 'org.jetbrains.compose.foundation:foundation:1.13.0'
+            implementation 'org.jetbrains.compose.material3:material3:1.13.0'
+            implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0'
+            implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0'
+            implementation 'io.github.dokar3:quickjs-kt:1.0.5'
+        }
+        desktopMain.dependencies {
+            implementation 'org.jetbrains.compose.desktop:desktop-jvm-windows-x64:1.13.0'
+            implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0'
+        }
+        desktopTest.dependencies {
+            implementation 'org.jetbrains.compose.ui:ui-test:1.13.0'
+            implementation 'junit:junit:4.13.2'
+        }
+    }
+}
+
+// 独立交接包已经从仓库生成 sample，Mac 上只需要 JDK 与 Xcode。
+if (file('prepare.mjs').isFile()) {
+    def prepareSample = tasks.register('prepareSample', Exec) {
+        commandLine 'node', 'prepare.mjs'
+    }
+    tasks.matching { it.name in ['desktopTest', 'previewReader'] }
+        .configureEach { dependsOn prepareSample }
+
+    tasks.register('packageForMac', Zip) {
+        dependsOn prepareSample
+        archiveFileName = 'BiliScript-iOS.zip'
+        destinationDirectory = layout.buildDirectory.dir('distributions')
+        into('BiliScript-iOS') {
+            from projectDir
+            include 'README.md', 'settings.gradle', 'build.gradle', 'gradle.properties'
+            include 'gradlew', 'gradlew.bat', 'gradle/wrapper/gradle-wrapper.jar', 'gradle/wrapper/gradle-wrapper.properties'
+            include 'src/commonMain/kotlin/**/*.kt', 'src/iosMain/kotlin/**/*.kt'
+            include 'src/desktopMain/kotlin/**/*.kt', 'src/desktopTest/kotlin/**/*.kt'
+            include 'iosApp/BiliScriptApp.swift', 'iosApp/ReaderTests.swift', 'iosApp/Info.plist', 'iosApp/Deployment.xcconfig'
+            include 'iosApp/BiliScript.xcodeproj/project.pbxproj'
+            include 'iosApp/BiliScript.xcodeproj/xcshareddata/xcschemes/BiliScript.xcscheme'
+            include 'verify-ios.sh'
+            include 'sample/biliscript-core.js', 'sample/logo.png', 'sample/meta.json', 'sample/bundles.json'
+            include 'sample/bodies.json', 'sample/search-expectations.json'
+            includeEmptyDirs = false
+        }
+    }
+}
+
+tasks.named('desktopTest') {
+    jvmArgs '-Xss4m', '-Dfile.encoding=UTF-8', '-Djava.awt.headless=true',
+            "-Duser.home=${temporaryDir}", "-Djava.io.tmpdir=${temporaryDir}"
+    testLogging {
+        events 'passed', 'failed'
+        exceptionFormat = 'full'
+        showStandardStreams = true
+    }
+    outputs.upToDateWhen { false }
+}
+
+tasks.register('previewReader', JavaExec) {
+    dependsOn tasks.named('desktopJar')
+    classpath tasks.named('desktopJar'), configurations.desktopRuntimeClasspath
+    mainClass = 'com.biliscript.reader.MainKt'
+    jvmArgs '-Xss4m', '-Dfile.encoding=UTF-8', "-Duser.home=${temporaryDir}", "-Djava.io.tmpdir=${temporaryDir}"
+}

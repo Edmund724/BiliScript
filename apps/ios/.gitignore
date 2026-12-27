@@ -1,0 +1,16 @@
+.gradle/
+.kotlin/
+.konan/
+.tmp/
+.idea/
+build/
+sample/
+DerivedData/
+**/xcuserdata/
+*.xcresult/
+*.xcuserstate
+.DS_Store
+local.properties
+*.p12
+*.p8
+*.mobileprovision

@@ -1,0 +1,77 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
+    echo "请在 Apple Silicon Mac 上打开终端，使用 arm64 环境运行此脚本。" >&2
+    exit 1
+fi
+xcodebuild -version
+JAVA_HOME=$(/usr/libexec/java_home -v 21)
+export JAVA_HOME
+"$JAVA_HOME/bin/java" -version
+if [[ -f prepare.mjs ]]; then
+    node prepare.mjs
+fi
+for resource in biliscript-core.js bodies.json meta.json bundles.json logo.png; do
+    [[ -s "sample/$resource" ]] || { echo "缺少资源 sample/$resource，请重新生成样本包。" >&2; exit 1; }
+done
+
+# 先确认真机架构能完成链接，构建框架无需开发团队或签名证书。
+sh gradlew :linkDebugFrameworkIosArm64
+mkdir -p build/reports
+report=$(mktemp -d "$PWD/build/reports/ios.XXXXXX")
+echo "测试报告目录 $report"
+xcrun simctl list -j > "$report/devices-before.json"
+read -r device runtime < <(python3 - "$report/devices-before.json" <<'PY'
+from pathlib import Path
+import json, sys
+
+devices = json.loads(Path(sys.argv[1]).read_text())
+target = Path("iosApp/Deployment.xcconfig").read_text().split("=")[1].strip()
+def version(text):
+    return tuple(int(v) for v in text.split("."))
+
+available = [item for item in devices["runtimes"]
+             if item.get("isAvailable") and ".iOS-" in item["identifier"]
+             and version(item["version"]) >= version(target)]
+if not available:
+    sys.exit(f"请通过 Xcode 安装 iOS {target} 或更新的模拟器运行时。")
+runtime = max(available, key=lambda item: version(item["version"]))
+iphones = [item for item in runtime["supportedDeviceTypes"] if item["name"].startswith("iPhone")]
+if not iphones:
+    sys.exit("当前运行时没有 iPhone 设备类型，请检查 Xcode 的模拟器安装。")
+print(iphones[0]["identifier"], runtime["identifier"])
+PY
+)
+
+udid=$(xcrun simctl create "BiliScript-$$" "$device" "$runtime")
+cleanup() {
+    xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
+    xcrun simctl delete "$udid" || echo "专用模拟器 $udid 未能删除，请检查占用。" >&2
+    xcrun simctl list -j > "$report/devices-after.json"
+}
+trap cleanup EXIT
+echo "本次专用模拟器 $udid，设备 $device，运行时 $runtime"
+xcrun simctl bootstatus "$udid" -b
+xcodebuild -project iosApp/BiliScript.xcodeproj -scheme BiliScript \
+    -configuration Debug -destination "platform=iOS Simulator,id=$udid" \
+    -derivedDataPath "$PWD/build/DerivedData" \
+    -parallel-testing-enabled NO -resultBundlePath "$report/Reader.xcresult" \
+    test | tee "$report/xcodebuild.log"
+xcrun xcresulttool get test-results summary --path "$report/Reader.xcresult" > "$report/summary.json"
+xcrun xcresulttool export attachments --path "$report/Reader.xcresult" --output-path "$report/screenshots"
+python3 - "$report" <<'PY'
+from pathlib import Path
+import json, sys
+
+report = Path(sys.argv[1])
+summary = json.loads((report / "summary.json").read_text())
+if summary.get("passedTests") != 2 or summary.get("totalTestCount") != 2:
+    sys.exit(f"两项界面测试未全部通过，请检查 {report / 'summary.json'}")
+images = [p for p in (report / "screenshots").rglob("*")
+          if p.suffix.lower() in (".png", ".jpeg", ".jpg", ".heic") and p.stat().st_size]
+if len(images) < 3:
+    sys.exit(f"缺少验收截图，请检查 {report / 'Reader.xcresult'}")
+PY
+echo "验收完成，测试结果和截图在 $report"
