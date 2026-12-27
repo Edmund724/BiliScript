@@ -99,7 +99,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
             onDispose { notifications.removeObserver(observer) }
         }
-        Box {
+        AppleWindow {
             val session = flow.session
             val page = session?.page
             val readerState = key(session) { rememberSaveableStateHolder() }

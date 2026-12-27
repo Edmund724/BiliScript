@@ -1,0 +1,68 @@
+package com.biliscript.reader
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.*
+import androidx.compose.ui.uikit.LocalUIViewController
+import com.biliscript.mobile.theme.LocalInputPauseEffect
+import com.biliscript.mobile.theme.LocalVisualPreferences
+import com.biliscript.mobile.theme.VisualPreferences
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
+import platform.UIKit.UIAccessibilityDarkerSystemColorsEnabled
+import platform.UIKit.UIAccessibilityDarkerSystemColorsStatusDidChangeNotification
+import platform.UIKit.UIAccessibilityIsReduceMotionEnabled
+import platform.UIKit.UIAccessibilityIsReduceTransparencyEnabled
+import platform.UIKit.UIAccessibilityReduceMotionStatusDidChangeNotification
+import platform.UIKit.UIAccessibilityReduceTransparencyStatusDidChangeNotification
+import platform.UIKit.UISceneWillDeactivateNotification
+
+private fun visualPreferences() = VisualPreferences(
+    reducedMotion = UIAccessibilityIsReduceMotionEnabled(),
+    highContrast = UIAccessibilityDarkerSystemColorsEnabled(),
+    reducedTransparency = UIAccessibilityIsReduceTransparencyEnabled()
+)
+
+@Composable
+private fun rememberAppleVisualPreferences(): VisualPreferences {
+    var preferences by remember { mutableStateOf(visualPreferences()) }
+    DisposableEffect(Unit) {
+        val center = NSNotificationCenter.defaultCenter
+        val observers = listOf(
+            UIAccessibilityReduceMotionStatusDidChangeNotification,
+            UIAccessibilityDarkerSystemColorsStatusDidChangeNotification,
+            UIAccessibilityReduceTransparencyStatusDidChangeNotification
+        ).map { name ->
+            center.addObserverForName(name, null, NSOperationQueue.mainQueue) {
+                preferences = visualPreferences()
+            }
+        }
+        onDispose { observers.forEach { center.removeObserver(it) } }
+    }
+    return preferences
+}
+
+@Composable
+private fun PublishBeforeDeactivation(publish: () -> Unit) {
+    val controller = LocalUIViewController.current
+    val current by rememberUpdatedState(publish)
+    DisposableEffect(controller) {
+        val center = NSNotificationCenter.defaultCenter
+        val observer = center.addObserverForName(
+            UISceneWillDeactivateNotification, null, NSOperationQueue.mainQueue
+        ) { notification ->
+            if (notification?.`object` == controller.view.window?.windowScene) current()
+        }
+        onDispose { center.removeObserver(observer) }
+    }
+}
+
+@Composable
+internal fun AppleWindow(content: @Composable BoxScope.() -> Unit) {
+    CompositionLocalProvider(
+        LocalVisualPreferences provides rememberAppleVisualPreferences(),
+        LocalInputPauseEffect provides { publish -> PublishBeforeDeactivation(publish) }
+    ) {
+        Box(content = content)
+    }
+}
