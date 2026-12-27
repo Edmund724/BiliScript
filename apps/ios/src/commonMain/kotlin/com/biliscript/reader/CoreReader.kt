@@ -451,7 +451,7 @@ internal class CoreReader(
             overview?.let { put("overview", it.analysis) }
             putJsonArray("history") {
                 history.filterNot { it.stopped }.forEach { turn ->
-                    addJsonObject { put("role","user"); put("content",turn.question) }
+                    addJsonObject { put("role","user"); put("content",turn.prompt) }
                     addJsonObject { put("role","assistant"); put("content",turn.answer) }
                 }
             }

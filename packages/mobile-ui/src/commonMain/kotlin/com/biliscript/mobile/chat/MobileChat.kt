@@ -61,7 +61,11 @@ internal fun MobileChat(
     selectedSeconds: Double,
     language: String,
     onDraft: (String) -> Unit,
+    quote: ChatQuoteAttachment?,
+    onQuoteChange: (ChatQuoteAttachment?) -> Unit,
     onAsk: (String) -> Unit,
+    onSubmit: (String) -> Unit,
+    onEdit: (Int, String) -> Unit,
     onStop: () -> Unit,
     onRetry: (Int) -> Unit,
     onJump: (Double) -> Unit,
@@ -95,17 +99,18 @@ internal fun MobileChat(
         listState, language, stream = null, activeTask = if (busy) turns.lastOrNull() else null,
         readingOverview = turns.isEmpty()
     )
-    fun ask(text: String) {
-        if (disabled || text.isBlank()) return
-        selecting = null
-        follow.resume()
-        onAsk(text)
-    }
-    fun retry(index: Int) {
+    fun start(action: () -> Unit) {
         if (disabled) return
         selecting = null
         follow.resume()
-        onRetry(index)
+        action()
+    }
+    fun ask(text: String) = start { onAsk(text) }
+    fun retry(index: Int) = start { onRetry(index) }
+    fun submit() {
+        val text = editor.text.toString()
+        if (text.isBlank() && quote == null) return
+        start { onSubmit(text) }
     }
 
     Column(modifier.fillMaxSize().testTag("reader_chat_panel")) {
@@ -153,7 +158,7 @@ internal fun MobileChat(
                         quote = turn.quote,
                         busy = disabled,
                         sendOnEnter = true,
-                        onEditAndResend = { ask(it) },
+                        onEditAndResend = { text -> start { onEdit(i, text) } },
                         onRequestFullSheet = {}
                     )
                 } else {
@@ -171,7 +176,7 @@ internal fun MobileChat(
                         onOpenUrl = openUrl,
                         onShowSources = { sources = it },
                         onRegenerate = { retry(i) },
-                        onQuoteSelection = { onDraft(it.toPromptPrefix() + draft) },
+                        onQuoteSelection = onQuoteChange,
                         isReading = activeSpeechId == id,
                         onToggleRead = onRead?.let { read -> { read(id, stripMarkdownToPlainText(turn.answer)) } },
                         onReadSelection = onRead?.let { read -> { text -> read(id, text) } },
@@ -195,7 +200,14 @@ internal fun MobileChat(
             return@Column
         }
         ChatComposerCard {
-            val sendKeys = chatSendKeys(true) { ask(editor.text.toString()) }
+            if (quote != null) {
+                ChatQuoteCapsule(
+                    quote = quote,
+                    onDismiss = { onQuoteChange(null) },
+                    modifier = Modifier.padding(horizontal = BiliScriptSpacing.detail).testTag("reader_chat_quote_banner")
+                )
+            }
+            val sendKeys = chatSendKeys(true, ::submit)
             ChatEditor(
                 editor = editor,
                 placeholderText = if (sample) "输入字幕关键词" else "问问这个视频",
@@ -217,10 +229,10 @@ internal fun MobileChat(
                     Modifier.testTag("context"), enabled = !disabled, minHeight = BiliScriptTouchMin
                 )
                 ChatSendControls(
-                    hasPayload = editor.text.isNotBlank() && !blocked,
+                    hasPayload = (editor.text.isNotBlank() || quote != null) && !blocked,
                     busy = busy,
                     onStop = if (busy) onStop else null,
-                    onSend = { ask(editor.text.toString()) },
+                    onSend = { submit() },
                     sendTag = "send",
                     stopTag = "stop"
                 )
