@@ -3,7 +3,7 @@ package com.biliscript.android.model
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import com.biliscript.mobile.reader.formatTimestampSeconds
-import com.biliscript.android.ui.reader.SubtitleQuoteDraft
+import com.biliscript.mobile.reader.SubtitleQuoteDraft
 import kotlinx.serialization.Serializable
 import org.json.JSONArray
 import org.json.JSONObject

@@ -3,7 +3,7 @@ package com.biliscript.android
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.biliscript.android.model.HighlightItem
+import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderInput
