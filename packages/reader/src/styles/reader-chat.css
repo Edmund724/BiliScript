@@ -7221,8 +7221,9 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   margin-inline-end: var(--bs-gap-related);
 }
 
-#biliscript-reading-view[data-theme="dark"] .biliscript-md-table-tools .biliscript-md-table-mode-btn:is([aria-checked="true"], .is-seg-preview) {
-  --pill-active-text: var(--biliscript-reader-on-fill);
+#biliscript-reading-view[data-theme="dark"] .biliscript-md-table-tools .biliscript-md-table-mode-group {
+  --pill-indicator-glass-bg: var(--pill-bg);
+  --pill-active-text: var(--biliscript-reader-accent);
 }
 
 .markdown-body .biliscript-md-table-tools + .biliscript-md-table-scroll {
