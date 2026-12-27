@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import com.biliscript.android.ReaderEvent
 import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.mobile.reader.ReaderCue
+import com.biliscript.mobile.reader.VideoPageItem
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -96,33 +97,20 @@ internal data class SubtitleTrack(
     }
 }
 
-@Immutable
-internal data class VideoPageItem(
-    val title: String,
-    val input: String,
-    val pageIndex: Int = 0,
-    val cid: Long = 0L
-) {
-    companion object {
-        fun fromJson(json: JSONObject, fallbackPageIndex: Int = 0): VideoPageItem {
-            val pageIndex = json.optNullableInt("pageIndex")
-                ?: json.optNullableInt("page")
-                ?: fallbackPageIndex
-            return VideoPageItem(
-                title = json.optStringOrDefault("title", ""),
-                input = json.optStringOrDefault("input", ""),
-                pageIndex = pageIndex,
-                cid = json.optLongFlexible("cid", 0L)
+private fun readVideoPages(array: JSONArray?): List<VideoPageItem> {
+    if (array == null) return emptyList()
+    return buildList(array.length()) {
+        for (index in 0 until array.length()) {
+            val json = array.optJSONObject(index) ?: continue
+            val pageIndex = json.optNullableInt("pageIndex") ?: json.optNullableInt("page") ?: index + 1
+            add(
+                VideoPageItem(
+                    title = json.optStringOrDefault("title", ""),
+                    input = json.optStringOrDefault("input", ""),
+                    pageIndex = pageIndex,
+                    cid = json.optLongFlexible("cid", 0L)
+                )
             )
-        }
-
-        fun listFromJsonArray(array: JSONArray?): List<VideoPageItem> {
-            if (array == null) return emptyList()
-            return buildList(array.length()) {
-                for (index in 0 until array.length()) {
-                    array.optJSONObject(index)?.let { add(fromJson(it, fallbackPageIndex = index + 1)) }
-                }
-            }
         }
     }
 }
@@ -324,7 +312,7 @@ internal data class ReaderSnapshotModel(
                 clipKey = clipKey,
                 clip = unchanged("clip")?.clip ?: VideoClip.fromJson(clipKey, clipJson),
                 asrEligible = snapshot.optBooleanOrDefault("asrEligible", false),
-                pages = unchanged("pages")?.pages ?: VideoPageItem.listFromJsonArray(snapshot.optJSONArray("pages")),
+                pages = unchanged("pages")?.pages ?: readVideoPages(snapshot.optJSONArray("pages")),
                 secondaryBody = unchanged("secondary")?.secondaryBody
                     ?: SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body")),
                 secondaryLang = secondary?.optNullableString("language"),

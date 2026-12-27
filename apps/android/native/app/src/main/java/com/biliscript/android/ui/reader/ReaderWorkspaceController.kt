@@ -17,7 +17,7 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.TranslationLanguageView
 import com.biliscript.android.model.SubtitleCue
-import com.biliscript.android.model.VideoPageItem
+import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatComposerDraft

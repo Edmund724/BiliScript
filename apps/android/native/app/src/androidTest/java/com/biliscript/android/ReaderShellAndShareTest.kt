@@ -65,7 +65,7 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
-import com.biliscript.android.model.VideoPageItem
+import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.chat.ChatPanel
@@ -80,7 +80,7 @@ import com.biliscript.android.ui.navigation.mainReaderIntent
 import com.biliscript.android.ui.navigation.mainSettingsIntent
 import com.biliscript.android.ui.navigation.parseMainLaunchIntent
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
-import com.biliscript.android.ui.reader.MultiPagePickerDialog
+import com.biliscript.mobile.reader.MultiPagePickerDialog
 import com.biliscript.mobile.reader.OverviewPanel
 import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
