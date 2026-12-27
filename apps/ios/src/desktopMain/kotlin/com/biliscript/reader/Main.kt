@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
+import com.biliscript.mobile.chat.StreamBoundaries
 import com.biliscript.mobile.theme.ReaderFontScale
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
@@ -13,6 +14,8 @@ import java.awt.Dimension
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
+import java.text.BreakIterator
+import java.util.Locale
 import javax.imageio.ImageIO
 import kotlinx.coroutines.delay
 
@@ -27,7 +30,14 @@ internal fun DesktopContent(
     fontSizeScale: Int = ReaderFontScale.DEFAULT,
     copy: (String) -> Unit = { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(it), null) }
 ) {
-    ReaderApp(reader, mode, palette, fontSizeScale, remember { FontFamily("Microsoft YaHei") }, copy = copy)
+    ReaderApp(reader, mode, palette, fontSizeScale, remember { FontFamily("Microsoft YaHei") },
+        copy = copy, boundaries = {
+            val graphemes = BreakIterator.getCharacterInstance(Locale.ROOT)
+            StreamBoundaries { text, offset ->
+                graphemes.setText(text)
+                graphemes.following(offset).takeUnless { it == BreakIterator.DONE } ?: text.length
+            }
+        })
 }
 
 fun main() {

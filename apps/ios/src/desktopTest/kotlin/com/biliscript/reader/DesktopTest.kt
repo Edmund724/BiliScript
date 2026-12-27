@@ -200,6 +200,7 @@ class DesktopTest {
                 onNodeWithTag("answer-0").assertTextContains("幻觉", substring = true)
                 assertTrue(host.replay.messages.toString().contains("核实信息"))
                 onNodeWithTag("question").assertTextContains("保留草稿")
+                onNodeWithTag("reader_chat_messages").performScrollToIndex(0)
                 onNodeWithTag("toggle-overview").performScrollTo().performClick()
                 onNodeWithTag("summary-text").performScrollTo().assertIsDisplayed()
             }

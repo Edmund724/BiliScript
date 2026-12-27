@@ -8,6 +8,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.chat.LocalStreamBoundaries
+import com.biliscript.mobile.chat.StreamBoundaries
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.reader.ReaderWorkspace
 import com.biliscript.mobile.reader.rememberSubtitleSelection
@@ -31,6 +33,7 @@ internal fun ReaderApp(
     readingFont: FontFamily? = null,
     copy: (String) -> Unit,
     speech: ReaderSpeech? = null,
+    boundaries: () -> StreamBoundaries? = { null },
     scale: ReadingScale? = null,
     prepared: Video? = null,
     reading: ReadingState? = null,
@@ -71,6 +74,8 @@ internal fun ReaderApp(
         } else {
             CompositionLocalProvider(
                 LocalSpeech provides speech,
+                LocalStreamBoundaries provides boundaries,
+                LocalCopyText provides { { _, text -> runCatching { copy(text) }.isSuccess } },
                 LocalReadingScale provides scale,
                 LocalReadingFont provides { readingFont },
                 LocalWidgetHost provides remember(reader, sendAnki) { ReaderWidgets(reader, sendAnki) }

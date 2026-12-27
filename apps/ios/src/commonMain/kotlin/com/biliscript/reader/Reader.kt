@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.reader.ReaderCue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +23,7 @@ internal data class Video(
     val tracks: List<Transcript>,
     val duration: Double
 )
-internal data class Turn(val question: String, val seconds: Double, val answer: String = "", val stopped: Boolean = false)
+internal typealias Turn = MobileChatTurn
 
 internal data class Chapter(val seconds: Double, val end: Double, val title: String, val summary: String)
 

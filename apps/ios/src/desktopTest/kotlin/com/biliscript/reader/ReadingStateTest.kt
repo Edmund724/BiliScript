@@ -46,7 +46,7 @@ class ReadingStateTest {
                 onNodeWithTag("chat-tab").assertIsSelected()
                 onNodeWithTag("answer-0").assertTextContains("已有回答", substring = true)
                 onNodeWithTag("send").assertDoesNotExist()
-                onNodeWithText("设置对话模型").performClick()
+                onNodeWithTag("setup-chat").performClick()
                 assertTrue(settings)
                 onNodeWithTag("reader-tab").performClick()
                 onNodeWithTag("subtitle_cue_body_1").assertTextContains("Second", substring = true)

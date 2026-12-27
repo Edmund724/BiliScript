@@ -2,6 +2,7 @@
 
 package com.biliscript.reader
 
+import com.biliscript.mobile.chat.StreamBoundaries
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
 import kotlinx.cinterop.*
@@ -70,6 +71,12 @@ private fun segments(text: String, locale: String, granularity: String): String 
     }
     endAt(text.length, false)
 }.toString()
+
+@OptIn(BetaInteropApi::class)
+internal fun appleStreamBoundaries() = StreamBoundaries { text, offset ->
+    NSString.create(string = text).rangeOfComposedCharacterSequenceAtIndex(offset.toULong())
+        .useContents { (location + length).toInt() }
+}
 
 internal fun installAppleBindings(js: QuickJs) {
     js.function("__winterUrl") { urlParts(it[0] as String, it[1] as String) }
