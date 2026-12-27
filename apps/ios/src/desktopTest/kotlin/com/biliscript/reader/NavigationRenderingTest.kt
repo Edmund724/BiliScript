@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.chat.ChatArchive
+import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.me.MobileProfile
 import com.biliscript.mobile.navigation.MainTab
@@ -22,6 +24,7 @@ import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import java.io.File
 import javax.imageio.ImageIO
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -91,6 +94,30 @@ class NavigationRenderingTest {
             onNodeWithTag("video-link").assertTextContains("BV1qW4y1a7fU")
             onNodeWithTag("main_tab_chat").performClick()
             onNodeWithTag("question").assertTextContains("继续解释")
+        }
+    }
+
+    @Test fun archiveSearchOpensOnlyTheSelectedVideo() {
+        runDesktopComposeUiTest(width = 390, height = 764) {
+            val first = ConversationEntry("a", "视频甲", "第一段", "11-03 12:42", "作者甲", url = "https://example.test/a")
+            val second = ConversationEntry("b", "视频乙", "字幕和生成", "11-08 16:14", "作者乙", url = "https://example.test/b")
+            var opened: ConversationEntry? = null
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT) {
+                    var query by rememberSaveable { mutableStateOf("") }
+                    ChatArchive(listOf(first, second), query, { query = it }, { opened = it })
+                }
+            }
+            onNodeWithTag("unified_chat_drawer_search").performTextInput("作者甲")
+            onNodeWithTag("unified_chat_item_a").assertIsDisplayed()
+            onNodeWithTag("unified_chat_item_b").assertDoesNotExist()
+            onNodeWithTag("unified_chat_drawer_search").performTextReplacement("不存在")
+            onNodeWithText("没有找到匹配的对话。").assertIsDisplayed()
+            onNodeWithTag("unified_chat_drawer_search_clear").performClick()
+            onNodeWithTag("unified_chat_item_b").assertIsDisplayed()
+            onNodeWithTag("unified_chat_drawer_search").performTextInput("生成")
+            onNodeWithTag("unified_chat_item_b").performClick()
+            runOnIdle { assertEquals(second, opened) }
         }
     }
 }

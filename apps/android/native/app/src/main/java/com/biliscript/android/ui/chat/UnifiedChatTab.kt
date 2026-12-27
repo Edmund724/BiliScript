@@ -1,24 +1,11 @@
 package com.biliscript.android.ui.chat
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.AnimationState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateTo
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -26,16 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,72 +26,43 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.dismiss
-import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.paneTitle
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
-import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
-import com.biliscript.mobile.settings.SettingsSection
-import com.biliscript.mobile.theme.BiliLazyColumn
-import com.biliscript.mobile.theme.BiliSegmentOption
-import com.biliscript.mobile.theme.BiliSegmentedControl
-import com.biliscript.mobile.theme.BiliScriptRadius
-import com.biliscript.mobile.theme.BiliScriptSpacing
+import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.BiliScriptTouchMin
-import com.biliscript.mobile.theme.BiliSectionHeader
-import com.biliscript.mobile.theme.BiliSurfaceCard
-import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedTransparencyEnabled
+import com.biliscript.mobile.chat.ChatHistoryDrawer
+import com.biliscript.mobile.chat.ConversationList
+import com.biliscript.mobile.chat.ConversationRow
+import com.biliscript.mobile.settings.SettingsSection
+import com.biliscript.mobile.theme.BiliScriptRadius
+import com.biliscript.mobile.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.safeTopPadding
-import com.biliscript.mobile.theme.tabularNumberStyle
-import kotlinx.coroutines.launch
-import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @Composable
 internal fun UnifiedChatTab(
@@ -165,6 +119,7 @@ internal fun UnifiedChatTab(
         reducedMotion = reducedMotion,
         blurBackground = blurBackground,
         modifier = modifier,
+        handleBack = { enabled, close -> BackHandler(enabled = enabled, onBack = close) },
         drawerContent = { close ->
             ModalDrawerSheet(
                 drawerContainerColor = if (blurBackground) colors.canvas.copy(alpha = 0.76f) else colors.canvas,
@@ -181,118 +136,42 @@ internal fun UnifiedChatTab(
                     .widthIn(max = 360.dp)
                     .testTag("unified_chat_history_drawer")
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .safeTopPadding()
-                            .padding(
-                                horizontal = BiliScriptTheme.pageGutter,
-                                vertical = BiliScriptSpacing.item
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                    ) {
-                        BiliSectionHeader(
-                            title = if (videoKey == null) "全部对话" else "对话历史",
-                            trailing = if (session != null) {
-                                {
-                                    Text(
-                                        text = "新建对话",
-                                        color = colors.tintedAccentText,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier
-                                            .clickable(role = Role.Button) {
-                                                close()
-                                                controller.startNewGeneralConversation()
-                                            }
-                                            .testTag("drawer_new_conversation")
-                                            .padding(vertical = BiliScriptSpacing.item)
-                                    )
-                                }
-                            } else if (results.items.isNotEmpty()) {
-                                {
-                                    Text(
-                                        text = "${results.items.size}",
-                                        style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                        color = colors.textFaint
-                                    )
-                                }
-                            } else {
-                                null
-                            }
-                        )
-
-                        if (videoKey != null) {
-                            BiliSegmentedControl(
-                                options = listOf(BiliSegmentOption(false, "全部"), BiliSegmentOption(true, "当前视频")),
-                                selected = currentVideoOnly,
-                                onSelect = { currentVideoOnly = it }
-                            )
+                ConversationList(
+                    entries = results.items,
+                    key = { "${it.contextKey.ifBlank { GENERAL_CHAT_CONTEXT_KEY }}:${it.id}" },
+                    query = uiState.conversationSearchQuery,
+                    onQueryChange = controller::updateConversationSearchQuery,
+                    emptyMessage = results.emptyMessage,
+                    loading = results.loading,
+                    currentVideoOnly = currentVideoOnly,
+                    onFilter = if (videoKey == null) null else ({ currentVideoOnly = it }),
+                    onNewConversation = if (session == null) null else ({
+                        close()
+                        controller.startNewGeneralConversation()
+                    })
+                ) { item ->
+                    val contextKey = item.contextKey.ifBlank { GENERAL_CHAT_CONTEXT_KEY }
+                    ConversationRow(
+                        item = remember(item) { item.entry() },
+                        selected = item.id == (session?.conversationId ?: uiState.activeConversationId) &&
+                            contextKey == (session?.clipKey ?: GENERAL_CHAT_CONTEXT_KEY),
+                        onSelect = {
+                            keyboard?.hide()
+                            close()
+                            controller.openConversation(item)
                         }
-                        ConversationSearchField(
-                            query = uiState.conversationSearchQuery,
-                            onQueryChange = controller::updateConversationSearchQuery,
-                            tag = "unified_chat_drawer_search"
-                        )
-                    }
-
-                    BiliLazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .testTag("unified_chat_drawer_list"),
-                        contentPadding = PaddingValues(
-                            start = BiliScriptTheme.pageGutter,
-                            top = BiliScriptTheme.pageGutter,
-                            end = BiliScriptTheme.pageGutter,
-                            bottom = BiliScriptTheme.pageGutter + bottomOverlayPadding
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
-                        if (results.loading && results.items.isEmpty()) {
-                            item(key = "drawer_loading") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = BiliScriptSpacing.section),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(22.dp),
-                                        strokeWidth = 2.dp,
-                                        color = colors.accent
-                                    )
-                                }
-                            }
-                        } else if (results.items.isEmpty()) {
-                            item(key = "drawer_empty") {
-                                BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = results.emptyMessage,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textSecondary
-                                    )
-                                }
-                            }
-                        } else {
-                            items(
-                                items = results.items,
-                                key = { item -> "${item.contextKey.ifBlank { GENERAL_CHAT_CONTEXT_KEY }}:${item.id}" }
-                            ) { item ->
-                                val itemContextKey = item.contextKey.ifBlank { GENERAL_CHAT_CONTEXT_KEY }
-                                val isSelected = item.id == (session?.conversationId ?: uiState.activeConversationId) &&
-                                    itemContextKey == (session?.clipKey ?: GENERAL_CHAT_CONTEXT_KEY)
-                                UnifiedConversationDrawerRow(
-                                    item = item,
-                                    selected = isSelected,
-                                    onSelect = {
-                                        keyboard?.hide()
-                                        close()
-                                        controller.openConversation(item)
-                                    },
-                                    onDelete = { controller.deleteConversation(item) }
-                                )
-                            }
+                        BiliTouchIconButton(
+                            onClick = { controller.deleteConversation(item) },
+                            contentDescription = "删除对话：${item.title.ifBlank { item.id }}",
+                            tint = colors.textFaint,
+                            modifier = Modifier.testTag("unified_chat_delete_${item.id}")
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ms_delete),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -392,111 +271,6 @@ internal fun UnifiedChatTab(
                 }
                 autoRead.Feedback()
             }
-        }
-    }
-}
-
-@Composable
-private fun ChatHistoryDrawer(
-    open: Boolean,
-    onSettled: (Boolean) -> Unit,
-    reducedMotion: Boolean,
-    blurBackground: Boolean,
-    modifier: Modifier,
-    drawerContent: @Composable (close: () -> Unit) -> Unit,
-    content: @Composable (open: () -> Unit) -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    val colors = BiliScriptTheme.colors
-    val scrim = if (blurBackground) colors.scrim.copy(alpha = colors.scrim.alpha * 0.45f) else colors.scrim
-    val flingThreshold = with(LocalDensity.current) { 400.dp.toPx() }
-    val haptic = LocalHapticFeedback.current
-    var widthPx by remember { mutableIntStateOf(0) }
-    var progress by remember { mutableFloatStateOf(if (open) 1f else 0f) }
-    var settling by remember { mutableStateOf(false) }
-    val dragState = rememberDraggableState { delta ->
-        progress = (progress + delta / widthPx).coerceIn(0f, 1f)
-    }
-
-    fun settle(expand: Boolean, velocity: Float, fromDrag: Boolean) {
-        scope.launch {
-            // 和拖动共用互斥锁，按下时由手势接管当前帧的位置。
-            dragState.drag {
-                val target = if (expand) 1f else 0f
-                if (!reducedMotion && progress != target && widthPx > 0) {
-                    settling = true
-                    try {
-                        AnimationState(progress, velocity / widthPx).animateTo(
-                            targetValue = target,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = 500f,
-                                visibilityThreshold = 0.5f / widthPx
-                            )
-                        ) {
-                            progress = value.coerceIn(0f, 1f)
-                            if (progress == target) cancelAnimation()
-                        }
-                    } finally {
-                        settling = false
-                    }
-                }
-                progress = target
-                if (fromDrag && expand != open) haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                onSettled(expand)
-            }
-        }
-    }
-
-    val close = { settle(false, 0f, fromDrag = false) }
-    BackHandler(enabled = open, onBack = close)
-    Box(
-        modifier.fillMaxSize().draggable(
-            state = dragState,
-            orientation = Orientation.Horizontal,
-            enabled = widthPx > 0,
-            reverseDirection = LocalLayoutDirection.current == LayoutDirection.Rtl,
-            startDragImmediately = settling,
-            onDragStopped = { velocity ->
-                val expand = if (abs(velocity) >= flingThreshold) velocity > 0f else progress >= 0.5f
-                settle(expand, velocity, fromDrag = true)
-            }
-        )
-    ) {
-        val backdrop = if (blurBackground) {
-            Modifier.graphicsLayer {
-                val radius = 14.dp.toPx() * progress
-                renderEffect = if (radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
-            }
-        } else Modifier
-        Box(backdrop.semantics { if (open) hideFromAccessibility() }) {
-            content { settle(true, 0f, fromDrag = false) }
-        }
-        val dismissScrim = if (open) {
-            Modifier.clickable(
-                interactionSource = null,
-                indication = null,
-                onClickLabel = "关闭全部对话",
-                onClick = close
-            )
-        } else Modifier
-        Canvas(Modifier.matchParentSize().then(dismissScrim)) {
-            drawRect(scrim, alpha = progress)
-        }
-        Box(
-            Modifier
-                .onSizeChanged { widthPx = it.width }
-                .offset { IntOffset(((progress - 1f) * widthPx).roundToInt(), 0) }
-                .semantics {
-                    if (open) {
-                        paneTitle = "全部对话"
-                        dismiss { close(); true }
-                    } else {
-                        hideFromAccessibility()
-                    }
-                }
-        ) {
-            drawerContent(close)
         }
     }
 }
@@ -618,100 +392,4 @@ private fun NewChatComposeIcon(
             cap = StrokeCap.Round
         )
     }
-}
-
-@Composable
-private fun UnifiedConversationDrawerRow(
-    item: ConversationSummaryModel,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val colors = BiliScriptTheme.colors
-    val updatedLabel = remember(item.updatedAtMs) { formatUnifiedConversationTime(item.updatedAtMs) }
-    val isVideo = item.isVideoContext && item.contextKey != GENERAL_CHAT_CONTEXT_KEY
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(if (selected) colors.accentSoft else Color.Transparent)
-                .clickable(role = Role.Button, onClick = onSelect)
-                .padding(
-                    start = BiliScriptSpacing.item,
-                    end = BiliScriptSpacing.detail,
-                    top = BiliScriptSpacing.related,
-                    bottom = BiliScriptSpacing.related
-                )
-                .testTag("unified_chat_item_${item.id}"),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-            ) {
-                Text(
-                    text = item.title.ifBlank { "未命名对话" },
-                    style = BiliScriptTheme.typography.historyTitle(selected),
-                    color = if (selected) colors.tintedAccentText else colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (isVideo && item.contextTitle.isNotBlank()) {
-                    Text(
-                        text = item.contextTitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                ConversationExcerpt(item.excerpt)
-                val meta = buildList {
-                    add("${item.messageCount} 条消息")
-                    if (updatedLabel.isNotBlank()) add(updatedLabel)
-                }.joinToString(" · ")
-                Text(
-                    text = meta,
-                    style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                    color = colors.textFaint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            BiliTouchIconButton(
-                onClick = onDelete,
-                contentDescription = "删除对话：${item.title.ifBlank { item.id }}",
-                tint = colors.textFaint,
-                modifier = Modifier.testTag("unified_chat_delete_${item.id}")
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ms_delete),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-        if (!selected) {
-            HorizontalDivider(
-                color = colors.divider,
-                thickness = 0.5.dp,
-                modifier = Modifier.padding(horizontal = BiliScriptSpacing.item)
-            )
-        }
-    }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
-
-private fun formatUnifiedConversationTime(epochMs: Long): String {
-    if (epochMs <= 0L) return ""
-    return runCatching {
-        SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(epochMs))
-    }.getOrDefault("")
 }

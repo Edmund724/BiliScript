@@ -1,0 +1,276 @@
+package com.biliscript.mobile.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.navigation.LocalBottomOverlayPadding
+import com.biliscript.mobile.theme.BiliLazyColumn
+import com.biliscript.mobile.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliSectionHeader
+import com.biliscript.mobile.theme.BiliSegmentOption
+import com.biliscript.mobile.theme.BiliSegmentedControl
+import com.biliscript.mobile.theme.BiliSurfaceCard
+import com.biliscript.mobile.theme.safeTopPadding
+import com.biliscript.mobile.theme.tabularNumberStyle
+
+@Immutable
+internal data class ConversationEntry(
+    val id: String,
+    val title: String,
+    val excerpt: String,
+    val updatedLabel: String = "",
+    val contextTitle: String = "",
+    val messageCount: Int? = null,
+    val url: String = ""
+)
+
+@Composable
+internal fun ChatArchive(
+    items: List<ConversationEntry>,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onOpen: (ConversationEntry) -> Unit,
+    modifier: Modifier = Modifier,
+    itemActions: (@Composable (ConversationEntry) -> Unit)? = null
+) {
+    val keyword = query.trim()
+    val matches = remember(items, keyword) {
+        if (keyword.isEmpty()) items else items.filter {
+            it.title.contains(keyword, true) || it.excerpt.contains(keyword, true) ||
+                it.contextTitle.contains(keyword, true) || it.url.contains(keyword, true)
+        }
+    }
+    val keyboard = LocalSoftwareKeyboardController.current
+    ConversationList(
+        entries = matches,
+        key = { it.id },
+        query = query,
+        onQueryChange = onQueryChange,
+        emptyMessage = if (keyword.isBlank()) "暂无历史对话。" else "没有找到匹配的对话。",
+        modifier = modifier.imePadding(),
+        searchPlaceholder = "搜索标题、作者、链接或摘要"
+    ) { item ->
+        ConversationRow(
+            item = item,
+            selected = false,
+            onSelect = {
+                keyboard?.hide()
+                onOpen(item)
+            },
+            actions = { itemActions?.invoke(item) }
+        )
+    }
+}
+
+@Composable
+internal fun <T> ConversationList(
+    entries: List<T>,
+    key: (T) -> String,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    emptyMessage: String,
+    modifier: Modifier = Modifier,
+    loading: Boolean = false,
+    currentVideoOnly: Boolean = false,
+    onFilter: ((Boolean) -> Unit)? = null,
+    onNewConversation: (() -> Unit)? = null,
+    searchPlaceholder: String = "搜索标题、链接或消息正文",
+    row: @Composable (T) -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    val bottomOverlayPadding = LocalBottomOverlayPadding.current
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .safeTopPadding()
+                .padding(
+                    horizontal = BiliScriptTheme.pageGutter,
+                    vertical = BiliScriptSpacing.item
+                ),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+        ) {
+            BiliSectionHeader(
+                title = if (onFilter == null) "全部对话" else "对话历史",
+                trailing = if (onNewConversation != null) {
+                    {
+                        Text(
+                            text = "新建对话",
+                            color = colors.tintedAccentText,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier
+                                .clickable(role = Role.Button, onClick = onNewConversation)
+                                .testTag("drawer_new_conversation")
+                                .padding(vertical = BiliScriptSpacing.item)
+                        )
+                    }
+                } else if (entries.isNotEmpty()) {
+                    {
+                        Text(
+                            text = "${entries.size}",
+                            style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                            color = colors.textFaint
+                        )
+                    }
+                } else {
+                    null
+                }
+            )
+
+            if (onFilter != null) {
+                BiliSegmentedControl(
+                    options = listOf(BiliSegmentOption(false, "全部"), BiliSegmentOption(true, "当前视频")),
+                    selected = currentVideoOnly,
+                    onSelect = onFilter
+                )
+            }
+            ConversationSearchField(
+                query = query,
+                onQueryChange = onQueryChange,
+                tag = "unified_chat_drawer_search",
+                placeholder = searchPlaceholder
+            )
+        }
+
+        BiliLazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("unified_chat_drawer_list"),
+            contentPadding = PaddingValues(
+                start = BiliScriptTheme.pageGutter,
+                top = BiliScriptTheme.pageGutter,
+                end = BiliScriptTheme.pageGutter,
+                bottom = BiliScriptTheme.pageGutter + bottomOverlayPadding
+            ),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+        ) {
+            if (loading && entries.isEmpty()) {
+                item(key = "drawer_loading") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = BiliScriptSpacing.section),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accent
+                        )
+                    }
+                }
+            } else if (entries.isEmpty()) {
+                item(key = "drawer_empty") {
+                    BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = emptyMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            } else {
+                items(entries, key = key) { row(it) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ConversationRow(
+    item: ConversationEntry,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    actions: @Composable () -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (selected) colors.accentSoft else Color.Transparent)
+                .clickable(role = Role.Button, onClick = onSelect)
+                .padding(
+                    start = BiliScriptSpacing.item,
+                    end = BiliScriptSpacing.detail,
+                    top = BiliScriptSpacing.related,
+                    bottom = BiliScriptSpacing.related
+                )
+                .testTag("unified_chat_item_${item.id}"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+            ) {
+                Text(
+                    text = item.title.ifBlank { "未命名对话" },
+                    style = BiliScriptTheme.typography.historyTitle(selected),
+                    color = if (selected) colors.tintedAccentText else colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (item.contextTitle.isNotBlank()) {
+                    Text(
+                        text = item.contextTitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                ConversationExcerpt(item.excerpt)
+                val meta = buildList {
+                    item.messageCount?.let { add("$it 条消息") }
+                    if (item.updatedLabel.isNotBlank()) add(item.updatedLabel)
+                }.joinToString(" · ")
+                if (meta.isNotEmpty()) Text(
+                    text = meta,
+                    style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                    color = colors.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            actions()
+        }
+        if (!selected) {
+            HorizontalDivider(
+                color = colors.divider,
+                thickness = 0.5.dp,
+                modifier = Modifier.padding(horizontal = BiliScriptSpacing.item)
+            )
+        }
+    }
+}
