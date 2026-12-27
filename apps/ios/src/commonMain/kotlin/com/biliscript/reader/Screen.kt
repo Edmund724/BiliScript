@@ -193,6 +193,7 @@ private fun Workspace(
                                             val draft = chat.draft
                                             draft.setTextAndPlaceCursorAtEnd(quote.draft() + "\n" + draft.text)
                                             selected = selection.min()
+                                            list.requestScrollToItem(shown.indexOfFirst { it.index == selected })
                                             reading?.select(track, selected)
                                             selection = emptySet()
                                             page = Page.Chat

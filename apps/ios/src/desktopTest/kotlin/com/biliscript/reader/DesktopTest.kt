@@ -33,8 +33,9 @@ class DesktopTest {
                 onNodeWithTag("chat-tab").performClick()
                 onNodeWithTag("question").performTextInput("请解释")
                 onNodeWithTag("reader-tab").performClick()
-                onNodeWithTag("cue-1").performTouchInput { longClick() }
-                onNodeWithTag("cue-0").performClick()
+                onNodeWithTag("cue-0").performTouchInput { longClick() }
+                onNodeWithTag("subtitles").performScrollToIndex(45)
+                onNodeWithTag("cue-45").performClick()
                 onNodeWithTag("quote-count").assertTextEquals("已选 2 段")
                 onNodeWithTag("ask-quote").performClick()
                 onNodeWithTag("question").assertTextContains("请解释", substring = true)
@@ -42,6 +43,7 @@ class DesktopTest {
                 onNodeWithTag("answer-0").assertDoesNotExist()
                 onNodeWithTag("reader-tab").performClick()
                 onNodeWithTag("quote-count").assertDoesNotExist()
+                onNodeWithTag("cue-0").assertIsDisplayed()
             }
         }
     }
