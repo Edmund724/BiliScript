@@ -79,7 +79,9 @@ import com.biliscript.android.ui.chat.DictationTarget
 import com.biliscript.android.ui.chat.UnifiedChatTopBar
 import com.biliscript.android.ui.chat.VideoChatHistory
 import com.biliscript.android.ui.chat.rememberChatModelPicker
+import com.biliscript.android.ui.chat.rememberChatSpeech
 import com.biliscript.android.ui.chat.rememberTextAttachmentLoader
+import com.biliscript.android.ui.chat.speechTextFromMarkdown
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.ReaderRoute
@@ -91,6 +93,7 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSubpageScaffold
 import com.biliscript.android.ui.theme.LocalWindowFold
 import com.biliscript.mobile.theme.safeTopPadding
+import com.biliscript.mobile.reader.OverviewPanel
 import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.reader.ReaderWorkspace
@@ -407,11 +410,15 @@ internal fun ReaderWorkspaceScreen(
                     sendOnEnter = settings.chatSendOnEnter,
                     followUps = activeController.followUpActions(),
                     overview = { emptyModifier ->
+                        val sourceChapters = matchedSnapshot?.clip?.chapters.orEmpty()
+                        val speech = rememberChatSpeech(uiState.effectiveOverview ?: sourceChapters, host = store.host)
                         OverviewPanel(
                             emptyModifier = if (uiState.danmakuDigest == null) emptyModifier else Modifier,
-                            speechHost = store.host,
+                            activeSpeechId = speech.activeMessageId,
+                            onRead = speech::toggle,
+                            speechText = ::speechTextFromMarkdown,
                             overview = uiState.effectiveOverview,
-                            sourceChapters = matchedSnapshot?.clip?.chapters.orEmpty(),
+                            sourceChapters = sourceChapters,
                             waitingForChat = uiState.waitingForChat,
                             activeOverviewTask = uiState.activeOverviewTask,
                             overviewStream = activeController.overviewStream,
@@ -430,8 +437,9 @@ internal fun ReaderWorkspaceScreen(
                             aiProviderConfigured = uiState.aiProviderConfigured,
                             hasSubtitles = uiState.effectiveSubtitles.isNotEmpty(),
                             asrEligible = asrEligible,
-                            asrSetup = asrSetup,
-                            onOpenAsrSettings = openAsrSettings,
+                            asrSetupPrompt = if (asrSetup == null) null else {
+                                { AsrSetupPrompt(asrSetup, openAsrSettings) }
+                            },
                             summaryIncludeComments = settings.summaryIncludeComments,
                             summaryIncludeDanmaku = settings.summaryIncludeDanmaku,
                             onForceRefresh = activeController::retryOverviewGeneration,
