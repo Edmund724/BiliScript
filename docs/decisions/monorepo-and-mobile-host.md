@@ -10,6 +10,7 @@
 - **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动；无头业务入口位于 `src/core-worker/`（输出 QuickJS 核心包 `assets/biliscript-core.js`），块级局部富媒体渲染沙箱位于 `src/rich-media/`（输出 `assets/rich-media/`），Gradle 工程与 Kotlin 源码均在 `native/`。
 - [`packages/mobile-ui`](../../packages/mobile-ui/) 保存移动端共享 Compose 源码。每个宿主从自己的 Gradle 工程编译同一个 `src/commonMain/kotlin`，自行选择工具链和平台依赖。离线演示入口在 `src/sampleMain/kotlin`，不进入 Android 正式包。
 - [`apps/ios`](../../apps/ios/) 以 UIKit 承载共享阅读器。iOS 和桌面回归共用离线样本、内存存储、QuickJS 会话和分块 HTTP 应答，业务入口与 Android 使用同一个 TypeScript worker。
+- [`apps/harmony`](../../apps/harmony/) 用 ArkUI 与 N-API 承载相同的离线阅读器，编译时调用 `@biliscript/core` 的字幕分段函数生成双语样本。宿主只展示字幕和摘录，不加载 JavaScript 运行时。CPF 编译器与依赖仅在鸿蒙工程解析。
 - **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区仅依赖 `@biliscript/core` 与 `@biliscript/reader`，原生依赖统一由 Gradle 管理。
 
 ## 阅读器源码分工

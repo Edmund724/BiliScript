@@ -1,0 +1,17 @@
+/.gradle/
+/.kotlin/
+/.idea/
+/build/
+/local.properties
+/arkui/.idea/
+/arkui/.hvigor/
+/arkui/local.properties
+/arkui/**/build/
+/arkui/**/.cxx/
+/arkui/**/oh_modules/
+/arkui/entry/libs/
+/arkui/entry/src/main/cpp/include/
+/arkui/AppScope/resources/base/media/biliscript.png
+*.p12
+*.cer
+*.p7b

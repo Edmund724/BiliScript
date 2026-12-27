@@ -1,0 +1,20 @@
+#include <napi/native_api.h>
+#include "libkn_api.h"
+
+static napi_value CreateController(napi_env env, napi_callback_info) {
+    return reinterpret_cast<napi_value>(MainArkUIViewController(env));
+}
+
+static napi_value Init(napi_env env, napi_value exports) {
+    androidx_compose_ui_arkui_init(env, exports);
+    const napi_property_descriptor controller = {
+        "MainArkUIViewController", nullptr, CreateController, nullptr, nullptr, nullptr, napi_default, nullptr
+    };
+    if (napi_define_properties(env, exports, 1, &controller) != napi_ok) {
+        napi_throw_error(env, nullptr, "无法注册 MainArkUIViewController");
+        return nullptr;
+    }
+    return exports;
+}
+
+NAPI_MODULE(entry, Init)

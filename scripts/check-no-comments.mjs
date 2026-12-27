@@ -16,6 +16,12 @@ export const EXCLUDED_DIRS = new Set([
 
 export const EXCLUDED_PREFIXES = [
   "apps/android/native/",
+  "apps/harmony/build/",
+  "apps/harmony/arkui/.hvigor/",
+  "apps/harmony/arkui/build/",
+  "apps/harmony/arkui/oh_modules/",
+  "apps/harmony/arkui/entry/build/",
+  "apps/harmony/arkui/entry/oh_modules/",
   "apps/ios/build/",
   "apps/ios/sample/",
   "eval/out/"

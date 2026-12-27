@@ -1,0 +1,6 @@
+{
+  "modelVersion": "6.0.0",
+  "dependencies": {
+    "@cpf-kmp-cmp/compose": "1.12.0-0.1.0"
+  }
+}
