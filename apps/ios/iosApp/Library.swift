@@ -8,17 +8,21 @@ final class Library: NSObject, VideoArchive {
     var error: String?
     private var database: OpaquePointer?
 
-    init(directory customDirectory: URL? = nil) {
+    private static func databasePath(in customDirectory: URL?) throws -> String {
+        let files = FileManager.default
+        var directory = try customDirectory ?? files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                      appropriateFor: nil, create: true).appendingPathComponent("Reader")
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        var resources = URLResourceValues()
+        resources.isExcludedFromBackup = true
+        try directory.setResourceValues(resources)
+        return directory.appendingPathComponent("Library.sqlite").path
+    }
+
+    init(directory customDirectory: URL? = nil, inMemory: Bool = false) {
         super.init()
         do {
-            let files = FileManager.default
-            var directory = try customDirectory ?? files.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                          appropriateFor: nil, create: true).appendingPathComponent("Reader")
-            try files.createDirectory(at: directory, withIntermediateDirectories: true)
-            var resources = URLResourceValues()
-            resources.isExcludedFromBackup = true
-            try directory.setResourceValues(resources)
-            let path = directory.appendingPathComponent("Library.sqlite").path
+            let path = inMemory ? ":memory:" : (try Self.databasePath(in: customDirectory))
             // 转写分片与普通对话在各自的 QuickJS 线程读写，书架仍在主线程。
             let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
             guard sqlite3_open_v2(path, &database, flags, nil) == SQLITE_OK else { throw DatabaseError.unavailable }

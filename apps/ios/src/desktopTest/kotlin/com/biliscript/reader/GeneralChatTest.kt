@@ -1,5 +1,10 @@
 package com.biliscript.reader
 
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.theme.ReaderThemeMode
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import kotlinx.coroutines.flow.filterNotNull
@@ -140,14 +145,15 @@ class GeneralChatTest {
         }
     }
 
-    // 第一个 SSE 事件由两次 read 返回。第三次 read 保持阻塞，直到真实 worker 取消 HTTP。
+    // 第一个 SSE 事件由两次 read 返回。第三次 read 等待放行或 worker 取消 HTTP。
     private class Pause(private val target: Int) {
         val ready = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
         private var reads = 0
         suspend fun read(number: Int) {
             if (number == target && ++reads == 3) {
                 ready.complete(Unit)
-                awaitCancellation()
+                resume.await()
             }
         }
     }
@@ -250,6 +256,46 @@ class GeneralChatTest {
                 assertTrue(requests.isEmpty())
                 assertTrue(reader.generalConversations().isEmpty())
                 assertTrue(saved.isEmpty())
+            }
+        }
+    }
+
+    @Composable
+    private fun ChatTab(chats: GeneralConversations, shown: Boolean) {
+        SampleTheme(ReaderThemeMode.LIGHT) {
+            if (shown) chats.ChatPanel(onModels = {}, sendAnki = { _, _ -> })
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun streamCompletesAwayFromTheChatPanelAndComesBackWithItsDraft() = runBlocking {
+        val pause = Pause(1)
+        val source = Replay(::asset, nextFrame = pause::read)
+        withEngine(source) { reader ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                var visible by mutableStateOf(true)
+                lateinit var sessions: GeneralConversations
+                setContent {
+                    val scope = rememberCoroutineScope()
+                    sessions = remember { GeneralConversations(reader, scope) { 10L } }
+                    ChatTab(sessions, visible)
+                }
+                onNodeWithTag("question").performTextInput("普通提问")
+                onNodeWithTag("send").performClick()
+                waitUntil(timeoutMillis = 15_000) { pause.ready.isCompleted }
+                onNodeWithTag("question").performTextInput("回来再发送")
+                runOnIdle { visible = false }
+                onNodeWithTag("reader_chat_panel").assertDoesNotExist()
+                pause.resume.complete(Unit)
+                waitUntil(timeoutMillis = 15_000) { !sessions.current.busy }
+                runOnIdle { visible = true }
+                onNodeWithTag("answer-0").assertTextContains("这是离线普通对话的回答。", substring = true)
+                onNodeWithTag("question").assertTextContains("回来再发送")
+                onNodeWithTag("selected").assertDoesNotExist()
+                onNodeWithTag("context").assertDoesNotExist()
+                onNodeWithTag("send").assertIsEnabled()
+                assertEquals(1, saved.size)
+                assertTrue(source.idle)
             }
         }
     }

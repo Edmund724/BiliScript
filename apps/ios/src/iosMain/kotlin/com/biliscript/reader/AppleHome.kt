@@ -7,14 +7,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import com.biliscript.mobile.chat.ChatArchive
+import com.biliscript.mobile.chat.ConversationDeleteButton
 import com.biliscript.mobile.chat.ConversationEntry
+import com.biliscript.mobile.chat.GeneralChatWorkspace
 import com.biliscript.mobile.home.*
 import com.biliscript.mobile.me.MobileProfile
 import com.biliscript.mobile.navigation.LocalBottomOverlayPadding
 import com.biliscript.mobile.navigation.MainTab
 import com.biliscript.mobile.navigation.MobileTabShell
 import com.biliscript.mobile.theme.*
+import com.biliscript.mobile.widgets.AnkiAction
 import platform.Foundation.*
 
 private val homeTags = HomeTags(input = "video-link", open = "chat", error = "video-error", search = "shelf-search")
@@ -31,23 +33,31 @@ private fun LibraryItem.shelfItem() = ShelfItem(
     favorite = favorite
 )
 
-private fun List<LibraryItem>.conversations(): List<ConversationEntry> {
+private fun conversations(
+    videos: Map<String, LibraryItem>, ordinary: Map<String, GeneralChatSummary>
+): List<ConversationEntry> {
     val formatter = NSDateFormatter().apply { dateFormat = "M月d日 HH:mm" }
-    return filter { it.conversationTrack != null }.sortedByDescending { it.updated }.map {
-        ConversationEntry(
-            id = it.clip,
-            title = it.title,
-            excerpt = it.preview,
-            contextTitle = it.author,
-            updatedLabel = formatter.stringFromDate(NSDate.dateWithTimeIntervalSince1970(it.updated)),
-            url = it.url
+    fun date(seconds: Double) = formatter.stringFromDate(NSDate.dateWithTimeIntervalSince1970(seconds))
+    val reading = videos.map { (id, item) ->
+        item.updated to ConversationEntry(
+            id = id, title = item.title, excerpt = item.preview, contextTitle = item.author,
+            updatedLabel = date(item.updated), url = item.url
         )
     }
+    val general = ordinary.map { (id, item) ->
+        val seconds = item.updatedAtMs / 1000.0
+        seconds to ConversationEntry(
+            id = id, title = item.title, excerpt = item.excerpt, updatedLabel = date(seconds),
+            messageCount = item.messageCount
+        )
+    }
+    return (reading + general).sortedByDescending { it.first }.map { it.second }
 }
 
 @Composable
 internal fun AppleHome(
     archive: VideoArchive?, sharedLink: String?, flow: VideoFlow,
+    general: Lazy<AppleChatSession>?, sendAnki: suspend (ReaderFile, AnkiAction) -> Unit,
     onPaste: () -> String?, onFinish: () -> Unit, onTranscribe: (() -> Unit)?,
     onModels: () -> Unit, onSettings: () -> Unit
 ) {
@@ -163,9 +173,14 @@ internal fun AppleHome(
         when (page) {
             MainTab.COMPANION -> companionPage()
             MainTab.CHAT -> {
-                val items = remember(videos) { videos.conversations() }
-                val tracks = remember(videos) { videos.associate { it.clip to it.conversationTrack } }
-                val byClip = remember(shelf) { shelf.associateBy { it.clipKey } }
+                val session = checkNotNull(general).value
+                val chats = session.conversations
+                val byVideo = remember(videos) {
+                    videos.filter { it.conversationTrack != null }.associateBy { "video:" + it.clip }
+                }
+                val byId = remember(chats.history) { chats.history.associateBy { "chat:" + it.id } }
+                val items = remember(byVideo, byId) { conversations(byVideo, byId) }
+                val speech = remember { AppleSpeech() }
                 Column(Modifier.fillMaxSize()) {
                     val warning = failure ?: flow.error
                     if (warning != null) Text(warning, Modifier.padding(BiliScriptTheme.pageGutter), color = BiliScriptTheme.colors.danger)
@@ -174,14 +189,40 @@ internal fun AppleHome(
                     } else if (onTranscribe != null) {
                         BiliPrimaryButton("语音转写", onTranscribe, Modifier.fillMaxWidth())
                     }
-                    ChatArchive(
+                    GeneralChatWorkspace(
+                        title = chats.current.turns.firstOrNull()?.question.orEmpty(),
                         items = items,
+                        currentId = "chat:" + chats.current.id,
                         query = conversationQuery,
-                        onQueryChange = { conversationQuery = it },
-                        onOpen = { open(it.url, tracks[it.id]) },
+                        onQueryChange = {
+                            conversationQuery = it
+                            chats.refresh(it)
+                        },
+                        onOpenHistory = {
+                            archive.refresh()
+                            syncShelf()
+                            chats.refresh(conversationQuery)
+                        },
+                        onNew = {
+                            focus.clearFocus()
+                            chats.newConversation()
+                        },
+                        onOpen = { item ->
+                            focus.clearFocus()
+                            byVideo[item.id]?.let { open(it.url, it.conversationTrack) }
+                            byId[item.id]?.let { session.open(it.id) }
+                        },
                         modifier = Modifier.weight(1f),
-                        itemActions = { ShelfItemActions(byClip.getValue(it.id), library, enabled = !flow.loading) }
-                    )
+                        historyBusy = chats.listing || chats.changing,
+                        itemActions = { item ->
+                            byVideo[item.id]?.let { ShelfItemActions(it.shelfItem(), library, enabled = !flow.loading) }
+                            byId[item.id]?.let { record -> ConversationDeleteButton(item) { session.delete(record.id) } }
+                        }
+                    ) {
+                        CompositionLocalProvider(LocalSpeech provides speech) {
+                            chats.ChatPanel(onModels, sendAnki)
+                        }
+                    }
                 }
             }
             MainTab.ME -> MobileProfile(

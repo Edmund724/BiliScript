@@ -342,8 +342,10 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(element("answer-0").label.contains("以下是"))
         element("reader-back").tap()
         element("main_tab_chat").tap()
+        element("unified_chat_drawer_button").tap()
         _ = element("unified_chat_drawer_search")
         capture("对话记录")
+        element("unified_chat_drawer_close").tap()
         element("main_tab_me").tap()
         _ = element("me_item_history")
         capture("个人中心")
@@ -352,6 +354,48 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(element("selected").label.contains("0:09"))
         XCTAssertTrue(element("answer-0").label.contains("以下是"))
         stopAndRetryEnglishReply()
+    }
+
+    @MainActor
+    func testGeneralChatOpensModelSettingsWithoutAConfiguredAccount() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("使用模拟器专用钥匙串记录")
+        #else
+        app.launchEnvironment["BILISCRIPT_TEST_PROFILE"] = UUID().uuidString
+        app.launch()
+        element("main_tab_chat").tap()
+        element("setup-chat").tap()
+        _ = element("model-endpoint")
+        _ = element("model-name")
+        #endif
+    }
+
+    @MainActor
+    func testOfflineGeneralChatKeepsItsAnswerAndDraftAcrossTabs() {
+        app.launchArguments = ["-OfflineSample", "-GeneralChat"]
+        app.launch()
+        element("main_tab_chat").tap()
+        let input = element("question")
+        input.tap()
+        input.typeText("first question")
+        element("send").tap()
+        let answer = element("answer-0")
+        let finished = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "这是离线普通对话的回答。"), object: answer
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 15), .completed)
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "selected").firstMatch.exists)
+        input.tap()
+        input.typeText("next draft")
+        element("unified_chat_drawer_button").tap()
+        _ = element("unified_chat_drawer_search")
+        element("unified_chat_drawer_close").tap()
+        element("main_tab_me").tap()
+        _ = element("me_item_history")
+        element("main_tab_chat").tap()
+        XCTAssertTrue(element("answer-0").label.contains("这是离线普通对话的回答。"))
+        XCTAssertEqual(element("question").value as? String, "next draft")
+        capture("普通对话跨页草稿")
     }
 
     @MainActor

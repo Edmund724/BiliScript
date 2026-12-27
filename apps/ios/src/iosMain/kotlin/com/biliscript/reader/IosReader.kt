@@ -13,7 +13,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.uikit.LocalUIViewController
 import androidx.compose.ui.window.ComposeUIViewController
+import com.biliscript.mobile.chat.LocalElapsedRealtime
+import com.biliscript.mobile.chat.LocalStreamBoundaries
 import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.theme.LocalCopyText
+import com.biliscript.mobile.theme.LocalReadingFont
 import com.biliscript.mobile.widgets.AnkiAction
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -77,12 +81,39 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val share: (String) -> Unit = { text ->
             if (!sharing && controller.presentedViewController == null && controller.view.window != null) present(text)
         }
+        val sendAnki: suspend (ReaderFile, AnkiAction) -> Unit = { file, action ->
+            shareFile(file) { url, cleanup ->
+                if (action == AnkiAction.SHARE) present(url, cleanup) else {
+                    check(!sharing && controller.presentedViewController == null && controller.view.window != null)
+                    documents.save(controller, url) {
+                        cleanup()
+                        sharing = false
+                    }
+                    sharing = true
+                }
+            }
+        }
         val scope = rememberCoroutineScope()
         val flow = remember { VideoFlow(entry, archive, scope, share) }
-        DisposableEffect(flow) { onDispose { flow.close() } }
         val offline = remember { "-OfflineSample" in NSProcessInfo.processInfo.arguments }
+        val offlineChat = remember { offline && "-GeneralChat" in NSProcessInfo.processInfo.arguments }
+        val elapsed = LocalElapsedRealtime.current
+        val general = remember(archive) {
+            archive?.let { lazy { AppleChatSession(entry, it, scope, elapsed, offlineChat) } }
+        }
+        fun activeChat() = general?.takeIf { it.isInitialized() }?.value
+        fun refreshModels() {
+            flow.refreshModel()
+            activeChat()?.refreshModel()
+        }
+        DisposableEffect(flow, general) {
+            onDispose {
+                flow.close()
+                activeChat()?.close()
+            }
+        }
         LaunchedEffect(flow) {
-            if (offline) flow.open(null, Destination.READER)
+            if (offline && !offlineChat) flow.open(null, Destination.READER)
             else if (sharedLink != null) flow.open(sharedLink, destination = null)
         }
         var settings by remember { mutableStateOf(false) }
@@ -94,7 +125,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                 UIApplicationDidBecomeActiveNotification, null, NSOperationQueue.mainQueue
             ) {
                 if (modelPurpose == null) {
-                    flow.refreshModel()
+                    refreshModels()
                     revision++
                 }
             }
@@ -119,21 +150,10 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         boundaries = ::appleStreamBoundaries,
                         copy = { UIPasteboard.generalPasteboard.string = it },
                         retained = page,
-                        onBack = if (offline) null else flow::back,
+                        onBack = if (offline && !offlineChat) null else flow::back,
                         onOpenVideo = original?.let { url -> { uri.openUri(url) } },
                         onModels = { modelPurpose = ModelPurpose.CHAT },
-                        sendAnki = { file, action ->
-                            shareFile(file) { url, cleanup ->
-                                if (action == AnkiAction.SHARE) present(url, cleanup) else {
-                                    check(!sharing && controller.presentedViewController == null && controller.view.window != null)
-                                    documents.save(controller, url) {
-                                        cleanup()
-                                        sharing = false
-                                    }
-                                    sharing = true
-                                }
-                            }
-                        },
+                        sendAnki = sendAnki,
                         export = { track, format ->
                             shareFile(session.reader.subtitleFile(track, format), ::present)
                         },
@@ -143,13 +163,22 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             } else {
                 homeState.SaveableStateProvider("home") {
                     SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
-                        AppleHome(
-                            archive = archive, sharedLink = sharedLink, flow = flow,
-                            onPaste = { UIPasteboard.generalPasteboard.string?.let(entry::normalizeLink) },
-                            onSettings = { settings = true },
-                            onTranscribe = if (flow.canTranscribe) ({ modelPurpose = ModelPurpose.TRANSCRIBE }) else null,
-                            onFinish = entry::finishShare, onModels = { modelPurpose = ModelPurpose.CHAT }
-                        )
+                        CompositionLocalProvider(
+                            LocalStreamBoundaries provides ::appleStreamBoundaries,
+                            LocalCopyText provides { { _, text ->
+                                runCatching { UIPasteboard.generalPasteboard.string = text }.isSuccess
+                            } },
+                            LocalReadingFont provides { AppleReadingFont.activeFamily }
+                        ) {
+                            AppleHome(
+                                archive = archive, sharedLink = sharedLink, flow = flow,
+                                general = general, sendAnki = sendAnki,
+                                onPaste = { UIPasteboard.generalPasteboard.string?.let(entry::normalizeLink) },
+                                onSettings = { settings = true },
+                                onTranscribe = if (flow.canTranscribe) ({ modelPurpose = ModelPurpose.TRANSCRIBE }) else null,
+                                onFinish = entry::finishShare, onModels = { modelPurpose = ModelPurpose.CHAT }
+                            )
+                        }
                     }
                 }
             }
@@ -167,13 +196,16 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         modelPurpose = null
                         revision++
                         when (purpose) {
-                            ModelPurpose.CHAT -> session?.configure(service)
-                            ModelPurpose.SPEECH -> flow.refreshModel()
+                            ModelPurpose.CHAT -> {
+                                session?.configure(service)
+                                activeChat()?.configure(service)
+                            }
+                            ModelPurpose.SPEECH -> refreshModels()
                             ModelPurpose.TRANSCRIBE -> if (service != null) flow.transcribe(service)
                         }
                     }, onClose = {
                         modelPurpose = null
-                        flow.refreshModel()
+                        refreshModels()
                         revision++
                     })
                 }
