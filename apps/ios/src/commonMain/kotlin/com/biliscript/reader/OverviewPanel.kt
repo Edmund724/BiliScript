@@ -43,6 +43,7 @@ internal fun ChatState.OverviewPanel(selected: Int, jump: (Int) -> Unit) {
                 if (chapter.summary.isNotBlank()) Text(chapter.summary,
                     style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
             }
+            if (!reader.configured) return@BiliSurfaceCard
             current.questions.forEachIndexed { i, suggestion ->
                 BiliSecondaryButton(suggestion, { expanded = false; ask(suggestion, selected) },
                     Modifier.testTag("suggestion-$i"), enabled = !generating)

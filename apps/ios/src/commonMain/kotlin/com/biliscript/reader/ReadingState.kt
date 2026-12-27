@@ -29,6 +29,7 @@ internal class ReadingState(private val archive: ReadingArchive, video: Video, r
             }.getOrNull()
         }
         .orEmpty().toMutableMap()
+    val opensConversation = requestedTrack != null
     val preferred = requestedTrack ?: positions.keys.firstOrNull()
     private val sessions = mutableMapOf<String, TrackNotes>()
 

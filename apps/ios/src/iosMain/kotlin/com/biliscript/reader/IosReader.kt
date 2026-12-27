@@ -81,6 +81,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val offline = remember { "-OfflineSample" in NSProcessInfo.processInfo.arguments }
         LaunchedEffect(flow) {
             if (offline) flow.open(null, Destination.READER)
+            else if (sharedLink != null) flow.open(sharedLink, destination = null)
         }
         var settings by remember { mutableStateOf(false) }
         var appearanceSettings by remember { mutableStateOf(false) }
