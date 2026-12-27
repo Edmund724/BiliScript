@@ -1,10 +1,19 @@
 package com.biliscript.reader
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
+import com.biliscript.mobile.settings.SPEECH_PREVIEW_TEXT
+import com.biliscript.mobile.settings.SettingsOption
+import com.biliscript.mobile.settings.SpeechPlaybackSettings
+import com.biliscript.mobile.settings.SystemVoicePicker
+import com.biliscript.mobile.settings.speechRates
+import com.biliscript.mobile.settings.speechVolumes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.cinterop.ObjCSignatureOverride
 import platform.AVFAudio.*
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
+import platform.Foundation.NSUserDefaults
 import platform.NaturalLanguage.NLLanguageRecognizer
 import platform.darwin.NSObject
 
@@ -21,8 +30,12 @@ internal class AppleSpeech : ReaderSpeech {
     override fun play(id: String, text: String) {
         stop()
         val utterance = AVSpeechUtterance.speechUtteranceWithString(text)
-        val language = NLLanguageRecognizer.dominantLanguageForString(text)
-        utterance.voice = AVSpeechSynthesisVoice.voiceWithLanguage(language)
+        val settings = VoiceSettings.read()
+        utterance.voice = settings.voice.takeIf { it.isNotBlank() }?.let { AVSpeechSynthesisVoice.voiceWithIdentifier(it) }
+            ?: AVSpeechSynthesisVoice.voiceWithLanguage(NLLanguageRecognizer.dominantLanguageForString(text))
+        utterance.rate = (AVSpeechUtteranceDefaultSpeechRate * settings.rate.toFloat())
+            .coerceIn(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceMaximumSpeechRate)
+        utterance.volume = settings.volume.toFloat()
         playback.current = utterance
         playback.active = id
         engine.speakUtterance(utterance)
@@ -53,4 +66,75 @@ private class Playback : NSObject(), AVSpeechSynthesizerDelegateProtocol {
     @ObjCSignatureOverride
     override fun speechSynthesizer(synthesizer: AVSpeechSynthesizer, didCancelSpeechUtterance: AVSpeechUtterance) =
         finish(didCancelSpeechUtterance)
+}
+
+private data class VoiceSettings(val voice: String, val rate: Double, val volume: Double) {
+    fun save() {
+        val preferences = NSUserDefaults.standardUserDefaults
+        preferences.setObject(voice, forKey = "readerVoice")
+        preferences.setDouble(rate, forKey = "readerRate")
+        preferences.setDouble(volume, forKey = "readerVolume")
+    }
+
+    companion object {
+        fun read(): VoiceSettings {
+            val preferences = NSUserDefaults.standardUserDefaults
+            return VoiceSettings(
+                preferences.stringForKey("readerVoice").orEmpty(),
+                preferences.doubleForKey("readerRate").takeIf { it in speechRates } ?: 1.0,
+                preferences.doubleForKey("readerVolume").takeIf { it in speechVolumes } ?: 1.0
+            )
+        }
+    }
+}
+
+private fun availableVoices(): List<SettingsOption<String>> {
+    val voices = AVSpeechSynthesisVoice.speechVoices().filterIsInstance<AVSpeechSynthesisVoice>()
+    return listOf(SettingsOption("", "自动识别语言")) + voices.sortedWith(
+        compareBy<AVSpeechSynthesisVoice>({ !it.language.startsWith("zh") }, { it.language }, { it.name })
+    ).map { SettingsOption(it.identifier, it.name, it.language) }
+}
+
+@Composable
+internal fun AppleSpeechSettings() {
+    val preview = remember { AppleSpeech() }
+    var preferences by remember { mutableStateOf(VoiceSettings.read()) }
+    var revision by remember { mutableIntStateOf(0) }
+    DisposableEffect(preview) {
+        val center = NSNotificationCenter.defaultCenter
+        val observer = center.addObserverForName(
+            AVSpeechSynthesisAvailableVoicesDidChangeNotification, null, NSOperationQueue.mainQueue
+        ) {
+            preview.stop()
+            revision++
+        }
+        onDispose {
+            center.removeObserver(observer)
+            preview.stop()
+        }
+    }
+    val options by produceState<List<SettingsOption<String>>?>(null, revision) {
+        value = withContext(Dispatchers.Default) { availableVoices() }
+    }
+    fun change(next: VoiceSettings) {
+        preview.stop()
+        preferences = next
+        next.save()
+    }
+    SpeechPlaybackSettings(
+        rate = preferences.rate, volume = preferences.volume, playing = preview.active != null,
+        onRateChange = { change(preferences.copy(rate = it)) },
+        onVolumeChange = { change(preferences.copy(volume = it)) },
+        onTogglePreview = { preview.toggle("preview", SPEECH_PREVIEW_TEXT) }
+    ) {
+        SystemVoicePicker(
+            selected = preferences.voice,
+            options = options.orEmpty(),
+            loading = options == null,
+            notice = if (options?.none { it.value == preferences.voice } == true) {
+                "当前音色已不可用，朗读时将自动识别语言。"
+            } else null,
+            onSelect = { change(preferences.copy(voice = it)) }
+        )
+    }
 }

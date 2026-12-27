@@ -26,6 +26,10 @@ import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.ControlTouchMin
 import com.biliscript.mobile.theme.ReaderIcons
 
+internal const val SPEECH_PREVIEW_TEXT = "欢迎使用文摘。这是当前的朗读音色。"
+internal val speechRates = listOf(.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0)
+internal val speechVolumes = (1..10).map { it / 10.0 }
+
 @Immutable
 internal data class SpeechProvider(
     val id: String,
@@ -55,6 +59,7 @@ internal fun SystemVoicePicker(
         valueBelowTitle = chosen?.label ?: if (loading) "正在读取音色…" else "不可用",
         subtitle = chosen?.description,
         enabled = options.size > 1,
+        testTag = "tts_voice",
         searchKey = "tts.voice"
     )
     notice?.let {
@@ -125,7 +130,11 @@ internal fun SpeechPreferences(
                 onDelete = { onDelete(row.id) }
             )
         }
-        SettingsGroupCard(title = "朗读设置") {
+        SpeechPlaybackSettings(
+            rate = rate, volume = volume, playing = playing,
+            onRateChange = onRateChange, onVolumeChange = onVolumeChange,
+            onTogglePreview = onTogglePreview, selected = selected, busy = busy
+        ) {
             SettingsPickerRow(
                 title = "默认朗读平台",
                 options = listOf(SettingsOption("", "系统语音")) + rows.map { row ->
@@ -146,37 +155,6 @@ internal fun SpeechPreferences(
                 SettingsDivider()
                 systemVoices()
             }
-            SettingsDivider()
-            SettingsPickerRow(
-                title = "语速",
-                options = listOf(.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0).map { SettingsOption(it, "$it×") },
-                selected = rate,
-                onSelect = onRateChange,
-                enabled = !busy,
-                searchKey = "tts.rate"
-            )
-            SettingsDivider()
-            SettingsPickerRow(
-                title = "音量",
-                options = (1..10).map { SettingsOption(it / 10.0, "${it * 10}%") },
-                selected = volume,
-                onSelect = onVolumeChange,
-                enabled = !busy,
-                searchKey = "tts.volume"
-            )
-            SettingsDivider()
-            SettingsEntryRow(
-                icon = if (playing) ReaderIcons.stopCircle else ReaderIcons.volumeUp,
-                title = if (playing) "停止试听" else "试听",
-                subtitle = selected?.let {
-                    "朗读文字会发送给所选平台。开启自动朗读后，新回复也会自动发送，可能产生费用。" + it.quota
-                }
-                    ?: "联网音色可能将朗读文字发送给系统语音引擎服务商。",
-                onClick = onTogglePreview,
-                enabled = !busy,
-                testTag = "tts_preview",
-                searchKey = "tts.preview"
-            )
         }
     }
     if (adding) SettingsOptionPickerDialog(
@@ -194,6 +172,56 @@ internal fun SpeechPreferences(
             onAdd(kind)
         }, { adding = false }
     )
+}
+
+@Composable
+internal fun SpeechPlaybackSettings(
+    rate: Double,
+    volume: Double,
+    playing: Boolean,
+    onRateChange: (Double) -> Unit,
+    onVolumeChange: (Double) -> Unit,
+    onTogglePreview: () -> Unit,
+    selected: SpeechProvider? = null,
+    busy: Boolean = false,
+    voicePicker: @Composable () -> Unit
+) {
+    SettingsGroupCard(title = "朗读设置") {
+        voicePicker()
+        SettingsDivider()
+        SettingsPickerRow(
+            title = "语速",
+            options = speechRates.map { SettingsOption(it, "$it×") },
+            selected = rate,
+            onSelect = onRateChange,
+            enabled = !busy,
+            testTag = "tts_rate",
+            searchKey = "tts.rate"
+        )
+        SettingsDivider()
+        SettingsPickerRow(
+            title = "音量",
+            options = speechVolumes.mapIndexed { index, value -> SettingsOption(value, "${(index + 1) * 10}%") },
+            selected = volume,
+            onSelect = onVolumeChange,
+            enabled = !busy,
+            testTag = "tts_volume",
+            searchKey = "tts.volume"
+        )
+        SettingsDivider()
+        SettingsEntryRow(
+            icon = if (playing) ReaderIcons.stopCircle else ReaderIcons.volumeUp,
+            title = if (playing) "停止试听" else "试听",
+            subtitle = selected?.let {
+                "朗读文字会发送给所选平台。开启自动朗读后，新回复也会自动发送，可能产生费用。" + it.quota
+            }
+                ?: "联网音色可能将朗读文字发送给系统语音引擎服务商。",
+            onClick = onTogglePreview,
+            enabled = !busy,
+            testTag = "tts_preview",
+            searchKey = "tts.preview"
+        )
+    }
 }
 
 @Composable

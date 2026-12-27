@@ -32,6 +32,7 @@ import com.biliscript.mobile.settings.SpeechPlatformEditor
 import com.biliscript.mobile.settings.SpeechPreferences
 import com.biliscript.mobile.settings.SpeechPreset
 import com.biliscript.mobile.settings.SpeechProvider
+import com.biliscript.mobile.settings.SPEECH_PREVIEW_TEXT
 import com.biliscript.mobile.settings.SpeechSettingsError
 import com.biliscript.mobile.settings.SystemVoicePicker
 import com.biliscript.mobile.theme.rememberBoundTextFieldState
@@ -45,8 +46,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-
-private const val SPEECH_PREVIEW_TEXT = "欢迎使用文摘。这是当前的朗读音色。"
 
 private fun JSONArray.rows() = List(length()) { getJSONObject(it) }
 

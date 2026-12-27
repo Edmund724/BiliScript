@@ -65,14 +65,16 @@ class SettingsRenderingTest {
             var active by mutableStateOf(provider.id)
             var playing by mutableStateOf(false)
             var voice by mutableStateOf("first")
+            var rate by mutableStateOf(1.0)
+            var volume by mutableStateOf(0.8)
             setContent {
                 SampleTheme(ReaderThemeMode.LIGHT) {
                     SpeechPreferences(
                         rows = listOf(provider),
                         presets = listOf(SpeechPreset(provider.kind, provider.name, provider.quota)),
                         active = active,
-                        rate = 1.0,
-                        volume = 0.8,
+                        rate = rate,
+                        volume = volume,
                         playing = playing,
                         busy = false,
                         error = "",
@@ -81,8 +83,8 @@ class SettingsRenderingTest {
                         onEdit = {},
                         onDelete = {},
                         onProviderChange = { active = it },
-                        onRateChange = {},
-                        onVolumeChange = {},
+                        onRateChange = { rate = it },
+                        onVolumeChange = { volume = it },
                         onTogglePreview = { playing = !playing },
                         modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter)
                     ) {
@@ -104,11 +106,17 @@ class SettingsRenderingTest {
             onNodeWithText("系统语音").performClick()
             onNodeWithText("系统音色").performClick()
             onNodeWithText("粤语").performClick()
+            onNodeWithTag("tts_rate").performScrollTo().performClick()
+            onNodeWithText("1.25×").performClick()
+            onNodeWithTag("tts_volume").performScrollTo().performClick()
+            onNodeWithText("70%").performScrollTo().performClick()
             onNodeWithTag("tts_preview").performScrollTo().assertTextContains("系统语音引擎", substring = true).performClick()
             onNodeWithTag("tts_preview").assertTextContains("停止试听").performClick()
             runOnIdle {
                 assertEquals("", active)
                 assertEquals("second", voice)
+                assertEquals(1.25, rate, 0.0)
+                assertEquals(0.7, volume, 0.0)
                 assertEquals(false, playing)
             }
         }

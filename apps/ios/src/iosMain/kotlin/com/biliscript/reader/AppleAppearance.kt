@@ -33,6 +33,7 @@ internal class AppleAppearance {
             preferences.setObject(it.wireValue, forKey = "readerPalette")
         })
         ReadingScaleSettings(scale.percent, scale::change)
+        AppleSpeechSettings()
     }
 }
 
@@ -65,7 +66,7 @@ internal fun AppleSettings(
         availableSections = sections,
         sectionSubtitles = mapOf(
             SettingsSection.SUBTITLE_RECOGNITION to "语音转写",
-            SettingsSection.APPEARANCE to "主题 · 阅读字号"
+            SettingsSection.APPEARANCE to "主题 · 字号 · 系统朗读"
         )
     ) { section ->
         when (section) {
