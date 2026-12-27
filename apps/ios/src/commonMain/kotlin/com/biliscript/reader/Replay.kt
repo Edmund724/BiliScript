@@ -22,7 +22,8 @@ internal fun pauseAfterFirstEvent(): suspend (Int) -> Unit {
 internal class Replay(
     private val asset: (String) -> String,
     private val nextFrame: suspend (reply: Int) -> Unit
-) {
+) : ReaderSource {
+    override val link get() = "https://www.bilibili.com/video/" + bvid
     private val meta = asset("meta.json").asObject()
     val bvid = meta.string("sampleBvid")
     val duration = meta.getValue("sampleDuration").jsonPrimitive.double
@@ -60,9 +61,9 @@ internal class Replay(
     var interrupted = 0
         private set
     val streaming get() = requests.values.any { it.stream && it.chunks.isNotEmpty() }
-    val idle get() = requests.isEmpty()
+    override val idle get() = requests.isEmpty()
 
-    fun loadSource() = asset("biliscript-core.js")
+    override fun loadSource() = asset("biliscript-core.js")
 
     fun prepare(question: String, track: Transcript, index: Int) {
         messages = JsonArray(emptyList())
@@ -120,7 +121,7 @@ internal class Replay(
         return Response(ArrayDeque(listOf(data.encodeToByteArray())),false)
     }
 
-    fun bind(js: QuickJs) {
+    override fun bind(js: QuickJs) {
         js.function("__httpReserve") { (++serial).toString() }
         js.asyncFunction("__httpOpen") { args ->
             val url = (args[1] as String).asObject().string("url")

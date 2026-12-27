@@ -43,22 +43,30 @@ internal val numbers = TextStyle(fontFeatureSettings = "tnum")
 internal fun ReaderApp(reader: Reader, font: FontFamily, logo: ImageBitmap, share: ((String) -> Unit)? = null) {
     var video by remember { mutableStateOf<Video?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(reader) {
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reader, attempt) {
+        error = null
         try {
             video = reader.open()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: SubtitleUnavailable) {
+            error = e.message
         } catch (e: Exception) {
-            error = e.message ?: e.toString()
+            error = if (reader.sample) "加载字幕失败，请重新构建样本。\n" + e.message
+                else "无法读取视频，请检查链接或网络后重试。"
         }
     }
     MaterialTheme(colorScheme = lightColorScheme(primary = blue, onSurface = ink, surface = Color.White)) {
         CompositionLocalProvider(LocalTextStyle provides TextStyle(fontFamily = font, fontSize = 15.sp, lineHeight = 24.sp, color = ink)) {
-            Box(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding(),contentAlignment = Alignment.Center) {
+            // SwiftUI 导航容器已为状态栏和返回按钮留出空间。
+            Box(Modifier.fillMaxSize().background(Color.White).imePadding(), contentAlignment = Alignment.Center) {
                 val clip = video
                 if (clip == null) {
-                    Text(error?.let { "加载字幕失败，请重新构建样本。\n" + it } ?: "正在读取字幕…",
-                        Modifier.padding(32.dp).testTag("loading"))
+                    Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(error ?: "正在读取字幕…", Modifier.testTag("loading"))
+                        if (error != null) TextButton(onClick = { attempt++ }) { Text("重试") }
+                    }
                 } else {
                     Workspace(reader, clip, logo, share)
                 }
@@ -70,7 +78,10 @@ internal fun ReaderApp(reader: Reader, font: FontFamily, logo: ImageBitmap, shar
 @Composable
 private fun Workspace(reader: Reader, video: Video, logo: ImageBitmap, share: ((String) -> Unit)?) {
     var language by remember { mutableIntStateOf(0) }
-    val track = video.tracks[language]
+    val tracks = remember(video) { video.tracks.toMutableStateList() }
+    var loading by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val track = tracks[language]
     val search = remember(track) { TextFieldState() }
     val query = search.text.toString()
     val shown = remember(track,query) { track.cues.matching(query) }
@@ -83,10 +94,10 @@ private fun Workspace(reader: Reader, video: Video, logo: ImageBitmap, share: ((
     var showChat by remember { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag("workspace")) {
-        val compact = maxWidth < 820.dp
+        val compact = maxWidth < 820.dp || !reader.sample
         Column(Modifier.fillMaxSize()) {
-            ReaderHeader(video.title, logo, compact)
-            if (compact) {
+            ReaderHeader(video.title, logo, compact, reader.sample)
+            if (compact && reader.sample) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     listOf("字幕",if (chat.busy) "对话 · 接收中" else "对话").forEachIndexed { i, label ->
                         val active = showChat == (i == 1)
@@ -104,7 +115,29 @@ private fun Workspace(reader: Reader, video: Video, logo: ImageBitmap, share: ((
             Row(Modifier.weight(1f)) {
                 if (!compact || !showChat) {
                     Column(Modifier.weight(0.56f).fillMaxHeight().padding(horizontal = if (compact) 16.dp else 24.dp)) {
-                        TrackSelector(video, track, compact, enabled = !chat.busy) { language = it }
+                        TrackSelector(video, track, compact, enabled = !chat.busy && !loading) { index ->
+                            failed = false
+                            val selectedTrack = tracks[index]
+                            if (selectedTrack.cues.isNotEmpty()) {
+                                language = index
+                            } else {
+                                loading = true
+                                scope.launch {
+                                    try {
+                                        tracks[index] = selectedTrack.copy(cues = reader.loadTrack(selectedTrack.code))
+                                        language = index
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        failed = true
+                                    } finally {
+                                        loading = false
+                                    }
+                                }
+                            }
+                        }
+                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (failed) Text("这条字幕加载失败，请重新选择。", color = muted)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Search(search, shown.size, Modifier.weight(1f))
                             if (share != null && track.cues.any { it.text.isNotBlank() }) {
@@ -134,7 +167,7 @@ private fun Workspace(reader: Reader, video: Video, logo: ImageBitmap, share: ((
 }
 
 @Composable
-private fun ReaderHeader(title: String, logo: ImageBitmap, compact: Boolean) {
+private fun ReaderHeader(title: String, logo: ImageBitmap, compact: Boolean, sample: Boolean) {
     Row(Modifier.fillMaxWidth().height(if (compact) 56.dp else 70.dp)
         .padding(horizontal = if (compact) 16.dp else 26.dp),verticalAlignment = Alignment.CenterVertically) {
         Image(logo,null,Modifier.size(if (compact) 32.dp else 38.dp))
@@ -146,8 +179,10 @@ private fun ReaderHeader(title: String, logo: ImageBitmap, compact: Boolean) {
             Spacer(Modifier.width(24.dp))
         }
         Text(title,Modifier.weight(1f),maxLines = 1,overflow = TextOverflow.Ellipsis,fontWeight = FontWeight.Medium)
-        Box(Modifier.size(7.dp).background(Color(0xff239267),CircleShape))
-        Text(if (compact) "离线样本" else "QuickJS 运行中",Modifier.padding(start = 8.dp),color = muted,fontSize = 13.sp)
+        if (sample) {
+            Box(Modifier.size(7.dp).background(Color(0xff239267),CircleShape))
+            Text(if (compact) "离线样本" else "QuickJS 运行中",Modifier.padding(start = 8.dp),color = muted,fontSize = 13.sp)
+        }
     }
 }
 
@@ -160,10 +195,11 @@ private fun TrackSelector(video: Video, track: Transcript, compact: Boolean, ena
         }
         Text(track.cues.size.toString() + " 段  ·  " + clock(video.duration),
             Modifier.weight(1f).testTag("count"),color = muted,fontSize = 13.sp,style = LocalTextStyle.current.merge(numbers))
-        Row(Modifier.background(shade,radius).padding(3.dp)) {
+        Row(Modifier.widthIn(max = if (compact) 200.dp else 360.dp)
+            .background(shade,radius).horizontalScroll(rememberScrollState()).padding(3.dp)) {
             video.tracks.forEachIndexed { index,item ->
-                val active = track == item
-                Text(if (item.code == "zh") "中文" else "English",
+                val active = track.code == item.code
+                Text(item.label,
                     Modifier.testTag(item.code).clip(RoundedCornerShape(8.dp))
                         .background(if (active) Color.White else Color.Transparent)
                         .clickable(enabled = enabled,role = Role.Tab) { select(index) }

@@ -3,7 +3,7 @@ package com.biliscript.reader
 import kotlinx.serialization.json.*
 
 internal data class Cue(val start: Double, val end: Double, val text: String)
-internal data class Transcript(val code: String, val cues: List<Cue>)
+internal data class Transcript(val code: String, val cues: List<Cue>, val label: String = code)
 internal data class Video(
     val clipKey: String,
     val title: String,
@@ -13,6 +13,7 @@ internal data class Video(
     val duration: Double
 )
 internal data class Turn(val question: String, val index: Int, val answer: String = "", val stopped: Boolean = false)
+internal class SubtitleUnavailable(message: String) : Exception(message)
 
 internal fun List<Cue>.matching(query: String): List<IndexedValue<Cue>> {
     val term = query.trim()
@@ -32,7 +33,9 @@ internal fun JsonElement.cues() = jsonArray.map { element ->
 }
 
 internal interface Reader {
+    val sample: Boolean
     suspend fun open(): Video
+    suspend fun loadTrack(id: String): List<Cue>
     suspend fun ask(
         question: String, track: Transcript, index: Int, history: List<Turn> = emptyList(), emit: (String) -> Unit
     ): Boolean

@@ -20,9 +20,9 @@ import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
-private class AppleSession {
+private class AppleSession(link: String?) {
     val logo = Image.makeFromEncoded(sampleBytes("logo.png")).toComposeImageBitmap()
-    private val replay = Replay(
+    private val source = if (link != null) PublicVideo(link) else Replay(
         asset = { sampleBytes(it).decodeToString(throwOnInvalidSequence = true) },
         nextFrame = if ("-PauseFirstReply" in NSProcessInfo.processInfo.arguments) {
             pauseAfterFirstEvent()
@@ -31,10 +31,11 @@ private class AppleSession {
         }
     )
     private val thread = newSingleThreadContext("BiliScript-QuickJS")
-    val reader = CoreReader(thread, replay, ::installAppleBindings)
+    val reader = CoreReader(thread, source, ::installAppleBindings)
 
     fun close() {
         reader.stop()
+        if (source is PublicVideo) source.close()
         // 视图销毁时组合的协程域已经取消。先在引擎线程释放 QuickJS，再关闭线程。
         CoroutineScope(Dispatchers.Default).launch {
             try {
@@ -46,11 +47,11 @@ private class AppleSession {
     }
 }
 
-fun readerViewController(): UIViewController = ComposeUIViewController {
-    val opened = remember { runCatching { AppleSession() } }
+fun readerViewController(link: String?): UIViewController = ComposeUIViewController {
+    val opened = remember { runCatching { AppleSession(link) } }
     val session = opened.getOrNull()
     if (session == null) {
-        Text("无法载入字幕样本，请重新打包应用资源。\n" + opened.exceptionOrNull()?.message)
+        Text("无法启动阅读器，请重新打包应用资源。\n" + opened.exceptionOrNull()?.message)
     } else {
         DisposableEffect(session) { onDispose { session.close() } }
         val controller = LocalUIViewController.current

@@ -23,8 +23,31 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testInbox() {
+        let link = "https://www.bilibili.com/video/BV1mAam6tEL8?p=2"
+        app.launch()
+        let field = element("video-link")
+        field.tap()
+        field.typeText("Video " + link + "&share_source=copy")
+        element("打开").tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        _ = element(link)
+        app.terminate()
+        app.launch()
+        capture("收件箱")
+        element(link).tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        let row = element(link)
+        row.swipeLeft()
+        let delete = app.buttons.matching(NSPredicate(format: "label IN %@", ["Delete", "删除"])).firstMatch
+        if delete.waitForExistence(timeout: 2) { delete.tap() }
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testReadingAndFollowUp() {
         app.launch()
+        element("离线样本").tap()
         XCTAssertTrue(element("count").label.contains("69 段"))
         let search = element("search")
         search.tap()
@@ -48,6 +71,7 @@ final class ReaderTests: XCTestCase {
     func testSwitchTrackStopAndRetry() {
         app.launchArguments = ["-PauseFirstReply"]
         app.launch()
+        element("离线样本").tap()
         element("en").tap()
         XCTAssertTrue(element("count").label.contains("51 段"))
         element("cue-1").tap()

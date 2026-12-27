@@ -1,1 +1,3 @@
 IPHONEOS_DEPLOYMENT_TARGET = 18.5
+INBOX_GROUP = group.com.biliscript.reader.sample
+SWIFT_ENABLE_BARE_SLASH_REGEX = YES
