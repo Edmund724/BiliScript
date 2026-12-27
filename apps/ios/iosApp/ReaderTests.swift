@@ -1,8 +1,13 @@
 import AVFoundation
 import BiliScriptKit
+import CoreGraphics
 import Foundation
 import SQLite3
 import XCTest
+
+private extension CGRect {
+    var hasLandscapeSize: Bool { width > height }
+}
 
 final class ReaderTests: XCTestCase {
     @MainActor private lazy var app = XCUIApplication()
@@ -12,8 +17,13 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    private func lookup(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    @MainActor
     private func element(_ identifier: String) -> XCUIElement {
-        let view = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+        let view = lookup(identifier)
         XCTAssertTrue(view.waitForExistence(timeout: 30), "找不到 \(identifier)")
         return view
     }
@@ -186,9 +196,9 @@ final class ReaderTests: XCTestCase {
     @MainActor
     private func finishModelEditing() {
         let keyboard = app.keyboards.firstMatch
-        if keyboard.exists {
-            let dismiss = element("model-dismiss-keyboard")
-            XCTAssertTrue(dismiss.isHittable)
+        let dismiss = lookup("model-dismiss-keyboard")
+        if keyboard.exists || dismiss.exists {
+            XCTAssertTrue(dismiss.wait(for: \.isHittable, toEqual: true, timeout: 10))
             dismiss.tap()
             XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
         }
@@ -196,10 +206,11 @@ final class ReaderTests: XCTestCase {
 
     @MainActor
     private func reachableAction(_ identifier: String) -> XCUIElement {
-        let button = element(identifier)
-        if !button.isHittable { app.swipeUp() }
-        if !button.isHittable { capture("操作不可见-\(identifier)") }
-        XCTAssertTrue(button.isHittable, "操作无法点击：\(identifier)")
+        let button = lookup(identifier)
+        if !button.wait(for: \.isHittable, toEqual: true, timeout: 2) { app.swipeUp() }
+        let ready = button.wait(for: \.isHittable, toEqual: true, timeout: 30)
+        if !ready { capture("操作不可见-\(identifier)") }
+        XCTAssertTrue(ready, "操作无法点击：\(identifier)")
         return button
     }
 
@@ -392,6 +403,7 @@ final class ReaderTests: XCTestCase {
         element("unified_chat_drawer_button").tap()
         _ = element("unified_chat_drawer_search")
         element("unified_chat_drawer_close").tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
         element("main_tab_me").tap()
         _ = element("me_item_history")
         element("main_tab_chat").tap()
@@ -616,21 +628,38 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    private func assertPortraitReader() {
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.wait(for: \.frame.hasLandscapeSize, toEqual: false, timeout: 10))
+        XCTAssertGreaterThan(window.frame.height, window.frame.width)
+        XCTAssertTrue(lookup("chat-tab").wait(for: \.exists, toEqual: window.frame.width < 600, timeout: 10))
+    }
+
+    @MainActor
+    private func assertWideReader() {
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.wait(for: \.frame.hasLandscapeSize, toEqual: true, timeout: 10))
+        let time = element("selected")
+        XCTAssertTrue(time.label.contains("0:09"))
+        let search = element("reader_subtitle_search")
+        XCTAssertTrue(search.isHittable && time.frame.width > 0)
+        XCTAssertLessThan(search.frame.maxX, time.frame.minX)
+    }
+
+    @MainActor
     func testWideReaderRetainsContextAcrossRotationAndBackground() {
         let device = XCUIDevice.shared
         device.orientation = .portrait
         defer { device.orientation = .portrait }
         app.launchArguments = ["-OfflineSample", "-PauseFirstReply"]
         app.launch()
+        _ = element("count")
+        assertPortraitReader()
         element("en").tap()
         XCTAssertTrue(element("count").label.contains("51 段"))
         element("subtitle_cue_body_1").tap()
         device.orientation = .landscapeLeft
-        let time = element("selected")
-        XCTAssertTrue(time.label.contains("0:09"))
-        let search = element("reader_subtitle_search")
-        XCTAssertTrue(search.isHittable && time.frame.width > 0)
-        XCTAssertLessThan(search.frame.maxX, time.frame.minX)
+        assertWideReader()
         capture("横屏字幕与对话双栏")
         element("context").tap()
         XCTAssertTrue(element("answer-0").label.contains("以下是"))
@@ -639,9 +668,11 @@ final class ReaderTests: XCTestCase {
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         device.orientation = .portrait
+        assertPortraitReader()
         XCTAssertTrue(element("count").label.contains("51 段"))
+        capture("返回前台的竖屏阅读位置")
         device.orientation = .landscapeRight
-        XCTAssertTrue(element("selected").label.contains("0:09"))
+        assertWideReader()
         stopAndRetryEnglishReply()
         capture("返回前台并重试英文对话")
     }

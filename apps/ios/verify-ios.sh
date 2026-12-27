@@ -117,7 +117,7 @@ from xml.etree import ElementTree
 import json, plistlib, sys
 
 report = Path(sys.argv[1])
-for folder, count, minimum in ((report, 21, 3), (report / "ipad", 1, 2)):
+for folder, count, minimum in ((report, 21, 3), (report / "ipad", 1, 3)):
     summary = json.loads((folder / "summary.json").read_text())
     if summary.get("passedTests") != count or summary.get("totalTestCount") != count:
         sys.exit(f"{count} 项验收测试未全部通过，请检查 {folder / 'summary.json'}")
