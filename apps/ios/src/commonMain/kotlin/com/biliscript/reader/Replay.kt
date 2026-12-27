@@ -23,7 +23,7 @@ internal class Replay(
     private val asset: (String) -> String,
     private val nextFrame: suspend (reply: Int) -> Unit
 ) : ReaderSource {
-    override var model: ChatModel? = ChatModel("https://service.test/v1", "fixture-model", "fixture", enableCostGuard = true)
+    override var model: ChatModel? = ChatModel("https://service.test/v1", "fixture-model", "fixture")
     override val link get() = "https://www.bilibili.com/video/" + bvid
     private val meta = asset("meta.json").asObject()
     val bvid = meta.string("sampleBvid")
@@ -111,11 +111,25 @@ internal class Replay(
             return jsonResponse("""{"choices":[{"message":{"role":"assistant","content":"ok"}}]}""")
         }
         messages = request.getValue("messages").jsonArray
-        val marker = if (trackCode == "zh") "中文第1段" else "EN-1"
-        check(marker in messages.toString()) { "请求未包含所选字幕轨" }
+        val content = messages.last().jsonObject.string("content")
+        val translation = messages.first().jsonObject.string("content").contains("\"translation\"")
+        val response = if (translation) {
+            buildJsonArray {
+                for (item in Json.parseToJsonElement(content).jsonArray) {
+                    addJsonObject {
+                        put("id", item.jsonObject.string("id"))
+                        put("translation", "示例译文 " + item.jsonObject.string("id"))
+                    }
+                }
+            }.toString()
+        } else {
+            val marker = if (trackCode == "zh") "中文第1段" else "EN-1"
+            check(marker in messages.toString()) { "请求未包含所选字幕轨" }
+            answer
+        }
         val chunks = ArrayDeque<ByteArray>()
         // 将每条数据帧拆开，包含多字节字符内部的切分点。
-        for (part in answer.chunked(4)) {
+        for (part in response.chunked(if (translation) 256 else 4)) {
             val delta = JsonPrimitive(part).toString()
             val data = ("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":" +
                 delta + "},\"finish_reason\":null}]}\n\n").encodeToByteArray()

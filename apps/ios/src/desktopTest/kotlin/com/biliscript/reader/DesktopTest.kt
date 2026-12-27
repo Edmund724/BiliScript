@@ -17,6 +17,28 @@ class DesktopTest {
         waitUntil(timeoutMillis = 15000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun translationStaysWithItsTrackAndCanBeHidden() {
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                setContent { DesktopContent(host.reader) }
+                waitFor("workspace")
+                onNodeWithTag("translate").performClick()
+                onNodeWithTag("translate-en").performClick()
+                waitUntil(timeoutMillis = 15000) {
+                    onAllNodesWithTag("translated-0", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                onNodeWithTag("cue-0").assertTextContains("示例译文", substring = true)
+                onNodeWithTag("en").performClick()
+                onNodeWithTag("translated-0", useUnmergedTree = true).assertDoesNotExist()
+                onNodeWithTag("zh").performClick()
+                onNodeWithTag("translated-0", useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithTag("translate").performClick()
+                onNodeWithTag("original").performClick()
+                onNodeWithTag("translated-0", useUnmergedTree = true).assertDoesNotExist()
+            }
+        }
+    }
+
     @Test fun phonePreservesStreamAndSelectionAcrossTabs() {
         val frames = Channel<Unit>(2)
         frames.trySend(Unit)

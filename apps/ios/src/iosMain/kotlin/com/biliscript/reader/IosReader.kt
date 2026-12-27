@@ -53,7 +53,10 @@ class VideoSession(link: String?) {
     }
 
     fun configure(model: ChatModel?) {
-        if (source is PublicVideo) source.model = model
+        if (source is PublicVideo && model?.matches(source.model) != true) {
+            reader.stop()
+            source.model = model
+        }
     }
 
     fun stop() {

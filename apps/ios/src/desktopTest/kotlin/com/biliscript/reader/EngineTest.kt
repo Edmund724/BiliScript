@@ -38,6 +38,7 @@ class EngineTest {
                 if (name == "biliscript-core.js") asset(name) + "\n" + guarded else asset(name)
             }.use { host ->
                 val reader = host.reader
+                host.replay.model = ChatModel("https://service.test/v1", "fixture-model", "fixture", true)
                 val track = reader.open().tracks.first()
                 suspend fun prompt(): CostPrompt {
                     while (reader.costPrompt == null) delay(5)
@@ -74,6 +75,57 @@ class EngineTest {
     }
 
     private fun List<Cue>.content() = joinToString("") { it.text }.replace(Regex("\\s+"), "")
+
+    @Test fun translationFollowsTheSelectedTrack() = runBlocking {
+        withTimeout(30000) {
+            DesktopSession { yield() }.use { host ->
+                for (track in host.reader.open().tracks) {
+                    val target = if (track.code == "zh") "en" else "zh"
+                    var count = 0
+                    val translated = checkNotNull(host.reader.translate(track, target) { count = it })
+                    assertEquals(track.cues.size, translated.size)
+                    assertEquals(track.cues.size, count)
+                    assertTrue(translated.all { it.startsWith("示例译文 ") })
+                    assertTrue(host.replay.idle)
+                }
+            }
+        }
+    }
+
+    @Test fun translationConsentStopAndAccountChanges() = runBlocking {
+        withTimeout(30000) {
+            DesktopSession { yield() }.use { host ->
+                val reader = host.reader
+                val track = reader.open().tracks.first()
+                val original = checkNotNull(host.replay.model)
+                val guarded = ChatModel(original.baseUrl, original.name, "guarded", true)
+                host.replay.model = guarded
+                suspend fun prompt(): CostPrompt {
+                    while (reader.costPrompt == null) delay(5)
+                    return checkNotNull(reader.costPrompt)
+                }
+                val declined = async { reader.translate(track, "en") {} }
+                prompt().decision.complete(false)
+                assertNull(declined.await())
+                val stale = async { reader.translate(track, "en") {} }
+                val pending = prompt()
+                host.replay.model = ChatModel(guarded.baseUrl, guarded.name, "replacement", true)
+                pending.decision.complete(true)
+                assertNull(stale.await())
+                assertTrue(host.replay.messages.isEmpty())
+                host.replay.model = guarded
+                val stopped = async { reader.translate(track, "en") { reader.stop() } }
+                prompt().decision.complete(true)
+                assertNull(stopped.await())
+                assertTrue(host.replay.idle)
+                val retry = async { reader.translate(track, "en") {} }
+                prompt().decision.complete(true)
+                assertEquals(track.cues.size, retry.await()?.size)
+                assertNull(reader.costPrompt)
+                assertTrue(host.replay.idle)
+            }
+        }
+    }
 
     @Test fun modelProbeUsesWorkerWithoutOpeningVideo() = runBlocking {
         withTimeout(30000) {

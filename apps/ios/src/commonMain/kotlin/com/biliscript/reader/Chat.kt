@@ -40,7 +40,8 @@ internal class ChatState(
         private set
     var summaryError by mutableStateOf<String?>(null)
         private set
-    val generating get() = busy || summarizing
+    val translation = (reader as? SubtitleTranslator)?.let { TranslationState(it, scope, track) }
+    val generating get() = busy || summarizing || translation?.running == true
 
     fun stop() = reader.stop()
 
@@ -187,7 +188,7 @@ internal fun ChatState.Summary(modifier: Modifier, jump: (Chapter) -> Unit, foll
             if (summarizing) {
                 TextButton(onClick = ::stop, modifier = Modifier.testTag("stop-summary")) { Text("停止") }
             } else if (reader.configured && result != null) {
-                TextButton(onClick = ::summarize, enabled = !busy) { Text("重新生成") }
+                TextButton(onClick = ::summarize, enabled = !generating) { Text("重新生成") }
             }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
@@ -202,7 +203,7 @@ internal fun ChatState.Summary(modifier: Modifier, jump: (Chapter) -> Unit, foll
                 result == null -> {
                     Text(if (reader.sample) "使用离线样本演示总结和章节。"
                         else "生成时会将当前语言的字幕发送给你配置的模型服务。", color = muted)
-                    Action(if (summaryError == null) "生成总结和章节" else "重试", "summarize", !busy, true, ::summarize)
+                    Action(if (summaryError == null) "生成总结和章节" else "重试", "summarize", !generating, true, ::summarize)
                 }
                 else -> {
                     if (result.incomplete) Text("部分内容未生成，可重新生成。", color = muted)
@@ -220,7 +221,7 @@ internal fun ChatState.Summary(modifier: Modifier, jump: (Chapter) -> Unit, foll
                     if (reader.configured && result.questions.isNotEmpty()) {
                         Text("继续提问", fontWeight = FontWeight.Bold)
                         result.questions.forEachIndexed { index, question ->
-                            Action(question, "suggestion-" + index, !busy) { followUp(question) }
+                            Action(question, "suggestion-" + index, !generating) { followUp(question) }
                         }
                     }
                 }

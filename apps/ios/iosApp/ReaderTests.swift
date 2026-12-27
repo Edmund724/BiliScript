@@ -129,6 +129,16 @@ final class ReaderTests: XCTestCase {
         app.launchArguments = ["-OfflineSample"]
         app.launch()
         XCTAssertTrue(element("count").label.contains("69 段"))
+        element("translate").tap()
+        element("translate-en").tap()
+        let first = element("cue-0")
+        let bilingual = NSPredicate(format: "label CONTAINS %@", "示例译文")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: bilingual, object: first)],
+                                      timeout: 30), .completed)
+        capture("原文与逐句译文")
+        element("translate").tap()
+        element("original").tap()
+        XCTAssertFalse(first.label.contains("示例译文"))
         let search = element("search")
         search.tap()
         search.typeText("AI")

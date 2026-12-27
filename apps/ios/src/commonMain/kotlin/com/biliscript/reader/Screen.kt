@@ -173,10 +173,11 @@ private fun Workspace(
                 }
             }
             HorizontalDivider(color = stroke)
+            chat.translation?.Status(!chat.generating && !loading && reader.configured, reader::stop)
             Row(Modifier.weight(1f)) {
                 if (!compact || page == Page.Captions) {
                     Column(Modifier.weight(0.56f).fillMaxHeight().padding(horizontal = if (compact) 16.dp else 24.dp)) {
-                        TrackSelector(video, track, compact, enabled = !chat.generating && !loading) { index ->
+                        TrackSelector(video, track, compact, chat.translation, enabled = !chat.generating && !loading) { index ->
                             scope.launch(start = CoroutineStart.UNDISPATCHED) { switchTrack(index) }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -194,7 +195,7 @@ private fun Workspace(
                         if (shown.isEmpty()) {
                             Text("没有匹配的字幕，试试其他关键词。",Modifier.padding(top = 24.dp),color = muted)
                         }
-                        CueList(shown, selected, query.trim(), list, Modifier.weight(1f), notes) {
+                        CueList(shown, selected, query.trim(), list, chat.translation?.lines, Modifier.weight(1f), notes) {
                             selected = it
                             reading?.select(track, it)
                             focus.clearFocus()
@@ -244,7 +245,10 @@ private fun ReaderHeader(title: String, logo: ImageBitmap, compact: Boolean, sam
 }
 
 @Composable
-private fun TrackSelector(video: Video, track: Transcript, compact: Boolean, enabled: Boolean, select: (Int) -> Unit) {
+private fun TrackSelector(
+    video: Video, track: Transcript, compact: Boolean, translation: TranslationState?,
+    enabled: Boolean, select: (Int) -> Unit
+) {
     Row(Modifier.height(if (compact) 68.dp else 76.dp).fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
         if (!compact) {
             Text("字幕",fontSize = 19.sp,fontWeight = FontWeight.Bold)
@@ -252,7 +256,8 @@ private fun TrackSelector(video: Video, track: Transcript, compact: Boolean, ena
         }
         Text(track.cues.size.toString() + " 段  ·  " + clock(video.duration),
             Modifier.weight(1f).testTag("count"),color = muted,fontSize = 13.sp,style = LocalTextStyle.current.merge(numbers))
-        Row(Modifier.widthIn(max = if (compact) 200.dp else 360.dp)
+        translation?.Menu(enabled)
+        Row(Modifier.widthIn(max = if (compact) 162.dp else 360.dp)
             .background(shade,radius).horizontalScroll(rememberScrollState()).padding(3.dp)) {
             video.tracks.forEachIndexed { index,item ->
                 val active = track.code == item.code
@@ -270,7 +275,7 @@ private fun TrackSelector(video: Video, track: Transcript, compact: Boolean, ena
 
 @Composable
 private fun CueList(
-    shown: List<IndexedValue<Cue>>, selected: Int, query: String, list: LazyListState,
+    shown: List<IndexedValue<Cue>>, selected: Int, query: String, list: LazyListState, translations: List<String>?,
     modifier: Modifier, notes: TrackNotes?, select: (Int) -> Unit
 ) {
     LazyColumn(modifier.testTag("subtitles"),state = list,
@@ -282,7 +287,12 @@ private fun CueList(
                 .clickable { select(index) }.padding(horizontal = 14.dp,vertical = 13.dp)) {
                 Text(clock(cue.start),Modifier.width(61.dp),color = if (active) blue else muted,
                     fontSize = 14.sp,style = LocalTextStyle.current.merge(numbers),fontWeight = FontWeight.Medium)
-                Text(highlight(cue.text,query),Modifier.weight(1f),lineHeight = 25.sp)
+                Column(Modifier.weight(1f)) {
+                    Text(highlight(cue.text,query), lineHeight = 25.sp)
+                    translations?.getOrNull(index)?.let {
+                        Text(it, Modifier.testTag("translated-" + index), color = blue, lineHeight = 24.sp)
+                    }
+                }
                 if (notes != null) {
                     val marked = cue.start in notes.marks
                     Text(if (marked) "★" else "☆", Modifier.testTag("mark-" + index)
