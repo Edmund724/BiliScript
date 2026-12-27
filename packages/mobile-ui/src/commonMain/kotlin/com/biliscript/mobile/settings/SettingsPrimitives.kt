@@ -28,6 +28,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -83,7 +85,6 @@ import com.biliscript.mobile.theme.biliFormFieldColors
 import com.biliscript.mobile.theme.codeTextStyle
 import com.biliscript.mobile.theme.inputRadius
 import com.biliscript.mobile.theme.performToggleFeedback
-import com.biliscript.mobile.theme.rememberBoundTextFieldState
 import com.biliscript.mobile.theme.tabularNumberStyle
 
 @Composable
@@ -661,11 +662,83 @@ internal fun SettingsTextField(
     enabled: Boolean = true,
     readOnly: Boolean = false,
     monospace: Boolean = false,
-    isSecret: Boolean = false,
-    secretVisible: Boolean = false,
-    onToggleSecretVisible: (() -> Unit)? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     fieldTestTag: String? = null,
     searchKey: String? = null
+) {
+    SettingsField(label, modifier, placeholder, supportingText, errorText, monospace, fieldTestTag, searchKey) { fieldModifier, textStyle, shape, hint ->
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = fieldModifier,
+            enabled = enabled,
+            readOnly = readOnly,
+            singleLine = true,
+            keyboardOptions = keyboardOptions,
+            textStyle = textStyle,
+            isError = !errorText.isNullOrBlank(),
+            placeholder = hint,
+            shape = shape,
+            colors = biliFormFieldColors()
+        )
+    }
+}
+
+@Composable
+internal fun SettingsSecretField(
+    label: String,
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    supportingText: String? = null,
+    errorText: String? = null,
+    enabled: Boolean = true,
+    monospace: Boolean = false,
+    secretVisible: Boolean = false,
+    onToggleSecretVisible: (() -> Unit)? = null,
+    fieldTestTag: String? = null
+) {
+    SettingsField(label, modifier, placeholder, supportingText, errorText, monospace, fieldTestTag, null) { fieldModifier, textStyle, shape, hint ->
+        OutlinedSecureTextField(
+            state = state,
+            modifier = fieldModifier,
+            enabled = enabled,
+            textStyle = textStyle,
+            isError = !errorText.isNullOrBlank(),
+            textObfuscationMode = if (secretVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+            placeholder = hint,
+            trailingIcon = if (onToggleSecretVisible == null) null else {
+                {
+                    BiliTouchIconButton(
+                        onClick = onToggleSecretVisible,
+                        contentDescription = if (secretVisible) "隐藏密钥" else "显示密钥",
+                        enabled = enabled
+                    ) {
+                        Icon(
+                            imageVector = if (secretVisible) ReaderIcons.visibilityOff else ReaderIcons.visibility,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            },
+            shape = shape,
+            colors = biliFormFieldColors()
+        )
+    }
+}
+
+@Composable
+private fun SettingsField(
+    label: String,
+    modifier: Modifier,
+    placeholder: String,
+    supportingText: String?,
+    errorText: String?,
+    monospace: Boolean,
+    fieldTestTag: String?,
+    searchKey: String?,
+    field: @Composable (Modifier, TextStyle, RoundedCornerShape, (@Composable () -> Unit)?) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val textStyle: TextStyle = if (monospace) {
@@ -699,48 +772,7 @@ internal fun SettingsTextField(
                 )
             }
         }
-        if (isSecret) {
-            OutlinedSecureTextField(
-                state = rememberBoundTextFieldState(value, onValueChange),
-                modifier = fieldModifier,
-                enabled = enabled && !readOnly,
-                textStyle = textStyle,
-                isError = !errorText.isNullOrBlank(),
-                textObfuscationMode = if (secretVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
-                placeholder = hint,
-                trailingIcon = if (onToggleSecretVisible == null) null else {
-                    {
-                        BiliTouchIconButton(
-                            onClick = onToggleSecretVisible,
-                            contentDescription = if (secretVisible) "隐藏密钥" else "显示密钥",
-                            enabled = enabled
-                        ) {
-                            Icon(
-                                imageVector = if (secretVisible) ReaderIcons.visibilityOff else ReaderIcons.visibility,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                },
-                shape = shape,
-                colors = biliFormFieldColors()
-            )
-        } else {
-            OutlinedTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = fieldModifier,
-                enabled = enabled,
-                readOnly = readOnly,
-                singleLine = true,
-                textStyle = textStyle,
-                isError = !errorText.isNullOrBlank(),
-                placeholder = hint,
-                shape = shape,
-                colors = biliFormFieldColors()
-            )
-        }
+        field(fieldModifier, textStyle, shape, hint)
         if (!errorText.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             Text(

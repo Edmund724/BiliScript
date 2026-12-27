@@ -2,27 +2,16 @@ package com.biliscript.android.ui.settings
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.ui.theme.BiliScriptTheme
 
-internal val ProviderLogoSize = 32.dp
-private val ProviderMarkSize = 26.dp
-
 @Composable
-internal fun ProviderLogo(
-    presetId: String,
-    boxSize: Dp = ProviderLogoSize,
-    markSize: Dp = ProviderMarkSize
-) {
+internal fun AndroidProviderMark(presetId: String, modifier: Modifier) {
     val logo = when (presetId) {
         "modelscope" -> R.drawable.provider_modelscope
         "sensenova" -> R.drawable.provider_sensenova
@@ -54,9 +43,6 @@ internal fun ProviderLogo(
         else -> null
     }
     val colors = BiliScriptTheme.colors
-    val modifier = Modifier
-        .size(boxSize)
-        .padding((boxSize - markSize) / 2)
     when (logo) {
         null -> Icon(painterResource(R.drawable.ms_language), contentDescription = null, modifier = modifier, tint = colors.textSecondary)
         R.drawable.provider_kimi -> Box(modifier) {

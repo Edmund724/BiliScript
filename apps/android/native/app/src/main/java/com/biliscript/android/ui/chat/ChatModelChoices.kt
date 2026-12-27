@@ -9,7 +9,7 @@ import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ThinkingView
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.modelLabel
+import com.biliscript.mobile.settings.modelLabel
 import com.biliscript.android.ui.rememberThinkingView
 
 private val TRANSLATION_ONLY_PROVIDER_IDS = setOf(
