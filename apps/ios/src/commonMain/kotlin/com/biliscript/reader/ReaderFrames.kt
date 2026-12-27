@@ -49,8 +49,24 @@ internal fun JsonObject.overviewFrame() = OverviewFrame(
     }
 )
 
+internal val Turn.prompt get() = quote?.toPromptPrefix().orEmpty() + question
+
+private fun JsonObject.attachment(): ChatQuoteAttachment? {
+    val item = get("quote") as? JsonObject ?: return null
+    val text = item.label("text")?.takeIf { it.isNotBlank() } ?: return null
+    return ChatQuoteAttachment(
+        text = text,
+        secondaryText = item.label("secondaryText"),
+        startSec = item["startSec"]?.jsonPrimitive?.doubleOrNull,
+        endSec = item["endSec"]?.jsonPrimitive?.doubleOrNull,
+        sourceLabel = item.label("sourceLabel").orEmpty(),
+        sourceRole = item.label("sourceRole")
+    )
+}
+
 internal fun JsonObject.turn() = Turn(
     question = string("question"),
+    quote = attachment(),
     seconds = getValue("at").jsonPrimitive.double,
     answer = string("answer"),
     stopped = getValue("stopped").jsonPrimitive.boolean,
@@ -64,6 +80,16 @@ internal fun JsonObject.turn() = Turn(
 
 internal fun Turn.record(): JsonObject = buildJsonObject {
     put("question", question)
+    quote?.let { attachment ->
+        putJsonObject("quote") {
+            put("text", attachment.text)
+            attachment.secondaryText?.let { put("secondaryText", it) }
+            attachment.startSec?.let { put("startSec", it) }
+            attachment.endSec?.let { put("endSec", it) }
+            if (attachment.sourceLabel.isNotBlank()) put("sourceLabel", attachment.sourceLabel)
+            attachment.sourceRole?.let { put("sourceRole", it) }
+        }
+    }
     put("at", seconds)
     put("answer", answer)
     put("stopped", stopped)

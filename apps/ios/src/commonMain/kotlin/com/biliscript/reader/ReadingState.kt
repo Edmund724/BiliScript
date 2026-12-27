@@ -17,10 +17,15 @@ interface ReadingArchive {
     fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean): Boolean
 }
 
-internal class ReadingState(private val archive: ReadingArchive, video: Video, requestedTrack: String? = null) {
+internal class ReadingState(
+    private val archive: ReadingArchive, private val video: Video, requestedTrack: String? = null
+) {
     private val clip = video.clipKey
-    // 宿主按最近选择的顺序返回各字幕轨的时间点。
-    private val positions = archive.visit(clip, video.title, video.author, video.url)
+
+    fun recordVisit() = archive.visit(clip, video.title, video.author, video.url)
+
+    // 重访保留当前选区，只在新建会话时恢复各轨历史进度。
+    private val positions = recordVisit()
         ?.let { data ->
             runCatching {
                 Json.parseToJsonElement(data).jsonArray.associate {

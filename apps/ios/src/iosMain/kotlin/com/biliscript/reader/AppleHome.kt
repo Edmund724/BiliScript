@@ -25,6 +25,7 @@ private fun LibraryItem.shelfItem() = ShelfItem(
     title = title,
     author = author,
     excerpt = preview,
+    hasOverview = hasOverview,
     hasChat = conversationTrack != null,
     recent = recent,
     favorite = favorite

@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.mobile.chat.ChatFrame
+import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.reader.ActiveTaskItem
@@ -24,6 +25,7 @@ internal class ChatState(
 ) {
     val turns = mutableStateListOf<Turn>().apply { addAll(notes?.history.orEmpty()) }
     var draft by mutableStateOf("")
+    var quote by mutableStateOf<ChatQuoteAttachment?>(null)
     val scroll = LazyListState()
     var error by mutableStateOf<String?>(null)
         private set
@@ -81,15 +83,34 @@ internal class ChatState(
         notes?.saveOverview(result)
     }
 
-    fun ask(raw: String, at: Int) {
+    fun ask(raw: String, at: Int, fromComposer: Boolean = false) {
+        val attachment = if (fromComposer) quote else null
         val question = raw.trim()
-        if (generating || !reader.configured || question.isEmpty()) return
-        val row = turns.size
+        if (question.isEmpty() && attachment == null) return
+        val body = question.ifEmpty { "请结合视频内容解析这段引用内容。" }
+        submit(Turn(body, track.cues[at].from, quote = attachment), at, turns.size, clearDraft = fromComposer)
+    }
+
+    fun resend(row: Int, replacement: String? = null) {
+        val original = turns.getOrNull(row) ?: return
+        val question = (replacement ?: original.question).trim()
+        if (question.isEmpty()) return
+        val edited = Turn(question, original.seconds, quote = original.quote)
+        submit(edited, track.indexAt(original.seconds), row, clearDraft = false)
+    }
+
+    private fun submit(turn: Turn, at: Int, row: Int, clearDraft: Boolean) {
+        if (generating || !reader.configured) return
+        val replacing = row < turns.size
+        if (replacing) turns.removeRange(row, turns.size)
         val previous = turns.toList()
-        turns.add(Turn(question, track.cues[at].from))
+        turns.add(turn)
         busy = true
         error = null
-        if (raw == draft) draft = ""
+        if (clearDraft) {
+            draft = ""
+            quote = null
+        }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val events = Channel<ChatFrame>(Channel.UNLIMITED)
             val receiver = launch { for (frame in events) accept(frame) }
@@ -98,7 +119,9 @@ internal class ChatState(
             }
             var completed = false
             try {
-                completed = reader.ask(question, track, at, previous, overview) { events.trySend(it) }
+                // 先保存裁剪后的提问，重发途中退出应用时可从这条记录重试。
+                if (replacing) notes?.save(previous + turn.copy(stopped = true))
+                completed = reader.ask(turn.prompt, track, at, previous, overview) { events.trySend(it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -168,11 +191,15 @@ internal fun ChatState.Chat(selected: Int, title: String, duration: Double, onMo
         selectedSeconds = track.cues[selected].from,
         language = track.code,
         onDraft = { draft = it },
+        quote = quote,
+        onQuoteChange = { quote = it },
         onAsk = { ask(it, selected) },
+        onSubmit = { ask(it, selected, fromComposer = true) },
+        onEdit = { index, text -> resend(index, text) },
         onStop = ::stop,
         onRetry = { index ->
-            val turn = turns[index]
-            ask(turn.question, track.indexAt(turn.seconds))
+            speech?.stop()
+            resend(index)
         },
         onJump = { jump(track.indexAt(it)) },
         title = title,

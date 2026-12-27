@@ -50,6 +50,7 @@ class NavigationRenderingTest {
                                     MobileChat(
                                         turns = emptyList(), busy = false, draft = draft, error = null,
                                         selectedSeconds = 9.0, language = "en", onDraft = { draft = it },
+                                        quote = null, onQuoteChange = {}, onSubmit = {}, onEdit = { _, _ -> },
                                         onAsk = {}, onStop = {}, onRetry = {}, onJump = {}
                                     )
                                 }
