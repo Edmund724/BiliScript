@@ -28,10 +28,16 @@ import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.toInput
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.SettingsRoute
+import com.biliscript.mobile.settings.AiProvidersSettingsPanel
+import com.biliscript.mobile.settings.OverviewChatSettingsPanel
+import com.biliscript.mobile.settings.ProviderActions
 import com.biliscript.mobile.settings.SettingsPaneLayout
 import com.biliscript.mobile.settings.SettingsSearchPlatform
 import com.biliscript.mobile.settings.SettingsSection
 import com.biliscript.mobile.settings.SettingsWorkspace
+import com.biliscript.mobile.settings.StorageAccountSettingsPanel
+import com.biliscript.mobile.settings.SubtitleRecognitionSettingsPanel
+import com.biliscript.mobile.settings.SubtitleSettingsPanel
 import com.biliscript.mobile.settings.deriveSettingsSectionStatuses
 import com.biliscript.mobile.settings.resolveSettingsSearchEntries
 import com.biliscript.mobile.theme.BiliConfirmDialog
@@ -51,7 +57,7 @@ internal fun SettingsScreen(
     store: ReaderStore,
     onBack: () -> Unit,
     onOpenProviderEditor: (family: String, providerId: String) -> Unit,
-    onOpenAuthLogin: () -> Unit
+    @Suppress("UNUSED_PARAMETER") onOpenAuthLogin: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -264,6 +270,16 @@ internal fun SettingsScreen(
         }
     }
 
+    val providerActions = ProviderActions(
+        providerHost = ::providerHost,
+        onToggleEnabled = ::toggleProviderEnabled,
+        onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
+        onAddFromPreset = { family, presetId ->
+            onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
+        },
+        onDeleteProvider = ::deleteProvider
+    )
+
     SettingsWorkspace(
         statuses = statuses,
         activeSection = activeSection,
@@ -286,25 +302,17 @@ internal fun SettingsScreen(
                 settings = settings,
                 aiProviders = aiProviders,
                 aiPresets = aiPresets,
-                onUpdateSettings = ::updateSettingsPatch,
-                onToggleProviderEnabled = ::toggleProviderEnabled,
-                onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
-                onAddProviderFromPreset = { family, presetId ->
-                    onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
-                },
-                onDeleteProvider = ::deleteProvider
+                providerActions = providerActions,
+                onCostGuardChange = { updateSettingsPatch(JSONObject().put("enableCostGuard", it)) }
             )
             SettingsSection.SUBTITLE_RECOGNITION -> SubtitleRecognitionSettingsPanel(
                 settings = settings,
                 asrProviders = asrProviders,
                 asrPresets = asrPresets,
-                onUpdateSettings = ::updateSettingsPatch,
-                onToggleProviderEnabled = ::toggleProviderEnabled,
-                onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
-                onAddProviderFromPreset = { family, presetId ->
-                    onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
-                },
-                onDeleteProvider = ::deleteProvider
+                providerActions = providerActions,
+                onProviderChange = { updateSettingsPatch(JSONObject().put("activeAsrProviderId", it)) },
+                onLanguageChange = { updateSettingsPatch(JSONObject().put("asrLanguage", it)) },
+                liveCaption = { LiveCaptionSettings(settings, asrProviders, asrPresets, ::updateSettingsPatch) }
             )
             SettingsSection.APPEARANCE -> AppearanceSettingsPanel(
                 settings = settings,
@@ -312,32 +320,45 @@ internal fun SettingsScreen(
                 speechHost = store.host
             )
             SettingsSection.OVERVIEW_CHAT -> OverviewChatSettingsPanel(
-                store = store,
                 settings = settings,
                 searchProviders = searchProviders,
                 searchPresets = searchPresets,
-                onUpdateSettings = ::updateSettingsPatch,
-                onToggleProviderEnabled = ::toggleProviderEnabled,
-                onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
-                onAddProviderFromPreset = { family, presetId ->
-                    onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
-                },
-                onDeleteProvider = ::deleteProvider
+                providerActions = providerActions,
+                onSummaryModeChange = { updateSettingsPatch(JSONObject().put("overviewSummaryMode", it)) },
+                onAutoOverviewChange = { updateSettingsPatch(JSONObject().put("autoGenerateOverview", it)) },
+                onCommentsChange = { updateSettingsPatch(JSONObject().put("summaryIncludeComments", it)) },
+                onDanmakuChange = { updateSettingsPatch(JSONObject().put("summaryIncludeDanmaku", it)) },
+                onAutoQuestionsChange = { updateSettingsPatch(JSONObject().put("autoGenerateQuestions", it)) },
+                onFollowUpModeChange = { updateSettingsPatch(JSONObject().put("chatFollowUpMode", it)) },
+                onEnterToSendChange = { updateSettingsPatch(JSONObject().put("chatSendOnEnter", it)) },
+                onWebSearchChange = { updateSettingsPatch(JSONObject().put("webSearchEnabled", it)) },
+                onSearchProviderChange = { updateSettingsPatch(JSONObject().put("activeSearchProviderId", it)) },
+                onPaidSearchChange = { updateSettingsPatch(JSONObject().put("allowPaidSearchProviders", it)) },
+                videoOpening = { VideoOpeningSettings(store) }
             )
             SettingsSection.SUBTITLE -> SubtitleSettingsPanel(
                 settings = settings,
                 aiProviders = aiProviders,
-                onUpdateSettings = ::updateSettingsPatch
+                onTranslationProviderChange = { providerId, model ->
+                    updateSettingsPatch(
+                        JSONObject()
+                            .put("subtitleTranslateProviderId", providerId)
+                            .put("subtitleTranslateModel", model)
+                    )
+                },
+                onModelChange = { updateSettingsPatch(JSONObject().put("subtitleTranslateModel", it)) },
+                onLanguageChange = { updateSettingsPatch(JSONObject().put("readerBilingualTargetLang", it)) },
+                onExportFormatChange = { updateSettingsPatch(JSONObject().put("defaultSubtitleExportFormat", it)) }
             )
             SettingsSection.STORAGE -> StorageAccountSettingsPanel(
-                store = store,
                 settings = settings,
-                cacheBytes = cacheBytes,
+                cacheSize = formatByteCount(cacheBytes),
                 clearingCache = clearingCache,
                 clearCacheFailed = clearCacheFailed,
                 backupBusy = backupBusy,
                 backupFeedback = backupFeedback,
-                onUpdateSettings = ::updateSettingsPatch,
+                onCacheLimitChange = { updateSettingsPatch(JSONObject().put("videoCacheMaxMb", it)) },
+                onHistoryLimitChange = { updateSettingsPatch(JSONObject().put("chatHistoryMaxCount", it)) },
                 onClearDerivedCache = {
                     if (clearingCache) return@StorageAccountSettingsPanel
                     clearingCache = true
@@ -348,13 +369,12 @@ internal fun SettingsScreen(
                     }
                 },
                 onShareRedactedBackup = ::handleShareRedactedBackup,
-                onSaveRedactedBackupToSaf = ::handleSaveRedactedBackupToSaf,
+                onSaveRedactedBackup = ::handleSaveRedactedBackupToSaf,
                 onImportBackupJson = {
                     importDocumentLauncher.launch(
                         arrayOf("application/json", "text/plain", "*/*")
                     )
-                },
-                onOpenAuthLogin = onOpenAuthLogin
+                }
             )
             SettingsSection.TRANSFER -> if (activeSection == section) {
                 TransferSettingsPanel(transfer)

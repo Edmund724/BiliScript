@@ -1,7 +1,5 @@
 package com.biliscript.reader
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
@@ -14,10 +12,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.settings.AppearancePreferences
 import com.biliscript.mobile.settings.Choice
+import com.biliscript.mobile.settings.MobileSettings
 import com.biliscript.mobile.settings.ModelAccount
 import com.biliscript.mobile.settings.ModelAccountEditor
 import com.biliscript.mobile.settings.ModelAccounts
+import com.biliscript.mobile.settings.ProviderActions
 import com.biliscript.mobile.settings.ProviderEditor
 import com.biliscript.mobile.settings.ProviderEditorStatus
 import com.biliscript.mobile.settings.ProviderFamily
@@ -35,9 +36,8 @@ import com.biliscript.mobile.settings.SettingsSearchPlatforms
 import com.biliscript.mobile.settings.SettingsSection
 import com.biliscript.mobile.settings.SettingsSectionStatuses
 import com.biliscript.mobile.settings.SettingsWorkspace
-import com.biliscript.mobile.settings.ThemeSettings
+import com.biliscript.mobile.settings.SubtitleSettingsPanel
 import com.biliscript.mobile.settings.resolveSettingsSearchEntries
-import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.ReaderFontScale
 import com.biliscript.mobile.theme.ReaderPalette
@@ -51,6 +51,65 @@ import org.junit.Test
 
 @OptIn(ExperimentalTestApi::class)
 class SettingsRenderingTest {
+    @Test fun translationPlatformAndDefaultModelChangeTogetherWithoutChangingExportOrLanguage() {
+        runDesktopComposeUiTest(width = 360, height = 640) {
+            val options = SettingsOptions(
+                targetLanguages = listOf(Choice("zh", "中文"), Choice("en", "英文")),
+                subtitleExportFormats = listOf(Choice("srt", "SRT"), Choice("vtt", "VTT")),
+                indexTranslateProviderId = "bilibili-index-translate",
+                indexTranslateLabel = "内置翻译",
+                indexTranslateDefaultModel = "index"
+            )
+            val available = ProviderItem(
+                id = "demo",
+                name = "可用平台",
+                baseUrl = "https://example.test/v1",
+                presetId = "openai",
+                translationAvailable = true,
+                models = listOf("first", "second"),
+                modelLabels = mapOf("first" to "首选模型", "second" to "备用模型")
+            )
+            val providers = listOf(available, available.copy(id = "other", name = "不可用平台", translationAvailable = false))
+            var settings by mutableStateOf(MobileSettings(options = options))
+            val selections = mutableListOf<Pair<String, String>>()
+            setContent {
+                SampleTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL) {
+                    SubtitleSettingsPanel(
+                        settings = settings,
+                        aiProviders = providers,
+                        onTranslationProviderChange = { provider, model ->
+                            selections.add(provider to model)
+                            settings = settings.copy(subtitleTranslateProviderId = provider, subtitleTranslateModel = model)
+                        },
+                        onModelChange = { settings = settings.copy(subtitleTranslateModel = it) },
+                        onLanguageChange = { settings = settings.copy(readerBilingualTargetLang = it) },
+                        onExportFormatChange = { settings = settings.copy(defaultSubtitleExportFormat = it) },
+                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter)
+                    )
+                }
+            }
+            onNodeWithTag("settings_translate_model_picker").assertDoesNotExist()
+            onNodeWithTag("settings_translate_provider_picker").performClick()
+            onNodeWithText("不可用平台").assertDoesNotExist()
+            onNodeWithText("可用平台").performClick()
+            onNodeWithTag("settings_translate_model_picker").assertTextContains("首选模型").performClick()
+            onNodeWithText("备用模型").performClick()
+            onNodeWithTag("settings_target_lang_picker").performClick()
+            onNodeWithText("英文").performClick()
+            onNodeWithText("VTT").performClick()
+            runOnIdle { assertEquals("second", settings.subtitleTranslateModel) }
+            captureSettings("translation-360-editorial-dark")
+            onNodeWithTag("settings_translate_provider_picker").performClick()
+            onNodeWithText("内置翻译").performClick()
+            onNodeWithTag("settings_translate_model_picker").assertDoesNotExist()
+            runOnIdle {
+                assertEquals(listOf("demo" to "first", "bilibili-index-translate" to "index"), selections)
+                assertEquals("vtt", settings.defaultSubtitleExportFormat)
+                assertEquals("en", settings.readerBilingualTargetLang)
+            }
+        }
+    }
+
     @Test fun settingsKeepsSelectionAcrossBreakpointAndSearchesOnlyAvailableSections() {
         runDesktopComposeUiTest(width = 840, height = 600) {
             var width by mutableStateOf(599.dp)
@@ -222,15 +281,17 @@ class SettingsRenderingTest {
                         family = ProviderFamily.AI,
                         providers = providers,
                         presets = presets,
-                        providerHost = { it.removePrefix("https://") },
-                        onToggleEnabled = { item, enabled ->
-                            providers = providers.toMutableList().apply {
-                                this[indexOf(item)] = item.copy(enabled = enabled)
-                            }
-                        },
-                        onEditProvider = { edited = it },
-                        onAddFromPreset = {},
-                        onDeleteProvider = { deleted = it.id },
+                        actions = ProviderActions(
+                            providerHost = { it.removePrefix("https://") },
+                            onToggleEnabled = { _, item, enabled ->
+                                providers = providers.toMutableList().apply {
+                                    this[indexOf(item)] = item.copy(enabled = enabled)
+                                }
+                            },
+                            onEditProvider = { _, id -> edited = id },
+                            onAddFromPreset = { _, _ -> },
+                            onDeleteProvider = { _, item -> deleted = item.id }
+                        ),
                         modifier = Modifier.padding(BiliScriptTheme.pageGutter)
                     )
                 }
@@ -394,13 +455,13 @@ class SettingsRenderingTest {
             var scale by mutableStateOf(ReaderFontScale.range.last)
             setContent {
                 SampleTheme(mode, palette, scale) {
-                    Column(
-                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
-                    ) {
-                        ThemeSettings(mode, palette, { mode = it }, { palette = it })
-                        ReadingScaleSettings(scale, { scale = it })
-                    }
+                    AppearancePreferences(
+                        settings = MobileSettings(readerTheme = mode, readerPalette = palette, readerFontSizeScale = scale),
+                        onModeChange = { mode = it },
+                        onPaletteChange = { palette = it },
+                        onScaleChange = { scale = it },
+                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter)
+                    )
                 }
             }
             onNodeWithText("系统").performClick()
