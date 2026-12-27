@@ -16,6 +16,8 @@
 		B10000000000000000000015 /* Library.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015; };
 		B10000000000000000000008 /* AppleBridge.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013; };
 		B10000000000000000000009 /* AppleBridge.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013; };
+		B10000000000000000000022 /* compose-resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000019; };
+		B10000000000000000000023 /* compose-resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000019; };
 		B10000000000000000000010 /* sample */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003; };
 		B10000000000000000000011 /* ModelSettings.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014; };
 		B10000000000000000000012 /* ModelSettings.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014; };
@@ -67,6 +69,7 @@
 		F10000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Deployment.xcconfig; sourceTree = "<group>"; };
 		F10000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiliScriptApp.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTests.swift; sourceTree = "<group>"; };
+		F10000000000000000000019 = {isa = PBXFileReference; lastKnownFileType = folder; name = "compose-resources"; path = "../build/compose-resources"; sourceTree = "<group>"; };
 		F10000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = folder; name = sample; path = ../sample; sourceTree = "<group>"; };
 		F10000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F10000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BiliScript.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -92,6 +95,7 @@
 				F10000000000000000000001,
 				F10000000000000000000002,
 				F10000000000000000000003,
+				F10000000000000000000019,
 				F10000000000000000000004,
 				F10000000000000000000007,
 				F10000000000000000000008,
@@ -178,11 +182,11 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		B50000000000000000000002 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000010,B10000000000000000000017,); runOnlyForDeploymentPostprocessing = 0; };
+		B50000000000000000000002 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000010,B10000000000000000000017,B10000000000000000000023,); runOnlyForDeploymentPostprocessing = 0; };
 		B50000000000000000000001 = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (B10000000000000000000003,B10000000000000000000016,);
+			files = (B10000000000000000000003,B10000000000000000000016,B10000000000000000000022,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
@@ -195,7 +199,7 @@
 			files = ();
 			inputPaths = ();
 			name = "Build BiliScriptKit";
-			outputPaths = ();
+			outputPaths = ("$(SRCROOT)/../build/compose-resources",);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "set -eu\ncd \"$SRCROOT/..\"\n/bin/sh gradlew :embedAndSignAppleFrameworkForXcode\n";

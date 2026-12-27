@@ -5,6 +5,7 @@ plugins {
 }
 // quickjs-kt 1.0.5 的两套静态库均指定了 iOS 18.5，保持 Kotlin 与 Xcode 的目标一致。
 def deployment = new Properties()
+def latexVersion = '1.9.1'
 file('iosApp/Deployment.xcconfig').withInputStream { deployment.load(it) }
 kotlin {
     jvmToolchain(21)
@@ -28,6 +29,11 @@ kotlin {
             implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0'
             implementation 'io.github.dokar3:quickjs-kt:1.0.5'
         }
+        iosMain.kotlin.srcDir('../../packages/mobile-ui/src/richMediaMain/kotlin')
+        iosMain.dependencies {
+            implementation "io.github.huarangmeng:latex-renderer:$latexVersion"
+            implementation "io.github.huarangmeng:latex-fonts-katex:$latexVersion"
+        }
         desktopMain.dependencies {
             implementation 'org.jetbrains.compose.desktop:desktop-jvm-windows-x64:1.13.0'
             implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0'
@@ -39,7 +45,28 @@ kotlin {
     }
 }
 
+// 两个 Apple 目标发布相同的字体归档。静态框架从主 Bundle 的 compose-resources 读取它。
+def katexFonts = configurations.create('appleKatexFonts') {
+    canBeConsumed = false
+    transitive = false
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, 'kotlin-multiplatformresources'))
+        attribute(Attribute.of('org.jetbrains.kotlin.native.target', String), 'ios_arm64')
+    }
+}
+dependencies {
+    appleKatexFonts "io.github.huarangmeng:latex-fonts-katex:$latexVersion"
+}
+def prepareAppleFonts = tasks.register('prepareAppleFonts', Sync) {
+    from { zipTree(katexFonts.singleFile) }
+    into layout.buildDirectory.dir('compose-resources')
+}
+tasks.matching { it.name == 'embedAndSignAppleFrameworkForXcode' }.configureEach {
+    dependsOn prepareAppleFonts
+}
+
 def prepareSample = tasks.register('prepareSample', Exec) {
+    dependsOn prepareAppleFonts
     commandLine 'node', 'prepare.mjs'
 }
 
