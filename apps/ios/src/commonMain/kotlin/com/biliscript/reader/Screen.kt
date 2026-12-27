@@ -66,6 +66,19 @@ internal fun ReaderApp(
             // SwiftUI 导航容器已为状态栏和返回按钮留出空间。
             Box(Modifier.fillMaxSize().background(Color.White).imePadding(), contentAlignment = Alignment.Center) {
                 val clip = video
+                reader.costPrompt?.let { prompt ->
+                    AlertDialog(
+                        onDismissRequest = { prompt.decision.complete(false) },
+                        title = { Text("费用确认") },
+                        text = { Text(prompt.message) },
+                        confirmButton = {
+                            TextButton(onClick = { prompt.decision.complete(true) }) { Text("继续生成") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { prompt.decision.complete(false) }) { Text("取消") }
+                        }
+                    )
+                }
                 if (clip == null) {
                     Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(error ?: "正在读取字幕…", Modifier.testTag("loading"))

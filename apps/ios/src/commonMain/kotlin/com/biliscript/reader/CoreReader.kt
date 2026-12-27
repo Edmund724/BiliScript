@@ -1,10 +1,14 @@
 package com.biliscript.reader
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
@@ -18,9 +22,12 @@ internal interface ReaderSource {
     fun bind(js: QuickJs, generationModel: () -> ChatModel)
 }
 
-class ChatModel(val baseUrl: String, val name: String, internal val apiKey: String) {
+class ChatModel(
+    val baseUrl: String, val name: String, internal val apiKey: String, val enableCostGuard: Boolean = false
+) {
     internal fun matches(current: ChatModel?) =
-        current != null && baseUrl == current.baseUrl && name == current.name && apiKey == current.apiKey
+        current != null && baseUrl == current.baseUrl && name == current.name && apiKey == current.apiKey &&
+            enableCostGuard == current.enableCostGuard
 }
 
 internal class CoreReader(
@@ -30,6 +37,8 @@ internal class CoreReader(
 ) : Reader {
     override val sample get() = source is Replay
     override val configured get() = source.model != null
+    override var costPrompt by mutableStateOf<CostPrompt?>(null)
+        private set
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
     private val storage = MemoryStorage()
@@ -66,6 +75,20 @@ internal class CoreReader(
         js.function("__winterReject") { failure = it.single() as String }
         js.asyncFunction("__aiTakeSteers") { "[]" }
         js.asyncFunction("__aiWaitStop") { checkNotNull(active.value).stop.await() }
+        js.asyncFunction("__aiConfirmCost") { args ->
+            val generation = checkNotNull(active.value)
+            val prompt = CostPrompt(args.single() as String)
+            costPrompt = prompt
+            try {
+                val approved = select {
+                    generation.stop.onAwait { false }
+                    prompt.decision.onAwait { it }
+                }
+                approved && generation.model.matches(source.model)
+            } finally {
+                costPrompt = null
+            }
+        }
         js.function("__aiComplete") { checkNotNull(active.value).stop.complete(false) }
         js.function("__aiEvent") { args ->
             val message = (args.single() as String).asObject()
@@ -233,6 +256,7 @@ internal class CoreReader(
                     request++
                     receive = onEvent
                     val status = evaluate(buildJsonObject {
+                        put("enableCostGuard", model.enableCostGuard)
                         put("baseUrl", model.baseUrl)
                         put("model", model.name)
                         put("requestId", "ask-" + request)
@@ -251,7 +275,7 @@ internal class CoreReader(
                         };
                         const config = {
                             provider:{baseUrl:input.baseUrl, model:input.model, apiKey:"native", protocol:"openai"},
-                            settings:{summaryIncludeDanmaku:false,summaryIncludeComments:false,
+                            settings:{enableCostGuard:input.enableCostGuard,summaryIncludeDanmaku:false,summaryIncludeComments:false,
                                 autoGenerateQuestions:input.kind === "overview"}, searchProviders:[]
                         };
                         let stopped = false;
@@ -265,7 +289,15 @@ internal class CoreReader(
                             const track = loadedTracks.get(input.track);
                             const selected = track ? {...clip, subtitleBody:track.body,
                                 selectedSubtitleId:input.track, selectedSubtitleLang:track.language} : clip;
-                            await biliscriptCore.generate(task, selected, config);
+                            try {
+                                await biliscriptCore.generate(task, selected, config);
+                            } catch (error) {
+                                const prefix = "费用确认：";
+                                if (!input.enableCostGuard || !error?.message?.startsWith(prefix)) throw error;
+                                if (stopped || !await __aiConfirmCost(error.message.slice(prefix.length)) || stopped)
+                                    return "stopped";
+                                await biliscriptCore.generate({...task, costConfirmed:true}, selected, config);
+                            }
                             return stopped ? "stopped" : "done";
                         } catch (e) {
                             if (stopped && e?.name === "AbortError") return "stopped";

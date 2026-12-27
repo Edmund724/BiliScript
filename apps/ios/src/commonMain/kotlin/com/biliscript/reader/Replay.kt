@@ -23,7 +23,7 @@ internal class Replay(
     private val asset: (String) -> String,
     private val nextFrame: suspend (reply: Int) -> Unit
 ) : ReaderSource {
-    override val model = ChatModel("https://service.test/v1", "fixture-model", "fixture")
+    override var model: ChatModel? = ChatModel("https://service.test/v1", "fixture-model", "fixture", enableCostGuard = true)
     override val link get() = "https://www.bilibili.com/video/" + bvid
     private val meta = asset("meta.json").asObject()
     val bvid = meta.string("sampleBvid")

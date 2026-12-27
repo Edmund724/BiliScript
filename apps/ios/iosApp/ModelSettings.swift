@@ -6,9 +6,10 @@ struct ModelProfile: Codable, Equatable {
     var endpoint = ""
     var name = ""
     var key = ""
+    var enableCostGuard: Bool?
 
     var model: ChatModel {
-        ChatModel(baseUrl: endpoint, name: name, apiKey: key)
+        ChatModel(baseUrl: endpoint, name: name, apiKey: key, enableCostGuard: enableCostGuard ?? false)
     }
 }
 
@@ -121,6 +122,10 @@ struct ModelSettings: View {
                                 .onChange(of: profile.endpoint) { _, _ in profile.key = "" }
                             TextField("模型名称", text: $profile.name).accessibilityIdentifier("model-name")
                             SecureField("API Key", text: $profile.key).accessibilityIdentifier("model-key")
+                            Toggle("高用量任务先确认费用", isOn: Binding(
+                                get: { profile.enableCostGuard ?? false },
+                                set: { profile.enableCostGuard = $0 }
+                            )).accessibilityIdentifier("model-cost-guard")
                         }
                         if let editing {
                             Button("删除模型", role: .destructive) { confirmingDelete = true }
@@ -199,7 +204,8 @@ struct ModelSettings: View {
             error = "请填写有效的 HTTPS 服务地址、模型名称和密钥。"
             return
         }
-        let normalized = ModelProfile(endpoint: address.replacing(/\/+$/, with: ""), name: name, key: key)
+        let normalized = ModelProfile(endpoint: address.replacing(/\/+$/, with: ""), name: name, key: key,
+                                      enableCostGuard: profile.enableCostGuard)
         var next = profiles
         next.save(normalized, at: editing)
         save(next)

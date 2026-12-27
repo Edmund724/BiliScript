@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.*
 
 internal data class Cue(val start: Double, val end: Double, val text: String)
@@ -72,7 +73,12 @@ internal fun JsonElement.cues() = jsonArray.map { element ->
     Cue(s.getValue("from").jsonPrimitive.double, s.getValue("to").jsonPrimitive.double, s.string("content"))
 }
 
+internal class CostPrompt(val message: String) {
+    val decision = CompletableDeferred<Boolean>()
+}
+
 internal interface Reader {
+    val costPrompt: CostPrompt? get() = null
     val sample: Boolean
     val configured: Boolean
     suspend fun open(): Video

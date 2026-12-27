@@ -24,6 +24,55 @@ class EngineTest {
         }
     }
 
+    @Test fun costConsentAppliesOnlyToOneTaskAndStopClosesPrompt() = runBlocking {
+        val guarded = """
+            const run = biliscriptCore.generate.bind(biliscriptCore);
+            biliscriptCore.generate = async (task, clip, config) => {
+                if (!config.settings.enableCostGuard) throw new Error("护栏未开启");
+                if (!task.costConfirmed) throw new Error("费用确认：预计 12 次调用");
+                return run(task, clip, config);
+            };
+        """.trimIndent()
+        withTimeout(30000) {
+            DesktopSession({ yield() }) { name ->
+                if (name == "biliscript-core.js") asset(name) + "\n" + guarded else asset(name)
+            }.use { host ->
+                val reader = host.reader
+                val track = reader.open().tracks.first()
+                suspend fun prompt(): CostPrompt {
+                    while (reader.costPrompt == null) delay(5)
+                    return checkNotNull(reader.costPrompt).also { assertEquals("预计 12 次调用", it.message) }
+                }
+                val declined = async { reader.ask("AI", track, 0) {} }
+                prompt().decision.complete(false)
+                assertFalse(declined.await())
+                val original = checkNotNull(host.replay.model)
+                val replacement = ChatModel(original.baseUrl, original.name, "changed", enableCostGuard = true)
+                for (model in listOf(replacement, null)) {
+                    val stale = async { reader.ask("AI", track, 0) {} }
+                    val pending = prompt()
+                    host.replay.model = model
+                    pending.decision.complete(true)
+                    assertFalse(stale.await())
+                    assertNull(reader.costPrompt)
+                    host.replay.model = original
+                }
+                assertTrue(host.replay.messages.isEmpty())
+                val summary = async { reader.summarize(track) {} }
+                prompt().decision.complete(true)
+                assertNotNull(summary.await())
+                val cancelled = async { reader.summarize(track) {} }
+                prompt()
+                reader.stop()
+                assertNull(cancelled.await())
+                assertNull(reader.costPrompt)
+                val chat = async { reader.ask("AI", track, 0) {} }
+                prompt().decision.complete(true)
+                assertTrue(chat.await())
+            }
+        }
+    }
+
     private fun List<Cue>.content() = joinToString("") { it.text }.replace(Regex("\\s+"), "")
 
     @Test fun generationRequiresTheOriginalAccount() {

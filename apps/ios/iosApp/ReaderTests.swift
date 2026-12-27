@@ -58,6 +58,13 @@ final class ReaderTests: XCTestCase {
             element("model-name").typeText(name)
             focus(element("model-key"))
             element("model-key").typeText("fixture")
+            if name == "first" {
+                let toggle = app.switches["model-cost-guard"].firstMatch
+                XCTAssertEqual(toggle.value as? String, "0")
+                // SwiftUI 表单将整行暴露为开关，实际开关在行末。
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+                XCTAssertEqual(toggle.value as? String, "1")
+            }
             app.buttons["保存并使用"].tap()
         }
         app.buttons["模型"].tap()
@@ -82,6 +89,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(element("select-model-0").value as? String, "使用中")
         capture("模型切换")
         element("edit-model-0").tap()
+        XCTAssertEqual(app.switches["model-cost-guard"].firstMatch.value as? String, "1")
         focus(element("model-name"))
         element("model-name").typeText("updated")
         app.buttons["保存并使用"].tap()

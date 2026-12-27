@@ -13,11 +13,15 @@ import kotlinx.serialization.json.*
 
 fun asset(name: String) = File("sample",name).readText()
 
-internal class DesktopSession(nextFrame: suspend (Int) -> Unit) : AutoCloseable {
+internal class DesktopSession(
+    nextFrame: suspend (Int) -> Unit,
+    assets: (String) -> String
+) : AutoCloseable {
+    constructor(nextFrame: suspend (Int) -> Unit) : this(nextFrame, ::asset)
     private val dispatcher = Executors.newSingleThreadExecutor { job ->
         Thread(job, "BiliScript-QuickJS").apply { isDaemon = true }
     }.asCoroutineDispatcher()
-    val replay = Replay(::asset, nextFrame)
+    val replay = Replay(assets, nextFrame)
     val reader = CoreReader(dispatcher, replay, ::installPlatform)
     override fun close() {
         try {
