@@ -139,4 +139,118 @@ class GeneralChatTest {
             }
         }
     }
+
+    // 第一个 SSE 事件由两次 read 返回。第三次 read 保持阻塞，直到真实 worker 取消 HTTP。
+    private class Pause(private val target: Int) {
+        val ready = CompletableDeferred<Unit>()
+        private var reads = 0
+        suspend fun read(number: Int) {
+            if (number == target && ++reads == 3) {
+                ready.complete(Unit)
+                awaitCancellation()
+            }
+        }
+    }
+
+    @Test fun generalSessionKeepsDraftAndReferencesOnRetryThenRestoresEachConversation() = runBlocking {
+        withTimeout(30_000) {
+            val pause = Pause(1)
+            val source = Replay(::asset, nextFrame = pause::read)
+            withEngine(source) { reader ->
+                val sessions = GeneralConversations(reader, this) { 10L }
+                val first = sessions.current
+                sessions.newConversation()
+                assertSame(first, sessions.current)
+                first.draft = "第一条"
+                first.ask(first.draft)
+                pause.ready.await()
+                first.draft = "未发出的追问"
+                first.stop()
+                first.awaitReply()
+                assertTrue(first.turns.single().stopped)
+                assertTrue(first.turns.single().answer.isNotBlank())
+                assertEquals(first.turns.toList(), reader.loadGeneral(first.id))
+                assertEquals(1, source.interrupted)
+                first.resend(0, "修改提问")
+                first.awaitReply()
+                assertEquals("未发出的追问", first.draft)
+                assertEquals("修改提问", first.turns.single().question)
+                assertEquals("这是离线普通对话的回答。", first.turns.single().answer)
+                assertFalse(first.turns.single().stopped)
+                assertFalse(source.messages.toString().contains("第一条"))
+                val quote = ChatQuoteAttachment(first.turns.single().answer, sourceRole = "assistant")
+                first.quote = quote
+                sessions.newConversation()
+                val next = sessions.current
+                assertNotEquals(first.id, next.id)
+                assertEquals("", next.draft)
+                assertNull(next.quote)
+                assertEquals(1, reader.generalConversations().size)
+                next.draft = "未发送的新问题"
+                sessions.open(first.id)
+                assertEquals("未发出的追问", sessions.current.draft)
+                assertEquals(quote, sessions.current.quote)
+                sessions.current.ask("")
+                sessions.current.awaitReply()
+                assertEquals("请解析这段引用内容。", sessions.current.turns.last().question)
+                assertEquals(quote, reader.loadGeneral(first.id)?.last()?.quote)
+                assertEquals(quote.toPromptPrefix() + "请解析这段引用内容。", source.messages.last().jsonObject.string("content"))
+                sessions.newConversation()
+                assertEquals(next.id, sessions.current.id)
+                assertEquals("未发送的新问题", sessions.current.draft)
+                next.ask(next.draft)
+                next.awaitReply()
+                assertFalse(source.messages.toString().contains("修改提问"))
+                assertEquals(2, reader.generalConversations().size)
+                assertTrue(source.idle)
+            }
+        }
+    }
+
+    @Test fun deletingAnActiveConversationWaitsForTheLastFrameAndDoesNotRecreateIt() = runBlocking {
+        withTimeout(30_000) {
+            val pause = Pause(2)
+            val source = Replay(::asset, nextFrame = pause::read)
+            withEngine(source) { reader ->
+                val sessions = GeneralConversations(reader, this) { 10L }
+                val first = sessions.current
+                first.ask("首问")
+                first.awaitReply()
+                assertEquals(first.id, reader.generalConversations().single().id)
+                first.ask("追问")
+                pause.ready.await()
+                sessions.delete(first.id)
+                assertNotEquals(first.id, sessions.current.id)
+                assertFalse(first.busy)
+                assertTrue(reader.generalConversations().isEmpty())
+                assertNull(reader.loadGeneral(first.id))
+                assertTrue(saved.isEmpty())
+                assertTrue(source.idle)
+            }
+        }
+    }
+
+    @Test fun unconfiguredAndDeclinedRequestsLeaveNoEmptyConversation() = runBlocking {
+        withTimeout(30_000) {
+            val source = Replay(::asset, ::respond) { yield() }
+            source.model = null
+            withEngine(source) { reader ->
+                val sessions = GeneralConversations(reader, this) { 20L }
+                val first = sessions.current
+                first.draft = "没有模型"
+                first.ask(first.draft)
+                assertTrue(first.turns.isEmpty())
+                assertEquals("没有模型", first.draft)
+                source.model = ChatModel("https://service.test/v1", "fixture-model", "fixture", true)
+                first.ask("书".repeat(950_000))
+                reader.costPrompt.filterNotNull().first().decision.complete(false)
+                first.awaitReply()
+                assertFalse(first.saved)
+                assertTrue(first.turns.single().stopped)
+                assertTrue(requests.isEmpty())
+                assertTrue(reader.generalConversations().isEmpty())
+                assertTrue(saved.isEmpty())
+            }
+        }
+    }
 }

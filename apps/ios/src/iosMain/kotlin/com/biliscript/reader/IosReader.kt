@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.uikit.LocalUIViewController
 import androidx.compose.ui.window.ComposeUIViewController
 import com.biliscript.mobile.sample.SampleTheme
@@ -106,6 +107,8 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             val homeState = rememberSaveableStateHolder()
             if (flow.reading && session != null && page != null) {
                 readerState.SaveableStateProvider("reader") {
+                    val uri = LocalUriHandler.current
+                    val original = remember(page) { page.reading?.let { entry.normalizeLink(page.video.url) } }
                     ReaderApp(
                         reader = session.reader,
                         mode = appearance.mode,
@@ -117,6 +120,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         copy = { UIPasteboard.generalPasteboard.string = it },
                         retained = page,
                         onBack = if (offline) null else flow::back,
+                        onOpenVideo = original?.let { url -> { uri.openUri(url) } },
                         onModels = { modelPurpose = ModelPurpose.CHAT },
                         sendAnki = { file, action ->
                             shareFile(file) { url, cleanup ->
