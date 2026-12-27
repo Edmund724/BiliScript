@@ -10,6 +10,12 @@
 - **合入前**：执行全量测试、双目标构建、Firefox 静态清单校验与真机验证；改动本地安装脚本或桥接状态输出时，须在沙箱外补跑安装脚本测试。
 - **环境与归属**：非界面/阅读器/端到端单测仅在真实依赖 DOM、窗口或路由全局对象时启用 DOM 环境；同模块用例收拢在同一分组内，跨模块组合矩阵归入端到端测试。
 
+## 移动端共享界面
+
+- 对照[共享组件验收说明](../../packages/mobile-ui/README.md#验收)，用同一份双语样本检查窄屏、599／600／601 dp、平板与可拖动双栏。比较四种配色、字号缩放、焦点、选段、检索和跨页草稿。记录流式输出、停止和重试的实际结果。
+- [Apple 验收](../../apps/ios/README.md#在-apple-silicon-mac-上验收)分别记录源码检查、KLIB 编译、框架链接、iPhone 和 iPad 模拟器、真机。桌面截图用于 Compose 对照。模拟器查看 xcresult、附件、Kotlin/Native 报告和主应用及分享扩展打包结果。
+- [HarmonyOS NEXT](../../apps/harmony/README.md)分别记录双架构编译和动态库依赖、HAP 构建、模拟器和真机运行结果。
+
 ## 智能体上下文
 
 在仓库根运行 `node scripts/check-agent-context.mjs`。根级指令（`AGENTS.md`、`CLAUDE.md` 等）、未限定 `paths` 的 `.claude/rules/**/*.md` 与根级 `MEMORY.md` 计入 `rules`；仓库技能 frontmatter 中的 `name` 与 `description` 计入 `skills`。统计统一按 LF 换行计算 UTF-8 字节数；技能按需正文、嵌套指南与限定路径的规则不计入预算。

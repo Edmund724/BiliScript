@@ -1,24 +1,29 @@
 # 移动端共享界面
 
-[Android 正式应用](../../apps/android/)、[iOS 离线应用](../../apps/ios/) 和 [HarmonyOS NEXT 样本](../../apps/harmony/) 从各自的 Gradle 工程编译同一份 Kotlin 源码。宿主保留各自的插件和依赖版本，源码目录不发布二进制包。
+[Android](../../apps/android/)、[iOS](../../apps/ios/) 和 [HarmonyOS NEXT 样本](../../apps/harmony/) 各自编译这里的 Compose 源码。设计以 Android 正式界面为准。共享目录没有独立的 Gradle 工程，宿主分别解析编译器与平台依赖。
 
-## 目录与职责
+## 源码入口
 
-- 在 [theme](src/commonMain/kotlin/com/biliscript/mobile/theme/) 改色板、语义色、排版、间距、圆角、阴影、按钮、输入框与分段控件。阅读字体覆盖中文字符，显式指定字体的代码和公式保留原样。共享图标由 `pnpm icons:sync` 从仓库的 Material Symbols 资源生成，运行 `pnpm icons:check` 校验。
-- 在 [reader](src/commonMain/kotlin/com/biliscript/mobile/reader/) 改阅读器。布局依据当前窗口的可用尺寸和宿主传入的竖直折痕计算。分栏比例、检索位置、选择与滚动随页面保存。字幕时间和正文由只读 `ReaderCue` 提供，列表沿用原始顺序和稳定键。
-- [sampleMain](src/sampleMain/kotlin/com/biliscript/mobile/sample/) 提供离线样本页。宿主提供字幕轨、切轨回调和内容区。iOS 注入离线对话，鸿蒙注入所选字幕的摘录。Android 正式包只包含 `commonMain`。仪器测试从 [同一份双语样本](../../tests/fixtures/bilibili/bilingual-walkthrough/) 启动正式阅读器。
+| 目录 | 调整内容 | 接入范围 |
+| --- | --- | --- |
+| [theme](src/commonMain/kotlin/com/biliscript/mobile/theme/) | Flyme 和 Editorial 色板、明暗模式、字号、间距、按钮、输入、分段、图标与滚动条 | 移动端通用 |
+| [reader](src/commonMain/kotlin/com/biliscript/mobile/reader/) | 工作区、分栏、选集、字幕检索与选段、概览、章节、引用、导出和任务进度 | Android 与 iOS 共用主要组件。鸿蒙样本使用字幕与布局 |
+| [chat](src/commonMain/kotlin/com/biliscript/mobile/chat/) | 消息列表、流式展示、思考过程、工具步骤、引用、输入栏、历史记录和模型入口 | Android 保留对话控制器与多模态操作，iOS 由视频和普通对话接入 |
+| [markdown](src/commonMain/kotlin/com/biliscript/mobile/markdown/)、[richmedia](src/commonMain/kotlin/com/biliscript/mobile/richmedia/)、[widgets](src/commonMain/kotlin/com/biliscript/mobile/widgets/) | Markdown、公式与图表的展示、选择、回退和互动卡片 | 渲染、剪贴板、导出和文件操作由宿主提供 |
+| [navigation](src/commonMain/kotlin/com/biliscript/mobile/navigation/)、[home](src/commonMain/kotlin/com/biliscript/mobile/home/)、[me](src/commonMain/kotlin/com/biliscript/mobile/me/)、[settings](src/commonMain/kotlin/com/biliscript/mobile/settings/) | 主标签、伴读、书架、个人中心、设置分栏与检索、模型表单 | 宿主提供可用设置、路由、账户与持久化 |
+| [materialMain](src/materialMain/kotlin/com/biliscript/mobile/theme/MaterialSlider.kt) | Material 3 滑块接线 | Android 和 iOS 工程。CPF 使用[适配的 SliderState](../../apps/harmony/src/commonMain/kotlin/com/biliscript/mobile/theme/MaterialSlider.kt) |
+| [richMediaMain](src/richMediaMain/kotlin/com/biliscript/mobile/richmedia/) | 原生 LaTeX 排版和富媒体内容解析 | Android 正式包、iOS 原生目标 |
+| [sampleMain](src/sampleMain/kotlin/com/biliscript/mobile/sample/) | 以 `ReaderWorkspace` 组合字幕轨、顶栏与伴读内容 | iOS 正式阅读和离线回放、鸿蒙样本。Android 在自己的导航中组合工作区 |
 
 ## 宿主接入
 
-各端都从 `commonMain` 编译滚动条、滑块、开关与弹窗。Android 和 iOS 另编译 [materialMain](src/materialMain/kotlin/com/biliscript/mobile/theme/MaterialSlider.kt)。CPF 使用[鸿蒙的滑块适配](../../apps/harmony/src/commonMain/kotlin/com/biliscript/mobile/theme/MaterialSlider.kt)，把变更回调交给 SliderState，沿用共享的轨道、触控范围、刻度和触觉逻辑。
+`MobileTheme` 接收明暗模式、色板、窗口宽度和字号比例。胶囊的选择、拖动和回弹共用一套逻辑。Android 注入 AGSL、模糊、系统字体和触觉效果，其他宿主可走普通绘制路径。修改矢量源后运行 `pnpm icons:sync` 和 `pnpm icons:check`。
 
-`MobileTheme` 接受系统明暗模式、色板、窗口宽度和字号比例。Android 主题入口补齐 Material 3 的扩展形状与字体层级，并提供系统动效偏好、MiSans、原生阴影和输入框暂停回调。胶囊位置、拖动、回弹和选择语义在共享层计算。Android 的 `PillEffects` 负责 AGSL 和模糊，其他宿主使用同一控件的普通绘制路径。
+`ReaderWorkspace` 接收视频标识、选中页和内容插槽。布局以当前窗口可用宽度和宿主提供的竖直折痕为准。字幕行消费只读 `ReaderCue`，列表使用原始顺序与稳定键。切页或调整窗口不重建业务任务。草稿与会话由[宿主持有](../../docs/decisions/storage-and-state.md#移动端会话与存储)。共享组件通过参数、事件和渲染接口访问宿主能力，保持与 Activity、UIKit、QuickJS、网络和数据库解耦。
 
-`ReaderWorkspace` 接收当前视频标识、活动页、栏宽和内容插槽。任务、会话、草稿及平台资源的寿命由宿主决定。切页和窗口调整只改变界面组合。将平台调用放在宿主回调中，保持共享目录不依赖 Android 资源、QuickJS、存储与网络实现。
+## 验收
 
-## 回归
-
-1. 在仓库根按 [Android 仪器测试](../../apps/android/README.md#仪器测试) 构建，运行 `BilingualReaderTest` 并传入 `--arg readerScreenshots=1`。分别保存改动前后的 `apps/android/native/app/build/reports/reader-screenshots/`。
-2. 按 [iOS 构建说明](../../apps/ios/README.md) 运行 `desktopTest`。在 `apps/ios/build/reports/reader-screenshots/` 查看对应场景。对照色板、选中态、分栏位置、文本可读性与触控范围。Android 与桌面预览使用不同字体和像素密度。
-3. Apple 验收需另行链接框架并运行 `bash apps/ios/verify-ios.sh`。Windows 交叉编译验证 KLIB，桌面离屏测试验证 JVM 上的 Compose 与 QuickJS。
-4. 按 [鸿蒙构建说明](../../apps/harmony/README.md) 对 ARM64 和 x86-64 编译、链接，检查动态依赖。用 DevEco Studio 构建 HAP 后分别验证设备加载、检索、摘录、字体与系统返回。
+1. 按 [Android 仪器测试](../../apps/android/README.md#仪器测试)运行 `BilingualReaderTest` 并传入 `--arg readerScreenshots=1`。从[离线双语样本](../../tests/fixtures/bilibili/bilingual-walkthrough/)驱动正式阅读器，在 `apps/android/native/app/build/reports/reader-screenshots/` 查看结果。
+2. 按 [iOS 构建说明](../../apps/ios/README.md)运行 `desktopTest`。在 `apps/ios/build/reports/reader-screenshots/` 对照同名场景，检查四种配色、字号、分栏、检索命中和触控范围。JVM 预览与设备存在字体和像素密度差异。
+3. 在 Apple Silicon Mac 上运行 `bash apps/ios/verify-ios.sh`，检查 iPhone、iPad 两份 xcresult 和 Kotlin/Native 测试。另用真机验证签名、分享扩展和钥匙串访问组。
+4. [鸿蒙构建说明](../../apps/harmony/README.md)区分 Kotlin 编译、双架构链接、HAP 打包和设备加载。每个目标单独记录结果。

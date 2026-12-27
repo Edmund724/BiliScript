@@ -8,8 +8,8 @@
 - **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、原生互动组件数据解析与 Anki 导出、设置合并、LRU 缓存算法与显式宿主端口契约。
 - **`packages/reader`（`@biliscript/reader`）**：跨端阅读器视图组件、Markdown 与富媒体渲染器（KaTeX MathML、Mermaid、SVG 清洗、原生微件渲染）、交互原语及桌面扩展共享样式。仅通过细粒度子路径（`./ui/*`、`./views/*`、`./chat/*`、`./notes/*`、`./subtitle/*`、`./state/*`、`./shared/*`、`./styles/*`）暴露模块，不设顶层 `"."` 入口，不承载独立整页 DOM 挂载层或宿主壳契约。
 - **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动；无头业务入口位于 `src/core-worker/`（输出 QuickJS 核心包 `assets/biliscript-core.js`），块级局部富媒体渲染沙箱位于 `src/rich-media/`（输出 `assets/rich-media/`），Gradle 工程与 Kotlin 源码均在 `native/`。
-- [`packages/mobile-ui`](../../packages/mobile-ui/) 保存移动端共享 Compose 源码。每个宿主从自己的 Gradle 工程编译同一个 `src/commonMain/kotlin`，自行选择工具链和平台依赖。离线演示入口在 `src/sampleMain/kotlin`，不进入 Android 正式包。
-- [`apps/ios`](../../apps/ios/) 以 UIKit 承载共享阅读器。iOS 和桌面回归共用离线样本、内存存储、QuickJS 会话和分块 HTTP 应答，业务入口与 Android 使用同一个 TypeScript worker。
+- [`packages/mobile-ui`](../../packages/mobile-ui/) 保存共享 Compose 源码。每个宿主从自己的 Gradle 工程引入 `commonMain`，按目标添加 `materialMain`、`richMediaMain` 或 `sampleMain`。插件、编译器和原生依赖在各宿主内解析。
+- [`apps/ios`](../../apps/ios/) 用 SwiftUI 和 UIKit 承载 `ComposeUIViewController`。主应用和分享扩展使用共享组件，通过 QuickJS 调用与 Android 同源的 TypeScript worker。Windows 的 JVM 回归与 Apple 目标共用离线测试数据和流式回放。
 - [`apps/harmony`](../../apps/harmony/) 用 ArkUI 与 N-API 承载相同的离线阅读器，编译时调用 `@biliscript/core` 的字幕分段函数生成双语样本。宿主只展示字幕和摘录，不加载 JavaScript 运行时。CPF 编译器与依赖仅在鸿蒙工程解析。
 - **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区仅依赖 `@biliscript/core` 与 `@biliscript/reader`，原生依赖统一由 Gradle 管理。
 
@@ -21,9 +21,9 @@
 
 ## 移动端界面边界
 
-- 移动端色板、排版、尺寸、控件、胶囊手势、阅读器分栏、检索和字幕行由 `com.biliscript.mobile` 提供。共享组件接收 `ReaderCue`、界面状态、事件回调和内容插槽。Android 的 `SubtitleCue` 保留序列化和存储格式，直接作为只读字幕输入。
-- 宿主持有导航、运行时、任务和业务状态。共享组件只保存当前界面需要的选中项、检索位置、滚动位置和栏宽。折痕、输入法边距、系统字体、图形效果与生命周期由宿主接入。切页或改变窗口尺寸不创建新的会话。
-- 移动端交互以 Android 正式界面为基准。扩展使用 `packages/reader` 的 DOM 和 CSS。图标同步由 `scripts/sync-ui-icons.mjs` 统一检查，移动端检索图标从仓库已有的 Material Symbols 矢量资源生成。
+- `com.biliscript.mobile` 提供色板、排版、胶囊手势、主标签、书架、个人中心、设置、阅读器与对话组件。共享层接收只读状态、事件回调和内容插槽。Android 的 `SubtitleCue` 保留序列化和存储格式，直接实现 `ReaderCue`。
+- `ReaderWorkspace` 根据当前窗口和折痕布局单栏或双栏。检索定位、滚动、选区、分栏比例和输入交互由界面协调。导航栈、视频任务、会话、原生字体、系统权限和平台特效归宿主。切页与窗口变化不重建 QuickJS。
+- Android 正式界面是移动端设计基准。Android 与 iOS 共用 Markdown、公式布局和互动卡片，宿主分别提供局部 WebView 和 WKWebView 渲染。扩展继续使用 `packages/reader` 的 DOM 和 CSS。`scripts/sync-ui-icons.mjs` 从仓库矢量源生成共享图标并检查一致性。
 
 ## Android 运行时边界
 
@@ -32,6 +32,12 @@
 - **Android 数学公式**由 Compose LaTeX 直接绘制。行内公式使用 Compose 文本占位符，块级公式按容器宽度排版，解析失败保留源码。扩展继续使用 KaTeX MathML。
 - **块级局部富媒体 WebView 沙箱**：仅 Mermaid 图表与清洗后的 SVG 块经 `RichMediaSandboxEngine` 与 `WebViewAssetLoader` 在离线本地源（`https://appassets.androidplatform.net/assets/rich-media/`）离屏渲染并回传位图。沙箱页面启用严格 CSP（`default-src 'none'; connect-src 'none'`），不接入任何业务网络、存储、服务商或扩展宿主能力。
 - **资产构建与版本派生**：在仓库根运行 `pnpm --dir apps/android build` 可独立执行类型检查、打包 QuickJS worker 与富媒体沙箱并触发依赖守卫。Gradle 的 `preBuild` 通过 `bundleAndroidAssets` 同步生成 `apps/android/native/app/src/main/assets/biliscript-core.js` 与 `apps/android/native/app/src/main/assets/rich-media/`。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
+
+## iOS 运行时边界
+
+- [构建脚本](../../apps/ios/build.gradle)按目标生成静态 `BiliScriptKit`。Xcode 主应用与分享扩展都包含 [prepare.mjs](../../apps/ios/prepare.mjs) 生成的 worker、离线样本、设置索引与局部图表脚本，并复制公式字体。部署版本由 [Deployment.xcconfig](../../apps/ios/iosApp/Deployment.xcconfig) 统一提供。
+- `VideoFlow` 协调公开视频、字幕、转写、直接分享和阅读。`AppleChatSession` 管理普通对话。每个会话在自己的线程串行访问 QuickJS。网络、音频、朗读、钥匙串和 SQLite 通过宿主连接。共用 `@biliscript/core` 中的字幕处理、模型协议与转写调度。
+- `sampleMain` 中的 `BilingualReader` 组合共享的工作区、顶栏、检索和字幕列表。iOS 正式阅读与离线样本都使用它。在线能力由宿主传入，离线回放只使用合成字幕与预置应答。鸿蒙样本向伴读区域传入选段摘录。
 
 ## TypeScript 编译隔离边界
 
@@ -54,8 +60,8 @@
 本决策完全承袭 [docs/decisions/storage-and-state.md](storage-and-state.md) 的既有红线，并补充移动端原生宿主适配规则：
 
 - **保留页面单例状态袋**：内容脚本侧核心状态袋、单写者内聚切片与对话会话状态袋继续保持模块级单例、编译期只读公开字段与意图级写入口，不做散字段跨目录拆碎，也不改为构造依赖注入。
-- **显式前台会话切换边界**：桌面端依赖标签页刷新自然重置页面态；移动端原生导航在切换视频或离开阅读页时，经 `ReaderStore` 显式解绑并重订阅目标 `clipKey`，避免跨视频态串扰。
-- **宿主托管在途长任务**：流式章节概览与语音转写（ASR）等长耗时任务由宿主按 `clipKey` 维护在途任务表并在后台或原生保活上下文继续执行，任务中间与终态产出直接写入 `StoragePort`（同时持有活跃 `clipKey` 免淘汰锁）。前台视图切后台、卸载或切去浏览其他视频后，任务不中断；用户重返同一 `clipKey` 时直接从持久层恢复并无缝衔接剩余流式输出。
+- 桌面端的前台状态按标签页存活。Android 通过 `ReaderStore` 解绑并订阅目标 `clipKey`，由 `ReaderHost` 管理长任务、前台保活和持久化。
+- iOS 在当前窗口保留视频和普通对话会话。换视频、删除、扩展退出和应用被系统终止的边界见[移动端会话与存储](storage-and-state.md#移动端会话与存储)。
 
 ## 显式宿主端口与能力分层
 
@@ -70,13 +76,14 @@
 在此之上，各端宿主按自身边界持有独立交互契约：
 
 - **Android `ReaderHost`**：原生宿主门面，协调 QuickJS 核心与 Kotlin 原生模块，承接设置读写、任务提交与取消、状态快照分发、导出及前台保活；命令与事件类型由 `apps/android/src/core-worker/host-contracts.ts` 声明。
+- iOS 的 `VideoEntry` 提供入口、模型凭据和音频能力。主应用另传 `VideoArchive` 接入阅读记录、转写分片与普通对话资产。分享扩展不接入书架。
 - **桌面扩展 `PlayerBridge` 与 `RuntimeCapabilities`**：位于 `apps/extension/src/shared/`，分别封装网页 `<video>` 跳播、倍速、截帧与切集控制，以及 Chromium / Firefox / 原生侧边栏的能力门控快照。
 
 ## 权衡与否决方案
 
 - **仅分目录而不设独立 `tsconfig` 编译环**：无法在编译期拦截核心层误用 `window`、`fetch` 或 `chrome.*`，问题会延迟到移动端集成阶段暴露。
 - **为 `@biliscript/core` 或 `@biliscript/reader` 提供顶层 `"."` barrel 入口**：会导致模块图合并，破坏 SW 360 KB 静态禁区、B2 `g-core` 跨组精准去重与富媒体沙箱白名单收敛。
-- **将页面单例状态袋重构为全域依赖注入容器**：违背既有状态架构决策，造成内容脚本全链路参数膨胀；桌面端与移动端分别通过页面作用域与 `ReaderStore` 订阅边界隔离状态。
+- **将页面单例状态袋重构为全域依赖注入容器**：违背既有状态架构决策，造成内容脚本全链路参数膨胀；桌面端以页面为边界，移动端以宿主订阅和独立会话隔离状态。
 - **将 `packages/dsh-plugin` 纳入根 workspace**：会导致 AMO 源码包排除 DSH 插件后 `pnpm install --frozen-lockfile` 因 lockfile importers 缺失报错。
 - **强制所有发版绑定移动端 APK 构建**：会拖慢桌面扩展紧急热修发版节奏，且增加无关产物回归面。
 
