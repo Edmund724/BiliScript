@@ -21,9 +21,11 @@ import kotlinx.coroutines.channels.Channel
 internal class ChatState(
     private val reader: Reader,
     private val scope: CoroutineScope,
-    val track: Transcript
+    val track: Transcript,
+    private val notes: TrackNotes?
 ) {
-    val turns = mutableStateListOf<Turn>()
+    val sample = reader.sample
+    val turns = mutableStateListOf<Turn>().apply { notes?.let { addAll(it.history) } }
     var draft by mutableStateOf("")
     val scroll = ScrollState(0)
     var error by mutableStateOf<String?>(null)
@@ -38,7 +40,7 @@ internal class ChatState(
         if (busy || question.isEmpty()) return
         val row = turns.size
         val previous = turns.toList()
-        turns.add(Turn(question,at))
+        turns.add(Turn(question, track.cues[at].from))
         busy = true
         error = null
         draft = ""
@@ -56,12 +58,14 @@ internal class ChatState(
                 stream.join()
                 turns[row] = turns[row].copy(stopped = !done)
             } catch (e: CancellationException) {
+                turns[row] = turns[row].copy(stopped = true)
                 throw e
-            } catch (e: Exception) {
-                error = "读取回答失败，请重试。\n" + e.message
+            } catch (_: Exception) {
+                error = "读取回答失败，请检查网络和模型设置。"
                 turns[row] = turns[row].copy(stopped = true)
             } finally {
                 events.close()
+                notes?.save(turns)
                 busy = false
             }
         }
@@ -80,13 +84,17 @@ internal fun ChatState.Chat(selected: Int) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                if (track.code == "zh") "中文字幕" else "英文字幕",
+                track.label,
                 Modifier.weight(1f),
                 style = BiliScriptTheme.typography.listTitle,
                 color = colors.textPrimary
             )
             BiliStatusDot(
-                if (busy) "接收中…" else "离线样本",
+                when {
+                    busy -> "接收中…"
+                    sample -> "离线样本"
+                    else -> "${turns.size} 轮"
+                },
                 tone = if (busy) BiliStatusTone.ACCENT else BiliStatusTone.NEUTRAL,
                 modifier = Modifier.testTag("state")
             )
@@ -95,7 +103,7 @@ internal fun ChatState.Chat(selected: Int) {
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
         ) {
-            if (turns.isEmpty()) {
+            if (turns.isEmpty() && sample) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
@@ -128,7 +136,7 @@ internal fun ChatState.Chat(selected: Int) {
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
                         Text("已停止", style = BiliScriptTheme.typography.supportingText, color = colors.textSecondary)
-                        BiliSecondaryButton("重试", { ask(turn.question, turn.index) }, Modifier.testTag("retry-$i"), enabled = !busy)
+                        BiliSecondaryButton("重试", { ask(turn.question, track.indexAt(turn.seconds)) }, Modifier.testTag("retry-$i"), enabled = !busy)
                     }
                 }
             }
@@ -156,7 +164,7 @@ internal fun ChatState.Chat(selected: Int) {
             BiliInputField(
                 value = draft,
                 onValueChange = { draft = it },
-                placeholder = "输入字幕关键词",
+                placeholder = if (sample) "输入字幕关键词" else "询问视频内容",
                 inputTestTag = "question",
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 onKeyboardAction = { ask(draft, selected) },

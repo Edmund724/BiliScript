@@ -6,9 +6,19 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B10000000000000000000014 /* Library.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015; };
+		B10000000000000000000015 /* Library.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015; };
+		B10000000000000000000008 /* AppleBridge.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013; };
+		B10000000000000000000009 /* AppleBridge.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013; };
+		B10000000000000000000010 /* sample */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003; };
 		B10000000000000000000001 /* BiliScriptApp.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001; };
 		B10000000000000000000002 /* ReaderTests.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002; };
 		B10000000000000000000003 /* sample */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003; };
+		B10000000000000000000004 /* VideoLink.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000008; };
+		B10000000000000000000005 /* VideoLink.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000008; };
+		B10000000000000000000013 /* VideoLink.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000008; };
+		B10000000000000000000006 /* ShareViewController.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000009; };
+		B10000000000000000000007 /* BiliScriptShare.appex */ = {isa = PBXBuildFile; fileRef = F10000000000000000000012; settings = {ATTRIBUTES = (RemoveHeadersOnCopy,); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -19,9 +29,30 @@
 			remoteGlobalIDString = A10000000000000000000001;
 			remoteInfo = BiliScript;
 		};
+		D10000000000000000000003 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E10000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000003;
+			remoteInfo = BiliScriptShare;
+		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		B60000000000000000000001 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (B10000000000000000000007,);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		F10000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
+		F10000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleBridge.swift; sourceTree = "<group>"; };
 		F10000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Deployment.xcconfig; sourceTree = "<group>"; };
 		F10000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiliScriptApp.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTests.swift; sourceTree = "<group>"; };
@@ -29,6 +60,10 @@
 		F10000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F10000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BiliScript.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F10000000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BiliScriptUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		F10000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoLink.swift; sourceTree = "<group>"; };
+		F10000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		F10000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = ShareInfo.plist; sourceTree = "<group>"; };
+		F10000000000000000000012 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = BiliScriptShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -45,13 +80,18 @@
 				F10000000000000000000003,
 				F10000000000000000000004,
 				F10000000000000000000007,
+				F10000000000000000000008,
+				F10000000000000000000009,
+				F10000000000000000000010,
+				F10000000000000000000013,
+				F10000000000000000000015,
 				F20000000000000000000002,
 			);
 			sourceTree = "<group>";
 		};
 		F20000000000000000000002 = {
 			isa = PBXGroup;
-			children = (F10000000000000000000005, F10000000000000000000006,);
+			children = (F10000000000000000000005, F10000000000000000000006, F10000000000000000000012,);
 			name = Products;
 			sourceTree = "<group>";
 		};
@@ -62,13 +102,13 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = C10000000000000000000002;
 			buildPhases = (
-				B30000000000000000000001 /* Build Kotlin */,
 				B40000000000000000000001 /* Sources */,
 				B20000000000000000000001 /* Frameworks */,
 				B50000000000000000000001 /* Resources */,
+				B60000000000000000000001 /* Embed App Extensions */,
 			);
 			buildRules = ();
-			dependencies = ();
+			dependencies = (D10000000000000000000004,);
 			name = BiliScript;
 			productName = BiliScript;
 			productReference = F10000000000000000000005;
@@ -84,6 +124,17 @@
 			productName = BiliScriptUITests;
 			productReference = F10000000000000000000006;
 			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		A10000000000000000000003 /* BiliScriptShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C10000000000000000000004;
+			buildPhases = (B30000000000000000000001 /* Build Kotlin */, B40000000000000000000003, B50000000000000000000002,);
+			buildRules = ();
+			dependencies = ();
+			name = BiliScriptShare;
+			productName = BiliScriptShare;
+			productReference = F10000000000000000000012;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -106,11 +157,12 @@
 			productRefGroup = F20000000000000000000002;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A10000000000000000000001, A10000000000000000000002,);
+			targets = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003,);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		B50000000000000000000002 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000010,); runOnlyForDeploymentPostprocessing = 0; };
 		B50000000000000000000001 = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -135,12 +187,14 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		B40000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
-		B40000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000002,); runOnlyForDeploymentPostprocessing = 0; };
+		B40000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000001, B10000000000000000000004, B10000000000000000000008, B10000000000000000000014,); runOnlyForDeploymentPostprocessing = 0; };
+		B40000000000000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000005, B10000000000000000000006, B10000000000000000000009, B10000000000000000000015,); runOnlyForDeploymentPostprocessing = 0; };
+		B40000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000002, B10000000000000000000013,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
 		D10000000000000000000002 = {isa = PBXTargetDependency; target = A10000000000000000000001; targetProxy = D10000000000000000000001; };
+		D10000000000000000000004 = {isa = PBXTargetDependency; target = A10000000000000000000003; targetProxy = D10000000000000000000003; };
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -151,6 +205,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -217,6 +272,38 @@
 			};
 			name = Release;
 		};
+		C20000000000000000000007 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",);
+				OTHER_LDFLAGS = ("$(inherited)", "-framework", BiliScriptKit, "-lc++",);
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = ShareInfo.plist;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.biliscript.reader.sample.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		C20000000000000000000008 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",);
+				OTHER_LDFLAGS = ("$(inherited)", "-framework", BiliScriptKit, "-lc++",);
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = ShareInfo.plist;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.biliscript.reader.sample.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -235,6 +322,12 @@
 		C10000000000000000000003 = {
 			isa = XCConfigurationList;
 			buildConfigurations = (C20000000000000000000005, C20000000000000000000006,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C10000000000000000000004 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (C20000000000000000000007, C20000000000000000000008,);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};

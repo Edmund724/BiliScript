@@ -22,8 +22,34 @@ final class ReaderTests: XCTestCase {
         add(attachment)
     }
 
+    func testSharedVideoLinks() {
+        let direct = "https://www.bilibili.com/video/BV1qW4y1a7fU?p=2"
+        let watchLater = "https://www.bilibili.com/list/watchlater?bvid=BV1qW4y1a7fU&p=2&share_source=copy"
+        XCTAssertEqual(VideoLink.extract(in: direct), direct)
+        XCTAssertEqual(VideoLink.extract(in: "【视频】 " + watchLater), direct)
+        XCTAssertEqual(VideoLink.extract(in: "视频 https://b23.tv/xyz。"), "https://b23.tv/xyz")
+        XCTAssertNil(VideoLink.extract(in: "https://www.bilibili.com@example.org/video/BV1qW4y1a7fU"))
+    }
+
+    @MainActor
+    func testVideoActions() {
+        app.launch()
+        let field = element("video-link")
+        field.tap()
+        field.typeText("https://example.com/watch")
+        capture("视频打开方式")
+        element("forward").tap()
+        XCTAssertTrue(element("video-error").label.contains("有效的 B 站"))
+        element("chat").tap()
+        XCTAssertTrue(element("video-error").label.contains("有效的 B 站"))
+        app.terminate()
+        app.launch()
+        XCTAssertFalse(element("video-link").value as? String == "https://example.com/watch")
+    }
+
     @MainActor
     func testReadingAndFollowUp() {
+        app.launchArguments = ["-OfflineSample"]
         app.launch()
         XCTAssertTrue(element("count").label.contains("69 段"))
         let search = element("reader_subtitle_search")
@@ -46,7 +72,7 @@ final class ReaderTests: XCTestCase {
 
     @MainActor
     func testSwitchTrackStopAndRetry() {
-        app.launchArguments = ["-PauseFirstReply"]
+        app.launchArguments = ["-OfflineSample", "-PauseFirstReply"]
         app.launch()
         element("en").tap()
         XCTAssertTrue(element("count").label.contains("51 段"))

@@ -2,7 +2,9 @@
 
 工程使用 [共享移动界面](../../packages/mobile-ui/) 和 QuickJS，提供中英文字幕切换、搜索、上下文摘录、流式对话、停止和重试。明暗模式跟随系统。手机顶栏切换对话、字幕和语言，宽屏可拖动分栏。搜索在原列表中定位匹配项，切页保留选中字幕、草稿和正在接收的回答。
 
-当前运行离线样本。程序从应用资源加载与 Android 同源的 `biliscript-core.js`，调用 `prepareOpen`、`loadSubtitles`、`generate` 和 `abortGeneration`。宿主在内存提供合成字幕、存储和分块的 OpenAI 格式 SSE 应答。回答是关键词匹配和原文摘录。应用不连接 B 站或模型服务，无需 Cookie、模型密钥和 Apple 签名材料。
+在主应用粘贴视频链接或编号，或在系统分享菜单选择 BiliScript。阅读公开字幕时，宿主通过临时 URLSession 提供网络并调用同源 QuickJS worker。进入主应用的正式阅读页后，SQLite 书架按视频分 P 和轨道记录最近阅读、位置、标记和对话。长按字幕可切换标记。从最近移除保留书架内容。确认删除时会清除该视频的本机记录。直接转发和扩展内阅读不建立书架历史。
+
+使用“打开离线双语样本”或启动参数 `-OfflineSample` 运行测试素材。样本在内存中提供合成字幕、存储和分块 SSE 应答，不连接 B 站或模型服务。切换字幕轨会保留各轨的对话。
 
 ## 从 Git 检出后构建
 
@@ -19,6 +21,7 @@ bash apps/ios/verify-ios.sh
 
 脚本从仓库源码生成样本资源并链接 `iosArm64` 调试框架，再新建专用模拟器，使用共享 scheme `BiliScript` 构建并运行 `ReaderTests`。结束时只清理本次创建的设备。结果位于 `apps/ios/build/reports/ios.*/`，包括 Xcode 日志、`Reader.xcresult` 和截图。正常结果应同时满足下列条件。
 
+- 系统分享链接解析保留分 P，非法链接在发给 AI 和阅读入口都被拒绝。
 - 中文 69 个阅读段，检索 AI 命中 20 段。对话返回相应字幕，再次请求上下文能收到完整回答。
 - 英文 51 个阅读段，选中第二段显示 0:09。停止后可重试，回答包含所选轨道的 `EN-5`。
 
@@ -37,8 +40,8 @@ Set-Location apps/ios
 
 ## 目录
 
-- `src/commonMain` 负责将共享阅读器连接到离线样本，管理分轨对话、QuickJS 串行求值、流式事件、UTF-8 分块解码和内存存储。
-- `src/iosMain` 提供 UIKit 入口、应用包资源读取、Foundation URL 解析和 Apple 分词器。
-- `iosApp` 负责 SwiftUI 入口、Xcode 工程和界面验收。
+- `src/commonMain` 负责将共享阅读器连接到公开视频和离线样本，管理分轨对话、QuickJS 串行求值、流式事件、UTF-8 分块解码和内存存储。
+- `src/iosMain` 提供 UIKit 入口、URLSession 端口、应用包资源读取、Foundation URL 解析和 Apple 分词器。
+- `iosApp` 负责系统入口、分享扩展、链接提取、SQLite 书架、Xcode 工程和界面验收。
 - `src/desktopMain` 与 `src/desktopTest` 用于 Windows 预览和回归。
 - `prepare.mjs` 只读打包 `apps/android/src/core-worker/index.ts` 及其依赖，并复制 `tests/fixtures/bilibili/bilingual-walkthrough` 下的合成样本和仓库图标。生成的 `sample/` 不提交。

@@ -1,0 +1,77 @@
+package com.biliscript.reader
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ReadingStateTest {
+    private val saved = mutableMapOf<Pair<String, String>, String>()
+    private var progress = 0.0
+    private var latestConversation: String? = null
+    private val archive = object : ReadingArchive {
+        override fun visit(clip: String, title: String, author: String, url: String) =
+            """[{"track":"en","seconds":9.25},{"track":"zh","seconds":0}]"""
+        override fun select(clip: String, track: String, seconds: Double) { progress = seconds }
+        override fun read(clip: String, track: String) = saved[clip to track]
+        override fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean): Boolean {
+            if (conversationChanged) latestConversation = track
+            saved[clip to track] = data
+            return true
+        }
+    }
+    private val en = Transcript("en", listOf(Cue(0.0, 9.25, "First"), Cue(9.25, 15.0, "Second")))
+    private val zh = en.copy(code = "zh")
+    private val video = Video("part-1", "标题", "作者", "url", listOf(zh, en), 15.0)
+
+    @Test fun restoreByTimeAndSeparateTracksAndParts() {
+        val first = ReadingState(archive, video)
+        assertEquals("en", first.preferred)
+        assertEquals(1, first.selected(en))
+        assertEquals(0, first.selected(zh))
+        val turns = listOf(Turn("追问", 9.25, "回答"), Turn("停止", 0.0, "片段", stopped = true))
+        first.notes(en).save(turns)
+        first.notes(en).toggle(en.cues.last())
+        val reopened = ReadingState(archive, video, "zh")
+        assertEquals("zh", reopened.preferred)
+        assertEquals(turns, reopened.notes(en).history)
+        assertEquals(listOf(9.25), reopened.notes(en).marks)
+        assertTrue(reopened.notes(zh).history.isEmpty())
+        assertTrue(ReadingState(archive, video.copy(clipKey = "part-2")).notes(en).history.isEmpty())
+    }
+
+    @Test fun missingCueDoesNotMoveProgressOrEarlierTurns() {
+        val turns = listOf(Turn("追问", 9.25, stopped = true))
+        ReadingState(archive, video).notes(en).save(turns)
+        val shorter = en.copy(cues = en.cues.take(1))
+        val reading = ReadingState(archive, video)
+        reading.activate(shorter)
+        assertEquals(0, reading.selected(shorter))
+        assertEquals(9.25, progress, 0.0)
+        reading.notes(shorter).toggle(shorter.cues.first())
+        val restored = ReadingState(archive, video).notes(en).history
+        assertEquals(turns, restored)
+        assertEquals(1, en.indexAt(restored.first().seconds))
+        reading.select(shorter, 0)
+        assertEquals(0.0, progress, 0.0)
+    }
+
+    @Test fun repeatedQuestionMovesConversationButMarkDoesNot() {
+        val reading = ReadingState(archive, video)
+        val turn = Turn("同一个问题", 0.0)
+        reading.notes(en).save(listOf(turn))
+        reading.notes(zh).save(listOf(turn))
+        reading.notes(en).toggle(en.cues.first())
+        assertEquals("zh", latestConversation)
+        reading.notes(en).save(listOf(turn, turn))
+        assertEquals("en", latestConversation)
+    }
+
+    @Test fun unreadableNotesArePreserved() {
+        val key = video.clipKey to en.code
+        saved[key] = "broken"
+        val notes = ReadingState(archive, video).notes(en)
+        assertTrue(notes.failed)
+        notes.toggle(en.cues.first())
+        notes.save(listOf(Turn("新提问", 0.0)))
+        assertEquals("broken", saved[key])
+    }
+}

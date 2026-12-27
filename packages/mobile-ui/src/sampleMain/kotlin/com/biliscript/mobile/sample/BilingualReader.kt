@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,12 +54,18 @@ internal fun BilingualReader(
     canSwitch: Boolean,
     onSwitch: (String) -> Unit,
     tabs: List<BiliSegmentOption<String>> = videoTabs,
+    tracks: List<BiliSegmentOption<String>> = languages,
+    initialSelection: Int = -1,
+    highlighted: Set<Int> = emptySet(),
+    onSelect: (Int) -> Unit = {},
+    onLongPress: ((Int) -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {},
     companionContent: @Composable (index: Int) -> Unit
 ) {
     val focus = LocalFocusManager.current
     var tab by rememberSaveable(clipKey) { mutableStateOf(READER_TAB_SUBTITLES) }
-    var selected by rememberSaveable(clipKey, language) { mutableIntStateOf(-1) }
+    var selected by rememberSaveable(clipKey, language) { mutableIntStateOf(initialSelection) }
     var query by rememberSaveable(clipKey, language) { mutableStateOf("") }
 
     fun switch(code: String) {
@@ -68,6 +76,7 @@ internal fun BilingualReader(
     fun select(index: Int) {
         focus.clearFocus()
         selected = index
+        onSelect(index)
     }
 
     Box(Modifier.fillMaxSize().testTag("workspace")) {
@@ -85,6 +94,13 @@ internal fun BilingualReader(
                         maxLines = 1
                     )
                 }
+                val back: @Composable () -> Unit = {
+                    if (onBack != null) {
+                        ReaderAction("返回", "reader-back", true, onBack)
+                    } else {
+                        Box(Modifier.padding(start = BiliScriptSpacing.related)) { count() }
+                    }
+                }
                 if (wide) {
                     Row(
                         Modifier.fillMaxWidth().padding(
@@ -94,6 +110,7 @@ internal fun BilingualReader(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
+                        if (onBack != null) back()
                         count()
                         Text(
                             text = title,
@@ -103,17 +120,21 @@ internal fun BilingualReader(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        ReaderSegments(
-                            options = languages,
-                            selected = language,
-                            onSelect = ::switch,
-                            enabled = canSwitch,
-                            role = Role.RadioButton,
-                            modifier = Modifier.width(136.dp)
-                        )
+                        if (tracks == languages) {
+                            ReaderSegments(
+                                options = tracks,
+                                selected = language,
+                                onSelect = ::switch,
+                                enabled = canSwitch,
+                                role = Role.RadioButton,
+                                modifier = Modifier.width(136.dp)
+                            )
+                        } else {
+                            TrackMenu(tracks, language, canSwitch, ::switch)
+                        }
                     }
                 } else {
-                    val alternate = languages.first { it.value != language }
+                    val alternate = if (tracks == languages) tracks.first { it.value != language } else null
                     VideoReaderTopBar(
                         tabs = tabs,
                         selected = tab,
@@ -122,21 +143,15 @@ internal fun BilingualReader(
                             focus.clearFocus()
                             tab = it
                         },
-                        leading = { Box(Modifier.padding(start = BiliScriptSpacing.related)) { count() } },
-                        trailingLabel = alternate.label,
+                        leading = back,
+                        trailingLabel = alternate?.label ?: "字幕轨",
                         trailing = {
-                            Box(
-                                Modifier.clip(CircleShape)
-                                    .clickable(enabled = canSwitch, role = Role.Button) { switch(alternate.value) }
-                                    .testTag(alternate.value)
-                                    .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    alternate.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (canSwitch) BiliScriptTheme.colors.textSecondary else BiliScriptTheme.colors.textFaint
-                                )
+                            if (alternate != null) {
+                                ReaderAction(alternate.label, alternate.value, canSwitch) { switch(alternate.value) }
+                            } else if (tracks.size == 1) {
+                                count()
+                            } else {
+                                TrackMenu(tracks, language, canSwitch, ::switch)
                             }
                         }
                     )
@@ -144,7 +159,7 @@ internal fun BilingualReader(
             },
             subtitlesContent = {
                 key(language) {
-                    val list = rememberLazyListState()
+                    val list = rememberLazyListState(initialFirstVisibleItemIndex = selected.coerceAtLeast(0))
                     val search = rememberSubtitleSearch(query, cues, list, clipKey, language)
                     Column(Modifier.fillMaxSize().testTag("reader_subtitles_panel")) {
                         Column(
@@ -175,8 +190,10 @@ internal fun BilingualReader(
                             subtitleItems(
                                 cues, search,
                                 selectedIndices = if (selected >= 0) setOf(selected) else emptySet(),
+                                highlighted = highlighted,
                                 onJump = ::select,
-                                onSelect = ::select
+                                onSelect = ::select,
+                                onLongPress = onLongPress
                             )
                         }
                     }
@@ -184,5 +201,50 @@ internal fun BilingualReader(
             },
             chatContent = { companionContent(selected.coerceAtLeast(0)) }
         )
+    }
+}
+
+@Composable
+private fun ReaderAction(label: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .testTag(tag)
+            .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (enabled) BiliScriptTheme.colors.textSecondary else BiliScriptTheme.colors.textFaint
+        )
+    }
+}
+
+@Composable
+private fun TrackMenu(
+    tracks: List<BiliSegmentOption<String>>,
+    language: String,
+    enabled: Boolean,
+    onSelect: (String) -> Unit
+) {
+    if (tracks.size < 2) return
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        ReaderAction("字幕轨", "reader-tracks", enabled) { expanded = true }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            tracks.forEach { track ->
+                DropdownMenuItem(
+                    text = { Text(track.label) },
+                    enabled = track.value != language,
+                    onClick = {
+                        expanded = false
+                        onSelect(track.value)
+                    }
+                )
+            }
+        }
     }
 }

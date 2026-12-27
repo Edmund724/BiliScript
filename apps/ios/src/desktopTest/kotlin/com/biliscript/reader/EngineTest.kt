@@ -1,6 +1,7 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.reader.formatTimestampSeconds
+import java.util.concurrent.Executors
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -8,6 +9,31 @@ import org.junit.Test
 
 class EngineTest {
     private fun List<Cue>.content() = joinToString("") { it.content }.replace(Regex("\\s+"), "")
+
+    @Test fun publicVideoLoadsOnlyTheChosenTrackByItsPlatformId() = runBlocking {
+        withTimeout(30_000) {
+            val replay = Replay(::asset) { yield() }
+            val source = object : ReaderSource by replay {
+                override val model: ChatModel? = null
+            }
+            Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+                val reader = CoreReader(dispatcher, source, ::installPlatform)
+                try {
+                    val clip = reader.open()
+                    assertFalse(reader.configured)
+                    assertEquals(69, clip.tracks.first().cues.size)
+                    val english = clip.tracks.single { it.code == replay.englishId }
+                    assertTrue(english.cues.isEmpty())
+                    val loaded = english.copy(cues = reader.loadTrack(english.code))
+                    assertEquals(51, loaded.cues.size)
+                    assertTrue(clip.summaryText(loaded).contains("EN-5"))
+                    assertTrue(replay.idle)
+                } finally {
+                    reader.close()
+                }
+            }
+        }
+    }
 
     @Test fun stoppingOnFirstDeltaDoesNotPauseTheRetry() = runBlocking {
         withTimeout(30_000) {
@@ -78,7 +104,7 @@ class EngineTest {
                 assertEquals("这条字幕轨中有 20 个阅读段包含「AI」。\n\n" + excerpt,answer)
                 assertTrue(host.replay.idle)
                 println("QuickJS SSE deltas " + parts.size + ", early token, terminal done")
-                val prior = listOf(Turn("AI",0,answer))
+                val prior = listOf(Turn("AI", 0.0, answer))
                 assertTrue(host.reader.ask("幻觉",main,1,prior) {})
                 val assistant = host.replay.messages.map { it.jsonObject }.last { it.string("role") == "assistant" }
                 assertEquals(answer,assistant.string("content"))

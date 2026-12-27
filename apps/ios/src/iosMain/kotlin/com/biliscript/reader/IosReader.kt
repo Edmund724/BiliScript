@@ -3,22 +3,42 @@ package com.biliscript.reader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.uikit.LocalUIViewController
 import androidx.compose.ui.window.ComposeUIViewController
+import com.biliscript.mobile.sample.SampleTheme
 import kotlinx.coroutines.*
 import platform.Foundation.NSProcessInfo
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
 
+interface VideoEntry {
+    fun normalizeLink(text: String): String?
+    fun finishShare()
+}
+
+class LibraryItem(
+    val clip: String, val title: String, val author: String, val url: String,
+    val recent: Boolean, val favorite: Boolean, val preview: String,
+    val conversationTrack: String?, val updated: Double
+)
+
+interface VideoArchive : ReadingArchive {
+    val videos: List<LibraryItem>
+    val error: String?
+    fun refresh()
+    fun toggleFavorite(clip: String)
+    fun hideRecent(clip: String)
+    fun deleteVideo(clip: String)
+}
+
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
-private class AppleSession {
-    private val replay = Replay(
+private class VideoSession(val link: String?) {
+    val source = if (link != null) PublicVideo(link) else Replay(
         asset = { sampleBytes(it).decodeToString(throwOnInvalidSequence = true) },
         nextFrame = if ("-PauseFirstReply" in NSProcessInfo.processInfo.arguments) {
             pauseAfterFirstEvent()
@@ -27,11 +47,13 @@ private class AppleSession {
         }
     )
     private val thread = newSingleThreadContext("BiliScript-QuickJS")
-    val reader = CoreReader(thread, replay, ::installAppleBindings)
+    val reader = CoreReader(thread, source, ::installAppleBindings)
+    var video: Video? = null
 
     fun close() {
         reader.stop()
-        // 视图销毁时组合的协程域已经取消。先在引擎线程释放 QuickJS，再关闭线程。
+        if (source is PublicVideo) source.close()
+        // 在引擎线程释放 QuickJS 后才可关闭线程。
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 reader.close()
@@ -42,23 +64,115 @@ private class AppleSession {
     }
 }
 
-fun readerViewController(): UIViewController = ComposeUIViewController {
-    val opened = remember { runCatching { AppleSession() } }
-    val session = opened.getOrNull()
-    if (session == null) {
-        Text("无法载入字幕样本，请重新打包应用资源。\n" + opened.exceptionOrNull()?.message)
-    } else {
-        DisposableEffect(session) { onDispose { session.close() } }
+private enum class Destination { READER, SHARE }
+
+private class VideoFlow(
+    private val entry: VideoEntry,
+    private val scope: CoroutineScope,
+    private val share: (String) -> Unit
+) {
+    var session by mutableStateOf<VideoSession?>(null)
+        private set
+    var reading by mutableStateOf(false)
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var requestedTrack: String? = null
+        private set
+    private var request: Job? = null
+
+    fun open(input: String?, destination: Destination, track: String? = null) {
+        if (loading) return
+        val link = input?.let(entry::normalizeLink)
+        if (input != null && link == null) {
+            error = "请粘贴有效的 B 站视频链接或视频编号。"
+            return
+        }
+        if (session?.link != link) close()
+        val current = session ?: VideoSession(link).also { session = it }
+        requestedTrack = track
+        error = null
+        loading = true
+        request = scope.launch {
+            try {
+                val clip = current.video ?: current.reader.open().also { current.video = it }
+                if (session !== current) return@launch
+                when (destination) {
+                    Destination.READER -> reading = true
+                    Destination.SHARE -> share(clip.summaryText(clip.tracks.first()))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SubtitleUnavailable) {
+                error = e.message
+            } catch (_: Exception) {
+                error = "无法读取视频，请检查链接和网络后重试。"
+            } finally {
+                if (session === current) loading = false
+            }
+        }
+    }
+
+    fun close() {
+        request?.cancel()
+        request = null
+        session?.close()
+        session = null
+        reading = false
+        loading = false
+        error = null
+    }
+}
+
+fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: String?): UIViewController =
+    ComposeUIViewController {
         val controller = LocalUIViewController.current
         var sharing by remember { mutableStateOf(false) }
+        val share: (String) -> Unit = { text ->
+            if (!sharing && controller.presentedViewController == null) {
+                val sheet = UIActivityViewController(listOf(text), applicationActivities = null)
+                sheet.popoverPresentationController?.sourceView = controller.view
+                sheet.completionWithItemsHandler = { _, completed, _, _ ->
+                    sharing = false
+                    if (completed && sharedLink != null) entry.finishShare()
+                }
+                sharing = true
+                controller.presentViewController(sheet, animated = true, completion = null)
+            }
+        }
+        val scope = rememberCoroutineScope()
+        val flow = remember { VideoFlow(entry, scope, share) }
+        DisposableEffect(flow) { onDispose { flow.close() } }
+        val offline = remember { "-OfflineSample" in NSProcessInfo.processInfo.arguments }
+        LaunchedEffect(flow) {
+            if (offline) flow.open(null, Destination.READER)
+        }
         Box {
-            ReaderApp(session.reader) { text ->
-                if (!sharing && controller.presentedViewController == null) {
-                    val sheet = UIActivityViewController(listOf(text), applicationActivities = null)
-                    sheet.popoverPresentationController?.sourceView = controller.view
-                    sheet.completionWithItemsHandler = { _, _, _, _ -> sharing = false }
-                    sharing = true
-                    controller.presentViewController(sheet, animated = true, completion = null)
+            val session = flow.session
+            val clip = session?.video
+            if (flow.reading && session != null && clip != null) {
+                val reading = remember(session) {
+                    if (archive == null || session.reader.sample) null
+                    else ReadingState(archive, clip, flow.requestedTrack)
+                }
+                ReaderApp(
+                    reader = session.reader,
+                    prepared = clip,
+                    reading = reading,
+                    onBack = if (offline) null else flow::close,
+                    share = share
+                )
+            } else {
+                SampleTheme {
+                    AppleHome(
+                        archive = archive, sharedLink = sharedLink,
+                        loading = flow.loading, error = flow.error,
+                        onRead = { link, track -> flow.open(link, Destination.READER, track) },
+                        onShare = { flow.open(it, Destination.SHARE) },
+                        onCancel = flow::close, onFinish = entry::finishShare
+                    )
                 }
             }
             // 拦截分享面板关闭时透传到阅读器的点击。
@@ -68,4 +182,3 @@ fun readerViewController(): UIViewController = ComposeUIViewController {
             }
         }
     }
-}
