@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -97,6 +96,7 @@ import com.biliscript.mobile.reader.OverviewPanel
 import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.reader.ReaderWorkspace
+import com.biliscript.mobile.reader.OpenVideoLink
 import com.biliscript.mobile.reader.VideoReaderTopBar
 import com.biliscript.mobile.reader.WIDE_SPLIT_DEFAULT
 import com.biliscript.mobile.reader.videoTabs
@@ -744,26 +744,6 @@ private fun SheetFullscreenOrTransferButton(
                 modifier = Modifier.size(iconSize)
             )
         }
-    }
-}
-
-@Composable
-private fun OpenVideoLink(enabled: Boolean, showLabel: Boolean = true, onClick: () -> Unit) {
-    val colors = BiliScriptTheme.colors
-    val tint = if (enabled) colors.textSecondary else colors.textFaint
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "去 B 站看原视频" }
-            .testTag("reader_open_bilibili_button")
-            .heightIn(min = BiliScriptTouchMin)
-            .then(if (showLabel) Modifier else Modifier.width(BiliScriptTouchMin)),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        if (showLabel) Text("去 B 站", style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
-        Icon(painterResource(R.drawable.ms_north_east), null, Modifier.size(if (showLabel) 18.dp else 24.dp), tint)
     }
 }
 

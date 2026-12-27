@@ -1,6 +1,7 @@
 package com.biliscript.mobile.reader
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -14,11 +15,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,6 +75,7 @@ import com.biliscript.mobile.theme.BiliSegmentedControl
 import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.LocalBiliScriptColors
 import com.biliscript.mobile.theme.LocalPageGutter
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.biliCanvasMist
 
 internal const val WIDE_SCREEN_MIN_WIDTH_DP = 600
@@ -249,6 +253,26 @@ internal fun ReaderWorkspace(
             }
             overlay()
         }
+    }
+}
+
+@Composable
+internal fun OpenVideoLink(enabled: Boolean, showLabel: Boolean = true, onClick: () -> Unit) {
+    val colors = BiliScriptTheme.colors
+    val tint = if (enabled) colors.textSecondary else colors.textFaint
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "去 B 站看原视频" }
+            .testTag("reader_open_bilibili_button")
+            .heightIn(min = BiliScriptTouchMin)
+            .then(if (showLabel) Modifier else Modifier.width(BiliScriptTouchMin)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        if (showLabel) Text("去 B 站", style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
+        Icon(ReaderIcons.northEast, null, Modifier.size(if (showLabel) 18.dp else 24.dp), tint)
     }
 }
 

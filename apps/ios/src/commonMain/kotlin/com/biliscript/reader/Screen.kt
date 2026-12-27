@@ -58,6 +58,7 @@ internal fun ReaderApp(
     reading: ReadingState? = null,
     retained: ReaderSessionState? = null,
     onBack: (() -> Unit)? = null,
+    onOpenVideo: (() -> Unit)? = null,
     onModels: (() -> Unit)? = null,
     sendAnki: (suspend (ReaderFile, AnkiAction) -> Unit)? = null,
     export: (suspend (Transcript, String) -> Unit)? = null,
@@ -102,7 +103,7 @@ internal fun ReaderApp(
             ) {
                 val scope = rememberCoroutineScope()
                 val state = retained ?: remember(clip, reader, reading) { ReaderSessionState(clip, reading, scope) }
-                Workspace(reader, state, onBack, onModels, export, copy, share)
+                Workspace(reader, state, onBack, onOpenVideo, onModels, export, copy, share)
             }
         }
     }
@@ -113,6 +114,7 @@ private fun Workspace(
     reader: Reader,
     state: ReaderSessionState,
     onBack: (() -> Unit)?,
+    onOpenVideo: (() -> Unit)?,
     onModels: (() -> Unit)?,
     export: (suspend (Transcript, String) -> Unit)?,
     copy: (String) -> Unit,
@@ -145,6 +147,7 @@ private fun Workspace(
             dismissButton = { TextButton(onClick = { prompt.decision.complete(false) }) { Text("取消") } }
         )
     }
+    var linkFailed by remember(video) { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var exportFailed by remember(track) { mutableStateOf(false) }
     var switching by remember { mutableStateOf(false) }
@@ -189,10 +192,12 @@ private fun Workspace(
             exportFailed -> BiliStatusDot("导出字幕失败，请重试。", tone = BiliStatusTone.WARN)
             switching -> BiliStatusDot("正在读取字幕…")
             trackError != null -> BiliStatusDot(trackError.orEmpty(), tone = BiliStatusTone.WARN)
+            linkFailed -> BiliStatusDot("无法打开原视频，请检查系统浏览器。", tone = BiliStatusTone.WARN)
             notes?.failed == true -> BiliStatusDot("无法保存本轨记录，请检查本机存储。", tone = BiliStatusTone.WARN)
         }
         val idle = !chat.generating && !switching && !exporting
         translation.Status(idle)
+        val selectTrack: (String) -> Unit = { code -> scope.launch { switch(code) } }
         BilingualReader(
             clipKey = video.clipKey,
             title = video.title,
@@ -200,7 +205,7 @@ private fun Workspace(
             cues = display.cues,
             translated = translated,
             canSwitch = idle,
-            onSwitch = { code -> scope.launch { switch(code) } },
+            onSwitch = selectTrack,
             tracks = choices,
             jump = jump,
             initialSelection = reading?.selected(track) ?: -1,
@@ -233,10 +238,14 @@ private fun Workspace(
                 }
             },
             onBack = onBack,
+            onOpenVideo = onOpenVideo?.let { open -> { linkFailed = runCatching(open).isFailure } },
             actions = {
                 translation.Switch(idle)
                 SubtitleActions(
                     translation = translation,
+                    tracks = if (onOpenVideo == null || choices.size < 2) null else SubtitlePicker(
+                        choices.map { SettingsOption(it.value, it.label) }, track.code, idle, selectTrack
+                    ),
                     canTranslate = idle && reader.configured,
                     onCopy = { copy(video.summaryText(display)) },
                     onModels = onModels,
@@ -274,6 +283,7 @@ private val exportFormats = listOf("srt", "vtt", "txt").map { BiliSegmentOption(
 @Composable
 private fun SubtitleActions(
     translation: TranslationState,
+    tracks: SubtitlePicker?,
     canTranslate: Boolean,
     onCopy: () -> Unit,
     onModels: (() -> Unit)?,
@@ -289,6 +299,7 @@ private fun SubtitleActions(
         onExport = if (onExport == null) null else ({ format = exportFormats.first().value }),
         onCopy = onCopy,
         onShare = onShare,
+        tracks = tracks,
         target = translation.targets?.let { available ->
             SubtitlePicker(
                 options = available.options.map { (code, name) -> SettingsOption(code, name) },

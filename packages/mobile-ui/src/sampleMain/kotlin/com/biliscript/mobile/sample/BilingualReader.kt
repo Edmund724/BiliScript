@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -66,6 +67,7 @@ internal fun BilingualReader(
     selection: SubtitleSelection? = null,
     selectionActions: @Composable () -> Unit = {},
     onBack: (() -> Unit)? = null,
+    onOpenVideo: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {},
     companionContent: @Composable (index: Int) -> Unit
 ) {
@@ -115,7 +117,9 @@ internal fun BilingualReader(
                 }
                 val back: @Composable () -> Unit = {
                     if (onBack != null) {
-                        ReaderAction("返回", "reader-back", true, onBack)
+                        BiliTouchIconButton(
+                            onClick = onBack, contentDescription = "返回", modifier = Modifier.testTag("reader-back")
+                        ) { Icon(ReaderIcons.arrowBack, contentDescription = null) }
                     } else {
                         Box(Modifier.padding(start = BiliScriptSpacing.related)) { count() }
                     }
@@ -139,7 +143,9 @@ internal fun BilingualReader(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (tracks == languages) {
+                        if (onOpenVideo != null) {
+                            OpenVideoLink(enabled = true, onClick = onOpenVideo)
+                        } else if (tracks == languages) {
                             ReaderSegments(
                                 options = tracks,
                                 selected = language,
@@ -163,9 +169,11 @@ internal fun BilingualReader(
                             tab = it
                         },
                         leading = back,
-                        trailingLabel = alternate?.label ?: "字幕轨",
-                        trailing = {
-                            if (alternate != null) {
+                        trailingLabel = if (onOpenVideo != null) "去 B 站" else alternate?.label ?: "字幕轨",
+                        trailing = { showLabel ->
+                            if (onOpenVideo != null) {
+                                OpenVideoLink(enabled = true, showLabel, onOpenVideo)
+                            } else if (alternate != null) {
                                 ReaderAction(alternate.label, alternate.value, canSwitch) { switch(alternate.value) }
                             } else if (tracks.size == 1) {
                                 count()

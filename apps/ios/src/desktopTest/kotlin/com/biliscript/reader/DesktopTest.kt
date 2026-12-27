@@ -115,6 +115,40 @@ class DesktopTest {
         }
     }
 
+    @Test fun videoLinkAndSubtitleTrackMenuSurviveChangingPanes() {
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 860, height = 760) {
+                var size by mutableStateOf(DpSize(320.dp, 670.dp))
+                var launches = 0
+                setContent {
+                    Box(Modifier.requiredSize(size)) {
+                        ReaderApp(
+                            reader = host.reader, copy = {}, fontSizeScale = 130, onBack = {},
+                            onOpenVideo = { launches++ }
+                        )
+                    }
+                }
+                waitFor("workspace")
+                onNodeWithTag("reader_open_bilibili_button").assertIsDisplayed().performClick()
+                onNodeWithTag("en").assertDoesNotExist()
+                onNodeWithTag("reader-actions").performClick()
+                onNodeWithTag("subtitle_track_picker").performClick()
+                onNodeWithTag("track-en").performClick()
+                waitUntil(timeoutMillis = 15000) {
+                    onAllNodesWithText("EN-5", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                captureReader("phone-en-130")
+                runOnIdle { size = DpSize(840.dp, 720.dp) }
+                onNodeWithTag("reader_pane_divider").assertIsDisplayed()
+                onNodeWithTag("reader_open_bilibili_button").assertIsDisplayed().performClick()
+                onNodeWithTag("reader-actions").performClick()
+                onNodeWithTag("subtitle_track_picker").performClick()
+                onNodeWithTag("track-en").assertIsSelected()
+                runOnIdle { assertEquals(2, launches) }
+            }
+        }
+    }
+
     @Test fun selectedSubtitlesKeepDraftAndVideoOrder() {
         val track = Transcript("zh", listOf(
             Cue(7.9, 9.0, " 第一段 "), Cue(9.0, 12.0, "跳过"), Cue(12.0, 14.0, "末段")
