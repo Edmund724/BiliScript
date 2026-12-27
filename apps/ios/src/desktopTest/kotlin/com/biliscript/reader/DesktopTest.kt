@@ -151,6 +151,54 @@ class DesktopTest {
         }
     }
 
+    @Test fun videoModelCanBeChangedWithoutLosingDraftOrContextOnNarrowScreens() {
+        val replay = Replay(::asset) { yield() }
+        val source = object : ReaderSource by replay {
+            override var model: ChatModel? by mutableStateOf(
+                ChatModel("https://service.test/v1", "reading-language-model-2026-12", "fixture")
+            )
+        }
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val reader = CoreReader(dispatcher, source, ::installPlatform)
+            try {
+                runDesktopComposeUiTest(width = 640, height = 720) {
+                    var size by mutableStateOf(DpSize(320.dp, 670.dp))
+                    val scale = ReadingScale(130) {}
+                    setContent {
+                        Box(Modifier.requiredSize(size)) {
+                            ReaderApp(
+                                reader = reader, scale = scale, copy = {}, onBack = {}, onOpenVideo = {},
+                                onModels = { source.model = replay.model }
+                            )
+                        }
+                    }
+                    waitFor("workspace")
+                    onNodeWithTag("question").performTextInput("先保留问题")
+                    val model = onNodeWithTag("chat_model_selector")
+                    model.assertTextContains("reading-language-model-2026-12").assertIsDisplayed()
+                    onNodeWithTag("selected").assertTextEquals("已选 0:00")
+                    val context = onNodeWithTag("context").assertIsDisplayed()
+                    val send = onNodeWithTag("send").assertIsDisplayed()
+                    assertTrue(model.getUnclippedBoundsInRoot().right <= context.getUnclippedBoundsInRoot().left)
+                    assertTrue(context.getUnclippedBoundsInRoot().right <= send.getUnclippedBoundsInRoot().left)
+                    captureReader("phone-video-model")
+                    model.performClick()
+                    model.assertTextContains("fixture-model")
+                    runOnIdle { size = DpSize(600.dp, 670.dp) }
+                    onNodeWithTag("reader_pane_divider").assertIsDisplayed()
+                    model.assertIsDisplayed().assertTextContains("fixture-model")
+                    val label = onNodeWithText("fixture-model", useUnmergedTree = true).getUnclippedBoundsInRoot()
+                    assertTrue("双栏应至少能显示几个模型字符，实际为 $label", label.width >= 44.dp)
+                    onNodeWithTag("question").assertTextContains("先保留问题")
+                    context.assertIsDisplayed()
+                    captureReader("split-video-model")
+                }
+            } finally {
+                runBlocking { reader.close() }
+            }
+        }
+    }
+
     private fun twoPartView(url: String): String? {
         if ("/x/web-interface/view?" !in url) return null
         val meta = asset("meta.json").asObject()

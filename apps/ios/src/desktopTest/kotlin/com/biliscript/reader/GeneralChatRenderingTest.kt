@@ -9,6 +9,7 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.mobile.chat.ChatQuoteAttachment
+import com.biliscript.mobile.chat.ChatModelSelector
 import com.biliscript.mobile.chat.ConversationDeleteButton
 import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.GeneralChatWorkspace
@@ -16,7 +17,6 @@ import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.navigation.LocalBottomOverlayPadding
 import com.biliscript.mobile.sample.SampleTheme
-import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.LocalVisualPreferences
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
@@ -78,7 +78,7 @@ private class ChatPage {
                     { AiSetupPrompt({ setup = true }, actionModifier = Modifier.testTag("chat_setup")) }
                 },
                 composerAction = {
-                    BiliSecondaryButton("模型", { setup = true }, modifier = Modifier.testTag("chat_model"))
+                    ChatModelSelector("reading-language-model-2026-12", busy, onClick = { setup = true })
                 }
             )
         }
@@ -113,6 +113,11 @@ class GeneralChatRenderingTest {
             onNodeWithTag("send").assertIsNotEnabled()
             val bottom = onNodeWithTag("reader_chat_input_bar").fetchSemanticsNode().boundsInRoot.bottom
             assertTrue(bottom <= 640 - 72)
+            onNodeWithTag("chat_model_selector").assertIsDisplayed().performClick()
+            runOnIdle {
+                assertTrue(page.setup)
+                page.setup = false
+            }
             capture("general-320-editorial-light")
             onNodeWithTag("question").performTextInput("如何整理阅读材料？")
             onNodeWithTag("send").performClick()
@@ -121,7 +126,7 @@ class GeneralChatRenderingTest {
                 page.configured = false
             }
             onNodeWithTag("send").assertDoesNotExist()
-            onNodeWithTag("chat_model").assertDoesNotExist()
+            onNodeWithTag("chat_model_selector").assertDoesNotExist()
             onNodeWithText("还没有配置 AI 平台").assertIsDisplayed()
             onNodeWithTag("chat_setup").performClick()
             runOnIdle { assertTrue(page.setup) }

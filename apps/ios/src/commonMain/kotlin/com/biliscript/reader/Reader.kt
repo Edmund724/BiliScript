@@ -108,7 +108,8 @@ internal interface Reader {
     suspend fun translate(track: Transcript, target: String, progress: (Int) -> Unit): List<String>?
     val costPrompt: StateFlow<CostPrompt?>
     val sample: Boolean
-    val configured: Boolean
+    val modelName: String?
+    val configured: Boolean get() = modelName != null
     suspend fun open(): Video
     suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile
     suspend fun parseWidgetPayload(kind: String, source: String): String

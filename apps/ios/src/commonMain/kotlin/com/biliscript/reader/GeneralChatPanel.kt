@@ -1,14 +1,11 @@
 package com.biliscript.reader
 
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.mobile.chat.ChatCostGuardDialog
 import com.biliscript.mobile.chat.MobileChat
-import com.biliscript.mobile.theme.BiliTouchIconButton
-import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.widgets.AnkiAction
 import com.biliscript.mobile.widgets.LocalWidgetHost
 
@@ -52,14 +49,7 @@ internal fun GeneralConversations.ChatPanel(
             unconfigured = setup,
             activeSpeechId = speech?.active,
             onRead = speech?.let { it::toggle },
-            composerAction = {
-                if (!reader.sample) {
-                    BiliTouchIconButton(
-                        onClick = onModels, contentDescription = "模型",
-                        modifier = Modifier.testTag("model-settings")
-                    ) { Icon(ReaderIcons.autoAwesome, contentDescription = null) }
-                }
-            }
+            composerAction = reader.modelAction(onModels, chat.busy || changing)
         )
     }
 }

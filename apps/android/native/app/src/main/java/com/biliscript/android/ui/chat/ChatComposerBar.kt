@@ -2,6 +2,7 @@ package com.biliscript.android.ui.chat
 
 import com.biliscript.mobile.chat.chatSendKeys
 import com.biliscript.mobile.chat.ChatComposerCard
+import com.biliscript.mobile.chat.ChatModelSelector
 import com.biliscript.mobile.chat.ChatEditor
 import com.biliscript.mobile.chat.ChatSendControls
 import com.biliscript.mobile.chat.ChatFloatingMenu
@@ -46,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -569,63 +569,16 @@ internal fun ChatComposerBar(
                 contentAlignment = if (compactReader) Alignment.CenterStart else Alignment.CenterEnd
             ) {
                 Box {
-                    Row(
-                        modifier = Modifier
-                            .heightIn(min = BiliScriptTouchMin)
-                            .clip(CircleShape)
-                            .semantics {
-                                contentDescription = "选择模型与思考强度"
-                                role = Role.Button
-                                if (busy) stateDescription = "处理中"
-                            }
-                            .clickable(enabled = !busy, role = Role.Button) {
-                                modelMenuOpen = true
-                            }
-                            .testTag("chat_model_selector")
-                            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                    ) {
-                        if (activeModelChoice != null) {
-                            ProviderLogo(
-                                presetId = activeModelChoice.provider.presetId.ifBlank {
-                                    activeModelChoice.provider.id
-                                },
-                                boxSize = 20.dp,
-                                markSize = 18.dp
-                            )
-                        }
-                        Text(
-                            text = activeModelChoice?.shortLabel ?: modelPicker.emptyLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.StartEllipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (thinking != null && showThinking) {
-                            Text(
-                                text = "·",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textFaint
-                            )
-                            Text(
-                                text = thinking.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (modelPicker.overridesThinking) colors.tintedAccentText else colors.textSecondary,
-                                maxLines = 1
-                            )
-                        }
-                        Icon(
-                            painter = painterResource(R.drawable.ms_expand_more),
-                            contentDescription = null,
-                            tint = colors.textFaint,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .rotate(if (modelMenuOpen) 180f else 0f)
-                        )
-                    }
-
+                    ChatModelSelector(
+                        label = activeModelChoice?.shortLabel ?: modelPicker.emptyLabel,
+                        busy = busy,
+                        onClick = { modelMenuOpen = true },
+                        description = "选择模型与思考强度",
+                        expanded = modelMenuOpen,
+                        provider = activeModelChoice?.provider?.let { it.presetId.ifBlank { it.id } },
+                        thinking = thinking?.label?.takeIf { showThinking },
+                        highlightThinking = modelPicker.overridesThinking
+                    )
                     ChatFloatingMenu(
                         expanded = modelMenuOpen,
                         onDismissRequest = { modelMenuOpen = false },

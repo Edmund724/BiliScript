@@ -48,7 +48,7 @@ internal class CoreReader(
     private val generalArchive: GeneralChatArchive? = null
 ) : Reader {
     override val sample get() = source is Replay
-    override val configured get() = source.model != null
+    override val modelName get() = source.model?.name
     override val translationProfile get() = source.model?.translationProfile
     override val costPrompt = MutableStateFlow<CostPrompt?>(null)
     private val mutex = Mutex()

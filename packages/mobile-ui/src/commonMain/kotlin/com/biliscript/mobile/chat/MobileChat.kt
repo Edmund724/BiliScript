@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,7 +12,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -64,6 +67,16 @@ internal class VideoChatContext(
     val overview: (@Composable () -> Unit)? = null,
     val headerAction: (@Composable () -> Unit)? = null
 )
+
+@Composable
+private fun VideoChatContext.SelectedTime(modifier: Modifier = Modifier) {
+    Text(
+        "已选 ${formatTimestampSeconds(selectedSeconds)}", modifier.testTag("selected"),
+        style = tabularNumberStyle(BiliScriptTheme.typography.listMetadata),
+        color = BiliScriptTheme.colors.textSecondary,
+        maxLines = 1
+    )
+}
 
 @Composable
 internal fun MobileChat(
@@ -130,6 +143,7 @@ internal fun MobileChat(
                     video.trackLabel, Modifier.weight(1f), style = BiliScriptTheme.typography.listTitle,
                     color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
+                if (composerAction != null) video.SelectedTime(Modifier.padding(start = BiliScriptSpacing.detail))
                 video.headerAction?.invoke()
                 BiliStatusDot(
                     when {
@@ -246,18 +260,25 @@ internal fun MobileChat(
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (video != null) {
-                    val time = formatTimestampSeconds(video.selectedSeconds)
-                    Text(
-                        "已选 $time", Modifier.weight(1f).testTag("selected"),
-                        style = tabularNumberStyle(BiliScriptTheme.typography.listMetadata), color = colors.textSecondary
-                    )
-                    BiliSecondaryButton(
-                        "查看上下文", { start { video.onAsk("查看 $time 附近的字幕") } },
-                        Modifier.testTag("context"), enabled = !disabled, minHeight = BiliScriptTouchMin
-                    )
+                if (video != null && composerAction == null) {
+                    video.SelectedTime(Modifier.weight(1f))
                 } else {
                     Box(Modifier.weight(1f)) { composerAction?.invoke() }
+                }
+                if (video != null) {
+                    val time = formatTimestampSeconds(video.selectedSeconds)
+                    val ask = { start { video.onAsk("查看 $time 附近的字幕") } }
+                    val action = Modifier.testTag("context").heightIn(min = BiliScriptTouchMin)
+                    if (composerAction == null) {
+                        BiliSecondaryButton("查看上下文", ask, action, enabled = !disabled, minHeight = BiliScriptTouchMin)
+                    } else {
+                        TextButton(
+                            onClick = ask, modifier = action, enabled = !disabled,
+                            contentPadding = PaddingValues(horizontal = BiliScriptSpacing.detail)
+                        ) {
+                            Text("查看上下文", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
                 ChatSendControls(
                     hasPayload = (editor.text.isNotBlank() || quote != null) && !blocked,

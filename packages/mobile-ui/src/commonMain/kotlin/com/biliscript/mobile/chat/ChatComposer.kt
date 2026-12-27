@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -24,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -33,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.settings.ProviderLogo
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
@@ -81,6 +85,72 @@ internal fun ChatComposerCard(
                 content()
             }
         }
+    }
+}
+
+@Composable
+internal fun ChatModelSelector(
+    label: String,
+    busy: Boolean,
+    onClick: () -> Unit,
+    description: String = "选择模型",
+    expanded: Boolean = false,
+    provider: String? = null,
+    thinking: String? = null,
+    highlightThinking: Boolean = false
+) {
+    val colors = BiliScriptTheme.colors
+    Row(
+        modifier = Modifier
+            .heightIn(min = BiliScriptTouchMin)
+            .clip(CircleShape)
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+                if (busy) stateDescription = "处理中"
+            }
+            .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
+            .testTag("chat_model_selector")
+            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+    ) {
+        if (provider != null) {
+            ProviderLogo(
+                presetId = provider,
+                boxSize = 20.dp,
+                markSize = 18.dp
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.StartEllipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (thinking != null) {
+            Text(
+                text = "·",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.textFaint
+            )
+            Text(
+                text = thinking,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (highlightThinking) colors.tintedAccentText else colors.textSecondary,
+                maxLines = 1
+            )
+        }
+        Icon(
+            imageVector = ReaderIcons.expandMore,
+            contentDescription = null,
+            tint = colors.textFaint,
+            modifier = Modifier
+                .size(16.dp)
+                .rotate(if (expanded) 180f else 0f)
+        )
     }
 }
 

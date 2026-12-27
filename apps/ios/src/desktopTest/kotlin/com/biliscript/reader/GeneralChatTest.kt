@@ -43,7 +43,7 @@ class GeneralChatTest {
         """.trimIndent() + "\n\n"
     }
 
-    private suspend fun withEngine(source: Replay, block: suspend (CoreReader) -> Unit) {
+    private suspend fun withEngine(source: ReaderSource, block: suspend (CoreReader) -> Unit) {
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
             val reader = CoreReader(dispatcher, source, ::installPlatform, archive)
             try {
@@ -270,7 +270,8 @@ class GeneralChatTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun streamCompletesAwayFromTheChatPanelAndComesBackWithItsDraft() = runBlocking {
         val pause = Pause(1)
-        val source = Replay(::asset, nextFrame = pause::read)
+        val replay = Replay(::asset, nextFrame = pause::read)
+        val source = object : ReaderSource by replay {}
         withEngine(source) { reader ->
             runDesktopComposeUiTest(width = 390, height = 844) {
                 var visible by mutableStateOf(true)
@@ -282,15 +283,20 @@ class GeneralChatTest {
                 }
                 onNodeWithTag("question").performTextInput("普通提问")
                 onNodeWithTag("send").performClick()
-                waitUntil(timeoutMillis = 15_000) { pause.ready.isCompleted }
-                onNodeWithTag("question").performTextInput("回来再发送")
-                runOnIdle { visible = false }
-                onNodeWithTag("reader_chat_panel").assertDoesNotExist()
-                pause.resume.complete(Unit)
-                waitUntil(timeoutMillis = 15_000) { !sessions.current.busy }
+                try {
+                    waitUntil(timeoutMillis = 15_000) { pause.ready.isCompleted }
+                    onNodeWithTag("chat_model_selector").assertIsNotEnabled()
+                    onNodeWithTag("question").performTextInput("回来再发送")
+                    runOnIdle { visible = false }
+                    onNodeWithTag("reader_chat_panel").assertDoesNotExist()
+                } finally {
+                    pause.resume.complete(Unit)
+                    waitUntil(timeoutMillis = 15_000) { !sessions.current.busy }
+                }
                 runOnIdle { visible = true }
                 onNodeWithTag("answer-0").assertTextContains("这是离线普通对话的回答。", substring = true)
                 onNodeWithTag("question").assertTextContains("回来再发送")
+                onNodeWithTag("chat_model_selector").assertIsEnabled().assertTextContains("fixture-model")
                 onNodeWithTag("selected").assertDoesNotExist()
                 onNodeWithTag("context").assertDoesNotExist()
                 onNodeWithTag("send").assertIsEnabled()

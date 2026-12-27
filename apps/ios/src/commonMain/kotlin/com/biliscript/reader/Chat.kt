@@ -4,12 +4,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.chat.AiSetupPrompt
+import com.biliscript.mobile.chat.ChatModelSelector
 import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.VideoChatContext
 import com.biliscript.mobile.theme.BiliEmptyStateText
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+
+internal fun Reader.modelAction(onModels: (() -> Unit)?, busy: Boolean): (@Composable () -> Unit)? {
+    if (sample || onModels == null) return null
+    val label = modelName ?: return null
+    return { ChatModelSelector(label = label, busy = busy, onClick = onModels) }
+}
 
 internal class ChatState(
     reader: Reader,
@@ -129,6 +136,7 @@ internal fun ChatState.Chat(selected: Int, title: String, duration: Double, onMo
             } else null,
             headerAction = { ReadingScaleMenu() }
         ),
+        composerAction = reader.modelAction(onModels, generating),
         blocked = summarizing || translation.running,
         listState = scroll,
         unconfigured = setup,
