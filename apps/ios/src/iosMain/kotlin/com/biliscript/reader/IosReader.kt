@@ -96,9 +96,17 @@ class VideoSession(link: String?) {
             controller.presentViewController(sheet, animated = true, completion = null)
         }
         val speech = remember { AppleSpeech() }
+        val scale = remember {
+            val preferences = NSUserDefaults.standardUserDefaults
+            val key = "readerFontSizeScale"
+            ReadingScale(preferences.integerForKey(key).toInt()) {
+                preferences.setInteger(it.toLong(), forKey = key)
+                true
+            }
+        }
         CompositionLocalProvider(LocalSpeech provides speech) {
             Box {
-                ReaderApp(reader, FontFamily.Default, logo, video, reading, export = { track, format ->
+                ReaderApp(reader, FontFamily.Default, logo, video, reading, scale, export = { track, format ->
                     val file = reader.subtitleFile(track, format)
                     val manager = NSFileManager.defaultManager
                     val directory = checkNotNull(manager.temporaryDirectory.URLByAppendingPathComponent(NSUUID().UUIDString))

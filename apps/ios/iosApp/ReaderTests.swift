@@ -202,6 +202,25 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testReadingScale() {
+        app.launchArguments = ["-OfflineSample"]
+        app.launch()
+        element("font-menu").tap()
+        element("font-larger").tap()
+        XCTAssertEqual(element("font-value").label, "110%")
+        app.terminate()
+        app.launch()
+        element("chat-tab").tap()
+        element("summarize").tap()
+        _ = element("summary-text")
+        element("font-menu").tap()
+        XCTAssertEqual(element("font-value").label, "110%")
+        capture("对话内调整阅读字号")
+        element("font-reset").tap()
+        XCTAssertEqual(element("font-value").label, "100%")
+    }
+
+    @MainActor
     func testSwitchTrackStopAndRetry() {
         app.launchArguments = ["-OfflineSample", "-PauseFirstReply"]
         app.launch()

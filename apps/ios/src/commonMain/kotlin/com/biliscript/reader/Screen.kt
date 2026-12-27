@@ -44,6 +44,7 @@ internal val numbers = TextStyle(fontFeatureSettings = "tnum")
 internal fun ReaderApp(
     reader: Reader, font: FontFamily, logo: ImageBitmap,
     initial: Video? = null, reading: ReadingState? = null,
+    scale: ReadingScale = remember { ReadingScale() },
     export: (suspend (Transcript, String) -> Unit)? = null, share: ((String) -> Unit)? = null
 ) {
     var video by remember { mutableStateOf(initial) }
@@ -64,7 +65,10 @@ internal fun ReaderApp(
         }
     }
     MaterialTheme(colorScheme = lightColorScheme(primary = blue, onSurface = ink, surface = Color.White)) {
-        CompositionLocalProvider(LocalTextStyle provides TextStyle(fontFamily = font, fontSize = 15.sp, lineHeight = 24.sp, color = ink)) {
+        CompositionLocalProvider(
+            LocalReadingScale provides scale,
+            LocalTextStyle provides TextStyle(fontFamily = font, fontSize = 15.sp, lineHeight = 24.sp, color = ink)
+        ) {
             // SwiftUI 导航容器已为状态栏和返回按钮留出空间。
             Box(Modifier.fillMaxSize().background(Color.White).imePadding(), contentAlignment = Alignment.Center) {
                 val clip = video
@@ -247,13 +251,15 @@ private fun Workspace(
                         if (shown.isEmpty()) {
                             Text("没有匹配的字幕，试试其他关键词。",Modifier.padding(top = 24.dp),color = muted)
                         }
-                        CueList(shown, selected, query.trim(), list, Modifier.weight(1f), notes, selection, toggle = {
-                            focus.clearFocus()
-                            selection = if (it in selection) selection - it else selection + it
-                        }) {
-                            selected = it
-                            reading?.select(track, it)
-                            focus.clearFocus()
+                        ProvideTextStyle(LocalReadingScale.current.body) {
+                            CueList(shown, selected, query.trim(), list, Modifier.weight(1f), notes, selection, toggle = {
+                                focus.clearFocus()
+                                selection = if (it in selection) selection - it else selection + it
+                            }) {
+                                selected = it
+                                reading?.select(track, it)
+                                focus.clearFocus()
+                            }
                         }
                     }
                 }
@@ -292,6 +298,7 @@ private fun ReaderHeader(title: String, logo: ImageBitmap, compact: Boolean, sam
             Box(Modifier.size(7.dp).background(Color(0xff239267),CircleShape))
             Text(if (compact) "离线样本" else "QuickJS 运行中",Modifier.padding(start = 8.dp),color = muted,fontSize = 13.sp)
         }
+        ReadingScaleMenu()
     }
 }
 

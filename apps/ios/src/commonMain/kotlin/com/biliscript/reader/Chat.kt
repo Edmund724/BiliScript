@@ -130,9 +130,10 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier,
                     color = if (busy) blue else muted,fontSize = 13.sp)
             }
         }
+        val body = LocalTextStyle.current.merge(LocalReadingScale.current.body)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (reader.configured || overview != null || summarizing) {
-                Summary(jump) { question -> ask(question, selected) }
+                ProvideTextStyle(body) { Summary(jump) { question -> ask(question, selected) } }
             }
             if (turns.isEmpty() && overview == null && !summarizing && reader.sample) {
                 Text("输入关键词查找原文，或查看所选字幕的上下文。回答来自离线样本。",color = muted)
@@ -147,10 +148,10 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier,
             }
             turns.forEachIndexed { i,turn ->
                 Text(turn.question,Modifier.align(Alignment.End).background(tint,radius)
-                    .padding(horizontal = 16.dp,vertical = 10.dp),color = Color(0xff183e79))
+                    .padding(horizontal = 16.dp,vertical = 10.dp),color = Color(0xff183e79), style = body)
                 if (turn.answer.isNotEmpty()) {
                     SelectionContainer {
-                        Text(turn.answer,Modifier.testTag("answer-" + i).fillMaxWidth(),lineHeight = 25.sp)
+                        Text(turn.answer,Modifier.testTag("answer-" + i).fillMaxWidth(),style = body)
                     }
                     if (!busy || i != turns.lastIndex) SpeechButton("answer-" + i, turn.answer)
                 }

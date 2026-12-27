@@ -6,6 +6,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B10000000000000000000016 /* PrivacyInfo.xcprivacy */ = {isa = PBXBuildFile; fileRef = F10000000000000000000016; };
+		B10000000000000000000017 /* PrivacyInfo.xcprivacy */ = {isa = PBXBuildFile; fileRef = F10000000000000000000016; };
 		B10000000000000000000014 /* Library.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015; };
 		B10000000000000000000015 /* Library.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015; };
 		B10000000000000000000008 /* VideoHome.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013; };
@@ -53,6 +55,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F10000000000000000000016 = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F10000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
 		F10000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoHome.swift; sourceTree = "<group>"; };
 		F10000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelSettings.swift; sourceTree = "<group>"; };
@@ -79,6 +82,7 @@
 		F20000000000000000000001 = {
 			isa = PBXGroup;
 			children = (
+				F10000000000000000000016,
 				F10000000000000000000001,
 				F10000000000000000000002,
 				F10000000000000000000003,
@@ -168,11 +172,11 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		B50000000000000000000002 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000010,); runOnlyForDeploymentPostprocessing = 0; };
+		B50000000000000000000002 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000010,B10000000000000000000017,); runOnlyForDeploymentPostprocessing = 0; };
 		B50000000000000000000001 = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (B10000000000000000000003,);
+			files = (B10000000000000000000003,B10000000000000000000016,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
