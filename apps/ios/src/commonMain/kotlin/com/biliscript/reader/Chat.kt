@@ -121,7 +121,7 @@ internal class ChatState(
 }
 
 @Composable
-internal fun ChatState.Chat(selected: Int, title: String, jump: (Int) -> Unit) {
+internal fun ChatState.Chat(selected: Int, title: String, onModels: (() -> Unit)?, jump: (Int) -> Unit) {
     val colors = BiliScriptTheme.colors
     val uri = LocalUriHandler.current
     var linkFailed by remember { mutableStateOf(false) }
@@ -155,7 +155,7 @@ internal fun ChatState.Chat(selected: Int, title: String, jump: (Int) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
         ) {
             OverviewPanel(selected, jump)
-            if (turns.isEmpty() && reader.sample) {
+            if (turns.isEmpty() && reader.sample && reader.configured) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
@@ -192,12 +192,17 @@ internal fun ChatState.Chat(selected: Int, title: String, jump: (Int) -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
                         Text("已停止", style = BiliScriptTheme.typography.supportingText, color = colors.textSecondary)
-                        BiliSecondaryButton("重试", { ask(turn.question, track.indexAt(turn.seconds)) }, Modifier.testTag("retry-$i"), enabled = !generating)
+                        BiliSecondaryButton("重试", { ask(turn.question, track.indexAt(turn.seconds)) }, Modifier.testTag("retry-$i"), enabled = reader.configured && !generating)
                     }
                 }
             }
             if (linkFailed) Text("无法打开链接，请检查地址。", color = colors.danger)
             error?.let { Text(it, color = colors.danger) }
+        }
+        if (!reader.configured) {
+            if (onModels != null) BiliPrimaryButton("设置对话模型", onModels, Modifier.fillMaxWidth())
+            else BiliEmptyStateText("可在字幕页将原文发给 AI。")
+            return@Column
         }
         Row(
             Modifier.fillMaxWidth().padding(vertical = BiliScriptSpacing.related),

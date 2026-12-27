@@ -1,5 +1,7 @@
 package com.biliscript.reader
 
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -28,6 +30,30 @@ class ReadingStateTest {
     private val en = Transcript("en", listOf(Cue(0.0, 9.25, "First"), Cue(9.25, 15.0, "Second")))
     private val zh = en.copy(code = "zh")
     private val video = Video("part-1", "标题", "作者", "url", listOf(zh, en), 15.0)
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun reopenConversationAfterRemovingTheModel() {
+        ReadingState(archive, video).notes(en).save(listOf(Turn("已有追问", 9.25, "已有回答")))
+        val restored = ReadingState(archive, video, requestedTrack = "en")
+        DesktopSession {}.use { host ->
+            host.replay.model = null
+            var settings = false
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                setContent {
+                    ReaderApp(host.reader, prepared = video, reading = restored, copy = {},
+                        onModels = { settings = true })
+                }
+                onNodeWithTag("chat-tab").assertIsSelected()
+                onNodeWithTag("answer-0").assertTextContains("已有回答", substring = true)
+                onNodeWithTag("send").assertDoesNotExist()
+                onNodeWithText("设置对话模型").performClick()
+                assertTrue(settings)
+                onNodeWithTag("reader-tab").performClick()
+                onNodeWithTag("subtitle_cue_body_1").assertTextContains("Second", substring = true)
+                assertEquals(9.25, progress, 0.0)
+            }
+        }
+    }
 
     @Test fun restoreByTimeAndSeparateTracksAndParts() {
         val first = ReadingState(archive, video)

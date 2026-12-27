@@ -58,6 +58,7 @@ internal fun BilingualReader(
     tabs: List<BiliSegmentOption<String>> = videoTabs,
     tracks: List<BiliSegmentOption<String>> = languages,
     initialSelection: Int = -1,
+    startInChat: Boolean = false,
     translated: Boolean = false,
     jump: ReaderJump? = null,
     highlighted: Set<Int> = emptySet(),
@@ -69,7 +70,9 @@ internal fun BilingualReader(
     companionContent: @Composable (index: Int) -> Unit
 ) {
     val focus = LocalFocusManager.current
-    var tab by rememberSaveable(clipKey) { mutableStateOf(READER_TAB_SUBTITLES) }
+    var tab by rememberSaveable(clipKey) {
+        mutableStateOf(if (startInChat) READER_TAB_CHAT else READER_TAB_SUBTITLES)
+    }
     var selected by rememberSaveable(clipKey, language) { mutableIntStateOf(initialSelection) }
     var pending by remember(clipKey, language) { mutableStateOf<ReaderJump?>(null) }
     var query by rememberSaveable(clipKey, language) { mutableStateOf("") }

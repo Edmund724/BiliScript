@@ -3,8 +3,6 @@ package com.biliscript.reader
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -126,7 +124,11 @@ private fun Workspace(
     var trackError by remember { mutableStateOf<String?>(null) }
     suspend fun switch(code: String) {
         val target = tracks.indexOfFirst { it.code == code }
-        if (switching || exporting || chat.generating || target < 0 || target == active) return
+        if (target < 0) {
+            trackError = "原字幕轨已不可用，请选择其他字幕轨。"
+            return
+        }
+        if (switching || exporting || chat.generating || target == active) return
         switching = true
         trackError = null
         try {
@@ -165,6 +167,7 @@ private fun Workspace(
             tracks = choices,
             jump = jump,
             initialSelection = reading?.selected(track) ?: -1,
+            startInChat = reading?.opensConversation == true || !reader.sample && reader.configured,
             highlighted = notes?.marked?.keys ?: emptySet(),
             onSelect = { reading?.select(track, it) },
             selection = selection,
@@ -199,6 +202,7 @@ private fun Workspace(
                     translation = translation,
                     canTranslate = idle && reader.configured,
                     onCopy = { copy(video.summaryText(display)) },
+                    onModels = onModels,
                     enabled = !switching && !exporting,
                     canExport = export != null && !chat.generating,
                     onShare = share?.let { action -> { action(video.summaryText(display)) } },
@@ -220,17 +224,7 @@ private fun Workspace(
                 )
             },
             companionContent = { index ->
-                if (reader.configured) {
-                    key(track.code) { chat.Chat(index, video.title) { jump = ReaderJump(it) } }
-                } else {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (onModels != null) {
-                            BiliPrimaryButton("设置对话模型", onModels)
-                        } else {
-                            BiliEmptyStateText("可在字幕页将原文发给 AI。")
-                        }
-                    }
-                }
+                key(track.code) { chat.Chat(index, video.title, onModels) { jump = ReaderJump(it) } }
             }
         )
     }
@@ -241,6 +235,7 @@ private fun SubtitleActions(
     translation: TranslationState,
     canTranslate: Boolean,
     onCopy: () -> Unit,
+    onModels: (() -> Unit)?,
     enabled: Boolean,
     canExport: Boolean,
     onShare: (() -> Unit)?,
@@ -263,6 +258,12 @@ private fun SubtitleActions(
         ) { Icon(ReaderIcons.moreVert, contentDescription = null, modifier = Modifier.size(20.dp)) }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             ReadingScaleMenu()
+            if (onModels != null) {
+                DropdownMenuItem(text = { Text("模型设置") }, modifier = Modifier.testTag("reader-models"), onClick = {
+                    expanded = false
+                    onModels()
+                })
+            }
             DropdownMenuItem(text = { Text("复制字幕和提示词") }, modifier = Modifier.testTag("subtitle_copy_summary"),
                 onClick = {
                     expanded = false

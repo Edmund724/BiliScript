@@ -31,8 +31,11 @@ bash apps/ios/verify-ios.sh
 
 脚本从仓库源码生成样本资源并链接 `iosArm64` 调试框架，再新建专用模拟器，使用共享 scheme `BiliScript` 构建并运行 `ReaderTests`。结束时只清理本次创建的设备。结果位于 `apps/ios/build/reports/ios.*/`，包括 Xcode 日志、`Reader.xcresult` 和截图。正常结果应同时满足下列条件。
 
+- 在测试进程本地生成双声道 AAC，用应用的 AVFoundation 解码器读取 16 kHz 单声道 PCM。无需麦克风或网络。
+- 用独立临时 SQLite 书架验证重启后保留分片、清除过期分片、按分 P 隔离、完整转写入库和删除。
 - 系统分享链接解析保留分 P，非法链接在发给 AI 和阅读入口都被拒绝。
 - 用隔离的模拟器钥匙串记录验证模型添加、切换、修改和删除。离线概览支持从第二章跳回字幕，再用推荐问题追问。
+- 连选两条字幕并朗读、引用。切换原文和逐句译文，确认导出入口与系统分享面板可用。阅读字号重启后保持。
 - 中文 69 个阅读段，检索 AI 命中 20 段。对话返回相应字幕，再次请求上下文能收到完整回答。
 - 英文 51 个阅读段，选中第二段显示 0:09。停止后可重试，回答包含所选轨道的 `EN-5`。
 
@@ -55,4 +58,4 @@ Set-Location apps/ios
 - `src/iosMain` 提供 UIKit 入口、URLSession 端口、应用包资源读取、Foundation URL 解析和 Apple 分词器。
 - `iosApp` 负责系统入口、分享扩展、链接提取、SQLite 书架、Xcode 工程和界面验收。
 - `src/desktopMain` 与 `src/desktopTest` 用于 Windows 预览和回归。
-- `prepare.mjs` 只读打包 `apps/android/src/core-worker/index.ts` 及其依赖，并复制 `tests/fixtures/bilibili/bilingual-walkthrough` 下的合成样本和仓库图标。生成的 `sample/` 不提交。
+- `prepare.mjs` 打包 `apps/android/src/core-worker/index.ts` 和 `@biliscript/core` 的 WAV 编码器，保留服务图标授权声明，并复制 `tests/fixtures/bilibili/bilingual-walkthrough` 下的合成样本和仓库图标。生成的 `sample/` 不提交。

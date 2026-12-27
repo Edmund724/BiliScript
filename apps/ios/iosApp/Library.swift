@@ -8,11 +8,11 @@ final class Library: NSObject, VideoArchive {
     var error: String?
     private var database: OpaquePointer?
 
-    override init() {
+    init(directory customDirectory: URL? = nil) {
         super.init()
         do {
             let files = FileManager.default
-            var directory = try files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+            var directory = try customDirectory ?? files.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                           appropriateFor: nil, create: true).appendingPathComponent("Reader")
             try files.createDirectory(at: directory, withIntermediateDirectories: true)
             var resources = URLResourceValues()

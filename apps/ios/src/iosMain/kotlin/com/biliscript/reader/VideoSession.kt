@@ -113,7 +113,7 @@ internal class VideoFlow(
         }
     }
 
-    fun open(input: String?, destination: Destination, track: String? = null) {
+    fun open(input: String?, destination: Destination?, track: String? = null) {
         if (loading) return
         val link = input?.let(entry::normalizeLink)
         if (input != null && link == null) {
@@ -131,7 +131,7 @@ internal class VideoFlow(
         request = scope.launch {
             try {
                 val clip = current.prepare(archive)
-                if (session === current) present(destination, clip)
+                if (session === current && destination != null) present(destination, clip)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SubtitleUnavailable) {
