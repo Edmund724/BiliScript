@@ -10,15 +10,8 @@ xcodebuild -version
 JAVA_HOME=$(/usr/libexec/java_home -v 21)
 export JAVA_HOME
 "$JAVA_HOME/bin/java" -version
-if [[ -f prepare.mjs ]]; then
-    node prepare.mjs
-fi
-for resource in biliscript-core.js bodies.json meta.json bundles.json logo.png; do
-    [[ -s "sample/$resource" ]] || { echo "缺少资源 sample/$resource，请重新生成样本包。" >&2; exit 1; }
-done
-
 # 先确认真机架构能完成链接，构建框架无需开发团队或签名证书。
-sh gradlew :linkDebugFrameworkIosArm64
+sh gradlew :prepareSample :linkDebugFrameworkIosArm64
 mkdir -p build/reports
 report=$(mktemp -d "$PWD/build/reports/ios.XXXXXX")
 echo "测试报告目录 $report"

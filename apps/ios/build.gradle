@@ -35,36 +35,12 @@ kotlin {
     }
 }
 
-// 独立交接包已经从仓库生成 sample，Mac 上只需要 JDK 与 Xcode。
-if (file('prepare.mjs').isFile()) {
-    def prepareSample = tasks.register('prepareSample', Exec) {
-        commandLine 'node', 'prepare.mjs'
-    }
-    tasks.matching { it.name in ['desktopTest', 'previewReader'] }
-        .configureEach { dependsOn prepareSample }
-
-    tasks.register('packageForMac', Zip) {
-        dependsOn prepareSample
-        archiveFileName = 'BiliScript-iOS.zip'
-        destinationDirectory = layout.buildDirectory.dir('distributions')
-        into('BiliScript-iOS') {
-            from projectDir
-            include 'README.md', 'settings.gradle', 'build.gradle', 'gradle.properties'
-            include 'gradlew', 'gradlew.bat', 'gradle/wrapper/gradle-wrapper.jar', 'gradle/wrapper/gradle-wrapper.properties'
-            include 'src/commonMain/kotlin/**/*.kt', 'src/iosMain/kotlin/**/*.kt'
-            include 'src/desktopMain/kotlin/**/*.kt', 'src/desktopTest/kotlin/**/*.kt'
-            include 'iosApp/BiliScriptApp.swift', 'iosApp/ReaderTests.swift', 'iosApp/Info.plist', 'iosApp/Deployment.xcconfig'
-            include 'iosApp/BiliScript.xcodeproj/project.pbxproj'
-            include 'iosApp/BiliScript.xcodeproj/xcshareddata/xcschemes/BiliScript.xcscheme'
-            include 'verify-ios.sh'
-            include 'sample/biliscript-core.js', 'sample/logo.png', 'sample/meta.json', 'sample/bundles.json'
-            include 'sample/bodies.json', 'sample/search-expectations.json'
-            includeEmptyDirs = false
-        }
-    }
+def prepareSample = tasks.register('prepareSample', Exec) {
+    commandLine 'node', 'prepare.mjs'
 }
 
 tasks.named('desktopTest') {
+    dependsOn prepareSample
     jvmArgs '-Xss4m', '-Dfile.encoding=UTF-8', '-Djava.awt.headless=true',
             "-Duser.home=${temporaryDir}", "-Djava.io.tmpdir=${temporaryDir}"
     testLogging {
@@ -76,7 +52,7 @@ tasks.named('desktopTest') {
 }
 
 tasks.register('previewReader', JavaExec) {
-    dependsOn tasks.named('desktopJar')
+    dependsOn prepareSample, tasks.named('desktopJar')
     classpath tasks.named('desktopJar'), configurations.desktopRuntimeClasspath
     mainClass = 'com.biliscript.reader.MainKt'
     jvmArgs '-Xss4m', '-Dfile.encoding=UTF-8', "-Duser.home=${temporaryDir}", "-Djava.io.tmpdir=${temporaryDir}"
