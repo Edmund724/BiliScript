@@ -1,7 +1,7 @@
 import { parseArgs as parseNodeArgs } from "node:util";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
@@ -718,6 +718,7 @@ async function runTests(adb, transport, options, signal) {
   let testStartedAt = startedAt;
   let stalled = false;
   let lineBuffer = "";
+  const screenshots = new Set();
 
   const parser = createInstrumentParser((event) => {
     if (event.type === "test-start") {
@@ -778,6 +779,8 @@ async function runTests(adb, transport, options, signal) {
     lineBuffer = lines.pop() ?? "";
     for (const line of lines) {
       if (line.startsWith("INSTRUMENTATION_STATUS: playbackProbe=")) process.stdout.write(line + "\n");
+      const capture = /^INSTRUMENTATION_STATUS: readerScreenshot=([a-z0-9-]+)\r?$/.exec(line);
+      if (capture) screenshots.add(capture[1]);
       parser.feedLine(line);
     }
   });
@@ -820,6 +823,17 @@ async function runTests(adb, transport, options, signal) {
 
   const succeeded = !stalled && exitCode === 0 && summary.failed === 0 && !summary.crashReason && (summary.okReported || summary.passed > 0);
   if (succeeded) {
+    for (const name of screenshots) {
+      const report = resolve(apkRoot, "../../reports/reader-screenshots");
+      const png = spawnSync(adb, ["-t", transport, "exec-out", "run-as", DEFAULT_PACKAGE, "cat", `cache/${name}.png`], {
+        timeout: 15_000, windowsHide: true, maxBuffer: 8 * 1024 * 1024
+      });
+      if (png.status !== 0 || !png.stdout.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) {
+        throw new Error(`无法读取阅读器截图 ${name}.png，请检查设备连接和调试包。`);
+      }
+      mkdirSync(report, { recursive: true });
+      writeFileSync(join(report, `${name}.png`), png.stdout);
+    }
     return 0;
   }
 

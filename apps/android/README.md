@@ -160,6 +160,12 @@ pnpm --dir apps/android test:instrument -- --install
 pnpm --dir apps/android test:instrument -- --classes 'SubtitleAndQuoteExportTest,RichMediaSandboxTest'
 ```
 
+用与 iOS 相同的离线双语样本检查字幕分段、检索、字体缩放和分栏。以下命令会在测试通过后，将七张阅读器截图写到 `apps/android/native/app/build/reports/reader-screenshots/`。四套配色使用相同的 390dp 窗口，另有 320dp 大字、600dp 双栏检索和 840dp 英文轨。对照时使用相同的 AVD 和系统字体设置，注意输入光标和滚动条的显示时机。
+
+```powershell
+pnpm --dir apps/android test:instrument -- --install --classes BilingualReaderTest --arg readerScreenshots=1
+```
+
 指定真机或兼容性模拟器时，用 `adb devices -l` 核对当前在线序列号并赋给 `$serial`。模拟器再用 `adb -s $serial emu avd name` 核对名称。显式指定的设备也会排队，离线时直接报错。
 
 ```powershell

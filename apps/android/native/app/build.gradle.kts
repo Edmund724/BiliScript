@@ -74,6 +74,7 @@ android {
     buildToolsVersion = "36.0.0"
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/native-widgets").path)
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/cross-platform").path)
+    sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/bilibili/bilingual-walkthrough").path)
 
     sourceSets.getByName("main").assets.directories.add(
         layout.buildDirectory.dir("generated/settingsSearchAssets").get().asFile.path

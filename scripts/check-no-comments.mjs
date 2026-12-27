@@ -14,7 +14,12 @@ export const EXCLUDED_DIRS = new Set([
   ".pnpm-store"
 ]);
 
-export const EXCLUDED_PREFIXES = ["apps/android/native/", "eval/out/"];
+export const EXCLUDED_PREFIXES = [
+  "apps/android/native/",
+  "apps/ios/build/",
+  "apps/ios/sample/",
+  "eval/out/"
+];
 
 export const EXCLUDED_FILES = new Set([
   "eval/run.mjs",
