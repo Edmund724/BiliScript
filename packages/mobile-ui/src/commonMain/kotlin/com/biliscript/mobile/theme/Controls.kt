@@ -237,6 +237,7 @@ internal fun BiliConfirmDialog(
     dismissLabel: String = "取消",
     destructive: Boolean = false,
     busy: Boolean = false,
+    confirmModifier: Modifier = Modifier,
     onDismissRequest: (() -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
@@ -271,6 +272,7 @@ internal fun BiliConfirmDialog(
                 BiliDangerButton(
                     text = confirmLabel,
                     onClick = onConfirm,
+                    modifier = confirmModifier,
                     busy = busy,
                     solid = true
                 )
@@ -278,6 +280,7 @@ internal fun BiliConfirmDialog(
                 BiliPrimaryButton(
                     text = confirmLabel,
                     onClick = onConfirm,
+                    modifier = confirmModifier,
                     busy = busy
                 )
             }

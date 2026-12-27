@@ -1,5 +1,7 @@
 package com.biliscript.android.ui.settings
 
+import com.biliscript.mobile.settings.ProviderLogo
+import com.biliscript.mobile.settings.ProviderLogoSize
 import com.biliscript.mobile.settings.SettingsOption
 import com.biliscript.mobile.settings.settingsSearchAnchor
 import com.biliscript.mobile.settings.SettingsGroupCard
@@ -83,6 +85,8 @@ import org.json.JSONObject
 import java.net.URI
 import java.util.Locale
 import com.biliscript.mobile.theme.ReaderIcons
+import com.biliscript.mobile.settings.SettingsSecretField
+import com.biliscript.mobile.theme.rememberBoundTextFieldState
 
 private const val SPEECH_PREVIEW_TEXT = "欢迎使用文摘。这是当前的朗读音色。"
 
@@ -659,7 +663,12 @@ private fun SpeechEditor(
                     kind == "mimo" -> "填写普通 API Key（Token Plan 不通用）"
                     else -> "留空复用已启用的同平台官方 API Key"
                 }
-                SettingsTextField("API Key", key, { key = it }, supportingText = hint, isSecret = true, fieldTestTag = "tts_key")
+                SettingsSecretField(
+                    label = "API Key",
+                    state = rememberBoundTextFieldState(key) { key = it },
+                    supportingText = hint,
+                    fieldTestTag = "tts_key"
+                )
                 val link = preset.getString("keyUrl")
                 if (link.isNotBlank()) BiliSecondaryButton(text = "获取 API Key", onClick = { uri.openUri(link) })
                 BiliSecondaryButton(

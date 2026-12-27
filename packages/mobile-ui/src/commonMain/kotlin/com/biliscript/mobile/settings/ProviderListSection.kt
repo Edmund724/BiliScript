@@ -1,14 +1,9 @@
-package com.biliscript.android.ui.settings
+package com.biliscript.mobile.settings
 
-import com.biliscript.mobile.settings.settingsSearchAnchor
-import com.biliscript.mobile.settings.SettingsGroupCard
-import com.biliscript.mobile.settings.SettingsRowDivider
-import com.biliscript.mobile.settings.SettingsPickerChevronSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -30,29 +25,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.biliscript.android.R
-import com.biliscript.android.model.ProviderFamily
-import com.biliscript.android.model.ProviderItem
-import com.biliscript.android.ui.modelLabel
-import com.biliscript.mobile.theme.biliVerticalScroll
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliMenuIconSize
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSwitch
 import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.ReaderIcons
+import com.biliscript.mobile.theme.biliVerticalScroll
 import com.biliscript.mobile.theme.cardRadius
-import java.net.URI
 
-internal const val PRESET_ROUTE_PREFIX: String = "preset:"
 internal const val SILICONFLOW_ASR_PRESET_ID = "siliconflow-sensevoice"
 internal const val SILICONFLOW_SENSEVOICE_MODEL_ID = "FunAudioLLM/SenseVoiceSmall"
 internal const val SILICONFLOW_SENSEVOICE_BADGE_LABEL = "免费 · VAD 辅助时间戳"
@@ -68,6 +56,7 @@ internal fun ProviderListSection(
     family: ProviderFamily,
     providers: List<ProviderItem>,
     presets: List<ProviderItem>,
+    providerHost: (String) -> String,
     onToggleEnabled: (ProviderItem, Boolean) -> Unit,
     onEditProvider: (providerId: String) -> Unit,
     onAddFromPreset: (presetId: String) -> Unit,
@@ -77,78 +66,42 @@ internal fun ProviderListSection(
     addSearchKey: String? = null,
     footnote: String? = null
 ) {
-    val colors = BiliScriptTheme.colors
     var showAddDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ProviderItem?>(null) }
 
-    SettingsGroupCard(
+    ProviderGroup(
         title = title,
+        items = providers,
+        emptyHint = emptyHint,
+        addLabel = "添加平台",
+        onAdd = {
+            if (family == ProviderFamily.AI) {
+                onAddFromPreset(presets.firstOrNull()?.id ?: "custom")
+            } else {
+                showAddDialog = true
+            }
+        },
+        addModifier = Modifier
+            .testTag("provider_add_${family.wireValue}")
+            .then(if (addSearchKey != null) Modifier.settingsSearchAnchor(addSearchKey) else Modifier),
         modifier = modifier.testTag("provider_section_${family.wireValue}"),
-        contentPadding = PaddingValues(0.dp),
-        trailing = {
-            BiliSecondaryButton(
-                text = "添加平台",
-                minHeight = 32.dp,
-                onClick = {
-                    if (family == ProviderFamily.AI) {
-                        onAddFromPreset(presets.firstOrNull()?.id ?: "custom")
-                    } else {
-                        showAddDialog = true
-                    }
-                },
-                leadingIcon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ms_add),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                modifier = Modifier
-                    .testTag("provider_add_${family.wireValue}")
-                    .then(if (addSearchKey != null) Modifier.settingsSearchAnchor(addSearchKey) else Modifier)
-            )
-        }
-    ) {
-        if (providers.isEmpty()) {
-            Text(
-                text = emptyHint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textSecondary,
-                modifier = Modifier.padding(BiliScriptSpacing.group)
-            )
-        } else {
-            providers.forEachIndexed { index, item ->
-                if (index > 0) {
-                    SettingsRowDivider(startIndent = BiliScriptSpacing.group + ProviderLogoSize + BiliScriptSpacing.item)
-                }
-                ProviderListRow(
-                    family = family,
-                    item = item,
-                    onToggleEnabled = { enabled -> onToggleEnabled(item, enabled) },
-                    onEdit = { onEditProvider(item.id) },
-                    onRequestDelete = { pendingDelete = item }
-                )
-            }
-        }
-        if (!footnote.isNullOrBlank()) {
-            if (providers.isNotEmpty()) {
-                SettingsRowDivider(startIndent = BiliScriptSpacing.group)
-            }
-            Text(
-                text = footnote,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item)
-            )
-        }
+        footnote = footnote
+    ) { _, item ->
+        ProviderListRow(
+            family = family,
+            item = item,
+            providerHost = providerHost,
+            onToggleEnabled = { enabled -> onToggleEnabled(item, enabled) },
+            onEdit = { onEditProvider(item.id) },
+            onRequestDelete = { pendingDelete = item }
+        )
     }
 
     if (showAddDialog) {
         PresetPickerDialog(
             family = family,
             presets = presets,
+            providerHost = providerHost,
             onSelectPreset = { presetId ->
                 showAddDialog = false
                 onAddFromPreset(presetId)
@@ -172,8 +125,7 @@ internal fun ProviderListSection(
     }
 }
 
-internal fun providerHost(baseUrl: String): String =
-    runCatching { URI(baseUrl).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: baseUrl
+internal fun ProviderItem.modelLabel(model: String): String = modelLabels[model] ?: model
 
 internal fun ProviderItem.asrModelLabel(): String? =
     model?.takeUnless { type == "bcut-asr" || it.isBlank() }?.let { modelLabel(it) }
@@ -182,6 +134,7 @@ internal fun ProviderItem.asrModelLabel(): String? =
 private fun ProviderListRow(
     family: ProviderFamily,
     item: ProviderItem,
+    providerHost: (String) -> String,
     onToggleEnabled: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onRequestDelete: () -> Unit
@@ -206,49 +159,16 @@ private fun ProviderListRow(
     val missingKey = item.enabled && !item.hasSavedKey && (item.requiresKey || item.type == "deepseek-asr")
     var showActions by remember(item.id) { mutableStateOf(false) }
 
-    Row(
+    ProviderRow(
+        name = name,
+        host = host,
+        presetId = item.presetId,
+        summary = summary,
+        missingKey = missingKey,
         modifier = Modifier
-            .fillMaxWidth()
             .testTag("provider_row_${family.wireValue}_${item.id}")
             .clickable(role = Role.Button, onClickLabel = "编辑 $name", onClick = onEdit)
-            .heightIn(min = if (summary.isEmpty()) 72.dp else 88.dp)
-            .padding(
-                start = BiliScriptSpacing.group,
-                end = BiliScriptSpacing.detail,
-                top = BiliScriptSpacing.item,
-                bottom = BiliScriptSpacing.item
-            ),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        ProviderLogo(item.presetId)
-        Column(
-            modifier = Modifier.weight(1f).padding(horizontal = BiliScriptSpacing.item),
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-        ) {
-            Text(
-                text = name,
-                style = BiliScriptTheme.typography.emphasizedBody,
-                color = colors.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (host.isNotBlank()) {
-                Text(
-                    text = host,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (summary.isNotEmpty()) {
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (missingKey) colors.warn else colors.textSecondary
-                )
-            }
-        }
         BiliSwitch(
             checked = item.enabled,
             onCheckedChange = onToggleEnabled,
@@ -262,7 +182,7 @@ private fun ProviderListRow(
                 contentDescription = "$name 的更多操作",
                 tint = colors.textSecondary
             ) {
-                Icon(painterResource(R.drawable.ms_more_vert), contentDescription = null)
+                Icon(ReaderIcons.moreVert, contentDescription = null)
             }
             DropdownMenu(
                 expanded = showActions,
@@ -271,7 +191,7 @@ private fun ProviderListRow(
             ) {
                 DropdownMenuItem(
                     text = { Text("编辑", color = colors.textPrimary) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ms_edit), contentDescription = null, tint = colors.textSecondary) },
+                    leadingIcon = { Icon(ReaderIcons.edit, contentDescription = null, tint = colors.textSecondary) },
                     onClick = {
                         showActions = false
                         onEdit()
@@ -280,7 +200,7 @@ private fun ProviderListRow(
                 )
                 DropdownMenuItem(
                     text = { Text("删除", color = colors.danger) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ms_delete), contentDescription = null, tint = colors.danger) },
+                    leadingIcon = { Icon(ReaderIcons.delete, contentDescription = null, tint = colors.danger) },
                     onClick = {
                         showActions = false
                         onRequestDelete()
@@ -296,6 +216,7 @@ private fun ProviderListRow(
 private fun PresetPickerDialog(
     family: ProviderFamily,
     presets: List<ProviderItem>,
+    providerHost: (String) -> String,
     onSelectPreset: (presetId: String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -331,7 +252,7 @@ private fun PresetPickerDialog(
                         contentDescription = "关闭",
                         tint = colors.textSecondary
                     ) {
-                        Icon(painterResource(R.drawable.ms_close), contentDescription = null)
+                        Icon(ReaderIcons.close, contentDescription = null)
                     }
                 }
                 HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
@@ -343,7 +264,7 @@ private fun PresetPickerDialog(
                 ) {
                     presets.forEach { preset ->
                         if (preset.id != "custom") {
-                            PresetRowItem(preset, onClick = { onSelectPreset(preset.id) })
+                            PresetRowItem(preset, providerHost, onClick = { onSelectPreset(preset.id) })
                         }
                     }
                 }
@@ -357,7 +278,7 @@ private fun PresetPickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ms_add),
+                        imageVector = ReaderIcons.add,
                         contentDescription = null,
                         tint = colors.tintedAccentText,
                         modifier = Modifier.size(BiliMenuIconSize)
@@ -374,7 +295,7 @@ private fun PresetPickerDialog(
 }
 
 @Composable
-private fun PresetRowItem(preset: ProviderItem, onClick: () -> Unit) {
+private fun PresetRowItem(preset: ProviderItem, providerHost: (String) -> String, onClick: () -> Unit) {
     val colors = BiliScriptTheme.colors
     val host = remember(preset.baseUrl) { providerHost(preset.baseUrl) }
     Row(
@@ -407,7 +328,7 @@ private fun PresetRowItem(preset: ProviderItem, onClick: () -> Unit) {
             }
         }
         Icon(
-            painter = painterResource(R.drawable.ms_keyboard_arrow_right),
+            imageVector = ReaderIcons.keyboardArrowRight,
             contentDescription = null,
             tint = colors.textFaint,
             modifier = Modifier.size(SettingsPickerChevronSize)

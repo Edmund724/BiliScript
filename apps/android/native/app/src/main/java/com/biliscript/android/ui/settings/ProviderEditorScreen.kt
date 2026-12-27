@@ -1,5 +1,11 @@
 package com.biliscript.android.ui.settings
 
+import com.biliscript.mobile.settings.ProviderLogo
+import com.biliscript.mobile.settings.SILICONFLOW_ASR_PRESET_ID
+import com.biliscript.mobile.settings.SILICONFLOW_ASR_MODEL_NOTE
+import com.biliscript.mobile.settings.SILICONFLOW_ASR_PRESET_NOTE
+import com.biliscript.mobile.settings.SILICONFLOW_SENSEVOICE_MODEL_ID
+import com.biliscript.mobile.settings.AiPresetPicker
 import com.biliscript.mobile.settings.SettingsOption
 import com.biliscript.mobile.settings.SettingsGroupCard
 import com.biliscript.mobile.settings.SettingsDivider
@@ -95,6 +101,8 @@ import com.biliscript.mobile.theme.codeTextStyle
 import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
 import com.biliscript.android.model.toInput
+import com.biliscript.mobile.settings.SettingsSecretField
+import com.biliscript.mobile.theme.rememberBoundTextFieldState
 
 private const val DISCARD_DIALOG_DISMISS_GUARD_MS = 500L
 
@@ -701,6 +709,7 @@ internal fun ProviderEditorScreenContent(
                 ) {
                         if (!isEditing && family == ProviderFamily.AI && presets.isNotEmpty()) {
                             AiPresetPicker(
+                                providerHost = ::providerHost,
                                 presets = presets,
                                 selectedId = draft.presetId,
                                 enabled = !saving && !testing && !fetchingModels,
@@ -796,14 +805,14 @@ internal fun ProviderEditorScreenContent(
                                     fieldTestTag = "provider_field_tencent_secret_id"
                                 )
                                 Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                                SettingsTextField(
+                                SettingsSecretField(
                                     label = "SecretKey",
-                                    value = draft.tencentSecretKey,
-                                    onValueChange = { onDraftChange(draft.copy(tencentSecretKey = it)) },
+                                    state = rememberBoundTextFieldState(draft.tencentSecretKey) {
+                                        onDraftChange(draft.copy(tencentSecretKey = it))
+                                    },
                                     enabled = !draft.clearSavedKey,
                                     placeholder = if (isEditing && hasSavedKey) "已保存密钥（留空保持不变）" else "输入腾讯云 SecretKey",
                                     monospace = true,
-                                    isSecret = true,
                                     secretVisible = tencentSecretKeyVisible,
                                     onToggleSecretVisible = { tencentSecretKeyVisible = !tencentSecretKeyVisible },
                                     errorText = credentialError,
@@ -851,10 +860,11 @@ internal fun ProviderEditorScreenContent(
                                     )
                                     Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                                 }
-                                SettingsTextField(
+                                SettingsSecretField(
                                     label = if (draft.requiresKey) "API Key" else "API Key（可选）",
-                                    value = draft.apiKeyInput,
-                                    onValueChange = { onDraftChange(draft.copy(apiKeyInput = it)) },
+                                    state = rememberBoundTextFieldState(draft.apiKeyInput) {
+                                        onDraftChange(draft.copy(apiKeyInput = it))
+                                    },
                                     enabled = !draft.clearSavedKey,
                                     placeholder = if (isEditing && hasSavedKey) {
                                         "已保存密钥（留空保持不变）"
@@ -863,7 +873,6 @@ internal fun ProviderEditorScreenContent(
                                     },
                                     supportingText = "已保存的密钥仅存于本机加密存储，不会回显明文。",
                                     monospace = true,
-                                    isSecret = true,
                                     secretVisible = apiKeyVisible,
                                     onToggleSecretVisible = { apiKeyVisible = !apiKeyVisible },
                                     fieldTestTag = "provider_field_api_key"
