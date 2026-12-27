@@ -38,11 +38,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-// 视频切换时只保留当前窗口的未发送内容，不延长网络请求和 QuickJS 的寿命。
+// 切换视频时保留当前窗口的检索词和未发送内容，不延长网络请求和 QuickJS 的寿命。
 internal class ReaderDrafts {
     private val saved = mutableMapOf<Pair<String, String>, ConversationDraft>()
+    private val queries = mutableMapOf<String, String>()
 
     fun leave(page: ReaderSessionState) {
+        val query = page.query.value
+        if (query.isNotEmpty()) queries[page.video.clipKey] = query
         page.chats.forEach { (track, chat) ->
             if (chat.draft.isNotEmpty() || chat.quote != null) {
                 saved[page.video.clipKey to track] = chat.captureDraft()
@@ -50,11 +53,14 @@ internal class ReaderDrafts {
         }
     }
 
+    fun takeSearch(clip: String) = queries.remove(clip).orEmpty()
+
     fun restore(clip: String, chat: ChatState) {
         saved.remove(clip to chat.track.code)?.let(chat::restoreDraft)
     }
 
     fun forget(clip: String) {
+        queries.remove(clip)
         saved.keys.removeAll { it.first == clip }
     }
 }
@@ -65,6 +71,7 @@ internal class ReaderSessionState(
     val scope: CoroutineScope,
     val drafts: ReaderDrafts? = null
 ) {
+    val query = mutableStateOf(drafts?.takeSearch(video.clipKey).orEmpty())
     val tracks = video.tracks.toMutableStateList()
     var active by mutableIntStateOf(0)
     val chats = mutableMapOf<String, ChatState>()
@@ -254,6 +261,7 @@ private fun Workspace(
             tracks = choices,
             jump = jump,
             initialSelection = reading?.selected(track) ?: -1,
+            queryState = state.query,
             startInChat = reading?.opensConversation == true || !reader.sample && reader.configured,
             highlighted = notes?.marked?.keys ?: emptySet(),
             onSelect = { reading?.select(track, it) },

@@ -100,6 +100,9 @@ class DesktopTest {
                 onNodeWithTag("en").performClick()
                 onNodeWithTag("subtitle_cue_timestamp_1").assertTextEquals("0:09")
                 onNodeWithTag("subtitle_cue_body_1").assertTextContains("EN-5", substring = true)
+                onNodeWithTag("reader_subtitle_search").assertTextContains("AI")
+                onNodeWithTag("subtitle_search_match_count").assertTextContains("1/", substring = true)
+                onNodeWithTag("reader_subtitle_search").performTextClearance()
                 captureReader("tablet-english")
                 val left = onNodeWithTag("reader_wide_left_pane")
                 val before = left.getUnclippedBoundsInRoot().width
@@ -420,14 +423,19 @@ class DesktopTest {
                 onNodeWithTag("en").performClick()
                 onNodeWithTag("question").performTextInput("第一集英文")
                 onNodeWithTag("reader_chat_quote_banner").assertDoesNotExist()
+                onNodeWithTag("reader-tab").performClick()
+                onNodeWithTag("reader_subtitle_search").performTextInput("AI")
                 onNodeWithTag("reader-back").performClick()
                 runOnIdle { current = second }
+                onNodeWithTag("reader_subtitle_search").assert(!hasText("AI"))
                 onNodeWithTag("chat-tab").performClick()
                 onNodeWithTag("question").assert(!hasText("第一集中文"))
                 onNodeWithTag("reader_chat_quote_banner").assertDoesNotExist()
                 onNodeWithTag("question").performTextInput("第二集草稿")
                 onNodeWithTag("reader-back").performClick()
                 runOnIdle { current = first }
+                onNodeWithTag("reader_subtitle_search").assertTextContains("AI")
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("1/20")
                 onNodeWithTag("chat-tab").performClick()
                 onNodeWithTag("question").assertTextContains("第一集中文")
                 onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
@@ -438,6 +446,7 @@ class DesktopTest {
                     drafts.forget(first.clipKey)
                     current = first
                 }
+                onNodeWithTag("reader_subtitle_search").assert(!hasText("AI"))
                 onNodeWithTag("chat-tab").performClick()
                 onNodeWithTag("question").assert(!hasText("第一集中文"))
                 onNodeWithTag("reader_chat_quote_banner").assertDoesNotExist()

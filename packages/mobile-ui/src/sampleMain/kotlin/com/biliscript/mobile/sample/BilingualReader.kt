@@ -3,7 +3,6 @@ package com.biliscript.mobile.sample
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
@@ -60,6 +59,7 @@ internal fun BilingualReader(
     tracks: List<BiliSegmentOption<String>> = languages,
     initialSelection: Int = -1,
     startInChat: Boolean = false,
+    queryState: MutableState<String> = rememberSaveable(clipKey) { mutableStateOf("") },
     translated: Boolean = false,
     jump: ReaderJump? = null,
     highlighted: Set<Int> = emptySet(),
@@ -78,7 +78,7 @@ internal fun BilingualReader(
     }
     var selected by rememberSaveable(clipKey, language) { mutableIntStateOf(initialSelection) }
     var pending by remember(clipKey, language) { mutableStateOf<ReaderJump?>(null) }
-    var query by rememberSaveable(clipKey, language) { mutableStateOf("") }
+    var query by queryState
 
     fun switch(code: String) {
         focus.clearFocus()
@@ -215,7 +215,7 @@ internal fun BilingualReader(
                         if (!LocalCompactVideoReader.current) {
                             HorizontalDivider(color = BiliScriptTheme.colors.divider, thickness = 0.5.dp)
                         }
-                        LazyColumn(
+                        BiliLazyColumn(
                             state = list,
                             modifier = Modifier.weight(1f).fillMaxWidth().testTag("reader_subtitles_list"),
                             contentPadding = subtitlePadding(),
