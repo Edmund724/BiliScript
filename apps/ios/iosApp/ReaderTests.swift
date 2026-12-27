@@ -28,7 +28,7 @@ final class ReaderTests: XCTestCase {
         app.launch()
         let field = element("video-link")
         field.tap()
-        field.typeText("Video " + link + "&share_source=copy")
+        field.typeText("Video https://www.bilibili.com/list/watchlater?bvid=BV1mAam6tEL8&p=2&share_source=copy")
         element("打开").tap()
         app.navigationBars.buttons.firstMatch.tap()
         _ = element(link)
