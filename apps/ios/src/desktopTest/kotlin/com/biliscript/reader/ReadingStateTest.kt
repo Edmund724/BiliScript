@@ -87,6 +87,15 @@ class ReadingStateTest {
         assertEquals(9.25, progress, 0.0)
     }
 
+    @Test fun overlappingChaptersKeepTheirOwnEndTime() {
+        val first = Overview("""{"summary":"摘要","chapters":[
+            {"from":9,"to":12,"title":"前章","summary":"甲"},
+            {"from":9,"to":15,"title":"后章","summary":"乙"}
+        ]}""".asObject()).chapters.first()
+        ReadingState(archive, video).select(en, en.chapterIndex(first.seconds, first.end))
+        assertEquals(9.25, progress, 0.0)
+    }
+
     @Test fun onlyFinalChapterCanExtendAnEmptyRangeToTheEndOfTheSecond() {
         val result = Overview("""{"summary":"摘要","chapters":[
             {"from":9,"to":9,"title":"前章","summary":"甲"},

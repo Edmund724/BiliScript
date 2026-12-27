@@ -22,14 +22,12 @@ internal class Overview(val analysis: JsonObject) {
     val chapters = entries.mapIndexed { index, item ->
         val chapter = item.jsonObject
         val start = chapter.getValue("from").jsonPrimitive.double
-        val next = entries.getOrNull(index + 1)?.jsonObject?.getValue("from")?.jsonPrimitive?.double
-        val end = chapter["to"]?.jsonPrimitive?.doubleOrNull ?: Double.POSITIVE_INFINITY
-        // 相邻章节截到同一秒时，前章仍以后一章起点为界。只为片尾补足最后一秒。
-        val limit = when {
-            next != null -> minOf(end, next)
-            end <= start -> start.toInt() + 1.0
-            else -> end
-        }
+        // 章节允许重叠，仅在缺少结束时间时借用下一章起点。
+        val end = chapter["to"]?.jsonPrimitive?.doubleOrNull
+            ?: entries.getOrNull(index + 1)?.jsonObject?.getValue("from")?.jsonPrimitive?.double
+            ?: Double.POSITIVE_INFINITY
+        // 只有不足一秒的片尾章需要补足最后一秒。
+        val limit = if (index == entries.lastIndex && end == start) start.toInt() + 1.0 else end
         Chapter(
             start, limit,
             chapter.string("title"), chapter.string("summary")
