@@ -38,13 +38,21 @@ final class ReaderTests: XCTestCase {
         #else
         app.launchEnvironment["BILISCRIPT_TEST_PROFILE"] = UUID().uuidString
         app.launch()
+        func focus(_ field: XCUIElement) {
+            // 新模拟器首次切换键盘布局时会弹出系统键盘介绍。
+            let intro = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
+            if !field.isHittable && intro.waitForExistence(timeout: 2) {
+                intro.tap()
+            }
+            field.tap()
+        }
         func add(_ name: String) {
             let endpoint = element("model-endpoint")
-            endpoint.tap()
+            focus(endpoint)
             endpoint.typeText("https://example.test/v1")
-            element("model-name").tap()
+            focus(element("model-name"))
             element("model-name").typeText(name)
-            element("model-key").tap()
+            focus(element("model-key"))
             element("model-key").typeText("fixture")
             app.buttons["保存并使用"].tap()
         }
@@ -66,7 +74,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(element("select-model-0").value as? String, "使用中")
         capture("模型切换")
         element("edit-model-0").tap()
-        element("model-name").tap()
+        focus(element("model-name"))
         element("model-name").typeText("updated")
         app.buttons["保存并使用"].tap()
         app.buttons["模型"].tap()
