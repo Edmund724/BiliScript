@@ -3,6 +3,7 @@ package com.biliscript.android.ui.richmedia
 import com.biliscript.mobile.richmedia.RichMediaBlockSpec
 import com.biliscript.mobile.richmedia.RichMediaKind
 import com.biliscript.mobile.richmedia.RichMediaThemeSnapshot
+import com.biliscript.mobile.richmedia.renderPayload
 import android.annotation.SuppressLint
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -148,12 +149,7 @@ object RichMediaSandboxEngine {
                     pendingRenders[requestId] = outcomeDeferred
 
                     val backgroundColor = parseCssColor(theme.cardHex, if (theme.isDark) 0xFF181B1F.toInt() else 0xFFFFFFFF.toInt())
-                    val payload = JSONObject().apply {
-                        put("kind", spec.kind.wireName())
-                        put("source", spec.source)
-                        put("maxWidthPx", safeWidthPx)
-                        put("theme", theme.toJsonObject())
-                    }
+                    val payload = spec.renderPayload(safeWidthPx, theme)
 
                     try {
                         withContext(Dispatchers.Main) {
@@ -162,7 +158,7 @@ object RichMediaSandboxEngine {
                             webView.setBackgroundColor(backgroundColor)
                             layoutOffscreen(webView, safeWidthPx, initialHeightPx)
                             val script =
-                                "window.__biliscriptRenderBlock(${JSONObject.quote(requestId)}, ${JSONObject.quote(payload.toString())});"
+                                "window.__biliscriptRenderBlock(${JSONObject.quote(requestId)}, ${JSONObject.quote(payload)});"
                             webView.evaluateJavascript(script, null)
                         }
 
@@ -494,18 +490,4 @@ object RichMediaSandboxEngine {
             )
         }
     }
-}
-
-private fun RichMediaThemeSnapshot.toJsonObject(): JSONObject = JSONObject().apply {
-    put("isDark", isDark)
-    put("isEditorial", isEditorial)
-    put("canvas", canvasHex)
-    put("card", cardHex)
-    put("textPrimary", textPrimaryHex)
-    put("textSecondary", textSecondaryHex)
-    put("border", borderHex)
-    put("accent", accentHex)
-    put("bodySize", bodySize.toDouble())
-    put("bodyLineHeight", bodyLineHeight.toDouble())
-    put("captionSize", captionSize.toDouble())
 }
