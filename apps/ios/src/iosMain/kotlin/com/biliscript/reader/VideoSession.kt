@@ -205,6 +205,10 @@ internal class VideoFlow(
         }
     }
 
+    fun resume() {
+        if (session?.page != null && !loading) reading = true
+    }
+
     fun back() {
         if (archive == null) close() else reading = false
     }

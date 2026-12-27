@@ -139,13 +139,11 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                 homeState.SaveableStateProvider("home") {
                     SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
                         AppleHome(
-                            archive = archive, sharedLink = sharedLink,
+                            archive = archive, sharedLink = sharedLink, flow = flow,
+                            onPaste = { UIPasteboard.generalPasteboard.string?.let(entry::normalizeLink) },
                             onSettings = { settings = true },
-                            loading = flow.loading, error = flow.error, progress = flow.progress,
                             onTranscribe = if (flow.canTranscribe) ({ modelPurpose = ModelPurpose.TRANSCRIBE }) else null,
-                            onRead = { link, track -> flow.open(link, Destination.READER, track) },
-                            onShare = { flow.open(it, Destination.SHARE) },
-                            onCancel = flow::cancel, onFinish = entry::finishShare, onModels = { modelPurpose = ModelPurpose.CHAT }
+                            onFinish = entry::finishShare, onModels = { modelPurpose = ModelPurpose.CHAT }
                         )
                     }
                 }

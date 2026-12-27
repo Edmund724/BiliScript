@@ -7,18 +7,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.chat.LocalElapsedRealtime
 import com.biliscript.mobile.chat.LocalStreamBoundaries
 import com.biliscript.mobile.chat.StreamBoundaries
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.reader.ReaderWorkspace
 import com.biliscript.mobile.reader.rememberSubtitleSelection
+import com.biliscript.mobile.reader.SubtitleExportDialog
+import com.biliscript.mobile.reader.SubtitleMenuTags
+import com.biliscript.mobile.reader.SubtitleOptionsMenu
+import com.biliscript.mobile.reader.SubtitlePicker
 import com.biliscript.mobile.reader.SubtitleSelectionCapsule
 import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
 import com.biliscript.mobile.sample.BilingualReader
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.sample.ReaderJump
+import com.biliscript.mobile.settings.SettingsOption
 import com.biliscript.mobile.theme.*
 import com.biliscript.mobile.widgets.AnkiAction
 import com.biliscript.mobile.widgets.LocalWidgetHost
@@ -236,20 +240,22 @@ private fun Workspace(
                     onCopy = { copy(video.summaryText(display)) },
                     onModels = onModels,
                     enabled = !switching && !exporting,
-                    canExport = export != null && !chat.generating,
+                    canExport = !chat.generating,
                     onShare = share?.let { action -> { action(video.summaryText(display)) } },
-                    onExport = { format ->
-                        scope.launch {
-                            exportFailed = false
-                            exporting = true
-                            try {
-                                checkNotNull(export)(display, format)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                exportFailed = true
-                            } finally {
-                                exporting = false
+                    onExport = export?.let { action ->
+                        { format ->
+                            scope.launch {
+                                exportFailed = false
+                                exporting = true
+                                try {
+                                    action(display, format)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    exportFailed = true
+                                } finally {
+                                    exporting = false
+                                }
                             }
                         }
                     }
@@ -262,6 +268,8 @@ private fun Workspace(
     }
 }
 
+private val exportFormats = listOf("srt", "vtt", "txt").map { BiliSegmentOption(it, it.uppercase(), "export-$it") }
+
 @Composable
 private fun SubtitleActions(
     translation: TranslationState,
@@ -271,72 +279,47 @@ private fun SubtitleActions(
     enabled: Boolean,
     canExport: Boolean,
     onShare: (() -> Unit)?,
-    onExport: (String) -> Unit
+    onExport: ((String) -> Unit)?
 ) {
     val focus = LocalFocusManager.current
-    var expanded by remember { mutableStateOf(false) }
-    var formats by remember { mutableStateOf(false) }
-    var targets by remember { mutableStateOf(false) }
-    Box {
-        BiliTouchIconButton(
-            onClick = {
-                focus.clearFocus()
-                expanded = true
-            },
-            contentDescription = "字幕选项",
-            modifier = Modifier.testTag("reader-actions"),
-            enabled = enabled,
-            tint = BiliScriptTheme.colors.textSecondary
-        ) { Icon(ReaderIcons.moreVert, contentDescription = null, modifier = Modifier.size(20.dp)) }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            ReadingScaleMenu()
-            if (onModels != null) {
-                DropdownMenuItem(text = { Text("模型设置") }, modifier = Modifier.testTag("reader-models"), onClick = {
-                    expanded = false
-                    onModels()
-                })
-            }
-            DropdownMenuItem(text = { Text("复制字幕和提示词") }, modifier = Modifier.testTag("subtitle_copy_summary"),
-                onClick = {
-                    expanded = false
-                    onCopy()
-                })
-            if (onShare != null) {
-                DropdownMenuItem(text = { Text("发给 AI") }, modifier = Modifier.testTag("share"), onClick = {
-                    expanded = false
-                    onShare()
-                })
-            }
-            DropdownMenuItem(text = { Text("导出字幕") }, modifier = Modifier.testTag("export"),
-                enabled = canExport, onClick = {
-                    expanded = false
-                    formats = true
-                })
-            translation.targets?.let { available ->
-                DropdownMenuItem(text = { Text("译至 " + available.options[translation.target].orEmpty()) },
-                    modifier = Modifier.testTag("subtitle_target_lang_picker"), enabled = canTranslate, onClick = {
-                        expanded = false
-                        targets = true
-                    })
-            }
+    var format by remember { mutableStateOf<String?>(null) }
+    SubtitleOptionsMenu(
+        enabled = enabled,
+        onExport = if (onExport == null) null else ({ format = exportFormats.first().value }),
+        onCopy = onCopy,
+        onShare = onShare,
+        target = translation.targets?.let { available ->
+            SubtitlePicker(
+                options = available.options.map { (code, name) -> SettingsOption(code, name) },
+                selected = translation.target,
+                enabled = canTranslate && !translation.running,
+                onSelect = { code -> if (code != translation.target) translation.select(code) }
+            )
+        },
+        exportEnabled = canExport,
+        tags = SubtitleMenuTags("reader-actions", "export", "share"),
+        onOpen = { focus.clearFocus() }
+    ) { dismiss ->
+        ReadingScaleMenu()
+        if (onModels != null) {
+            DropdownMenuItem(text = { Text("模型设置") }, modifier = Modifier.testTag("reader-models"), onClick = {
+                dismiss()
+                onModels()
+            })
         }
-        DropdownMenu(targets, onDismissRequest = { targets = false }) {
-            translation.targets?.options?.forEach { (code, name) ->
-                DropdownMenuItem(text = { Text(name) }, modifier = Modifier.testTag("translate-$code"),
-                    enabled = canTranslate && translation.target != code, onClick = {
-                        targets = false
-                        translation.select(code)
-                    })
+    }
+    val selected = format
+    if (selected != null && onExport != null) {
+        SubtitleExportDialog(
+            formats = exportFormats,
+            selected = selected,
+            onSelect = { format = it },
+            onDismiss = { format = null },
+            ready = canExport,
+            onShare = {
+                format = null
+                onExport(selected)
             }
-        }
-        DropdownMenu(formats, onDismissRequest = { formats = false }) {
-            listOf("srt", "vtt", "txt").forEach { format ->
-                DropdownMenuItem(text = { Text(format.uppercase()) }, modifier = Modifier.testTag("export-$format"),
-                    onClick = {
-                        formats = false
-                        onExport(format)
-                    })
-            }
-        }
+        )
     }
 }

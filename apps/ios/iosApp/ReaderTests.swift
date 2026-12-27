@@ -253,6 +253,40 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testReturnToReaderThroughMainTabs() {
+        app.launchArguments = ["-PauseFirstReply"]
+        app.launch()
+        let sample = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", "打开离线双语样本")
+        ).firstMatch
+        XCTAssertTrue(sample.waitForExistence(timeout: 30))
+        XCTAssertTrue(sample.isHittable)
+        capture("伴读首页")
+        sample.tap()
+        element("en").tap()
+        element("subtitle_cue_body_1").tap()
+        element("chat-tab").tap()
+        element("context").tap()
+        XCTAssertTrue(element("answer-0").label.contains("以下是"))
+        element("reader-back").tap()
+        element("main_tab_chat").tap()
+        _ = element("unified_chat_drawer_search")
+        capture("对话记录")
+        element("main_tab_me").tap()
+        _ = element("me_item_history")
+        capture("个人中心")
+        element("me_item_favorites").tap()
+        element("resume-reader").tap()
+        XCTAssertTrue(element("selected").label.contains("0:09"))
+        XCTAssertTrue(element("answer-0").label.contains("以下是"))
+        element("stop").tap()
+        element("retry-0").tap()
+        _ = element("answer-1")
+        _ = element("send")
+        XCTAssertTrue(element("answer-1").label.contains("EN-5"))
+    }
+
+    @MainActor
     func testReadingAndFollowUp() {
         app.launchArguments = ["-OfflineSample"]
         app.launch()
@@ -315,6 +349,7 @@ final class ReaderTests: XCTestCase {
         _ = element("export-srt")
         _ = element("export-vtt")
         element("export-txt").tap()
+        element("subtitle_export_share_button").tap()
         let save = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@ OR label == %@", "Save to Files", "存储到“文件”")
         ).firstMatch

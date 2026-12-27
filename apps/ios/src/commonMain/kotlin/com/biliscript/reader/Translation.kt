@@ -6,17 +6,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
-import com.biliscript.mobile.reader.ReaderSegments
+import com.biliscript.mobile.reader.SubtitleLanguageSwitch
 import com.biliscript.mobile.theme.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-
-private val subtitleLanguages = listOf(
-    BiliSegmentOption(false, "原文", "original"),
-    BiliSegmentOption(true, "译文", "translated")
-)
 
 internal class TranslationState(
     private val reader: Reader,
@@ -99,18 +92,9 @@ internal class TranslationState(
     @Composable
     fun Switch(enabled: Boolean) {
         if (reader.translationProfile == null || targets == null || running) return
-        if (translated != null) {
-            ReaderSegments(
-                options = subtitleLanguages,
-                selected = shown,
-                onSelect = { shown = it },
-                enabled = enabled,
-                role = Role.RadioButton,
-                modifier = Modifier.width(116.dp).testTag("subtitle_language_switch")
-            )
-        } else {
-            TextButton(enabled = enabled, modifier = Modifier.testTag("subtitle_translation_toggle"),
-                onClick = { translate() }) { Text("翻译") }
+        val available = translated != null
+        SubtitleLanguageSwitch(available, shown, enabled) {
+            if (available) shown = !shown else translate()
         }
     }
 

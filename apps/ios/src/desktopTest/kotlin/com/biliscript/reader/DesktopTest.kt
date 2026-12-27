@@ -356,6 +356,36 @@ class DesktopTest {
         }
     }
 
+    @Test fun sharingTheTranslatedTrackRequiresConfirmationAndIgnoresSearchFiltering() {
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                var file by mutableStateOf<ReaderFile?>(null)
+                setContent {
+                    ReaderApp(host.reader, copy = {}, export = { track, format ->
+                        file = host.reader.subtitleFile(track, format)
+                    })
+                }
+                waitFor("subtitle_translation_toggle")
+                onNodeWithTag("subtitle_translation_toggle").performClick()
+                waitFor("translated")
+                onNodeWithTag("reader_subtitle_search").performTextInput("没有这一句")
+                onNodeWithTag("subtitle_search_no_match").assertExists()
+                onNodeWithTag("reader-actions").performClick()
+                onNodeWithTag("export").performClick()
+                onNodeWithTag("export-vtt").performClick().assertIsSelected()
+                runOnIdle { assertNull(file) }
+                onNodeWithTag("subtitle_export_share_button").performClick()
+                waitUntil(timeoutMillis = 15_000) { file != null }
+                val exported = checkNotNull(file)
+                assertTrue(exported.name.endsWith(".vtt"))
+                assertEquals(69, exported.text.lines().count { " --> " in it })
+                assertEquals(69, exported.text.lines().count { "示例译文 " in it })
+                assertFalse(exported.text.contains("中文第1段"))
+                onNodeWithTag("subtitle_search_no_match").assertExists()
+            }
+        }
+    }
+
     private class BlockableStream {
         @Volatile var block = false
         val entered = CompletableDeferred<Unit>()
