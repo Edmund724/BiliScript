@@ -1,5 +1,6 @@
 import AVFoundation
 import BiliScriptKit
+import Foundation
 import SQLite3
 import XCTest
 
@@ -109,6 +110,44 @@ final class ReaderTests: XCTestCase {
         reopened.deleteVideo(clip: "p1")
         XCTAssertNil(reopened.readTranscription(clip: "p1"))
         XCTAssertEqual(reopened.readChunks(clip: "p2"), ["其他分 P"])
+    }
+
+    func testReopenRestoresRecentWithOverviewButDeletedChatsStayDeleted() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let original = Library(directory: folder)
+        let url = "https://example.test/reader"
+        _ = original.visit(clip: "part-1", title: "阅读样本", author: "测试", url: url)
+        original.select(clip: "part-1", track: "en", seconds: 9.25)
+        let overview = #"{"summary":"样本","chapters":[]}"#
+        XCTAssertTrue(original.cacheOverview(clip: "part-1", track: "en", revision: "v1", data: overview))
+        let notes = #"{"turns":[{"question":"英文追问","at":9.25,"answer":"答复","stopped":false}],"marks":[]}"#
+        XCTAssertTrue(original.save(clip: "part-1", track: "en", data: notes, preview: "英文追问", conversationChanged: true))
+        original.toggleFavorite(clip: "part-1")
+        original.hideRecent(clip: "part-1")
+        let hidden = try XCTUnwrap(original.videos.first)
+        XCTAssertFalse(hidden.recent)
+        XCTAssertTrue(hidden.favorite)
+        XCTAssertTrue(hidden.hasOverview)
+
+        let library = Library(directory: folder)
+        let data = try XCTUnwrap(library.visit(clip: "part-1", title: "阅读样本", author: "测试", url: url))
+        let positions = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(data.utf8)) as? [[String: Any]])
+        XCTAssertEqual(positions.first?["seconds"] as? Double, 9.25)
+        library.refresh()
+        let reopened = try XCTUnwrap(library.videos.first)
+        XCTAssertTrue(reopened.recent)
+        XCTAssertTrue(reopened.favorite)
+        XCTAssertTrue(reopened.hasOverview)
+        XCTAssertEqual(reopened.conversationTrack, "en")
+        XCTAssertEqual(reopened.preview, "英文追问")
+        library.deleteVideo(clip: "part-1")
+        XCTAssertFalse(original.save(clip: "part-1", track: "en", data: notes, preview: "后台完成", conversationChanged: true))
+        XCTAssertFalse(original.cacheOverview(clip: "part-1", track: "en", revision: "v2", data: overview))
+        original.refresh()
+        XCTAssertTrue(original.videos.isEmpty)
+        XCTAssertNil(original.read(clip: "part-1", track: "en"))
+        XCTAssertNil(original.readOverview(clip: "part-1", track: "en", revision: "v1"))
     }
 
     func testSharedVideoLinks() {
@@ -383,6 +422,74 @@ final class ReaderTests: XCTestCase {
         _ = element("answer-0")
         _ = element("send")
         XCTAssertTrue(element("answer-0").label.contains("幻觉"))
+    }
+
+    @MainActor
+    private func openSpeechRate() -> XCUIElement {
+        app.launch()
+        element("appearance-settings").tap()
+        element("settings_entry_appearance").tap()
+        _ = element("settings_font_scale_value")
+        app.swipeUp()
+        return reachableAction("tts_rate")
+    }
+
+    @MainActor
+    private func chooseSpeechRate(_ value: String, on row: XCUIElement) {
+        row.tap()
+        let option = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", value)).firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 10))
+        option.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", value), object: row)
+        wait(for: [changed], timeout: 10)
+        XCTAssertTrue(row.label.contains(value))
+    }
+
+    @MainActor
+    func testSpeechRateSurvivesRestartAndResets() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("只在模拟器中更改朗读偏好")
+        #else
+        let rate = openSpeechRate()
+        XCTAssertTrue(rate.label.contains("×"))
+        try XCTSkipUnless(rate.label.contains("1.0×"), "保留设备已设置的语速")
+        chooseSpeechRate("1.25×", on: rate)
+        app.terminate()
+        let restored = openSpeechRate()
+        XCTAssertTrue(restored.label.contains("1.25×"))
+        _ = element("tts_volume")
+        _ = element("tts_preview")
+        capture("系统朗读语速")
+        chooseSpeechRate("1.0×", on: restored)
+        app.terminate()
+        XCTAssertTrue(openSpeechRate().label.contains("1.0×"))
+        #endif
+    }
+
+    @MainActor
+    func testOfflineFormulaAndDiagram() {
+        app.launchArguments = ["-OfflineSample", "-RichMediaReply"]
+        app.launch()
+        element("chat-tab").tap()
+        element("example").tap()
+        _ = element("answer-0")
+        _ = element("send")
+        let diagram = element("rich_media_image")
+        XCTAssertTrue(diagram.label.contains("流程图"))
+        XCTAssertTrue(diagram.isHittable)
+        // 消息正文可合并子节点，渲染成功的公式会提供独立的朗读描述。
+        let formula = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ OR label CONTAINS %@", "math_block", "公式 \\frac{1}{2}")
+        ).firstMatch
+        XCTAssertTrue(formula.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(formula.frame.height, 0)
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "rich_media_fallback").firstMatch.exists)
+        capture("公式与流程图")
+        diagram.tap()
+        let close = element("fullscreen_rich_media_close")
+        capture("全屏查看流程图")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
     }
 
     @MainActor

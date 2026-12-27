@@ -34,10 +34,11 @@ bash apps/ios/verify-ios.sh
 脚本从仓库源码生成样本资源并链接 `iosArm64` 调试框架，再新建专用模拟器，使用共享 scheme `BiliScript` 构建并运行 `ReaderTests`。结束时只清理本次创建的设备。结果位于 `apps/ios/build/reports/ios.*/`，包括 Xcode 日志、`Reader.xcresult` 和截图。脚本还会核对主应用和分享扩展中的 KaTeX 字体、离线渲染页、脚本及两份许可声明是否与本次生成物一致。正常结果应同时满足下列条件。
 
 - 在测试进程本地生成双声道 AAC，用应用的 AVFoundation 解码器读取 16 kHz 单声道 PCM。无需麦克风或网络。
-- 用独立临时 SQLite 书架验证重启后保留分片、清除过期分片、按分 P 隔离、完整转写入库和删除。
+- 用独立临时 SQLite 书架验证重启后保留分片、清除过期分片、按分 P 隔离、完整转写入库和删除。验证重访会恢复最近记录，收藏与概览标记仍在，删除后迟到的写入不能恢复旧记录。
 - 系统分享链接解析保留分 P，非法链接在发给 AI 和阅读入口都被拒绝。
 - 用隔离的模拟器钥匙串记录验证模型添加、切换、修改和删除，并检查语音凭据和对话凭据分开保存。离线概览支持从第二章跳回字幕，再用推荐问题追问。
-- 连选两条字幕并朗读、引用。切换原文和逐句译文，确认导出入口与系统分享面板可用。阅读字号重启后保持。
+- 连选两条字幕并朗读、引用。切换原文和逐句译文，确认导出入口与系统分享面板可用。阅读字号和系统语速在重启后保持，验收结束时恢复默认值。
+- 离线回答中的分式和 Mermaid 流程图完成渲染，流程图可以全屏预览。
 - 中文 69 个阅读段，检索 AI 命中 20 段。对话返回相应字幕，再次请求上下文能收到完整回答。
 - 英文 51 个阅读段，选中第二段显示 0:09。停止后可重试，回答包含所选轨道的 `EN-5`。
 
@@ -52,7 +53,7 @@ Set-Location apps/ios
 ```
 
 - `compileKotlinIosArm64` 和 `compileKotlinIosSimulatorArm64` 生成 Kotlin/Native KLIB。链接、Swift 编译、系统分词、键盘和真机表现仍需在 Apple 环境验证。
-- `desktopTest` 在 JVM 上执行 QuickJS 和 Compose 界面测试。报告写入 `build/reports/tests/desktopTest/index.html`。七张配色、字号与分栏截图写入 `build/reports/reader-screenshots/`，与 Android 的同名场景对照。另有手机检索和流式对话截图 `build/phone-reader.png`、`build/phone-chat.png`、`build/reader.png` 和 `build/partial.png`。执行 `.\gradlew.bat previewReader` 可打开交互窗口。
+- `desktopTest` 在 JVM 上执行 QuickJS 和 Compose 界面测试。报告写入 `build/reports/tests/desktopTest/index.html`。七张配色、字号与分栏截图以及字幕导出面板截图写入 `build/reports/reader-screenshots/`，与 Android 的同名场景对照。另有手机检索和流式对话截图 `build/phone-reader.png`、`build/phone-chat.png`、`build/reader.png` 和 `build/partial.png`。执行 `.\gradlew.bat previewReader` 可打开交互窗口。
 
 ## 目录
 
