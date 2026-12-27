@@ -33,18 +33,17 @@ await build({
 const { getAboutPayload } = await import(pathToFileURL(aboutModule).href);
 await writeFile(resolve(data, "about.json"), JSON.stringify(getAboutPayload("ios")));
 
-// 只收录已经有定位锚点的设置，复用移动端标题、别名与层级。
 const search = JSON.parse(await readFile(resolve(root, "packages/core/src/settings/search-index.json"), "utf8"));
-const supported = new Set([
+const anchoredSettingIds = new Set([
   "ai.addProvider", "asr.addProvider", "appearance.theme", "appearance.palette", "appearance.fontSizeScale",
   "appearance.readingFont", "tts.voice", "tts.rate", "tts.volume", "tts.preview", "about.copyVersion", "about.license"
 ]);
-const items = search.items.filter(item => supported.has(item.id)).map(({ platforms, ...item }) => {
+const items = search.items.filter(item => anchoredSettingIds.has(item.id)).map(({ platforms, ...item }) => {
   const meta = platforms.android;
   if (!meta?.section || meta.capability) throw new Error(`请核对 iOS 设置入口 ${item.id}`);
   return { ...item, platforms: { ios: meta } };
 });
-if (items.length !== supported.size) throw new Error("iOS 设置索引缺少条目");
+if (items.length !== anchoredSettingIds.size) throw new Error("iOS 设置索引缺少条目");
 await writeFile(resolve(data, "settings-search-index.json"), JSON.stringify({ version: search.version, items }));
 
 const worker = (await build({
