@@ -15,6 +15,9 @@ import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.settings.ModelAccount
 import com.biliscript.mobile.settings.ModelAccountEditor
 import com.biliscript.mobile.settings.ModelAccounts
+import com.biliscript.mobile.settings.ProviderFamily
+import com.biliscript.mobile.settings.ProviderItem
+import com.biliscript.mobile.settings.ProviderListSection
 import com.biliscript.mobile.settings.ReadingScaleSettings
 import com.biliscript.mobile.settings.ThemeSettings
 import com.biliscript.mobile.theme.BiliScriptSpacing
@@ -31,6 +34,53 @@ import org.junit.Test
 
 @OptIn(ExperimentalTestApi::class)
 class SettingsRenderingTest {
+    @Test fun presetRowsKeepLogoSwitchMenuAndEditActionsSeparate() {
+        runDesktopComposeUiTest(width = 360, height = 640) {
+            val presets = listOf(
+                ProviderItem("moonshot", "Kimi", "https://example.org", presetId = "moonshot"),
+                ProviderItem("openai", "OpenAI", "https://example.test", presetId = "openai", hasSavedKey = true),
+                ProviderItem("gemini", "Gemini", "https://example.com", presetId = "gemini", models = listOf("demo")),
+                ProviderItem("deepseek", "DeepSeek", "https://demo.test", presetId = "deepseek")
+            )
+            var providers by mutableStateOf(presets)
+            var edited = ""
+            var deleted = ""
+            setContent {
+                SampleTheme(ReaderThemeMode.DARK, ReaderPalette.FLYME) {
+                    ProviderListSection(
+                        title = "已配置平台",
+                        family = ProviderFamily.AI,
+                        providers = providers,
+                        presets = presets,
+                        providerHost = { it.removePrefix("https://") },
+                        onToggleEnabled = { item, enabled ->
+                            providers = providers.toMutableList().apply {
+                                this[indexOf(item)] = item.copy(enabled = enabled)
+                            }
+                        },
+                        onEditProvider = { edited = it },
+                        onAddFromPreset = {},
+                        onDeleteProvider = { deleted = it.id },
+                        modifier = Modifier.padding(BiliScriptTheme.pageGutter)
+                    )
+                }
+            }
+            onNodeWithTag("provider_row_ai_moonshot").assertIsDisplayed()
+            captureSettings("providers-360-flyme-dark")
+            onNodeWithTag("provider_switch_ai_openai").performClick().assertIsOff()
+            runOnIdle { assertEquals("", edited) }
+            onNodeWithTag("provider_row_ai_gemini").performClick()
+            onNodeWithContentDescription("Kimi 的更多操作").performClick()
+            onNodeWithTag("provider_delete_ai_moonshot").performClick()
+            runOnIdle { assertEquals("", deleted) }
+            onNodeWithText("确认删除").performClick()
+            runOnIdle {
+                assertEquals("gemini", edited)
+                assertEquals("moonshot", deleted)
+            }
+        }
+    }
+
     @Test fun selectAndEditKeepTheirOwnAccountOnNarrowScreens() {
         runDesktopComposeUiTest(width = 320, height = 640) {
             val accounts = listOf(
