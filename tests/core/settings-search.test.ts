@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   SETTINGS_SEARCH_INDEX,
@@ -102,25 +102,22 @@ describe("设置搜索索引与匹配", () => {
   });
 
   it("Android 源码锚点键与清单 android 平台条目一一对应", () => {
-    const settingsDir = resolve(
-      process.cwd(),
-      "apps/android/native/app/src/main/java/com/biliscript/android/ui/settings"
+    const directories = [
+      "apps/android/native/app/src/main/java/com/biliscript/android/ui/settings",
+      "packages/mobile-ui/src/commonMain/kotlin/com/biliscript/mobile/settings"
+    ];
+    const files = directories.flatMap((dir) =>
+      fs.readdirSync(dir).filter((file) => file.endsWith(".kt")).map((file) => join(dir, file))
     );
     const patterns = [
       /searchKey\s*=\s*"([^"]+)"/g,
       /addSearchKey\s*=\s*"([^"]+)"/g,
       /settingsSearchAnchor\("([^"]+)"\)/g
     ];
-    const keys = new Set<string>();
-    for (const file of fs.readdirSync(settingsDir)) {
-      if (!file.endsWith(".kt")) continue;
-      const source = fs.readFileSync(join(settingsDir, file), "utf8");
-      for (const pattern of patterns) {
-        for (const match of source.matchAll(pattern)) {
-          if (match[1]) keys.add(match[1]);
-        }
-      }
-    }
+    const keys = new Set(files.flatMap((file) => {
+      const source = fs.readFileSync(file, "utf8");
+      return patterns.flatMap((pattern) => Array.from(source.matchAll(pattern), (match) => match[1]));
+    }));
     const androidIds = new Set(
       SETTINGS_SEARCH_INDEX.items
         .filter((item) => item.platforms.android !== undefined)
