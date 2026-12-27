@@ -33,6 +33,9 @@ final class Library: NSObject, VideoArchive {
                     visited REAL NOT NULL, favorite INTEGER NOT NULL DEFAULT 0, recent INTEGER NOT NULL DEFAULT 1
                 )
                 """)
+            if try value("SELECT 1 FROM pragma_table_info('videos') WHERE name='cover'", []) == nil {
+                try execute("ALTER TABLE videos ADD COLUMN cover TEXT NOT NULL DEFAULT ''")
+            }
             try execute("""
                 CREATE TABLE IF NOT EXISTS general_chat_assets (
                     id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL
@@ -138,13 +141,13 @@ final class Library: NSObject, VideoArchive {
         }
     }
 
-    func visit(clip: String, title: String, author: String, url: String) -> String? {
+    func visit(clip: String, title: String, author: String, url: String, coverUrl: String) -> String? {
         do {
             try execute("""
-                INSERT INTO videos(id, title, author, url, visited) VALUES(?, ?, ?, ?, ?)
+                INSERT INTO videos(id, title, author, url, cover, visited) VALUES(?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET title=excluded.title, author=excluded.author,
-                    url=excluded.url, visited=excluded.visited, recent=1
-                """, [clip, title, author, url, String(Date().timeIntervalSince1970)])
+                    url=excluded.url, cover=excluded.cover, visited=excluded.visited, recent=1
+                """, [clip, title, author, url, coverUrl, String(Date().timeIntervalSince1970)])
             return try value("""
                 SELECT json_group_array(json_object('track',track,'seconds',seconds)) FROM
                     (SELECT track, seconds FROM positions WHERE clip=? ORDER BY updated DESC)
@@ -244,7 +247,7 @@ final class Library: NSObject, VideoArchive {
             var items = [LibraryItem]()
             try execute("""
                 SELECT id, title, author, url, recent, favorite, COALESCE(n.preview,''), n.track, n.updated,
-                    EXISTS (SELECT 1 FROM overviews o WHERE o.clip=v.id)
+                    EXISTS (SELECT 1 FROM overviews o WHERE o.clip=v.id), v.cover
                 FROM videos v LEFT JOIN notes n ON n.rowid=(
                     SELECT rowid FROM notes WHERE clip=v.id AND preview<>'' ORDER BY updated DESC LIMIT 1
                 ) ORDER BY visited DESC
@@ -255,7 +258,7 @@ final class Library: NSObject, VideoArchive {
                                               favorite: sqlite3_column_int(statement, 5) != 0, preview: text(6),
                                               conversationTrack: sqlite3_column_type(statement, 7) == SQLITE_NULL ? nil : text(7),
                                               updated: sqlite3_column_double(statement, 8),
-                                              hasOverview: sqlite3_column_int(statement, 9) != 0))
+                                              hasOverview: sqlite3_column_int(statement, 9) != 0, coverUrl: text(10)))
                 }
             videos = items
         } catch {

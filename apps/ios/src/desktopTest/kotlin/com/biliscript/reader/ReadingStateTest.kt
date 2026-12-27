@@ -15,9 +15,12 @@ class ReadingStateTest {
     private val cache = mutableMapOf<Triple<String, String, String>, String>()
     private var progress = 0.0
     private var latestConversation: String? = null
+    private var savedCover: String? = null
     private val archive = object : ReadingArchive {
-        override fun visit(clip: String, title: String, author: String, url: String) =
-            """[{"track":"en","seconds":9.25},{"track":"zh","seconds":0}]"""
+        override fun visit(clip: String, title: String, author: String, url: String, coverUrl: String): String {
+            savedCover = coverUrl
+            return """[{"track":"en","seconds":9.25},{"track":"zh","seconds":0}]"""
+        }
         override fun select(clip: String, track: String, seconds: Double) { progress = seconds }
         override fun read(clip: String, track: String) = saved[clip to track]
         override fun readOverview(clip: String, track: String, revision: String) = cache[Triple(clip, track, revision)]
@@ -99,6 +102,7 @@ class ReadingStateTest {
             try {
                 val clip = runBlocking { reader.open() }
                 val reading = ReadingState(archive, clip, requestedTrack = "zh")
+                assertEquals("https://i0.hdslb.com/bfs/archive/offline-sample.jpg", savedCover)
                 runDesktopComposeUiTest(width = 390, height = 844) {
                     setContent { ReaderApp(reader, prepared = clip, reading = reading, copy = {}) }
                     onNodeWithTag("example").performClick()

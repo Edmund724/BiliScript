@@ -42,7 +42,7 @@ interface VideoEntry {
 class LibraryItem(
     val clip: String, val title: String, val author: String, val url: String,
     val recent: Boolean, val favorite: Boolean, val preview: String,
-    val conversationTrack: String?, val updated: Double, val hasOverview: Boolean
+    val conversationTrack: String?, val updated: Double, val hasOverview: Boolean, val coverUrl: String
 )
 
 interface VideoArchive : ReadingArchive, TranscriptionChunks, GeneralChatArchive {

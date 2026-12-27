@@ -9,7 +9,7 @@ import kotlinx.serialization.json.*
 
 // 由宿主区分可清理的最近阅读记录和长期保存的用户数据。
 interface ReadingArchive {
-    fun visit(clip: String, title: String, author: String, url: String): String?
+    fun visit(clip: String, title: String, author: String, url: String, coverUrl: String): String?
     fun select(clip: String, track: String, seconds: Double)
     fun read(clip: String, track: String): String?
     fun readOverview(clip: String, track: String, revision: String): String?
@@ -22,7 +22,7 @@ internal class ReadingState(
 ) {
     private val clip = video.clipKey
 
-    fun recordVisit() = archive.visit(clip, video.title, video.author, video.url)
+    fun recordVisit() = archive.visit(clip, video.title, video.author, video.url, video.coverUrl)
 
     // 重访保留当前选区，只在新建会话时恢复各轨历史进度。
     private val positions = recordVisit()

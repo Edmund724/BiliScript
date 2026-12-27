@@ -13,7 +13,7 @@ import org.junit.Test
 class ChatEditingTest {
     private val records = mutableMapOf<Pair<String, String>, String>()
     private val archive = object : ReadingArchive {
-        override fun visit(clip: String, title: String, author: String, url: String): String? = null
+        override fun visit(clip: String, title: String, author: String, url: String, coverUrl: String): String? = null
         override fun select(clip: String, track: String, seconds: Double) {}
         override fun read(clip: String, track: String) = records[clip to track]
         override fun readOverview(clip: String, track: String, revision: String): String? = null

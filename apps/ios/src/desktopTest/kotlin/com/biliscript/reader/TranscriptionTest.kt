@@ -99,6 +99,7 @@ class TranscriptionTest {
                     assertNull(task.await())
                     val messages = mutableListOf<String>()
                     val video = checkNotNull(reader.transcribe(service, fixture.chunks) { messages.add(it) })
+                    assertEquals("https://i0.hdslb.com/bfs/archive/offline-sample.jpg", video.coverUrl)
                     val track = video.tracks.single()
                     assertEquals("语音转写", track.label)
                     assertTrue(video.summaryText(track).contains("[00:00] 测试转写"))
@@ -124,6 +125,7 @@ class TranscriptionTest {
                         assertTrue(runCatching { reopened.open() }.exceptionOrNull() is SubtitleUnavailable)
                         val restored = reopened.restoreTranscription(checkNotNull(reader.transcription))
                         assertEquals(video.summaryText(track), restored.summaryText(restored.tracks.single()))
+                        assertEquals(video.coverUrl, restored.coverUrl)
                         assertEquals(3, fixture.opened)
                     } finally {
                         reopened.close()

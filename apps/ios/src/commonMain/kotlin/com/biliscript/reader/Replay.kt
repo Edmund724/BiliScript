@@ -41,6 +41,7 @@ internal class Replay(
             put("bvid",bvid)
             put("aid",meta.getValue("sampleAid"))
             put("title","AI 与幻觉的讨论")
+            put("pic","//i0.hdslb.com/bfs/archive/offline-sample.jpg?source=offline#sample")
             putJsonObject("owner") { put("name","BiliScript") }
             putJsonArray("pages") {
                 addJsonObject {

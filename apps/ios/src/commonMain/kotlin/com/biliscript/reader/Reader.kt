@@ -25,7 +25,8 @@ internal data class Video(
     val author: String,
     val url: String,
     val tracks: List<Transcript>,
-    val duration: Double
+    val duration: Double,
+    val coverUrl: String = ""
 )
 internal typealias Turn = MobileChatTurn
 

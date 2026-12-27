@@ -34,6 +34,12 @@ class ChatModel(
             enableCostGuard == current.enableCostGuard
 }
 
+// 公开字幕和转写完成后都从当前 worker 会话读取同一份视频信息。
+private const val VIDEO_METADATA = """
+    title:clip.title, author:clip.author || "", url:clip.url, cover:clip.coverUrl || "",
+    duration:clip.videoDuration || 0, page:clip.pageIndex, pages:clip.pageCount
+"""
+
 internal class CoreReader(
     private val dispatcher: CoroutineDispatcher,
     private val source: ReaderSource,
@@ -218,10 +224,10 @@ internal class CoreReader(
                     loadedTracks.set("en", await reader.loadSubtitles(s.clipKey, input.english));
                 }
                 return JSON.stringify({
-                    clipKey:s.clipKey, title:clip.title, author:clip.author || "", url:clip.url,
-                    duration:clip.videoDuration || 0, body:clip.subtitleBody, en:loadedTracks.get("en")?.body,
+                    $VIDEO_METADATA,
+                    clipKey:s.clipKey, body:clip.subtitleBody, en:loadedTracks.get("en")?.body,
                     options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
-                    state:clip.subtitleFetchState, eligible:s.asrEligible, page:clip.pageIndex, pages:clip.pageCount
+                    state:clip.subtitleFetchState, eligible:s.asrEligible
                 });
             """).asObject()
             clipKey = result.string("clipKey")
@@ -257,7 +263,8 @@ internal class CoreReader(
             author = string("author"),
             url = string("url"),
             tracks = tracks,
-            duration = getValue("duration").jsonPrimitive.double
+            duration = getValue("duration").jsonPrimitive.double,
+            coverUrl = string("cover").substringBefore('?').substringBefore('#')
         )
     }
 
@@ -351,10 +358,7 @@ internal class CoreReader(
                 selectedSubtitleLang:input.selectedSubtitleLang, timestampsReliable:input.timestampsReliable,
                 subtitleFetchState:"ready", noSubtitleReason:null
             });
-            return JSON.stringify({
-                title:clip.title, author:clip.author || "", url:clip.url,
-                duration:clip.videoDuration || 0, page:clip.pageIndex, pages:clip.pageCount
-            });
+            return JSON.stringify({ $VIDEO_METADATA });
         """).asObject()
         return metadata.video(listOf(track))
     }

@@ -100,7 +100,7 @@ final class ReaderTests: XCTestCase {
         let resumed = Library(directory: folder)
         XCTAssertNil(resumed.error)
         XCTAssertEqual(resumed.readChunks(clip: "p1"), ["续传分片"])
-        _ = resumed.visit(clip: "p1", title: "离线样本", author: "测试", url: "https://example.test/1")
+        _ = resumed.visit(clip: "p1", title: "离线样本", author: "测试", url: "https://example.test/1", coverUrl: "")
         resumed.cacheTranscription(clip: "p1", data: "完整字幕")
         XCTAssertTrue(resumed.readChunks(clip: "p1").isEmpty)
         XCTAssertEqual(resumed.readChunks(clip: "p2"), ["其他分 P"])
@@ -117,7 +117,8 @@ final class ReaderTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let original = Library(directory: folder)
         let url = "https://example.test/reader"
-        _ = original.visit(clip: "part-1", title: "阅读样本", author: "测试", url: url)
+        let cover = "https://i0.hdslb.com/bfs/archive/offline-sample.jpg"
+        _ = original.visit(clip: "part-1", title: "阅读样本", author: "测试", url: url, coverUrl: cover)
         original.select(clip: "part-1", track: "en", seconds: 9.25)
         let overview = #"{"summary":"样本","chapters":[]}"#
         XCTAssertTrue(original.cacheOverview(clip: "part-1", track: "en", revision: "v1", data: overview))
@@ -131,7 +132,8 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(hidden.hasOverview)
 
         let library = Library(directory: folder)
-        let data = try XCTUnwrap(library.visit(clip: "part-1", title: "阅读样本", author: "测试", url: url))
+        XCTAssertEqual(library.videos.first?.coverUrl, cover)
+        let data = try XCTUnwrap(library.visit(clip: "part-1", title: "阅读样本", author: "测试", url: url, coverUrl: cover))
         let positions = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(data.utf8)) as? [[String: Any]])
         XCTAssertEqual(positions.first?["seconds"] as? Double, 9.25)
         library.refresh()
@@ -160,7 +162,7 @@ final class ReaderTests: XCTestCase {
         let encoded = try JSONSerialization.data(withJSONObject: rows)
         XCTAssertTrue(original.writeChatAssets(rows: String(decoding: encoded, as: UTF8.self)))
         XCTAssertTrue(original.videos.isEmpty)
-        _ = original.visit(clip: "a", title: "视频", author: "测试", url: "https://example.test/reader")
+        _ = original.visit(clip: "a", title: "视频", author: "测试", url: "https://example.test/reader", coverUrl: "")
         let restarted = Library(directory: folder)
         XCTAssertEqual(restarted.readChatAsset(key: "a"), record)
         XCTAssertFalse(restarted.writeChatAssets(rows: #"[{"key":"a","json":"partial"},{"json":"invalid"}]"#))
