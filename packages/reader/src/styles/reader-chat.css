@@ -7215,7 +7215,14 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 
 .markdown-body .biliscript-md-table-tools .biliscript-md-table-mode-group {
   --pill-track-bg: transparent;
+  --pill-indicator-glass-bg: var(--slider-thumb-bg);
+  --pill-indicator-shadow: var(--biliscript-shadow-control);
+  outline: none;
   margin-inline-end: var(--bs-gap-related);
+}
+
+#biliscript-reading-view[data-theme="dark"] .biliscript-md-table-tools .biliscript-md-table-mode-btn:is([aria-checked="true"], .is-seg-preview) {
+  --pill-active-text: var(--biliscript-reader-on-fill);
 }
 
 .markdown-body .biliscript-md-table-tools + .biliscript-md-table-scroll {
@@ -7247,6 +7254,7 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   transform: translateX(var(--pill-pad-x));
   border-radius: var(--biliscript-radius-pill);
   background: var(--pill-indicator-glass-bg);
+  box-shadow: var(--pill-indicator-shadow);
   pointer-events: none;
 }
 
