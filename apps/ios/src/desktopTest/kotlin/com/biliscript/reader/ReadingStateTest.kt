@@ -62,15 +62,14 @@ class ReadingStateTest {
     }
 
     @Test fun incompleteRefreshKeepsCompleteOverviewAndCache() = runBlocking {
-        val notes = ReadingState(archive, video).notes(en)
         val complete = Overview("""{"summary":"完整","chapters":[{"from":0,"title":"开始","summary":"说明"}]}""".asObject())
-        notes.saveOverview(complete)
+        ReadingState(archive, video).notes(en).saveOverview(complete)
         DesktopSession {}.use { host ->
             val reader = object : Reader by host.reader {
                 override suspend fun summarize(track: Transcript, emit: (String) -> Unit) =
                     Overview("""{"summary":"","summaryFailed":true,"chapters":[]}""".asObject())
             }
-            val chat = ChatState(reader, this, en, notes)
+            val chat = ChatState(reader, this, en, ReadingState(archive, video).notes(en))
             chat.summarize()
             assertEquals(complete.analysis, chat.overview?.analysis)
             assertEquals(complete.analysis, ReadingState(archive, video).notes(en).overview?.analysis)
