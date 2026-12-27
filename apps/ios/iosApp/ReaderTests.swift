@@ -22,32 +22,35 @@ final class ReaderTests: XCTestCase {
         add(attachment)
     }
 
+    func testSharedVideoLinks() {
+        let direct = "https://www.bilibili.com/video/BV1qW4y1a7fU?p=2"
+        let watchLater = "https://www.bilibili.com/list/watchlater?bvid=BV1qW4y1a7fU&p=2&share_source=copy"
+        XCTAssertEqual(VideoLink.extract(in: direct), direct)
+        XCTAssertEqual(VideoLink.extract(in: "【视频】 " + watchLater), direct)
+        XCTAssertEqual(VideoLink.extract(in: "视频 https://b23.tv/xyz。"), "https://b23.tv/xyz")
+        XCTAssertNil(VideoLink.extract(in: "https://www.bilibili.com@example.org/video/BV1qW4y1a7fU"))
+    }
+
     @MainActor
-    func testInbox() {
-        let link = "https://www.bilibili.com/video/BV1mAam6tEL8?p=2"
+    func testVideoActions() {
         app.launch()
         let field = element("video-link")
         field.tap()
-        field.typeText("Video https://www.bilibili.com/list/watchlater?bvid=BV1mAam6tEL8&p=2&share_source=copy")
-        element("打开").tap()
-        app.navigationBars.buttons.firstMatch.tap()
-        _ = element(link)
+        field.typeText("https://example.com/watch")
+        capture("视频打开方式")
+        for action in ["forward", "chat"] {
+            element(action).tap()
+            XCTAssertTrue(element("video-error").label.contains("有效的 B 站"))
+        }
         app.terminate()
         app.launch()
-        capture("收件箱")
-        element(link).tap()
-        app.navigationBars.buttons.firstMatch.tap()
-        let row = element(link)
-        row.swipeLeft()
-        let delete = app.buttons.matching(NSPredicate(format: "label IN %@", ["Delete", "删除"])).firstMatch
-        if delete.waitForExistence(timeout: 2) { delete.tap() }
-        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(element("video-link").value as? String == "https://example.com/watch")
     }
 
     @MainActor
     func testReadingAndFollowUp() {
+        app.launchArguments = ["-OfflineSample"]
         app.launch()
-        element("离线样本").tap()
         XCTAssertTrue(element("count").label.contains("69 段"))
         let search = element("search")
         search.tap()
@@ -69,9 +72,8 @@ final class ReaderTests: XCTestCase {
 
     @MainActor
     func testSwitchTrackStopAndRetry() {
-        app.launchArguments = ["-PauseFirstReply"]
+        app.launchArguments = ["-OfflineSample", "-PauseFirstReply"]
         app.launch()
-        element("离线样本").tap()
         element("en").tap()
         XCTAssertTrue(element("count").label.contains("51 段"))
         element("cue-1").tap()

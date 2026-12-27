@@ -3,7 +3,6 @@ package com.biliscript.reader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,8 +19,9 @@ import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
-private class AppleSession(link: String?) {
-    val logo = Image.makeFromEncoded(sampleBytes("logo.png")).toComposeImageBitmap()
+class VideoSession(link: String?) {
+    private val scope = MainScope()
+    private var video: Video? = null
     private val source = if (link != null) PublicVideo(link) else Replay(
         asset = { sampleBytes(it).decodeToString(throwOnInvalidSequence = true) },
         nextFrame = if ("-PauseFirstReply" in NSProcessInfo.processInfo.arguments) {
@@ -31,12 +31,41 @@ private class AppleSession(link: String?) {
         }
     )
     private val thread = newSingleThreadContext("BiliScript-QuickJS")
-    val reader = CoreReader(thread, source, ::installAppleBindings)
+    private val reader = CoreReader(thread, source, ::installAppleBindings)
+
+    // 分享和对话复用同一次解析。只转发时不初始化 Compose 渲染器。
+    fun prepare(completion: (String?, String?) -> Unit) {
+        scope.launch {
+            val clip = try {
+                reader.open()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SubtitleUnavailable) {
+                completion(null, e.message)
+                return@launch
+            } catch (_: Exception) {
+                completion(null, "无法读取视频，请检查链接或网络后重试。")
+                return@launch
+            }
+            video = clip
+            completion(clip.summaryText(clip.tracks.first()), null)
+        }
+    }
+
+    fun configure(model: ChatModel?) {
+        if (source is PublicVideo) source.model = model
+    }
+
+    fun stop() {
+        if (source is Replay) close() else reader.stop()
+    }
 
     fun close() {
+        if (!scope.isActive) return
+        scope.cancel()
         reader.stop()
         if (source is PublicVideo) source.close()
-        // 视图销毁时组合的协程域已经取消。先在引擎线程释放 QuickJS，再关闭线程。
+        // 先在引擎线程释放 QuickJS，再关闭线程。
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 reader.close()
@@ -45,19 +74,13 @@ private class AppleSession(link: String?) {
             }
         }
     }
-}
 
-fun readerViewController(link: String?): UIViewController = ComposeUIViewController {
-    val opened = remember { runCatching { AppleSession(link) } }
-    val session = opened.getOrNull()
-    if (session == null) {
-        Text("无法启动阅读器，请重新打包应用资源。\n" + opened.exceptionOrNull()?.message)
-    } else {
-        DisposableEffect(session) { onDispose { session.close() } }
+    fun readerViewController(): UIViewController = ComposeUIViewController {
+        val logo = remember { Image.makeFromEncoded(sampleBytes("logo.png")).toComposeImageBitmap() }
         val controller = LocalUIViewController.current
         var sharing by remember { mutableStateOf(false) }
         Box {
-            ReaderApp(session.reader, FontFamily.Default, session.logo) { text ->
+            ReaderApp(reader, FontFamily.Default, logo, video) { text ->
                 if (!sharing && controller.presentedViewController == null) {
                     val sheet = UIActivityViewController(listOf(text), applicationActivities = null)
                     sheet.popoverPresentationController?.sourceView = controller.view

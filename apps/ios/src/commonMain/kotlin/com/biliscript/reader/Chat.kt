@@ -20,7 +20,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 
 internal class ChatState(
-    private val reader: Reader,
+    val reader: Reader,
     private val scope: CoroutineScope,
     val track: Transcript
 ) {
@@ -59,7 +59,8 @@ internal class ChatState(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = "读取回答失败，请重试。\n" + e.message
+                error = if (reader.sample) "读取回答失败，请重试。\n" + e.message
+                    else "回答失败，请检查网络和模型设置后重试。"
                 turns[row] = turns[row].copy(stopped = true)
             } finally {
                 events.close()
@@ -74,20 +75,28 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
     LaunchedEffect(scroll.maxValue,track) { scroll.scrollTo(scroll.maxValue) }
     Column(modifier.fillMaxHeight().background(Color(0xfff8faff)).padding(horizontal = if (compact) 16.dp else 24.dp)) {
         Row(Modifier.height(if (compact) 56.dp else 76.dp).fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-            Text(if (track.code == "zh") "中文字幕" else "英文字幕",Modifier.weight(1f),fontSize = 19.sp,fontWeight = FontWeight.Bold)
+            Text(track.label + "字幕",Modifier.weight(1f),fontSize = 19.sp,fontWeight = FontWeight.Bold)
             if (busy || !compact) {
                 Text(if (busy) "接收中…" else "离线样本",Modifier.testTag("state"),
                     color = if (busy) blue else muted,fontSize = 13.sp)
             }
         }
+        if (!reader.configured) {
+            Text("点右上角「模型」配置对话服务。你也可以切到字幕页阅读或分享。", color = muted)
+            return@Column
+        }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            if (turns.isEmpty()) {
+            if (turns.isEmpty() && reader.sample) {
                 Text("输入关键词查找原文，或查看所选字幕的上下文。回答来自离线样本。",color = muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Action("查找 AI","example",true) { ask("查找 AI",selected) }
                     val example = if (track.code == "zh") "幻觉" else "hallucination"
                     Action("查找 " + example,"topic",true) { ask(example,selected) }
                 }
+            }
+            if (turns.isEmpty() && !reader.sample) {
+                Text("发送问题时，会将当前语言的字幕和对话发送给你配置的模型服务。", color = muted)
+                Action("总结视频", "summarize", true) { ask("请总结这个视频，标出关键时间点。", selected) }
             }
             turns.forEachIndexed { i,turn ->
                 Text(turn.question,Modifier.align(Alignment.End).background(tint,radius)
@@ -115,7 +124,8 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
         }
         Row(Modifier.fillMaxWidth().background(Color.White,radius).border(1.dp,stroke,radius)
             .padding(start = 16.dp,top = 8.dp,bottom = 8.dp,end = 8.dp),verticalAlignment = Alignment.CenterVertically) {
-            Input(draft,"输入字幕关键词",Modifier.weight(1f).testTag("question")) { ask(draft.text.toString(),selected) }
+            Input(draft, if (reader.sample) "输入字幕关键词" else "针对视频提问",
+                Modifier.weight(1f).testTag("question")) { ask(draft.text.toString(),selected) }
             Spacer(Modifier.width(8.dp))
             if (busy) Action("停止","stop",true,primary = true) { stop() }
             else Action("发送","send",draft.text.isNotBlank(),primary = true) { ask(draft.text.toString(),selected) }

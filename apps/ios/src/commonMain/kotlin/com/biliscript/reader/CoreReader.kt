@@ -12,10 +12,13 @@ import kotlin.time.TimeSource
 
 internal interface ReaderSource {
     val link: String
+    val model: ChatModel?
     val idle: Boolean
     fun loadSource(): String
     fun bind(js: QuickJs)
 }
+
+class ChatModel(val baseUrl: String, val name: String, internal val apiKey: String)
 
 internal class CoreReader(
     private val dispatcher: CoroutineDispatcher,
@@ -23,6 +26,7 @@ internal class CoreReader(
     private val platform: (QuickJs) -> Unit
 ) : Reader {
     override val sample get() = source is Replay
+    override val configured get() = source.model != null
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
     private val storage = MemoryStorage()
@@ -106,10 +110,12 @@ internal class CoreReader(
                 const s = await reader.prepareOpen(input.link);
                 reader.finishOpen(s.clipKey);
                 const {clip} = s;
+                globalThis.session = s;
+                globalThis.conversations = new Map();
+                globalThis.loadedTracks = new Map();
                 if (input.english) {
-                    globalThis.session = s;
                     globalThis.english = (await reader.loadSubtitles(s.clipKey, input.english)).body;
-                    globalThis.conversation = {zh: __winterUuid(), en: __winterUuid()};
+                    loadedTracks.set("en", {body:english, language:"en"});
                 }
                 return JSON.stringify({
                     clipKey:s.clipKey, title:clip.title, author:clip.author || "", url:clip.url,
@@ -155,7 +161,8 @@ internal class CoreReader(
             val payload = buildJsonObject { put("clipKey", clipKey); put("id", id) }
             val result = evaluate(payload, """
                 const track = await biliscriptCore.reader.loadSubtitles(input.clipKey, input.id);
-                return JSON.stringify(track);
+                loadedTracks.set(input.id, track);
+                return JSON.stringify({body:track.body});
             """).asObject()
             result.getValue("body").cues().also { check(it.isNotEmpty()) }
         }
@@ -172,9 +179,11 @@ internal class CoreReader(
                     request++
                     receive = emit
                     finished = false
-                    check(source is Replay)
-                    source.prepare(question,track,index)
+                    val model = checkNotNull(source.model)
+                    if (source is Replay) source.prepare(question, track, index)
                     val status = evaluate(buildJsonObject {
+                        put("baseUrl", model.baseUrl)
+                        put("model", model.name)
                         put("requestId", "ask-" + request)
                         put("question", question)
                         put("track", track.code)
@@ -186,12 +195,13 @@ internal class CoreReader(
                         }
                     }, """
                         const {clipKey, clip} = session;
+                        if (!conversations.has(input.track)) conversations.set(input.track, __winterUuid());
                         const task = {
-                            kind:"chat", requestId:input.requestId, clipKey, conversationId:conversation[input.track],
+                            kind:"chat", requestId:input.requestId, clipKey, conversationId:conversations.get(input.track),
                             messages:[...input.history,{role:"user",content:input.question}]
                         };
                         const config = {
-                            provider:{baseUrl:"https://service.test/v1", model:"fixture-model", apiKey:"fixture", protocol:"openai"},
+                            provider:{baseUrl:input.baseUrl, model:input.model, apiKey:"native", protocol:"openai"},
                             settings:{summaryIncludeDanmaku:false,autoGenerateQuestions:false}, searchProviders:[]
                         };
                         let stopped = false;
@@ -202,7 +212,9 @@ internal class CoreReader(
                             }
                         });
                         try {
-                            const selected = input.track === "en" ? {...clip, subtitleBody:english} : clip;
+                            const track = loadedTracks.get(input.track);
+                            const selected = track ? {...clip, subtitleBody:track.body,
+                                selectedSubtitleId:input.track, selectedSubtitleLang:track.language} : clip;
                             await biliscriptCore.generate(task, selected, config);
                             return stopped ? "stopped" : "done";
                         } catch (e) {
@@ -219,6 +231,7 @@ internal class CoreReader(
         } finally {
             receive = null
             active.value = null
+            input = ""
         }
     }
 

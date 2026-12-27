@@ -40,11 +40,15 @@ internal val radius = RoundedCornerShape(10.dp)
 internal val numbers = TextStyle(fontFeatureSettings = "tnum")
 
 @Composable
-internal fun ReaderApp(reader: Reader, font: FontFamily, logo: ImageBitmap, share: ((String) -> Unit)? = null) {
-    var video by remember { mutableStateOf<Video?>(null) }
+internal fun ReaderApp(
+    reader: Reader, font: FontFamily, logo: ImageBitmap,
+    initial: Video? = null, share: ((String) -> Unit)? = null
+) {
+    var video by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(reader, attempt) {
+        if (video != null) return@LaunchedEffect
         error = null
         try {
             video = reader.open()
@@ -87,17 +91,17 @@ private fun Workspace(reader: Reader, video: Video, logo: ImageBitmap, share: ((
     val shown = remember(track,query) { track.cues.matching(query) }
     var selected by remember(track,query) { mutableIntStateOf(shown.firstOrNull()?.index ?: 0) }
     val scope = rememberCoroutineScope()
-    val chats = remember(video, reader) { video.tracks.map { ChatState(reader,scope,it) } }
-    val chat = chats[language]
+    val chats = remember(video, reader) { mutableMapOf<String, ChatState>() }
+    val chat = chats.getOrPut(track.code) { ChatState(reader, scope, track) }
     val list = key(track,query) { rememberLazyListState() }
     val focus = LocalFocusManager.current
-    var showChat by remember { mutableStateOf(false) }
+    var showChat by remember { mutableStateOf(!reader.sample) }
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag("workspace")) {
         val compact = maxWidth < 820.dp || !reader.sample
         Column(Modifier.fillMaxSize()) {
             ReaderHeader(video.title, logo, compact, reader.sample)
-            if (compact && reader.sample) {
+            if (compact) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     listOf("字幕",if (chat.busy) "对话 · 接收中" else "对话").forEachIndexed { i, label ->
                         val active = showChat == (i == 1)

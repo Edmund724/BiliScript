@@ -34,6 +34,7 @@ internal fun JsonElement.cues() = jsonArray.map { element ->
 
 internal interface Reader {
     val sample: Boolean
+    val configured: Boolean
     suspend fun open(): Video
     suspend fun loadTrack(id: String): List<Cue>
     suspend fun ask(

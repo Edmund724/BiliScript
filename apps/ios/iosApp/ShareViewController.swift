@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -16,14 +17,14 @@ final class ShareViewController: UIViewController {
                         let value = try? await provider.loadItem(forTypeIdentifier: type.identifier, options: nil)
                         let text = (value as? URL)?.absoluteString ?? (value as? String)
                             ?? (value as? Data).flatMap { String(data: $0, encoding: .utf8) }
-                        if let text, let link = InboxEntry.videoLink(in: text) {
-                            save(link)
+                        if let text, let link = VideoLink.extract(in: text) {
+                            showVideo(link)
                             return
                         }
                     }
                 }
-                if let text = item.attributedContentText?.string, let link = InboxEntry.videoLink(in: text) {
-                    save(link)
+                if let text = item.attributedContentText?.string, let link = VideoLink.extract(in: text) {
+                    showVideo(link)
                     return
                 }
             }
@@ -31,13 +32,16 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    private func save(_ link: String) {
-        do {
-            _ = try Inbox().save(link)
-            finish("已存入 BiliScript 收件箱", message: "打开 BiliScript 即可读取字幕。")
-        } catch {
-            finish("保存失败", message: "请复制链接，在 BiliScript 中粘贴后重试。")
+    private func showVideo(_ link: String) {
+        let content = VideoHome(sharedLink: link) { [weak self] in
+            self?.extensionContext?.completeRequest(returningItems: nil)
         }
+        let host = UIHostingController(rootView: content)
+        addChild(host)
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
     }
 
     private func finish(_ title: String, message: String) {
