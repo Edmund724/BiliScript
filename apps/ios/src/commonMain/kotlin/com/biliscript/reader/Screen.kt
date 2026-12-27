@@ -42,7 +42,8 @@ internal val numbers = TextStyle(fontFeatureSettings = "tnum")
 @Composable
 internal fun ReaderApp(
     reader: Reader, font: FontFamily, logo: ImageBitmap,
-    initial: Video? = null, reading: ReadingState? = null, share: ((String) -> Unit)? = null
+    initial: Video? = null, reading: ReadingState? = null,
+    export: (suspend (Transcript, String) -> Unit)? = null, share: ((String) -> Unit)? = null
 ) {
     var video by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -72,7 +73,7 @@ internal fun ReaderApp(
                         if (error != null) TextButton(onClick = { attempt++ }) { Text("重试") }
                     }
                 } else {
-                    Workspace(reader, clip, logo, share, reading)
+                    Workspace(reader, clip, logo, share, reading, export)
                 }
             }
         }
@@ -85,11 +86,14 @@ private enum class Page(val tag: String, val label: String) {
 
 @Composable
 private fun Workspace(
-    reader: Reader, video: Video, logo: ImageBitmap, share: ((String) -> Unit)?, reading: ReadingState?
+    reader: Reader, video: Video, logo: ImageBitmap, share: ((String) -> Unit)?, reading: ReadingState?,
+    export: (suspend (Transcript, String) -> Unit)?
 ) {
     var language by remember { mutableIntStateOf(0) }
     val tracks = remember(video) { video.tracks.toMutableStateList() }
     var loading by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportFailed by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val track = tracks[language]
     val search = remember(track) { TextFieldState() }
@@ -163,21 +167,54 @@ private fun Workspace(
             Row(Modifier.weight(1f)) {
                 if (!compact || page == Page.Captions) {
                     Column(Modifier.weight(0.56f).fillMaxHeight().padding(horizontal = if (compact) 16.dp else 24.dp)) {
-                        TrackSelector(video, track, compact, enabled = !chat.generating && !loading) { index ->
+                        TrackSelector(video, track, compact, enabled = !chat.generating && !loading && !exporting) { index ->
+                            exportFailed = false
                             scope.launch(start = CoroutineStart.UNDISPATCHED) { switchTrack(index) }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Search(search, shown.size, Modifier.weight(1f))
+                            if (export != null) {
+                                var expanded by remember { mutableStateOf(false) }
+                                Box {
+                                    TextButton(enabled = !chat.generating && !loading && !exporting,
+                                        modifier = Modifier.testTag("export"), onClick = {
+                                            focus.clearFocus()
+                                            expanded = true
+                                        }) { Text(if (exporting) "导出中" else "导出") }
+                                    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                                        for (format in listOf("srt", "vtt", "txt")) {
+                                            DropdownMenuItem(text = { Text(format.uppercase()) },
+                                                modifier = Modifier.testTag("export-" + format), onClick = {
+                                                    expanded = false
+                                                    exportFailed = false
+                                                    exporting = true
+                                                    scope.launch {
+                                                        try {
+                                                            export(track, format)
+                                                        } catch (e: CancellationException) {
+                                                            throw e
+                                                        } catch (_: Exception) {
+                                                            exportFailed = true
+                                                        } finally {
+                                                            exporting = false
+                                                        }
+                                                    }
+                                                })
+                                        }
+                                    }
+                                }
+                            }
                             if (share != null && track.cues.any { it.text.isNotBlank() }) {
                                 Spacer(Modifier.width(10.dp))
                                 Text("发给 AI", Modifier.testTag("share").clip(radius).background(tint)
-                                    .clickable(role = Role.Button) {
+                                    .clickable(enabled = !exporting && !loading, role = Role.Button) {
                                         focus.clearFocus()
                                         share(video.summaryText(track))
                                     }.padding(horizontal = 12.dp, vertical = 10.dp),
                                     color = blue, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                             }
                         }
+                        if (exportFailed) Text("导出字幕失败，请重试。", color = MaterialTheme.colorScheme.error)
                         if (shown.isEmpty()) {
                             Text("没有匹配的字幕，试试其他关键词。",Modifier.padding(top = 24.dp),color = muted)
                         }

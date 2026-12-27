@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
+
 package com.biliscript.reader
 
 import androidx.compose.foundation.background
@@ -11,9 +13,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.uikit.LocalUIViewController
 import androidx.compose.ui.window.ComposeUIViewController
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.*
 import org.jetbrains.skia.Image
-import platform.Foundation.NSProcessInfo
+import platform.Foundation.*
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
@@ -80,15 +84,38 @@ class VideoSession(link: String?) {
         val logo = remember { Image.makeFromEncoded(sampleBytes("logo.png")).toComposeImageBitmap() }
         val controller = LocalUIViewController.current
         var sharing by remember { mutableStateOf(false) }
+        fun present(item: Any, cleanup: () -> Unit = {}) {
+            check(!sharing && controller.presentedViewController == null && controller.view.window != null)
+            val sheet = UIActivityViewController(listOf(item), applicationActivities = null)
+            sheet.popoverPresentationController?.sourceView = controller.view
+            sheet.completionWithItemsHandler = { _, _, _, _ ->
+                cleanup()
+                sharing = false
+            }
+            sharing = true
+            controller.presentViewController(sheet, animated = true, completion = null)
+        }
         Box {
-            ReaderApp(reader, FontFamily.Default, logo, video, reading) { text ->
-                if (!sharing && controller.presentedViewController == null) {
-                    val sheet = UIActivityViewController(listOf(text), applicationActivities = null)
-                    sheet.popoverPresentationController?.sourceView = controller.view
-                    sheet.completionWithItemsHandler = { _, _, _, _ -> sharing = false }
-                    sharing = true
-                    controller.presentViewController(sheet, animated = true, completion = null)
+            ReaderApp(reader, FontFamily.Default, logo, video, reading, export = { track, format ->
+                val file = reader.subtitleFile(track, format)
+                val manager = NSFileManager.defaultManager
+                val directory = checkNotNull(manager.temporaryDirectory.URLByAppendingPathComponent(NSUUID().UUIDString))
+                val url = checkNotNull(directory.URLByAppendingPathComponent(file.name))
+                fun remove() { manager.removeItemAtURL(directory, error = null) }
+                try {
+                    withContext(Dispatchers.Default) {
+                        check(manager.createDirectoryAtURL(directory, false, null, null))
+                        val bytes = file.text.encodeToByteArray()
+                        val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
+                        check(data.writeToURL(url, atomically = true))
+                    }
+                    present(url, ::remove)
+                } catch (e: Exception) {
+                    remove()
+                    throw e
                 }
+            }) { text ->
+                if (!sharing && controller.presentedViewController == null && controller.view.window != null) present(text)
             }
             // iOS 27 会把关闭分享面板的点击传给底层，遮住阅读器以免误选字幕。
             if (sharing) {

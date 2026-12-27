@@ -6,6 +6,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EngineTest {
+    @Test fun exportFullTrackUsingWorkerFormats() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            for (track in host.reader.open().tracks) {
+                for (format in listOf("srt", "vtt", "txt")) {
+                    val file = host.reader.subtitleFile(track, format)
+                    assertTrue(file.name.endsWith("." + format))
+                    assertTrue(file.text.contains(track.cues.first().text))
+                    assertTrue(file.text.endsWith(track.cues.last().text.trim()))
+                    if (format == "txt") {
+                        assertEquals(track.cues.size, file.text.lines().size)
+                    } else {
+                        assertEquals(track.cues.size, file.text.lines().count { " --> " in it })
+                        assertTrue(file.text.startsWith(if (format == "vtt") "WEBVTT\n\n" else "1\n"))
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun overviewUsesSelectedTrackAndFeedsChapterContextToChat() = runBlocking {
         withTimeout(30000) {
             DesktopSession { yield() }.use { host ->

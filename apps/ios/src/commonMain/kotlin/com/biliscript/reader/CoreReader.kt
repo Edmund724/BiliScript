@@ -20,6 +20,8 @@ internal interface ReaderSource {
 
 class ChatModel(val baseUrl: String, val name: String, internal val apiKey: String)
 
+internal data class SubtitleFile(val name: String, val text: String)
+
 internal class CoreReader(
     private val dispatcher: CoroutineDispatcher,
     private val source: ReaderSource,
@@ -159,6 +161,32 @@ internal class CoreReader(
                 return JSON.stringify({body:track.body});
             """).asObject()
             result.getValue("body").cues().also { check(it.isNotEmpty()) }
+        }
+    }
+
+    suspend fun subtitleFile(track: Transcript, extension: String): SubtitleFile = mutex.withLock {
+        require(extension in listOf("srt", "vtt", "txt"))
+        withContext(dispatcher) {
+            val input = buildJsonObject {
+                put("track", track.code)
+                put("extension", extension)
+            }
+            val file = evaluate(input, """
+                const {clip} = session;
+                const track = loadedTracks.get(input.track);
+                const body = track ? track.body : clip.subtitleBody;
+                const language = track?.language || clip.selectedSubtitleLang || input.track;
+                const name = biliscriptCore.subtitleFileName({
+                    site:clip.site, title:clip.title, bvid:clip.bvid, uploadDate:clip.uploadDate || "",
+                    extension:input.extension, language, includeDateInFilename:true
+                });
+                const text = biliscriptCore.renderSubtitleBatch({
+                    extension:input.extension, body, offset:0, includeTimestampInBody:true
+                });
+                return JSON.stringify({name, text});
+            """).asObject()
+            output = null
+            SubtitleFile(file.string("name"), file.string("text").also { check(it.isNotBlank()) })
         }
     }
 
