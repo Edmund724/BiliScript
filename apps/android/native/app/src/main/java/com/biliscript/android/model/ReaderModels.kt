@@ -1,8 +1,8 @@
 package com.biliscript.android.model
 
-import com.biliscript.mobile.chat.ChatSearchSourceItem
-import com.biliscript.mobile.chat.ChatToolStep
-import com.biliscript.mobile.chat.ChatProgress
+import com.biliscript.mobile.reader.OverviewContent
+import com.biliscript.mobile.chat.ChatFrame
+import com.biliscript.mobile.chat.OverviewFrame
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.ReaderEvent
 import com.biliscript.mobile.reader.HighlightItem
@@ -181,60 +181,38 @@ internal data class VideoClip(
                 noSubtitleReason = json.optNullableString("noSubtitleReason"),
                 subtitleTracks = SubtitleTrack.listFromJsonArray(tracksArray),
                 subtitleBody = SubtitleCue.listFromJsonArray(json.optJSONArray("subtitleBody")),
-                chapters = OverviewChapter.listFromJsonArray(json.optJSONArray("chapters")),
+                chapters = readOverviewChapters(json.optJSONArray("chapters")),
                 rawClipJson = json
             )
         }
     }
 }
 
-internal enum class SubtitleTaskKind(val wire: String) {
-    ASR("asr")
-}
+internal typealias SubtitleTaskKind = com.biliscript.mobile.reader.SubtitleTaskKind
+internal typealias ActiveTaskItem = com.biliscript.mobile.reader.ActiveTaskItem
+internal typealias OverviewChapter = com.biliscript.mobile.reader.OverviewChapter
 
-@Immutable
-internal data class ActiveTaskItem(
-    val requestId: String,
-    val kind: String,
-    val progress: String = "",
-    override val partialText: String = "",
-    val partialChapters: List<OverviewChapter> = emptyList(),
-    val hasConclusion: Boolean = false,
-    override val partialThinking: String = "",
-    val conversationId: String? = null,
-    override val partialToolSteps: List<ChatToolStep> = emptyList(),
-    val chatNotice: String? = null,
-    val processStartedAtMs: Long? = null,
-    val processElapsedMs: Long? = null,
-    val fraction: Double? = null
-) : ChatProgress {
-    val subtitleKind: SubtitleTaskKind?
-        get() = SubtitleTaskKind.entries.firstOrNull { it.wire == kind }
+internal fun readActiveTask(json: JSONObject): ActiveTaskItem = ActiveTaskItem(
+    requestId = json.optStringOrDefault("requestId", ""),
+    kind = json.optStringOrDefault("kind", ""),
+    progress = json.optStringOrDefault("progress", ""),
+    partialText = json.optStringOrDefault("partialText", ""),
+    partialChapters = readOverviewChapters(json.optJSONArray("partialChapters")),
+    hasConclusion = json.optBoolean("hasConclusion"),
+    partialThinking = json.optStringOrDefault("partialThinking", ""),
+    conversationId = json.optNullableString("conversationId"),
+    chatNotice = json.optNullableString("chatNotice"),
+    processStartedAtMs = json.optLong("processStartedAtMs", -1L).takeIf { it >= 0 },
+    processElapsedMs = json.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
+    partialToolSteps = readToolSteps(json.optJSONArray("partialToolSteps")),
+    fraction = json.optDoubleOrNull("fraction")?.takeIf { it.isFinite() }
+)
 
-    companion object {
-        fun fromJson(json: JSONObject): ActiveTaskItem = ActiveTaskItem(
-            requestId = json.optStringOrDefault("requestId", ""),
-            kind = json.optStringOrDefault("kind", ""),
-            progress = json.optStringOrDefault("progress", ""),
-            partialText = json.optStringOrDefault("partialText", ""),
-            partialChapters = OverviewChapter.listFromJsonArray(json.optJSONArray("partialChapters")),
-            hasConclusion = json.optBoolean("hasConclusion"),
-            partialThinking = json.optStringOrDefault("partialThinking", ""),
-            conversationId = json.optNullableString("conversationId"),
-            chatNotice = json.optNullableString("chatNotice"),
-            processStartedAtMs = json.optLong("processStartedAtMs", -1L).takeIf { it >= 0 },
-            processElapsedMs = json.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
-            partialToolSteps = readToolSteps(json.optJSONArray("partialToolSteps")),
-            fraction = json.optDoubleOrNull("fraction")?.takeIf { it.isFinite() }
-        )
-
-        fun listFromJsonArray(array: JSONArray?): List<ActiveTaskItem> {
-            if (array == null) return emptyList()
-            return buildList(array.length()) {
-                for (index in 0 until array.length()) {
-                    array.optJSONObject(index)?.let { add(fromJson(it)) }
-                }
-            }
+private fun readActiveTasks(array: JSONArray?): List<ActiveTaskItem> {
+    if (array == null) return emptyList()
+    return buildList(array.length()) {
+        for (index in 0 until array.length()) {
+            array.optJSONObject(index)?.let { add(readActiveTask(it)) }
         }
     }
 }
@@ -266,45 +244,35 @@ private fun readHighlights(array: JSONArray?): List<HighlightItem> {
     }
 }
 
-@Immutable
-internal data class OverviewChapter(
-    val title: String,
-    val timeSec: Double,
-    val summary: String = "",
-    val toSec: Double? = null
-) {
-    companion object {
-        fun listFromJsonArray(array: JSONArray?) = buildList {
-            if (array == null) return@buildList
-            for (index in 0 until array.length()) {
-                array.optJSONObject(index)?.let { add(fromJson(it)) }
-            }
-        }
-
-        fun fromJson(json: JSONObject): OverviewChapter = OverviewChapter(
-            title = json.optStringOrDefault("title", ""),
-            timeSec = json.optDoubleOrNull("from")
-                ?: json.optDoubleOrNull("timeSec")
-                ?: json.optDoubleOrNull("timestampSeconds")
-                ?: 0.0,
-            summary = json.optStringOrDefault("summary", ""),
-            toSec = json.optDoubleOrNull("to")
-        )
+private fun readOverviewChapters(array: JSONArray?) = buildList {
+    if (array == null) return@buildList
+    for (index in 0 until array.length()) {
+        array.optJSONObject(index)?.let { add(readChapter(it)) }
     }
 }
 
+private fun readChapter(json: JSONObject): OverviewChapter = OverviewChapter(
+    title = json.optStringOrDefault("title", ""),
+    timeSec = json.optDoubleOrNull("from")
+        ?: json.optDoubleOrNull("timeSec")
+        ?: json.optDoubleOrNull("timestampSeconds")
+        ?: 0.0,
+    summary = json.optStringOrDefault("summary", ""),
+    toSec = json.optDoubleOrNull("to")
+)
+
 @Immutable
 internal data class OverviewAnalysisModel(
-    val summary: String,
-    val chapters: List<OverviewChapter> = emptyList(),
-    val communitySupplement: List<String> = emptyList(),
+    override val summary: String,
+    override val chapters: List<OverviewChapter> = emptyList(),
+    override val communitySupplement: List<String> = emptyList(),
     val rawJson: JSONObject = JSONObject(),
-    val questions: List<String> = emptyList(),
-    val hasConclusion: Boolean = false
-) {
+    override val questions: List<String> = emptyList(),
+    override val hasConclusion: Boolean = false
+) : OverviewContent {
     companion object {
         fun fromJson(json: JSONObject): OverviewAnalysisModel {
-            val chapters = OverviewChapter.listFromJsonArray(json.optJSONArray("chapters"))
+            val chapters = readOverviewChapters(json.optJSONArray("chapters"))
             val supplementArray = json.optJSONArray("communitySupplement")
             val supplement = buildList {
                 if (supplementArray != null) {
@@ -365,7 +333,7 @@ internal data class ReaderSnapshotModel(
                 highlights = unchanged("highlights")?.highlights
                     ?: readHighlights(snapshot.optJSONArray("highlights")),
                 activeTasks = unchanged("activeTasks")?.activeTasks
-                    ?: ActiveTaskItem.listFromJsonArray(snapshot.optJSONArray("activeTasks"))
+                    ?: readActiveTasks(snapshot.optJSONArray("activeTasks"))
             )
         }
 
@@ -604,12 +572,10 @@ internal sealed interface ReaderUiEvent {
     @Immutable
     data class OverviewDelta(
         override val clipKey: String,
-        override val requestId: String,
-        val text: String,
-        val reset: Boolean,
-        val chapter: OverviewChapter? = null,
-        val hasConclusion: Boolean = false
-    ) : ReaderUiEvent
+        val frame: OverviewFrame
+    ) : ReaderUiEvent {
+        override val requestId get() = frame.requestId
+    }
 
     @Immutable
     data class OverviewReady(
@@ -621,19 +587,10 @@ internal sealed interface ReaderUiEvent {
     @Immutable
     data class ChatStream(
         override val clipKey: String,
-        override val requestId: String,
-        val conversationId: String,
-        val eventType: String,
-        val data: String = "",
-        val toolName: String? = null,
-        val toolQuery: String? = null,
-        val code: String? = null,
-        val toolId: String? = null,
-        val toolStatus: String? = null,
-        val processStartedAtMs: Long? = null,
-        val processElapsedMs: Long? = null,
-        val toolSources: List<ChatSearchSourceItem> = emptyList()
-    ) : ReaderUiEvent
+        val frame: ChatFrame
+    ) : ReaderUiEvent {
+        override val requestId get() = frame.requestId
+    }
 
     @Immutable
     data class Cancelled(
@@ -694,11 +651,13 @@ internal sealed interface ReaderUiEvent {
                 }
                 "overview-delta" -> OverviewDelta(
                     clipKey = clipKey,
-                    requestId = requestId,
-                    text = payload.optStringOrDefault("text", ""),
-                    reset = payload.optBoolean("reset"),
-                    chapter = payload.optJSONObject("chapter")?.let(OverviewChapter::fromJson),
-                    hasConclusion = payload.optBoolean("hasConclusion")
+                    frame = OverviewFrame(
+                        requestId = requestId,
+                        text = payload.optStringOrDefault("text", ""),
+                        reset = payload.optBoolean("reset"),
+                        chapter = payload.optJSONObject("chapter")?.let(::readChapter),
+                        hasConclusion = payload.optBoolean("hasConclusion")
+                    )
                 )
                 "overview-ready" -> {
                     val analysisJson = payload.optJSONObject("analysis") ?: JSONObject()
@@ -713,18 +672,20 @@ internal sealed interface ReaderUiEvent {
                     val args = stream.optJSONObject("args")
                     ChatStream(
                         clipKey = clipKey,
-                        requestId = requestId,
-                        conversationId = payload.optStringOrDefault("conversationId", ""),
-                        processStartedAtMs = payload.optLong("processStartedAtMs", -1L).takeIf { it >= 0 },
-                        processElapsedMs = payload.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
-                        eventType = stream.optStringOrDefault("type", ""),
-                        data = stream.optStringOrDefault("data", ""),
-                        toolName = stream.optNullableString("name"),
-                        toolQuery = args?.optNullableString("query") ?: stream.optNullableString("query"),
-                        code = stream.optNullableString("code"),
-                        toolId = stream.optNullableString("id"),
-                        toolStatus = stream.optNullableString("status"),
-                        toolSources = readChatSources(stream.optJSONArray("sources"))
+                        frame = ChatFrame(
+                            requestId = requestId,
+                            conversationId = payload.optStringOrDefault("conversationId", ""),
+                            processStartedAtMs = payload.optLong("processStartedAtMs", -1L).takeIf { it >= 0 },
+                            processElapsedMs = payload.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
+                            eventType = stream.optStringOrDefault("type", ""),
+                            data = stream.optStringOrDefault("data", ""),
+                            toolName = stream.optNullableString("name"),
+                            toolQuery = args?.optNullableString("query") ?: stream.optNullableString("query"),
+                            code = stream.optNullableString("code"),
+                            toolId = stream.optNullableString("id"),
+                            toolStatus = stream.optNullableString("status"),
+                            toolSources = readChatSources(stream.optJSONArray("sources"))
+                        )
                     )
                 }
                 "cancelled" -> Cancelled(clipKey = clipKey, requestId = requestId)

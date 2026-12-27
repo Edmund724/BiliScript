@@ -23,7 +23,7 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.chat.ReaderDrafts
 import com.biliscript.android.ui.chat.ChatModelChoice
-import com.biliscript.android.ui.chat.GenerationStream
+import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.android.ui.chat.ChatSessionEngine
 import com.biliscript.android.ui.chat.ChatTarget
 import com.biliscript.android.ui.chat.ChatTurn
@@ -1193,7 +1193,7 @@ internal class ReaderWorkspaceController(
                 showTranslatedSubtitles = true
                 translationError = null
             }
-            is ReaderUiEvent.OverviewDelta -> return overviewPreview.appendOverview(event)
+            is ReaderUiEvent.OverviewDelta -> return overviewPreview.appendOverview(event.frame)
             is ReaderUiEvent.OverviewReady -> {
                 if (overviewStream.value?.let { it.requestId != event.requestId } == true) return
                 overviewPreview.flush()
@@ -1204,10 +1204,10 @@ internal class ReaderWorkspaceController(
                 taskLedger.complete(TaskKind.Overview, event.requestId)
             }
             is ReaderUiEvent.ChatStream -> {
-                if (session.isNewConversation || (event.conversationId.isNotBlank() &&
-                        session.conversationId.isNotBlank() && event.conversationId != session.conversationId)) return
-                if (event.eventType != "done") {
-                    chat.preview.acceptChat(event) { _, query ->
+                if (session.isNewConversation || (event.frame.conversationId.isNotBlank() &&
+                        session.conversationId.isNotBlank() && event.frame.conversationId != session.conversationId)) return
+                if (event.frame.eventType != "done") {
+                    chat.preview.acceptChat(event.frame) { _, query ->
                         query?.let { "正在检索：$it" } ?: "正在查询资料"
                     }
                     return
@@ -1215,7 +1215,7 @@ internal class ReaderWorkspaceController(
                 if (chatStream.value?.let { it.requestId != event.requestId } == true) return
                 chat.complete()
                 taskLedger.complete(TaskKind.Chat, event.requestId)
-                val convId = event.conversationId.ifBlank { session.conversationId }
+                val convId = event.frame.conversationId.ifBlank { session.conversationId }
                 if (convId.isNotBlank()) {
                     session = session.copy(conversationId = convId, isNewConversation = false)
                     lastConversationLoadKey = Triple(clipKey, convId, false)

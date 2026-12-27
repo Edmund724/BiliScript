@@ -1,5 +1,6 @@
 package com.biliscript.android
 
+import com.biliscript.android.model.readActiveTask
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,7 +13,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.mobile.chat.ChatToolStep
 import com.biliscript.android.model.ReaderPalette
@@ -20,7 +20,7 @@ import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.mobile.chat.ChatProcess
 import com.biliscript.mobile.chat.ChatProcessDuration
-import com.biliscript.android.ui.chat.GenerationStream
+import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -69,7 +69,7 @@ class ChatProcessTest {
                     val update = generation.event("chat").put("conversationId", "conversation").put("event", event)
                     generation.accept(update)
                     val delta = ReaderUiEvent.fromReaderEvent(ReaderEvent(update)) as ReaderUiEvent.ChatStream
-                    stream.acceptChat(delta) { _, _ -> "正在联网搜索" }
+                    stream.acceptChat(delta.frame) { _, _ -> "正在联网搜索" }
                 }
                 fun search(id: String) = JSONObject().put("type", "tool-call").put("name", "web_search")
                     .put("id", id).put("args", JSONObject().put("query", "复习方法"))
@@ -78,7 +78,7 @@ class ChatProcessTest {
                 push(search("c"))
                 push(JSONObject().put("type", "tool-result").put("name", "web_search").put("id", "b").put("status", "done"))
                 push(JSONObject().put("type", "tool-result").put("name", "web_search").put("id", "c").put("status", "failed"))
-                val replay = ActiveTaskItem.fromJson(generation.preview(mutableMapOf()))
+                val replay = readActiveTask(generation.preview(mutableMapOf()))
                 assertNotNull(replay.processStartedAtMs)
                 assertEquals(replay.processStartedAtMs, stream.state.value?.processStartedAtMs)
                 assertEquals(replay.partialToolSteps, stream.state.value?.partialToolSteps)

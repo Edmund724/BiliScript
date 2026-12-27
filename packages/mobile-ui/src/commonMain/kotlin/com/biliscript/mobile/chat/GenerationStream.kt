@@ -1,9 +1,8 @@
-package com.biliscript.android.ui.chat
+package com.biliscript.mobile.chat
 
-import com.biliscript.android.chatToolResultProgress
-import com.biliscript.android.model.ActiveTaskItem
-import com.biliscript.mobile.chat.ChatToolStep
-import com.biliscript.android.model.ReaderUiEvent
+import androidx.compose.runtime.Immutable
+import com.biliscript.mobile.reader.ActiveTaskItem
+import com.biliscript.mobile.reader.OverviewChapter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -12,6 +11,38 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 private const val STREAM_FRAME_MS = 40L
+
+@Immutable
+internal data class ChatFrame(
+    val requestId: String,
+    val conversationId: String,
+    val eventType: String,
+    val data: String = "",
+    val toolName: String? = null,
+    val toolQuery: String? = null,
+    val code: String? = null,
+    val toolId: String? = null,
+    val toolStatus: String? = null,
+    val processStartedAtMs: Long? = null,
+    val processElapsedMs: Long? = null,
+    val toolSources: List<ChatSearchSourceItem> = emptyList()
+)
+
+@Immutable
+internal data class OverviewFrame(
+    val requestId: String,
+    val text: String,
+    val reset: Boolean,
+    val chapter: OverviewChapter? = null,
+    val hasConclusion: Boolean = false
+)
+
+internal fun chatToolResultProgress(status: String, sourceCount: Int): String = when {
+    status == "failed" -> "工具调用失败"
+    status == "cancelled" -> "工具调用已取消"
+    sourceCount > 0 -> "已检索 ${sourceCount} 条资料"
+    else -> "正在整理资料"
+}
 
 internal class GenerationStream(private val scope: CoroutineScope) {
     private val preview = MutableStateFlow<ActiveTaskItem?>(null)
@@ -66,7 +97,7 @@ internal class GenerationStream(private val scope: CoroutineScope) {
         flush()
     }
 
-    fun appendOverview(event: ReaderUiEvent.OverviewDelta) {
+    fun appendOverview(event: OverviewFrame) {
         if (preview.value == null) replace(ActiveTaskItem(event.requestId, "overview"))
         if (preview.value?.requestId != event.requestId) return
         if (event.reset) replace(preview.value?.copy(partialText = "", partialChapters = emptyList(), hasConclusion = false))
@@ -83,7 +114,7 @@ internal class GenerationStream(private val scope: CoroutineScope) {
         scheduleFrame()
     }
 
-    fun acceptChat(event: ReaderUiEvent.ChatStream, toolLabel: (String, String?) -> String) {
+    fun acceptChat(event: ChatFrame, toolLabel: (String, String?) -> String) {
         if (preview.value == null) {
             replace(ActiveTaskItem(event.requestId, "chat", conversationId = event.conversationId))
         }
@@ -121,7 +152,7 @@ internal class GenerationStream(private val scope: CoroutineScope) {
         }
     }
 
-    private fun updateTool(event: ReaderUiEvent.ChatStream, toolLabel: (String, String?) -> String) {
+    private fun updateTool(event: ChatFrame, toolLabel: (String, String?) -> String) {
         flush()
         val task = preview.value ?: return
         val name = event.toolName ?: "web_search"

@@ -42,7 +42,9 @@ internal data class MobileChatTurn(
     override val thinking: String? = null,
     override val toolSteps: List<ChatToolStep> = emptyList(),
     override val processElapsedMs: Long? = null,
-    val quote: ChatQuoteAttachment? = null
+    val quote: ChatQuoteAttachment? = null,
+    val notice: String? = null,
+    val processStartedAtMs: Long? = null
 ) : ChatReply, ChatProgress {
     override val content get() = answer
     override val partialText get() = answer
@@ -161,8 +163,8 @@ internal fun MobileChat(
                         id = id,
                         message = turn,
                         isStreaming = streaming,
-                        notice = null,
-                        processStartedAtMs = null,
+                        notice = turn.notice,
+                        processStartedAtMs = turn.processStartedAtMs,
                         busy = disabled,
                         videoTitle = title,
                         onJumpToTime = onJump,

@@ -305,17 +305,17 @@ internal class UnifiedChatController(
             is ReaderUiEvent.ChatStream -> {
                 val matchesTask = event.requestId == chat.requestId ||
                     (chat.requestId == null && !isNewConversation &&
-                        event.conversationId.isNotBlank() && event.conversationId == activeConversationId)
+                        event.frame.conversationId.isNotBlank() && event.frame.conversationId == activeConversationId)
                 if (!matchesTask) return
-                if (event.eventType != "done") {
-                    chat.preview.acceptChat(event) { name, query ->
+                if (event.frame.eventType != "done") {
+                    chat.preview.acceptChat(event.frame) { name, query ->
                         val label = ChatToolStep(id = "", name = name).displayName
                         query?.let { "正在$label：$it" } ?: "正在$label"
                     }
                     return
                 }
                 chat.complete()
-                activeConversationId = event.conversationId.ifBlank { activeConversationId }
+                activeConversationId = event.frame.conversationId.ifBlank { activeConversationId }
                 if (activeConversationId.isNotBlank()) isNewConversation = false
                 finishChat(eventContextKey, event.requestId, activeConversationId, cancelled = false)
             }

@@ -1,5 +1,6 @@
 package com.biliscript.android
 
+import com.biliscript.mobile.chat.chatToolResultProgress
 import android.os.SystemClock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -7,13 +8,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal fun assistantMessageId(requestId: String): String = "assistant_$requestId"
-
-internal fun chatToolResultProgress(status: String, sourceCount: Int): String = when {
-    status == "failed" -> "工具调用失败"
-    status == "cancelled" -> "工具调用已取消"
-    sourceCount > 0 -> "已检索 ${sourceCount} 条资料"
-    else -> "正在整理资料"
-}
 
 internal class Generation(val input: JSONObject, val network: NativeHttp) {
     val key = input.getString("clipKey")

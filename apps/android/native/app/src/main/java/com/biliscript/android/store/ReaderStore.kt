@@ -1,5 +1,6 @@
 package com.biliscript.android.store
 
+import com.biliscript.android.model.readActiveTask
 import android.content.Context
 import com.biliscript.android.LocalNetworkFailure
 import com.biliscript.android.ReaderHost
@@ -543,7 +544,7 @@ internal class ReaderStore(
     }
 
     fun activeChatPreview(contextKey: String): ActiveTaskItem? =
-        host.activeChatPreview(contextKey)?.let(ActiveTaskItem::fromJson)
+        host.activeChatPreview(contextKey)?.let(::readActiveTask)
 
     fun subscribeClip(clipKey: String): Flow<ReaderUiEvent> =
         host.subscribe(clipKey).mapNotNull(ReaderUiEvent::fromReaderEvent)

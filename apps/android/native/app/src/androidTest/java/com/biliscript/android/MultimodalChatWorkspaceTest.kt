@@ -1,5 +1,6 @@
 package com.biliscript.android
 
+import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.android.model.chatSearchSource
 import android.content.ClipboardManager
 import android.content.Context
@@ -72,7 +73,6 @@ import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
-import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.ThinkingEntry
 import com.biliscript.android.model.ThinkingView
@@ -87,7 +87,7 @@ import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
 import com.biliscript.android.ui.chat.ChatSpeech
 import com.biliscript.android.ui.chat.ChatSpeechEngine
-import com.biliscript.android.ui.chat.GenerationStream
+import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.android.ui.chat.ImageWebpCompressor
 import com.biliscript.android.ui.chat.TextAttachmentLoader
 import com.biliscript.android.ui.chat.speechTextFromMarkdown
@@ -451,7 +451,7 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("reader_chat_streaming").assertIsDisplayed()
         composeRule.onNodeWithText("流式补充结论...", substring = true).assertIsDisplayed()
 
-        val delta = ReaderUiEvent.ChatStream("clip", task.requestId, "conversation", "token", "重试结果")
+        val delta = ChatFrame(task.requestId, "conversation", "token", "重试结果")
         val firstSource = chatSearchSource("GitHub Docs", "https://docs.github.com/")
         val search = delta.copy(eventType = "tool-result", toolId = "search", toolSources = listOf(firstSource))
         composeRule.runOnUiThread { stream.acceptChat(search) { _, _ -> "" } }

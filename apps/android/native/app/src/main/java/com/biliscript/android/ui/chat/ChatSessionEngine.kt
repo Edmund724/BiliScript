@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.chat
 
+import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord

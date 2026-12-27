@@ -1,5 +1,6 @@
 package com.biliscript.android
 
+import com.biliscript.android.model.readActiveTask
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -69,11 +70,10 @@ import com.biliscript.android.model.ProviderTestResult
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
-import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.store.WindowCoordinator
-import com.biliscript.android.ui.chat.GenerationStream
+import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.mobile.theme.BiliFloatingBackButton
 import com.biliscript.mobile.theme.BiliFloatingNavCircleButton
 import com.biliscript.mobile.theme.BiliFloatingNavShadow
@@ -226,11 +226,11 @@ class DomainAndThemeTest {
             val stream = GenerationStream(this)
             fun push(delta: JSONObject) {
                 generation.accept(delta)
-                stream.appendOverview(ReaderUiEvent.fromReaderEvent(ReaderEvent(delta)) as ReaderUiEvent.OverviewDelta)
+                stream.appendOverview((ReaderUiEvent.fromReaderEvent(ReaderEvent(delta)) as ReaderUiEvent.OverviewDelta).frame)
             }
             push(generation.event("overview-delta").put("text", "旧摘要").put("hasConclusion", true)
                 .put("chapter", JSONObject().put("title", "旧章").put("from", 32)))
-            val resumed = ActiveTaskItem.fromJson(generation.preview(mutableMapOf()))
+            val resumed = readActiveTask(generation.preview(mutableMapOf()))
             assertEquals("旧章", resumed.partialChapters.single().title)
             assertTrue(resumed.hasConclusion)
             push(generation.event("overview-delta").put("text", "未刷新片段"))
@@ -241,7 +241,7 @@ class DomainAndThemeTest {
             assertEquals("新摘要", stream.state.value?.partialText)
             assertTrue(stream.state.value!!.partialChapters.isEmpty())
             assertFalse(stream.state.value!!.hasConclusion)
-            assertTrue(ActiveTaskItem.fromJson(generation.preview(mutableMapOf())).partialChapters.isEmpty())
+            assertTrue(readActiveTask(generation.preview(mutableMapOf())).partialChapters.isEmpty())
             stream.replace(null)
         }
     }
@@ -427,7 +427,7 @@ class DomainAndThemeTest {
                     .put("text", "部分摘要")
             )
         ) as ReaderUiEvent.OverviewDelta
-        assertEquals("部分摘要", overviewDelta.text)
+        assertEquals("部分摘要", overviewDelta.frame.text)
 
         val overviewReady = ReaderUiEvent.fromReaderEvent(
             ReaderEvent(
@@ -456,9 +456,9 @@ class DomainAndThemeTest {
                     )
             )
         ) as ReaderUiEvent.ChatStream
-        assertEquals("tool-call", chatTool.eventType)
-        assertEquals("web_search", chatTool.toolName)
-        assertEquals("BiliScript", chatTool.toolQuery)
+        assertEquals("tool-call", chatTool.frame.eventType)
+        assertEquals("web_search", chatTool.frame.toolName)
+        assertEquals("BiliScript", chatTool.frame.toolQuery)
 
         assertTrue(
             ReaderUiEvent.fromReaderEvent(
