@@ -84,13 +84,18 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             else if (sharedLink != null) flow.open(sharedLink, destination = null)
         }
         var settings by remember { mutableStateOf(false) }
-        var appearanceSettings by remember { mutableStateOf(false) }
-        var transcribing by remember { mutableStateOf(false) }
+        var modelPurpose by remember { mutableStateOf<ModelPurpose?>(null) }
+        var revision by remember { mutableIntStateOf(0) }
         DisposableEffect(flow) {
             val notifications = NSNotificationCenter.defaultCenter
             val observer = notifications.addObserverForName(
                 UIApplicationDidBecomeActiveNotification, null, NSOperationQueue.mainQueue
-            ) { if (!settings) flow.refreshModel() }
+            ) {
+                if (modelPurpose == null) {
+                    flow.refreshModel()
+                    revision++
+                }
+            }
             onDispose { notifications.removeObserver(observer) }
         }
         Box {
@@ -114,7 +119,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     prepared = clip,
                     reading = reading,
                     onBack = if (offline) null else flow::close,
-                    onModels = { settings = true },
+                    onModels = { modelPurpose = ModelPurpose.CHAT },
                     sendAnki = { file, action ->
                         shareFile(file) { url, cleanup ->
                             if (action == AnkiAction.SHARE) present(url, cleanup) else {
@@ -136,34 +141,34 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                 SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
                     AppleHome(
                         archive = archive, sharedLink = sharedLink,
-                        onAppearance = { appearanceSettings = true },
+                        onSettings = { settings = true },
                         loading = flow.loading, error = flow.error, progress = flow.progress,
-                        onTranscribe = if (flow.canTranscribe) ({ transcribing = true }) else null,
+                        onTranscribe = if (flow.canTranscribe) ({ modelPurpose = ModelPurpose.TRANSCRIBE }) else null,
                         onRead = { link, track -> flow.open(link, Destination.READER, track) },
                         onShare = { flow.open(it, Destination.SHARE) },
-                        onCancel = flow::cancel, onFinish = entry::finishShare, onModels = { settings = true }
+                        onCancel = flow::cancel, onFinish = entry::finishShare, onModels = { modelPurpose = ModelPurpose.CHAT }
                     )
-                }
-            }
-            if (appearanceSettings) {
-                SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
-                    appearance.Settings { appearanceSettings = false }
                 }
             }
             if (settings) {
                 SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
-                    ModelSettings(entry.models(false), onSaved = {
-                        session?.configure(it)
-                        settings = false
-                    }, onClose = { settings = false })
+                    AppleSettings(
+                        entry, appearance, canTranscribe = archive != null, revision = revision,
+                        onModels = { modelPurpose = it }, onClose = { settings = false }
+                    )
                 }
             }
-            if (transcribing) {
+            modelPurpose?.let { purpose ->
                 SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
-                    ModelSettings(entry.models(true), transcription = true, onSaved = { service ->
-                        transcribing = false
-                        if (service != null) flow.transcribe(service)
-                    }, onClose = { transcribing = false })
+                    ModelSettings(entry.models(purpose.transcription), purpose, onSaved = { service ->
+                        modelPurpose = null
+                        revision++
+                        when (purpose) {
+                            ModelPurpose.CHAT -> session?.configure(service)
+                            ModelPurpose.SPEECH -> Unit
+                            ModelPurpose.TRANSCRIBE -> if (service != null) flow.transcribe(service)
+                        }
+                    }, onClose = { modelPurpose = null })
                 }
             }
             // 拦截分享面板关闭时透传到阅读器的点击。

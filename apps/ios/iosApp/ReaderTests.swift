@@ -201,6 +201,42 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testSpeechModelSettingsStaySeparateFromChat() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("使用模拟器专用钥匙串记录")
+        #else
+        app.launchEnvironment["BILISCRIPT_TEST_PROFILE"] = UUID().uuidString
+        func openSpeech() {
+            app.launch()
+            element("appearance-settings").tap()
+            element("settings_entry_subtitle_recognition").tap()
+            element("edit-speech-model").tap()
+        }
+
+        openSpeech()
+        let endpoint = element("model-endpoint")
+        endpoint.tap()
+        endpoint.typeText("https://speech.example.test/v1")
+        let key = element("model-key")
+        key.tap()
+        key.typeText("fixture")
+        finishModelEditing()
+        let save = modelAction("model-save")
+        XCTAssertTrue(save.label.contains("保存语音模型"))
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+        _ = element("edit-speech-model")
+        app.terminate()
+        openSpeech()
+        _ = element("model-delete")
+        app.terminate()
+        app.launch()
+        element("model-settings").tap()
+        _ = element("model-endpoint")
+        #endif
+    }
+
+    @MainActor
     func testVideoActions() {
         app.launch()
         let field = element("video-link")
