@@ -12,6 +12,9 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.settings.AboutDetails
+import com.biliscript.mobile.settings.AboutLink
+import com.biliscript.mobile.settings.AboutSettings
 import com.biliscript.mobile.settings.AppearancePreferences
 import com.biliscript.mobile.settings.Choice
 import com.biliscript.mobile.settings.MobileSettings
@@ -51,6 +54,49 @@ import org.junit.Test
 
 @OptIn(ExperimentalTestApi::class)
 class SettingsRenderingTest {
+    @Test fun aboutLinksAndCreditsRemainAccessibleWhenTheHostDoesNotOfferUpdates() {
+        runDesktopComposeUiTest(width = 320, height = 640) {
+            val details = AboutDetails(
+                licenseName = "许可",
+                licenseText = "测试许可内容",
+                licenseUrl = "https://example.org/license",
+                links = listOf(
+                    AboutLink("项目主页", "仓库", "https://example.org", "source"),
+                    AboutLink("反馈", "问题列表", "https://example.org/issues", "issues")
+                ),
+                attributions = listOf(AboutLink("依赖", "组件", "https://example.org/library")),
+                disclaimers = emptyList()
+            )
+            val opened = mutableListOf<String>()
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, 130) {
+                    AboutSettings(
+                        appName = "BiliScript",
+                        tagline = "视频伴读",
+                        versionName = "1.0.0",
+                        info = details,
+                        onCopyVersion = { true },
+                        onOpenUrl = { opened.add(it) },
+                        appIcon = {},
+                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter)
+                    )
+                }
+            }
+            onNodeWithTag("settings_about_check_update").assertDoesNotExist()
+            onNodeWithTag("settings_about_link_issues").performScrollTo().performClick()
+            onNodeWithTag("settings_about_license_collapsible").performScrollTo().performClick()
+            onNodeWithText("依赖").performScrollTo().performClick()
+            onNodeWithTag("settings_about_license_text").performScrollTo().assertTextEquals("测试许可内容")
+            onNodeWithText("查看 GitHub LICENSE 原文").performScrollTo().performClick()
+            runOnIdle {
+                assertEquals(
+                    listOf("https://example.org/issues", "https://example.org/library", details.licenseUrl),
+                    opened
+                )
+            }
+        }
+    }
+
     @Test fun translationPlatformAndDefaultModelChangeTogetherWithoutChangingExportOrLanguage() {
         runDesktopComposeUiTest(width = 360, height = 640) {
             val options = SettingsOptions(

@@ -2,14 +2,7 @@ package com.biliscript.android.model
 
 import org.json.JSONArray
 
-internal data class TransferEntry(
-    val index: Int,
-    val kind: String,
-    val name: String,
-    val baseUrl: String,
-    val previousBaseUrl: String,
-    val status: String
-)
+internal typealias TransferEntry = com.biliscript.mobile.settings.TransferEntry
 
 internal class TransferPreview(val token: String, val entries: List<TransferEntry>) {
     companion object {
