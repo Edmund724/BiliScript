@@ -44,7 +44,7 @@ class ChatEditingTest {
             val quote = ChatQuoteAttachment("引用片段", sourceRole = "assistant")
             val first = Turn("前一问", 0.0, "前一答", quote = quote)
             val reading = ReadingState(archive, clip)
-            reading.notes(track).save(listOf(
+            reading.notes(track).save(TurnHistory(
                 first, Turn("旧问题", selected, "待替换回答", quote = quote), Turn("后续提问", 0.0, "已过时")
             ))
             runDesktopComposeUiTest(width = 1120, height = 960) {
@@ -72,7 +72,7 @@ class ChatEditingTest {
             val clip = runBlocking { host.reader.open() }
             val track = clip.tracks.first()
             val reading = ReadingState(archive, clip)
-            reading.notes(track).save(listOf(
+            reading.notes(track).save(TurnHistory(
                 Turn("前一问", 0.0, "前一答"), Turn("再问一遍", track.cues[2].from, "待替换回答"),
                 Turn("后续提问", 0.0, "已过时")
             ))

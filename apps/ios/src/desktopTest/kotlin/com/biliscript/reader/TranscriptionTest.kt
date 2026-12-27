@@ -137,7 +137,7 @@ class TranscriptionTest {
                         assertEquals(publicVideo.tracks, combined.tracks.dropLast(1))
                         val old = combined.tracks.single { it.code == track.code }
                         val overview = checkNotNull(updated.summarize(old) {})
-                        assertTrue(updated.ask("附近的原文", old, 0, emptyList(), overview) {})
+                        assertTrue(updated.ask("附近的原文", old, 0, overview = overview) {})
                         assertEquals(1, fixture.uploads)
                     } finally {
                         updated.close()

@@ -35,7 +35,7 @@ internal suspend fun CoreReader.generalConversations(keyword: String = ""): List
     }
 }
 
-internal suspend fun CoreReader.loadGeneral(id: String): List<Turn>? {
+internal suspend fun CoreReader.loadGeneral(id: String): TurnHistory? {
     val result = generalHistory(buildJsonObject { put("id", id) }, """
         const row = await history.loadConversation(key, input.id);
         if (!row) return "null";
@@ -46,7 +46,7 @@ internal suspend fun CoreReader.loadGeneral(id: String): List<Turn>? {
     return if (result == "null") null else Json.parseToJsonElement(result).jsonArray.generalTurns()
 }
 
-internal suspend fun CoreReader.saveGeneral(id: String, turns: List<Turn>) {
+internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory) {
     require(id.isNotBlank() && turns.isNotEmpty())
     // 等待最后的流式增量后，成对调用 begin/finish，避免将会话锁带出本次 worker 求值。
     generalHistory(buildJsonObject {

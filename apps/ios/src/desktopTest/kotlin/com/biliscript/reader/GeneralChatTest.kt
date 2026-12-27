@@ -58,7 +58,7 @@ class GeneralChatTest {
         val source = Replay(::asset, ::respond) { yield() }
         withEngine(source) { reader ->
             val frames = mutableListOf<ChatFrame>()
-            assertTrue(reader.askGeneral("conversation-1", "你好", emptyList()) { frames.add(it) })
+            assertTrue(reader.askGeneral("conversation-1", "你好") { frames.add(it) })
             assertEquals("普通回答", frames.joinToString("") { it.data })
             assertTrue(frames.all { it.conversationId == "conversation-1" })
             val request = requests.single()
@@ -74,7 +74,7 @@ class GeneralChatTest {
     }
 
     @Test fun workerKeepsGeneralHistorySeparateAcrossRuntimesAndDeletesByConversation() = runBlocking {
-        val turns = listOf(
+        val turns = TurnHistory(
             Turn("为什么", 0.0, "第一条回复", thinking = "分析", processElapsedMs = 90),
             Turn("解释一下", 0.0, "唯一片段", stopped = true,
                 quote = ChatQuoteAttachment("第一条回复", sourceRole = "assistant"))
@@ -84,7 +84,7 @@ class GeneralChatTest {
             assertNull(reader.loadGeneral("not-created"))
             assertTrue(saved.isEmpty())
             reader.saveGeneral("a", turns)
-            reader.saveGeneral("b", listOf(Turn("另一条", 0.0, "单独保留")))
+            reader.saveGeneral("b", TurnHistory(Turn("另一条", 0.0, "单独保留")))
             assertEquals(2, saved.size)
             val row = saved.values.map { it.asObject() }.single { it.string("id") == "a" }
             assertEquals("general", row.string("contextKey"))
@@ -100,7 +100,7 @@ class GeneralChatTest {
             assertEquals("为什么", match.title)
             assertEquals(4, match.messageCount)
             assertEquals(turns, reader.loadGeneral("a"))
-            reader.saveGeneral("a", turns.take(1))
+            reader.saveGeneral("a", TurnHistory(turns.first()))
             assertEquals(turns.take(1), reader.loadGeneral("a"))
             assertTrue(reader.generalConversations("唯一片段").isEmpty())
             reader.deleteGeneral("a")
@@ -119,7 +119,7 @@ class GeneralChatTest {
             withEngine(source) { reader ->
                 val question = "书".repeat(950_000)
                 suspend fun prompt() = reader.costPrompt.filterNotNull().first()
-                fun request() = async { reader.askGeneral("ordinary", question, emptyList()) {} }
+                fun request() = async { reader.askGeneral("ordinary", question) {} }
                 val declined = request()
                 prompt().decision.complete(false)
                 assertFalse(declined.await())
@@ -296,6 +296,93 @@ class GeneralChatTest {
                 onNodeWithTag("send").assertIsEnabled()
                 assertEquals(1, saved.size)
                 assertTrue(source.idle)
+            }
+        }
+    }
+
+    private fun toolReply(url: String, body: ByteArray?): String? {
+        if (url != "https://service.test/v1/chat/completions") return null
+        if (requests.isNotEmpty()) return respond(url, body)
+        requests += checkNotNull(body).decodeToString().asObject()
+        val bvid = asset("meta.json").asObject().string("sampleBvid")
+        return """
+            data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"video-1","type":"function","function":{"name":"get_bilibili_video_info","arguments":"{\"video\":\"$bvid\"}"}}]},"finish_reason":"tool_calls"}]}
+
+            data: [DONE]
+        """.trimIndent() + "\n\n"
+    }
+
+    @Test fun generalFollowUpRestoresOnlyTheToolExchangeFromThisConversation() = runBlocking {
+        withTimeout(30_000) {
+            val first = Replay(::asset, ::toolReply) { yield() }
+            first.model = ChatModel("https://service.test/v1", "fixture-model", "test-only-credential")
+            val id = "general-tools"
+            withEngine(first) { reader ->
+                val chat = GeneralChatState(reader, this, { 20L }, id, TurnHistory())
+                chat.ask("查询公开视频信息")
+                chat.awaitReply()
+                assertNull(chat.error)
+                assertEquals("普通回答", chat.turns.single().answer)
+                assertEquals("get_bilibili_video_info", chat.turns.single().toolSteps.single().name)
+                val record = saved.values.single()
+                assertFalse("test-only-credential" in record)
+                assertFalse("https://service.test" in record)
+                assertFalse("Authorization" in record)
+            }
+            withEngine(Replay(::asset, ::toolReply) { yield() }) { reader ->
+                val sessions = GeneralConversations(reader, this) { 20L }
+                sessions.open(id)
+                val chat = sessions.current
+                assertEquals(1, chat.turns.size)
+                chat.ask("继续")
+                chat.awaitReply()
+                assertNull(chat.error)
+                assertEquals(3, requests.size)
+                val original = requests[1].getValue("messages").jsonArray.last().jsonObject
+                assertEquals("tool", original.string("role"))
+                val messages = requests.last().getValue("messages").jsonArray.map { it.jsonObject }
+                val tool = messages.single { it.string("role") == "tool" }
+                assertEquals("video-1", tool.string("tool_call_id"))
+                assertEquals(original.string("content"), tool.string("content"))
+                val call = messages.single { "tool_calls" in it }.getValue("tool_calls").jsonArray.single().jsonObject
+                assertEquals(tool.string("tool_call_id"), call.string("id"))
+                assertEquals("继续", messages.last().string("content"))
+                chat.resend(0, "改问其他内容")
+                chat.awaitReply()
+                assertFalse(requests.last().getValue("messages").toString().contains("video-1"))
+                assertFalse(saved.values.single().contains("video-1"))
+            }
+        }
+    }
+
+    private val lookupStarted = CompletableDeferred<Unit>()
+
+    private suspend fun holdLookup(reply: Int) {
+        if (reply == 2) {
+            lookupStarted.complete(Unit)
+            awaitCancellation()
+        }
+    }
+
+    private fun waitingToolReply(url: String, body: ByteArray?): String? =
+        if (url.startsWith("https://service.test/")) toolReply(url, body) else "data: waiting\n\n"
+
+    @Test fun stoppingAnActiveToolChangesItsStoredStepToCancelled() = runBlocking {
+        withTimeout(30_000) {
+            val source = Replay(::asset, ::waitingToolReply, nextFrame = ::holdLookup)
+            withEngine(source) { reader ->
+                val chat = GeneralChatState(reader, this, { 10L }, "stopped-tool", TurnHistory())
+                chat.ask("查询视频资料")
+                lookupStarted.await()
+                chat.stop()
+                chat.awaitReply()
+                assertTrue(source.idle)
+                assertNull(chat.error)
+                assertTrue(chat.turns.single().stopped)
+                assertEquals("cancelled", chat.turns.single().toolSteps.single().status)
+                val stored = checkNotNull(reader.loadGeneral(chat.id))
+                assertEquals("cancelled", stored.single().toolSteps.single().status)
+                assertTrue(stored.rows.single().toolMessages.isEmpty())
             }
         }
     }

@@ -29,6 +29,15 @@ internal data class Video(
 )
 internal typealias Turn = MobileChatTurn
 
+// 由宿主保存一轮中的工具调用与结果，共享界面只读取可见问答。
+internal data class StoredTurn(val turn: Turn, val toolMessages: List<JsonObject> = emptyList())
+
+internal class TurnHistory(val rows: List<StoredTurn>) : AbstractList<Turn>() {
+    constructor(vararg turns: Turn) : this(turns.map { StoredTurn(it) })
+    override val size get() = rows.size
+    override fun get(index: Int) = rows[index].turn
+}
+
 internal class Overview(val analysis: JsonObject) : OverviewContent {
     override val hasConclusion = analysis["hasConclusion"]?.jsonPrimitive?.boolean == true
     override val communitySupplement = analysis["communitySupplement"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
@@ -102,8 +111,8 @@ internal interface Reader {
     suspend fun loadTrack(id: String): List<Cue>
     suspend fun summarize(track: Transcript, emit: (OverviewFrame) -> Unit): Overview?
     suspend fun ask(
-        question: String, track: Transcript, index: Int, history: List<Turn> = emptyList(),
-        overview: Overview? = null, emit: (ChatFrame) -> Unit
+        question: String, track: Transcript, index: Int, history: TurnHistory = TurnHistory(),
+        overview: Overview? = null, onTools: (List<JsonObject>) -> Unit = {}, emit: (ChatFrame) -> Unit
     ): Boolean
     fun stop()
 }

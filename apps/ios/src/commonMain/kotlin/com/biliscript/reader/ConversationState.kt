@@ -9,14 +9,16 @@ import com.biliscript.mobile.reader.ActiveTaskItem
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.serialization.json.JsonObject
 
 internal abstract class ConversationState(
     val reader: Reader,
     protected val scope: CoroutineScope,
-    initial: List<Turn>,
+    initial: TurnHistory,
     private val elapsed: () -> Long
 ) {
-    val turns = mutableStateListOf<Turn>().apply { addAll(initial) }
+    private val rows = mutableStateListOf<StoredTurn>().apply { addAll(initial.rows) }
+    val turns = TurnHistory(rows)
     var draft by mutableStateOf("")
     var quote by mutableStateOf<ChatQuoteAttachment?>(null)
     val scroll = LazyListState()
@@ -40,7 +42,7 @@ internal abstract class ConversationState(
     }
 
     protected abstract fun retry(turn: Turn, row: Int)
-    protected abstract suspend fun save(history: List<Turn>)
+    protected abstract suspend fun save(history: TurnHistory)
 
     fun resend(row: Int, replacement: String? = null) {
         val original = turns.getOrNull(row) ?: return
@@ -52,13 +54,13 @@ internal abstract class ConversationState(
 
     protected fun submit(
         turn: Turn, row: Int, clearDraft: Boolean,
-        send: suspend (previous: List<Turn>, emit: (ChatFrame) -> Unit) -> Boolean
+        send: suspend (previous: TurnHistory, onTools: (List<JsonObject>) -> Unit, emit: (ChatFrame) -> Unit) -> Boolean
     ) {
         if (generating || !reader.configured) return
         val replacing = row < turns.size
-        if (replacing) turns.removeRange(row, turns.size)
-        val previous = turns.toList()
-        turns.add(turn)
+        if (replacing) rows.removeRange(row, rows.size)
+        val previous = TurnHistory(rows.toList())
+        rows.add(StoredTurn(turn))
         busy = true
         stopping = false
         error = null
@@ -67,16 +69,17 @@ internal abstract class ConversationState(
             quote = null
         }
         reply = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val tools = mutableListOf<JsonObject>()
             val events = Channel<ChatFrame>(Channel.UNLIMITED)
             val receiver = launch { for (frame in events) accept(frame) }
             val display = launch {
-                frames.filterNotNull().collect { task -> turns[row] = turns[row].applyFrame(task) }
+                frames.filterNotNull().collect { task -> rows[row] = StoredTurn(turns[row].applyFrame(task)) }
             }
             var completed = false
             try {
                 // 先保存裁剪后的提问，重发途中退出应用时可从这条记录重试。
-                if (replacing) save(previous + turn.copy(stopped = true))
-                if (!stopping) completed = send(previous) { events.trySend(it) }
+                if (replacing) save(TurnHistory(previous.rows + StoredTurn(turn.copy(stopped = true))))
+                if (!stopping) completed = send(previous, { tools.addAll(it) }) { events.trySend(it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -88,14 +91,18 @@ internal abstract class ConversationState(
                     display.cancelAndJoin()
                     stream.flush()
                     val last = frames.value?.let { turns[row].applyFrame(it) } ?: turns[row]
-                    turns[row] = last.copy(
+                    val result = last.copy(
                         stopped = !completed,
+                        toolSteps = if (!completed && error == null) last.toolSteps.map { step ->
+                            if (step.status == "searching") step.copy(status = "cancelled") else step
+                        } else last.toolSteps,
                         processElapsedMs = last.processElapsedMs ?: last.processStartedAtMs?.let { elapsed() - it },
                         processStartedAtMs = null
                     )
+                    rows[row] = StoredTurn(result, tools.toList())
                     stream.replace(null)
                     try {
-                        save(turns)
+                        save(TurnHistory(rows.toList()))
                     } catch (_: Exception) {
                         error = "对话保存失败，请检查本机存储空间。"
                     } finally {
