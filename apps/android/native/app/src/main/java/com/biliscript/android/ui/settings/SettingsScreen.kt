@@ -1,63 +1,20 @@
 package com.biliscript.android.ui.settings
 
-import com.biliscript.mobile.settings.SettingsSection
-import com.biliscript.mobile.settings.deriveSettingsSectionStatuses
-import com.biliscript.mobile.settings.SettingsRootView
-import com.biliscript.mobile.settings.SettingsMasterRail
-import com.biliscript.mobile.settings.SettingsSearchLabel
-import com.biliscript.mobile.settings.SettingsSearchButton
-import com.biliscript.mobile.settings.SettingsSearchCloseButton
-import com.biliscript.mobile.settings.SettingsSearchView
-import com.biliscript.mobile.settings.LocalSettingsSearchAnchorState
-import com.biliscript.mobile.settings.SettingsSearchAnchorState
-import com.biliscript.mobile.settings.SettingsTopBar
-import com.biliscript.mobile.settings.SettingsSearchPlatform
-import com.biliscript.mobile.settings.SettingsSearchHit
-import com.biliscript.mobile.settings.resolveSettingsSearchEntries
-import com.biliscript.mobile.settings.searchSettingsEntries
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -68,23 +25,20 @@ import com.biliscript.android.export.CONFIG_BACKUP_MIME_TYPE
 import com.biliscript.android.export.ConfigBackupExporter
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
+import com.biliscript.android.model.toInput
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.SettingsRoute
-import com.biliscript.mobile.theme.biliVerticalScroll
+import com.biliscript.mobile.settings.SettingsPaneLayout
+import com.biliscript.mobile.settings.SettingsSearchPlatform
+import com.biliscript.mobile.settings.SettingsSection
+import com.biliscript.mobile.settings.SettingsWorkspace
+import com.biliscript.mobile.settings.deriveSettingsSectionStatuses
+import com.biliscript.mobile.settings.resolveSettingsSearchEntries
 import com.biliscript.mobile.theme.BiliConfirmDialog
-import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.BiliFloatingNavCircleButton
-import com.biliscript.mobile.theme.BiliSubpageScaffold
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import com.biliscript.android.model.toInput
-import com.biliscript.mobile.theme.ReaderIcons
-
-private val MASTER_DETAIL_BREAKPOINT = 600.dp
 
 private data class PendingBackupImport(
     val rawJson: String,
@@ -99,7 +53,6 @@ internal fun SettingsScreen(
     onOpenProviderEditor: (family: String, providerId: String) -> Unit,
     onOpenAuthLogin: () -> Unit
 ) {
-    val colors = BiliScriptTheme.colors
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -114,53 +67,9 @@ internal fun SettingsScreen(
         mutableStateOf(SettingsSection.fromWireOrNull(route.initialGroup)?.wireKey)
     }
     val activeSection = SettingsSection.fromWireOrNull(activeSectionWire)
-    var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var searchReturnWire by rememberSaveable { mutableStateOf<String?>(null) }
-    val searchAnchorState = remember { SettingsSearchAnchorState() }
     val searchIndex = remember(context) { runCatching { loadSettingsSearchIndex(context) }.getOrNull() }
     val searchEntries = remember(searchIndex) {
         searchIndex?.let { resolveSettingsSearchEntries(SettingsSearchPlatform.ANDROID, emptyMap(), it) }.orEmpty()
-    }
-    val searchHits = remember(searchQuery, searchEntries) {
-        searchSettingsEntries(searchEntries, searchQuery)
-    }
-
-    fun openSearch() {
-        if (searchOpen) return
-        searchReturnWire = activeSectionWire
-        searchQuery = ""
-        searchAnchorState.clear()
-        searchOpen = true
-    }
-
-    fun closeSearch() {
-        if (!searchOpen) return
-        searchQuery = ""
-        activeSectionWire = searchReturnWire
-        searchOpen = false
-        searchAnchorState.clear()
-    }
-
-    fun openSearchResult(hit: SettingsSearchHit) {
-        val section = SettingsSection.fromWireOrNull(hit.entry.meta.section) ?: return
-        activeSectionWire = section.wireKey
-        searchQuery = ""
-        searchOpen = false
-        searchAnchorState.navigateTo(hit.entry.item.id)
-    }
-
-    LaunchedEffect(searchAnchorState.landedToken) {
-        val token = searchAnchorState.landedToken
-        if (token < 0L || token != searchAnchorState.requestToken) return@LaunchedEffect
-        delay(1500)
-        if (searchAnchorState.requestToken == token) searchAnchorState.clear()
-    }
-    LaunchedEffect(searchAnchorState.requestToken) {
-        val token = searchAnchorState.requestToken
-        if (searchAnchorState.targetKey == null) return@LaunchedEffect
-        delay(3000)
-        if (searchAnchorState.requestToken == token) searchAnchorState.clear()
     }
 
     val transfer = viewModel { TransferReceiver(store) }
@@ -355,261 +264,107 @@ internal fun SettingsScreen(
         }
     }
 
-    val detailScrollStates = SettingsSection.entries.associateWith { rememberScrollState() }
-    val detailPane: @Composable (SettingsSection, Modifier, Dp) -> Unit = { section, paneModifier, topOverlayPadding ->
-        val scrollState = detailScrollStates.getValue(section)
-        val scanning = section == SettingsSection.TRANSFER && transfer.scanning
-        val transferStart = section == SettingsSection.TRANSFER && transfer.step is TransferStep.Idle
-        Column(
-            modifier = paneModifier
-                .fillMaxHeight()
-                .then(if (scanning) Modifier else Modifier.biliVerticalScroll(scrollState))
-                .navigationBarsPadding()
-                .padding(
-                    start = BiliScriptTheme.pageGutter,
-                    end = BiliScriptTheme.pageGutter,
-                    top = topOverlayPadding + BiliScriptSpacing.group,
-                    bottom = BiliScriptSpacing.group
-                )
-                .testTag("settings_detail_pane"),
-            verticalArrangement = if (transferStart) Arrangement.Center else Arrangement.Top
-        ) {
-            when (section) {
-                SettingsSection.AI_PROVIDERS -> AiProvidersSettingsPanel(
-                    settings = settings,
-                    aiProviders = aiProviders,
-                    aiPresets = aiPresets,
-                    onUpdateSettings = ::updateSettingsPatch,
-                    onToggleProviderEnabled = ::toggleProviderEnabled,
-                    onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
-                    onAddProviderFromPreset = { family, presetId ->
-                        onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
-                    },
-                    onDeleteProvider = ::deleteProvider
-                )
-                SettingsSection.SUBTITLE_RECOGNITION -> SubtitleRecognitionSettingsPanel(
-                    settings = settings,
-                    asrProviders = asrProviders,
-                    asrPresets = asrPresets,
-                    onUpdateSettings = ::updateSettingsPatch,
-                    onToggleProviderEnabled = ::toggleProviderEnabled,
-                    onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
-                    onAddProviderFromPreset = { family, presetId ->
-                        onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
-                    },
-                    onDeleteProvider = ::deleteProvider
-                )
-                SettingsSection.APPEARANCE -> AppearanceSettingsPanel(
-                    settings = settings,
-                    onUpdateSettings = ::updateSettingsPatch,
-                    speechHost = store.host
-                )
-                SettingsSection.OVERVIEW_CHAT -> OverviewChatSettingsPanel(
-                    store = store,
-                    settings = settings,
-                    searchProviders = searchProviders,
-                    searchPresets = searchPresets,
-                    onUpdateSettings = ::updateSettingsPatch,
-                    onToggleProviderEnabled = ::toggleProviderEnabled,
-                    onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
-                    onAddProviderFromPreset = { family, presetId ->
-                        onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
-                    },
-                    onDeleteProvider = ::deleteProvider
-                )
-                SettingsSection.SUBTITLE -> SubtitleSettingsPanel(
-                    settings = settings,
-                    aiProviders = aiProviders,
-                    onUpdateSettings = ::updateSettingsPatch
-                )
-                SettingsSection.STORAGE -> StorageAccountSettingsPanel(
-                    store = store,
-                    settings = settings,
-                    cacheBytes = cacheBytes,
-                    clearingCache = clearingCache,
-                    clearCacheFailed = clearCacheFailed,
-                    backupBusy = backupBusy,
-                    backupFeedback = backupFeedback,
-                    onUpdateSettings = ::updateSettingsPatch,
-                    onClearDerivedCache = {
-                        if (clearingCache) return@StorageAccountSettingsPanel
-                        clearingCache = true
-                        clearCacheFailed = false
-                        scope.launch {
-                            clearCacheFailed = store.clearDerivedCache().isFailure
-                            clearingCache = false
-                        }
-                    },
-                    onShareRedactedBackup = ::handleShareRedactedBackup,
-                    onSaveRedactedBackupToSaf = ::handleSaveRedactedBackupToSaf,
-                    onImportBackupJson = {
-                        importDocumentLauncher.launch(
-                            arrayOf("application/json", "text/plain", "*/*")
-                        )
-                    },
-                    onOpenAuthLogin = onOpenAuthLogin
-                )
-                SettingsSection.TRANSFER -> if (activeSection == section) {
-                    TransferSettingsPanel(transfer)
-                }
-                SettingsSection.ABOUT -> AboutSettingsPanel(
-                    store = store,
-                    versionName = versionName,
-                    versionCode = versionCode
-                )
+    SettingsWorkspace(
+        statuses = statuses,
+        activeSection = activeSection,
+        onSectionChange = { activeSectionWire = it?.wireKey },
+        onBack = onBack,
+        searchEntries = searchEntries,
+        saveFeedback = saveFeedback,
+        backHandler = { enabled, handle -> BackHandler(enabled, onBack = handle) },
+        paneLayout = { section ->
+            when {
+                section != SettingsSection.TRANSFER -> SettingsPaneLayout.SCROLL
+                transfer.scanning -> SettingsPaneLayout.FIXED
+                transfer.step is TransferStep.Idle -> SettingsPaneLayout.CENTERED
+                else -> SettingsPaneLayout.SCROLL
             }
         }
-    }
-
-    CompositionLocalProvider(LocalSettingsSearchAnchorState provides searchAnchorState) {
-    Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("settings_screen"),
-        color = colors.canvas
-    ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val isWide = maxWidth >= MASTER_DETAIL_BREAKPOINT
-            val effectiveWideSection = activeSection ?: SettingsSection.AI_PROVIDERS
-            val rootScrollState = rememberScrollState()
-            val activeScrollState = activeSection?.let { detailScrollStates.getValue(it) } ?: rootScrollState
-            val activePaneScrolled by remember(activeScrollState) {
-                derivedStateOf { activeScrollState.value > 0 }
-            }
-
-            val backToOverview = !isWide && activeSection != null && !searchOpen
-            BackHandler(enabled = searchOpen || backToOverview) {
-                when {
-                    searchOpen -> closeSearch()
-                    else -> activeSectionWire = null
-                }
-            }
-
-            if (isWide) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    SettingsTopBar(
-                        title = "设置",
-                        onBack = onBack,
-                        backTestTag = "settings_back_button",
-                        trailing = {
-                            if (searchOpen) {
-                                SettingsSearchCloseButton(onClick = ::closeSearch)
-                            } else {
-                                SettingsSearchButton(onClick = ::openSearch)
-                            }
-                        }
+    ) { section ->
+        when (section) {
+            SettingsSection.AI_PROVIDERS -> AiProvidersSettingsPanel(
+                settings = settings,
+                aiProviders = aiProviders,
+                aiPresets = aiPresets,
+                onUpdateSettings = ::updateSettingsPatch,
+                onToggleProviderEnabled = ::toggleProviderEnabled,
+                onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
+                onAddProviderFromPreset = { family, presetId ->
+                    onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
+                },
+                onDeleteProvider = ::deleteProvider
+            )
+            SettingsSection.SUBTITLE_RECOGNITION -> SubtitleRecognitionSettingsPanel(
+                settings = settings,
+                asrProviders = asrProviders,
+                asrPresets = asrPresets,
+                onUpdateSettings = ::updateSettingsPatch,
+                onToggleProviderEnabled = ::toggleProviderEnabled,
+                onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
+                onAddProviderFromPreset = { family, presetId ->
+                    onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
+                },
+                onDeleteProvider = ::deleteProvider
+            )
+            SettingsSection.APPEARANCE -> AppearanceSettingsPanel(
+                settings = settings,
+                onUpdateSettings = ::updateSettingsPatch,
+                speechHost = store.host
+            )
+            SettingsSection.OVERVIEW_CHAT -> OverviewChatSettingsPanel(
+                store = store,
+                settings = settings,
+                searchProviders = searchProviders,
+                searchPresets = searchPresets,
+                onUpdateSettings = ::updateSettingsPatch,
+                onToggleProviderEnabled = ::toggleProviderEnabled,
+                onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
+                onAddProviderFromPreset = { family, presetId ->
+                    onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
+                },
+                onDeleteProvider = ::deleteProvider
+            )
+            SettingsSection.SUBTITLE -> SubtitleSettingsPanel(
+                settings = settings,
+                aiProviders = aiProviders,
+                onUpdateSettings = ::updateSettingsPatch
+            )
+            SettingsSection.STORAGE -> StorageAccountSettingsPanel(
+                store = store,
+                settings = settings,
+                cacheBytes = cacheBytes,
+                clearingCache = clearingCache,
+                clearCacheFailed = clearCacheFailed,
+                backupBusy = backupBusy,
+                backupFeedback = backupFeedback,
+                onUpdateSettings = ::updateSettingsPatch,
+                onClearDerivedCache = {
+                    if (clearingCache) return@StorageAccountSettingsPanel
+                    clearingCache = true
+                    clearCacheFailed = false
+                    scope.launch {
+                        clearCacheFailed = store.clearDerivedCache().isFailure
+                        clearingCache = false
+                    }
+                },
+                onShareRedactedBackup = ::handleShareRedactedBackup,
+                onSaveRedactedBackupToSaf = ::handleSaveRedactedBackupToSaf,
+                onImportBackupJson = {
+                    importDocumentLauncher.launch(
+                        arrayOf("application/json", "text/plain", "*/*")
                     )
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    ) {
-                        SettingsMasterRail(
-                            selected = effectiveWideSection,
-                            onSelect = { section ->
-                                if (searchOpen) {
-                                    searchQuery = ""
-                                    searchOpen = false
-                                    searchAnchorState.clear()
-                                }
-                                activeSectionWire = section.wireKey
-                            },
-                            modifier = Modifier
-                                .width(240.dp)
-                                .fillMaxHeight()
-                                .testTag("settings_master_pane")
-                        )
-                        VerticalDivider(color = colors.border, thickness = 1.dp)
-                        if (searchOpen) {
-                            SettingsSearchView(
-                                query = searchQuery,
-                                onQueryChange = { searchQuery = it },
-                                hits = searchHits,
-                                topPadding = BiliScriptSpacing.group,
-                                onSelect = ::openSearchResult,
-                                onClose = ::closeSearch,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            )
-                        } else {
-                            detailPane(effectiveWideSection, Modifier.weight(1f), 0.dp)
-                        }
-                    }
-                }
-            } else {
-                BiliSubpageScaffold(
-                    title = if (searchOpen) "搜索设置" else activeSection?.title ?: "设置",
-                    isScrolled = if (searchOpen) false else activePaneScrolled,
-                    onBack = {
-                        when {
-                            searchOpen -> closeSearch()
-                            backToOverview -> activeSectionWire = null
-                            else -> onBack()
-                        }
-                    },
-                    backButtonTestTag = "settings_back_button",
-                    trailing = if (searchOpen) null else {
-                        {
-                            BiliFloatingNavCircleButton(
-                                onClick = ::openSearch,
-                                contentDescription = SettingsSearchLabel,
-                                modifier = Modifier.testTag("settings_search_button"),
-                                icon = ReaderIcons.search
-                            )
-                        }
-                    }
-                ) { topOverlayPadding ->
-                    if (searchOpen) {
-                        SettingsSearchView(
-                            query = searchQuery,
-                            onQueryChange = { searchQuery = it },
-                            hits = searchHits,
-                            topPadding = topOverlayPadding + BiliScriptSpacing.group,
-                            onSelect = ::openSearchResult,
-                            onClose = ::closeSearch,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        AnimatedContent(
-                            targetState = activeSection,
-                            transitionSpec = {
-                                val enterDuration = 200
-                                val exitDuration = 180
-                                if (targetState != null && initialState == null) {
-                                    (slideInHorizontally(animationSpec = tween(enterDuration)) { fullWidth -> fullWidth / 6 } +
-                                        fadeIn(animationSpec = tween(enterDuration))) togetherWith
-                                        (slideOutHorizontally(animationSpec = tween(exitDuration)) { fullWidth -> -fullWidth / 12 } +
-                                            fadeOut(animationSpec = tween(150)))
-                                } else if (targetState == null && initialState != null) {
-                                    (slideInHorizontally(animationSpec = tween(enterDuration)) { fullWidth -> -fullWidth / 6 } +
-                                        fadeIn(animationSpec = tween(enterDuration))) togetherWith
-                                        (slideOutHorizontally(animationSpec = tween(exitDuration)) { fullWidth -> fullWidth / 12 } +
-                                            fadeOut(animationSpec = tween(150)))
-                                } else {
-                                    fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(150))
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                            label = "settings_compact_navigation"
-                        ) { targetSection ->
-                            if (targetSection == null) {
-                                SettingsRootView(
-                                    statuses = statuses,
-                                    scrollState = rootScrollState,
-                                    topOverlayPadding = topOverlayPadding,
-                                    onOpenSection = { section -> activeSectionWire = section.wireKey }
-                                )
-                            } else {
-                                detailPane(targetSection, Modifier.fillMaxSize(), topOverlayPadding)
-                            }
-                        }
-                    }
-                }
+                },
+                onOpenAuthLogin = onOpenAuthLogin
+            )
+            SettingsSection.TRANSFER -> if (activeSection == section) {
+                TransferSettingsPanel(transfer)
             }
-            SnackbarHost(saveFeedback, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+            SettingsSection.ABOUT -> AboutSettingsPanel(
+                store = store,
+                versionName = versionName,
+                versionCode = versionCode
+            )
         }
-    }
     }
 
     pendingImport?.let { candidate ->

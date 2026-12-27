@@ -52,7 +52,8 @@ internal fun SettingsRootView(
     topOverlayPadding: Dp,
     onOpenSection: (SettingsSection) -> Unit,
     modifier: Modifier = Modifier,
-    availableSections: Collection<SettingsSection> = SettingsSection.entries
+    availableSections: Collection<SettingsSection> = SettingsSection.entries,
+    sectionSubtitles: Map<SettingsSection, String> = emptyMap()
 ) {
     Column(
         modifier = modifier
@@ -82,7 +83,7 @@ internal fun SettingsRootView(
                     SettingsEntryRow(
                         icon = settingsSectionIcon(section),
                         title = section.title,
-                        subtitle = section.subtitle,
+                        subtitle = sectionSubtitles[section] ?: section.subtitle,
                         statusText = statuses.forSection(section),
                         onClick = { onOpenSection(section) },
                         testTag = "settings_entry_${section.wireKey}"

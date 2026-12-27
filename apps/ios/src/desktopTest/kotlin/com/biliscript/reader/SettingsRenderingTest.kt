@@ -3,6 +3,7 @@ package com.biliscript.reader
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.settings.Choice
 import com.biliscript.mobile.settings.ModelAccount
@@ -23,8 +25,18 @@ import com.biliscript.mobile.settings.ProviderForm
 import com.biliscript.mobile.settings.ProviderItem
 import com.biliscript.mobile.settings.ProviderListSection
 import com.biliscript.mobile.settings.ReadingScaleSettings
+import com.biliscript.mobile.settings.ResolvedSettingsSearchEntry
 import com.biliscript.mobile.settings.SettingsOptions
+import com.biliscript.mobile.settings.SettingsSearchIndex
+import com.biliscript.mobile.settings.SettingsSearchItem
+import com.biliscript.mobile.settings.SettingsSearchPlatform
+import com.biliscript.mobile.settings.SettingsSearchPlatformMeta
+import com.biliscript.mobile.settings.SettingsSearchPlatforms
+import com.biliscript.mobile.settings.SettingsSection
+import com.biliscript.mobile.settings.SettingsSectionStatuses
+import com.biliscript.mobile.settings.SettingsWorkspace
 import com.biliscript.mobile.settings.ThemeSettings
+import com.biliscript.mobile.settings.resolveSettingsSearchEntries
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.ReaderFontScale
@@ -39,6 +51,75 @@ import org.junit.Test
 
 @OptIn(ExperimentalTestApi::class)
 class SettingsRenderingTest {
+    @Test fun settingsKeepsSelectionAcrossBreakpointAndSearchesOnlyAvailableSections() {
+        runDesktopComposeUiTest(width = 840, height = 600) {
+            var width by mutableStateOf(599.dp)
+            var active by mutableStateOf<SettingsSection?>(null)
+            var scale by mutableStateOf(130)
+            var search by mutableStateOf<List<ResolvedSettingsSearchEntry>?>(null)
+            var exits = 0
+            val index = SettingsSearchIndex(
+                version = 1,
+                items = listOf(
+                    SettingsSearchItem(
+                        "appearance.fontSizeScale", "阅读字号", listOf("字大小"), listOf("外观与阅读"),
+                        SettingsSearchPlatforms(android = SettingsSearchPlatformMeta(section = "appearance"))
+                    ),
+                    SettingsSearchItem(
+                        "subtitle.translateModel", "翻译模型", listOf("翻译"), listOf("字幕与翻译"),
+                        SettingsSearchPlatforms(android = SettingsSearchPlatformMeta(section = "subtitle"))
+                    )
+                )
+            )
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, scale) {
+                    SettingsWorkspace(
+                        statuses = SettingsSectionStatuses("", ""),
+                        activeSection = active,
+                        onSectionChange = { active = it },
+                        onBack = { exits++ },
+                        modifier = Modifier.width(width),
+                        availableSections = listOf(SettingsSection.APPEARANCE),
+                        sectionSubtitles = mapOf(SettingsSection.APPEARANCE to "阅读字号"),
+                        searchEntries = search
+                    ) {
+                        ReadingScaleSettings(scale, { scale = it })
+                    }
+                }
+            }
+            onNodeWithTag("settings_master_pane").assertDoesNotExist()
+            onNodeWithTag("settings_entry_ai").assertDoesNotExist()
+            onNodeWithTag("settings_search_button").assertDoesNotExist()
+            onNodeWithTag("settings_entry_appearance").assertTextContains("阅读字号").performClick()
+            onNodeWithTag("settings_font_scale_value").assertTextEquals("130%")
+            runOnIdle { width = 600.dp }
+            onNodeWithTag("settings_master_pane").assertIsDisplayed()
+            onNodeWithTag("settings_entry_appearance").assertIsSelected()
+            onNodeWithTag("settings_entry_ai").assertDoesNotExist()
+            onNodeWithTag("settings_font_scale_value").assertTextEquals("130%")
+            captureSettings("settings-600-flyme-light", onNodeWithTag("settings_screen"))
+            onNodeWithTag("settings_font_scale_reset").performClick()
+            runOnIdle {
+                width = 840.dp
+                search = resolveSettingsSearchEntries(SettingsSearchPlatform.ANDROID, index = index)
+            }
+            onNodeWithTag("settings_search_button").performClick()
+            onNodeWithTag("settings_search_input").performTextInput("翻译")
+            onNodeWithTag("settings_search_empty").assertIsDisplayed()
+            onNodeWithTag("settings_search_input").performTextReplacement("字大小")
+            onNodeWithTag("settings_search_result_appearance.fontSizeScale").performClick()
+            onNodeWithTag("settings_search_view").assertDoesNotExist()
+            runOnIdle { width = 599.dp }
+            onNodeWithTag("settings_master_pane").assertDoesNotExist()
+            onNodeWithTag("settings_font_scale_value").assertTextEquals("100%")
+            onNodeWithTag("settings_back_button").performClick()
+            onNodeWithTag("settings_root_view").assertIsDisplayed()
+            runOnIdle { assertEquals(0, exits) }
+            onNodeWithTag("settings_back_button").performClick()
+            runOnIdle { assertEquals(1, exits) }
+        }
+    }
+
     @Test fun advancedEditorKeepsCustomEndpointAndSavesOnlySelectedModels() {
         runDesktopComposeUiTest(width = 600, height = 820) {
             val options = SettingsOptions(aiProtocols = listOf(Choice("openai", "对话"), Choice("responses", "响应")))
@@ -337,9 +418,9 @@ class SettingsRenderingTest {
         }
     }
 
-    private fun ComposeUiTest.captureSettings(name: String) {
+    private fun ComposeUiTest.captureSettings(name: String, node: SemanticsNodeInteraction = onRoot()) {
         val file = File("build/reports/settings-screenshots/$name.png")
         file.parentFile.mkdirs()
-        assertTrue(ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file))
+        assertTrue(ImageIO.write(node.captureToImage().toAwtImage(), "png", file))
     }
 }
