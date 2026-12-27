@@ -27,8 +27,8 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.ui.home.CompanionTabContent
-import com.biliscript.android.ui.markdown.CodeBlockView
-import com.biliscript.android.ui.markdown.MarkdownView
+import com.biliscript.mobile.markdown.CodeBlockView
+import com.biliscript.mobile.markdown.MarkdownView
 import com.biliscript.android.ui.reader.MultiPagePickerDialog
 import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliPrimaryButton

@@ -1,6 +1,5 @@
-package com.biliscript.android.ui.widgets
+package com.biliscript.mobile.widgets
 
-import com.biliscript.mobile.widgets.NativeWidgetKind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -43,23 +42,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.tabularNumberStyle
-import java.math.BigDecimal
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private fun Double.readout(): String {
-    val number = BigDecimal.valueOf(this).stripTrailingZeros()
-    return if (number.scale() in -8..8) number.toPlainString() else number.toString()
-}
-
 @Composable
-internal fun ChartWidgetCard(data: NativeChartData, seekLimit: Double?, onJumpToTime: (Double) -> Unit) {
+internal fun ChartWidgetCard(
+    data: NativeChartData,
+    seekLimit: Double?,
+    onJumpToTime: (Double) -> Unit,
+    formatValue: (Double) -> String
+) {
     val selected = rememberSaveable(data) { mutableIntStateOf(0) }
     var visible by rememberSaveable(data) { mutableIntStateOf((1 shl data.series.size) - 1) }
     val heading = listOfNotNull(
@@ -95,7 +93,7 @@ internal fun ChartWidgetCard(data: NativeChartData, seekLimit: Double?, onJumpTo
                     color = if (shown) colors.textPrimary else colors.textFaint
                 )
                 Text(
-                    if (shown) series.values[index]?.let { "${it.readout()} ${data.unit}".trimEnd() } ?: "缺失" else "已隐藏",
+                    if (shown) series.values[index]?.let { "${formatValue(it)} ${data.unit}".trimEnd() } ?: "缺失" else "已隐藏",
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.End,
                     style = tabularNumberStyle(MaterialTheme.typography.labelLarge),

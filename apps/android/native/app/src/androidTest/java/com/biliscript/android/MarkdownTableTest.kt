@@ -15,8 +15,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
-import com.biliscript.android.ui.markdown.MarkdownView
-import com.biliscript.android.ui.markdown.TAG_MARKDOWN_TABLE
+import com.biliscript.mobile.markdown.MarkdownView
+import com.biliscript.mobile.markdown.TAG_MARKDOWN_TABLE
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

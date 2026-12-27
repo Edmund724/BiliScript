@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.widgets
+package com.biliscript.mobile.widgets
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,17 +21,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.biliscript.android.R
+import com.biliscript.mobile.richmedia.fullscreenMediaProperties
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.biliSurfaceBorder
-import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.mobile.theme.biliSurfaceShadow
 import com.biliscript.mobile.theme.cardRadius
 import com.biliscript.mobile.theme.tabularNumberStyle
 
@@ -47,7 +46,7 @@ internal fun DiagramCard(title: String, content: @Composable (expanded: Boolean)
                 contentDescription = if (fullscreen) "关闭图解" else "放大图解",
                 tint = colors.textSecondary
             ) {
-                Icon(painterResource(if (fullscreen) R.drawable.ms_close else R.drawable.ms_open_in_full), null)
+                Icon(if (fullscreen) ReaderIcons.close else ReaderIcons.openInFull, null)
             }
         }
     }
@@ -68,7 +67,7 @@ internal fun DiagramCard(title: String, content: @Composable (expanded: Boolean)
     if (!expanded) return
     Dialog(
         onDismissRequest = { expanded = false },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        properties = fullscreenMediaProperties()
     ) {
         Surface(Modifier.fillMaxSize(), color = colors.canvas, contentColor = colors.textPrimary) {
             Column(Modifier.safeDrawingPadding().padding(horizontal = BiliScriptSpacing.group)) {
@@ -97,7 +96,7 @@ internal fun DiagramSelection(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (count > 1) {
             BiliTouchIconButton(onClick = { onSelect(index - 1) }, contentDescription = "上一项", enabled = index > 0) {
-                Icon(painterResource(R.drawable.ms_chevron_left), null)
+                Icon(ReaderIcons.chevronLeft, null)
             }
         }
         Text(
@@ -109,7 +108,7 @@ internal fun DiagramSelection(
         if (timestamp != null && seekLimit != null && timestamp <= seekLimit) WidgetTimestampPill(timestamp, onJumpToTime)
         if (count > 1) {
             BiliTouchIconButton(onClick = { onSelect(index + 1) }, contentDescription = "下一项", enabled = index < count - 1) {
-                Icon(painterResource(R.drawable.ms_chevron_right), null)
+                Icon(ReaderIcons.chevronRight, null)
             }
         }
     }

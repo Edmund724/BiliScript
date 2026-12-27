@@ -1,8 +1,5 @@
-package com.biliscript.android.ui.widgets
+package com.biliscript.mobile.widgets
 
-import com.biliscript.mobile.widgets.NativeWidgetKind
-import com.biliscript.mobile.widgets.formatPlayerClock
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -38,16 +34,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.ReaderApplication
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.biliSurfaceBorder
-import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.mobile.theme.biliSurfaceShadow
 import com.biliscript.mobile.theme.cardRadius
 import com.biliscript.mobile.theme.codeTextStyle
 import com.biliscript.mobile.theme.tabularMonospaceStyle
@@ -69,13 +64,17 @@ internal fun NativeWidgetCard(
         NativeWidgetStreamingSkeleton(kind)
         return
     }
-    val host = (LocalContext.current.applicationContext as ReaderApplication).reader
+    val host = LocalWidgetHost.current
+    if (host == null) {
+        NativeWidgetFallbackCard("已显示${kind.label}源码", emptyList(), rawSource)
+        return
+    }
     key(kind, rawSource) {
         var attempt by remember { mutableIntStateOf(0) }
         val parsed by produceState<Result<NativeWidgetResult>?>(null, host, attempt) {
             value = null
             value = try {
-                Result.success(host.parseNativeWidgetBlock(kind, rawSource))
+                Result.success(host.parse(kind, rawSource))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -86,13 +85,19 @@ internal fun NativeWidgetCard(
             null -> if (parsed == null) {
                 NativeWidgetStreamingSkeleton(kind)
             } else {
-                NativeWidgetFallbackCard(kind, emptyList(), rawSource, onRetry = { attempt++ })
+                NativeWidgetFallbackCard("无法加载${kind.label}，请重试", emptyList(), rawSource, onRetry = { attempt++ })
             }
-            is NativeWidgetResult.Invalid -> NativeWidgetFallbackCard(kind, result.lines, rawSource)
+            is NativeWidgetResult.Invalid -> NativeWidgetFallbackCard(
+                "${kind.label}数据不完整，已显示可读内容", result.lines, rawSource
+            )
             is NativeWidgetResult.Clips -> ClipsWidgetCard(result.data, onJumpToTime = onJumpToTime)
             is NativeWidgetResult.Quiz -> QuizWidgetCard(result.data, onJumpToTime = onJumpToTime)
-            is NativeWidgetResult.Cards -> CardsWidgetCard(result.data, videoTitle, onJumpToTime = onJumpToTime)
-            is NativeWidgetResult.Chart -> ChartWidgetCard(result.data, diagramSeekLimit, onJumpToTime)
+            is NativeWidgetResult.Cards -> CardsWidgetCard(
+                data = result.data,
+                onJumpToTime = onJumpToTime,
+                export = host.ankiActions(result.data, videoTitle)
+            )
+            is NativeWidgetResult.Chart -> ChartWidgetCard(result.data, diagramSeekLimit, onJumpToTime, host::formatChartValue)
             is NativeWidgetResult.Flow -> FlowWidgetCard(result.data, diagramSeekLimit, onJumpToTime)
         }
     }
@@ -157,7 +162,7 @@ private fun NativeWidgetStreamingSkeleton(kind: NativeWidgetKind) {
 
 @Composable
 private fun NativeWidgetFallbackCard(
-    kind: NativeWidgetKind,
+    status: String,
     lines: List<String>,
     rawText: String,
     onRetry: (() -> Unit)? = null
@@ -183,7 +188,7 @@ private fun NativeWidgetFallbackCard(
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             BiliStatusDot(
-                label = if (onRetry == null) "${kind.label}数据不完整，已显示可读内容" else "无法加载${kind.label}，请重试",
+                label = status,
                 tone = BiliStatusTone.WARN
             )
             if (lines.isNotEmpty()) {

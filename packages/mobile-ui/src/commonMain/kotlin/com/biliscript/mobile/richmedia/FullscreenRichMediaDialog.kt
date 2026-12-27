@@ -1,6 +1,5 @@
-package com.biliscript.android.ui.richmedia
+package com.biliscript.mobile.richmedia
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -27,22 +26,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.biliscript.android.R
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlin.math.roundToInt
 
@@ -72,7 +69,7 @@ internal fun clampFullscreenPanOffset(
 
 @Composable
 fun FullscreenRichMediaDialog(
-    bitmap: Bitmap,
+    bitmap: ImageBitmap,
     title: String,
     onDismiss: () -> Unit
 ) {
@@ -88,10 +85,7 @@ fun FullscreenRichMediaDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+        properties = fullscreenMediaProperties()
     ) {
         Surface(
             modifier = Modifier
@@ -140,7 +134,7 @@ fun FullscreenRichMediaDialog(
                             modifier = Modifier.testTag(TAG_FULLSCREEN_RICH_MEDIA_RESET)
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ms_restart_alt),
+                                imageVector = ReaderIcons.restartAlt,
                                 contentDescription = null
                             )
                         }
@@ -150,7 +144,7 @@ fun FullscreenRichMediaDialog(
                             modifier = Modifier.testTag(TAG_FULLSCREEN_RICH_MEDIA_CLOSE)
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ms_close),
+                                imageVector = ReaderIcons.close,
                                 contentDescription = null
                             )
                         }
@@ -196,7 +190,7 @@ fun FullscreenRichMediaDialog(
                         }
                 ) {
                     Image(
-                        bitmap = bitmap.asImageBitmap(),
+                        bitmap = bitmap,
                         contentDescription = title,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier

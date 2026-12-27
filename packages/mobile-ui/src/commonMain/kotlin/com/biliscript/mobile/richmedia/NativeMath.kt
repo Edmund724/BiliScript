@@ -1,7 +1,5 @@
-package com.biliscript.android.ui.richmedia
+package com.biliscript.mobile.richmedia
 
-import com.biliscript.mobile.richmedia.INLINE_MATH_TAG
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,42 +22,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliType
 import com.biliscript.mobile.theme.biliHorizontalScroll
 import com.biliscript.mobile.theme.codeTextStyle
-import com.hrm.latex.parser.LatexParser
-import com.hrm.latex.parser.ParseDiagnostic
-import com.hrm.latex.renderer.measure.LatexMeasurerState
-import com.hrm.latex.renderer.measure.rememberLatexMeasurer
-import com.hrm.latex.renderer.model.LatexConfig
-import com.hrm.latex.renderer.model.LatexTheme
-import com.hrm.latex.renderer.model.LineBreakingConfig
-import kotlinx.coroutines.CancellationException
 
 internal const val TAG_MATH_BLOCK = "math_block"
 internal const val TAG_MATH_INLINE = "math_inline"
-
-// 渲染器可将未知指令画成局部红字。先检查诊断，确保错误时保留完整源码和参数。
-@Composable
-private fun LatexMeasurerState.formula(
-    tex: String,
-    config: LatexConfig,
-    inline: Boolean
-): InlineTextContent? {
-    val dark = isSystemInDarkTheme()
-    return remember(this, tex, config, inline, dark) {
-        try {
-            val parsed = LatexParser().parseWithDiagnostics(tex)
-            if (parsed.diagnostics.any { it.severity == ParseDiagnostic.Severity.ERROR }) return@remember null
-            inlineContent(if (inline) "\\textstyle $tex" else tex, config, dark)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
-    }
-}
 
 @Composable
 private fun Modifier.formulaViewport(overflow: Boolean): Modifier {
@@ -70,14 +39,15 @@ private fun Modifier.formulaViewport(overflow: Boolean): Modifier {
 @Composable
 internal fun MathBlock(source: String, modifier: Modifier) {
     val colors = BiliScriptTheme.colors
-    val measurer = rememberLatexMeasurer()
+    val renderer = LocalRichMediaRenderer.current
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val config = LatexConfig(
+        val measure = renderer?.formulaMeasurer(
             fontSize = MaterialTheme.typography.bodyLarge.fontSize * BiliType.MATH_SCALE,
-            theme = LatexTheme.light(colors.textPrimary),
-            lineBreaking = LineBreakingConfig(enabled = constraints.hasBoundedWidth, maxWidth = constraints.maxWidth.toFloat())
+            color = colors.textPrimary,
+            inline = false,
+            maxWidthPx = constraints.maxWidth.takeIf { constraints.hasBoundedWidth }
         )
-        val content = measurer.formula(source, config, inline = false)
+        val content = measure?.invoke(source)
         if (content == null) {
             Text(
                 source,
@@ -111,17 +81,17 @@ internal fun MathText(
     onTextLayout: (TextLayoutResult) -> Unit = {}
 ) {
     val formulas = remember(text) { text.getStringAnnotations(INLINE_MATH_TAG, 0, text.length).map { it.item }.distinct() }
-    if (formulas.isEmpty()) {
+    val renderer = LocalRichMediaRenderer.current
+    if (formulas.isEmpty() || renderer == null) {
         Text(text, modifier, color = color, style = style, textAlign = textAlign, onTextLayout = onTextLayout)
         return
     }
-    val measurer = rememberLatexMeasurer()
-    val config = LatexConfig(fontSize = style.fontSize * BiliType.MATH_SCALE, theme = LatexTheme.light(color))
+    val measure = renderer.formulaMeasurer(style.fontSize * BiliType.MATH_SCALE, color, inline = true)
     BoxWithConstraints(modifier, propagateMinConstraints = true) {
         val density = LocalDensity.current
         val inline = buildMap {
             for (tex in formulas) {
-                val content = measurer.formula(tex, config, inline = true) ?: continue
+                val content = measure(tex) ?: continue
                 put(tex, content.inParagraph(density, constraints.maxWidth))
             }
         }

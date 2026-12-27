@@ -88,7 +88,7 @@ import com.biliscript.android.model.ChatSearchSourceItem
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.stripMarkdownToPlainText
-import com.biliscript.android.ui.markdown.MarkdownView
+import com.biliscript.mobile.markdown.MarkdownView
 import com.biliscript.mobile.reader.LocalCompactVideoReader
 import com.biliscript.mobile.theme.biliHorizontalScroll
 import com.biliscript.mobile.theme.biliSurfaceBorder

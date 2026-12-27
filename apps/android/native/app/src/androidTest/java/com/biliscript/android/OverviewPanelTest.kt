@@ -44,8 +44,8 @@ import com.biliscript.android.ui.reader.DanmakuOriginals
 import com.biliscript.android.ui.reader.OverviewPanel
 import com.biliscript.android.ui.reader.isAiConfigMissingError
 import com.biliscript.android.model.isAiProviderConfigured
-import com.biliscript.android.ui.richmedia.TAG_MATH_INLINE
-import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_SKELETON
+import com.biliscript.mobile.richmedia.TAG_MATH_INLINE
+import com.biliscript.mobile.richmedia.TAG_RICH_MEDIA_SKELETON
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

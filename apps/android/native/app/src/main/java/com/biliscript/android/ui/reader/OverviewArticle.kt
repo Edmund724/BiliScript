@@ -53,10 +53,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
-import com.biliscript.android.ui.richmedia.RichMediaBlockCard
+import com.biliscript.mobile.richmedia.RichMediaBlockCard
 import com.biliscript.mobile.richmedia.RichMediaSegment
 import com.biliscript.mobile.richmedia.INLINE_MATH_TAG
-import com.biliscript.android.ui.richmedia.MathText
+import com.biliscript.mobile.richmedia.MathText
 import com.biliscript.mobile.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.mobile.richmedia.splitRichMediaSegments
 import com.biliscript.android.ui.theme.BiliScriptTheme

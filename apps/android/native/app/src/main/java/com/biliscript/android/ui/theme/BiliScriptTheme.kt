@@ -19,6 +19,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.biliscript.android.model.ReaderFontScale
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.ui.richmedia.AndroidRichMediaRenderer
+import com.biliscript.android.ui.widgets.rememberAndroidWidgetHost
+import com.biliscript.mobile.richmedia.LocalRichMediaRenderer
+import com.biliscript.mobile.widgets.LocalWidgetHost
 import com.biliscript.mobile.theme.BiliScriptColors
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptTypography
@@ -59,6 +63,8 @@ internal fun BiliScriptTheme(
         },
         LocalWindowFold provides rememberWindowFold(),
         LocalPillEffects provides AndroidPillEffects,
+        LocalRichMediaRenderer provides AndroidRichMediaRenderer,
+        LocalWidgetHost provides rememberAndroidWidgetHost(),
         LocalVisualPreferences provides VisualPreferences(
             reducedMotion = rememberBiliReducedMotionEnabled(),
             highContrast = rememberBiliHighContrastEnabled(),

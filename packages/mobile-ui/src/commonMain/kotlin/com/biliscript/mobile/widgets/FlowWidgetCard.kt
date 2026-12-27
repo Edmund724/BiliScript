@@ -1,6 +1,5 @@
-package com.biliscript.android.ui.widgets
+package com.biliscript.mobile.widgets
 
-import com.biliscript.mobile.widgets.NativeWidgetKind
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,7 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSlider
 import kotlin.math.abs
 import kotlin.math.roundToInt
