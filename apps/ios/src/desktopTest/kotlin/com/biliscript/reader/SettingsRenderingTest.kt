@@ -12,13 +12,18 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.settings.Choice
 import com.biliscript.mobile.settings.ModelAccount
 import com.biliscript.mobile.settings.ModelAccountEditor
 import com.biliscript.mobile.settings.ModelAccounts
+import com.biliscript.mobile.settings.ProviderEditor
+import com.biliscript.mobile.settings.ProviderEditorStatus
 import com.biliscript.mobile.settings.ProviderFamily
+import com.biliscript.mobile.settings.ProviderForm
 import com.biliscript.mobile.settings.ProviderItem
 import com.biliscript.mobile.settings.ProviderListSection
 import com.biliscript.mobile.settings.ReadingScaleSettings
+import com.biliscript.mobile.settings.SettingsOptions
 import com.biliscript.mobile.settings.ThemeSettings
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
@@ -34,6 +39,90 @@ import org.junit.Test
 
 @OptIn(ExperimentalTestApi::class)
 class SettingsRenderingTest {
+    @Test fun advancedEditorKeepsCustomEndpointAndSavesOnlySelectedModels() {
+        runDesktopComposeUiTest(width = 600, height = 820) {
+            val options = SettingsOptions(aiProtocols = listOf(Choice("openai", "对话"), Choice("responses", "响应")))
+            val preset = ProviderItem(
+                id = "demo",
+                name = "Demo",
+                baseUrl = "https://example.org/v1",
+                protocolBaseUrls = mapOf("openai" to "https://example.org/v1", "responses" to "https://example.test/v1")
+            )
+            val initial = ProviderForm(id = "first", name = "Demo", baseUrl = preset.baseUrl, presetId = preset.id)
+            var draft by mutableStateOf(initial)
+            var remote by mutableStateOf(emptyList<String>())
+            var saved: ProviderForm? = null
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT, ReaderPalette.EDITORIAL) {
+                    ProviderEditor(
+                        options = options,
+                        family = ProviderFamily.AI,
+                        presets = listOf(preset),
+                        draft = draft,
+                        initialDraft = initial,
+                        status = ProviderEditorStatus(
+                            loading = false,
+                            loadError = null,
+                            isEditing = true,
+                            isDirty = draft != initial,
+                            hasSavedKey = true,
+                            isTencent = false,
+                            baseUrlError = null,
+                            baseUrlChangedWithSavedKey = initial.baseUrl != draft.baseUrl,
+                            idError = null,
+                            modelMissing = false,
+                            testing = false,
+                            testPassed = false,
+                            testFailure = null,
+                            canTest = draft.models.isNotEmpty(),
+                            fetchingModels = false,
+                            remoteModelsFailure = null,
+                            saving = false,
+                            saveError = null,
+                            canSave = true
+                        ),
+                        remoteModels = remote,
+                        providerHost = { it.removePrefix("https://") },
+                        onDraftChange = { draft = it },
+                        onSelectPresetForCreate = {},
+                        onTestConnection = {},
+                        onFetchRemoteModels = { remote = listOf("speech", "Translate-A") },
+                        onSave = { saved = draft },
+                        onBack = {},
+                        onOpenKeyPage = {},
+                        credentials = {}
+                    )
+                }
+            }
+            onNodeWithTag("provider_advanced").performClick()
+            onNodeWithTag("provider_field_id").assertIsNotEnabled()
+            onNodeWithTag("provider_ai_protocol_picker").performScrollTo().performClick()
+            onNodeWithText("响应").performClick()
+            onNodeWithTag("provider_field_base_url").assertTextContains("https://example.test/v1")
+            onNodeWithTag("provider_field_base_url").performTextReplacement("https://example.com/v1")
+            onNodeWithTag("provider_ai_protocol_picker").performClick()
+            onNodeWithText("对话").performClick()
+            onNodeWithTag("provider_field_base_url").assertTextContains("https://example.com/v1")
+            onNodeWithTag("provider_test_button").assertIsNotEnabled()
+            onNodeWithTag("provider_custom_model_input").performScrollTo().performTextInput("manual")
+            onNodeWithTag("provider_custom_model_add").performClick()
+            onNodeWithTag("provider_fetch_models_button").performScrollTo().performClick()
+            onNodeWithTag("provider_remote_model_filter").performScrollTo().performTextInput("trans")
+            onNodeWithText("speech").assertDoesNotExist()
+            onNodeWithTag("provider_test_button").performScrollTo().assertIsEnabled()
+            onNodeWithText("Translate-A").performScrollTo().assertIsDisplayed().performClick()
+            runOnIdle { assertEquals(listOf("manual", "Translate-A"), draft.models) }
+            onNodeWithContentDescription("移除 manual").performScrollTo().performClick()
+            onNodeWithTag("provider_test_button").performScrollTo().assertIsEnabled()
+            captureSettings("editor-600-editorial-light")
+            onNodeWithTag("provider_save_button").performClick()
+            runOnIdle {
+                assertEquals("https://example.com/v1", saved?.baseUrl)
+                assertEquals(listOf("Translate-A"), saved?.models)
+            }
+        }
+    }
+
     @Test fun presetRowsKeepLogoSwitchMenuAndEditActionsSeparate() {
         runDesktopComposeUiTest(width = 360, height = 640) {
             val presets = listOf(
