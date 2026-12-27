@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
+import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.LocalElapsedRealtime
 import com.biliscript.mobile.chat.LocalStreamBoundaries
 import com.biliscript.mobile.chat.StreamBoundaries
@@ -220,7 +221,7 @@ private fun Workspace(
                         allHighlighted = notes != null && indices.all { it in notes.marked },
                         onToggleHighlight = notes?.let { state -> { state.toggle(quote.cueIndices) } },
                         onQuoteToChat = {
-                            chat.draft = quote.draft() + "\n" + chat.draft
+                            chat.quote = ChatQuoteAttachment.fromSubtitleQuote(quote)
                             jump = ReaderJump(quote.cueIndices.first(), toChat = true)
                         },
                         onCopySubtitle = { copy(quote.text) },

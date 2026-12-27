@@ -18,6 +18,17 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    private func stopAndRetryEnglishReply() {
+        element("stop").tap()
+        let retry = element("retry-0")
+        retry.tap()
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 10))
+        _ = element("send")
+        XCTAssertTrue(element("answer-0").label.contains("EN-5"))
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "answer-1").firstMatch.exists)
+    }
+
+    @MainActor
     private func capture(_ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -279,11 +290,7 @@ final class ReaderTests: XCTestCase {
         element("resume-reader").tap()
         XCTAssertTrue(element("selected").label.contains("0:09"))
         XCTAssertTrue(element("answer-0").label.contains("以下是"))
-        element("stop").tap()
-        element("retry-0").tap()
-        _ = element("answer-1")
-        _ = element("send")
-        XCTAssertTrue(element("answer-1").label.contains("EN-5"))
+        stopAndRetryEnglishReply()
     }
 
     @MainActor
@@ -332,6 +339,7 @@ final class ReaderTests: XCTestCase {
         _ = element("subtitle_action_share")
         capture("分享选段和引用提问")
         element("subtitle_action_ask_ai").tap()
+        XCTAssertTrue(element("reader_chat_quote_clear").isEnabled)
         XCTAssertTrue(element("selected").label.contains("0:00"))
         XCTAssertTrue(element("send").isEnabled)
         capture("引用提问草稿")
@@ -408,11 +416,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(element("selected").label.contains("0:09"))
         element("context").tap()
         XCTAssertTrue(element("answer-0").label.contains("以下是"))
-        element("stop").tap()
-        element("retry-0").tap()
-        _ = element("answer-1")
-        _ = element("send")
-        XCTAssertTrue(element("answer-1").label.contains("EN-5"))
+        stopAndRetryEnglishReply()
         capture("英文字幕重试")
     }
 }
