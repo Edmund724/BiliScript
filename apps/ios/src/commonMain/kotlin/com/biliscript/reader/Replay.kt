@@ -132,11 +132,14 @@ internal class Replay(
         return Response(ArrayDeque(listOf(data.encodeToByteArray())),false)
     }
 
-    override fun bind(js: QuickJs) {
+    override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
         js.function("__httpReserve") { (++serial).toString() }
         js.asyncFunction("__httpOpen") { args ->
             val url = (args[1] as String).asObject().string("url")
-            val reply = if (url.startsWith("https://service.test/")) model((args[2] as UByteArray).asByteArray()) else video(url)
+            val reply = if (url.startsWith("https://service.test/")) {
+                check(url == generationModel().baseUrl + "/chat/completions")
+                model((args[2] as UByteArray).asByteArray())
+            } else video(url)
             requests[args[0] as String] = reply
             buildJsonObject {
                 put("url",url)

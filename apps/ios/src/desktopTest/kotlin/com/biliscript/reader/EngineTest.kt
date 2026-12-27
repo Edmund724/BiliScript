@@ -26,6 +26,14 @@ class EngineTest {
 
     private fun List<Cue>.content() = joinToString("") { it.text }.replace(Regex("\\s+"), "")
 
+    @Test fun generationRequiresTheOriginalAccount() {
+        val model = ChatModel("https://service.test/v1", "model", "first")
+        assertTrue(model.matches(ChatModel(model.baseUrl, model.name, "first")))
+        assertFalse(model.matches(ChatModel(model.baseUrl, model.name, "second")))
+        assertFalse(model.matches(ChatModel(model.baseUrl, "other", "first")))
+        assertFalse(model.matches(null))
+    }
+
     @Test fun cancelSummaryAndGenerateAgain() = runBlocking {
         withTimeout(30000) {
             DesktopSession { yield() }.use { host ->

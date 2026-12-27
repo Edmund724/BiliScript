@@ -15,10 +15,13 @@ internal interface ReaderSource {
     val model: ChatModel?
     val idle: Boolean
     fun loadSource(): String
-    fun bind(js: QuickJs)
+    fun bind(js: QuickJs, generationModel: () -> ChatModel)
 }
 
-class ChatModel(val baseUrl: String, val name: String, internal val apiKey: String)
+class ChatModel(val baseUrl: String, val name: String, internal val apiKey: String) {
+    internal fun matches(current: ChatModel?) =
+        current != null && baseUrl == current.baseUrl && name == current.name && apiKey == current.apiKey
+}
 
 internal class CoreReader(
     private val dispatcher: CoroutineDispatcher,
@@ -30,7 +33,10 @@ internal class CoreReader(
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
     private val storage = MemoryStorage()
-    private val active = MutableStateFlow<CompletableDeferred<Boolean>?>(null)
+    private class Generation(val model: ChatModel) {
+        val stop = CompletableDeferred<Boolean>()
+    }
+    private val active = MutableStateFlow<Generation?>(null)
     private var request = 0
     private var clipKey = ""
     private var receive: ((JsonObject) -> Unit)? = null
@@ -59,8 +65,8 @@ internal class CoreReader(
         js.function("__winterResolve") { output = it.single() as String }
         js.function("__winterReject") { failure = it.single() as String }
         js.asyncFunction("__aiTakeSteers") { "[]" }
-        js.asyncFunction("__aiWaitStop") { checkNotNull(active.value).await() }
-        js.function("__aiComplete") { checkNotNull(active.value).complete(false) }
+        js.asyncFunction("__aiWaitStop") { checkNotNull(active.value).stop.await() }
+        js.function("__aiComplete") { checkNotNull(active.value).stop.complete(false) }
         js.function("__aiEvent") { args ->
             val message = (args.single() as String).asObject()
             check(message.string("requestId") == "ask-" + request && message.string("clipKey") == clipKey)
@@ -68,7 +74,12 @@ internal class CoreReader(
             Unit
         }
         storage.bind(js)
-        source.bind(js)
+        source.bind(js) {
+            // 长任务每次请求都校验原配置，避免切换模型后用另一个账户续费。
+            val original = checkNotNull(active.value).model
+            check(original.matches(source.model))
+            original
+        }
         js.installText()
         platform(js)
     }
@@ -214,14 +225,13 @@ internal class CoreReader(
     private suspend fun generate(
         track: Transcript, task: JsonObjectBuilder.() -> Unit, onEvent: (JsonObject) -> Unit
     ): Boolean {
-        val signal = CompletableDeferred<Boolean>()
-        check(active.compareAndSet(null,signal)) { "正在生成回答" }
+        val model = checkNotNull(source.model)
+        check(active.compareAndSet(null, Generation(model))) { "正在生成回答" }
         try {
             return mutex.withLock {
                 withContext(dispatcher) {
                     request++
                     receive = onEvent
-                    val model = checkNotNull(source.model)
                     val status = evaluate(buildJsonObject {
                         put("baseUrl", model.baseUrl)
                         put("model", model.name)
@@ -274,7 +284,7 @@ internal class CoreReader(
         }
     }
 
-    override fun stop() { active.value?.complete(true) }
+    override fun stop() { active.value?.stop?.complete(true) }
 
     suspend fun close() {
         stop()

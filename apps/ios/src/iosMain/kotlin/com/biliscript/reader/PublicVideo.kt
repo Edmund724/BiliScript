@@ -92,14 +92,14 @@ internal class PublicVideo(override val link: String) : ReaderSource {
 
     override fun loadSource() = sampleBytes("biliscript-core.js").decodeToString()
 
-    private fun request(options: JsonObject, body: UByteArray?): NSURLRequest {
+    private fun request(options: JsonObject, body: UByteArray?, generationModel: () -> ChatModel): NSURLRequest {
         val url = requireNotNull(NSURL.URLWithString(options.string("url")))
         val host = url.host?.lowercase().orEmpty()
         require(url.scheme == "https" && url.user == null && url.password == null && host.isNotEmpty())
         val method = options["method"]?.jsonPrimitive?.content ?: "GET"
         val request = NSMutableURLRequest.requestWithURL(url)
         if (method == "POST") {
-            val service = checkNotNull(model)
+            val service = generationModel()
             require(url.absoluteString == service.baseUrl + "/chat/completions")
             require(body != null && body.isNotEmpty())
             request.setHTTPMethod("POST")
@@ -125,7 +125,7 @@ internal class PublicVideo(override val link: String) : ReaderSource {
         return request
     }
 
-    override fun bind(js: QuickJs) {
+    override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
         js.function("__httpReserve") {
             val id = (++serial).toString()
             calls[id] = Call()
@@ -133,7 +133,7 @@ internal class PublicVideo(override val link: String) : ReaderSource {
         }
         js.asyncFunction("__httpOpen") { args ->
             val call = calls.getValue(args[0] as String)
-            val request = request((args[1] as String).asObject(), args[2] as? UByteArray)
+            val request = request((args[1] as String).asObject(), args[2] as? UByteArray, generationModel)
             val task = session.dataTaskWithRequest(request)
             call.task = task
             task.delegate = call
