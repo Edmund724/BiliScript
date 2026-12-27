@@ -151,7 +151,7 @@ private fun Workspace(
         else if (reading?.preferred != null) failed = true
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().testTag("workspace")) {
+    ReaderLayout(chat.translation) {
         val compact = maxWidth < 820.dp || !reader.sample
         Column(Modifier.fillMaxSize()) {
             ReaderHeader(video.title, logo, compact, reader.sample)
@@ -177,7 +177,7 @@ private fun Workspace(
             Row(Modifier.weight(1f)) {
                 if (!compact || page == Page.Captions) {
                     Column(Modifier.weight(0.56f).fillMaxHeight().padding(horizontal = if (compact) 16.dp else 24.dp)) {
-                        TrackSelector(video, track, compact, chat.translation, enabled = !chat.generating && !loading) { index ->
+                        TrackSelector(video, track, compact, enabled = !chat.generating && !loading) { index ->
                             scope.launch(start = CoroutineStart.UNDISPATCHED) { switchTrack(index) }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -195,7 +195,7 @@ private fun Workspace(
                         if (shown.isEmpty()) {
                             Text("没有匹配的字幕，试试其他关键词。",Modifier.padding(top = 24.dp),color = muted)
                         }
-                        CueList(shown, selected, query.trim(), list, chat.translation?.lines, Modifier.weight(1f), notes) {
+                        CueList(shown, selected, query.trim(), list, Modifier.weight(1f), notes) {
                             selected = it
                             reading?.select(track, it)
                             focus.clearFocus()
@@ -244,11 +244,17 @@ private fun ReaderHeader(title: String, logo: ImageBitmap, compact: Boolean, sam
     }
 }
 
+private val LocalTranslation = compositionLocalOf<TranslationState?> { null }
+
 @Composable
-private fun TrackSelector(
-    video: Video, track: Transcript, compact: Boolean, translation: TranslationState?,
-    enabled: Boolean, select: (Int) -> Unit
-) {
+private fun ReaderLayout(translation: TranslationState?, content: @Composable BoxWithConstraintsScope.() -> Unit) {
+    CompositionLocalProvider(LocalTranslation provides translation) {
+        BoxWithConstraints(Modifier.fillMaxSize().testTag("workspace"), content = content)
+    }
+}
+
+@Composable
+private fun TrackSelector(video: Video, track: Transcript, compact: Boolean, enabled: Boolean, select: (Int) -> Unit) {
     Row(Modifier.height(if (compact) 68.dp else 76.dp).fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
         if (!compact) {
             Text("字幕",fontSize = 19.sp,fontWeight = FontWeight.Bold)
@@ -256,7 +262,7 @@ private fun TrackSelector(
         }
         Text(track.cues.size.toString() + " 段  ·  " + clock(video.duration),
             Modifier.weight(1f).testTag("count"),color = muted,fontSize = 13.sp,style = LocalTextStyle.current.merge(numbers))
-        translation?.Menu(enabled)
+        LocalTranslation.current?.Menu(enabled)
         Row(Modifier.widthIn(max = if (compact) 162.dp else 360.dp)
             .background(shade,radius).horizontalScroll(rememberScrollState()).padding(3.dp)) {
             video.tracks.forEachIndexed { index,item ->
@@ -275,7 +281,7 @@ private fun TrackSelector(
 
 @Composable
 private fun CueList(
-    shown: List<IndexedValue<Cue>>, selected: Int, query: String, list: LazyListState, translations: List<String>?,
+    shown: List<IndexedValue<Cue>>, selected: Int, query: String, list: LazyListState,
     modifier: Modifier, notes: TrackNotes?, select: (Int) -> Unit
 ) {
     LazyColumn(modifier.testTag("subtitles"),state = list,
@@ -289,7 +295,7 @@ private fun CueList(
                     fontSize = 14.sp,style = LocalTextStyle.current.merge(numbers),fontWeight = FontWeight.Medium)
                 Column(Modifier.weight(1f)) {
                     Text(highlight(cue.text,query), lineHeight = 25.sp)
-                    translations?.getOrNull(index)?.let {
+                    LocalTranslation.current?.lines?.getOrNull(index)?.let {
                         Text(it, Modifier.testTag("translated-" + index), color = blue, lineHeight = 24.sp)
                     }
                 }

@@ -257,76 +257,6 @@ internal class CoreReader(
         }
     }
 
-    override suspend fun translate(track: Transcript, target: String, progress: (Int) -> Unit): List<String>? {
-        val model = checkNotNull(source.model)
-        val generation = Generation(model)
-        check(active.compareAndSet(null, generation))
-        try {
-            return mutex.withLock {
-                withContext(dispatcher) {
-                    var received = 0
-                    translationProgress = { progress(++received) }
-                    val result = evaluate(buildJsonObject {
-                        put("baseUrl", model.baseUrl)
-                        put("model", model.name)
-                        put("track", track.code)
-                        put("target", target)
-                        put("confirm", model.enableCostGuard)
-                    }, """
-                        const {clip} = session;
-                        const track = loadedTracks.get(input.track);
-                        const items = track?.body || clip.subtitleBody;
-                        const source = track?.language || clip.selectedSubtitleLang;
-                        const provider = {
-                            provider:{id:"reader"}, baseUrl:input.baseUrl, model:input.model,
-                            apiKey:"native", protocol:"openai", presetId:"", isFallback:false
-                        };
-                        const controller = new AbortController();
-                        const {signal} = controller;
-                        __aiWaitStop().then(cancel => { if (cancel) controller.abort(); });
-                        const http = {
-                            supportsStreaming:true,
-                            request:options => biliscriptCore.http.request({...options, signal})
-                        };
-                        try {
-                            if (input.confirm && !await __aiConfirmCost(
-                                "使用 " + input.model + " 翻译整轨 " + items.length + " 段字幕，可能产生多次调用费用。"
-                            )) return "stopped";
-                            signal.throwIfAborted();
-                            // 保持逐句对应，以便复用原轨的选段、定位和标记。
-                            const {body} = await biliscriptCore.translate(http, {
-                                items, source, target:input.target, track:input.track, provider,
-                                glossary:"", segmentationStrategy:"off"
-                            });
-                            if (signal.aborted) return "stopped";
-                            return JSON.stringify(body);
-                        } catch (error) {
-                            if (signal.aborted) return "stopped";
-                            throw error;
-                        } finally {
-                            __aiComplete();
-                        }
-                    """)
-                    if (result == "stopped" || generation.stop.await() || !model.matches(source.model)) {
-                        return@withContext null
-                    }
-                    val translated = Json.parseToJsonElement(result).cues()
-                    check(translated.size == track.cues.size)
-                    translated.mapIndexed { index, cue ->
-                        val original = track.cues[index]
-                        check(cue.start == original.start && cue.end == original.end && cue.text.isNotBlank())
-                        cue.text
-                    }
-                }
-            }
-        } finally {
-            translationProgress = null
-            input = ""
-            output = null
-            active.value = null
-        }
-    }
-
     override suspend fun summarize(track: Transcript, emit: (String) -> Unit): Overview? {
         var result: Overview? = null
         val preview = StringBuilder()
@@ -444,6 +374,76 @@ internal class CoreReader(
             receive = null
             active.value = null
             input = ""
+        }
+    }
+
+    override suspend fun translate(track: Transcript, target: String, progress: (Int) -> Unit): List<String>? {
+        val model = checkNotNull(source.model)
+        val generation = Generation(model)
+        check(active.compareAndSet(null, generation))
+        try {
+            return mutex.withLock {
+                withContext(dispatcher) {
+                    var received = 0
+                    translationProgress = { progress(++received) }
+                    val result = evaluate(buildJsonObject {
+                        put("baseUrl", model.baseUrl)
+                        put("model", model.name)
+                        put("track", track.code)
+                        put("target", target)
+                        put("confirm", model.enableCostGuard)
+                    }, """
+                        const {clip} = session;
+                        const track = loadedTracks.get(input.track);
+                        const items = track?.body || clip.subtitleBody;
+                        const source = track?.language || clip.selectedSubtitleLang;
+                        const provider = {
+                            provider:{id:"reader"}, baseUrl:input.baseUrl, model:input.model,
+                            apiKey:"native", protocol:"openai", presetId:"", isFallback:false
+                        };
+                        const controller = new AbortController();
+                        const {signal} = controller;
+                        __aiWaitStop().then(cancel => { if (cancel) controller.abort(); });
+                        const http = {
+                            supportsStreaming:true,
+                            request:options => biliscriptCore.http.request({...options, signal})
+                        };
+                        try {
+                            if (input.confirm && !await __aiConfirmCost(
+                                "使用 " + input.model + " 翻译整轨 " + items.length + " 段字幕，可能产生多次调用费用。"
+                            )) return "stopped";
+                            signal.throwIfAborted();
+                            // 保持逐句对应，以便复用原轨的选段、定位和标记。
+                            const {body} = await biliscriptCore.translate(http, {
+                                items, source, target:input.target, track:input.track, provider,
+                                glossary:"", segmentationStrategy:"off"
+                            });
+                            if (signal.aborted) return "stopped";
+                            return JSON.stringify(body);
+                        } catch (error) {
+                            if (signal.aborted) return "stopped";
+                            throw error;
+                        } finally {
+                            __aiComplete();
+                        }
+                    """)
+                    if (result == "stopped" || generation.stop.await() || !model.matches(source.model)) {
+                        return@withContext null
+                    }
+                    val translated = Json.parseToJsonElement(result).cues()
+                    check(translated.size == track.cues.size)
+                    translated.mapIndexed { index, cue ->
+                        val original = track.cues[index]
+                        check(cue.start == original.start && cue.end == original.end && cue.text.isNotBlank())
+                        cue.text
+                    }
+                }
+            }
+        } finally {
+            translationProgress = null
+            input = ""
+            output = null
+            active.value = null
         }
     }
 
