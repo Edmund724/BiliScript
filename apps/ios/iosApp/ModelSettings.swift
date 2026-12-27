@@ -97,7 +97,7 @@ struct ModelProfiles: Codable, Equatable {
 
 struct ModelSettings: View {
     @Environment(\.dismiss) private var dismiss
-    let profiles: ModelProfiles?
+    @State private var profiles = ModelProfiles.load()
     let apply: (ModelProfiles) -> Void
     @State private var editing: Int?
     @State private var adding = false

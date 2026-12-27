@@ -81,7 +81,6 @@ struct VideoHome: View {
     @State private var editingModel = false
     @State private var conversationTrack: String?
     @State private var profiles = ModelProfiles.load()
-    @State private var settingsSnapshot: ModelProfiles?
 
     var body: some View {
         NavigationStack {
@@ -159,8 +158,8 @@ struct VideoHome: View {
         .task {
             if let sharedLink, flow.session == nil { flow.open(sharedLink) }
         }
-        .sheet(isPresented: $editingModel, onDismiss: { settingsSnapshot = nil }) {
-            ModelSettings(profiles: settingsSnapshot) { profiles = $0 }
+        .sheet(isPresented: $editingModel) {
+            ModelSettings { profiles = $0 }
         }
         .sheet(isPresented: $flow.sharing) {
             if let text = flow.text {
@@ -171,10 +170,7 @@ struct VideoHome: View {
 
     private var modelButton: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Button("模型") {
-                settingsSnapshot = ModelProfiles.load()
-                editingModel = true
-            }
+            Button("模型") { editingModel = true }
         }
     }
 }
