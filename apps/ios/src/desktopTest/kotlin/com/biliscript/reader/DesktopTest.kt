@@ -200,7 +200,13 @@ class DesktopTest {
                     onNodeWithTag("reader_multip_item_2").performClick()
                     onNodeWithTag("reader_multip_picker").assertDoesNotExist()
                     onNodeWithText("实例").assertIsDisplayed()
-                    onNodeWithTag("setup-chat").assertIsDisplayed()
+                    val setup = onNodeWithTag("setup-chat").assertIsDisplayed().getUnclippedBoundsInRoot()
+                    val list = onNodeWithTag("reader_chat_messages").getUnclippedBoundsInRoot()
+                    val center = (list.top + list.bottom) / 2
+                    assertTrue(
+                        "设置按钮应位于对话空态中央，实际为 $setup，列表为 $list",
+                        setup.top < center && setup.bottom > center
+                    )
                     captureReader("tablet-part-two")
                     onNodeWithTag("reader_multip_button").performClick()
                     onNodeWithTag("reader_multip_item_1").performClick()

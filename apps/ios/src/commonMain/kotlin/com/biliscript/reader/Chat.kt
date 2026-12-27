@@ -124,7 +124,9 @@ internal fun ChatState.Chat(selected: Int, title: String, duration: Double, onMo
             onAsk = { ask(it, selected) },
             onJump = { jump(track.indexAt(it)) },
             sampleLanguage = track.code.takeIf { reader.sample },
-            overview = { ChatOverview(selected, duration, jump) },
+            overview = if (setup == null || overview != null) {
+                { ChatOverview(selected, duration, jump) }
+            } else null,
             headerAction = { ReadingScaleMenu() }
         ),
         blocked = summarizing || translation.running,

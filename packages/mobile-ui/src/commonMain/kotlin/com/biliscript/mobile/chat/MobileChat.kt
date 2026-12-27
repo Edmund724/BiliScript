@@ -92,6 +92,7 @@ internal fun MobileChat(
     val colors = BiliScriptTheme.colors
     val messages = listState ?: rememberLazyListState()
     val disabled = busy || blocked || unconfigured != null
+    val empty = turns.isEmpty() && video?.overview == null
     val uri = LocalUriHandler.current
     var linkFailed by remember { mutableStateOf(false) }
     val openUrl: (String) -> Unit = { url ->
@@ -143,10 +144,14 @@ internal fun MobileChat(
         }
         ChatMessages(messages, follow, turns.isNotEmpty(), Modifier.weight(1f)) {
             video?.overview?.let { overview -> item(key = "video_overview") { overview() } }
-            if (turns.isEmpty() && video == null) {
+            if (empty && video == null) {
                 item(key = "chat_empty") { GeneralChatEmpty(unconfigured = unconfigured) }
+            } else if (empty && unconfigured != null) {
+                item(key = "chat_empty") {
+                    Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) { unconfigured() }
+                }
             }
-            if (turns.isEmpty() && video?.sampleLanguage != null) {
+            if (turns.isEmpty() && video?.sampleLanguage != null && unconfigured == null) {
                 item(key = "examples") {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
@@ -213,7 +218,7 @@ internal fun MobileChat(
         }
         ChatError(error ?: if (linkFailed) "无法打开链接，请检查地址。" else null)
         if (unconfigured != null) {
-            if (video != null || turns.isNotEmpty()) unconfigured()
+            if (!empty) unconfigured()
             return@Column
         }
         ChatComposerCard {

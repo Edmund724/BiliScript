@@ -15,7 +15,6 @@ import com.biliscript.mobile.theme.BiliScriptSpacing
 @Composable
 internal fun ChatState.ChatOverview(selected: Int, duration: Double, jump: (Int) -> Unit) {
     val current = overview
-    if (!reader.configured && current == null) return
     var expanded by rememberSaveable(track.code) { mutableStateOf(turns.isEmpty()) }
     val speech = LocalSpeech.current
     val active = if (summarizing) remember { ActiveTaskItem("overview", "overview") } else null
