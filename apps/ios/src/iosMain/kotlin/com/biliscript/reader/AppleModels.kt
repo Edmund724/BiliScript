@@ -1,11 +1,17 @@
 package com.biliscript.reader
 
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -33,10 +39,32 @@ interface ModelVault {
 internal fun AppleSettingsSheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.widthIn(max = 560.dp).fillMaxSize(), color = BiliScriptTheme.colors.canvas) {
-            Column(Modifier.safeDrawingPadding().imePadding()) {
-                SettingsTopBar(title, onBack = onClose, backTestTag = "settings-back")
+            val focus = LocalFocusManager.current
+            val keyboard = LocalSoftwareKeyboardController.current
+            val scroll = rememberScrollState()
+            var editing by remember { mutableStateOf(false) }
+            fun finishEditing() {
+                focus.clearFocus()
+                keyboard?.hide()
+            }
+            LaunchedEffect(scroll, keyboard) {
+                scroll.interactionSource.interactions.collect {
+                    if (it is DragInteraction.Start) finishEditing()
+                }
+            }
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                SettingsTopBar(title, onBack = onClose, backTestTag = "settings-back", trailing = {
+                    if (editing) {
+                        BiliTouchIconButton(
+                            onClick = ::finishEditing, contentDescription = "收起键盘",
+                            modifier = Modifier.testTag("model-dismiss-keyboard")
+                        ) { Icon(ReaderIcons.keyboardArrowDown, contentDescription = null) }
+                    }
+                })
                 Column(
-                    modifier = Modifier.fillMaxWidth().biliVerticalScroll().padding(BiliScriptTheme.pageGutter),
+                    modifier = Modifier.weight(1f).fillMaxWidth().biliVerticalScroll(scroll)
+                        .onFocusChanged { editing = it.hasFocus }.focusGroup()
+                        .padding(BiliScriptTheme.pageGutter),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group),
                     content = content
                 )
