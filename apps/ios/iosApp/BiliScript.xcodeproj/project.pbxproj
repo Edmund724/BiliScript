@@ -199,10 +199,10 @@
 			files = ();
 			inputPaths = ();
 			name = "Build BiliScriptKit";
-			outputPaths = ("$(SRCROOT)/../build/compose-resources",);
+			outputPaths = ("$(SRCROOT)/../build/compose-resources", "$(SRCROOT)/../sample",);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -eu\ncd \"$SRCROOT/..\"\n/bin/sh gradlew :embedAndSignAppleFrameworkForXcode\n";
+			shellScript = "set -eu\ncd \"$SRCROOT/..\"\nexport PATH=\"$PWD/../../node_modules/.pnpm-tools/node/bin:$PATH\"\n/bin/sh gradlew :embedAndSignAppleFrameworkForXcode\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -228,7 +228,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -240,7 +240,7 @@
 				SDKROOT = iphoneos;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};

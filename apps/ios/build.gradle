@@ -15,6 +15,8 @@ kotlin {
             baseName = 'BiliScriptKit'
             setStatic(true)
             binaryOption('bundleId', 'com.biliscript.reader.kit')
+        }
+        target.binaries.configureEach {
             freeCompilerArgs += "-Xoverride-konan-properties=minVersion.ios=${deployment.IPHONEOS_DEPLOYMENT_TARGET}".toString()
         }
     }
@@ -61,13 +63,12 @@ def prepareAppleFonts = tasks.register('prepareAppleFonts', Sync) {
     from { zipTree(katexFonts.singleFile) }
     into layout.buildDirectory.dir('compose-resources')
 }
-tasks.matching { it.name == 'embedAndSignAppleFrameworkForXcode' }.configureEach {
-    dependsOn prepareAppleFonts
-}
-
 def prepareSample = tasks.register('prepareSample', Exec) {
     dependsOn prepareAppleFonts
     commandLine 'node', 'prepare.mjs'
+}
+tasks.matching { it.name == 'embedAndSignAppleFrameworkForXcode' }.configureEach {
+    dependsOn prepareSample
 }
 
 // Xcode 和 Kotlin/Native 在同一个已启动的专用模拟器验收，设备清理由验收脚本负责。
