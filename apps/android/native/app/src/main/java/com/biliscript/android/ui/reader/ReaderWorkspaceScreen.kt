@@ -1,25 +1,19 @@
 package com.biliscript.android.ui.reader
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,7 +29,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -47,8 +40,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -92,6 +83,8 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSubpageScaffold
 import com.biliscript.android.ui.theme.LocalWindowFold
 import com.biliscript.mobile.theme.safeTopPadding
+import com.biliscript.mobile.reader.MultiPageChip
+import com.biliscript.mobile.reader.MultiPagePickerDialog
 import com.biliscript.mobile.reader.OverviewPanel
 import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
@@ -100,7 +93,6 @@ import com.biliscript.mobile.reader.OpenVideoLink
 import com.biliscript.mobile.reader.VideoReaderTopBar
 import com.biliscript.mobile.reader.WIDE_SPLIT_DEFAULT
 import com.biliscript.mobile.reader.videoTabs
-import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSegmentedControl
@@ -742,46 +734,6 @@ private fun SheetFullscreenOrTransferButton(
                 painter = painterResource(R.drawable.ms_open_in_full),
                 contentDescription = null,
                 modifier = Modifier.size(iconSize)
-            )
-        }
-    }
-}
-
-@Composable
-private fun MultiPageChip(
-    label: String,
-    onClick: () -> Unit
-) {
-    val colors = BiliScriptTheme.colors
-    val shape = RoundedCornerShape(BiliScriptRadius.pill)
-    Surface(
-        modifier = Modifier
-            .heightIn(min = BiliScriptTouchMin)
-            .clip(shape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "选择分 P：$label" }
-            .testTag("reader_multip_button"),
-        shape = shape,
-        color = colors.accentSoft,
-        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.24f)),
-        tonalElevation = 0.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = BiliScriptSpacing.related),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-        ) {
-            Text(
-                text = label,
-                style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
-                color = colors.accent,
-                maxLines = 1
-            )
-            Icon(
-                painter = painterResource(R.drawable.ms_keyboard_arrow_down),
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(16.dp)
             )
         }
     }

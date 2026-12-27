@@ -25,11 +25,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
-import com.biliscript.android.model.VideoPageItem
+import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.android.ui.home.CompanionTabContent
 import com.biliscript.mobile.markdown.CodeBlockView
 import com.biliscript.mobile.markdown.MarkdownView
-import com.biliscript.android.ui.reader.MultiPagePickerDialog
+import com.biliscript.mobile.reader.MultiPagePickerDialog
 import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptTheme
