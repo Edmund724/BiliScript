@@ -70,6 +70,15 @@ def prepareSample = tasks.register('prepareSample', Exec) {
     commandLine 'node', 'prepare.mjs'
 }
 
+// Xcode 和 Kotlin/Native 在同一个已启动的专用模拟器验收，设备清理由验收脚本负责。
+def verificationDevice = providers.gradleProperty('iosVerificationDevice')
+if (verificationDevice.isPresent()) {
+    tasks.named('iosSimulatorArm64Test') {
+        device.set(verificationDevice)
+        standalone.set(false)
+    }
+}
+
 tasks.named('desktopTest') {
     dependsOn prepareSample
     jvmArgs '-Xss4m', '-Dfile.encoding=UTF-8', '-Djava.awt.headless=true',

@@ -79,14 +79,21 @@ xcodebuild -project iosApp/BiliScript.xcodeproj -scheme BiliScript \
     -parallel-testing-enabled NO -resultBundlePath "$report/Reader.xcresult" \
     test 2>&1 | tee "$report/xcodebuild.log"
 collect_results
+sh gradlew "-PiosVerificationDevice=$udid" iosSimulatorArm64Test --rerun 2>&1 | tee "$report/kotlin-tests.log"
+cp build/test-results/iosSimulatorArm64Test/TEST-*.xml "$report/"
 python3 - "$report" <<'PY'
 from pathlib import Path
+from xml.etree import ElementTree
 import json, sys
 
 report = Path(sys.argv[1])
 summary = json.loads((report / "summary.json").read_text())
 if summary.get("passedTests") != 16 or summary.get("totalTestCount") != 16:
     sys.exit(f"16 项验收测试未全部通过，请检查 {report / 'summary.json'}")
+cases = [test for xml in report.glob("TEST-*.xml") for test in ElementTree.parse(xml).iter("testcase")]
+if len(cases) < 11 or any(test.find(tag) is not None for test in cases for tag in ("skipped", "error", "failure")):
+    sys.exit(f"原生 Kotlin 验收未全部通过，请检查 {report / 'kotlin-tests.log'}")
+print(f"Kotlin/Native 通过 {len(cases)} 项。")
 images = [p for p in (report / "screenshots").rglob("*")
           if p.suffix.lower() in (".png", ".jpeg", ".jpg", ".heic") and p.stat().st_size]
 if len(images) < 3:
@@ -98,7 +105,9 @@ if not {"katex_main_regular.ttf", "katex_math_italic.ttf"} <= {font.name for fon
     sys.exit("缺少 KaTeX 字体，请检查 prepareAppleFonts 的输出。")
 assets = [Path("sample") / name for name in (
     "biliscript-core.js", "rich-media.html", "rich-media.js",
-    "compose_latex_license.txt", "provider_icons_license.txt",
+    "compose_latex_license.txt", "provider_icons_license.txt", "logo.png",
+    "reading-font.json", "MiSans-LICENSE.pdf", "sample-15.webp", "sample-20.webp",
+    "about.json", "settings-search-index.json",
 )]
 expected = [(path, path) for path in assets] + [(font, font.relative_to("build")) for font in fonts]
 for product in (app, app / "PlugIns/BiliScriptShare.appex"):

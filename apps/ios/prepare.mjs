@@ -8,6 +8,10 @@ const root = resolve(import.meta.dirname, "../..");
 const data = resolve(import.meta.dirname, "sample");
 await mkdir(data, { recursive: true });
 await copyFile(resolve(root, "assets/store/logo-300.png"), resolve(data, "logo.png"));
+await copyFile(resolve(root, "packages/core/src/shared/reading-font.json"), resolve(data, "reading-font.json"));
+for (const name of ["MiSans-LICENSE.pdf", "sample-15.webp", "sample-20.webp"]) {
+  await copyFile(resolve(root, "packages/reader/assets/reading-font", name), resolve(data, name));
+}
 const android = resolve(root, "apps/android");
 for (const name of ["provider_icons_license.txt", "compose_latex_license.txt"]) {
   await copyFile(resolve(android, "native/app/src/main/resources/META-INF", name), resolve(data, name));
@@ -33,7 +37,7 @@ await writeFile(resolve(data, "about.json"), JSON.stringify(getAboutPayload("ios
 const search = JSON.parse(await readFile(resolve(root, "packages/core/src/settings/search-index.json"), "utf8"));
 const supported = new Set([
   "ai.addProvider", "asr.addProvider", "appearance.theme", "appearance.palette", "appearance.fontSizeScale",
-  "tts.voice", "tts.rate", "tts.volume", "tts.preview", "about.copyVersion", "about.license"
+  "appearance.readingFont", "tts.voice", "tts.rate", "tts.volume", "tts.preview", "about.copyVersion", "about.license"
 ]);
 const items = search.items.filter(item => supported.has(item.id)).map(({ platforms, ...item }) => {
   const meta = platforms.android;
