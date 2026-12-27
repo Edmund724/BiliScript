@@ -1,4 +1,5 @@
 import BiliScriptKit
+import Foundation
 import SwiftUI
 
 @main
@@ -13,7 +14,9 @@ struct BiliScriptApp: App {
 
 private struct ReaderController: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
-        IosReaderKt.readerViewController(entry: AppleBridge(), archive: Library(), sharedLink: nil)
+        let offline = ProcessInfo.processInfo.arguments.contains("-OfflineSample")
+        let library = Library(inMemory: offline)
+        return IosReaderKt.readerViewController(entry: AppleBridge(), archive: library, sharedLink: nil)
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {}

@@ -139,6 +139,9 @@ internal class Replay(
                     }
                 }
             }.toString()
+        } else if (trackCode.isEmpty()) {
+            check(messages.first().jsonObject.string("content").contains("通用 AI 对话模式"))
+            "这是离线普通对话的回答。"
         } else {
             val marker = if (trackCode == "zh") "中文第1段" else "EN-1"
             check(marker in messages.toString()) { "请求未包含所选字幕轨" }
