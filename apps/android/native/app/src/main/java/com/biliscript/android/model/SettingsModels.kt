@@ -10,33 +10,9 @@ internal fun isAiProviderConfigured(
     settings: MobileSettings
 ): Boolean = providers.any { it.id == settings.defaultModel && it.chatAvailable }
 
-@Immutable
-@Serializable
-internal data class Choice(val value: String, val label: String)
-
-@Immutable
-@Serializable
-internal data class TextAttachmentLimits(val maxCount: Int, val maxBytes: Int)
-
-@Immutable
-@Serializable
-internal data class SettingsOptions(
-    val initialQuickPrompts: List<String> = emptyList(),
-    val textAttachments: TextAttachmentLimits? = null,
-    val targetLanguages: List<Choice> = emptyList(),
-    val asrLanguages: List<Choice> = emptyList(),
-    val streamingLanguages: List<Choice> = emptyList(),
-    val streamingProtocols: List<Choice> = emptyList(),
-    val subtitleExportFormats: List<Choice> = emptyList(),
-    val aiProtocols: List<Choice> = emptyList(),
-    val asrTypes: List<Choice> = emptyList(),
-    val searchTypes: List<Choice> = emptyList(),
-    val videoCacheMb: List<Int> = emptyList(),
-    val chatHistoryMaxCount: List<Int> = emptyList(),
-    val indexTranslateProviderId: String = "",
-    val indexTranslateLabel: String = "",
-    val indexTranslateDefaultModel: String = ""
-)
+internal typealias Choice = com.biliscript.mobile.settings.Choice
+internal typealias TextAttachmentLimits = com.biliscript.mobile.settings.TextAttachmentLimits
+internal typealias SettingsOptions = com.biliscript.mobile.settings.SettingsOptions
 
 @Immutable
 @Serializable
@@ -49,174 +25,121 @@ internal typealias ReaderThemeMode = com.biliscript.mobile.theme.ReaderThemeMode
 internal typealias ReaderPalette = com.biliscript.mobile.theme.ReaderPalette
 internal typealias ReaderFontScale = com.biliscript.mobile.theme.ReaderFontScale
 
-internal enum class ProviderFamily(val wireValue: String) {
-    AI("ai"),
-    ASR("asr"),
-    SEARCH("search");
+internal typealias ProviderFamily = com.biliscript.mobile.settings.ProviderFamily
+internal typealias MobileSettings = com.biliscript.mobile.settings.MobileSettings
 
-    companion object {
-        fun fromWire(value: String?): ProviderFamily = when (value) {
-            "asr" -> ASR
-            "search" -> SEARCH
-            else -> AI
+/**
+ * Serializes either all settings fields (when [previous] is null) or only changed fields
+ * relative to [previous], avoiding unintended side effects on saveSettings.
+ */
+internal fun MobileSettings.toPatchJson(previous: MobileSettings? = null): JSONObject {
+    val json = JSONObject()
+    fun <T> putIfChanged(key: String, current: T, old: T?, serialize: (T) -> Any = { it as Any }) {
+        if (previous == null || current != old) {
+            json.put(key, serialize(current))
         }
     }
+    putIfChanged("onboarded", onboarded, previous?.onboarded)
+    putIfChanged("readerTheme", readerTheme, previous?.readerTheme) { it.wireValue }
+    putIfChanged("readerPalette", readerPalette, previous?.readerPalette) { it.wireValue }
+    putIfChanged("readerFontSizeScale", readerFontSizeScale, previous?.readerFontSizeScale)
+    putIfChanged("defaultModel", defaultModel, previous?.defaultModel)
+    putIfChanged("defaultAiModel", defaultAiModel, previous?.defaultAiModel)
+    putIfChanged("chatThinkingLevel", chatThinkingLevel, previous?.chatThinkingLevel) { it ?: JSONObject.NULL }
+    putIfChanged("autoGenerateOverview", autoGenerateOverview, previous?.autoGenerateOverview)
+    putIfChanged("overviewSummaryMode", overviewSummaryMode, previous?.overviewSummaryMode)
+    putIfChanged("autoGenerateQuestions", autoGenerateQuestions, previous?.autoGenerateQuestions)
+    putIfChanged("summaryIncludeComments", summaryIncludeComments, previous?.summaryIncludeComments)
+    putIfChanged("summaryIncludeDanmaku", summaryIncludeDanmaku, previous?.summaryIncludeDanmaku)
+    putIfChanged("chatFollowUpMode", chatFollowUpMode, previous?.chatFollowUpMode)
+    putIfChanged("chatSendOnEnter", chatSendOnEnter, previous?.chatSendOnEnter)
+    putIfChanged("enableCostGuard", enableCostGuard, previous?.enableCostGuard)
+    putIfChanged("subtitleTranslateProviderId", subtitleTranslateProviderId, previous?.subtitleTranslateProviderId)
+    putIfChanged("subtitleTranslateModel", subtitleTranslateModel, previous?.subtitleTranslateModel)
+    putIfChanged("readerBilingualTargetLang", readerBilingualTargetLang, previous?.readerBilingualTargetLang)
+    putIfChanged("activeAsrProviderId", activeAsrProviderId, previous?.activeAsrProviderId)
+    putIfChanged("liveCaptionPlatformId", liveCaptionPlatformId, previous?.liveCaptionPlatformId)
+    putIfChanged("liveCaptionCloudConfirmedProviderId", liveCaptionCloudConfirmedProviderId, previous?.liveCaptionCloudConfirmedProviderId)
+    putIfChanged("asrLanguage", asrLanguage, previous?.asrLanguage)
+    putIfChanged("asrSiliconFlowPaidConfirmed", asrSiliconFlowPaidConfirmed, previous?.asrSiliconFlowPaidConfirmed)
+    putIfChanged("includeDateInFilename", includeDateInFilename, previous?.includeDateInFilename)
+    putIfChanged("includeTimestampInBody", includeTimestampInBody, previous?.includeTimestampInBody)
+    putIfChanged("defaultSubtitleExportFormat", defaultSubtitleExportFormat, previous?.defaultSubtitleExportFormat)
+    putIfChanged("webSearchEnabled", webSearchEnabled, previous?.webSearchEnabled)
+    putIfChanged("allowPaidSearchProviders", allowPaidSearchProviders, previous?.allowPaidSearchProviders)
+    putIfChanged("activeSearchProviderId", activeSearchProviderId, previous?.activeSearchProviderId)
+    putIfChanged("videoCacheMaxMb", videoCacheMaxMb, previous?.videoCacheMaxMb)
+    putIfChanged("chatHistoryMaxCount", chatHistoryMaxCount, previous?.chatHistoryMaxCount)
+    return json
 }
 
-@Immutable
-internal data class MobileSettings(
-    // Appearance & Typography
-    val onboarded: Boolean = false,
-    val readerTheme: ReaderThemeMode = ReaderThemeMode.SYSTEM,
-    val readerPalette: ReaderPalette = ReaderPalette.FLYME,
-    val readerFontSizeScale: Int = ReaderFontScale.DEFAULT,
-    // AI & Overview
-    val defaultModel: String = "",
-    val defaultAiModel: String = "",
-    val chatThinkingLevel: String? = null,
-    val autoGenerateOverview: Boolean = true,
-    val overviewSummaryMode: String = "fast",
-    val autoGenerateQuestions: Boolean = true,
-    val summaryIncludeComments: Boolean = false,
-    val summaryIncludeDanmaku: Boolean = false,
-    val chatFollowUpMode: String = "queue",
-    val chatSendOnEnter: Boolean = true,
-    val enableCostGuard: Boolean = false,
-    // Subtitles & ASR
-    val subtitleTranslateProviderId: String = "",
-    val subtitleTranslateModel: String = "",
-    val readerBilingualTargetLang: String = "zh",
-    val activeAsrProviderId: String = "",
-    val liveCaptionPlatformId: String = "",
-    val liveCaptionCloudConfirmedProviderId: String = "",
-    val asrLanguage: String = "auto",
-    val asrSiliconFlowPaidConfirmed: Boolean = false,
-    val includeDateInFilename: Boolean = true,
-    val includeTimestampInBody: Boolean = true,
-    val defaultSubtitleExportFormat: String = "srt",
-    // Storage & Search
-    val webSearchEnabled: Boolean = true,
-    val allowPaidSearchProviders: Boolean = false,
-    val activeSearchProviderId: String = "",
-    val videoCacheMaxMb: Int = 150,
-    val chatHistoryMaxCount: Int = 0,
-    val options: SettingsOptions = SettingsOptions()
-) {
-    /**
-     * Serializes either all settings fields (when [previous] is null) or only changed fields
-     * relative to [previous], avoiding unintended side effects on saveSettings.
-     */
-    fun toPatchJson(previous: MobileSettings? = null): JSONObject {
-        val json = JSONObject()
-        fun <T> putIfChanged(key: String, current: T, old: T?, serialize: (T) -> Any = { it as Any }) {
-            if (previous == null || current != old) {
-                json.put(key, serialize(current))
-            }
-        }
-        putIfChanged("onboarded", onboarded, previous?.onboarded)
-        putIfChanged("readerTheme", readerTheme, previous?.readerTheme) { it.wireValue }
-        putIfChanged("readerPalette", readerPalette, previous?.readerPalette) { it.wireValue }
-        putIfChanged("readerFontSizeScale", readerFontSizeScale, previous?.readerFontSizeScale)
-        putIfChanged("defaultModel", defaultModel, previous?.defaultModel)
-        putIfChanged("defaultAiModel", defaultAiModel, previous?.defaultAiModel)
-        putIfChanged("chatThinkingLevel", chatThinkingLevel, previous?.chatThinkingLevel) { it ?: JSONObject.NULL }
-        putIfChanged("autoGenerateOverview", autoGenerateOverview, previous?.autoGenerateOverview)
-        putIfChanged("overviewSummaryMode", overviewSummaryMode, previous?.overviewSummaryMode)
-        putIfChanged("autoGenerateQuestions", autoGenerateQuestions, previous?.autoGenerateQuestions)
-        putIfChanged("summaryIncludeComments", summaryIncludeComments, previous?.summaryIncludeComments)
-        putIfChanged("summaryIncludeDanmaku", summaryIncludeDanmaku, previous?.summaryIncludeDanmaku)
-        putIfChanged("chatFollowUpMode", chatFollowUpMode, previous?.chatFollowUpMode)
-        putIfChanged("chatSendOnEnter", chatSendOnEnter, previous?.chatSendOnEnter)
-        putIfChanged("enableCostGuard", enableCostGuard, previous?.enableCostGuard)
-        putIfChanged("subtitleTranslateProviderId", subtitleTranslateProviderId, previous?.subtitleTranslateProviderId)
-        putIfChanged("subtitleTranslateModel", subtitleTranslateModel, previous?.subtitleTranslateModel)
-        putIfChanged("readerBilingualTargetLang", readerBilingualTargetLang, previous?.readerBilingualTargetLang)
-        putIfChanged("activeAsrProviderId", activeAsrProviderId, previous?.activeAsrProviderId)
-        putIfChanged("liveCaptionPlatformId", liveCaptionPlatformId, previous?.liveCaptionPlatformId)
-        putIfChanged("liveCaptionCloudConfirmedProviderId", liveCaptionCloudConfirmedProviderId, previous?.liveCaptionCloudConfirmedProviderId)
-        putIfChanged("asrLanguage", asrLanguage, previous?.asrLanguage)
-        putIfChanged("asrSiliconFlowPaidConfirmed", asrSiliconFlowPaidConfirmed, previous?.asrSiliconFlowPaidConfirmed)
-        putIfChanged("includeDateInFilename", includeDateInFilename, previous?.includeDateInFilename)
-        putIfChanged("includeTimestampInBody", includeTimestampInBody, previous?.includeTimestampInBody)
-        putIfChanged("defaultSubtitleExportFormat", defaultSubtitleExportFormat, previous?.defaultSubtitleExportFormat)
-        putIfChanged("webSearchEnabled", webSearchEnabled, previous?.webSearchEnabled)
-        putIfChanged("allowPaidSearchProviders", allowPaidSearchProviders, previous?.allowPaidSearchProviders)
-        putIfChanged("activeSearchProviderId", activeSearchProviderId, previous?.activeSearchProviderId)
-        putIfChanged("videoCacheMaxMb", videoCacheMaxMb, previous?.videoCacheMaxMb)
-        putIfChanged("chatHistoryMaxCount", chatHistoryMaxCount, previous?.chatHistoryMaxCount)
-        return json
+internal fun MobileSettings.applyPatch(patch: JSONObject): MobileSettings {
+    val merged = toPatchJson()
+    val keys = patch.keys()
+    while (keys.hasNext()) {
+        val key = keys.next()
+        merged.put(key, patch.get(key))
     }
+    return MobileSettings.fromJson(merged, options)
+}
 
-    fun applyPatch(patch: JSONObject): MobileSettings {
-        val merged = toPatchJson()
-        val keys = patch.keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            merged.put(key, patch.get(key))
-        }
-        return fromJson(merged, options)
-    }
-
-    companion object {
-        fun fromJson(json: JSONObject, options: SettingsOptions = SettingsOptions()): MobileSettings {
-            val defaults = MobileSettings()
-            return MobileSettings(
-                options = options,
-                onboarded = json.optBooleanOrDefault("onboarded", defaults.onboarded),
-                readerTheme = ReaderThemeMode.fromWire(json.optNullableString("readerTheme")),
-                readerPalette = ReaderPalette.fromWire(json.optNullableString("readerPalette")),
-                readerFontSizeScale = json.optIntOrDefault("readerFontSizeScale", defaults.readerFontSizeScale)
-                    .coerceIn(ReaderFontScale.range),
-                defaultModel = json.optStringOrDefault("defaultModel", defaults.defaultModel),
-                defaultAiModel = json.optStringOrDefault("defaultAiModel", defaults.defaultAiModel),
-                chatThinkingLevel = json.optNullableString("chatThinkingLevel"),
-                autoGenerateOverview = json.optBooleanOrDefault("autoGenerateOverview", defaults.autoGenerateOverview),
-                overviewSummaryMode = json.optStringOrDefault("overviewSummaryMode", defaults.overviewSummaryMode)
-                    .takeIf { it == "deep" } ?: "fast",
-                autoGenerateQuestions = json.optBooleanOrDefault("autoGenerateQuestions", defaults.autoGenerateQuestions),
-                summaryIncludeComments = json.optBooleanOrDefault("summaryIncludeComments", defaults.summaryIncludeComments),
-                summaryIncludeDanmaku = json.optBooleanOrDefault("summaryIncludeDanmaku", defaults.summaryIncludeDanmaku),
-                chatFollowUpMode = json.optStringOrDefault("chatFollowUpMode", defaults.chatFollowUpMode),
-                chatSendOnEnter = json.optBooleanOrDefault("chatSendOnEnter", defaults.chatSendOnEnter),
-                enableCostGuard = json.optBooleanOrDefault("enableCostGuard", defaults.enableCostGuard),
-                subtitleTranslateProviderId = json.optStringOrDefault(
-                    "subtitleTranslateProviderId",
-                    defaults.subtitleTranslateProviderId
-                ),
-                subtitleTranslateModel = json.optStringOrDefault(
-                    "subtitleTranslateModel",
-                    defaults.subtitleTranslateModel
-                ),
-                readerBilingualTargetLang = json.optStringOrDefault(
-                    "readerBilingualTargetLang",
-                    defaults.readerBilingualTargetLang
-                ).ifBlank { defaults.readerBilingualTargetLang },
-                activeAsrProviderId = json.optStringOrDefault("activeAsrProviderId", defaults.activeAsrProviderId),
-                liveCaptionPlatformId = json.optStringOrDefault("liveCaptionPlatformId", defaults.liveCaptionPlatformId),
-                liveCaptionCloudConfirmedProviderId = json.optStringOrDefault("liveCaptionCloudConfirmedProviderId", defaults.liveCaptionCloudConfirmedProviderId),
-                asrLanguage = json.optNullableString("asrLanguage")
-                    ?: defaults.asrLanguage,
-                asrSiliconFlowPaidConfirmed = json.optBooleanOrDefault(
-                    "asrSiliconFlowPaidConfirmed",
-                    defaults.asrSiliconFlowPaidConfirmed
-                ),
-                includeDateInFilename = json.optBooleanOrDefault("includeDateInFilename", defaults.includeDateInFilename),
-                includeTimestampInBody = json.optBooleanOrDefault("includeTimestampInBody", defaults.includeTimestampInBody),
-                defaultSubtitleExportFormat = json.optStringOrDefault("defaultSubtitleExportFormat", defaults.defaultSubtitleExportFormat),
-                webSearchEnabled = json.optBooleanOrDefault("webSearchEnabled", defaults.webSearchEnabled),
-                allowPaidSearchProviders = json.optBooleanOrDefault(
-                    "allowPaidSearchProviders",
-                    defaults.allowPaidSearchProviders
-                ),
-                activeSearchProviderId = json.optStringOrDefault(
-                    "activeSearchProviderId",
-                    defaults.activeSearchProviderId
-                ),
-                videoCacheMaxMb = json.optIntOrDefault("videoCacheMaxMb", defaults.videoCacheMaxMb),
-                chatHistoryMaxCount = json.optIntOrDefault("chatHistoryMaxCount", defaults.chatHistoryMaxCount)
-            )
-        }
-    }
+internal fun com.biliscript.mobile.settings.MobileSettings.Companion.fromJson(json: JSONObject, options: SettingsOptions = SettingsOptions()): MobileSettings {
+    val defaults = MobileSettings()
+    return MobileSettings(
+        options = options,
+        onboarded = json.optBooleanOrDefault("onboarded", defaults.onboarded),
+        readerTheme = ReaderThemeMode.fromWire(json.optNullableString("readerTheme")),
+        readerPalette = ReaderPalette.fromWire(json.optNullableString("readerPalette")),
+        readerFontSizeScale = json.optIntOrDefault("readerFontSizeScale", defaults.readerFontSizeScale)
+            .coerceIn(ReaderFontScale.range),
+        defaultModel = json.optStringOrDefault("defaultModel", defaults.defaultModel),
+        defaultAiModel = json.optStringOrDefault("defaultAiModel", defaults.defaultAiModel),
+        chatThinkingLevel = json.optNullableString("chatThinkingLevel"),
+        autoGenerateOverview = json.optBooleanOrDefault("autoGenerateOverview", defaults.autoGenerateOverview),
+        overviewSummaryMode = json.optStringOrDefault("overviewSummaryMode", defaults.overviewSummaryMode)
+            .takeIf { it == "deep" } ?: "fast",
+        autoGenerateQuestions = json.optBooleanOrDefault("autoGenerateQuestions", defaults.autoGenerateQuestions),
+        summaryIncludeComments = json.optBooleanOrDefault("summaryIncludeComments", defaults.summaryIncludeComments),
+        summaryIncludeDanmaku = json.optBooleanOrDefault("summaryIncludeDanmaku", defaults.summaryIncludeDanmaku),
+        chatFollowUpMode = json.optStringOrDefault("chatFollowUpMode", defaults.chatFollowUpMode),
+        chatSendOnEnter = json.optBooleanOrDefault("chatSendOnEnter", defaults.chatSendOnEnter),
+        enableCostGuard = json.optBooleanOrDefault("enableCostGuard", defaults.enableCostGuard),
+        subtitleTranslateProviderId = json.optStringOrDefault(
+            "subtitleTranslateProviderId",
+            defaults.subtitleTranslateProviderId
+        ),
+        subtitleTranslateModel = json.optStringOrDefault(
+            "subtitleTranslateModel",
+            defaults.subtitleTranslateModel
+        ),
+        readerBilingualTargetLang = json.optStringOrDefault(
+            "readerBilingualTargetLang",
+            defaults.readerBilingualTargetLang
+        ).ifBlank { defaults.readerBilingualTargetLang },
+        activeAsrProviderId = json.optStringOrDefault("activeAsrProviderId", defaults.activeAsrProviderId),
+        liveCaptionPlatformId = json.optStringOrDefault("liveCaptionPlatformId", defaults.liveCaptionPlatformId),
+        liveCaptionCloudConfirmedProviderId = json.optStringOrDefault("liveCaptionCloudConfirmedProviderId", defaults.liveCaptionCloudConfirmedProviderId),
+        asrLanguage = json.optNullableString("asrLanguage")
+            ?: defaults.asrLanguage,
+        asrSiliconFlowPaidConfirmed = json.optBooleanOrDefault(
+            "asrSiliconFlowPaidConfirmed",
+            defaults.asrSiliconFlowPaidConfirmed
+        ),
+        includeDateInFilename = json.optBooleanOrDefault("includeDateInFilename", defaults.includeDateInFilename),
+        includeTimestampInBody = json.optBooleanOrDefault("includeTimestampInBody", defaults.includeTimestampInBody),
+        defaultSubtitleExportFormat = json.optStringOrDefault("defaultSubtitleExportFormat", defaults.defaultSubtitleExportFormat),
+        webSearchEnabled = json.optBooleanOrDefault("webSearchEnabled", defaults.webSearchEnabled),
+        allowPaidSearchProviders = json.optBooleanOrDefault(
+            "allowPaidSearchProviders",
+            defaults.allowPaidSearchProviders
+        ),
+        activeSearchProviderId = json.optStringOrDefault(
+            "activeSearchProviderId",
+            defaults.activeSearchProviderId
+        ),
+        videoCacheMaxMb = json.optIntOrDefault("videoCacheMaxMb", defaults.videoCacheMaxMb),
+        chatHistoryMaxCount = json.optIntOrDefault("chatHistoryMaxCount", defaults.chatHistoryMaxCount)
+    )
 }
 
 @Immutable
@@ -236,107 +159,77 @@ internal data class ThinkingEntry(
     val writesPreference: Boolean
 )
 
-@Immutable
-internal data class ProviderItem(
-    val id: String,
-    val name: String,
-    val baseUrl: String,
-    val presetId: String = "custom",
-    val type: String? = null,
-    val model: String? = null,
-    val models: List<String> = emptyList(),
-    val protocol: String? = null,
-    val enabled: Boolean = true,
-    val requiresKey: Boolean = true,
-    val hasSavedKey: Boolean = false,
-    val streamingIssue: String? = null,
-    val supportsTimestamps: Boolean? = null,
-    val language: String? = null,
-    val streamingUrl: String = "",
-    val streamingProtocol: String = "",
-    val streamingLanguage: String = "",
-    val streamingModel: String = "",
-    val tencentAppId: String? = null,
-    val voiceId: String? = null,
-    val apiKeyUrl: String? = null,
-    val chatAvailable: Boolean = false,
-    val defaultAvailable: Boolean = false,
-    val translationAvailable: Boolean = false,
-    val modelLabels: Map<String, String> = emptyMap(),
-    val protocolBaseUrls: Map<String, String> = emptyMap()
-) {
-    fun toInput(apiKey: String? = null): ProviderInput = ProviderInput(
-        id = id,
-        name = name,
-        baseUrl = baseUrl,
-        presetId = presetId,
-        type = type,
-        model = model,
+internal typealias ProviderItem = com.biliscript.mobile.settings.ProviderItem
+
+internal fun ProviderItem.toInput(apiKey: String? = null): ProviderInput = ProviderInput(
+    id = id,
+    name = name,
+    baseUrl = baseUrl,
+    presetId = presetId,
+    type = type,
+    model = model,
+    models = models,
+    protocol = protocol,
+    enabled = enabled,
+    requiresKey = requiresKey,
+    supportsTimestamps = supportsTimestamps,
+    language = language,
+    streamingUrl = streamingUrl,
+    streamingProtocol = streamingProtocol,
+    streamingLanguage = streamingLanguage,
+    streamingModel = streamingModel,
+    tencentAppId = tencentAppId,
+    voiceId = voiceId,
+    apiKey = apiKey
+)
+
+internal fun com.biliscript.mobile.settings.ProviderItem.Companion.fromJson(json: JSONObject): ProviderItem {
+    val modelsArray = json.optJSONArray("models")
+    val models = buildList {
+        if (modelsArray != null) {
+            for (index in 0 until modelsArray.length()) {
+                val item = modelsArray.optString(index).trim()
+                if (item.isNotEmpty()) add(item)
+            }
+        }
+    }
+    return ProviderItem(
+        id = json.optStringOrDefault("id", ""),
+        name = json.optStringOrDefault("name", ""),
+        baseUrl = json.optStringOrDefault("baseUrl", ""),
+        presetId = json.optStringOrDefault("presetId", "custom").ifBlank { "custom" },
+        type = json.optNullableString("type"),
+        model = json.optNullableString("model"),
         models = models,
-        protocol = protocol,
-        enabled = enabled,
-        requiresKey = requiresKey,
-        supportsTimestamps = supportsTimestamps,
-        language = language,
-        streamingUrl = streamingUrl,
-        streamingProtocol = streamingProtocol,
-        streamingLanguage = streamingLanguage,
-        streamingModel = streamingModel,
-        tencentAppId = tencentAppId,
-        voiceId = voiceId,
-        apiKey = apiKey
+        protocol = json.optNullableString("protocol"),
+        enabled = json.optBooleanOrDefault("enabled", true),
+        requiresKey = json.optBooleanOrDefault("requiresKey", true),
+        hasSavedKey = json.optBooleanOrDefault("hasSavedKey", false),
+        streamingIssue = json.optNullableString("streamingIssue"),
+        supportsTimestamps = json.optNullableBoolean("supportsTimestamps"),
+        language = json.optNullableString("language"),
+        streamingUrl = json.optNullableString("streamingUrl").orEmpty(),
+        streamingProtocol = json.optNullableString("streamingProtocol").orEmpty(),
+        streamingLanguage = json.optNullableString("streamingLanguage").orEmpty(),
+        streamingModel = json.optNullableString("streamingModel").orEmpty(),
+        tencentAppId = json.optNullableString("tencentAppId"),
+        voiceId = json.optNullableString("voiceId"),
+        apiKeyUrl = json.optNullableString("apiKeyUrl"),
+        chatAvailable = json.optBoolean("chatAvailable"),
+        defaultAvailable = json.optBoolean("defaultAvailable"),
+        translationAvailable = json.optBoolean("translationAvailable"),
+        modelLabels = json.optJSONObject("modelLabels")?.let { labels ->
+            labels.keys().asSequence().associateWith { labels.getString(it) }
+        }.orEmpty(),
+        protocolBaseUrls = json.optJSONObject("protocolBaseUrls")?.let { urls ->
+            urls.keys().asSequence().associateWith { urls.getString(it) }
+        }.orEmpty()
     )
+}
 
-    companion object {
-        fun fromJson(json: JSONObject): ProviderItem {
-            val modelsArray = json.optJSONArray("models")
-            val models = buildList {
-                if (modelsArray != null) {
-                    for (index in 0 until modelsArray.length()) {
-                        val item = modelsArray.optString(index).trim()
-                        if (item.isNotEmpty()) add(item)
-                    }
-                }
-            }
-            return ProviderItem(
-                id = json.optStringOrDefault("id", ""),
-                name = json.optStringOrDefault("name", ""),
-                baseUrl = json.optStringOrDefault("baseUrl", ""),
-                presetId = json.optStringOrDefault("presetId", "custom").ifBlank { "custom" },
-                type = json.optNullableString("type"),
-                model = json.optNullableString("model"),
-                models = models,
-                protocol = json.optNullableString("protocol"),
-                enabled = json.optBooleanOrDefault("enabled", true),
-                requiresKey = json.optBooleanOrDefault("requiresKey", true),
-                hasSavedKey = json.optBooleanOrDefault("hasSavedKey", false),
-                streamingIssue = json.optNullableString("streamingIssue"),
-                supportsTimestamps = json.optNullableBoolean("supportsTimestamps"),
-                language = json.optNullableString("language"),
-                streamingUrl = json.optNullableString("streamingUrl").orEmpty(),
-                streamingProtocol = json.optNullableString("streamingProtocol").orEmpty(),
-                streamingLanguage = json.optNullableString("streamingLanguage").orEmpty(),
-                streamingModel = json.optNullableString("streamingModel").orEmpty(),
-                tencentAppId = json.optNullableString("tencentAppId"),
-                voiceId = json.optNullableString("voiceId"),
-                apiKeyUrl = json.optNullableString("apiKeyUrl"),
-                chatAvailable = json.optBoolean("chatAvailable"),
-                defaultAvailable = json.optBoolean("defaultAvailable"),
-                translationAvailable = json.optBoolean("translationAvailable"),
-                modelLabels = json.optJSONObject("modelLabels")?.let { labels ->
-                    labels.keys().asSequence().associateWith { labels.getString(it) }
-                }.orEmpty(),
-                protocolBaseUrls = json.optJSONObject("protocolBaseUrls")?.let { urls ->
-                    urls.keys().asSequence().associateWith { urls.getString(it) }
-                }.orEmpty()
-            )
-        }
-
-        fun listFromJsonArray(array: JSONArray): List<ProviderItem> = buildList(array.length()) {
-            for (index in 0 until array.length()) {
-                array.optJSONObject(index)?.let { add(fromJson(it)) }
-            }
-        }
+internal fun com.biliscript.mobile.settings.ProviderItem.Companion.listFromJsonArray(array: JSONArray): List<ProviderItem> = buildList(array.length()) {
+    for (index in 0 until array.length()) {
+        array.optJSONObject(index)?.let { add(fromJson(it)) }
     }
 }
 
@@ -403,23 +296,16 @@ internal data class ProviderInput(
     }
 }
 
-@Immutable
-internal data class ProviderTestResult(
-    val ok: Boolean,
-    val error: String? = null,
-    val isLocalNetworkError: Boolean = false
-) {
-    companion object {
-        fun fromJson(json: JSONObject): ProviderTestResult {
-            val ok = json.optBooleanOrDefault("ok", false)
-            val error = json.optNullableString("error")
-            val isLocal = !ok && (
-                json.optBooleanOrDefault("isLocalNetworkError", false) ||
-                    error?.contains("局域网") == true
-                )
-            return ProviderTestResult(ok = ok, error = error, isLocalNetworkError = isLocal)
-        }
-    }
+internal typealias ProviderTestResult = com.biliscript.mobile.settings.ProviderTestResult
+
+internal fun com.biliscript.mobile.settings.ProviderTestResult.Companion.fromJson(json: JSONObject): ProviderTestResult {
+    val ok = json.optBooleanOrDefault("ok", false)
+    val error = json.optNullableString("error")
+    val isLocal = !ok && (
+        json.optBooleanOrDefault("isLocalNetworkError", false) ||
+            error?.contains("局域网") == true
+        )
+    return ProviderTestResult(ok = ok, error = error, isLocalNetworkError = isLocal)
 }
 
 @Immutable

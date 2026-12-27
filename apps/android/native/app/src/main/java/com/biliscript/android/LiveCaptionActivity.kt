@@ -25,7 +25,7 @@ import androidx.core.service.quicksettings.TileServiceCompat
 import androidx.lifecycle.lifecycleScope
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.ui.navigation.mainSettingsIntent
-import com.biliscript.android.ui.settings.SettingsSection
+import com.biliscript.mobile.settings.SettingsSection
 import kotlinx.coroutines.launch
 
 internal fun Context.captionSettings() = mainSettingsIntent(this, SettingsSection.SUBTITLE_RECOGNITION.wireKey)

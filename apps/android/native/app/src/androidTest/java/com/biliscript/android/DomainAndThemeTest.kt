@@ -74,9 +74,9 @@ import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.store.WindowCoordinator
 import com.biliscript.android.ui.chat.GenerationStream
-import com.biliscript.android.ui.theme.BiliFloatingBackButton
-import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
-import com.biliscript.android.ui.theme.BiliFloatingNavShadow
+import com.biliscript.mobile.theme.BiliFloatingBackButton
+import com.biliscript.mobile.theme.BiliFloatingNavCircleButton
+import com.biliscript.mobile.theme.BiliFloatingNavShadow
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTypography
@@ -87,8 +87,8 @@ import com.biliscript.mobile.theme.BiliSegmentedControl
 import com.biliscript.mobile.theme.BiliSlider
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.BiliSubpageScaffold
-import com.biliscript.android.ui.theme.BiliSubpageScrimFadeTail
+import com.biliscript.mobile.theme.BiliSubpageScaffold
+import com.biliscript.mobile.theme.BiliSubpageScrimFadeTail
 import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.BiliSwitch
 import com.biliscript.mobile.theme.BiliTouchIconButton
@@ -96,8 +96,8 @@ import com.biliscript.mobile.theme.EditorialDarkColors
 import com.biliscript.mobile.theme.EditorialLightColors
 import com.biliscript.mobile.theme.FlymeDarkColors
 import com.biliscript.mobile.theme.FlymeLightColors
-import com.biliscript.android.ui.theme.biliSubpageScrimColorStops
-import com.biliscript.android.ui.theme.calculateTopOverlayBringIntoViewDistance
+import com.biliscript.mobile.theme.biliSubpageScrimColorStops
+import com.biliscript.mobile.theme.calculateTopOverlayBringIntoViewDistance
 import com.biliscript.mobile.theme.cardRadius
 import com.biliscript.mobile.theme.concentricRadius
 import com.biliscript.android.ui.theme.isSystemHighContrastEnabled
@@ -105,7 +105,7 @@ import com.biliscript.android.ui.theme.isSystemReducedMotionEnabled
 import com.biliscript.android.ui.theme.isSystemReducedTransparencyEnabled
 import com.biliscript.mobile.theme.resolveBiliScriptColors
 import com.biliscript.mobile.theme.resolveDarkTheme
-import com.biliscript.android.ui.theme.resolveFloatingNavCircleStyle
+import com.biliscript.mobile.theme.resolveFloatingNavCircleStyle
 import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -123,6 +123,10 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.security.KeyStore
 import java.util.UUID
+import com.biliscript.android.model.applyPatch
+import com.biliscript.android.model.fromJson
+import com.biliscript.android.model.toPatchJson
+import com.biliscript.mobile.theme.ReaderIcons
 
 @RunWith(AndroidJUnit4::class)
 class DomainAndThemeTest {
@@ -1061,14 +1065,14 @@ class DomainAndThemeTest {
                                 onClick = { disabledClicks++ },
                                 contentDescription = "不可用操作",
                                 enabled = false,
-                                icon = R.drawable.ms_refresh,
+                                icon = ReaderIcons.refresh,
                                 modifier = Modifier.testTag("subpage_disabled_btn")
                             )
                             BiliFloatingNavCircleButton(
                                 onClick = { busyClicks++ },
                                 contentDescription = "刷新列表",
                                 busy = true,
-                                icon = R.drawable.ms_refresh,
+                                icon = ReaderIcons.refresh,
                                 modifier = Modifier.testTag("subpage_busy_btn")
                             )
                         }

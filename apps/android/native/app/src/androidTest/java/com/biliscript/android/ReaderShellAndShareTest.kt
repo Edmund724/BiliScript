@@ -121,6 +121,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.security.KeyStore
 import java.util.UUID
+import com.biliscript.android.model.applyPatch
 
 @RunWith(AndroidJUnit4::class)
 class ReaderShellAndShareTest {

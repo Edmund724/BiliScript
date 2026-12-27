@@ -85,8 +85,8 @@ import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSecondaryButton
-import com.biliscript.android.ui.theme.BiliSubpageScaffold
-import com.biliscript.android.ui.theme.biliFormFieldColors
+import com.biliscript.mobile.theme.BiliSubpageScaffold
+import com.biliscript.mobile.theme.biliFormFieldColors
 import com.biliscript.mobile.theme.inputRadius
 import com.biliscript.mobile.theme.multilineInputRadius
 import com.biliscript.mobile.theme.BiliSectionHeader

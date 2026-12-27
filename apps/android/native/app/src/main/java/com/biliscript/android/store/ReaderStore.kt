@@ -66,6 +66,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import com.biliscript.android.model.applyPatch
+import com.biliscript.android.model.fromJson
+import com.biliscript.android.model.listFromJsonArray
 
 internal class ReaderStore(
     private val context: Context,

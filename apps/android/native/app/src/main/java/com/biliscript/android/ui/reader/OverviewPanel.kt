@@ -28,7 +28,7 @@ import com.biliscript.android.ReaderHost
 import com.biliscript.android.ui.chat.AiSetupPrompt
 import com.biliscript.android.ui.chat.speechTextFromMarkdown
 import com.biliscript.android.ui.chat.rememberChatSpeech
-import com.biliscript.android.ui.settings.SettingsSection
+import com.biliscript.mobile.settings.SettingsSection
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment

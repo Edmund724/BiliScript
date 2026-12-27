@@ -28,8 +28,8 @@ import com.biliscript.android.model.VideoClip
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.reader.AfterTranscription
 import com.biliscript.android.ui.reader.PendingTranscription
-import com.biliscript.android.ui.settings.SettingsOption
-import com.biliscript.android.ui.settings.SettingsOptionPickerDialog
+import com.biliscript.mobile.settings.SettingsOption
+import com.biliscript.mobile.settings.SettingsOptionPickerDialog
 import com.biliscript.android.ui.settings.rememberVideoTargets
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptTheme

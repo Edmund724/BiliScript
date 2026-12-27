@@ -112,6 +112,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.KeyStore
 import java.util.UUID
+import com.biliscript.android.model.toInput
 
 @RunWith(AndroidJUnit4::class)
 class SettingsCenterAndBackupTest {
