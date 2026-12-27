@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.reader
+package com.biliscript.mobile.reader
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -9,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.theme.BiliScriptRadius
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 
 @Composable
 internal fun AsrProgressBar(fraction: Double?, modifier: Modifier = Modifier) {

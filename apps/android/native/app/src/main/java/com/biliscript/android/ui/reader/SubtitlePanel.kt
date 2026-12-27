@@ -82,6 +82,7 @@ import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.Choice
+import com.biliscript.mobile.reader.AsrProgressBar
 import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.SubtitleTaskKind

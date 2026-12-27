@@ -18,11 +18,7 @@ internal data object OnboardingRoute : MainRoute
 @Serializable
 internal data object HomeRoute : MainRoute
 
-internal enum class MainTab(val label: String) {
-    COMPANION("伴读"),
-    CHAT("对话"),
-    ME("我")
-}
+internal typealias MainTab = com.biliscript.mobile.navigation.MainTab
 
 @Serializable
 internal data object WatchHistoryRoute : MainRoute

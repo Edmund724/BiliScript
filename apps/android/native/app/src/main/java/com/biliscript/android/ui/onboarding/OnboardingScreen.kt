@@ -46,7 +46,7 @@ import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.BiliSegmentedListItem
+import com.biliscript.mobile.theme.BiliSegmentedListItem
 import com.biliscript.mobile.theme.biliCanvasMist
 import com.biliscript.mobile.theme.biliVerticalScroll
 import kotlinx.coroutines.launch

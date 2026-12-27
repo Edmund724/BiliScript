@@ -41,8 +41,8 @@ import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.reader.DanmakuOriginals
-import com.biliscript.android.ui.reader.OverviewPanel
-import com.biliscript.android.ui.reader.isAiConfigMissingError
+import com.biliscript.mobile.reader.OverviewPanel
+import com.biliscript.mobile.reader.isAiConfigMissingError
 import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.mobile.richmedia.TAG_MATH_INLINE
 import com.biliscript.mobile.richmedia.TAG_RICH_MEDIA_SKELETON

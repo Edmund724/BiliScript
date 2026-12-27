@@ -81,7 +81,7 @@ import com.biliscript.android.ui.navigation.mainSettingsIntent
 import com.biliscript.android.ui.navigation.parseMainLaunchIntent
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
 import com.biliscript.android.ui.reader.MultiPagePickerDialog
-import com.biliscript.android.ui.reader.OverviewPanel
+import com.biliscript.mobile.reader.OverviewPanel
 import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderSessionState

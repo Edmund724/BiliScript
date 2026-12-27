@@ -1,6 +1,5 @@
-package com.biliscript.android.ui.reader
+package com.biliscript.mobile.reader
 
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -22,18 +21,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.painterResource
-import com.biliscript.android.R
-import com.biliscript.android.ReaderHost
-import com.biliscript.mobile.chat.AiSetupPrompt
-import com.biliscript.android.ui.chat.speechTextFromMarkdown
-import com.biliscript.android.ui.chat.rememberChatSpeech
-import com.biliscript.mobile.settings.SettingsSection
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -41,18 +34,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.model.ActiveTaskItem
-import com.biliscript.android.model.OverviewAnalysisModel
-import com.biliscript.android.model.OverviewChapter
+import com.biliscript.mobile.chat.AiSetupPrompt
+import com.biliscript.mobile.chat.stripMarkdownToPlainText
 import com.biliscript.mobile.theme.BiliConfirmDialog
-import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.BiliSectionHeader
-import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
-import com.biliscript.mobile.reader.formatTimestampSeconds
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliSectionHeader
 import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.LocalVisualPreferences
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlinx.coroutines.flow.StateFlow
 
@@ -73,7 +65,7 @@ internal fun isAiConfigMissingError(error: String?): Boolean {
 
 @Composable
 internal fun OverviewPanel(
-    overview: OverviewAnalysisModel?,
+    overview: OverviewContent?,
     activeOverviewTask: ActiveTaskItem?,
     overviewStream: StateFlow<ActiveTaskItem?>? = null,
     errorMessage: String?,
@@ -81,7 +73,10 @@ internal fun OverviewPanel(
     onCancelTask: (String) -> Unit,
     onJumpToBilibili: (Double) -> Unit,
     modifier: Modifier = Modifier,
-    speechHost: ReaderHost? = null,
+    activeSpeechId: String? = null,
+    onRead: ((String, String) -> Unit)? = null,
+    speechText: (String) -> String = ::stripMarkdownToPlainText,
+    onJumpToChapter: ((OverviewChapter) -> Unit)? = null,
     videoDurationSec: Double = 0.0,
     sourceChapters: List<OverviewChapter> = emptyList(),
     waitingForChat: Boolean = false,
@@ -93,12 +88,11 @@ internal fun OverviewPanel(
     aiProviderConfigured: Boolean = true,
     hasSubtitles: Boolean = true,
     asrEligible: Boolean = false,
-    asrSetup: AsrSetup? = null,
-    onOpenAsrSettings: (SettingsSection) -> Unit = {},
+    asrSetupPrompt: (@Composable () -> Unit)? = null,
     summaryIncludeComments: Boolean = false,
     summaryIncludeDanmaku: Boolean = false,
     onForceRefresh: () -> Unit = onGenerateOverview,
-    onDeepGenerate: () -> Unit = {},
+    onDeepGenerate: (() -> Unit)? = null,
     onConfirmCostGuard: () -> Unit = {},
     onDismissCostGuard: () -> Unit = {},
     onCancelAsrChain: () -> Unit = {},
@@ -117,7 +111,6 @@ internal fun OverviewPanel(
         )
     }
 
-    val speech = rememberChatSpeech(overview ?: sourceChapters, host = speechHost)
     val isChainingAsr = chainingAsrForOverview && activeSubtitleTask != null
     val isBusy = activeOverviewTask != null || isChainingAsr
     val loading = isBusy && overview == null
@@ -127,7 +120,7 @@ internal fun OverviewPanel(
         else if (activeOverviewTask != null) onCancelTask(activeOverviewTask.requestId)
     }
     val missingAiConfig = !aiProviderConfigured || isAiConfigMissingError(errorMessage)
-    val resize = if (rememberBiliReducedMotionEnabled()) Modifier else Modifier.animateContentSize(tween(200))
+    val resize = if (LocalVisualPreferences.current.reducedMotion) Modifier else Modifier.animateContentSize(tween(200))
     val canGenerate = hasSubtitles || asrEligible
     val typography = MaterialTheme.typography
     val chapterStyle = typography.bodyMedium.copy(lineHeight = typography.bodyLarge.lineHeight)
@@ -146,8 +139,8 @@ internal fun OverviewPanel(
                 return@summary
             }
 
-            if (overview == null && !hasSubtitles && asrEligible && asrSetup != null && activeSubtitleTask == null) {
-                AsrSetupPrompt(asrSetup, onOpenAsrSettings)
+            if (overview == null && !hasSubtitles && asrEligible && asrSetupPrompt != null && activeSubtitleTask == null) {
+                asrSetupPrompt()
                 return@summary
             }
 
@@ -228,7 +221,10 @@ internal fun OverviewPanel(
                             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                         ) {
                             OverviewTime(
-                                chapter.timeSec, onJumpToBilibili,
+                                chapter.timeSec,
+                                onJump = { seconds ->
+                                    if (onJumpToChapter == null) onJumpToBilibili(seconds) else onJumpToChapter(chapter)
+                                },
                                 modifier = Modifier.testTag("reader_overview_chapter_jump_$index")
                             )
                             Text(
@@ -237,8 +233,10 @@ internal fun OverviewPanel(
                                 color = colors.textPrimary,
                                 modifier = Modifier.weight(1f)
                             )
-                            if (!isBusy) SpeechButton(speech, "chapter_$index", "朗读本章") {
-                                speechTextFromMarkdown(chapter.title + "\n" + chapter.summary)
+                            if (!isBusy && onRead != null) {
+                                SpeechButton(activeSpeechId, "chapter_$index", "朗读本章", onRead) {
+                                    speechText(chapter.title + "\n" + chapter.summary)
+                                }
                             }
                         }
                         if (chapter.summary.isNotBlank()) {
@@ -307,30 +305,36 @@ internal fun OverviewPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                SpeechButton(speech, "overview", "朗读概览全文") {
-                    speechTextFromMarkdown(buildList {
-                        add(overview.summary)
-                        overview.chapters.ifEmpty { sourceChapters }.forEach {
-                            add(it.title)
-                            add(it.summary)
-                        }
-                        addAll(overview.communitySupplement)
-                    }.joinToString("\n"))
+                if (onRead != null) {
+                    SpeechButton(activeSpeechId, "overview", "朗读概览全文", onRead) {
+                        speechText(buildList {
+                            add(overview.summary)
+                            overview.chapters.ifEmpty { sourceChapters }.forEach {
+                                add(it.title)
+                                add(it.summary)
+                            }
+                            addAll(overview.communitySupplement)
+                        }.joinToString("\n"))
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
                 if (canGenerate && !missingAiConfig) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
-                        OverviewTextAction(
-                            text = "深入总结一次",
-                            icon = R.drawable.ms_lightbulb,
-                            onClick = onDeepGenerate,
-                            modifier = Modifier.testTag("reader_overview_deep_generate")
-                        )
+                        if (onDeepGenerate != null) {
+                            OverviewTextAction(
+                                text = "深入总结一次",
+                                icon = ReaderIcons.lightbulb,
+                                onClick = onDeepGenerate,
+                                modifier = Modifier.testTag("reader_overview_deep_generate")
+                            )
+                        }
                         OverviewTextAction(
                             text = if (hasSubtitles) "重新生成概览" else "转写并重新生成概览",
-                            icon = R.drawable.ms_refresh,
+                            icon = ReaderIcons.refresh,
                             onClick = onForceRefresh,
                             modifier = Modifier.testTag("reader_overview_refresh")
                         )
@@ -344,7 +348,7 @@ internal fun OverviewPanel(
 @Composable
 private fun OverviewTextAction(
     text: String,
-    @DrawableRes icon: Int,
+    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -359,7 +363,7 @@ private fun OverviewTextAction(
             .padding(horizontal = BiliScriptSpacing.related)
     ) {
         Icon(
-            painter = painterResource(icon),
+            imageVector = icon,
             contentDescription = null,
             tint = colors.textSecondary,
             modifier = Modifier.size(18.dp)
@@ -446,14 +450,14 @@ private fun OverviewProgress(
 }
 
 @Composable
-internal fun OverviewStop(isChainingAsr: Boolean, onCancel: () -> Unit) {
+private fun OverviewStop(isChainingAsr: Boolean, onCancel: () -> Unit) {
     BiliTouchIconButton(
         contentDescription = if (isChainingAsr) "停止转写并取消概览" else "停止生成概览",
         tint = BiliScriptTheme.colors.textSecondary,
         onClick = onCancel,
         modifier = Modifier.testTag("reader_overview_cancel")
     ) {
-        Icon(painterResource(R.drawable.ms_stop_circle), contentDescription = null, modifier = Modifier.size(26.dp))
+        Icon(ReaderIcons.stopCircle, contentDescription = null, modifier = Modifier.size(26.dp))
     }
 }
 
