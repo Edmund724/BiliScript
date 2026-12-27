@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -332,7 +333,8 @@ internal fun VideoCoverThumbnail(
 ) {
     val colors = BiliScriptTheme.colors
     val shape = RoundedCornerShape(cornerRadius)
-    val bitmap = if (!coverUrl.isNullOrBlank()) coverBitmap(coverUrl) else null
+    var visible by remember { mutableStateOf(false) }
+    val bitmap = if (visible && !coverUrl.isNullOrBlank()) coverBitmap(coverUrl) else null
     val innerStroke = if (colors.isDark) {
         Color.White.copy(alpha = 0.08f)
     } else {
@@ -342,6 +344,7 @@ internal fun VideoCoverThumbnail(
 
     Box(
         modifier = modifier
+            .onVisibilityChanged(minFractionVisible = 0f) { visible = it }
             .clip(shape)
             .background(fallbackBg)
             .border(width = 0.5.dp, color = innerStroke, shape = shape),

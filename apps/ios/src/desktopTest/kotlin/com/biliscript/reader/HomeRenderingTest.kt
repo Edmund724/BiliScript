@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -104,6 +105,48 @@ class HomeRenderingTest {
             }
             onNodeWithTag("home_history_grouped_list").assertIsDisplayed()
             onNodeWithTag("home_video_input").assertTextContains(sample.input)
+        }
+    }
+
+    @Test fun groupedShelfLoadsOnlyVisibleCoversAndReleasesThemOnScroll() {
+        val records = List(80) { index ->
+            sample.copy(clipKey = "clip-$index", coverUrl = "https://i0.hdslb.com/bfs/archive/$index.jpg")
+        }
+        val loading = mutableSetOf<String>()
+        runDesktopComposeUiTest(width = 390, height = 844) {
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT) {
+                    CompanionTabContent(
+                        videoInput = "", onVideoInputChange = {}, openingSource = null, errorMessage = null,
+                        onSubmitInput = {}, onPasteClipboard = null, history = records, historyKeyword = "",
+                        onHistoryKeywordChange = {}, onOpenHistoryItem = { _, _ -> },
+                        isBookshelfView = false, onToggleBookshelfView = {},
+                        coverBitmap = { url ->
+                            DisposableEffect(url) {
+                                loading.add(url)
+                                onDispose { loading.remove(url) }
+                            }
+                            null
+                        }
+                    )
+                }
+            }
+            val first = records.first().coverUrl
+            onNodeWithTag("home_history_item_clip-0").assertIsDisplayed()
+            runOnIdle {
+                assertTrue(first in loading)
+                assertTrue("首屏请求了 ${loading.size} 张封面", records[40].coverUrl !in loading)
+                assertTrue(records.last().coverUrl !in loading)
+            }
+            onNodeWithTag("home_history_list").performSemanticsAction(SemanticsActions.ScrollBy) {
+                assertTrue(it(0f, 1_600f))
+            }
+            onNodeWithTag("home_history_item_clip-0").assertIsNotDisplayed()
+            runOnIdle {
+                assertTrue(first !in loading)
+                assertTrue(loading.isNotEmpty())
+                assertTrue(records.last().coverUrl !in loading)
+            }
         }
     }
 
