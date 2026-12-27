@@ -349,6 +349,7 @@ final class ReaderTests: XCTestCase {
         _ = element("export-srt")
         _ = element("export-vtt")
         element("export-txt").tap()
+        element("subtitle_export_share_button").tap()
         let save = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@ OR label == %@", "Save to Files", "存储到“文件”")
         ).firstMatch
