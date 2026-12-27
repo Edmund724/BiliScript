@@ -101,7 +101,10 @@ internal class Replay(
     private fun model(body: ByteArray): Response {
         replyNumber++
         val request = body.decodeToString().asObject()
-        check(request.getValue("stream").jsonPrimitive.boolean)
+        if (request["stream"]?.jsonPrimitive?.boolean != true) {
+            check(request.getValue("messages").jsonArray.last().jsonObject.string("content") == "ping")
+            return jsonResponse("""{"choices":[{"message":{"role":"assistant","content":"ok"}}]}""")
+        }
         messages = request.getValue("messages").jsonArray
         val marker = if (trackCode == "zh") "中文第1段" else "EN-1"
         check(marker in messages.toString()) { "请求未包含所选字幕轨" }
@@ -129,14 +132,19 @@ internal class Replay(
             "walkthrough-fixture/" in path -> bodies.getValue(path.substringAfterLast("/").removeSuffix(".json")).toString()
             else -> """{"code":-404}"""
         }
-        return Response(ArrayDeque(listOf(data.encodeToByteArray())),false)
+        return jsonResponse(data)
     }
+
+    private fun jsonResponse(data: String) = Response(ArrayDeque(listOf(data.encodeToByteArray())), false)
 
     override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
         js.function("__httpReserve") { (++serial).toString() }
         js.asyncFunction("__httpOpen") { args ->
             val url = (args[1] as String).asObject().string("url")
-            val reply = if (url.startsWith("https://service.test/")) {
+            val reply = if (url == "https://service.test/v1/models") {
+                check(url == generationModel().baseUrl + "/models")
+                jsonResponse("""{"data":[{"id":"model-a"},{"id":"model-b"},{"id":"fixture-secret"}]}""")
+            } else if (url.startsWith("https://service.test/")) {
                 check(url == generationModel().baseUrl + "/chat/completions")
                 model((args[2] as UByteArray).asByteArray())
             } else video(url)

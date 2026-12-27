@@ -128,6 +128,34 @@ internal class CoreReader(
         return checkNotNull(output) { "QuickJS 未返回结果" }
     }
 
+    suspend fun probe(listModels: Boolean): List<String> = mutex.withLock {
+        val model = checkNotNull(source.model)
+        check(active.compareAndSet(null, Generation(model)))
+        try {
+            withContext(dispatcher) {
+                val result = evaluate(buildJsonObject {
+                    put("baseUrl", model.baseUrl)
+                    put("model", model.name)
+                    put("listModels", listModels)
+                }, """
+                    const {settings} = biliscriptCore;
+                    const draft = {id:"ios-probe", baseUrl:input.baseUrl, model:input.model,
+                        apiKey:"native", protocol:"openai"};
+                    if (input.listModels) return JSON.stringify(await settings.listModels(draft));
+                    const test = await settings.testProvider("ai", draft);
+                    if (!test.ok) throw new Error("连接测试失败");
+                    return "[]";
+                """)
+                Json.parseToJsonElement(result).jsonArray.map { it.jsonPrimitive.content }
+                    .filterNot { it.isBlank() || it.contains(model.apiKey) }.distinct()
+            }
+        } finally {
+            active.value = null
+            input = ""
+            output = null
+        }
+    }
+
     override suspend fun open(): Video = mutex.withLock {
         withContext(dispatcher) {
             val result = evaluate(buildJsonObject {

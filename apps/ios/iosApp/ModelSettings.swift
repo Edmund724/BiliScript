@@ -105,6 +105,10 @@ struct ModelSettings: View {
     @State private var profile = ModelProfile()
     @State private var error: String?
     @State private var confirmingDelete = false
+    @State private var probe: ModelProbe?
+    @State private var probeID = UUID()
+    @State private var available: [String] = []
+    @State private var connected = false
 
     private var showingForm: Bool {
         adding || editing != nil || profiles?.items.isEmpty == true
@@ -120,12 +124,29 @@ struct ModelSettings: View {
                                 .keyboardType(.URL)
                                 .accessibilityIdentifier("model-endpoint")
                                 .onChange(of: profile.endpoint) { _, _ in profile.key = "" }
-                            TextField("模型名称", text: $profile.name).accessibilityIdentifier("model-name")
+                            HStack {
+                                TextField("模型名称", text: $profile.name).accessibilityIdentifier("model-name")
+                                if !available.isEmpty {
+                                    Menu("选择模型") {
+                                        ForEach(available, id: \.self) { name in
+                                            Button(name) { profile.name = name }
+                                        }
+                                    }
+                                }
+                            }
                             SecureField("API Key", text: $profile.key).accessibilityIdentifier("model-key")
                             Toggle("高用量任务先确认费用", isOn: Binding(
                                 get: { profile.enableCostGuard ?? false },
                                 set: { profile.enableCostGuard = $0 }
                             )).accessibilityIdentifier("model-cost-guard")
+                            HStack {
+                                Button("获取模型列表") { startProbe(list: true) }
+                                Spacer()
+                                Button(connected ? "连接成功" : "测试连接") { startProbe(list: false) }
+                                if probe != nil { ProgressView() }
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(probe != nil)
                         }
                         if let editing {
                             Button("删除模型", role: .destructive) { confirmingDelete = true }
@@ -177,6 +198,13 @@ struct ModelSettings: View {
                 if let error { Text(error).foregroundStyle(.red) }
             }
             .autocorrectionDisabled()
+            .onChange(of: profile) { previous, current in
+                cancelProbe()
+                error = nil
+                connected = false
+                if current.endpoint != previous.endpoint || current.key != previous.key { available = [] }
+            }
+            .onDisappear { cancelProbe() }
             .textInputAutocapitalization(.never)
             .navigationTitle("模型设置")
             .navigationBarTitleDisplayMode(.inline)
@@ -193,19 +221,57 @@ struct ModelSettings: View {
         }
     }
 
-    private func saveProfile(in profiles: ModelProfiles) {
+    private func normalizedProfile(requireName: Bool) -> ModelProfile? {
         let base = profile.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = profile.key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URLComponents(string: base), url.scheme == "https",
               url.host?.isEmpty == false, url.user == nil, url.password == nil,
               url.query == nil, url.fragment == nil, let address = url.url?.absoluteString,
-              !name.isEmpty, !key.isEmpty, !key.contains(where: { $0.isWhitespace }) else {
-            error = "请填写有效的 HTTPS 服务地址、模型名称和密钥。"
-            return
+              !key.isEmpty, !key.contains(where: { $0.isWhitespace }) else {
+            error = "请填写有效的 HTTPS 服务地址和密钥。"
+            return nil
         }
-        let normalized = ModelProfile(endpoint: address.replacing(/\/+$/, with: ""), name: name, key: key,
-                                      enableCostGuard: profile.enableCostGuard)
+        guard !requireName || !name.isEmpty else {
+            error = "请填写或选择模型名称。"
+            return nil
+        }
+        return ModelProfile(endpoint: address.replacing(/\/+$/, with: ""), name: name, key: key,
+                            enableCostGuard: profile.enableCostGuard)
+    }
+
+    private func cancelProbe() {
+        probe?.cancel()
+        probe = nil
+    }
+
+    private func startProbe(list: Bool) {
+        guard probe == nil, let draft = normalizedProfile(requireName: !list) else { return }
+        error = nil
+        connected = false
+        if list { available = [] }
+        let id = UUID()
+        probeID = id
+        probe = ModelProbe(model: draft.model, listModels: list) { models in
+            Task { @MainActor in
+                guard probe != nil, probeID == id else { return }
+                probe = nil
+                guard let models else {
+                    error = list ? "无法获取模型列表，请检查地址和密钥，或手动填写模型名称。" : "连接失败，请检查地址、密钥和模型名称。"
+                    return
+                }
+                if list {
+                    available = models
+                    if models.isEmpty { error = "服务未返回可用模型，请手动填写模型名称。" }
+                } else {
+                    connected = true
+                }
+            }
+        }
+    }
+
+    private func saveProfile(in profiles: ModelProfiles) {
+        guard let normalized = normalizedProfile(requireName: true) else { return }
         var next = profiles
         next.save(normalized, at: editing)
         save(next)

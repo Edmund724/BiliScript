@@ -10,6 +10,15 @@ import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import kotlinx.cinterop.*
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.newSingleThreadContext
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.*
 import platform.Foundation.*
@@ -76,7 +85,7 @@ private class Call : NSObject(), NSURLSessionDataDelegateProtocol {
     }
 }
 
-internal class PublicVideo(override val link: String) : ReaderSource {
+internal class PublicVideo(override val link: String, private val listingModels: Boolean = false) : ReaderSource {
     override var model by mutableStateOf<ChatModel?>(null)
     private val session = NSURLSession.sessionWithConfiguration(
         NSURLSessionConfiguration.ephemeralSessionConfiguration().apply {
@@ -98,7 +107,13 @@ internal class PublicVideo(override val link: String) : ReaderSource {
         require(url.scheme == "https" && url.user == null && url.password == null && host.isNotEmpty())
         val method = options["method"]?.jsonPrimitive?.content ?: "GET"
         val request = NSMutableURLRequest.requestWithURL(url)
-        if (method == "POST") {
+        if (listingModels) {
+            val service = generationModel()
+            val root = service.baseUrl.replace(Regex("/v1$", RegexOption.IGNORE_CASE), "")
+            require(method == "GET" && body == null && url.absoluteString == root + "/v1/models")
+            request.setValue("Bearer " + service.apiKey, forHTTPHeaderField = "Authorization")
+            request.setTimeoutInterval(20.0)
+        } else if (method == "POST") {
             val service = generationModel()
             require(url.absoluteString == service.baseUrl + "/chat/completions")
             require(body != null && body.isNotEmpty())
@@ -164,4 +179,40 @@ internal class PublicVideo(override val link: String) : ReaderSource {
     }
 
     fun close() = session.invalidateAndCancel()
+}
+
+// 设置页单次探测使用独立的网络会话，避免改变正在阅读的视频和已保存的模型。
+@OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+class ModelProbe(model: ChatModel, listModels: Boolean, completion: (List<String>?) -> Unit) {
+    private val scope = MainScope()
+    private val source = PublicVideo("", listingModels = listModels).also { it.model = model }
+
+    init {
+        scope.launch {
+            val thread = newSingleThreadContext("BiliScript-ModelProbe")
+            val reader = CoreReader(thread, source, ::installAppleBindings)
+            try {
+                val result = try {
+                    reader.probe(listModels)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                completion(result)
+            } finally {
+                source.close()
+                try {
+                    withContext(NonCancellable) { reader.close() }
+                } finally {
+                    thread.close()
+                }
+            }
+        }
+    }
+
+    fun cancel() {
+        source.close()
+        scope.cancel()
+    }
 }

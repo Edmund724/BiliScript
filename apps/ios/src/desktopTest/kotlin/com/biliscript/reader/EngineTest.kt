@@ -75,6 +75,16 @@ class EngineTest {
 
     private fun List<Cue>.content() = joinToString("") { it.text }.replace(Regex("\\s+"), "")
 
+    @Test fun modelProbeUsesWorkerWithoutOpeningVideo() = runBlocking {
+        withTimeout(30000) {
+            DesktopSession { yield() }.use { host ->
+                assertEquals(setOf("model-a", "model-b"), host.reader.probe(listModels = true).toSet())
+                assertTrue(host.reader.probe(listModels = false).isEmpty())
+                assertTrue(host.replay.idle)
+            }
+        }
+    }
+
     @Test fun generationRequiresTheOriginalAccount() {
         val model = ChatModel("https://service.test/v1", "model", "first")
         assertTrue(model.matches(ChatModel(model.baseUrl, model.name, "first")))
