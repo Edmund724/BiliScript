@@ -16,7 +16,7 @@ mkdir -p build/reports
 report=$(mktemp -d "$PWD/build/reports/ios.XXXXXX")
 echo "测试报告目录 $report"
 xcrun simctl list -j > "$report/devices-before.json"
-read -r device runtime < <(python3 - "$report/devices-before.json" <<'PY'
+read -r phone tablet runtime < <(python3 - "$report/devices-before.json" <<'PY'
 from pathlib import Path
 import json, sys
 
@@ -29,40 +29,50 @@ def version(text):
 available = [item for item in devices["runtimes"]
              if item.get("isAvailable") and ".iOS-" in item["identifier"]
              and version(item["version"]) >= version(target)]
-if not available:
-    sys.exit(f"请通过 Xcode 安装 iOS {target} 或更新的模拟器运行时。")
-runtime = max(available, key=lambda item: version(item["version"]))
-iphones = [item for item in runtime["supportedDeviceTypes"] if item["name"].startswith("iPhone")]
-if not iphones:
-    sys.exit("当前运行时没有 iPhone 设备类型，请检查 Xcode 的模拟器安装。")
-print(iphones[0]["identifier"], runtime["identifier"])
+for runtime in sorted(available, key=lambda item: version(item["version"]), reverse=True):
+    types = runtime["supportedDeviceTypes"]
+    def first(prefix):
+        return next((item["identifier"] for item in types if item["name"].startswith(prefix)), None)
+    phone, tablet = first("iPhone"), first("iPad")
+    if phone and tablet:
+        print(phone, tablet, runtime["identifier"])
+        break
+else:
+    sys.exit(f"请通过 Xcode 安装同时支持 iPhone、iPad 的 iOS {target} 或更新的模拟器运行时。")
 PY
 )
 
 udid=
+output="$report"
 collected=0
+test_status=0
 collect_results() {
     local status=0
     collected=1
-    xcrun xcresulttool get test-results summary --path "$report/Reader.xcresult" > "$report/summary.json" || status=1
-    xcrun xcresulttool export attachments --path "$report/Reader.xcresult" --output-path "$report/screenshots" || status=1
+    xcrun xcresulttool get test-results summary --path "$output/Reader.xcresult" > "$output/summary.json" || status=1
+    xcrun xcresulttool export attachments --path "$output/Reader.xcresult" --output-path "$output/screenshots" || status=1
     return "$status"
 }
+
+remove_device() {
+    [[ -n "$udid" ]] || return 0
+    xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
+    if ! xcrun simctl delete "$udid"; then
+        echo "专用模拟器 $udid 未能删除，请检查占用。" >&2
+        return 1
+    fi
+    udid=
+}
+
 cleanup() {
     local status=$?
     trap - EXIT
     trap '' HUP INT TERM
     set +e
-    if [[ -n "$udid" ]]; then
-        xcrun simctl shutdown "$udid" >/dev/null 2>&1
-        if ! xcrun simctl delete "$udid"; then
-            echo "专用模拟器 $udid 未能删除，请检查占用。" >&2
-            if [[ "$status" == 0 ]]; then status=1; fi
-        fi
-    fi
+    remove_device || status=1
     xcrun simctl list -j > "$report/devices-after.json"
-    if [[ "$collected" == 0 && -d "$report/Reader.xcresult" ]]; then
-        collect_results || echo "测试报告未完整生成，请检查 $report/xcodebuild.log" >&2
+    if [[ "$collected" == 0 && -d "$output/Reader.xcresult" ]]; then
+        collect_results || echo "测试报告未完整生成，请检查 $output/xcodebuild.log" >&2
     fi
     exit "$status"
 }
@@ -70,34 +80,56 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-udid=$(xcrun simctl create "BiliScript-$$" "$device" "$runtime")
-echo "本次专用模拟器 $udid，设备 $device，运行时 $runtime"
-xcrun simctl bootstatus "$udid" -b
-xcodebuild -project iosApp/BiliScript.xcodeproj -scheme BiliScript \
-    -configuration Debug -destination "platform=iOS Simulator,id=$udid" \
-    -derivedDataPath "$PWD/build/DerivedData" \
-    -parallel-testing-enabled NO -resultBundlePath "$report/Reader.xcresult" \
-    test 2>&1 | tee "$report/xcodebuild.log"
-collect_results
-sh gradlew "-PiosVerificationDevice=$udid" iosSimulatorArm64Test --rerun 2>&1 | tee "$report/kotlin-tests.log"
-cp build/test-results/iosSimulatorArm64Test/TEST-*.xml "$report/"
+
+run_ui_tests() {
+    local device=$1
+    output=$2
+    shift 2
+    collected=0
+    mkdir -p "$output"
+    udid=$(xcrun simctl create "BiliScript-$$" "$device" "$runtime")
+    echo "本次专用模拟器 $udid，设备 $device，运行时 $runtime"
+    xcrun simctl bootstatus "$udid" -b
+    xcodebuild -project iosApp/BiliScript.xcodeproj -scheme BiliScript \
+        -configuration Debug -destination "platform=iOS Simulator,id=$udid" \
+        -derivedDataPath "$PWD/build/DerivedData" \
+        -parallel-testing-enabled NO -resultBundlePath "$output/Reader.xcresult" \
+        "$@" 2>&1 | tee "$output/xcodebuild.log" || test_status=$?
+    collect_results
+}
+
+run_ui_tests "$phone" "$report" test
+if sh gradlew "-PiosVerificationDevice=$udid" iosSimulatorArm64Test --rerun 2>&1 | tee "$report/kotlin-tests.log"; then
+    cp build/test-results/iosSimulatorArm64Test/TEST-*.xml "$report/"
+else
+    test_status=$?
+fi
+remove_device
+run_ui_tests "$tablet" "$report/ipad" test-without-building \
+    -only-testing:BiliScriptUITests/ReaderTests/testWideReaderRetainsContextAcrossRotationAndBackground
+if [[ "$test_status" != 0 ]]; then
+    echo "Apple 测试未全部通过，请检查 $report 中的日志和测试报告。" >&2
+    exit "$test_status"
+fi
 python3 - "$report" <<'PY'
 from pathlib import Path
 from xml.etree import ElementTree
-import json, sys
+import json, plistlib, sys
 
 report = Path(sys.argv[1])
-summary = json.loads((report / "summary.json").read_text())
-if summary.get("passedTests") != 19 or summary.get("totalTestCount") != 19:
-    sys.exit(f"19 项验收测试未全部通过，请检查 {report / 'summary.json'}")
+for folder, count, minimum in ((report, 21, 3), (report / "ipad", 1, 2)):
+    summary = json.loads((folder / "summary.json").read_text())
+    if summary.get("passedTests") != count or summary.get("totalTestCount") != count:
+        sys.exit(f"{count} 项验收测试未全部通过，请检查 {folder / 'summary.json'}")
+    images = [p for p in (folder / "screenshots").rglob("*")
+              if p.suffix.lower() in (".png", ".jpeg", ".jpg", ".heic") and p.stat().st_size]
+    if len(images) < minimum:
+        sys.exit(f"缺少验收截图，请检查 {folder / 'Reader.xcresult'}")
+    print(f"{folder.name} 通过 {count} 项，已保存 {len(images)} 张截图。")
 cases = [test for xml in report.glob("TEST-*.xml") for test in ElementTree.parse(xml).iter("testcase")]
 if len(cases) < 11 or any(test.find(tag) is not None for test in cases for tag in ("skipped", "error", "failure")):
     sys.exit(f"原生 Kotlin 验收未全部通过，请检查 {report / 'kotlin-tests.log'}")
 print(f"Kotlin/Native 通过 {len(cases)} 项。")
-images = [p for p in (report / "screenshots").rglob("*")
-          if p.suffix.lower() in (".png", ".jpeg", ".jpg", ".heic") and p.stat().st_size]
-if len(images) < 3:
-    sys.exit(f"缺少验收截图，请检查 {report / 'Reader.xcresult'}")
 app = Path("build/DerivedData/Build/Products/Debug-iphonesimulator/BiliScript.app")
 resources = Path("build/compose-resources")
 fonts = sorted(resources.rglob("*.ttf"))
@@ -108,9 +140,13 @@ assets = [Path("sample") / name for name in (
     "compose_latex_license.txt", "provider_icons_license.txt", "logo.png",
     "reading-font.json", "MiSans-LICENSE.pdf", "sample-15.webp", "sample-20.webp",
     "about.json", "settings-search-index.json",
+    "meta.json", "bundles.json", "bodies.json", "search-expectations.json",
 )]
 expected = [(path, path) for path in assets] + [(font, font.relative_to("build")) for font in fonts]
 for product in (app, app / "PlugIns/BiliScriptShare.appex"):
+    metadata = plistlib.loads((product / "Info.plist").read_bytes())
+    if not {1, 2} <= set(metadata.get("UIDeviceFamily", [])):
+        sys.exit(f"{product.name} 未同时支持 iPhone 和 iPad，请检查构建目标。")
     for source, relative in expected:
         installed = product / relative
         if not source.is_file() or not source.stat().st_size or not installed.is_file():

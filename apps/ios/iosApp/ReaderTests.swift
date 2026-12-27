@@ -579,6 +579,72 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testPreviewReadingFontAndLicenseWithoutDownloading() {
+        app.launch()
+        element("appearance-settings").tap()
+        element("settings_entry_appearance").tap()
+        let font = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "MiSans")).firstMatch
+        XCTAssertTrue(font.waitForExistence(timeout: 10))
+        XCTAssertTrue(font.isHittable)
+        font.tap()
+        let small = element("reading_font_preview_15")
+        XCTAssertGreaterThan(small.frame.height, 0)
+        capture("阅读字体小号预览")
+        let large = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "20 px")).firstMatch
+        XCTAssertTrue(large.waitForExistence(timeout: 10))
+        large.tap()
+        XCTAssertGreaterThan(element("reading_font_preview_20").frame.height, 0)
+        XCTAssertTrue(small.waitForNonExistence(timeout: 10))
+        capture("阅读字体大号预览")
+        let title = "MiSans 许可协议"
+        let license = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", title)).firstMatch
+        XCTAssertTrue(license.isHittable)
+        license.tap()
+        let document = app.navigationBars[title]
+        XCTAssertTrue(document.waitForExistence(timeout: 10))
+        capture("阅读字体许可")
+        let done = document.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close", "完成", "关闭"])).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        done.tap()
+        XCTAssertTrue(document.waitForNonExistence(timeout: 10))
+        let cancel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "取消")).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        cancel.tap()
+        XCTAssertTrue(large.waitForNonExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testWideReaderRetainsContextAcrossRotationAndBackground() {
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        app.launchArguments = ["-OfflineSample", "-PauseFirstReply"]
+        app.launch()
+        element("en").tap()
+        XCTAssertTrue(element("count").label.contains("51 段"))
+        element("subtitle_cue_body_1").tap()
+        device.orientation = .landscapeLeft
+        let time = element("selected")
+        XCTAssertTrue(time.label.contains("0:09"))
+        let search = element("reader_subtitle_search")
+        XCTAssertTrue(search.isHittable && time.frame.width > 0)
+        XCTAssertLessThan(search.frame.maxX, time.frame.minX)
+        capture("横屏字幕与对话双栏")
+        element("context").tap()
+        XCTAssertTrue(element("answer-0").label.contains("以下是"))
+        device.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        device.orientation = .portrait
+        XCTAssertTrue(element("count").label.contains("51 段"))
+        device.orientation = .landscapeRight
+        XCTAssertTrue(element("selected").label.contains("0:09"))
+        stopAndRetryEnglishReply()
+        capture("返回前台并重试英文对话")
+    }
+
+    @MainActor
     func testSwitchTrackStopAndRetry() {
         app.launchArguments = ["-OfflineSample", "-PauseFirstReply"]
         app.launch()
