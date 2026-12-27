@@ -68,7 +68,7 @@ internal class TrackNotes(
     val marks get() = highlights.mapNotNull { it.from }
     var failed by mutableStateOf(false)
         private set
-    var history = emptyList<Turn>()
+    var history = TurnHistory()
         private set
     // 同一个轨道可能重新发布字幕，旧概览不能用作新字幕的对话上下文。
     private val revision = track.cues.hashCode().toString()
@@ -81,7 +81,7 @@ internal class TrackNotes(
         archive.read(clip, track.code)?.let { data ->
             try {
                 val record = data.asObject()
-                history = record.getValue("turns").jsonArray.map { it.jsonObject.turn() }
+                history = TurnHistory(record.getValue("turns").jsonArray.map { it.jsonObject.turn() })
                 val times = record.getValue("marks").jsonArray
                 if (times.isNotEmpty()) {
                     val rows = track.cues.indices.associateBy { track.cues[it].from }
@@ -110,9 +110,9 @@ internal class TrackNotes(
         persist(conversationChanged = false)
     }
 
-    fun save(turns: List<Turn>) {
+    fun save(turns: TurnHistory) {
         if (!readable) return
-        history = turns.toList()
+        history = turns
         persist(conversationChanged = true)
     }
 
@@ -123,7 +123,7 @@ internal class TrackNotes(
     private fun persist(conversationChanged: Boolean) {
         val data = buildJsonObject {
             putJsonArray("marks") { marks.forEach { add(it) } }
-            putJsonArray("turns") { history.forEach { add(it.record()) } }
+            putJsonArray("turns") { history.rows.forEach { add(it.record()) } }
         }
         val preview = history.lastOrNull()?.question.orEmpty().take(80)
         failed = !archive.save(clip, track.code, data.toString(), preview, conversationChanged)

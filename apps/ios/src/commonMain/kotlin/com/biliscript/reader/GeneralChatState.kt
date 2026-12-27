@@ -10,7 +10,7 @@ internal class GeneralChatState(
     scope: CoroutineScope,
     elapsed: () -> Long,
     val id: String,
-    initial: List<Turn>
+    initial: TurnHistory
 ) : ConversationState(runtime, scope, initial, elapsed) {
     var saved by mutableStateOf(initial.isNotEmpty())
         private set
@@ -24,12 +24,12 @@ internal class GeneralChatState(
     override fun retry(turn: Turn, row: Int) = send(turn, row, clearDraft = false)
 
     private fun send(turn: Turn, row: Int, clearDraft: Boolean) {
-        submit(turn, row, clearDraft) { previous, emit ->
-            runtime.askGeneral(id, turn.prompt, previous, emit)
+        submit(turn, row, clearDraft) { previous, tools, emit ->
+            runtime.askGeneral(id, turn.prompt, previous, tools, emit)
         }
     }
 
-    override suspend fun save(history: List<Turn>) {
+    override suspend fun save(history: TurnHistory) {
         val last = history.last()
         // 首次请求在出字前被取消或拒绝计费时，只保留本地重试入口。
         if (!saved && last.stopped && last.answer.isEmpty() && last.thinking == null && last.toolSteps.isEmpty()) return
@@ -43,7 +43,7 @@ internal class GeneralConversations(
 ) {
     private data class Draft(val text: String, val quote: ChatQuoteAttachment?, val index: Int, val offset: Int)
     private val drafts = mutableMapOf<String, Draft>()
-    private fun blank() = GeneralChatState(reader, scope, elapsed, Uuid.random().toString(), emptyList())
+    private fun blank() = GeneralChatState(reader, scope, elapsed, Uuid.random().toString(), TurnHistory())
     private var pending: GeneralChatState? = null
     var current by mutableStateOf(blank())
         private set

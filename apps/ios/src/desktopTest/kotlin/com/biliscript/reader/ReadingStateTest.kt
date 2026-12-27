@@ -37,7 +37,7 @@ class ReadingStateTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test fun reopenConversationAfterRemovingTheModel() {
-        ReadingState(archive, video).notes(en).save(listOf(Turn("已有追问", 9.25, "已有回答")))
+        ReadingState(archive, video).notes(en).save(TurnHistory(Turn("已有追问", 9.25, "已有回答")))
         val restored = ReadingState(archive, video, requestedTrack = "en")
         DesktopSession {}.use { host ->
             host.replay.model = null
@@ -60,6 +60,7 @@ class ReadingStateTest {
     }
 
     private var calls = 0
+    private var nextRequest: JsonArray? = null
 
     private fun respond(url: String, body: ByteArray?): String? {
         if (url != "https://service.test/v1/chat/completions") return null
@@ -74,8 +75,10 @@ class ReadingStateTest {
                 data: [DONE]
             """.trimIndent() + "\n\n"
         }
-        val result = request.getValue("messages").jsonArray.last().jsonObject
-        check(result.string("role") == "tool" && result.string("content").isNotBlank())
+        val messages = request.getValue("messages").jsonArray
+        val result = messages.last().jsonObject
+        if (calls == 2) check(result.string("role") == "tool" && result.string("content").isNotBlank())
+        if (calls == 3) nextRequest = messages
         return """
             data: {"choices":[{"index":0,"delta":{"reasoning_content":"离线思考"},"finish_reason":null}]}
 
@@ -90,6 +93,7 @@ class ReadingStateTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun readTranscriptAndRestoreFinalFrame() {
         val replay = Replay(::asset, ::respond) { yield() }
+        replay.model = ChatModel("https://service.test/v1", "fixture-model", "test-only-credential")
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
             val reader = CoreReader(dispatcher, replay, ::installPlatform)
             try {
@@ -113,6 +117,22 @@ class ReadingStateTest {
                 assertEquals("done", turn.toolSteps.single().status)
                 assertNotNull(turn.processElapsedMs)
                 assertEquals(2, calls)
+                val track = clip.tracks.first()
+                val record = saved.getValue(clip.clipKey to track.code)
+                assertFalse("test-only-credential" in record)
+                assertFalse("https://service.test" in record)
+                assertFalse("Authorization" in record)
+                runBlocking {
+                    val reopened = ChatState(reader, this, track, ReadingState(archive, clip).notes(track)) { 10L }
+                    reopened.ask("继续说明", 0)
+                    reopened.awaitReply()
+                    assertNull(reopened.error)
+                }
+                val messages = checkNotNull(nextRequest).map { it.jsonObject }
+                val result = messages.single { it.string("role") == "tool" }
+                assertEquals("range-1", result.string("tool_call_id"))
+                assertTrue(result.string("content").isNotBlank())
+                assertEquals("继续说明", messages.last().string("content"))
             } finally {
                 runBlocking { reader.close() }
             }
@@ -124,7 +144,7 @@ class ReadingStateTest {
         assertEquals("en", first.preferred)
         assertEquals(1, first.selected(en))
         assertEquals(0, first.selected(zh))
-        val turns = listOf(Turn("追问", 9.25, "回答"), Turn("停止", 0.0, "片段", stopped = true))
+        val turns = TurnHistory(Turn("追问", 9.25, "回答"), Turn("停止", 0.0, "片段", stopped = true))
         first.notes(en).save(turns)
         first.notes(en).toggle(listOf(en.cues.lastIndex))
         val reopened = ReadingState(archive, video, "zh")
@@ -151,7 +171,7 @@ class ReadingStateTest {
 
     @Test fun overviewRestoresOnlyOnItsTrackWithoutMovingTheConversation() {
         val reading = ReadingState(archive, video)
-        reading.notes(zh).save(listOf(Turn("问题", 0.0)))
+        reading.notes(zh).save(TurnHistory(Turn("问题", 0.0)))
         val result = Overview("""{"summary":"摘要","chapters":[{"from":9.25,"title":"标题","summary":"说明"}],"questions":["问题？"]}""".asObject())
         reading.notes(en).saveOverview(result)
         reading.notes(en).toggle(listOf(0))
@@ -221,7 +241,7 @@ class ReadingStateTest {
     }
 
     @Test fun missingCueDoesNotMoveProgressOrEarlierTurns() {
-        val turns = listOf(Turn("追问", 9.25, stopped = true))
+        val turns = TurnHistory(Turn("追问", 9.25, stopped = true))
         ReadingState(archive, video).notes(en).save(turns)
         val shorter = en.copy(cues = en.cues.take(1))
         val reading = ReadingState(archive, video)
@@ -239,11 +259,11 @@ class ReadingStateTest {
     @Test fun repeatedQuestionMovesConversationButMarkDoesNot() {
         val reading = ReadingState(archive, video)
         val turn = Turn("同一个问题", 0.0)
-        reading.notes(en).save(listOf(turn))
-        reading.notes(zh).save(listOf(turn))
+        reading.notes(en).save(TurnHistory(turn))
+        reading.notes(zh).save(TurnHistory(turn))
         reading.notes(en).toggle(listOf(0))
         assertEquals("zh", latestConversation)
-        reading.notes(en).save(listOf(turn, turn))
+        reading.notes(en).save(TurnHistory(turn, turn))
         assertEquals("en", latestConversation)
     }
 
@@ -253,7 +273,7 @@ class ReadingStateTest {
         val notes = ReadingState(archive, video).notes(en)
         assertTrue(notes.failed)
         notes.toggle(listOf(0))
-        notes.save(listOf(Turn("新提问", 0.0)))
+        notes.save(TurnHistory(Turn("新提问", 0.0)))
         assertEquals("broken", saved[key])
     }
 }

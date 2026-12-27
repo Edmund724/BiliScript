@@ -64,8 +64,9 @@ private fun JsonObject.attachment(): ChatQuoteAttachment? {
     )
 }
 
-internal fun JsonObject.turn() = reply(
-    string("question"), attachment(), getValue("at").jsonPrimitive.double, string("answer")
+internal fun JsonObject.turn() = StoredTurn(
+    reply(string("question"), attachment(), getValue("at").jsonPrimitive.double, string("answer")),
+    get("toolMessages")?.jsonArray?.toolMessages().orEmpty()
 )
 
 private fun JsonObject.reply(question: String, quote: ChatQuoteAttachment?, seconds: Double, answer: String) = Turn(
@@ -82,12 +83,13 @@ private fun JsonObject.reply(question: String, quote: ChatQuoteAttachment?, seco
     }
 )
 
-internal fun Turn.record(): JsonObject = buildJsonObject {
-    put("question", question)
-    writeQuote(quote)
-    put("at", seconds)
-    put("answer", answer)
-    writeReply(this@record)
+internal fun StoredTurn.record(): JsonObject = buildJsonObject {
+    put("question", turn.question)
+    writeQuote(turn.quote)
+    put("at", turn.seconds)
+    put("answer", turn.answer)
+    writeReply(turn)
+    if (toolMessages.isNotEmpty()) put("toolMessages", JsonArray(toolMessages))
 }
 
 private fun JsonObjectBuilder.writeQuote(quote: ChatQuoteAttachment?) {
@@ -129,8 +131,52 @@ private fun JsonObjectBuilder.writeReply(turn: Turn) = with(turn) {
     }
 }
 
-internal fun List<Turn>.generalMessages(id: String) = buildJsonArray {
-    this@generalMessages.forEachIndexed { index, turn ->
+// 只保留 worker 的 tool-turn 消息字段，按调用 ID 校验工具结果，不存 HTTP 请求或供应商响应。
+internal fun List<JsonElement>.toolMessages(): List<JsonObject> {
+    val pending = mutableSetOf<String>()
+    val messages = map { item ->
+        val message = item.jsonObject
+        val role = message.string("role")
+        buildJsonObject {
+            put("role", role)
+            put("content", message.string("content"))
+            when (role) {
+                "assistant" -> {
+                    require(pending.isEmpty())
+                    message.label("thinking")?.let { put("thinking", it) }
+                    putJsonArray("tool_calls") {
+                        for (raw in message.getValue("tool_calls").jsonArray) {
+                            val call = raw.jsonObject
+                            val id = call.string("id")
+                            require(pending.add(id))
+                            val function = call.getValue("function").jsonObject
+                            addJsonObject {
+                                put("id", id)
+                                put("type", call.string("type"))
+                                putJsonObject("function") {
+                                    put("name", function.string("name"))
+                                    put("arguments", function.string("arguments"))
+                                }
+                            }
+                        }
+                    }
+                    require(pending.isNotEmpty())
+                }
+                "tool" -> {
+                    val id = message.string("tool_call_id")
+                    require(pending.remove(id))
+                    put("tool_call_id", id)
+                }
+                else -> error("工具对话消息类型无效。")
+            }
+        }
+    }
+    require(pending.isEmpty())
+    return messages
+}
+
+internal fun TurnHistory.generalMessages(id: String) = buildJsonArray {
+    rows.forEachIndexed { index, (turn, tools) ->
         addJsonObject {
             put("id", "$id-user-$index")
             put("role", "user")
@@ -138,6 +184,7 @@ internal fun List<Turn>.generalMessages(id: String) = buildJsonArray {
             if (turn.quote != null) put("userInput", turn.question)
             writeQuote(turn.quote)
         }
+        tools.forEach { add(it) }
         addJsonObject {
             put("id", "$id-assistant-$index")
             put("role", "assistant")
@@ -147,14 +194,25 @@ internal fun List<Turn>.generalMessages(id: String) = buildJsonArray {
     }
 }
 
-internal fun JsonArray.generalTurns(): List<Turn> {
-    require(size % 2 == 0)
-    return chunked(2).map { pair ->
-        val user = pair[0].jsonObject
-        val assistant = pair[1].jsonObject
-        require(user.string("role") == "user" && assistant.string("role") == "assistant")
-        assistant.reply(
+internal fun JsonArray.generalTurns(): TurnHistory {
+    val rows = mutableListOf<StoredTurn>()
+    var index = 0
+    while (index < size) {
+        val user = this[index++].jsonObject
+        require(user.string("role") == "user")
+        val start = index
+        while (index < size) {
+            val message = this[index].jsonObject
+            if (message.string("role") == "assistant" && "tool_calls" !in message) break
+            index++
+        }
+        require(index < size)
+        val tools = subList(start, index).toolMessages()
+        val assistant = this[index++].jsonObject
+        val turn = assistant.reply(
             user.label("userInput") ?: user.string("content"), user.attachment(), 0.0, assistant.string("content")
         )
+        rows += StoredTurn(turn, tools)
     }
+    return TurnHistory(rows)
 }

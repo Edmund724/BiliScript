@@ -17,7 +17,7 @@ internal class ChatState(
     val track: Transcript,
     private val notes: TrackNotes?,
     elapsed: () -> Long
-) : ConversationState(reader, scope, notes?.history.orEmpty(), elapsed) {
+) : ConversationState(reader, scope, notes?.history ?: TurnHistory(), elapsed) {
     var overview by mutableStateOf(notes?.overview)
         private set
     var summarizing by mutableStateOf(false)
@@ -77,12 +77,12 @@ internal class ChatState(
     override fun retry(turn: Turn, row: Int) = send(turn, track.indexAt(turn.seconds), row, clearDraft = false)
 
     private fun send(turn: Turn, at: Int, row: Int, clearDraft: Boolean) {
-        submit(turn, row, clearDraft) { previous, emit ->
-            reader.ask(turn.prompt, track, at, previous, overview, emit)
+        submit(turn, row, clearDraft) { previous, tools, emit ->
+            reader.ask(turn.prompt, track, at, previous, overview, tools, emit)
         }
     }
 
-    override suspend fun save(history: List<Turn>) {
+    override suspend fun save(history: TurnHistory) {
         notes?.save(history)
     }
 }

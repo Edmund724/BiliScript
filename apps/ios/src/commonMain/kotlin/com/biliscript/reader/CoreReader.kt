@@ -442,9 +442,9 @@ internal class CoreReader(
     }
 
     override suspend fun ask(
-        question: String, track: Transcript, index: Int, history: List<Turn>,
-        overview: Overview?, emit: (ChatFrame) -> Unit
-    ): Boolean = chat(track, question, history, emit) {
+        question: String, track: Transcript, index: Int, history: TurnHistory,
+        overview: Overview?, onTools: (List<JsonObject>) -> Unit, emit: (ChatFrame) -> Unit
+    ): Boolean = chat(track, question, history, onTools, emit) {
         if (source is Replay) source.prepare(question, track, index)
         overview?.let { put("overview", it.analysis) }
     }
@@ -466,14 +466,16 @@ internal class CoreReader(
     }
 
     suspend fun askGeneral(
-        conversationId: String, question: String, history: List<Turn>, emit: (ChatFrame) -> Unit
-    ): Boolean = chat(null, question, history, emit) {
+        conversationId: String, question: String, history: TurnHistory = TurnHistory(),
+        onTools: (List<JsonObject>) -> Unit = {}, emit: (ChatFrame) -> Unit
+    ): Boolean = chat(null, question, history, onTools, emit) {
         require(conversationId.isNotBlank())
         put("conversationId", conversationId)
     }
 
     private suspend fun chat(
-        track: Transcript?, question: String, history: List<Turn>, emit: (ChatFrame) -> Unit,
+        track: Transcript?, question: String, history: TurnHistory,
+        onTools: (List<JsonObject>) -> Unit, emit: (ChatFrame) -> Unit,
         context: JsonObjectBuilder.() -> Unit
     ): Boolean {
         var finished = false
@@ -482,8 +484,9 @@ internal class CoreReader(
             put("kind", "chat")
             put("question", question)
             putJsonArray("history") {
-                history.filterNot { it.stopped }.forEach { turn ->
+                history.rows.filterNot { it.turn.stopped }.forEach { (turn, tools) ->
                     addJsonObject { put("role","user"); put("content",turn.prompt) }
+                    tools.forEach { add(it) }
                     addJsonObject { put("role","assistant"); put("content",turn.answer) }
                 }
             }
@@ -493,6 +496,7 @@ internal class CoreReader(
                 when (event.string("type")) {
                     "token", "reasoning", "tool-call", "tool-result", "notice", "stream-reset" ->
                         emit(message.chatFrame(event))
+                    "tool-turn" -> onTools(event.getValue("messages").jsonArray.toolMessages())
                     "done" -> finished = true
                     "error" -> failure = event.toString()
                 }
