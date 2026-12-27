@@ -38,6 +38,13 @@ class EngineTest {
                 assertEquals(meta.getValue("translationSegments").jsonPrimitive.int, en.size)
                 assertEquals(zh.content(),main.cues.content())
                 assertEquals(en.content(),english.cues.content())
+                for (track in video.tracks) {
+                    val text = video.summaryText(track)
+                    assertTrue(text.startsWith("视频标题：${video.title}\nUP 主：BiliScript\n视频链接：https://www.bilibili.com/video/$id"))
+                    val rows = text.lines().filter { it.startsWith("[") }
+                    assertEquals(track.cues.map { "[${clock(it.start).padStart(5, '0')}] ${it.text.trim()}" }, rows)
+                    assertTrue(text.substringAfter(rows.last()).contains("请根据以上视频字幕，用中文总结视频内容。"))
+                }
                 val expected = Json.parseToJsonElement(asset("search-expectations.json")).jsonArray.first()
                     .jsonObject.getValue("hits").jsonArray.first().jsonObject
                 val hits = main.cues.matching(expected.string("token"))

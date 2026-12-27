@@ -1,14 +1,23 @@
 package com.biliscript.reader
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.uikit.LocalUIViewController
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.coroutines.*
 import org.jetbrains.skia.Image
 import platform.Foundation.NSProcessInfo
+import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIViewController
+import platform.UIKit.popoverPresentationController
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 private class AppleSession {
@@ -44,6 +53,23 @@ fun readerViewController(): UIViewController = ComposeUIViewController {
         Text("无法载入字幕样本，请重新打包应用资源。\n" + opened.exceptionOrNull()?.message)
     } else {
         DisposableEffect(session) { onDispose { session.close() } }
-        ReaderApp(session.reader, FontFamily.Default, session.logo)
+        val controller = LocalUIViewController.current
+        var sharing by remember { mutableStateOf(false) }
+        Box {
+            ReaderApp(session.reader, FontFamily.Default, session.logo) { text ->
+                if (!sharing && controller.presentedViewController == null) {
+                    val sheet = UIActivityViewController(listOf(text), applicationActivities = null)
+                    sheet.popoverPresentationController?.sourceView = controller.view
+                    sheet.completionWithItemsHandler = { _, _, _, _ -> sharing = false }
+                    sharing = true
+                    controller.presentViewController(sheet, animated = true, completion = null)
+                }
+            }
+            // iOS 27 会把关闭分享面板的点击传给底层，遮住阅读器以免误选字幕。
+            if (sharing) {
+                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.15f))
+                    .pointerInput(Unit) { detectTapGestures { } })
+            }
+        }
     }
 }

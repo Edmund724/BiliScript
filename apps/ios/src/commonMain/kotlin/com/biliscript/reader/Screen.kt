@@ -40,7 +40,7 @@ internal val radius = RoundedCornerShape(10.dp)
 internal val numbers = TextStyle(fontFeatureSettings = "tnum")
 
 @Composable
-internal fun ReaderApp(reader: Reader, font: FontFamily, logo: ImageBitmap) {
+internal fun ReaderApp(reader: Reader, font: FontFamily, logo: ImageBitmap, share: ((String) -> Unit)? = null) {
     var video by remember { mutableStateOf<Video?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(reader) {
@@ -60,7 +60,7 @@ internal fun ReaderApp(reader: Reader, font: FontFamily, logo: ImageBitmap) {
                     Text(error?.let { "加载字幕失败，请重新构建样本。\n" + it } ?: "正在读取字幕…",
                         Modifier.padding(32.dp).testTag("loading"))
                 } else {
-                    Workspace(reader,clip,logo)
+                    Workspace(reader, clip, logo, share)
                 }
             }
         }
@@ -68,7 +68,7 @@ internal fun ReaderApp(reader: Reader, font: FontFamily, logo: ImageBitmap) {
 }
 
 @Composable
-private fun Workspace(reader: Reader, video: Video, logo: ImageBitmap) {
+private fun Workspace(reader: Reader, video: Video, logo: ImageBitmap, share: ((String) -> Unit)?) {
     var language by remember { mutableIntStateOf(0) }
     val track = video.tracks[language]
     val search = remember(track) { TextFieldState() }
@@ -105,7 +105,18 @@ private fun Workspace(reader: Reader, video: Video, logo: ImageBitmap) {
                 if (!compact || !showChat) {
                     Column(Modifier.weight(0.56f).fillMaxHeight().padding(horizontal = if (compact) 16.dp else 24.dp)) {
                         TrackSelector(video, track, compact, enabled = !chat.busy) { language = it }
-                        Search(search,shown.size)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Search(search, shown.size, Modifier.weight(1f))
+                            if (share != null && track.cues.any { it.text.isNotBlank() }) {
+                                Spacer(Modifier.width(10.dp))
+                                Text("发给 AI", Modifier.testTag("share").clip(radius).background(tint)
+                                    .clickable(role = Role.Button) {
+                                        focus.clearFocus()
+                                        share(video.summaryText(track))
+                                    }.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    color = blue, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                            }
+                        }
                         if (shown.isEmpty()) {
                             Text("没有匹配的字幕，试试其他关键词。",Modifier.padding(top = 24.dp),color = muted)
                         }
@@ -200,8 +211,8 @@ private fun highlight(text: String, query: String) = remember(text,query) {
 }
 
 @Composable
-private fun Search(search: TextFieldState, count: Int) {
-    Row(Modifier.fillMaxWidth().height(44.dp).background(shade,radius).padding(horizontal = 14.dp),
+private fun Search(search: TextFieldState, count: Int, modifier: Modifier) {
+    Row(modifier.height(44.dp).background(shade,radius).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Canvas(Modifier.size(18.dp)) {
             drawCircle(muted,radius = size.width * .33f,center = Offset(size.width * .4f,size.height * .4f),
