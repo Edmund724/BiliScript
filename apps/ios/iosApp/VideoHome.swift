@@ -68,6 +68,7 @@ private final class VideoFlow: ObservableObject {
 }
 
 struct VideoHome: View {
+    @Environment(\.scenePhase) private var scenePhase
     var sharedLink: String?
     var finish: (() -> Void)?
     @StateObject private var flow = VideoFlow()
@@ -131,6 +132,10 @@ struct VideoHome: View {
             }
         }
         .preferredColorScheme(.light)
+        .onChange(of: scenePhase) { _, phase in
+            // 在后台时，另一个入口可能已更换或清除共享的模型配置。
+            if phase == .active { profile = ModelProfile.load() }
+        }
         .task {
             if let sharedLink, flow.session == nil { flow.open(sharedLink) }
         }
