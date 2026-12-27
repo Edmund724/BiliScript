@@ -15,7 +15,7 @@ struct LibraryVideo: Identifiable {
 }
 
 // 只有主应用进入阅读页时才记录。直接分享和扩展内的临时对话不创建历史。
-final class Library: NSObject, ObservableObject, ReadingArchive {
+final class Library: NSObject, ObservableObject, ReadingArchive, TranscriptionArchive {
     @Published private(set) var videos: [LibraryVideo] = []
     @Published var error: String?
     private var database: OpaquePointer?
@@ -31,12 +31,25 @@ final class Library: NSObject, ObservableObject, ReadingArchive {
             resources.isExcludedFromBackup = true
             try directory.setResourceValues(resources)
             let path = directory.appendingPathComponent("Library.sqlite").path
-            guard sqlite3_open(path, &database) == SQLITE_OK else { throw DatabaseError.unavailable }
+            // 分片读写在 QuickJS 线程，书架仍在主线程。
+            let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
+            guard sqlite3_open_v2(path, &database, flags, nil) == SQLITE_OK else { throw DatabaseError.unavailable }
             try execute("PRAGMA foreign_keys = ON")
             try execute("""
                 CREATE TABLE IF NOT EXISTS videos (
                     id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, url TEXT NOT NULL,
                     visited REAL NOT NULL, favorite INTEGER NOT NULL DEFAULT 0, recent INTEGER NOT NULL DEFAULT 1
+                )
+                """)
+            try execute("""
+                CREATE TABLE IF NOT EXISTS transcription_chunks (
+                    id TEXT PRIMARY KEY, clip TEXT NOT NULL, body TEXT NOT NULL, updated INTEGER NOT NULL
+                )
+                """)
+            try execute("DELETE FROM transcription_chunks WHERE updated < unixepoch('-7 days')")
+            try execute("""
+                CREATE TABLE IF NOT EXISTS transcriptions (
+                    clip TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE, body TEXT NOT NULL
                 )
                 """)
             try execute("""
@@ -108,6 +121,40 @@ final class Library: NSObject, ObservableObject, ReadingArchive {
         } catch {
             self.error = "无法记录最近阅读。"
             return nil
+        }
+    }
+
+    // 直接分享也可能中途失败。暂存分片不创建历史，成功后由转写器清理。
+    func readChunks(clip: String) -> [String] {
+        var rows: [String] = []
+        try? execute("SELECT body FROM transcription_chunks WHERE clip=?", [clip]) { statement in
+            rows.append(String(cString: sqlite3_column_text(statement, 0)))
+        }
+        return rows
+    }
+
+    func saveChunk(clip: String, key: String, data: String) {
+        try? execute("""
+            INSERT OR REPLACE INTO transcription_chunks(id, clip, body, updated) VALUES(?, ?, ?, unixepoch())
+            """, [key, clip, data])
+    }
+
+    func removeChunk(key: String) {
+        try? execute("DELETE FROM transcription_chunks WHERE id=?", [key])
+    }
+
+    func readTranscription(clip: String) -> String? {
+        try? value("SELECT body FROM transcriptions WHERE clip=?", [clip])
+    }
+
+    func cacheTranscription(clip: String, data: String) {
+        do {
+            try execute("""
+                INSERT INTO transcriptions(clip, body) VALUES(?, ?)
+                ON CONFLICT(clip) DO UPDATE SET body=excluded.body
+                """, [clip, data])
+        } catch {
+            self.error = "转写字幕未能保存到书架。"
         }
     }
 
@@ -200,6 +247,7 @@ final class Library: NSObject, ObservableObject, ReadingArchive {
     }
 
     func delete(_ video: LibraryVideo) {
+        try? execute("DELETE FROM transcription_chunks WHERE clip=?", [video.id])
         edit("DELETE FROM videos WHERE id=?", video: video)
     }
 }

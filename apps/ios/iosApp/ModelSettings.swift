@@ -11,6 +11,18 @@ struct ModelProfile: Codable, Equatable {
     var model: ChatModel {
         ChatModel(baseUrl: endpoint, name: name, apiKey: key, enableCostGuard: enableCostGuard ?? false)
     }
+
+    var normalized: ModelProfile? {
+        let base = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URLComponents(string: base), url.scheme == "https",
+              url.host?.isEmpty == false, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil, let address = url.url?.absoluteString,
+              !token.isEmpty, !token.contains(where: { $0.isWhitespace }) else { return nil }
+        return ModelProfile(endpoint: address.replacing(/\/+$/, with: ""),
+                            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                            key: token, enableCostGuard: enableCostGuard)
+    }
 }
 
 // 主应用和分享扩展共用一条钥匙串记录，模型列表和当前选择一起提交。
@@ -51,15 +63,17 @@ struct ModelProfiles: Codable, Equatable {
         return ModelProfiles(items: [legacy], selected: 0)
     }
 
-    private static var query: [String: Any] {
+    enum Account: String { case chat, transcription }
+
+    private static func query(_ account: Account) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "BiliScript",
-            kSecAttrAccount as String: "chat"
+            kSecAttrAccount as String: account.rawValue
         ]
         #if targetEnvironment(simulator)
         if let testID = ProcessInfo.processInfo.environment["BILISCRIPT_TEST_PROFILE"] {
-            query[kSecAttrAccount as String] = "test-" + testID
+            query[kSecAttrAccount as String] = "test-" + testID + (account == .chat ? "" : "-asr")
         }
         #else
         query[kSecAttrAccessGroup as String] = Bundle.main.object(forInfoDictionaryKey: "ModelGroup")
@@ -67,8 +81,8 @@ struct ModelProfiles: Codable, Equatable {
         return query
     }
 
-    static func load() -> ModelProfiles? {
-        var request = query
+    static func load(_ account: Account = .chat) -> ModelProfiles? {
+        var request = query(account)
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
@@ -77,8 +91,8 @@ struct ModelProfiles: Codable, Equatable {
         return decode(data)
     }
 
-    func store() -> Bool {
-        let query = Self.query
+    func store(_ account: Account = .chat) -> Bool {
+        let query = Self.query(account)
         if items.isEmpty {
             let status = SecItemDelete(query as CFDictionary)
             return status == errSecSuccess || status == errSecItemNotFound
@@ -222,22 +236,15 @@ struct ModelSettings: View {
     }
 
     private func normalizedProfile(requireName: Bool) -> ModelProfile? {
-        let base = profile.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = profile.key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URLComponents(string: base), url.scheme == "https",
-              url.host?.isEmpty == false, url.user == nil, url.password == nil,
-              url.query == nil, url.fragment == nil, let address = url.url?.absoluteString,
-              !key.isEmpty, !key.contains(where: { $0.isWhitespace }) else {
+        guard let normalized = profile.normalized else {
             error = "请填写有效的 HTTPS 服务地址和密钥。"
             return nil
         }
-        guard !requireName || !name.isEmpty else {
+        guard !requireName || !normalized.name.isEmpty else {
             error = "请填写或选择模型名称。"
             return nil
         }
-        return ModelProfile(endpoint: address.replacing(/\/+$/, with: ""), name: name, key: key,
-                            enableCostGuard: profile.enableCostGuard)
+        return normalized
     }
 
     private func cancelProbe() {

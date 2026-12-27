@@ -7,7 +7,9 @@
 
 /* Begin PBXBuildFile section */
 		B10000000000000000000014 /* Library.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015; };
+		B10000000000000000000018 /* Audio.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000018; };
 		B10000000000000000000015 /* Library.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015; };
+		B10000000000000000000019 /* Audio.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000018; };
 		B10000000000000000000008 /* VideoHome.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013; };
 		B10000000000000000000009 /* VideoHome.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013; };
 		B10000000000000000000010 /* sample */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003; };
@@ -54,6 +56,7 @@
 
 /* Begin PBXFileReference section */
 		F10000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
+		F10000000000000000000018 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Audio.swift; sourceTree = "<group>"; };
 		F10000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoHome.swift; sourceTree = "<group>"; };
 		F10000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelSettings.swift; sourceTree = "<group>"; };
 		F10000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Deployment.xcconfig; sourceTree = "<group>"; };
@@ -91,6 +94,7 @@
 				F10000000000000000000013,
 				F10000000000000000000014,
 				F10000000000000000000015,
+				F10000000000000000000018,
 				F20000000000000000000002,
 			);
 			sourceTree = "<group>";
@@ -193,8 +197,8 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		B40000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000001, B10000000000000000000004, B10000000000000000000008, B10000000000000000000011, B10000000000000000000014,); runOnlyForDeploymentPostprocessing = 0; };
-		B40000000000000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000005, B10000000000000000000006, B10000000000000000000009, B10000000000000000000012, B10000000000000000000015,); runOnlyForDeploymentPostprocessing = 0; };
+		B40000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000001, B10000000000000000000004, B10000000000000000000008, B10000000000000000000011, B10000000000000000000014, B10000000000000000000018,); runOnlyForDeploymentPostprocessing = 0; };
+		B40000000000000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000005, B10000000000000000000006, B10000000000000000000009, B10000000000000000000012, B10000000000000000000015, B10000000000000000000019,); runOnlyForDeploymentPostprocessing = 0; };
 		B40000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000002, B10000000000000000000013,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 

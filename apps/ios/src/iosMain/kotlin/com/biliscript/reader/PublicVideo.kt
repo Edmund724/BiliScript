@@ -86,6 +86,7 @@ private class Call : NSObject(), NSURLSessionDataDelegateProtocol {
 }
 
 internal class PublicVideo(override val link: String, private val listingModels: Boolean = false) : ReaderSource {
+    var transcription: Transcription? = null
     override var model by mutableStateOf<ChatModel?>(null)
     private val session = NSURLSession.sessionWithConfiguration(
         NSURLSessionConfiguration.ephemeralSessionConfiguration().apply {
@@ -113,8 +114,10 @@ internal class PublicVideo(override val link: String, private val listingModels:
             request.setValue("Bearer " + service.apiKey, forHTTPHeaderField = "Authorization")
             request.setTimeoutInterval(20.0)
         } else if (method == "POST") {
-            val service = generationModel()
-            require(url.absoluteString == service.baseUrl + "/chat/completions")
+            val task = transcription
+            val service = task?.service ?: generationModel()
+            val path = if (task == null) "/chat/completions" else "/audio/transcriptions"
+            require(url.absoluteString == service.baseUrl + path)
             require(body != null && body.isNotEmpty())
             request.setHTTPMethod("POST")
             request.setHTTPBody(body.usePinned { NSData.create(bytes = it.addressOf(0), length = body.size.toULong()) })
@@ -140,6 +143,7 @@ internal class PublicVideo(override val link: String, private val listingModels:
     }
 
     override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
+        js.installAudio { checkNotNull(transcription) }
         js.function("__httpReserve") {
             val id = (++serial).toString()
             calls[id] = Call()

@@ -8,7 +8,16 @@ await mkdir(data, { recursive: true });
 await copyFile(resolve(root, "assets/store/logo-300.png"), resolve(data, "logo.png"));
 const android = resolve(root, "apps/android");
 const worker = (await build({
-  absWorkingDir: android, entryPoints: ["src/core-worker/index.ts"], bundle: true,
+  absWorkingDir: android, bundle: true,
+  stdin: {
+    resolveDir: android,
+    contents: `
+      import "./src/core-worker/index.ts";
+      import { encodeWavBytes } from "@biliscript/core/asr/wav-encode";
+      globalThis.__encodeWav = (bytes, rate) =>
+        encodeWavBytes(new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4), rate);
+    `
+  },
   platform: "neutral", format: "iife", target: "es2022", write: false
 })).outputFiles[0];
 await writeFile(resolve(data, "biliscript-core.js"), worker.contents);
