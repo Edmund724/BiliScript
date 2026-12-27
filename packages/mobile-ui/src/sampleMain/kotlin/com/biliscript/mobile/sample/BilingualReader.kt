@@ -69,7 +69,7 @@ internal fun BilingualReader(
     selection: SubtitleSelection? = null,
     selectionActions: @Composable () -> Unit = {},
     onBack: (() -> Unit)? = null,
-    onOpenVideo: (() -> Unit)? = null,
+    onOpenVideo: ((Double?) -> Unit)? = null,
     wideHeaderAction: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
     companionContent: @Composable (index: Int) -> Unit
@@ -147,7 +147,7 @@ internal fun BilingualReader(
                             overflow = TextOverflow.Ellipsis
                         )
                         if (onOpenVideo != null) {
-                            OpenVideoLink(enabled = true, onClick = onOpenVideo)
+                            OpenVideoLink(enabled = true) { onOpenVideo(null) }
                         } else if (tracks == languages) {
                             ReaderSegments(
                                 options = tracks,
@@ -175,7 +175,7 @@ internal fun BilingualReader(
                         trailingLabel = if (onOpenVideo != null) "去 B 站" else alternate?.label ?: "字幕轨",
                         trailing = { showLabel ->
                             if (onOpenVideo != null) {
-                                OpenVideoLink(enabled = true, showLabel, onOpenVideo)
+                                OpenVideoLink(enabled = true, showLabel) { onOpenVideo(null) }
                             } else if (alternate != null) {
                                 ReaderAction(alternate.label, alternate.value, canSwitch) { switch(alternate.value) }
                             } else if (tracks.size == 1) {
@@ -228,7 +228,9 @@ internal fun BilingualReader(
                                 cues, search,
                                 selectedIndices = selection?.indices ?: if (selected >= 0) setOf(selected) else emptySet(),
                                 highlighted = highlighted,
-                                onJump = ::select,
+                                onJump = { index ->
+                                    if (onOpenVideo != null) onOpenVideo(cues[index].from) else select(index)
+                                },
                                 onSelect = { index ->
                                     selection?.select(index)
                                     select(index)

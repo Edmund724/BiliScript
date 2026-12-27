@@ -13,7 +13,9 @@ import com.biliscript.mobile.reader.OverviewPanel
 import com.biliscript.mobile.theme.BiliScriptSpacing
 
 @Composable
-internal fun ChatState.ChatOverview(selected: Int, duration: Double, jump: (Int) -> Unit) {
+internal fun ChatState.ChatOverview(
+    selected: Int, duration: Double, jumpToTime: (Double) -> Unit, jump: (Int) -> Unit
+) {
     val current = overview
     var expanded by rememberSaveable(track.code) { mutableStateOf(turns.isEmpty()) }
     val speech = LocalSpeech.current
@@ -33,7 +35,7 @@ internal fun ChatState.ChatOverview(selected: Int, duration: Double, jump: (Int)
             errorMessage = summaryError ?: if (current?.incomplete == true) "部分内容未生成，可重新生成。" else null,
             onGenerateOverview = { expanded = true; summarize() },
             onCancelTask = { stop() },
-            onJumpToBilibili = { jump(track.indexAt(it)) },
+            onJumpToBilibili = jumpToTime,
             onJumpToChapter = { jump(track.chapterIndex(it)) },
             videoDurationSec = duration,
             waitingForChat = busy,

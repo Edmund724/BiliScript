@@ -151,7 +151,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         copy = { UIPasteboard.generalPasteboard.string = it },
                         retained = page,
                         onBack = if (offline && !offlineChat) null else flow::back,
-                        onOpenVideo = original?.let { url -> { uri.openUri(url) } },
+                        onOpenVideo = original?.let { url -> { seconds -> uri.openUri(url.playbackUrl(seconds)) } },
                         onSelectPage = if (page.reading != null) flow::selectPage else null,
                         onModels = { modelPurpose = ModelPurpose.CHAT },
                         sendAnki = sendAnki,

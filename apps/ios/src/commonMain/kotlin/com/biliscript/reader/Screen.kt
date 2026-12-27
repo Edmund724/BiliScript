@@ -94,7 +94,7 @@ internal fun ReaderApp(
     reading: ReadingState? = null,
     retained: ReaderSessionState? = null,
     onBack: (() -> Unit)? = null,
-    onOpenVideo: (() -> Unit)? = null,
+    onOpenVideo: ((Double?) -> Unit)? = null,
     onSelectPage: (suspend (VideoPageItem) -> Unit)? = null,
     onModels: (() -> Unit)? = null,
     sendAnki: (suspend (ReaderFile, AnkiAction) -> Unit)? = null,
@@ -151,7 +151,7 @@ private fun Workspace(
     reader: Reader,
     state: ReaderSessionState,
     onBack: (() -> Unit)?,
-    onOpenVideo: (() -> Unit)?,
+    onOpenVideo: ((Double?) -> Unit)?,
     onSelectPage: (suspend (VideoPageItem) -> Unit)?,
     onModels: (() -> Unit)?,
     export: (suspend (Transcript, String) -> Unit)?,
@@ -197,6 +197,9 @@ private fun Workspace(
         })
     }
     var linkFailed by remember(video) { mutableStateOf(false) }
+    val openVideo = onOpenVideo?.let { open ->
+        { seconds: Double? -> linkFailed = runCatching { open(seconds) }.isFailure }
+    }
     var exporting by remember { mutableStateOf(false) }
     var exportFailed by remember(track) { mutableStateOf(false) }
     var switching by remember { mutableStateOf(false) }
@@ -291,7 +294,7 @@ private fun Workspace(
                 }
             },
             onBack = onBack,
-            onOpenVideo = onOpenVideo?.let { open -> { linkFailed = runCatching(open).isFailure } },
+            onOpenVideo = openVideo,
             wideHeaderAction = pageLabel?.let { label ->
                 { MultiPageChip(label, enabled = idle) { pagesOpen = true } }
             },
@@ -330,7 +333,9 @@ private fun Workspace(
                 )
             },
             companionContent = { index ->
-                key(track.code) { chat.Chat(index, video.title, video.duration, onModels) { jump = ReaderJump(it) } }
+                key(track.code) {
+                    chat.Chat(index, video.title, video.duration, onModels, openVideo) { jump = ReaderJump(it) }
+                }
             }
         )
     }

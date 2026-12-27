@@ -95,7 +95,11 @@ internal class ChatState(
 }
 
 @Composable
-internal fun ChatState.Chat(selected: Int, title: String, duration: Double, onModels: (() -> Unit)?, jump: (Int) -> Unit) {
+internal fun ChatState.Chat(
+    selected: Int, title: String, duration: Double, onModels: (() -> Unit)?,
+    openVideo: ((Double) -> Unit)?, jump: (Int) -> Unit
+) {
+    val jumpToTime: (Double) -> Unit = openVideo ?: { jump(track.indexAt(it)) }
     val speech = LocalSpeech.current
     DisposableEffect(speech, track) {
         onDispose {
@@ -129,10 +133,10 @@ internal fun ChatState.Chat(selected: Int, title: String, duration: Double, onMo
             trackLabel = track.label,
             title = title,
             onAsk = { ask(it, selected) },
-            onJump = { jump(track.indexAt(it)) },
+            onJump = jumpToTime,
             sampleLanguage = track.code.takeIf { reader.sample },
             overview = if (setup == null || overview != null) {
-                { ChatOverview(selected, duration, jump) }
+                { ChatOverview(selected, duration, jumpToTime, jump) }
             } else null,
             headerAction = { ReadingScaleMenu() }
         ),

@@ -124,12 +124,13 @@ class DesktopTest {
         DesktopSession { yield() }.use { host ->
             runDesktopComposeUiTest(width = 860, height = 760) {
                 var size by mutableStateOf(DpSize(320.dp, 670.dp))
-                var launches = 0
+                val link = "https://www.bilibili.com/video/av42?p=2"
+                val launches = mutableListOf<String>()
                 setContent {
                     Box(Modifier.requiredSize(size)) {
                         ReaderApp(
                             reader = host.reader, copy = {}, fontSizeScale = 130, onBack = {},
-                            onOpenVideo = { launches++ }
+                            onOpenVideo = { seconds -> launches.add(link.playbackUrl(seconds)) }
                         )
                     }
                 }
@@ -142,6 +143,8 @@ class DesktopTest {
                 waitUntil(timeoutMillis = 15000) {
                     onAllNodesWithText("EN-5", substring = true).fetchSemanticsNodes().isNotEmpty()
                 }
+                onNodeWithTag("subtitle_cue_timestamp_1").assertIsDisplayed().performClick()
+                runOnIdle { assertEquals(listOf(link, "$link&t=9"), launches) }
                 captureReader("phone-en-130")
                 runOnIdle { size = DpSize(840.dp, 720.dp) }
                 onNodeWithTag("reader_pane_divider").assertIsDisplayed()
@@ -149,7 +152,7 @@ class DesktopTest {
                 onNodeWithTag("reader-actions").performClick()
                 onNodeWithTag("subtitle_track_picker").performClick()
                 onNodeWithTag("track-en").assertIsSelected()
-                runOnIdle { assertEquals(2, launches) }
+                runOnIdle { assertEquals(listOf(link, "$link&t=9", link), launches) }
             }
         }
     }
