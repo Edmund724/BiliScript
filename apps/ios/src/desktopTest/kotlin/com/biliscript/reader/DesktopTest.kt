@@ -113,6 +113,33 @@ class DesktopTest {
         }
     }
 
+    @Test fun summaryLivesInChatAndKeepsDraftAcrossChapterJump() {
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                setContent { DesktopContent(host.reader) }
+                waitFor("workspace")
+                onNodeWithTag("summary-tab").assertDoesNotExist()
+                onNodeWithTag("search").performTextInput("AI")
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("question").performTextInput("保留草稿")
+                onNodeWithTag("summarize").performClick()
+                waitFor("summary-text")
+                onNodeWithTag("summary-text").assertIsDisplayed()
+                onNodeWithTag("question").assertTextContains("保留草稿")
+                onNodeWithTag("chapter-1").performScrollTo().performClick()
+                onNodeWithTag("count").assertTextContains("69 段", substring = true)
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("selected").assert(!hasText("已选 0:00"))
+                onNodeWithTag("suggestion-0").performScrollTo().performClick()
+                waitFor("answer-0")
+                waitFor("send")
+                onNodeWithTag("answer-0").assertIsDisplayed()
+                onNodeWithTag("question").assertTextContains("保留草稿")
+                onNodeWithTag("summary-text").performScrollTo().assertIsDisplayed()
+            }
+        }
+    }
+
     @Test fun stopAndRetryFromChat() {
         DesktopSession(pauseAfterFirstEvent()).use { host ->
             runDesktopComposeUiTest(width = 960,height = 640) {

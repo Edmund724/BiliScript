@@ -82,7 +82,7 @@ internal fun ReaderApp(
 }
 
 private enum class Page(val tag: String, val label: String) {
-    Captions("reader-tab", "字幕"), Summary("summary-tab", "总结"), Chat("chat-tab", "对话")
+    Chat("chat-tab", "对话"), Captions("reader-tab", "字幕")
 }
 
 @Composable
@@ -151,11 +151,10 @@ private fun Workspace(
             if (notes?.failed == true) Text("本机阅读记录读写失败，请检查存储空间。", color = MaterialTheme.colorScheme.error)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (failed) Text("这条字幕加载失败，请重新选择。", color = muted)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                val tabs = if (compact) Page.entries else listOf(Page.Summary, Page.Chat)
-                tabs.forEach { tab ->
-                    val active = tab == page || (!compact && page == Page.Captions && tab == Page.Chat)
-                    val running = (tab == Page.Chat && chat.busy) || (tab == Page.Summary && chat.summarizing)
+            if (compact) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Page.entries.forEach { tab ->
+                    val active = tab == page
+                    val running = tab == Page.Chat && (chat.busy || chat.summarizing)
                     Column(Modifier.weight(1f).testTag(tab.tag)
                         .clickable(role = Role.Tab) {
                             focus.clearFocus()
@@ -259,21 +258,17 @@ private fun Workspace(
                     }
                 }
                 if (!compact) VerticalDivider(color = stroke)
-                if (!loading && page == Page.Summary) {
+                if (!loading && (!compact || page == Page.Chat)) {
                     key(track) {
-                        chat.Summary(Modifier.weight(0.44f), jump = { chapter ->
+                        chat.Chat(selected, compact, Modifier.weight(0.44f)) { chapter ->
                             val index = track.chapterIndex(chapter.seconds, chapter.end)
                             reading?.select(track, index)
+                            selection = emptySet()
                             search.clearText()
                             jumpTo = index
                             if (compact) page = Page.Captions
-                        }, followUp = { question ->
-                            page = Page.Chat
-                            chat.ask(question, selected)
-                        })
+                        }
                     }
-                } else if (!loading && (!compact || page == Page.Chat)) {
-                    chat.Chat(selected, compact, Modifier.weight(0.44f))
                 }
             }
         }

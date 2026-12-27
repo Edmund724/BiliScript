@@ -114,8 +114,14 @@ internal class ChatState(
 }
 
 @Composable
-internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier) {
-    LaunchedEffect(scroll.maxValue,track) { scroll.scrollTo(scroll.maxValue) }
+internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier, jump: (Chapter) -> Unit) {
+    // 生成总结时保留开头，只有新对话和流式回答跟随消息末尾。
+    LaunchedEffect(turns.size, turns.lastOrNull()?.answer) {
+        if (turns.isNotEmpty() && !summarizing) scroll.scrollTo(scroll.maxValue)
+    }
+    LaunchedEffect(summarizing) {
+        if (summarizing) scroll.scrollTo(0)
+    }
     Column(modifier.fillMaxHeight().background(Color(0xfff8faff)).padding(horizontal = if (compact) 16.dp else 24.dp)) {
         Row(Modifier.height(if (compact) 56.dp else 76.dp).fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
             Text(track.label + "字幕",Modifier.weight(1f),fontSize = 19.sp,fontWeight = FontWeight.Bold)
@@ -125,7 +131,10 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
             }
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            if (turns.isEmpty() && reader.sample) {
+            if (reader.configured || overview != null || summarizing) {
+                Summary(jump) { question -> ask(question, selected) }
+            }
+            if (turns.isEmpty() && overview == null && !summarizing && reader.sample) {
                 Text("输入关键词查找原文，或查看所选字幕的上下文。回答来自离线样本。",color = muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Action("查找 AI","example",!generating) { ask("查找 AI",selected) }
@@ -133,7 +142,7 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
                     Action("查找 " + example,"topic",!generating) { ask(example,selected) }
                 }
             }
-            if (turns.isEmpty() && !reader.sample && reader.configured) {
+            if (turns.isEmpty() && overview == null && !summarizing && !reader.sample && reader.configured) {
                 Text("发送问题时，会将当前语言的字幕和对话发送给你配置的模型服务。", color = muted)
             }
             turns.forEachIndexed { i,turn ->
@@ -180,18 +189,18 @@ internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier)
 }
 
 @Composable
-internal fun ChatState.Summary(modifier: Modifier, jump: (Chapter) -> Unit, followUp: (String) -> Unit) {
+private fun ChatState.Summary(jump: (Chapter) -> Unit, followUp: (String) -> Unit) {
     val result = overview
-    Column(modifier.fillMaxHeight().padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(track.label, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+    Column(Modifier.fillMaxWidth().background(Color.White, radius).padding(14.dp)) {
+        if (summarizing || result != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("视频总结", Modifier.weight(1f), fontWeight = FontWeight.Bold)
             if (summarizing) {
                 TextButton(onClick = ::stop, modifier = Modifier.testTag("stop-summary")) { Text("停止") }
             } else if (reader.configured && result != null) {
                 TextButton(onClick = ::summarize, enabled = !busy) { Text("重新生成") }
             }
         }
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+        Column(Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             summaryError?.let { Text(it, color = muted) }
             when {
@@ -199,7 +208,6 @@ internal fun ChatState.Summary(modifier: Modifier, jump: (Chapter) -> Unit, foll
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(preview.ifBlank { "正在生成总结和章节…" })
                 }
-                result == null && !reader.configured -> Text("点右上角「模型」配置总结服务。", color = muted)
                 result == null -> {
                     Text(if (reader.sample) "使用离线样本演示总结和章节。"
                         else "生成时会将当前语言的字幕发送给你配置的模型服务。", color = muted)
