@@ -46,7 +46,7 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.AccountIdentity
 import com.biliscript.android.ui.auth.LogoutConfirmation
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
-import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.mobile.theme.biliVerticalScroll
 import com.biliscript.mobile.theme.BiliMenuIconSize
 import com.biliscript.mobile.theme.BiliMenuTextIndent
 import com.biliscript.mobile.theme.BiliScriptSpacing

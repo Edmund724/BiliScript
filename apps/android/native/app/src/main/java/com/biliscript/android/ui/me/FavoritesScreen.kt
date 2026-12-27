@@ -56,7 +56,7 @@ import com.biliscript.mobile.theme.BiliSegmentOption
 import com.biliscript.mobile.theme.BiliSegmentedControl
 import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.tabularNumberStyle
-import com.biliscript.android.ui.theme.fullWidthItem
+import com.biliscript.mobile.theme.fullWidthItem
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first

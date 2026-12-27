@@ -14,7 +14,7 @@ import com.biliscript.android.VideoOpening
 import com.biliscript.android.VideoTarget
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
-import com.biliscript.android.ui.widgets.formatPlayerClock
+import com.biliscript.mobile.widgets.formatPlayerClock
 import java.security.MessageDigest
 
 private const val SUMMARY_PROMPT = """请根据以上视频字幕，用中文总结视频内容。

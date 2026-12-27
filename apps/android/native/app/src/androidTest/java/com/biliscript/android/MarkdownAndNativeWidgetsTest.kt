@@ -39,54 +39,55 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
-import com.biliscript.android.ui.markdown.MarkdownBlock
-import com.biliscript.android.ui.markdown.MarkdownInlineStyle
-import com.biliscript.android.ui.markdown.MarkdownView
-import com.biliscript.android.ui.markdown.StreamingMarkdownParser
-import com.biliscript.android.ui.markdown.TAG_MARKDOWN_BLOCKQUOTE
-import com.biliscript.android.ui.markdown.TAG_MARKDOWN_CODE_BLOCK
-import com.biliscript.android.ui.markdown.TAG_MARKDOWN_CODE_COPY
-import com.biliscript.android.ui.markdown.TAG_MARKDOWN_TABLE
-import com.biliscript.android.ui.markdown.TableAlignment
-import com.biliscript.android.ui.markdown.highlightCodeSyntax
-import com.biliscript.android.ui.markdown.parseMarkdownBlocks
-import com.biliscript.android.ui.markdown.parseMarkdownInline
-import com.biliscript.android.ui.richmedia.RichMediaKind
+import com.biliscript.mobile.markdown.MarkdownBlock
+import com.biliscript.mobile.markdown.MarkdownInlineStyle
+import com.biliscript.mobile.markdown.MarkdownView
+import com.biliscript.mobile.markdown.StreamingMarkdownParser
+import com.biliscript.mobile.markdown.TAG_MARKDOWN_BLOCKQUOTE
+import com.biliscript.mobile.markdown.TAG_MARKDOWN_CODE_BLOCK
+import com.biliscript.mobile.markdown.TAG_MARKDOWN_CODE_COPY
+import com.biliscript.mobile.markdown.TAG_MARKDOWN_TABLE
+import com.biliscript.mobile.markdown.TableAlignment
+import com.biliscript.mobile.markdown.highlightCodeSyntax
+import com.biliscript.mobile.markdown.parseMarkdownBlocks
+import com.biliscript.mobile.markdown.parseMarkdownInline
+import com.biliscript.mobile.richmedia.RichMediaKind
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.EditorialDarkColors
 import com.biliscript.mobile.theme.FlymeLightColors
 import com.biliscript.android.ui.widgets.ANKI_TSV_MIME_TYPE
-import com.biliscript.android.ui.widgets.CardsWidgetCard
-import com.biliscript.android.ui.widgets.ClipsWidgetCard
-import com.biliscript.android.ui.widgets.NativeCardsData
-import com.biliscript.android.ui.widgets.NativeClipItem
-import com.biliscript.android.ui.widgets.NativeClipsData
-import com.biliscript.android.ui.widgets.NativeFlashCard
-import com.biliscript.android.ui.widgets.NativeQuizData
-import com.biliscript.android.ui.widgets.NativeQuizQuestion
-import com.biliscript.android.ui.widgets.NativeWidgetKind
-import com.biliscript.android.ui.widgets.NativeWidgetResult
-import com.biliscript.android.ui.widgets.QuizWidgetCard
-import com.biliscript.android.ui.widgets.TAG_WIDGET_CARDS_BACK
-import com.biliscript.android.ui.widgets.TAG_WIDGET_CARDS_COUNTER
-import com.biliscript.android.ui.widgets.TAG_WIDGET_CARDS_FACE
-import com.biliscript.android.ui.widgets.TAG_WIDGET_CARDS_FLIP
-import com.biliscript.android.ui.widgets.TAG_WIDGET_CARDS_FRONT
-import com.biliscript.android.ui.widgets.TAG_WIDGET_CARDS_NEXT
-import com.biliscript.android.ui.widgets.TAG_WIDGET_CARDS_PREV
-import com.biliscript.android.ui.widgets.TAG_WIDGET_CARDS_SAVE_TSV
-import com.biliscript.android.ui.widgets.TAG_WIDGET_CARDS_SHARE_TSV
-import com.biliscript.android.ui.widgets.TAG_WIDGET_CLIP_ITEM_PREFIX
-import com.biliscript.android.ui.widgets.TAG_WIDGET_FALLBACK_CARD
-import com.biliscript.android.ui.widgets.TAG_WIDGET_QUIZ_EXPLANATION_PREFIX
-import com.biliscript.android.ui.widgets.TAG_WIDGET_QUIZ_EXPLAIN_TOGGLE_PREFIX
-import com.biliscript.android.ui.widgets.TAG_WIDGET_QUIZ_RESET
-import com.biliscript.android.ui.widgets.TAG_WIDGET_QUIZ_SCORE
-import com.biliscript.android.ui.widgets.TAG_WIDGET_QUIZ_SUBMIT_PREFIX
-import com.biliscript.android.ui.widgets.TAG_WIDGET_STREAMING_SKELETON
+import com.biliscript.mobile.widgets.CardsWidgetCard
+import com.biliscript.mobile.widgets.ClipsWidgetCard
+import com.biliscript.mobile.widgets.NativeCardsData
+import com.biliscript.mobile.widgets.NativeClipItem
+import com.biliscript.mobile.widgets.NativeClipsData
+import com.biliscript.mobile.widgets.NativeFlashCard
+import com.biliscript.mobile.widgets.NativeQuizData
+import com.biliscript.mobile.widgets.NativeQuizQuestion
+import com.biliscript.mobile.widgets.NativeWidgetKind
+import com.biliscript.mobile.widgets.NativeWidgetResult
+import com.biliscript.mobile.widgets.QuizWidgetCard
+import com.biliscript.mobile.widgets.TAG_WIDGET_CARDS_BACK
+import com.biliscript.mobile.widgets.TAG_WIDGET_CARDS_COUNTER
+import com.biliscript.mobile.widgets.TAG_WIDGET_CARDS_FACE
+import com.biliscript.mobile.widgets.TAG_WIDGET_CARDS_FLIP
+import com.biliscript.mobile.widgets.TAG_WIDGET_CARDS_FRONT
+import com.biliscript.mobile.widgets.TAG_WIDGET_CARDS_NEXT
+import com.biliscript.mobile.widgets.TAG_WIDGET_CARDS_PREV
+import com.biliscript.mobile.widgets.TAG_WIDGET_CARDS_SAVE_TSV
+import com.biliscript.mobile.widgets.TAG_WIDGET_CARDS_SHARE_TSV
+import com.biliscript.mobile.widgets.TAG_WIDGET_CLIP_ITEM_PREFIX
+import com.biliscript.mobile.widgets.TAG_WIDGET_FALLBACK_CARD
+import com.biliscript.mobile.widgets.TAG_WIDGET_QUIZ_EXPLANATION_PREFIX
+import com.biliscript.mobile.widgets.TAG_WIDGET_QUIZ_EXPLAIN_TOGGLE_PREFIX
+import com.biliscript.mobile.widgets.TAG_WIDGET_QUIZ_RESET
+import com.biliscript.mobile.widgets.TAG_WIDGET_QUIZ_SCORE
+import com.biliscript.mobile.widgets.TAG_WIDGET_QUIZ_SUBMIT_PREFIX
+import com.biliscript.mobile.widgets.TAG_WIDGET_STREAMING_SKELETON
 import com.biliscript.android.ui.widgets.buildAnkiExport
+import com.biliscript.android.ui.widgets.rememberAndroidAnkiActions
 import com.biliscript.android.ui.widgets.parseNativeWidgetBlock
-import com.biliscript.android.ui.widgets.quizOptionTag
+import com.biliscript.mobile.widgets.quizOptionTag
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -821,9 +822,8 @@ class MarkdownAndNativeWidgetsTest {
                 ) {
                     CardsWidgetCard(
                         data = cardsData,
-                        videoTitle = "Compose 动画实战",
                         onJumpToTime = { jumped.add(it) },
-                        onShareTsvFile = { file, intent ->
+                        export = rememberAndroidAnkiActions(cardsData, "Compose 动画实战") { file, intent ->
                             sharedFile = file
                             sharedIntent = intent
                         }

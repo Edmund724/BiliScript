@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.ui.settings.SettingsSection
-import com.biliscript.android.ui.theme.BiliLazyColumn
+import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing

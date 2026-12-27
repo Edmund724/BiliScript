@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.richmedia
+package com.biliscript.mobile.richmedia
 
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.AnnotatedString

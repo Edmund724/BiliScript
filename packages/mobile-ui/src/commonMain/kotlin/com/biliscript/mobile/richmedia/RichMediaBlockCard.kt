@@ -1,6 +1,5 @@
-package com.biliscript.android.ui.richmedia
+package com.biliscript.mobile.richmedia
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,7 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,26 +28,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
-import com.biliscript.android.ui.SourceCopyButton
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.ReaderIcons
+import com.biliscript.mobile.theme.SourceCopyButton
 import com.biliscript.mobile.theme.biliSurfaceBorder
-import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.mobile.theme.biliSurfaceShadow
 import com.biliscript.mobile.theme.cardRadius
 import com.biliscript.mobile.theme.codeTextStyle
 
@@ -58,17 +54,11 @@ const val TAG_RICH_MEDIA_IMAGE = "rich_media_image"
 const val TAG_RICH_MEDIA_EXPAND = "rich_media_expand"
 const val TAG_RICH_MEDIA_FALLBACK = "rich_media_fallback"
 
-private sealed interface RichMediaRenderState {
-    data object Loading : RichMediaRenderState
-    data class Ready(val bitmap: Bitmap) : RichMediaRenderState
-    data object Failed : RichMediaRenderState
-}
-
 @Composable
 fun RichMediaBlockCard(
     spec: RichMediaBlockSpec,
     modifier: Modifier = Modifier,
-    onOpenFullscreen: ((Bitmap, RichMediaBlockSpec) -> Unit)? = null
+    onOpenFullscreen: ((ImageBitmap, RichMediaBlockSpec) -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
     val cardRadius = colors.cardRadius
@@ -91,49 +81,20 @@ fun RichMediaBlockCard(
         return
     }
 
-    val context = LocalContext.current
+    val renderer = LocalRichMediaRenderer.current
     val density = LocalDensity.current
     val themeSnapshot = rememberRichMediaThemeSnapshot()
-    var fullscreenBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var fullscreenBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val widthPx = with(density) {
-            val rawWidth = if (constraints.hasBoundedWidth && constraints.maxWidth > 0) {
+            if (constraints.hasBoundedWidth && constraints.maxWidth > 0) {
                 constraints.maxWidth
             } else {
                 320.dp.roundToPx()
             }
-            rawWidth.coerceIn(120, RichMediaSandboxEngine.MAX_CAPTURE_WIDTH_PX)
         }
-
-        val cacheKey = remember(spec, widthPx, themeSnapshot) {
-            RichMediaSandboxEngine.cache.buildCacheKey(spec, widthPx, themeSnapshot)
-        }
-
-        var renderState by remember(cacheKey) {
-            val cached = RichMediaSandboxEngine.cache.get(cacheKey)
-            mutableStateOf<RichMediaRenderState>(
-                if (cached != null) RichMediaRenderState.Ready(cached) else RichMediaRenderState.Loading
-            )
-        }
-
-        LaunchedEffect(cacheKey) {
-            if (renderState is RichMediaRenderState.Ready) {
-                return@LaunchedEffect
-            }
-            val result = RichMediaSandboxEngine.renderSnapshot(
-                context = context,
-                spec = spec,
-                widthPx = widthPx,
-                theme = themeSnapshot
-            )
-            renderState = result.fold(
-                onSuccess = { RichMediaRenderState.Ready(it) },
-                onFailure = { RichMediaRenderState.Failed }
-            )
-        }
-
-        val state = renderState
+        val state = renderer?.snapshot(spec, widthPx, themeSnapshot) ?: RichMediaRenderState.Failed
         if (state is RichMediaRenderState.Loading) {
             StreamingRichMediaSkeleton(spec, cardShape, cardBorder, statusLabel = "渲染中")
             return@BoxWithConstraints
@@ -151,7 +112,7 @@ fun RichMediaBlockCard(
             border = cardBorder
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                val openAction = { image: Bitmap ->
+                val openAction = { image: ImageBitmap ->
                     if (onOpenFullscreen != null) onOpenFullscreen(image, spec) else fullscreenBitmap = image
                 }
                 if (spec.kind == RichMediaKind.MERMAID && spec.source.isNotBlank()) {
@@ -165,12 +126,16 @@ fun RichMediaBlockCard(
                     }
                 }
                 if (bitmap == null) {
-                    RichMediaFallback(spec, Modifier.padding(BiliScriptSpacing.item))
+                    RichMediaFallback(
+                        spec = spec,
+                        supported = renderer != null,
+                        modifier = Modifier.padding(BiliScriptSpacing.item)
+                    )
                     return@Column
                 }
                 Box(modifier = Modifier.fillMaxWidth()) {
                     Image(
-                        bitmap = bitmap.asImageBitmap(),
+                        bitmap = bitmap,
                         contentDescription = spec.kind.displayLabel(),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
@@ -212,18 +177,18 @@ private fun ExpandGraphicButton(spec: RichMediaBlockSpec, onClick: () -> Unit) {
         tint = BiliScriptTheme.colors.textSecondary,
         modifier = Modifier.testTag(TAG_RICH_MEDIA_EXPAND)
     ) {
-        Icon(painter = painterResource(R.drawable.ms_open_in_full), contentDescription = null)
+        Icon(imageVector = ReaderIcons.openInFull, contentDescription = null)
     }
 }
 
 @Composable
-private fun RichMediaFallback(spec: RichMediaBlockSpec, modifier: Modifier = Modifier) {
+private fun RichMediaFallback(spec: RichMediaBlockSpec, supported: Boolean, modifier: Modifier) {
     Column(
         modifier = modifier.fillMaxWidth().testTag(TAG_RICH_MEDIA_FALLBACK),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         BiliStatusDot(
-            label = "${spec.kind.displayLabel()}渲染失败，已显示源码",
+            label = if (supported) "${spec.kind.displayLabel()}渲染失败，已显示源码" else "已显示${spec.kind.displayLabel()}源码",
             tone = BiliStatusTone.WARN
         )
         Text(

@@ -63,7 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
-import com.biliscript.android.ui.theme.BiliLazyColumn
+import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliMenuIconSize
 import com.biliscript.mobile.theme.BiliMenuTextIndent
 import com.biliscript.mobile.theme.BiliSegmentOption
@@ -73,13 +73,13 @@ import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSecondaryButton
-import com.biliscript.android.ui.theme.BiliSectionHeader
+import com.biliscript.mobile.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.BiliSurfaceCard
-import com.biliscript.android.ui.theme.BiliSwitch
-import com.biliscript.android.ui.theme.performToggleFeedback
+import com.biliscript.mobile.theme.BiliSwitch
+import com.biliscript.mobile.theme.performToggleFeedback
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliFormFieldColors
 import com.biliscript.mobile.theme.codeTextStyle

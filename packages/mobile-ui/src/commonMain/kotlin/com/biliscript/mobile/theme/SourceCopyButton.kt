@@ -1,7 +1,8 @@
-package com.biliscript.android.ui
+package com.biliscript.mobile.theme
 
-import android.content.ClipData
-import android.content.ClipboardManager
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Icon
@@ -16,14 +17,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
-import com.biliscript.android.R
-import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.BiliTouchIconButton
 import kotlinx.coroutines.delay
+
+internal val LocalCopyText = staticCompositionLocalOf<@Composable () -> (String, String) -> Boolean> {
+    {
+        @Suppress("DEPRECATION")
+        val clipboard = LocalClipboardManager.current
+        remember(clipboard) {
+            { _, text ->
+                clipboard.setText(AnnotatedString(text))
+                true
+            }
+        }
+    }
+}
 
 @Composable
 internal fun SourceCopyButton(
@@ -32,7 +40,7 @@ internal fun SourceCopyButton(
     actionLabel: String,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
+    val copyText = LocalCopyText.current()
     val haptic = LocalHapticFeedback.current
     val colors = BiliScriptTheme.colors
     var copied by remember(source) { mutableStateOf(false) }
@@ -52,8 +60,7 @@ internal fun SourceCopyButton(
         }
         BiliTouchIconButton(
             onClick = {
-                val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return@BiliTouchIconButton
-                clipboard.setPrimaryClip(ClipData.newPlainText(clipLabel, source))
+                if (!copyText(clipLabel, source)) return@BiliTouchIconButton
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 copied = true
             },
@@ -62,7 +69,7 @@ internal fun SourceCopyButton(
             modifier = modifier
         ) {
             Icon(
-                painter = painterResource(if (copied) R.drawable.ms_check else R.drawable.ms_content_copy),
+                imageVector = if (copied) ReaderIcons.check else ReaderIcons.contentCopy,
                 contentDescription = null
             )
         }

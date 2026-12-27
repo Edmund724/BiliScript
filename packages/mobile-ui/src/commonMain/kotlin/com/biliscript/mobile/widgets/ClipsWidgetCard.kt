@@ -1,6 +1,5 @@
-package com.biliscript.android.ui.widgets
+package com.biliscript.mobile.widgets
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,14 +28,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.ui.richmedia.MathText
-import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
+import com.biliscript.mobile.richmedia.MathText
+import com.biliscript.mobile.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.biliSurfaceBorder
-import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.mobile.theme.biliSurfaceShadow
 import com.biliscript.mobile.theme.cardRadius
 import com.biliscript.mobile.theme.tabularMonospaceStyle
 import com.biliscript.mobile.theme.tabularNumberStyle

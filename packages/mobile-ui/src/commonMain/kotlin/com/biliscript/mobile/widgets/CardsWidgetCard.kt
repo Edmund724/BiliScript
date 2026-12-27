@@ -1,10 +1,7 @@
-package com.biliscript.android.ui.widgets
+package com.biliscript.mobile.widgets
 
-import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,33 +32,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
-import com.biliscript.android.ReaderApplication
-import com.biliscript.android.export.ArtifactExporter
-import com.biliscript.android.ui.richmedia.MathText
-import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
+import com.biliscript.mobile.richmedia.MathText
+import com.biliscript.mobile.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.performToggleFeedback
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.biliSurfaceBorder
-import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.mobile.theme.biliSurfaceShadow
 import com.biliscript.mobile.theme.cardRadius
+import com.biliscript.mobile.theme.performToggleFeedback
 import com.biliscript.mobile.theme.tabularNumberStyle
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import java.io.File
 
 internal const val TAG_WIDGET_CARDS_CARD = "widget_cards_card"
 internal const val TAG_WIDGET_CARDS_FACE = "widget_cards_face"
@@ -79,66 +68,19 @@ internal const val TAG_WIDGET_CARDS_SAVE_TSV = "widget_cards_save_tsv"
 @Composable
 internal fun CardsWidgetCard(
     data: NativeCardsData,
-    videoTitle: String = "",
     modifier: Modifier = Modifier,
     onJumpToTime: (Double) -> Unit = {},
-    onShareTsvFile: ((File, Intent) -> Unit)? = null
+    export: AnkiActions? = null
 ) {
     val colors = BiliScriptTheme.colors
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
-    val scope = rememberCoroutineScope()
 
     var currentIndex by rememberSaveable(data) { mutableIntStateOf(0) }
     val safeIndex = currentIndex.coerceIn(0, (data.cards.size - 1).coerceAtLeast(0))
     val card = data.cards.getOrNull(safeIndex) ?: return
 
     var flipped by rememberSaveable(data, safeIndex) { mutableStateOf(false) }
-    var exportNotice by remember(data) { mutableStateOf<String?>(null) }
-    var exportError by remember(data) { mutableStateOf(false) }
-    var exportingAction by remember(data) { mutableStateOf<String?>(null) }
-
-    val reader = (context.applicationContext as ReaderApplication).reader
-    var pendingSave by remember(data) { mutableStateOf<AnkiExport?>(null) }
-
-    fun export(action: String, write: suspend (AnkiExport) -> Unit) {
-        if (exportingAction != null) return
-        exportingAction = action
-        exportNotice = null
-        scope.launch {
-            try {
-                val file = pendingSave ?: reader.buildAnkiExport(data, videoTitle)
-                pendingSave = null
-                write(file)
-                exportError = false
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                pendingSave = null
-                exportError = true
-                exportNotice = "无法导出 Anki 文件，请重试。"
-            } finally {
-                exportingAction = null
-            }
-        }
-    }
-
-    val safLauncher = rememberLauncherForActivityResult(
-        contract = ArtifactExporter.CreateDocumentWithMimeContract
-    ) { uri ->
-        if (uri == null) {
-            pendingSave = null
-            return@rememberLauncherForActivityResult
-        }
-        export("save") { file ->
-            ArtifactExporter.writeToSafUri(context, uri) {
-                file.content.toByteArray(Charsets.UTF_8)
-            }.getOrThrow()
-            exportNotice = "已保存 ${file.filename}"
-            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        }
-    }
 
     val rotation by animateFloatAsState(
         targetValue = if (flipped) 180f else 0f,
@@ -343,7 +285,7 @@ internal fun CardsWidgetCard(
                         modifier = Modifier.testTag(TAG_WIDGET_CARDS_PREV)
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ms_chevron_left),
+                            imageVector = ReaderIcons.chevronLeft,
                             contentDescription = null
                         )
                     }
@@ -359,7 +301,7 @@ internal fun CardsWidgetCard(
                             .testTag(TAG_WIDGET_CARDS_FLIP)
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ms_autorenew),
+                            imageVector = ReaderIcons.autorenew,
                             contentDescription = null,
                             tint = colors.accent,
                             modifier = Modifier.size(18.dp)
@@ -383,13 +325,14 @@ internal fun CardsWidgetCard(
                         modifier = Modifier.testTag(TAG_WIDGET_CARDS_NEXT)
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ms_chevron_right),
+                            imageVector = ReaderIcons.chevronRight,
                             contentDescription = null
                         )
                     }
                 }
             }
 
+            if (export == null) return@Column
             HorizontalDivider(thickness = 1.dp, color = colors.border)
 
             Column(
@@ -405,24 +348,11 @@ internal fun CardsWidgetCard(
                 ) {
                     BiliSecondaryButton(
                         text = "分享 Anki TSV",
-                        busy = exportingAction == "share",
-                        onClick = {
-                            if (exportingAction != null) return@BiliSecondaryButton
-                            export("share") { file ->
-                                val shared = ArtifactExporter.shareTempFile(
-                                    context = context,
-                                    fileName = file.filename,
-                                    mimeType = ANKI_TSV_MIME_TYPE,
-                                    chooserTitle = "分享 Anki 闪卡",
-                                    bytesProvider = { file.content.toByteArray(Charsets.UTF_8) },
-                                    onDispatchIntent = onShareTsvFile
-                                ).getOrThrow()
-                                exportNotice = "已准备分享 ${shared.name}"
-                            }
-                        },
+                        busy = export.busy == AnkiAction.SHARE,
+                        onClick = export.share,
                         leadingIcon = {
                             Icon(
-                                painter = painterResource(R.drawable.ms_share),
+                                imageVector = ReaderIcons.share,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -432,21 +362,11 @@ internal fun CardsWidgetCard(
 
                     BiliSecondaryButton(
                         text = "另存为 .tsv",
-                        busy = exportingAction == "save",
-                        onClick = {
-                            if (exportingAction != null) return@BiliSecondaryButton
-                            export("save") { file ->
-                                ArtifactExporter.launchSafCreateDocument(
-                                    launcher = safLauncher,
-                                    fileName = file.filename,
-                                    mimeType = ANKI_TSV_MIME_TYPE
-                                ).getOrThrow()
-                                pendingSave = file
-                            }
-                        },
+                        busy = export.busy == AnkiAction.SAVE,
+                        onClick = export.save,
                         leadingIcon = {
                             Icon(
-                                painter = painterResource(R.drawable.ms_download),
+                                imageVector = ReaderIcons.download,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -455,12 +375,12 @@ internal fun CardsWidgetCard(
                     )
                 }
 
-                val notice = exportNotice
+                val notice = export.notice
                 if (notice != null) {
                     Text(
                         text = notice,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (exportError) colors.danger else colors.textSecondary,
+                        color = if (export.error) colors.danger else colors.textSecondary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )

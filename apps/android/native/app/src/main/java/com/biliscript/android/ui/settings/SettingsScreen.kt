@@ -72,8 +72,8 @@ import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.SettingsRoute
-import com.biliscript.android.ui.theme.biliVerticalScroll
-import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.biliVerticalScroll
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme

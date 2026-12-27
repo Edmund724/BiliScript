@@ -34,7 +34,7 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.transfer.TransferCamera
 import com.biliscript.android.transfer.TransferScanner
 import com.biliscript.android.transfer.TransferSession
-import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme

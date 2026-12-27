@@ -71,11 +71,11 @@ import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatTextAttachment
-import com.biliscript.android.ui.markdown.isSafeMarkdownUrl
+import com.biliscript.mobile.markdown.isSafeMarkdownUrl
 import com.biliscript.android.ui.navigation.CtrlShortcut
 import com.biliscript.android.ui.reader.AsrProgressBar
-import com.biliscript.android.ui.theme.BiliLazyColumn
-import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliLazyColumn
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme

@@ -48,7 +48,7 @@ import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSegmentedListItem
 import com.biliscript.mobile.theme.biliCanvasMist
-import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.mobile.theme.biliVerticalScroll
 import kotlinx.coroutines.launch
 
 @Composable

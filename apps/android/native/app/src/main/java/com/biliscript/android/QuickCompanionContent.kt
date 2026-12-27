@@ -21,7 +21,7 @@ import androidx.compose.ui.semantics.Role
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.me.WatchHistoryScreen
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
-import com.biliscript.android.ui.theme.BiliLazyColumn
+import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSecondaryButton

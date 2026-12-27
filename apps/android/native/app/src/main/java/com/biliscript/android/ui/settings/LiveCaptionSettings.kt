@@ -23,7 +23,7 @@ import com.biliscript.android.LiveCaptionTileService
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.probeLiveCaption
-import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme

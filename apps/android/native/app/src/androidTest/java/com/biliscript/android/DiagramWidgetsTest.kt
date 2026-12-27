@@ -31,10 +31,10 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
-import com.biliscript.android.ui.markdown.MarkdownView
+import com.biliscript.mobile.markdown.MarkdownView
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.widgets.TAG_WIDGET_FALLBACK_CARD
-import com.biliscript.android.ui.widgets.TAG_WIDGET_STREAMING_SKELETON
+import com.biliscript.mobile.widgets.TAG_WIDGET_FALLBACK_CARD
+import com.biliscript.mobile.widgets.TAG_WIDGET_STREAMING_SKELETON
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule

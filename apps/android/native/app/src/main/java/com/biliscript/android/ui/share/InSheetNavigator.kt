@@ -41,12 +41,12 @@ import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ReaderFontScale
 import com.biliscript.mobile.theme.readerPaletteOptions
 import com.biliscript.android.model.ReaderThemeMode
-import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.mobile.theme.biliVerticalScroll
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSecondaryButton
-import com.biliscript.android.ui.theme.BiliSectionHeader
+import com.biliscript.mobile.theme.BiliSectionHeader
 import com.biliscript.mobile.theme.BiliSegmentOption
 import com.biliscript.mobile.theme.BiliSegmentedControl
 import com.biliscript.android.ui.theme.BiliSubpageScaffold

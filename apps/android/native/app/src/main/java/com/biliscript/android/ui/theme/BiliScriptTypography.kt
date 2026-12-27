@@ -27,7 +27,7 @@ internal fun BiliScriptTypography.androidEmphasis() = material.copy(
     displaySmallEmphasized = material.displaySmall.copy(fontWeight = FontWeight.Bold),
     headlineLargeEmphasized = material.headlineLarge.copy(fontWeight = FontWeight.Bold),
     headlineMediumEmphasized = material.headlineMedium.copy(fontWeight = FontWeight.Bold),
-    headlineSmallEmphasized = material.headlineSmall.copy(fontWeight = FontWeight.Bold),
+    headlineSmallEmphasized = dialogTitle,
     titleLargeEmphasized = material.titleLarge.copy(fontWeight = FontWeight.Bold),
     titleMediumEmphasized = strongTitle,
     titleSmallEmphasized = strongTitleSmall,

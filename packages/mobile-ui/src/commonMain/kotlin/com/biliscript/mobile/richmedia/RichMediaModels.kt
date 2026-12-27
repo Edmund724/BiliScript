@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.richmedia
+package com.biliscript.mobile.richmedia
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -6,9 +6,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.biliscript.mobile.theme.BiliScriptColors
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTypography
-import org.json.JSONObject
 
 enum class RichMediaKind {
     MATH,
@@ -41,33 +40,13 @@ data class RichMediaThemeSnapshot(
     val bodySize: Float,
     val bodyLineHeight: Float,
     val captionSize: Float
-) {
-    fun toJsonObject(): JSONObject = JSONObject().apply {
-        put("isDark", isDark)
-        put("isEditorial", isEditorial)
-        put("canvas", canvasHex)
-        put("card", cardHex)
-        put("textPrimary", textPrimaryHex)
-        put("textSecondary", textSecondaryHex)
-        put("border", borderHex)
-        put("accent", accentHex)
-        put("bodySize", bodySize.toDouble())
-        put("bodyLineHeight", bodyLineHeight.toDouble())
-        put("captionSize", captionSize.toDouble())
-    }
-}
+)
 
 fun Color.toCssHex(): String {
     val argb = toArgb()
-    val alpha = (argb ushr 24) and 0xFF
-    val red = (argb ushr 16) and 0xFF
-    val green = (argb ushr 8) and 0xFF
-    val blue = argb and 0xFF
-    return if (alpha == 0xFF) {
-        String.format("#%02x%02x%02x", red, green, blue)
-    } else {
-        String.format("#%02x%02x%02x%02x", red, green, blue, alpha)
-    }
+    val alpha = argb ushr 24
+    val rgb = (argb and 0xFFFFFF).toString(16).padStart(6, '0')
+    return if (alpha == 0xFF) "#$rgb" else "#$rgb" + alpha.toString(16).padStart(2, '0')
 }
 
 internal fun BiliScriptColors.toRichMediaThemeSnapshot(

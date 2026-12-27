@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.markdown
+package com.biliscript.mobile.markdown
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
@@ -13,14 +13,14 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
-import com.biliscript.android.ui.richmedia.RichMediaBlockSpec
-import com.biliscript.android.ui.richmedia.RichMediaKind
-import com.biliscript.android.ui.richmedia.appendFormula
-import com.biliscript.android.ui.richmedia.fenceLangToRichMediaKind
-import com.biliscript.android.ui.richmedia.inlineMathEnd
+import com.biliscript.mobile.richmedia.RichMediaBlockSpec
+import com.biliscript.mobile.richmedia.RichMediaKind
+import com.biliscript.mobile.richmedia.appendFormula
+import com.biliscript.mobile.richmedia.fenceLangToRichMediaKind
+import com.biliscript.mobile.richmedia.inlineMathEnd
 import com.biliscript.mobile.theme.BiliType
-import com.biliscript.android.ui.widgets.NativeWidgetKind
-import com.biliscript.android.ui.widgets.parseClockSeconds
+import com.biliscript.mobile.widgets.NativeWidgetKind
+import com.biliscript.mobile.widgets.parseClockSeconds
 
 internal const val MARKDOWN_TIMESTAMP_TAG_PREFIX = "timestamp:"
 

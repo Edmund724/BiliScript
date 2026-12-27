@@ -21,12 +21,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -43,10 +40,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -54,9 +48,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
@@ -71,21 +62,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
@@ -93,7 +77,6 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -109,16 +92,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
-import com.biliscript.mobile.theme.BiliDangerButton
-import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptColors
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTouchMin
-import com.biliscript.mobile.theme.BiliSecondaryButton
-import com.biliscript.mobile.theme.ControlTouchMin
 import com.biliscript.mobile.theme.IconControl
 import com.biliscript.mobile.theme.LocalBiliScriptColors
 import com.biliscript.mobile.theme.biliCanvasMist
@@ -188,7 +166,7 @@ internal fun Modifier.biliSurfaceShadow(
     subtle: Boolean = false
 ): Modifier = then(SurfaceShadowElement(cornerRadius, elevated, subtle))
 
-private fun Modifier.biliCircleShadow(elevated: Boolean): Modifier =
+internal fun Modifier.biliCircleShadow(elevated: Boolean): Modifier =
     then(SurfaceShadowElement(cornerRadius = null, elevated = elevated, subtle = false))
 
 private data class SurfaceShadowElement(
@@ -760,247 +738,4 @@ internal fun BiliSegmentedListItem(
     ) {
         Text(title, style = MaterialTheme.typography.bodyLargeEmphasized)
     }
-}
-
-private val InsetSliderDiameter = 30.dp
-
-@Composable
-private fun InsetSliderTrack(state: SliderState, enabled: Boolean) {
-    val colors = BiliScriptTheme.colors
-    val background = if (colors.isDark) colors.surface3 else colors.surface2
-    val fill = if (enabled) colors.accent else colors.textFaint.copy(alpha = 0.35f)
-    Spacer(
-        Modifier.fillMaxWidth().height(InsetSliderDiameter).drawBehind {
-            // Material 的轨道只覆盖滑块中心可移动的范围，两端各补半个滑块。
-            val radius = size.height / 2
-            val corners = CornerRadius(radius)
-            val width = size.width + size.height
-            val filled = size.height + size.width * state.coercedValueAsFraction
-            val start = if (layoutDirection == LayoutDirection.Rtl) width - filled else 0f
-            drawRoundRect(background, Offset(-radius, 0f), Size(width, size.height), corners)
-            drawRoundRect(fill, Offset(start - radius, 0f), Size(filled, size.height), corners)
-        }
-    )
-}
-
-@Composable
-internal fun BiliSlider(
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    valueRange: ClosedFloatingPointRange<Float>,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    steps: Int = 0,
-    insetThumb: Boolean = false,
-    onValueChangeFinished: (() -> Unit)? = null
-) {
-    val colors = BiliScriptTheme.colors
-    val haptic = LocalHapticFeedback.current
-    val state = remember(steps, valueRange) {
-        // 导入的字号可以落在两档之间，仅用户操作时吸附到刻度。
-        SliderState(value, steps, valueRange).apply { shouldAutoSnap = false }
-    }
-    state.value = value.coerceIn(valueRange)
-    val midpoint = (valueRange.start + valueRange.endInclusive) / 2
-    val interactionSource = remember { MutableInteractionSource() }
-    val sliderColors = SliderDefaults.colors(
-        activeTrackColor = colors.accent,
-        inactiveTrackColor = colors.surface3,
-        activeTickColor = colors.onAccent,
-        inactiveTickColor = colors.textFaint
-    )
-
-    Slider(
-        state = state,
-        onValueChange = { next ->
-            if (steps > 0 || (value < midpoint) != (next < midpoint)) {
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
-            }
-            onValueChange(next)
-        },
-        enabled = enabled,
-        onValueChangeFinished = onValueChangeFinished,
-        modifier = modifier.fillMaxWidth()
-            .pointerHoverIcon(if (enabled) PointerIcon(android.view.PointerIcon.TYPE_GRAB) else PointerIcon.Default),
-        interactionSource = interactionSource,
-        colors = sliderColors,
-        thumb = {
-            // Slider 用滑块柄与轨道的实际高度决定手势区域，外层最小尺寸只会增加留白。
-            val thumb = Modifier.height(ControlTouchMin).wrapContentHeight()
-            if (insetThumb) {
-                Spacer(
-                    thumb.size(InsetSliderDiameter).padding(BiliScriptSpacing.detail)
-                        .background(if (enabled) Color.White else colors.card, CircleShape)
-                )
-            } else {
-                SliderDefaults.Thumb(
-                    interactionSource = interactionSource,
-                    isVertical = false,
-                    modifier = thumb,
-                    colors = sliderColors,
-                    enabled = enabled
-                )
-            }
-        },
-        track = {
-            if (insetThumb) InsetSliderTrack(it, enabled)
-            else SliderDefaults.Track(sliderState = it, enabled = enabled, colors = sliderColors)
-        }
-    )
-}
-
-internal fun HapticFeedback.performToggleFeedback(checked: Boolean) {
-    performHapticFeedback(if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-}
-
-@Composable
-internal fun BiliSwitch(
-    checked: Boolean,
-    onCheckedChange: ((Boolean) -> Unit)?,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true
-) {
-    val colors = BiliScriptTheme.colors
-    val haptic = LocalHapticFeedback.current
-    val highContrast = rememberBiliHighContrastEnabled()
-    val offTrack = if (highContrast) colors.textFaint else colors.textFaint.copy(alpha = 0.37f).compositeOver(colors.card)
-    val interactionSource = remember { MutableInteractionSource() }
-    val toggle = if (onCheckedChange == null) Modifier else {
-        Modifier.sizeIn(minWidth = ControlTouchMin, minHeight = ControlTouchMin).toggleable(
-            value = checked,
-            enabled = enabled,
-            role = Role.Switch,
-            interactionSource = interactionSource
-        ) { next ->
-            haptic.performToggleFeedback(next)
-            onCheckedChange(next)
-        }
-    }
-    val progress by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
-        animationSpec = if (rememberBiliReducedMotionEnabled()) snap() else tween(160),
-        label = "switch"
-    )
-    val focused by interactionSource.collectIsFocusedAsState()
-    val trackWidth = 40.dp
-    val trackHeight = 24.dp
-    val thumbSize = 20.8.dp
-    val thumb = when {
-        !enabled -> colors.textFaint
-        !highContrast -> Color.White
-        checked -> colors.onAccent
-        colors.isDark -> colors.canvas
-        else -> Color.White
-    }
-    Box(
-        modifier = modifier.then(toggle),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            Modifier.size(trackWidth, trackHeight)
-                .background(if (enabled) lerp(offTrack, colors.accent, progress) else colors.surface3, CircleShape)
-                .then(if (focused) Modifier.border(2.dp, colors.textPrimary, CircleShape) else Modifier)
-                .padding((trackHeight - thumbSize) / 2)
-        ) {
-            Spacer(
-                Modifier.offset(x = (trackWidth - trackHeight) * progress)
-                    .size(thumbSize)
-                    .biliCircleShadow(elevated = false)
-                    .background(thumb, CircleShape)
-            )
-        }
-    }
-}
-
-@Composable
-internal fun BiliSectionHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    val colors = BiliScriptTheme.colors
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = title,
-            style = BiliScriptTheme.typography.sectionLabel,
-            color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        if (trailing != null) {
-            Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
-            trailing()
-        }
-    }
-}
-
-@Composable
-internal fun BiliConfirmDialog(
-    title: String,
-    message: String,
-    confirmLabel: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    dismissLabel: String = "取消",
-    destructive: Boolean = false,
-    busy: Boolean = false,
-    onDismissRequest: (() -> Unit)? = null
-) {
-    val colors = BiliScriptTheme.colors
-    AlertDialog(
-        modifier = modifier,
-        onDismissRequest = {
-            if (!busy) {
-                if (onDismissRequest != null) onDismissRequest() else onDismiss()
-            }
-        },
-        shape = MaterialTheme.shapes.extraLargeIncreased,
-        containerColor = colors.elevated,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textSecondary,
-        tonalElevation = 0.dp,
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmallEmphasized,
-                color = colors.textPrimary
-            )
-        },
-        text = {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textSecondary
-            )
-        },
-        confirmButton = {
-            if (destructive) {
-                BiliDangerButton(
-                    text = confirmLabel,
-                    onClick = onConfirm,
-                    busy = busy,
-                    solid = true
-                )
-            } else {
-                BiliPrimaryButton(
-                    text = confirmLabel,
-                    onClick = onConfirm,
-                    busy = busy
-                )
-            }
-        },
-        dismissButton = {
-            BiliSecondaryButton(
-                text = dismissLabel,
-                onClick = onDismiss,
-                enabled = !busy
-            )
-        }
-    )
 }

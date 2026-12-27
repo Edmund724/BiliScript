@@ -1,6 +1,5 @@
-package com.biliscript.android.ui.widgets
+package com.biliscript.mobile.widgets
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,9 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,27 +35,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
-import com.biliscript.android.ui.richmedia.MathText
-import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
+import com.biliscript.mobile.richmedia.MathText
+import com.biliscript.mobile.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.performToggleFeedback
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.biliSurfaceBorder
-import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.mobile.theme.biliSurfaceShadow
 import com.biliscript.mobile.theme.cardRadius
+import com.biliscript.mobile.theme.performToggleFeedback
 import com.biliscript.mobile.theme.tabularNumberStyle
 
 internal const val TAG_WIDGET_QUIZ_CARD = "widget_quiz_card"
@@ -299,14 +297,14 @@ internal fun QuizWidgetCard(
                                 )
                                 if (isSubmitted && isAnswer) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ms_check),
+                                        imageVector = ReaderIcons.check,
                                         contentDescription = "正确答案",
                                         tint = colors.success,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 } else if (isSubmitted && isSelected) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ms_close),
+                                        imageVector = ReaderIcons.close,
                                         contentDescription = "错误选项",
                                         tint = colors.danger,
                                         modifier = Modifier.size(18.dp)
@@ -370,7 +368,7 @@ internal fun QuizWidgetCard(
                                     )
                                     Spacer(modifier = Modifier.width(BiliScriptSpacing.detail))
                                     Icon(
-                                        painter = painterResource(if (isExpanded) R.drawable.ms_expand_less else R.drawable.ms_expand_more),
+                                        imageVector = if (isExpanded) ReaderIcons.expandLess else ReaderIcons.expandMore,
                                         contentDescription = null,
                                         tint = colors.textSecondary,
                                         modifier = Modifier.size(18.dp)

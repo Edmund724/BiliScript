@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.markdown
+package com.biliscript.mobile.markdown
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -44,27 +44,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
-import com.biliscript.android.ui.SourceCopyButton
-import com.biliscript.android.ui.richmedia.MathText
-import com.biliscript.android.ui.richmedia.RichMediaBlockCard
-import com.biliscript.android.ui.theme.biliHorizontalScroll
+import com.biliscript.mobile.richmedia.MathText
+import com.biliscript.mobile.richmedia.RichMediaBlockCard
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.readingBody
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
+import com.biliscript.mobile.theme.LocalVisualPreferences
+import com.biliscript.mobile.theme.ReaderIcons
+import com.biliscript.mobile.theme.SourceCopyButton
+import com.biliscript.mobile.theme.biliHorizontalScroll
 import com.biliscript.mobile.theme.codeTextStyle
-import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
+import com.biliscript.mobile.theme.readingBody
 import com.biliscript.mobile.theme.tabularNumberStyle
-import com.biliscript.android.ui.widgets.NativeWidgetCard
+import com.biliscript.mobile.widgets.NativeWidgetCard
 import kotlinx.coroutines.delay
 
 internal const val TAG_MARKDOWN_ROOT = "markdown_view_root"
@@ -357,7 +356,7 @@ private fun MarkdownBlockView(
                     ) {
                         DisableSelection {
                             Icon(
-                                painter = painterResource(if (task.checked) R.drawable.ms_check_box else R.drawable.ms_check_box_outline_blank),
+                                imageVector = if (task.checked) ReaderIcons.checkBox else ReaderIcons.checkBoxOutlineBlank,
                                 contentDescription = if (task.checked) "已完成" else "未完成",
                                 tint = if (task.checked) colors.success else colors.textFaint,
                                 modifier = Modifier
@@ -440,7 +439,7 @@ private class ParagraphTail(val start: Int) {
 private fun ParagraphText(text: AnnotatedString, color: Color, streaming: Boolean) {
     val colors = BiliScriptTheme.colors
     val surface = if (color == colors.textSecondary) colors.surface2 else colors.canvas
-    val tail = if (streaming && !rememberBiliReducedMotionEnabled()) {
+    val tail = if (streaming && !LocalVisualPreferences.current.reducedMotion) {
         val previous = remember { mutableStateOf(text.text) }
         val appended = remember(text.text) {
             val before = previous.value

@@ -93,7 +93,7 @@ import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalOpenInReader
-import com.biliscript.android.ui.theme.BiliLazyVerticalGrid
+import com.biliscript.mobile.theme.BiliLazyVerticalGrid
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -105,9 +105,9 @@ import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
-import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.mobile.theme.biliVerticalScroll
 import com.biliscript.mobile.theme.rememberBoundTextFieldState
-import com.biliscript.android.ui.theme.fullWidthItem
+import com.biliscript.mobile.theme.fullWidthItem
 import com.biliscript.mobile.theme.inputRadius
 import com.biliscript.mobile.theme.tabularMonospaceStyle
 import kotlinx.coroutines.launch

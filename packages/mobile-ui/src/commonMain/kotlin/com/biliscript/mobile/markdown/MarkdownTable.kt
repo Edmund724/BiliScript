@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.markdown
+package com.biliscript.mobile.markdown
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,10 +27,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.ui.richmedia.MathText
+import com.biliscript.mobile.richmedia.MathText
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.biliHorizontalScroll
+import com.biliscript.mobile.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.biliHorizontalScroll
 
 private const val LONG_FIELD_CHARS = 40
 private const val STACKED_VALUE_CHARS = 16

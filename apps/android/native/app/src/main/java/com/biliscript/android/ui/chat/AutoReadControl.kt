@@ -26,7 +26,7 @@ import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.BiliSwitch
+import com.biliscript.mobile.theme.BiliSwitch
 import kotlinx.coroutines.delay
 
 private const val NOTICE_DURATION_MS = 1500L

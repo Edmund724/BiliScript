@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.markdown
+package com.biliscript.mobile.markdown
 
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
