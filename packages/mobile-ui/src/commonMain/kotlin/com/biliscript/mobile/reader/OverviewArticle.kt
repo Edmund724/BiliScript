@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.reader
+package com.biliscript.mobile.reader
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,24 +51,22 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
-import com.biliscript.mobile.richmedia.RichMediaBlockCard
-import com.biliscript.mobile.richmedia.RichMediaSegment
 import com.biliscript.mobile.richmedia.INLINE_MATH_TAG
 import com.biliscript.mobile.richmedia.MathText
+import com.biliscript.mobile.richmedia.RichMediaBlockCard
+import com.biliscript.mobile.richmedia.RichMediaSegment
 import com.biliscript.mobile.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.mobile.richmedia.splitRichMediaSegments
-import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
-import com.biliscript.mobile.widgets.parseClockSeconds
-import com.biliscript.mobile.reader.formatTimestampSeconds
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliType
+import com.biliscript.mobile.theme.LocalVisualPreferences
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.readingBody
 import com.biliscript.mobile.theme.tabularNumberStyle
-import java.time.LocalDate
+import com.biliscript.mobile.widgets.parseClockSeconds
 
 @Composable
 internal fun OverviewIntro(
@@ -95,7 +92,7 @@ internal fun OverviewIntro(
     }
 
     val shape = RoundedCornerShape(BiliScriptRadius.md)
-    val fade = streaming && !rememberBiliReducedMotionEnabled()
+    val fade = streaming && !LocalVisualPreferences.current.reducedMotion
     var visible by remember { mutableStateOf(!fade) }
     LaunchedEffect(Unit) { visible = true }
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(160), label = "conclusion")
@@ -112,7 +109,7 @@ internal fun OverviewIntro(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
-                Icon(painterResource(R.drawable.ms_lightbulb), null, tint = colors.accent, modifier = Modifier.size(19.dp))
+                Icon(ReaderIcons.lightbulb, null, tint = colors.accent, modifier = Modifier.size(19.dp))
                 Text("核心结论", color = colors.textPrimary, style = BiliScriptTheme.typography.strongTitle)
             }
             OverviewText(text, tag, streaming = streaming)
@@ -143,7 +140,7 @@ internal fun OverviewTime(seconds: Double, onJump: (Double) -> Unit, modifier: M
                 .padding(vertical = BiliScriptSpacing.detail).padding(end = BiliScriptSpacing.related),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(painterResource(R.drawable.ms_play_arrow), null, tint = color, modifier = Modifier.size(19.dp))
+            Icon(ReaderIcons.playArrow, null, tint = color, modifier = Modifier.size(19.dp))
             Text(label, style = tabularNumberStyle(BiliScriptTheme.typography.strongTitle), color = color, maxLines = 1)
         }
     }
@@ -189,12 +186,20 @@ private val chapterBullet = Regex("""^(\s*)[-•]\s+(.+)$""")
 private val chapterQuoteLine = Regex("""^>\s?(.*)$""")
 private val chapterQuoteTimestamp = Regex("""^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*([\s\S]*)$""")
 
-private data class TimelineEntry(val date: String, val title: String, val text: String, val day: LocalDate)
+private data class TimelineEntry(val date: String, val title: String, val text: String, val day: String)
 
 private fun parseEvent(text: String): TimelineEntry? {
     val (date, title, detail) = eventPattern.matchEntire(text)?.destructured ?: return null
     if (title.isBlank() || detail.isBlank()) return null
-    val day = runCatching { LocalDate.parse((date + "-01-01").take(10)) }.getOrNull() ?: return null
+    val day = (date + "-01-01").take(10)
+    val year = day.substring(0, 4).toInt()
+    val daysInMonth = when (day.substring(5, 7).toInt()) {
+        2 -> if (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) 29 else 28
+        4, 6, 9, 11 -> 30
+        in 1..12 -> 31
+        else -> return null
+    }
+    if (day.substring(8).toInt() !in 1..daysInMonth) return null
     return TimelineEntry(date, title.trim(), detail.trim(), day)
 }
 
@@ -224,7 +229,7 @@ private fun buildInline(text: String, options: InlineOptions): AnnotatedString {
     val pattern = if (options.allowItalic) {
         Regex("""\*\*([^*\n]+)\*\*|\*([^*\n]+)\*""")
     } else {
-        Regex("""\*\*([^*\n]+)\*\*""")
+        emphasis
     }
     return buildAnnotatedString {
         var cursor = 0
