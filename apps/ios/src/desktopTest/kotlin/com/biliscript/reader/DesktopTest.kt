@@ -143,9 +143,9 @@ class DesktopTest {
                 waitUntil(timeoutMillis = 15000) {
                     onAllNodesWithText("EN-5", substring = true).fetchSemanticsNodes().isNotEmpty()
                 }
+                captureReader("phone-en-130")
                 onNodeWithTag("subtitle_cue_timestamp_1").assertIsDisplayed().performClick()
                 runOnIdle { assertEquals(listOf(link, "$link&t=9"), launches) }
-                captureReader("phone-en-130")
                 runOnIdle { size = DpSize(840.dp, 720.dp) }
                 onNodeWithTag("reader_pane_divider").assertIsDisplayed()
                 onNodeWithTag("reader_open_bilibili_button").assertIsDisplayed().performClick()
@@ -302,6 +302,50 @@ class DesktopTest {
                 onNodeWithTag("reader_multip_button").assertTextContains("P1/2")
                 onNodeWithTag("subtitle_search_match_count").assertTextEquals("1/20")
                 onNodeWithTag("question").assertTextContains("第一集草稿")
+            }
+        }
+    }
+
+    @Test fun subtitleScrollFollowsTheTrackUntilAnExplicitSearchJump() {
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                setContent { DesktopContent(host.reader) }
+                waitFor("workspace")
+                val list = onNodeWithTag("reader_subtitles_list")
+                list.performScrollToIndex(31)
+                onNodeWithTag("subtitle_cue_body_31").assertIsDisplayed()
+                onNodeWithTag("en").performClick()
+                waitFor("zh")
+                list.performScrollToIndex(19)
+                onNodeWithTag("subtitle_cue_body_19").assertIsDisplayed()
+                onNodeWithTag("zh").performClick()
+                waitFor("en")
+                onNodeWithTag("subtitle_cue_body_31").assertIsDisplayed()
+                onNodeWithTag("en").performClick()
+                waitFor("zh")
+                onNodeWithTag("subtitle_cue_body_19").assertIsDisplayed()
+                onNodeWithTag("reader_subtitle_search").performTextInput("AI")
+                onNodeWithTag("subtitle_cue_body_0").assertIsDisplayed()
+                onNodeWithTag("zh").performClick()
+                waitFor("en")
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("1/20")
+                onNodeWithTag("subtitle_cue_body_0").assertIsDisplayed()
+                onNodeWithTag("subtitle_search_next").performClick()
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("2/20")
+                onNodeWithTag("en").performClick()
+                waitFor("zh")
+                onNodeWithTag("zh").performClick()
+                waitFor("en")
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("2/20")
+                onNodeWithTag("subtitle_cue_body_3").assertIsDisplayed()
+                onNodeWithTag("en").performClick()
+                waitFor("zh")
+                onNodeWithTag("reader_subtitle_search").performTextReplacement("中文第1段")
+                onNodeWithTag("subtitle_search_no_match").assertIsDisplayed()
+                onNodeWithTag("zh").performClick()
+                waitFor("en")
+                onNodeWithTag("subtitle_search_match_count").assertTextEquals("1/1")
+                onNodeWithTag("subtitle_cue_body_0").assertIsDisplayed()
             }
         }
     }

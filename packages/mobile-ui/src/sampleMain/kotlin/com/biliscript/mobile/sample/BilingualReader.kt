@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -188,7 +189,7 @@ internal fun BilingualReader(
                 }
             },
             subtitlesContent = {
-                key(language) {
+                rememberSaveableStateHolder().SaveableStateProvider(language) {
                     val list = rememberLazyListState(initialFirstVisibleItemIndex = selected.coerceAtLeast(0))
                     if (selection != null && selected in selection.indices) KeepSelectionVisible(list, selected)
                     LaunchedEffect(list, pending) {
@@ -196,7 +197,10 @@ internal fun BilingualReader(
                         list.scrollToItem(target.index)
                         pending = null
                     }
-                    val search = rememberSubtitleSearch(query, cues, list, clipKey, language, translated)
+                    // 切到其他轨道时检索词可能已改变，旧游标只对应原查询和原文或译文。
+                    val search = key(query.trim(), translated) {
+                        rememberSubtitleSearch(query, cues, list, clipKey, language, translated)
+                    }
                     Column(Modifier.fillMaxSize().testTag("reader_subtitles_panel")) {
                         Column(
                             Modifier.fillMaxWidth().padding(
