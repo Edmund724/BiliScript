@@ -8,7 +8,7 @@ interface ReadingArchive {
     fun visit(clip: String, title: String, author: String, url: String): String?
     fun select(clip: String, track: String, seconds: Double)
     fun read(clip: String, track: String): String?
-    fun save(clip: String, track: String, data: String, preview: String): Boolean
+    fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean): Boolean
 }
 
 internal class ReadingState(private val archive: ReadingArchive, video: Video, requestedTrack: String? = null) {
@@ -79,12 +79,16 @@ internal class TrackNotes(
     fun toggle(cue: Cue) {
         if (!readable) return
         if (!marks.remove(cue.start)) marks.add(cue.start)
-        save(history)
+        persist(conversationChanged = false)
     }
 
     fun save(turns: List<Turn>) {
         if (!readable) return
         history = turns.toList()
+        persist(conversationChanged = true)
+    }
+
+    private fun persist(conversationChanged: Boolean) {
         val data = buildJsonObject {
             putJsonArray("marks") { marks.forEach { add(it) } }
             putJsonArray("turns") {
@@ -98,6 +102,7 @@ internal class TrackNotes(
                 }
             }
         }
-        failed = !archive.save(clip, track.code, data.toString(), history.lastOrNull()?.question.orEmpty().take(80))
+        val preview = history.lastOrNull()?.question.orEmpty().take(80)
+        failed = !archive.save(clip, track.code, data.toString(), preview, conversationChanged)
     }
 }

@@ -125,13 +125,13 @@ final class Library: NSObject, ObservableObject, ReadingArchive {
         }
     }
 
-    func save(clip: String, track: String, data: String, preview: String) -> Bool {
+    func save(clip: String, track: String, data: String, preview: String, conversationChanged: Bool) -> Bool {
         do {
             try execute("""
                 INSERT INTO notes(clip, track, body, preview, updated) VALUES(?, ?, ?, ?, ?)
                 ON CONFLICT(clip, track) DO UPDATE SET body=excluded.body, preview=excluded.preview,
-                    updated=CASE WHEN notes.preview=excluded.preview THEN notes.updated ELSE excluded.updated END
-                """, [clip, track, data, preview, String(Date().timeIntervalSince1970)])
+                    updated=CASE WHEN ?='1' THEN excluded.updated ELSE notes.updated END
+                """, [clip, track, data, preview, String(Date().timeIntervalSince1970), conversationChanged ? "1" : "0"])
             return true
         } catch {
             return false

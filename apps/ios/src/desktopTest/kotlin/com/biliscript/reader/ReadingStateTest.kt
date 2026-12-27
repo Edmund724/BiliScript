@@ -6,12 +6,14 @@ import org.junit.Test
 class ReadingStateTest {
     private val saved = mutableMapOf<Pair<String, String>, String>()
     private var progress = 0.0
+    private var latestConversation: String? = null
     private val archive = object : ReadingArchive {
         override fun visit(clip: String, title: String, author: String, url: String) =
             """[{"track":"en","seconds":9.25},{"track":"zh","seconds":0}]"""
         override fun select(clip: String, track: String, seconds: Double) { progress = seconds }
         override fun read(clip: String, track: String) = saved[clip to track]
-        override fun save(clip: String, track: String, data: String, preview: String): Boolean {
+        override fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean): Boolean {
+            if (conversationChanged) latestConversation = track
             saved[clip to track] = data
             return true
         }
@@ -50,6 +52,17 @@ class ReadingStateTest {
         assertEquals(1, en.indexAt(restored.first().seconds))
         reading.select(shorter, 0)
         assertEquals(0.0, progress, 0.0)
+    }
+
+    @Test fun repeatedQuestionMovesConversationButMarkDoesNot() {
+        val reading = ReadingState(archive, video)
+        val turn = Turn("同一个问题", 0.0)
+        reading.notes(en).save(listOf(turn))
+        reading.notes(zh).save(listOf(turn))
+        reading.notes(en).toggle(en.cues.first())
+        assertEquals("zh", latestConversation)
+        reading.notes(en).save(listOf(turn, turn))
+        assertEquals("en", latestConversation)
     }
 
     @Test fun unreadableNotesArePreserved() {
