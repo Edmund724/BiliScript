@@ -54,7 +54,7 @@ export function buildSettingsRootViewHtml(): string {
             </span>
           </button>
           <button id="${ids.openSubtitleRecognitionBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
-            ${rootIcon("captions")}
+            ${rootIcon("subtitleRecognition")}
             <span class="biliscript-entry-copy">
               <span id="${ids.subtitleRecognitionLabel}" class="biliscript-set-label">${SETTINGS_VIEW_TITLES["subtitle-recognition"]}</span>
               <span id="${ids.subtitleRecognitionSubtitle}" class="biliscript-entry-subtitle">语音转写 · 画面字幕</span>

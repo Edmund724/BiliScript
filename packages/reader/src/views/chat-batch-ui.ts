@@ -18,7 +18,7 @@ import type { ChatSurfaceStack } from "./chat-popovers.js";
 export function buildChatBatchMenuItemHtml(): string {
   return `
                     <button id="${ids.readingChatBatchBtn}" type="button" class="biliscript-reading-chat-more-item chat-batch-trigger" aria-haspopup="dialog" aria-controls="${ids.readingChatBatchPopover}" aria-expanded="false">
-                      ${renderUiIcon("sparkle")}
+                      ${renderUiIcon("batchSummary")}
                       <span>批量总结</span>
                       <span class="chat-batch-trigger-dot" aria-hidden="true"></span>
                     </button>`;

@@ -147,7 +147,7 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 
 弹幕合并的时间窗口与文本归一化思路参考了 [Pakku](https://github.com/xmcp/pakku.js)，感谢 xmcp 及项目贡献者。
 
-感谢 [Kubai Icons](https://github.com/kubai087/kubai-icons) 为扩展界面提供 Line 系列图标（[MIT 许可](apps/extension/public/icons/kubai-icons.LICENSE.txt)）。
+感谢 [Kubai Icons](https://github.com/kubai087/kubai-icons) 为扩展界面提供 Line 系列图标（[MIT 许可](apps/extension/public/icons/kubai-icons.LICENSE.txt)、[Lucide 与 Feather 第三方声明](apps/extension/public/icons/kubai-icons.THIRD-PARTY-NOTICES.txt)）。
 
 遵循 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)。
 

@@ -204,8 +204,8 @@ importers:
         specifier: ^0.19.1
         version: 0.19.1
       kubai-icons-static:
-        specifier: 0.33.1
-        version: 0.33.1
+        specifier: 0.35.2
+        version: 0.35.2
       node:
         specifier: runtime:^26.15.1
         version: runtime:26.15.1
@@ -898,8 +898,8 @@ packages:
     resolution: {integrity: sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==}
     hasBin: true
 
-  kubai-icons-static@0.33.1:
-    resolution: {integrity: sha512-Op3/isbtMbn5xUeArEbrcFBoI3QD/k3Ir3JU8poy7AK4v82Cv6G9U0ByTNYvIbyQSfpgVzU7IJ374ShZBQau1g==}
+  kubai-icons-static@0.35.2:
+    resolution: {integrity: sha512-RKCXvQ3uy7qu83kh9iPvMzurEHEI7UFvInVccQC+6MTD6GBLiQqRGY4LsH5eIlZX2ter1ow88S+O8w00qGwwVQ==}
 
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
@@ -1772,7 +1772,7 @@ snapshots:
     dependencies:
       commander: 15.1.0
 
-  kubai-icons-static@0.33.1: {}
+  kubai-icons-static@0.35.2: {}
 
   lightningcss-android-arm64@1.33.0:
     optional: true

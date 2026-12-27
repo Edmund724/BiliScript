@@ -39,8 +39,10 @@ const ICON_SOURCE_MAP = {
   settings: "settings",
   moreVertical: "more-vertical",
   gripVertical: "grip-vertical",
+  generalChat: "message-square-ai",
   newChat: "message-square-plus",
   history: "history",
+  batchSummary: "layers-ai",
   mic: "mic",
   micOff: "mic-off",
   expand: "maximize",
@@ -65,6 +67,7 @@ const ICON_SOURCE_MAP = {
   audioLines: "audio-lines",
   palette: "palette",
   messageSquare: "message-square",
+  subtitleRecognition: "subtitles-ai",
   captions: "closed-caption",
   slidersHorizontal: "sliders",
   compass: "compass",
@@ -200,10 +203,16 @@ ${entries(ICON_SOURCE_MAP)}
 export type UiIconName = keyof typeof UI_ICON_PATHS;
 `);
 
-syncFile(
-  path.join(rootDir, "apps", "extension", "public", "icons", "kubai-icons.LICENSE.txt"),
-  fs.readFileSync(path.join(kubaiDir, "LICENSE"), "utf8").replace(/\r\n/g, "\n")
-);
+for (const [source, target] of [
+  ["LICENSE", "kubai-icons.LICENSE.txt"],
+  ["THIRD-PARTY-NOTICES.txt", "kubai-icons.THIRD-PARTY-NOTICES.txt"]
+]) {
+  syncFile(
+    path.join(rootDir, "apps", "extension", "public", "icons", target),
+    fs.readFileSync(path.join(kubaiDir, source), "utf8").replace(/\r\n/g, "\n")
+  );
+}
+
 syncFile(
   path.join(rootDir, "apps/android/native/app/src/main/java/com/biliscript/android/ui/chat/SourceSiteIcons.generated.kt"),
   `package com.biliscript.android.ui.chat
