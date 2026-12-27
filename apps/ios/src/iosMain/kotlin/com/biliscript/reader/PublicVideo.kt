@@ -12,15 +12,21 @@ import platform.Foundation.*
 import platform.darwin.NSObject
 import platform.posix.memcpy
 
-// 短链的 Location 由 worker 校验并解析分 P。系统自动跳转会丢失这个响应头。
-private class NoRedirect : NSObject(), NSURLSessionTaskDelegateProtocol {
+private fun NSURL.isShortLink() = scheme == "https" && user == null && password == null &&
+    port == null && host?.lowercase() in setOf("b23.tv", "bili2233.cn")
+
+// 只在短链域名间跟随重定向。最后一跳的 Location 留给 worker 校验和解析分 P。
+private class ShortLinkRedirects : NSObject(), NSURLSessionTaskDelegateProtocol {
     override fun URLSession(
         session: NSURLSession,
         task: NSURLSessionTask,
         willPerformHTTPRedirection: NSHTTPURLResponse,
         newRequest: NSURLRequest,
         completionHandler: (NSURLRequest?) -> Unit
-    ) = completionHandler(null)
+    ) {
+        val follow = task.originalRequest?.URL?.isShortLink() == true && newRequest.URL?.isShortLink() == true
+        completionHandler(if (follow) newRequest else null)
+    }
 }
 
 internal class PublicVideo(override val link: String) : ReaderSource {
@@ -30,7 +36,7 @@ internal class PublicVideo(override val link: String) : ReaderSource {
             URLCredentialStorage = null
             URLCache = null
             timeoutIntervalForResource = 30.0
-        }, NoRedirect(), null
+        }, ShortLinkRedirects(), null
     )
     private class Call {
         val reply = CompletableDeferred<Pair<NSHTTPURLResponse, NSData>>()
@@ -49,7 +55,7 @@ internal class PublicVideo(override val link: String) : ReaderSource {
         require(url.scheme == "https" && url.user == null && url.password == null && url.port == null)
         require((options["method"]?.jsonPrimitive?.content ?: "GET") == "GET")
         if (options["shortLinksOnly"]?.jsonPrimitive?.booleanOrNull == true) {
-            require(host == "b23.tv" || host == "bili2233.cn")
+            require(url.isShortLink())
         } else {
             require(host == "api.bilibili.com" || host.endsWith(".hdslb.com") || host.endsWith(".bilibili.com"))
         }
@@ -83,7 +89,7 @@ internal class PublicVideo(override val link: String) : ReaderSource {
             val (response, data) = call.reply.await()
             call.body = data
             buildJsonObject {
-                put("url", request.URL?.absoluteString)
+                put("url", response.URL?.absoluteString ?: request.URL?.absoluteString)
                 put("status", response.statusCode)
                 putJsonObject("headers") {
                     response.valueForHTTPHeaderField("Location")?.let { put("location", it) }
