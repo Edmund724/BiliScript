@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
+import com.biliscript.mobile.chat.ChatCostGuardDialog
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.LocalElapsedRealtime
 import com.biliscript.mobile.chat.LocalStreamBoundaries
@@ -139,12 +140,10 @@ private fun Workspace(
     var jump by remember(state) { mutableStateOf<ReaderJump?>(null) }
     val cost by reader.costPrompt.collectAsState()
     cost?.let { prompt ->
-        AlertDialog(
-            onDismissRequest = { prompt.decision.complete(false) },
-            title = { Text("确认本次费用") },
-            text = { Text(prompt.message) },
-            confirmButton = { TextButton(onClick = { prompt.decision.complete(true) }) { Text("继续") } },
-            dismissButton = { TextButton(onClick = { prompt.decision.complete(false) }) { Text("取消") } }
+        ChatCostGuardDialog(
+            message = prompt.message,
+            onConfirm = { prompt.decision.complete(true) },
+            onDismiss = { prompt.decision.complete(false) }
         )
     }
     var linkFailed by remember(video) { mutableStateOf(false) }

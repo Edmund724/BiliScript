@@ -362,6 +362,40 @@ class DesktopTest {
         }
     }
 
+    @Test fun translationWaitsForConsentAcrossPaneChangesAndCanBeDeclined() {
+        DesktopSession { yield() }.use { host ->
+            val original = checkNotNull(host.replay.model)
+            host.replay.model = ChatModel(original.baseUrl, original.name, "guarded", true)
+            runDesktopComposeUiTest(width = 840, height = 780) {
+                var size by mutableStateOf(DpSize(320.dp, 670.dp))
+                setContent {
+                    Box(Modifier.requiredSize(size)) {
+                        DesktopContent(host.reader, fontSizeScale = 130)
+                    }
+                }
+                waitFor("subtitle_translation_toggle")
+                onNodeWithTag("subtitle_translation_toggle").performClick()
+                waitFor("chat_cost_guard_dialog")
+                onNodeWithText("取消").assertIsDisplayed().performClick()
+                waitUntil(timeoutMillis = 15_000) {
+                    host.reader.costPrompt.value == null &&
+                        onAllNodes(hasTestTag("subtitle_translation_toggle") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                }
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("中文第1段", substring = true)
+                onNodeWithTag("translated").assertDoesNotExist()
+                onNodeWithTag("subtitle_translation_toggle").performClick()
+                waitFor("chat_cost_guard_dialog")
+                runOnIdle { size = DpSize(840.dp, 740.dp) }
+                onNodeWithText("费用确认").assertIsDisplayed()
+                onNodeWithText("确认继续").assertIsDisplayed().performClick()
+                waitFor("translated")
+                onNodeWithTag("translated").assertIsSelected()
+                onNodeWithTag("subtitle_cue_body_0").assertTextContains("示例译文", substring = true)
+                onNodeWithTag("chat_cost_guard_dialog").assertDoesNotExist()
+            }
+        }
+    }
+
     @Test fun translationStaysWithItsTrackAndCanBeHidden() {
         DesktopSession { yield() }.use { host ->
             runDesktopComposeUiTest(width = 390, height = 844) {

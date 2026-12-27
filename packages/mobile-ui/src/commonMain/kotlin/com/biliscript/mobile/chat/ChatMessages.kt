@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
@@ -47,6 +48,18 @@ import com.biliscript.mobile.theme.LocalVisualPreferences
 import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.biliSurfaceBorder
 import com.biliscript.mobile.theme.biliSurfaceShadow
+
+@Composable
+internal fun ChatCostGuardDialog(message: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    BiliConfirmDialog(
+        title = "费用确认",
+        message = message,
+        confirmLabel = "确认继续",
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        modifier = Modifier.testTag("chat_cost_guard_dialog")
+    )
+}
 
 @Composable
 internal fun ChatMessages(
