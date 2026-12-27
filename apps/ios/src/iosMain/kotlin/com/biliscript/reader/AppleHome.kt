@@ -26,6 +26,7 @@ private fun LibraryItem.shelfItem() = ShelfItem(
     input = url,
     title = title,
     author = author,
+    coverUrl = coverUrl,
     excerpt = preview,
     hasOverview = hasOverview,
     hasChat = conversationTrack != null,
@@ -125,6 +126,7 @@ internal fun AppleHome(
                 if (link != null) input = link
             }),
             history = if (archive == null) null else shelf,
+            coverBitmap = { rememberAppleCoverBitmap(it) },
             historyKeyword = keyword,
             onHistoryKeywordChange = { keyword = it },
             onOpenHistoryItem = { item, _ -> open(item.input) },
