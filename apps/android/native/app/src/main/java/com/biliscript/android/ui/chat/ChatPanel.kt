@@ -71,7 +71,7 @@ import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatTextAttachment
-import com.biliscript.android.ui.markdown.isSafeMarkdownUrl
+import com.biliscript.mobile.markdown.isSafeMarkdownUrl
 import com.biliscript.android.ui.navigation.CtrlShortcut
 import com.biliscript.android.ui.reader.AsrProgressBar
 import com.biliscript.android.ui.theme.BiliLazyColumn

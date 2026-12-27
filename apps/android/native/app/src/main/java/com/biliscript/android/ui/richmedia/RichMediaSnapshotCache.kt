@@ -1,5 +1,7 @@
 package com.biliscript.android.ui.richmedia
 
+import com.biliscript.mobile.richmedia.RichMediaBlockSpec
+import com.biliscript.mobile.richmedia.RichMediaThemeSnapshot
 import android.graphics.Bitmap
 import android.util.LruCache
 import java.security.MessageDigest

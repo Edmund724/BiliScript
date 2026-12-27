@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.widgets
 
+import com.biliscript.mobile.widgets.NativeWidgetKind
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.core.animateFloatAsState
@@ -48,7 +49,7 @@ import com.biliscript.android.R
 import com.biliscript.android.ReaderApplication
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.ui.richmedia.MathText
-import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
+import com.biliscript.mobile.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme

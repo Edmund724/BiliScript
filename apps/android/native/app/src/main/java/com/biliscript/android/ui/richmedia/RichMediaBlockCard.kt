@@ -1,5 +1,8 @@
 package com.biliscript.android.ui.richmedia
 
+import com.biliscript.mobile.richmedia.RichMediaBlockSpec
+import com.biliscript.mobile.richmedia.RichMediaKind
+import com.biliscript.mobile.richmedia.rememberRichMediaThemeSnapshot
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image

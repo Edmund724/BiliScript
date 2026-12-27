@@ -1,5 +1,7 @@
 package com.biliscript.android.ui.widgets
 
+import com.biliscript.mobile.widgets.NativeWidgetKind
+import com.biliscript.mobile.widgets.formatPlayerClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

@@ -1,5 +1,8 @@
 package com.biliscript.android.ui.richmedia
 
+import com.biliscript.mobile.richmedia.RichMediaBlockSpec
+import com.biliscript.mobile.richmedia.RichMediaKind
+import com.biliscript.mobile.richmedia.RichMediaThemeSnapshot
 import android.annotation.SuppressLint
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -491,4 +494,18 @@ object RichMediaSandboxEngine {
             )
         }
     }
+}
+
+private fun RichMediaThemeSnapshot.toJsonObject(): JSONObject = JSONObject().apply {
+    put("isDark", isDark)
+    put("isEditorial", isEditorial)
+    put("canvas", canvasHex)
+    put("card", cardHex)
+    put("textPrimary", textPrimaryHex)
+    put("textSecondary", textSecondaryHex)
+    put("border", borderHex)
+    put("accent", accentHex)
+    put("bodySize", bodySize.toDouble())
+    put("bodyLineHeight", bodyLineHeight.toDouble())
+    put("captionSize", captionSize.toDouble())
 }

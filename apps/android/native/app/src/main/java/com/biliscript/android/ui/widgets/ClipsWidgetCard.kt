@@ -1,5 +1,7 @@
 package com.biliscript.android.ui.widgets
 
+import com.biliscript.mobile.widgets.NativeWidgetKind
+import com.biliscript.mobile.widgets.formatClipRangeLabel
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,7 +32,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.ui.richmedia.MathText
-import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
+import com.biliscript.mobile.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme

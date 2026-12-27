@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.widgets
 
+import com.biliscript.mobile.widgets.NativeWidgetKind
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding

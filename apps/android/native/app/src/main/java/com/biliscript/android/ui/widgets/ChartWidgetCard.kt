@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.widgets
 
+import com.biliscript.mobile.widgets.NativeWidgetKind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
