@@ -115,8 +115,8 @@ internal class ChatState(
 
 @Composable
 internal fun ChatState.Chat(selected: Int, compact: Boolean, modifier: Modifier, jump: (Chapter) -> Unit) {
-    // 生成总结时保留开头，只有新对话和流式回答跟随消息末尾。
-    LaunchedEffect(turns.size, turns.lastOrNull()?.answer) {
+    // 回答停止或完成时，重试和朗读按钮也会增加消息高度。
+    LaunchedEffect(turns.size, turns.lastOrNull(), busy) {
         if (turns.isNotEmpty() && !summarizing) scroll.scrollTo(scroll.maxValue)
     }
     LaunchedEffect(summarizing) {

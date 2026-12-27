@@ -115,7 +115,7 @@ class DesktopTest {
 
     @Test fun stopAndRetryFromChat() {
         DesktopSession(pauseAfterFirstEvent()).use { host ->
-            runDesktopComposeUiTest(width = 960,height = 640) {
+            runDesktopComposeUiTest(width = 960, height = 470) {
                 setContent { DesktopContent(host.reader) }
                 waitFor("workspace")
                 onNodeWithTag("en").performClick()
@@ -127,6 +127,7 @@ class DesktopTest {
                 assertTrue(ImageIO.write(onRoot().captureToImage().toAwtImage(),"png",File("build/partial.png")))
                 onNodeWithTag("stop").performClick()
                 waitFor("retry-0")
+                onNodeWithTag("retry-0").assertIsDisplayed()
                 assertEquals(1,host.replay.interrupted)
                 onNodeWithTag("retry-0").performClick()
                 waitFor("answer-1")
