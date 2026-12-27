@@ -1,5 +1,7 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.chat.ChatFrame
+import com.biliscript.mobile.chat.OverviewFrame
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
@@ -423,19 +425,14 @@ internal class CoreReader(
     }
 
 
-    override suspend fun summarize(track: Transcript, emit: (String) -> Unit): Overview? {
+    override suspend fun summarize(track: Transcript, emit: (OverviewFrame) -> Unit): Overview? {
         var result: Overview? = null
-        val preview = StringBuilder()
         val done = generate(track, {
             if (source is Replay) source.prepareOverview(track)
             put("kind", "overview")
         }) { message ->
             when (message.string("type")) {
-                "overview-delta" -> {
-                    if (message["reset"]?.jsonPrimitive?.boolean == true) preview.clear()
-                    preview.append(message.string("text"))
-                    emit(preview.toString())
-                }
+                "overview-delta" -> emit(message.overviewFrame())
                 "overview-ready" -> result = Overview(message.getValue("analysis").jsonObject)
             }
         }
@@ -444,7 +441,7 @@ internal class CoreReader(
 
     override suspend fun ask(
         question: String, track: Transcript, index: Int, history: List<Turn>,
-        overview: Overview?, emit: (String) -> Unit
+        overview: Overview?, emit: (ChatFrame) -> Unit
     ): Boolean {
         var finished = false
         val done = generate(track, {
@@ -462,7 +459,8 @@ internal class CoreReader(
             if (message.string("type") == "chat") {
                 val event = message.getValue("event").jsonObject
                 when (event.string("type")) {
-                    "token" -> emit(event.string("data"))
+                    "token", "reasoning", "tool-call", "tool-result", "notice", "stream-reset" ->
+                        emit(message.chatFrame(event))
                     "done" -> finished = true
                     "error" -> failure = event.toString()
                 }

@@ -2,7 +2,11 @@ package com.biliscript.reader
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -51,6 +55,66 @@ class ReadingStateTest {
                 onNodeWithTag("reader-tab").performClick()
                 onNodeWithTag("subtitle_cue_body_1").assertTextContains("Second", substring = true)
                 assertEquals(9.25, progress, 0.0)
+            }
+        }
+    }
+
+    private var calls = 0
+
+    private fun respond(url: String, body: ByteArray?): String? {
+        if (url != "https://service.test/v1/chat/completions") return null
+        val request = checkNotNull(body).decodeToString().asObject()
+        if (++calls == 1) {
+            check(request.getValue("tools").jsonArray.any {
+                it.jsonObject.getValue("function").jsonObject.string("name") == "read_transcript_range"
+            })
+            return """
+                data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"range-1","type":"function","function":{"name":"read_transcript_range","arguments":"{\"from\":0,\"to\":7}"}}]},"finish_reason":"tool_calls"}]}
+
+                data: [DONE]
+            """.trimIndent() + "\n\n"
+        }
+        val result = request.getValue("messages").jsonArray.last().jsonObject
+        check(result.string("role") == "tool" && result.string("content").isNotBlank())
+        return """
+            data: {"choices":[{"index":0,"delta":{"reasoning_content":"离线思考"},"finish_reason":null}]}
+
+            data: {"choices":[{"index":0,"delta":{"content":"依据原文"},"finish_reason":null}]}
+
+            data: {"choices":[{"index":0,"delta":{"content":"完整回答"},"finish_reason":"stop"}]}
+
+            data: [DONE]
+        """.trimIndent() + "\n\n"
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun readTranscriptAndRestoreFinalFrame() {
+        val replay = Replay(::asset, ::respond) { yield() }
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val reader = CoreReader(dispatcher, replay, ::installPlatform)
+            try {
+                val clip = runBlocking { reader.open() }
+                val reading = ReadingState(archive, clip, requestedTrack = "zh")
+                runDesktopComposeUiTest(width = 390, height = 844) {
+                    setContent { ReaderApp(reader, prepared = clip, reading = reading, copy = {}) }
+                    onNodeWithTag("example").performClick()
+                    waitUntil(timeoutMillis = 15000) {
+                        onAllNodesWithTag("answer-0").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    onNodeWithTag("answer-0").assertTextContains("依据原文完整回答", substring = true)
+                    onNodeWithTag("chat_thought_chain_toggle").performClick()
+                    onNodeWithText("离线思考", substring = true).assertExists()
+                }
+                val turn = ReadingState(archive, clip).notes(clip.tracks.first()).history.single()
+                assertFalse(turn.stopped)
+                assertEquals("依据原文完整回答", turn.answer)
+                assertEquals("离线思考", turn.thinking)
+                assertEquals("read_transcript_range", turn.toolSteps.single().name)
+                assertEquals("done", turn.toolSteps.single().status)
+                assertNotNull(turn.processElapsedMs)
+                assertEquals(2, calls)
+            } finally {
+                runBlocking { reader.close() }
             }
         }
     }
@@ -105,7 +169,7 @@ class ReadingStateTest {
         val complete = Overview("""{"summary":"完整","chapters":[{"from":0,"title":"开始","summary":"说明"}]}""".asObject())
         ReadingState(archive, video).notes(en).saveOverview(complete)
         DesktopSession {}.use { host ->
-            val chat = ChatState(host.reader, this, en, ReadingState(archive, video).notes(en))
+            val chat = ChatState(host.reader, this, en, ReadingState(archive, video).notes(en)) { 0L }
             chat.updateOverview(Overview("""{"summary":"","summaryFailed":true,"chapters":[]}""".asObject()))
             assertEquals(complete.analysis, chat.overview?.analysis)
             assertEquals(complete.analysis, ReadingState(archive, video).notes(en).overview?.analysis)
@@ -128,7 +192,7 @@ class ReadingStateTest {
             {"from":9,"to":12,"title":"前章","summary":"甲"},
             {"from":9,"to":15,"title":"后章","summary":"乙"}
         ]}""".asObject()).chapters.first()
-        ReadingState(archive, video).select(en, en.chapterIndex(first.seconds, first.end))
+        ReadingState(archive, video).select(en, en.chapterIndex(first))
         assertEquals(9.25, progress, 0.0)
     }
 
@@ -139,9 +203,9 @@ class ReadingStateTest {
         ]}""".asObject())
         val reading = ReadingState(archive, video)
         val (first, last) = result.chapters
-        reading.select(en, en.chapterIndex(first.seconds, first.end))
+        reading.select(en, en.chapterIndex(first))
         assertEquals(0.0, progress, 0.0)
-        reading.select(en, en.chapterIndex(last.seconds, last.end))
+        reading.select(en, en.chapterIndex(last))
         assertEquals(9.25, progress, 0.0)
         assertEquals(0, en.chapterIndex(8.0, 9.0))
     }

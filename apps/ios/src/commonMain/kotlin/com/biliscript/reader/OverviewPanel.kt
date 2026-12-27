@@ -30,15 +30,16 @@ internal fun ChatState.OverviewPanel(selected: Int, jump: (Int) -> Unit) {
         }
         summaryError?.let { Text(it, color = colors.warn) }
         if (summarizing) {
-            Text(preview.ifBlank { "正在生成概览…" }, color = colors.textSecondary)
+            val preview by frames.collectAsState()
+            Text(preview?.partialText.orEmpty().ifBlank { "正在生成概览…" }, color = colors.textSecondary)
         } else if (expanded && current != null) {
             if (current.incomplete) Text("部分内容未生成，可重新生成。", color = colors.warn)
             SelectionContainer { Text(current.summary, Modifier.testTag("summary-text")) }
             SpeechButton("summary", current.summary)
             current.chapters.forEachIndexed { i, chapter ->
-                TextButton(onClick = { jump(track.chapterIndex(chapter.seconds, chapter.end)) },
+                TextButton(onClick = { jump(track.chapterIndex(chapter)) },
                     modifier = Modifier.testTag("chapter-$i")) {
-                    Text("${formatTimestampSeconds(chapter.seconds)}  ${chapter.title}")
+                    Text("${formatTimestampSeconds(chapter.timeSec)}  ${chapter.title}")
                 }
                 if (chapter.summary.isNotBlank()) Text(chapter.summary,
                     style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)

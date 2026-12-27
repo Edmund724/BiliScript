@@ -162,7 +162,9 @@ internal class Replay(
         js.asyncFunction("__httpOpen") { args ->
             val url = (args[1] as String).asObject().string("url")
             val replay = fixture?.invoke(url, (args[2] as? UByteArray)?.asByteArray())
-            val reply = if (replay != null) {
+            val reply = if (replay?.startsWith("data: ") == true) {
+                Response(ArrayDeque(listOf(replay.encodeToByteArray())), ++replyNumber)
+            } else if (replay != null) {
                 jsonResponse(replay)
             } else if (url.startsWith("https://service.test/") && url.endsWith("/models")) {
                 check(url == generationModel().modelsUrl)

@@ -1,6 +1,10 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.MobileChatTurn
+import com.biliscript.mobile.chat.OverviewFrame
+import com.biliscript.mobile.reader.OverviewChapter
+import com.biliscript.mobile.reader.OverviewContent
 import com.biliscript.mobile.reader.ReaderCue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.StateFlow
@@ -25,12 +29,12 @@ internal data class Video(
 )
 internal typealias Turn = MobileChatTurn
 
-internal data class Chapter(val seconds: Double, val end: Double, val title: String, val summary: String)
-
-internal class Overview(val analysis: JsonObject) {
-    val summary = analysis.string("summary")
+internal class Overview(val analysis: JsonObject) : OverviewContent {
+    override val hasConclusion = analysis["hasConclusion"]?.jsonPrimitive?.boolean == true
+    override val communitySupplement = analysis["communitySupplement"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
+    override val summary = analysis.string("summary")
     private val entries = analysis.getValue("chapters").jsonArray
-    val chapters = entries.mapIndexed { index, item ->
+    override val chapters = entries.mapIndexed { index, item ->
         val chapter = item.jsonObject
         val start = chapter.getValue("from").jsonPrimitive.double
         // 章节允许重叠，仅在缺少结束时间时借用下一章起点。
@@ -39,12 +43,9 @@ internal class Overview(val analysis: JsonObject) {
             ?: Double.POSITIVE_INFINITY
         // 只有不足一秒的片尾章需要补足最后一秒。
         val limit = if (index == entries.lastIndex && end == start) start.toInt() + 1.0 else end
-        Chapter(
-            start, limit,
-            chapter.string("title"), chapter.string("summary")
-        )
+        OverviewChapter(chapter.string("title"), start, chapter.string("summary"), limit)
     }
-    val questions = analysis["questions"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
+    override val questions = analysis["questions"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
     val incomplete = analysis["summaryFailed"]?.jsonPrimitive?.boolean == true ||
         !analysis["failedRanges"]?.jsonArray.isNullOrEmpty() ||
         entries.any { it.jsonObject["missingSummary"]?.jsonPrimitive?.boolean == true }
@@ -52,6 +53,8 @@ internal class Overview(val analysis: JsonObject) {
 
 internal fun Transcript.indexAt(seconds: Double) =
     cues.indexOfLast { it.from <= seconds }.coerceAtLeast(0)
+
+internal fun Transcript.chapterIndex(chapter: OverviewChapter) = chapterIndex(chapter.timeSec, chapter.toSec ?: Double.POSITIVE_INFINITY)
 
 internal fun Transcript.chapterIndex(seconds: Double, end: Double = Double.POSITIVE_INFINITY): Int {
     // 章节时间只有整秒精度，优先匹配这一秒内开始的第一句。
@@ -97,10 +100,10 @@ internal interface Reader {
     suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile
     suspend fun parseWidgetPayload(kind: String, source: String): String
     suspend fun loadTrack(id: String): List<Cue>
-    suspend fun summarize(track: Transcript, emit: (String) -> Unit): Overview?
+    suspend fun summarize(track: Transcript, emit: (OverviewFrame) -> Unit): Overview?
     suspend fun ask(
         question: String, track: Transcript, index: Int, history: List<Turn> = emptyList(),
-        overview: Overview? = null, emit: (String) -> Unit
+        overview: Overview? = null, emit: (ChatFrame) -> Unit
     ): Boolean
     fun stop()
 }
