@@ -3,7 +3,7 @@ import SQLite3
 import Foundation
 
 // 只有主应用记录本机历史。直接分享和扩展内的临时对话不创建历史。
-final class Library: NSObject, VideoArchive, VideoCachePort {
+final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex {
     private(set) var videos: [LibraryItem] = []
     var error: String?
     private var database: OpaquePointer?
@@ -278,6 +278,30 @@ final class Library: NSObject, VideoArchive, VideoCachePort {
             return true
         } catch {
             return false
+        }
+    }
+
+    func clipsMatchingOverview(keyword: String) -> [String]? {
+        guard !keyword.isEmpty else { return [] }
+        do {
+            var matches = Set<String>()
+            // SQLite 内置 lower 只覆盖 ASCII。逐条匹配各字幕轨，避免将长总结常驻书架。
+            try execute("""
+                SELECT clip, CASE
+                    WHEN NOT json_valid(body) THEN NULL
+                    WHEN json_type(body, '$.summary') = 'text' THEN json_extract(body, '$.summary')
+                END FROM overviews
+                """) { statement in
+                guard sqlite3_column_type(statement, 1) == SQLITE_TEXT,
+                      let clip = sqlite3_column_text(statement, 0),
+                      let summary = sqlite3_column_text(statement, 1) else { return }
+                if String(cString: summary).range(of: keyword, options: [.caseInsensitive, .literal]) != nil {
+                    matches.insert(String(cString: clip))
+                }
+            }
+            return Array(matches)
+        } catch {
+            return nil
         }
     }
 

@@ -113,6 +113,7 @@ class HomeRenderingTest {
             sample.copy(clipKey = "clip-$index", coverUrl = "https://i0.hdslb.com/bfs/archive/$index.jpg")
         }
         val loading = mutableSetOf<String>()
+        var bookshelf by mutableStateOf(false)
         runDesktopComposeUiTest(width = 390, height = 844) {
             setContent {
                 SampleTheme(ReaderThemeMode.LIGHT) {
@@ -120,7 +121,7 @@ class HomeRenderingTest {
                         videoInput = "", onVideoInputChange = {}, openingSource = null, errorMessage = null,
                         onSubmitInput = {}, onPasteClipboard = null, history = records, historyKeyword = "",
                         onHistoryKeywordChange = {}, onOpenHistoryItem = { _, _ -> },
-                        isBookshelfView = false, onToggleBookshelfView = {},
+                        isBookshelfView = bookshelf, onToggleBookshelfView = { bookshelf = it },
                         coverBitmap = { url ->
                             DisposableEffect(url) {
                                 loading.add(url)
@@ -141,12 +142,49 @@ class HomeRenderingTest {
             onNodeWithTag("home_history_list").performSemanticsAction(SemanticsActions.ScrollBy) {
                 assertTrue(it(0f, 1_600f))
             }
-            onNodeWithTag("home_history_item_clip-0").assertIsNotDisplayed()
+            captureHome("grouped-390-middle")
             runOnIdle {
                 assertTrue(first !in loading)
                 assertTrue(loading.isNotEmpty())
                 assertTrue(records.last().coverUrl !in loading)
             }
+            onNodeWithTag("home_history_item_clip-0").assertDoesNotExist()
+            onNodeWithTag("home_history_item_clip-79").assertDoesNotExist()
+            onNodeWithTag("home_history_list").performScrollToKey("clip-40")
+            onNodeWithTag("home_history_item_clip-40").assertIsDisplayed()
+            runOnIdle { bookshelf = true }
+            onNodeWithTag("home_history_item_clip-40").assertIsDisplayed()
+            runOnIdle { bookshelf = false }
+            onNodeWithTag("home_history_item_clip-40").assertIsDisplayed()
+        }
+    }
+
+    @Test fun shortGroupedRowsRetainTheSharedCardInEveryPalette() {
+        runDesktopComposeUiTest(width = 390, height = 844) {
+            var mode by mutableStateOf(ReaderThemeMode.LIGHT)
+            var palette by mutableStateOf(ReaderPalette.FLYME)
+            val third = sample.copy(clipKey = "third", title = "溪流与山间的候鸟", author = "四月的风")
+            setContent {
+                SampleTheme(mode, palette, 100) {
+                    CompanionTabContent(
+                        videoInput = "", onVideoInputChange = {}, openingSource = null, errorMessage = null,
+                        onSubmitInput = {}, onPasteClipboard = {}, history = listOf(sample, other, third),
+                        historyKeyword = "", onHistoryKeywordChange = {}, onOpenHistoryItem = { _, _ -> },
+                        isBookshelfView = false, onToggleBookshelfView = {}, onOpenSample = {},
+                        libraryActions = LibraryActions({}, {}, {}), availableGroups = ShelfGroup.entries,
+                        onGroupChange = {}
+                    )
+                }
+            }
+            onNodeWithTag("home_history_item_first").assertIsDisplayed()
+            onNodeWithTag("home_history_item_third").assertIsDisplayed()
+            captureHome("grouped-390-flyme-light")
+            runOnIdle { mode = ReaderThemeMode.DARK }
+            captureHome("grouped-390-flyme-dark")
+            runOnIdle { palette = ReaderPalette.EDITORIAL }
+            captureHome("grouped-390-editorial-dark")
+            runOnIdle { mode = ReaderThemeMode.LIGHT }
+            captureHome("grouped-390-editorial-light")
         }
     }
 
@@ -155,6 +193,8 @@ class HomeRenderingTest {
             var first by mutableStateOf(sample)
             var group by mutableStateOf(ShelfGroup.RECENT)
             var query by mutableStateOf("")
+            var matches by mutableStateOf(emptySet<String>())
+            var bookshelf by mutableStateOf(true)
             var opened: Pair<String, ShelfGroup>? = null
             var deleted = ""
             var busy by mutableStateOf<OpeningSource?>(null)
@@ -176,9 +216,10 @@ class HomeRenderingTest {
                         historyKeyword = query,
                         onHistoryKeywordChange = { query = it },
                         onOpenHistoryItem = { item, selected -> opened = item.clipKey to selected },
-                        isBookshelfView = true,
-                        onToggleBookshelfView = {},
+                        isBookshelfView = bookshelf,
+                        onToggleBookshelfView = { bookshelf = it },
                         libraryActions = actions,
+                        matchingOverviewKeys = matches,
                         onOpenSample = {},
                         tags = libraryTags,
                         group = group,
@@ -192,6 +233,14 @@ class HomeRenderingTest {
             onNodeWithTag("shelf-search").performTextInput("迁徙")
             onNodeWithTag("home_history_item_second").assertDoesNotExist()
             onNodeWithTag("home_history_item_first").assertIsDisplayed()
+            onNodeWithTag("shelf-search").performTextReplacement("bv1aa1111111")
+            onNodeWithTag("home_history_item_first").assertIsDisplayed()
+            onNodeWithTag("home_history_item_second").assertDoesNotExist()
+            onNodeWithTag("shelf-search").performTextReplacement("完整总结中的文字")
+            onNodeWithTag("home_history_empty_filtered").assertIsDisplayed()
+            runOnIdle { matches = setOf(other.clipKey) }
+            onNodeWithTag("home_history_item_second").assertIsDisplayed()
+            onNodeWithTag("home_history_item_first").assertDoesNotExist()
             onNodeWithContentDescription("退出搜索").performClick()
             onNodeWithTag("shelf_more_first").performClick()
             onNodeWithTag("shelf_favorite_first").performClick()
@@ -199,6 +248,8 @@ class HomeRenderingTest {
             onNodeWithText("从最近移除").performClick()
             onNodeWithTag("home_history_item_first").assertDoesNotExist()
             onNodeWithTag("shelf_group_favorites").performClick()
+            onNodeWithTag("home_view_mode_toggle").performClick()
+            onNodeWithTag("home_history_grouped_list").assertIsDisplayed()
             onNodeWithTag("home_history_item_first").performClick()
             runOnIdle {
                 assertEquals(sample.clipKey to ShelfGroup.FAVORITES, opened)
@@ -208,7 +259,7 @@ class HomeRenderingTest {
             onNodeWithTag("shelf_more_first").assertIsNotEnabled()
             onNodeWithTag("video-link").assertIsNotEnabled()
             runOnIdle { busy = null }
-            onNodeWithTag("shelf_more_first").performClick()
+            onNodeWithTag("home_history_item_first").performTouchInput { longClick() }
             onNodeWithText("从最近移除").assertDoesNotExist()
             onNodeWithText("删除").performClick()
             onNodeWithText("转写字幕和对话将一起删除", substring = true).assertIsDisplayed()
