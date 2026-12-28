@@ -606,7 +606,7 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
-    func testShareQuoteCardForSelectedBilingualCues() {
+    private func previewQuoteCard() {
         app.launchArguments = ["-OfflineSample"]
         app.launch()
         element("subtitle_cue_body_1").press(forDuration: 1.0)
@@ -614,13 +614,29 @@ final class ReaderTests: XCTestCase {
         element("subtitle_action_quote_card").tap()
         _ = element("quote_card_preview_image")
         XCTAssertTrue(element("quote_card_save_as_button").isEnabled)
+    }
+
+    @MainActor
+    func testShareQuoteCardForSelectedBilingualCues() {
+        previewQuoteCard()
         capture("金句卡预览")
         element("quote_card_share_button").tap()
-        let save = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label == %@ OR label == %@", "Save to Files", "存储到“文件”")
+        // 图片和文本的首屏操作列表不同，核对系统实际收到的文件与类型。
+        XCTAssertTrue(element("LP.CaptionBar.TopCaption").label.contains("quote-0-00"))
+        XCTAssertTrue(element("LP.CaptionBar.BottomCaption").label.localizedCaseInsensitiveContains("PNG"))
+        capture("系统分享金句卡")
+    }
+
+    @MainActor
+    func testSaveQuoteCardOpensDocumentPicker() {
+        previewQuoteCard()
+        element("quote_card_save_as_button").tap()
+        let save = app.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Save", "存储", "保存"])
         ).firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 15))
-        capture("系统分享金句卡")
+        XCTAssertTrue(save.isHittable)
+        capture("另存为金句卡")
     }
 
     @MainActor
