@@ -44,7 +44,8 @@ internal fun AppleProviderForm(
     var seed by remember { mutableStateOf(current?.draft(family) ?: presets.first { it.id == initialPresetId }.newDraft(ids, family)) }
     var form by remember { mutableStateOf(seed) }
     var language by remember { mutableStateOf(recognitionLanguage) }
-    var guard by remember { mutableStateOf(current?.enableCostGuard == true) }
+    val initialGuard = chat && saved.enableCostGuard
+    var guard by remember { mutableStateOf(initialGuard) }
     var preferred by remember { mutableStateOf(current?.name) }
     val selected = preferred?.takeIf { it in form.models } ?: form.models.firstOrNull()
     val tencent = form.type == "tencent-asr"
@@ -156,7 +157,7 @@ internal fun AppleProviderForm(
             try {
                 editor.checkProvider(model, family, references)
                 if (draft == form && input.replacementKey == credentials.value() && input.enableCostGuard == guard) {
-                    val savedModel = vault.saveModel(input)
+                    val savedModel = vault.saveModel(input, updateCostGuard = guard != initialGuard)
                     if (savedModel && recognition) onLanguageSaved(language)
                     commit(savedModel)
                 }
@@ -175,7 +176,7 @@ internal fun AppleProviderForm(
         draft = form, initialDraft = seed,
         status = ProviderEditorStatus(
             loading = false, loadError = null, isEditing = current != null,
-            isDirty = form != seed || !credentials.empty || guard != (current?.enableCostGuard == true),
+            isDirty = form != seed || !credentials.empty || guard != initialGuard,
             hasSavedKey = if (deepSeek) deepSeekAvailable else mayReuse, isTencent = tencent,
             baseUrlError = endpointError.takeIf { form.baseUrl.isNotBlank() },
             baseUrlChangedWithSavedKey = changedAddress && hasKey,
@@ -230,7 +231,7 @@ internal fun AppleProviderForm(
                     )
                 }
             }
-            if (chat) CostGuardSettings(guard, { guard = it }, !busy, "高费用任务开始前确认", "model-cost-guard")
+            if (chat) CostGuardSettings(guard, { guard = it }, !busy, "所有模型的高费用任务开始前确认", "model-cost-guard")
             if (recognition) {
                 SettingsGroupCard(title = "转写策略") {
                     SettingsSegmentedField(

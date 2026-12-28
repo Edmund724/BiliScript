@@ -23,6 +23,7 @@
 		B10000000000000000000011 /* ModelSettings.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014; };
 		B10000000000000000000012 /* ModelSettings.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014; };
 		B10000000000000000000001 /* BiliScriptApp.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001; };
+		B10000000000000000000055 /* VideoConversationTests.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000055; };
 		B10000000000000000000002 /* ReaderTests.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002; };
 		B10000000000000000000003 /* sample */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003; };
 		B10000000000000000000004 /* VideoLink.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000008; };
@@ -35,6 +36,9 @@
 		B10000000000000000000027 /* DeviceCredentialReceiver.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000023; };
 		B10000000000000000000028 /* DeviceTaskActivity.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000024; };
 		B10000000000000000000029 /* ConfigurationCommit.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000025; };
+		B10000000000000000000056 /* ModelSettings.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014; };
+		B10000000000000000000057 /* DeviceShortcuts.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000057; };
+		B10000000000000000000058 /* TranscriptionCacheLimitTests.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000058; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -74,6 +78,8 @@
 		F10000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelSettings.swift; sourceTree = "<group>"; };
 		F10000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Deployment.xcconfig; sourceTree = "<group>"; };
 		F10000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiliScriptApp.swift; sourceTree = "<group>"; };
+		F10000000000000000000058 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionCacheLimitTests.swift; sourceTree = "<group>"; };
+		F10000000000000000000055 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoConversationTests.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTests.swift; sourceTree = "<group>"; };
 		F10000000000000000000020 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F10000000000000000000019 = {isa = PBXFileReference; lastKnownFileType = folder; name = "compose-resources"; path = "../build/compose-resources"; sourceTree = "<group>"; };
@@ -89,6 +95,7 @@
 		F10000000000000000000021 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceConfigurationVault.swift; sourceTree = "<group>"; };
 		F10000000000000000000022 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferEnvelope.swift; sourceTree = "<group>"; };
 		F10000000000000000000023 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceCredentialReceiver.swift; sourceTree = "<group>"; };
+		F10000000000000000000057 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceShortcuts.swift; sourceTree = "<group>"; };
 		F10000000000000000000024 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceTaskActivity.swift; sourceTree = "<group>"; };
 		F10000000000000000000025 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationCommit.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -106,6 +113,8 @@
 				F10000000000000000000018,
 				F10000000000000000000001,
 				F10000000000000000000002,
+				F10000000000000000000055,
+				F10000000000000000000058,
 				F10000000000000000000003,
 				F10000000000000000000020,
 				F10000000000000000000019,
@@ -120,6 +129,7 @@
 				F10000000000000000000015,
 				F10000000000000000000023,
 				F10000000000000000000024,
+				F10000000000000000000057,
 				F10000000000000000000025,
 				F10000000000000000000022,
 				F10000000000000000000021,
@@ -225,9 +235,9 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		B40000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000001, B10000000000000000000004, B10000000000000000000008, B10000000000000000000011, B10000000000000000000014, B10000000000000000000018, B10000000000000000000025, B10000000000000000000026, B10000000000000000000027, B10000000000000000000028, B10000000000000000000029,); runOnlyForDeploymentPostprocessing = 0; };
+		B40000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000001, B10000000000000000000004, B10000000000000000000008, B10000000000000000000011, B10000000000000000000014, B10000000000000000000018, B10000000000000000000025, B10000000000000000000026, B10000000000000000000027, B10000000000000000000028, B10000000000000000000029, B10000000000000000000057,); runOnlyForDeploymentPostprocessing = 0; };
 		B40000000000000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000005, B10000000000000000000006, B10000000000000000000009, B10000000000000000000012, B10000000000000000000015, B10000000000000000000019,); runOnlyForDeploymentPostprocessing = 0; };
-		B40000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000002, B10000000000000000000013, B10000000000000000000020, B10000000000000000000021,); runOnlyForDeploymentPostprocessing = 0; };
+		B40000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000002, B10000000000000000000055, B10000000000000000000056, B10000000000000000000058, B10000000000000000000013, B10000000000000000000020, B10000000000000000000021,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */

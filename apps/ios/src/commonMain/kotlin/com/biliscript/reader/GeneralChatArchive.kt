@@ -46,21 +46,33 @@ internal suspend fun CoreReader.loadGeneral(id: String): TurnHistory? {
     return if (result == "null") null else Json.parseToJsonElement(result).jsonArray.generalTurns()
 }
 
-internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory) {
+internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory): Set<String> {
     require(id.isNotBlank() && turns.isNotEmpty())
     // 等待最后的流式增量后，成对调用 begin/finish，避免将会话锁带出本次 worker 求值。
-    generalHistory(buildJsonObject {
+    val removed = generalHistory(buildJsonObject {
         put("id", id)
         put("messages", turns.generalMessages(id))
+        put("limit", chatHistoryLimit)
     }, """
+        const {storage} = biliscriptCore;
+        const config = await storage.get("local", "androidConfig");
+        await storage.set("local", "androidConfig", {
+            ...config, settings: {...config?.settings, chatHistoryMaxCount:input.limit}
+        });
+        const prefix = biliscriptCore.conversationPrefix(key);
+        const keys = () => storage.listKeys("user-asset", prefix);
+        const before = input.limit > 0 ? await keys() : [];
         const assistant = input.messages.pop();
         await history.begin({
             kind:"chat", requestId:__winterUuid(), clipKey:key,
             conversationId:input.id, messages:input.messages
         }, {isVideoContext:false});
         await history.finish(key, "chat", assistant);
-        return "saved";
+        if (before.length < input.limit || !before.length) return "[]";
+        const remaining = new Set(await keys());
+        return JSON.stringify(before.filter(k => !remaining.has(k)).map(k => k.slice(prefix.length)));
     """)
+    return Json.decodeFromString<Set<String>>(removed)
 }
 
 internal suspend fun CoreReader.deleteGeneral(id: String) {

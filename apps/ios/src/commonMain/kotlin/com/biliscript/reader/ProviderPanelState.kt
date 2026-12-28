@@ -74,9 +74,7 @@ internal open class ProviderPanelState(
 
     fun setCostGuard(enabled: Boolean) {
         check(family == ProviderFamily.AI)
-        val current = saved.current ?: return
-        val input = current.draft().input(saved.selected, current.name, "", enabled)
-        refresh(vault.saveModel(input))
+        refresh(vault.setCostGuard(enabled))
     }
 
     fun selectRecognition(id: String) {
@@ -91,10 +89,9 @@ internal fun ProviderPanel(state: ProviderPanelState, language: String, onLangua
     val profile = state.saved.current
     when (state.family) {
         ProviderFamily.AI -> AiProvidersSettingsPanel(
-            settings = MobileSettings(enableCostGuard = profile?.enableCostGuard == true),
+            settings = MobileSettings(enableCostGuard = state.saved.enableCostGuard),
             aiProviders = state.providers, aiPresets = state.presets, providerActions = state.actions,
-            onCostGuardChange = state::setCostGuard, costGuardEnabled = profile != null,
-            costGuardTitle = if (profile == null) "请先选择可用模型" else profile.providerName + " · 高费用任务开始前确认"
+            onCostGuardChange = state::setCostGuard
         )
         ProviderFamily.ASR -> SubtitleRecognitionSettingsPanel(
             settings = MobileSettings(options = state.options, asrLanguage = language),

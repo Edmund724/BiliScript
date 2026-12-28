@@ -62,12 +62,14 @@ private fun PublishBeforeDeactivation(publish: () -> Unit) {
 @Composable
 internal fun AppleWindow(
     entry: VideoEntry, mainApp: Boolean, choices: AppleChatChoices, subtitles: SubtitlePreferences,
-    exportCard: suspend (String, ByteArray, QuoteCardAction) -> Unit, content: @Composable BoxScope.() -> Unit
+    exportCard: suspend (String, ByteArray, QuoteCardAction) -> Unit, notice: (String) -> Unit,
+    content: @Composable BoxScope.() -> Unit
 ) {
     val host = LocalUIViewController.current
     val picker = remember(host, mainApp) { if (mainApp) AppleAttachmentPicker(host) else null }
     CompositionLocalProvider(
         LocalAppleChatChoices provides choices,
+        LocalReaderNotice provides notice,
         LocalQuoteCardExport provides exportCard,
         LocalSubtitlePreferences provides subtitles,
         LocalAttachmentPicker provides picker,

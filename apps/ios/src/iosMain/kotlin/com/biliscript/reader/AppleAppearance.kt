@@ -82,11 +82,14 @@ internal fun AppleSettings(
     val mainApp = archive != null
     var selected by remember { mutableStateOf<SettingsSection?>(null) }
     val configuration = (entry as? ConfigurationEntry)?.takeIf { mainApp }
+    val scope = rememberCoroutineScope()
+    val transfer = remember(configuration, scope) { configuration?.let { TransferState(it, scope) } }
     val search = (entry as? SearchEntry)?.takeIf { mainApp }
     val entries = remember(mainApp) {
         if (mainApp) settingsResources.entries
         else settingsResources.entries.filterNot {
-            it.item.id.startsWith("subtitle.") || it.item.id in setOf("tts.platform", "tts.addProvider", "storage.clearCache")
+            it.item.id.startsWith("subtitle.") || it.item.id.startsWith("storage.") ||
+                it.item.id in setOf("tts.platform", "tts.addProvider")
         }
     }
     val sections = remember(mainApp, configuration, search) {
@@ -115,8 +118,10 @@ internal fun AppleSettings(
         activeSection = selected,
         onSectionChange = { selected = it },
         onBack = onClose,
+        backHandler = { nested, close -> AppleBack(true, if (nested) close else onClose) },
         availableSections = sections,
         searchEntries = entries,
+        paneLayout = { section -> transferPaneLayout(section, transfer?.step) },
         sectionSubtitles = mapOf(
             SettingsSection.SUBTITLE_RECOGNITION to "语音转写",
             SettingsSection.APPEARANCE to "主题 · 字体 · 朗读",
@@ -131,16 +136,19 @@ internal fun AppleSettings(
             SettingsSection.APPEARANCE -> appearance.Controls()
             SettingsSection.OVERVIEW_CHAT -> AppleSearchSettings(checkNotNull(search), onChanged) { panel ->
                 AppleOverviewSettings(panel, onChanged)
+                (entry as? TaskEntry)?.takeIf { mainApp }?.let {
+                    AppleTaskAlerts(it.taskHost(), revision)
+                }
             }
             SettingsSection.SUBTITLE -> AppleSubtitleSettings(entry, onChanged)
             SettingsSection.STORAGE -> {
-                if (archive is VideoCachePort) AppleVideoCache(archive, transcribing)
+                if (archive is VideoCachePort) AppleVideoCache(archive, transcribing, onChanged)
                 AppleBackup(checkNotNull(configuration), writeDocument) {
                     appearance.refresh()
                     onChanged()
                 }
             }
-            SettingsSection.TRANSFER -> AppleTransfer(checkNotNull(configuration), onChanged)
+            SettingsSection.TRANSFER -> AppleTransfer(checkNotNull(transfer), onChanged)
             SettingsSection.ABOUT -> AppleAbout()
         }
     }

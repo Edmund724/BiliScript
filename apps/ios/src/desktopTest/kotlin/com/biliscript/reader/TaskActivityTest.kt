@@ -8,12 +8,12 @@ class TaskActivityTest {
     private val video = TaskTarget(TaskKind.VIDEO_CHAT, "bilibili|BV1AbCdEfGhI|1337", "ai-zh")
     private val general = TaskTarget(TaskKind.GENERAL_CHAT, UUID.randomUUID().toString())
 
-    private class Time(val expire: () -> Unit) : TaskTime {
+    internal class Time(val expire: () -> Unit) : TaskTime {
         var ends = 0
         override fun endTime() { ends++ }
     }
 
-    private class Device : TaskSystem {
+    internal class Device : TaskSystem {
         override var inBackground = false
         override var nowSeconds = 1_800_000_000.0
         override var alertRecords: String? = null
@@ -138,6 +138,24 @@ class TaskActivityTest {
         reopened.observeTap { fail() }
         reopened.handleTap(token)
         assertTrue(device.authorizations.isEmpty())
+    }
+
+    @Test fun deletingOnlyOneVideoChatKeepsTheOverviewAndOtherLanguageAlerts() {
+        val device = Device()
+        device.enable()
+        val english = TaskTarget(TaskKind.VIDEO_CHAT, "part", "en")
+        val removed = device.deliver(english)
+        val chinese = device.deliver(english.copy(track = "zh"))
+        val summary = device.deliver(english.copy(kind = TaskKind.OVERVIEW))
+        device.inBackground = false
+        val pending = device.host.beginTask { fail() }
+        device.inBackground = true
+        pending.finish(TaskOutcome.DONE, english)
+        device.host.forgetVideoChat("part", "en")
+        device.authorizations.removeFirst()(true)
+        assertTrue(device.posts.isEmpty())
+        assertFalse(removed in device.notifications)
+        assertEquals(setOf(chinese, summary), device.notifications.keys)
     }
 
     @Test fun deletingVideoRevokesEveryTrackButRetainsAnUnrelatedFailedConversation() {

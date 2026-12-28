@@ -25,6 +25,8 @@ import kotlin.uuid.Uuid
 internal class AppleAttachmentPicker(host: UIViewController) : AttachmentPicker {
     private val delegate = PickerDelegate(host)
 
+    override suspend fun <T> withTextReader(block: suspend Reader.() -> T) = appleConfiguration(block)
+
     override val decode: ChatImageDecoder = { url, edge ->
         runCatching { attachmentPreview(url, edge) }.getOrNull()
     }

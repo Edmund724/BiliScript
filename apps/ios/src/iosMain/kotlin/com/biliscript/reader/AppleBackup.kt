@@ -32,8 +32,8 @@ internal fun AppleBackup(
                 operation()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                feedback = failure to true
+            } catch (e: Exception) {
+                feedback = ((e as? UnsupportedSearchOnlyBackup)?.message ?: failure) to true
             } finally {
                 busy = false
             }
@@ -79,7 +79,7 @@ internal fun AppleBackup(
                 val error = review.vault.saveConfiguration(review.preview.update)
                 if (error != null) feedback = error to true
                 else {
-                    feedback = "已导入所确认的设置。" to false
+                    feedback = review.preview.successMessage to false
                     onApplied()
                 }
             }

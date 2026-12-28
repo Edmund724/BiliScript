@@ -31,16 +31,15 @@ import com.biliscript.android.ui.navigation.SettingsRoute
 import com.biliscript.mobile.settings.AiProvidersSettingsPanel
 import com.biliscript.mobile.settings.OverviewChatSettingsPanel
 import com.biliscript.mobile.settings.ProviderActions
-import com.biliscript.mobile.settings.SettingsPaneLayout
 import com.biliscript.mobile.settings.SettingsSearchPlatform
 import com.biliscript.mobile.settings.SettingsSection
 import com.biliscript.mobile.settings.SettingsWorkspace
 import com.biliscript.mobile.settings.StorageAccountSettingsPanel
 import com.biliscript.mobile.settings.SubtitleRecognitionSettingsPanel
 import com.biliscript.mobile.settings.SubtitleSettingsPanel
-import com.biliscript.mobile.settings.TransferStep
 import com.biliscript.mobile.settings.deriveSettingsSectionStatuses
 import com.biliscript.mobile.settings.resolveSettingsSearchEntries
+import com.biliscript.mobile.settings.transferPaneLayout
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -289,14 +288,7 @@ internal fun SettingsScreen(
         searchEntries = searchEntries,
         saveFeedback = saveFeedback,
         backHandler = { enabled, handle -> BackHandler(enabled, onBack = handle) },
-        paneLayout = { section ->
-            when {
-                section != SettingsSection.TRANSFER -> SettingsPaneLayout.SCROLL
-                transfer.scanning -> SettingsPaneLayout.FIXED
-                transfer.step is TransferStep.Idle -> SettingsPaneLayout.CENTERED
-                else -> SettingsPaneLayout.SCROLL
-            }
-        }
+        paneLayout = { section -> transferPaneLayout(section, transfer.step) }
     ) { section ->
         when (section) {
             SettingsSection.AI_PROVIDERS -> AiProvidersSettingsPanel(

@@ -2,6 +2,7 @@
 
 package com.biliscript.reader
 
+import com.biliscript.mobile.chat.DictationNotice
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
@@ -106,7 +107,7 @@ class AppleRecognitionTest {
                 val target = commands.prepare(null)
                 assertFalse(target.confirmed)
                 assertTrue(target.notice.contains("speech.test"))
-                assertTrue(runCatching { commands.confirm("another") }.exceptionOrNull() is com.biliscript.mobile.chat.DictationNotice)
+                assertTrue(runCatching { commands.confirm("another") }.exceptionOrNull() is DictationNotice)
                 commands.confirm(target.key)
                 assertTrue(commands.prepare(target.key).confirmed)
                 val pcm = ByteArray(32_000)
@@ -119,6 +120,41 @@ class AppleRecognitionTest {
             } finally {
                 reader.close()
             }
+        }
+    }
+
+    @Test fun losingTheSelectedDeepSeekKeyStopsDictationBeforeReusingEarlierBcutConsent() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val automatic = RecognitionSnapshot(null)
+            val commands = DictationCommands(host.reader, automatic)
+            val bcut = commands.prepare(null)
+            assertFalse(bcut.confirmed)
+            assertTrue(bcut.notice.contains("必剪"))
+            commands.confirm(bcut.key)
+            assertTrue(commands.prepare(bcut.key).confirmed)
+            RecognitionRoutes(automatic, bcut.key, hmac)
+
+            val selected = account("deepseek-asr", DEEPSEEK_BASE, "", "")
+            val ai = account("openai", DEEPSEEK_BASE, "model", "device-secret", "deepseek")
+            val automaticWithAi = RecognitionSnapshot(null, listOf(ai))
+            val suggested = DictationCommands(host.reader, automaticWithAi).prepare(bcut.key)
+            assertFalse(suggested.confirmed)
+            assertTrue(suggested.notice.contains("DeepSeek"))
+            RecognitionRoutes(automaticWithAi, suggested.key, hmac)
+
+            val active = RecognitionSnapshot(selected, listOf(ai))
+            val deepSeek = DictationCommands(host.reader, active).prepare(bcut.key)
+            assertFalse(deepSeek.confirmed)
+            assertTrue(deepSeek.notice.contains("DeepSeek"))
+            RecognitionRoutes(active, deepSeek.key, hmac)
+
+            val revoked = RecognitionSnapshot(selected)
+            assertFalse(active.matches(revoked))
+            assertThrows(IllegalArgumentException::class.java) { RecognitionRoutes(revoked, bcut.key, hmac) }
+            assertThrows(IllegalArgumentException::class.java) { RecognitionRoutes(revoked, deepSeek.key, hmac) }
+            val attempt = runCatching { DictationCommands(host.reader, revoked).prepare(bcut.key) }
+            val warning = attempt.exceptionOrNull() as? DictationNotice
+            assertTrue(attempt.getOrNull()?.notice, warning?.text?.contains("字幕识别") == true)
         }
     }
 

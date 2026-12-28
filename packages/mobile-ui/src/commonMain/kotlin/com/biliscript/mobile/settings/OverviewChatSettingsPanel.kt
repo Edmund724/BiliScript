@@ -18,6 +18,27 @@ import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliSegmentOption
 
+internal enum class VideoOpenMode(val label: String) {
+    READER("应用内"), COPY("复制字幕"), SHARE("发给 AI")
+}
+
+@Composable
+internal fun VideoOpeningCard(
+    mode: VideoOpenMode, select: (VideoOpenMode) -> Unit, shareOptions: (@Composable () -> Unit)? = null
+) {
+    SettingsGroupCard(title = "打开视频") {
+        SettingsSegmentedField(
+            title = "视频打开方式",
+            options = VideoOpenMode.entries.map { BiliSegmentOption(it, it.label) },
+            selected = mode,
+            onSelect = select,
+            testTag = "settings_video_open_mode_segment",
+            searchKey = "overview.videoOpenMode"
+        )
+        if (mode == VideoOpenMode.SHARE) shareOptions?.invoke()
+    }
+}
+
 @Composable
 internal fun OverviewChatSettingsPanel(
     settings: MobileSettings,

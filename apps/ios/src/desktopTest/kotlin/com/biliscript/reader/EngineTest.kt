@@ -303,9 +303,12 @@ class EngineTest {
                     val clip = reader.open()
                     assertFalse(reader.configured)
                     assertEquals(69, clip.tracks.first().cues.size)
+                    assertTrue(clip.tracks.first().timestampsReliable)
                     val english = clip.tracks.single { it.code == replay.englishId }
                     assertTrue(english.cues.isEmpty())
-                    val loaded = english.copy(cues = reader.loadTrack(english.code))
+                    assertFalse(english.timestampsReliable)
+                    val loaded = reader.loadTrack(english)
+                    assertTrue(loaded.timestampsReliable)
                     assertEquals(51, loaded.cues.size)
                     assertTrue(clip.summaryText(loaded).contains("EN-5"))
                     assertTrue(replay.idle)

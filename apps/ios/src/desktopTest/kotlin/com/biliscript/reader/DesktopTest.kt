@@ -719,8 +719,9 @@ class DesktopTest {
             runDesktopComposeUiTest(width = 390, height = 844) {
                 var file by mutableStateOf<ReaderFile?>(null)
                 setContent {
-                    ReaderApp(host.reader, copy = {}, export = { track, format ->
-                        file = host.reader.subtitleFile(track, format)
+                    ReaderApp(host.reader, copy = {}, export = SubtitleExport(host.reader::subtitleFile) { prepared, save ->
+                        assertFalse(save)
+                        file = prepared
                     })
                 }
                 waitFor("subtitle_translation_toggle")
@@ -731,6 +732,8 @@ class DesktopTest {
                 onNodeWithTag("reader-actions").performClick()
                 onNodeWithTag("export").performClick()
                 onNodeWithTag("export-vtt").performClick().assertIsSelected()
+                waitFor("subtitle_export_filename")
+                onNodeWithTag("subtitle_export_filename").assertTextContains(".vtt", substring = true)
                 runOnIdle { assertNull(file) }
                 onNodeWithTag("subtitle_export_share_button").performClick()
                 waitUntil(timeoutMillis = 15_000) { file != null }

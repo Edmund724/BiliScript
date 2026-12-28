@@ -27,12 +27,18 @@ internal class EditorDevice(var saved: SavedModels) : ModelVault {
             input.models, input.enabled, input.requiresKey, input.supportsTimestamps
         )
     }
-    override fun saveModel(input: ModelInput): Boolean {
+    override fun saveModel(input: ModelInput, updateCostGuard: Boolean): Boolean {
         val rows = saved.items.toMutableList()
         val next = previewModel(input)
         val index = if (input.position == -1) rows.size else input.position
         if (index == rows.size) rows.add(next) else rows[index] = next
-        saved = SavedModels(rows, index, saved.references, saved.search, saved.chatThinkingLevel)
+        saved = SavedModels(rows, index, saved.references, saved.search, saved.chatThinkingLevel,
+            saved.automaticRecognition, if (updateCostGuard) input.enableCostGuard else saved.enableCostGuard)
+        return true
+    }
+    override fun setCostGuard(enabled: Boolean): Boolean {
+        saved = SavedModels(saved.items, saved.selected, saved.references, saved.search, saved.chatThinkingLevel,
+            saved.automaticRecognition, enabled)
         return true
     }
     override fun setModelEnabled(providerId: String, enabled: Boolean): Boolean {
@@ -41,12 +47,14 @@ internal class EditorDevice(var saved: SavedModels) : ModelVault {
         val rows = saved.items.toMutableList()
         rows[index] = previewModel(row.draft().copy(enabled = enabled).input(index, row.name, "", row.enableCostGuard))
         val selected = if (index == saved.selected && !enabled) -1 else saved.selected
-        saved = SavedModels(rows, selected, saved.references, saved.search, saved.chatThinkingLevel, saved.automaticRecognition)
+        saved = SavedModels(rows, selected, saved.references, saved.search, saved.chatThinkingLevel,
+            saved.automaticRecognition, saved.enableCostGuard)
         return true
     }
     override fun selectModel(position: Int): Boolean {
         if (position != -1 && saved.items.getOrNull(position)?.enabled != true) return false
-        saved = SavedModels(saved.items, position, saved.references, saved.search, saved.chatThinkingLevel, position == -1)
+        saved = SavedModels(saved.items, position, saved.references, saved.search, saved.chatThinkingLevel,
+            position == -1, saved.enableCostGuard)
         return true
     }
     override fun selectChatChoice(providerId: String, model: String, thinkingLevel: String?): Boolean {
@@ -55,12 +63,16 @@ internal class EditorDevice(var saved: SavedModels) : ModelVault {
         if (!row.enabled || model !in row.models) return false
         val rows = saved.items.toMutableList()
         rows[index] = previewModel(row.draft().input(index, model, row.apiKey, row.enableCostGuard))
-        saved = SavedModels(rows, index, saved.references, saved.search, thinkingLevel)
+        saved = SavedModels(rows, index, saved.references, saved.search, thinkingLevel,
+            saved.automaticRecognition, saved.enableCostGuard)
         return true
     }
     override fun removeModel(position: Int): Boolean {
         require(position == saved.selected)
-        saved = SavedModels(emptyList(), -1)
+        val rows = saved.items.toMutableList()
+        rows.removeAt(position)
+        saved = SavedModels(rows, -1, saved.references, saved.search, saved.chatThinkingLevel,
+            saved.automaticRecognition, saved.enableCostGuard)
         deletions++
         return true
     }
@@ -139,6 +151,29 @@ class AppleProviderFormTest {
                     assertTrue(model.apiKey == "final-draft")
                     assertTrue(model.enableCostGuard)
                 }
+            }
+        }
+    }
+
+    @Test fun savingAnUnchangedEditorCannotDisableProtectionEnabledAfterItOpened() {
+        DesktopSession { yield() }.use { host ->
+            val catalog = runBlocking { host.reader.readModelCatalog() }
+            val initial = ChatModel("https://service.test/v1", "my-model", "previous")
+            val records = SavedModels(listOf(initial), 0)
+            val vault = EditorDevice(records)
+            var saved: ChatModel? = null
+            runDesktopComposeUiTest(width = 320, height = 580) {
+                setContent {
+                    SampleTheme(ReaderThemeMode.DARK, ReaderPalette.FLYME) {
+                        AppleProviderForm(records, 0, catalog, vault, host.reader, false, {},
+                            { saved = it }, { true }, { _, _, _ -> error("未授权发起试连") })
+                    }
+                }
+                onNodeWithTag("model-cost-guard").performScrollTo().assertIsOff()
+                runOnIdle { assertTrue(vault.setCostGuard(true)) }
+                onNodeWithTag("provider_save_button").assertIsEnabled().performClick()
+                waitUntil(timeoutMillis = 10_000) { saved != null }
+                runOnIdle { assertTrue(checkNotNull(saved).enableCostGuard) }
             }
         }
     }

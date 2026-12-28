@@ -55,6 +55,8 @@ internal class CoreReader(
     override val activeChatModel get() = source.model
     override val modelName get() = activeChatModel?.name
     override var chatSettings by mutableStateOf(defaultChatSettings)
+    var chatHistoryLimit = 0
+    var accountLibrary: (() -> BiliAccountLibrary?)? = null
     private val digests = mutableStateMapOf<String, JsonObject>()
     override fun danmaku(track: Transcript) = digests[track.code]
     override var translations: TranslationStore? = null
@@ -63,13 +65,17 @@ internal class CoreReader(
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
     private val storage = MemoryStorage(generalArchive)
-    private class Generation(val model: ChatModel, val takeSteers: TakeSteers? = null) {
+    private class Generation(
+        val model: ChatModel, val takeSteers: TakeSteers? = null, val library: BiliAccountLibrary? = null
+    ) {
         val stop = CompletableDeferred<Boolean>()
         var digest: JsonObject? = null
+        var anchor: JsonObject? = null
     }
     private val active = MutableStateFlow<Generation?>(null)
     private var request = 0
-    var clipKey = ""
+    override var taskHost: TaskHost? = null
+    override var clipKey = ""
         private set
     var transcription: String? = null
         private set
@@ -101,6 +107,15 @@ internal class CoreReader(
         js.function("__winterResolve") { output = it.single() as String }
         js.function("__winterReject") { failure = it.single() as String }
         js.function("__readerDanmaku") { args -> checkNotNull(active.value).digest = (args.single() as String).asObject() }
+        js.function("__videoAnchor") { args -> checkNotNull(active.value).anchor = (args.single() as String).asObject() }
+        js.asyncFunction("__readerLibrary") { args ->
+            val task = checkNotNull(active.value)
+            val library = task.library ?: error("当前未登录 B 站。")
+            check(!task.stop.isCompleted && source.permits(task.model)) { "查询已停止。" }
+            val result = library.queryFromChat((args.single() as String).asObject())
+            check(!task.stop.isCompleted && source.permits(task.model)) { "查询已停止。" }
+            result
+        }
         js.asyncFunction("__aiTakeSteers") {
             val task = active.value
             if (task == null || task.stop.isCompleted || !source.permits(task.model)) "[]"
@@ -193,6 +208,8 @@ internal class CoreReader(
         }
     }
 
+    private val JsonObject.timestampsReliable get() = this["timestampsReliable"] == JsonPrimitive(true)
+
     override suspend fun open(): Video = mutex.withLock {
         withContext(dispatcher) {
             transcription = null
@@ -211,9 +228,11 @@ internal class CoreReader(
                 if (input.english) {
                     loadedTracks.set("en", await reader.loadSubtitles(s.clipKey, input.english));
                 }
+                const en = loadedTracks.get("en");
                 return JSON.stringify({
                     $VIDEO_METADATA,
-                    clipKey:s.clipKey, body:clip.subtitleBody, en:loadedTracks.get("en")?.body,
+                    clipKey:s.clipKey, body:clip.subtitleBody, timestampsReliable:clip.timestampsReliable,
+                    en:en && {body:en.body, timestampsReliable:en.timestampsReliable},
                     options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
                     state:clip.subtitleFetchState, eligible:s.asrEligible
                 });
@@ -228,14 +247,19 @@ internal class CoreReader(
                 )
             }
             val tracks = if (sample) {
-                listOf(Transcript("zh", body, "中文"), Transcript("en", result.getValue("en").cues(), "英文"))
+                val english = result.getValue("en").jsonObject
+                listOf(
+                    Transcript("zh", body, "中文", timestampsReliable = result.timestampsReliable),
+                    Transcript("en", english.getValue("body").cues(), "英文", timestampsReliable = english.timestampsReliable)
+                )
             } else {
                 val selected = result.string("selected")
                 result.getValue("options").jsonArray.map { option ->
                     val item = option.jsonObject
                     val id = item.string("id")
                     val label = item["lanDoc"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { item.string("lan") }
-                    Transcript(id, if (id == selected) body else emptyList(), label)
+                    if (id == selected) Transcript(id, body, label, timestampsReliable = result.timestampsReliable)
+                    else Transcript(id, emptyList(), label)
                 }.sortedByDescending { it.code == selected }
             }
             check(tracks.firstOrNull()?.cues?.isNotEmpty() == true) { "未找到可用的字幕轨道。" }
@@ -335,7 +359,7 @@ internal class CoreReader(
         check(fields.string("selectedSubtitleId") == "asr")
         val cues = fields.getValue("subtitleBody").cues()
         check(cues.isNotEmpty())
-        return Transcript(fields.string("selectedSubtitleId"), cues, "语音转写")
+        return Transcript(fields.string("selectedSubtitleId"), cues, "语音转写", timestampsReliable = fields.timestampsReliable)
     }
 
     private suspend fun applyTranscription(fields: JsonObject): Video {
@@ -354,15 +378,17 @@ internal class CoreReader(
         return metadata.video(listOf(track))
     }
 
-    override suspend fun loadTrack(id: String): List<Cue> = mutex.withLock {
+    override suspend fun loadTrack(track: Transcript): Transcript = mutex.withLock {
         withContext(dispatcher) {
-            val payload = buildJsonObject { put("clipKey", clipKey); put("id", id) }
+            val payload = buildJsonObject { put("clipKey", clipKey); put("id", track.code) }
             val result = evaluate(payload, """
                 const track = await biliscriptCore.reader.loadSubtitles(input.clipKey, input.id);
                 loadedTracks.set(input.id, track);
-                return JSON.stringify({body:track.body});
+                return JSON.stringify({body:track.body, timestampsReliable:track.timestampsReliable});
             """).asObject()
-            result.getValue("body").cues().also { check(it.isNotEmpty()) }
+            val cues = result.getValue("body").cues()
+            check(cues.isNotEmpty())
+            track.copy(cues = cues, timestampsReliable = result.timestampsReliable)
         }
     }
 
@@ -446,12 +472,15 @@ internal class CoreReader(
     }
 
 
-    override suspend fun summarize(track: Transcript, forceRefresh: Boolean, emit: (OverviewFrame) -> Unit): Overview? {
+    override suspend fun summarize(
+        track: Transcript, forceRefresh: Boolean, deep: Boolean, emit: (OverviewFrame) -> Unit
+    ): Overview? {
         var result: Overview? = null
         val done = generate(track, {
             if (source is Replay) source.prepareOverview(track)
             put("kind", "overview")
             put("forceRefresh", forceRefresh)
+            put("deep", deep)
         }) { message ->
             when (message.string("type")) {
                 "overview-delta" -> emit(message.overviewFrame())
@@ -494,6 +523,24 @@ internal class CoreReader(
         """)
     }
 
+    override suspend fun canCompact(id: String?, history: TurnHistory): Boolean {
+        check((generalArchive != null) == (id != null))
+        return evaluateWorker(history.compactionInput(id, null), COMPACT_HISTORY) == "true"
+    }
+
+    override suspend fun compact(id: String?, history: TurnHistory): JsonObject? {
+        check((generalArchive != null) == (id != null))
+        val model = checkNotNull(source.model)
+        val generation = Generation(model)
+        check(active.compareAndSet(null, generation))
+        try {
+            val value = evaluateWorker(history.compactionInput(id, model), COMPACT_HISTORY)
+            return value.takeUnless { it == "null" }?.asObject()
+        } finally {
+            active.value = null
+        }
+    }
+
     suspend fun askGeneral(
         conversationId: String, turn: Turn, history: TurnHistory = TurnHistory(),
         onTools: (List<JsonObject>) -> Unit = {}, takeSteers: TakeSteers? = null, emit: (ChatFrame) -> Unit
@@ -512,16 +559,17 @@ internal class CoreReader(
             context()
             put("kind", "chat")
             put("search", model.search.workerConfig())
+            val prior = history.promptMessages()
+            history.summaryAnchor?.let {
+                put("anchor", it)
+                put("priorCount", prior.size)
+            }
             putJsonArray("messages") {
-                history.rows.filterNot { it.turn.stopped }.forEach { (prior, tools) ->
-                    addJsonObject { writeQuestion(prior, current = false) }
-                    tools.forEach { add(it) }
-                    addJsonObject { put("role", "assistant"); put("content", prior.answer) }
-                }
+                prior.forEach { add(it) }
                 addJsonObject { writeQuestion(turn, current = true) }
                 turn.followUpQuestions.forEach { add(followUpMessage(it)) }
             }
-        }, takeSteers) { message ->
+        }, takeSteers, if (track == null) null else history) { message ->
             if (message.string("type") == "chat") {
                 val event = message.getValue("event").jsonObject
                 when (event.string("type")) {
@@ -542,10 +590,10 @@ internal class CoreReader(
 
     private suspend fun generate(
         track: Transcript?, task: JsonObjectBuilder.(ChatModel) -> Unit,
-        takeSteers: TakeSteers? = null, onEvent: (JsonObject) -> Unit
+        takeSteers: TakeSteers? = null, videoHistory: TurnHistory? = null, onEvent: (JsonObject) -> Unit
     ): Boolean {
         val model = checkNotNull(source.model)
-        val generation = Generation(model, takeSteers)
+        val generation = Generation(model, takeSteers, accountLibrary?.invoke())
         val preferences = chatSettings
         check(active.compareAndSet(null, generation)) { "正在生成回答" }
         try {
@@ -573,12 +621,13 @@ internal class CoreReader(
                         onEvent(message)
                     }
                     val status = evaluate(inputData, """
+                        $VIDEO_MEMORY
                         const general = input.conversationId !== undefined;
                         const clipKey = general ? biliscriptCore.GENERAL_CHAT_CONTEXT_KEY : session.clipKey;
                         const clip = general ? {isVideoContext:false} : session.clip;
                         if (!general && !conversations.has(input.track)) conversations.set(input.track, __winterUuid());
                         const task = input.kind === "overview" ? {
-                            kind:"overview", requestId:input.requestId, clipKey, forceRefresh:input.forceRefresh,
+                            kind:"overview", requestId:input.requestId, clipKey, forceRefresh:input.forceRefresh, deep:input.deep,
                             sections:{summary:true,chapters:true}
                         } : {
                             kind:"chat", requestId:input.requestId, clipKey,
@@ -607,13 +656,30 @@ internal class CoreReader(
                             }
                         });
                         try {
+                            if (input.anchor) {
+                                const id = task.conversationId;
+                                await stageVideo(clipKey, id, input.messages.slice(0, input.priorCount), input.anchor);
+                                const row = await history.loadConversation(clipKey, id);
+                                if (row?.summaryAnchor) __videoAnchor(JSON.stringify(row.summaryAnchor));
+                            }
                             const track = general ? null : loadedTracks.get(input.track);
                             const selected = track ? {...clip, subtitleBody:track.body,
                                 selectedSubtitleId:track.trackId, selectedSubtitleLang:track.language,
                                 timestampsReliable:track.timestampsReliable,
                                 subtitleSource:track.subtitleSource ?? clip.subtitleSource} : clip;
-                            const generate = request => biliscriptCore.generate(
-                                request, selected, config, undefined, input.includeDanmaku ? __readerDanmaku : undefined
+                            const library = async query => JSON.parse(await __readerLibrary(JSON.stringify(query)));
+                            const auth = {
+                                signUrl: biliscriptCore.auth.signUrl,
+                                queryPersonalLibrary: library,
+                                queryWatchHistory: query => library({...query, source:"history"})
+                            };
+                            const generate = request => biliscriptCore.generate.call(
+                                {http:biliscriptCore.http, storage:biliscriptCore.storage, auth},
+                                request, selected, config, undefined, input.includeDanmaku ? __readerDanmaku : undefined,
+                                async raw => {
+                                    if (general) await history.patchSummaryAnchor(clipKey, task.conversationId, JSON.parse(raw));
+                                    else __videoAnchor(raw);
+                                }
                             );
                             try {
                                 await generate(task);
@@ -630,9 +696,11 @@ internal class CoreReader(
                             throw e;
                         } finally {
                             __aiComplete();
+                            if (input.anchor) await history.deleteConversation(clipKey, task.conversationId);
                         }
                     """)
                     if (status != "done" || generation.stop.await()) return@withContext false
+                    videoHistory?.summaryAnchor = generation.anchor
                     if (track != null) {
                         val digest = generation.digest
                         if (digest != null && preferences.summaryIncludeDanmaku) digests[track.code] = digest

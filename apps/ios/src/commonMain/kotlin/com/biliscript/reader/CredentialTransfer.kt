@@ -8,8 +8,8 @@ import kotlin.uuid.Uuid
 
 internal class CredentialTarget(val id: String, val family: ProviderFamily, val entry: TransferEntry)
 
-internal class CredentialPreview(val token: String, val targets: Map<Int, CredentialTarget>) {
-    val entries = targets.values.map { it.entry }
+internal class CredentialPreview(val token: String, val targets: Map<Int, CredentialTarget>, skippedCount: Int) {
+    val review = TransferStep.Review(targets.values.map { it.entry }, skippedCount)
 }
 
 private fun ConfigurationSnapshot.models(family: ProviderFamily): SavedModels = when (family) {
@@ -63,7 +63,7 @@ internal suspend fun CoreReader.previewCredentials(
         index to CredentialTarget(incoming.string("id"), family,
             TransferEntry(index, kind, row.string("name"), endpoint, row.string("previousBaseUrl"), row.string("status")))
     }.toMap()
-    return CredentialPreview(token, targets)
+    return CredentialPreview(token, targets, rows.size - targets.size)
 }
 
 internal suspend fun CoreReader.cancelCredentials(preview: CredentialPreview) {

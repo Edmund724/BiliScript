@@ -58,14 +58,44 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
-    private func capture(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
-        let screenshot = app.screenshot()
+    private func capture(
+        _ name: String, wide: Bool = false, snapshot: XCUIScreenshot? = nil,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        // 横屏时按应用边界截取可能沿用旋转前的宽度，导致右侧栏变黑。
+        let screenshot = wide ? XCUIScreen.main.screenshot() : (snapshot ?? app.screenshot())
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        if wide, let image = screenshot.image.cgImage {
+            XCTAssertGreaterThan(screenshot.image.size.width, screenshot.image.size.height, file: file, line: line)
+            XCTAssertTrue(hasBothPanes(image), "横屏截图「\(name)」有一侧被截断。", file: file, line: line)
+        }
         XCTAssertTrue(screenshot.image.cgImage.map(hasVisibleContent) == true,
                       "截图「\(name)」主体为空，请检查窗口是否被遮挡。", file: file, line: line)
+    }
+
+    private func hasBothPanes(_ image: CGImage) -> Bool {
+        var pixels = [UInt8](repeating: 0, count: 80 * 80)
+        let drawn = pixels.withUnsafeMutableBytes { data -> Bool in
+            guard let context = CGContext(
+                data: data.baseAddress, width: 80, height: 80, bitsPerComponent: 8, bytesPerRow: 80,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 80, height: 80))
+            return true
+        }
+        // 截屏可能使用 EXIF 表示方向，在原始像素的长边两端分别检查画布。
+        func containsContent(_ band: Range<Int>) -> Bool {
+            band.contains { position in
+                (16..<64).contains { cross in
+                    let index = image.width > image.height ? cross * 80 + position : position * 80 + cross
+                    return pixels[index] > 0
+                }
+            }
+        }
+        return drawn && containsContent(7..<15) && containsContent(65..<73)
     }
 
     private func writeAudioFixture(to url: URL) throws {
@@ -226,7 +256,31 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(VideoLink.extract(in: direct), direct)
         XCTAssertEqual(VideoLink.extract(in: "【视频】 " + watchLater), direct)
         XCTAssertEqual(VideoLink.extract(in: "视频 https://b23.tv/xyz。"), "https://b23.tv/xyz")
+        XCTAssertEqual(VideoLink.extract(in: "【av42】-哔哩哔哩 https://b23.tv/abc。"), "https://b23.tv/abc")
+        XCTAssertEqual(VideoLink.extract(in: "见 bili2233.cn/x，点开"), "https://bili2233.cn/x")
+        XCTAssertEqual(VideoLink.extract(in: "视频BV1qW4y1a7fU在这里"), "https://www.bilibili.com/video/BV1qW4y1a7fU")
+        XCTAssertEqual(VideoLink.extract(in: "看 BV1qW4y1a7fU?p=2"), direct)
+        XCTAssertEqual(VideoLink.extract(in: "试试 AV42。"), "https://www.bilibili.com/video/av42")
+        XCTAssertEqual(VideoLink.extract(in: "av42?p=2"), "https://www.bilibili.com/video/av42?p=2")
+        XCTAssertEqual(VideoLink.extract(in: "番剧 www.bilibili.com/bangumi/play/ss1"), "https://www.bilibili.com/bangumi/play/ss1")
+        XCTAssertEqual(VideoLink.extract(in: "看 m.bilibili.com/video/AV42?p=3"), "https://www.bilibili.com/video/av42?p=3")
+        XCTAssertNil(VideoLink.extract(in: "xBV1qW4y1a7fU"))
+        XCTAssertNil(VideoLink.extract(in: "BV1qW4y1a7fU1"))
+        XCTAssertNil(VideoLink.extract(in: "av42?p=0"))
         XCTAssertNil(VideoLink.extract(in: "https://www.bilibili.com@example.org/video/BV1qW4y1a7fU"))
+        XCTAssertNil(VideoLink.extract(in: "https://user:pass@www.bilibili.com/video/BV1qW4y1a7fU"))
+        XCTAssertNil(VideoLink.extract(in: "https://www.bilibili.com:443/video/BV1qW4y1a7fU"))
+        XCTAssertNil(VideoLink.extract(in: "www.bilibili.com.example.org/video/BV1qW4y1a7fU"))
+        XCTAssertNil(VideoLink.extract(in: "https://example.org/watch?title=视频BV1qW4y1a7fU"))
+        XCTAssertNil(VideoLink.extract(in: "https://example.org/?next=https://b23.tv/example"))
+        XCTAssertNil(VideoLink.extract(in: "https://example.org/#BV1qW4y1a7fU"))
+        XCTAssertNil(VideoLink.extract(in: "https://example.org/【BV1qW4y1a7fU】"))
+        XCTAssertNil(VideoLink.extract(in: "https://www.bilibili.com:/video/BV1qW4y1a7fU"))
+        XCTAssertNil(VideoLink.extract(in: "ftp://b23.tv/xyz"))
+        XCTAssertNil(VideoLink.extract(in: ".b23.tv/xyz"))
+        XCTAssertNil(VideoLink.extract(in: "user@b23.tv/xyz"))
+        XCTAssertEqual(VideoLink.extract(in: "https://example.org/ignore，" + direct), direct)
+        XCTAssertNil(VideoLink.extract(in: "https://example.org/video/BV1qW4y1a7fU"))
     }
 
     @MainActor
@@ -296,6 +350,25 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(saved)
     }
 
+    func testCostGuardMigratesFromDisabledAccountAndStaysOffWhenExplicitlyDisabled() throws {
+        let legacy = """
+        {"items":[
+            {"endpoint":"https://one.test/v1","name":"old","key":"fixture","enabled":false,"enableCostGuard":true},
+            {"endpoint":"https://two.test/v1","name":"other","key":"second","providerId":"selected"}
+        ],"selected":1}
+        """
+        var accounts = try XCTUnwrap(ModelProfiles.decode(Data(legacy.utf8)))
+        XCTAssertEqual(accounts.enableCostGuard, true)
+        XCTAssertNil(accounts.items.first?.enableCostGuard)
+        XCTAssertEqual(accounts.selected, 1)
+        XCTAssertEqual(accounts.current?.providerId, "selected")
+        XCTAssertEqual(accounts.items.map(\.key), ["fixture", "second"])
+        accounts.enableCostGuard = false
+        let roundTrip = try XCTUnwrap(ModelProfiles.decode(JSONEncoder().encode(accounts)))
+        XCTAssertEqual(roundTrip.enableCostGuard, false)
+        XCTAssertEqual(roundTrip, accounts)
+    }
+
     @MainActor
     func testModelProfiles() throws {
         #if !targetEnvironment(simulator)
@@ -330,6 +403,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(element("select-model-0").label.contains("使用中"))
         element("model-add").tap()
         fill("second")
+        XCTAssertEqual(reachableAction("model-cost-guard").value as? String, "1")
         saveProvider()
         relaunch()
         XCTAssertTrue(element("select-model-1").label.contains("使用中"))
@@ -347,7 +421,14 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(element("model-title-0").label.lowercased().contains("updated"))
         remove()
         remove()
-        _ = reachableAction("provider_field_base_url")
+        fill("third")
+        let guardAfterRemoval = reachableAction("model-cost-guard")
+        XCTAssertEqual(guardAfterRemoval.value as? String, "1")
+        guardAfterRemoval.tap()
+        saveProvider()
+        relaunch()
+        element("edit-model-0").tap()
+        XCTAssertEqual(reachableAction("model-cost-guard").value as? String, "0")
         #endif
     }
 
@@ -542,6 +623,19 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    private func dismissKeyboardTutorial() {
+        // 新建模拟器第一次输入英文时，键盘的滑行输入提示会截获应用的点击。
+        let hint = app.staticTexts.matching(NSPredicate(
+            format: "label BEGINSWITH %@", "Speed up your typing by sliding your finger"
+        )).firstMatch
+        guard hint.exists else { return }
+        let next = app.buttons.matching(NSPredicate(format: "label == %@", "Continue")).firstMatch
+        XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        next.tap()
+        XCTAssertTrue(hint.waitForNonExistence(timeout: 8))
+    }
+
+    @MainActor
     func testOfflineGeneralChatKeepsItsAnswerAndDraftAcrossTabs() {
         app.launchArguments = ["-OfflineSample", "-GeneralChat"]
         app.launch()
@@ -549,6 +643,8 @@ final class ReaderTests: XCTestCase {
         let input = element("question")
         input.tap()
         input.typeText("first question")
+        dismissKeyboardTutorial()
+        XCTAssertEqual(input.value as? String, "first question")
         element("send").tap()
         let answer = element("answer-0")
         let finished = XCTNSPredicateExpectation(
@@ -679,7 +775,7 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
-    func testSubtitleExport() {
+    private func previewExport() {
         app.launchArguments = ["-OfflineSample"]
         app.launch()
         element("reader_subtitle_search").tap()
@@ -690,6 +786,28 @@ final class ReaderTests: XCTestCase {
         _ = element("export-srt")
         _ = element("export-vtt")
         element("export-txt").tap()
+        let name = element("subtitle_export_filename")
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label ENDSWITH[c] %@", ".txt"), object: name)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed)
+        XCTAssertTrue(element("subtitle_export_share_button").wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertTrue(element("subtitle_export_save_as_button").isEnabled)
+    }
+
+    @MainActor
+    func testSaveAsOpensSubtitleDocumentPicker() {
+        previewExport()
+        element("subtitle_export_save_as_button").tap()
+        let save = app.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Save", "存储", "保存"])
+        ).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 15))
+        XCTAssertTrue(save.isHittable)
+        capture("另存为整轨字幕")
+    }
+
+    @MainActor
+    func testSubtitleExport() {
+        previewExport()
         element("subtitle_export_share_button").tap()
         let save = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@ OR label == %@", "Save to Files", "存储到“文件”")
@@ -786,6 +904,146 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(close.waitForNonExistence(timeout: 10))
     }
 
+    private func matchesAppearance(_ image: CGImage, dark: Bool, editorial: Bool) -> Bool {
+        // 去掉上下系统区域。用主体亮度判断明暗，跳过中性色，再看强调色偏蓝还是偏橙。
+        var pixels = [UInt8](repeating: 0, count: 128 * 192 * 4)
+        let drawn = pixels.withUnsafeMutableBytes { data -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB), let context = CGContext(
+                data: data.baseAddress, width: 128, height: 192, bitsPerComponent: 8, bytesPerRow: 128 * 4,
+                space: space, bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+            ) else { return false }
+            context.interpolationQuality = .none
+            context.draw(image, in: CGRect(x: 0, y: -24, width: 128, height: 240))
+            return true
+        }
+        guard drawn else { return false }
+        var green = 0
+        var accent = 0
+        for offset in stride(from: 0, to: pixels.count, by: 4) {
+            green += Int(pixels[offset + 1])
+            let delta = Int(pixels[offset]) - Int(pixels[offset + 2])
+            if abs(delta) > 48 { accent += delta }
+        }
+        return (green < 128 * 192 * 128) == dark && (editorial ? accent > 0 : accent < 0)
+    }
+
+    @MainActor
+    private func captureAppearance(_ name: String, dark: Bool, editorial: Bool) {
+        // UIKit 的选中态可能先于 Compose 画面更新。附件保留实际参与判定的那一帧。
+        var frame: XCUIScreenshot?
+        func rendered() -> Bool {
+            frame = app.screenshot()
+            guard let image = frame?.image.cgImage else { return false }
+            return matchesAppearance(image, dark: dark, editorial: editorial)
+        }
+        let check = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in rendered() }, object: app)
+        let result = XCTWaiter.wait(for: [check], timeout: 8)
+        capture(name, snapshot: frame)
+        XCTAssertEqual(result, .completed, "截图「\(name)」的明暗或强调色不符。")
+    }
+
+    @MainActor
+    private func launchAppearance() {
+        app.launch()
+        element("appearance-settings").tap()
+        element("settings_entry_appearance").tap()
+        _ = element("settings_font_scale_value")
+    }
+
+    @MainActor
+    private func labeledElement(_ label: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    @MainActor
+    private func selectedAppearance(_ labels: [String]) throws -> String {
+        let choices = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", labels as NSArray))
+        return try XCTUnwrap(choices.allElementsBoundByIndex.first { $0.isSelected }?.label)
+    }
+
+    @MainActor
+    private func chooseAppearance(_ label: String) {
+        let option = labeledElement(label)
+        XCTAssertTrue(option.wait(for: \.isHittable, toEqual: true, timeout: 8), label)
+        option.tap()
+        XCTAssertTrue(option.wait(for: \.isSelected, toEqual: true, timeout: 8), label)
+    }
+
+    @MainActor
+    private func closeAppearance() {
+        let entry = lookup("settings_entry_appearance")
+        let hasSidebar = entry.exists
+        let back = element("settings_back_button")
+        back.tap()
+        if !hasSidebar {
+            XCTAssertTrue(entry.waitForExistence(timeout: 8))
+            back.tap()
+        }
+        XCTAssertTrue(back.waitForNonExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func restoreAppearance(mode: String, palette: String) {
+        if !lookup("settings_font_scale_value").exists { launchAppearance() }
+        let reset = lookup("settings_font_scale_reset")
+        if reset.exists { reset.tap() }
+        XCTAssertTrue(element("settings_font_scale_value").wait(for: \.label, toEqual: "100%", timeout: 8))
+        chooseAppearance(palette)
+        chooseAppearance(mode)
+    }
+
+    @MainActor
+    func testAppearancePersistsAcrossPagesAndRelaunch() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("只在模拟器中更改外观偏好")
+        #else
+        app.launchEnvironment["BILISCRIPT_TEST_PROFILE"] = UUID().uuidString
+        app.launchArguments = ["-OfflineSample", "-GeneralChat"]
+        launchAppearance()
+        let scale = element("settings_font_scale_value")
+        try XCTSkipUnless(scale.label == "100%", "保留模拟器已设置的阅读字号")
+        let mode = try selectedAppearance(["跟随系统", "系统", "浅色", "深色"])
+        let palette = try selectedAppearance(["蓝雾玻璃", "数字刊物"])
+        addTeardownBlock { @MainActor in self.restoreAppearance(mode: mode, palette: palette) }
+
+        chooseAppearance("蓝雾玻璃")
+        chooseAppearance("深色")
+        captureAppearance("外观-蓝雾玻璃-深色", dark: true, editorial: false)
+        chooseAppearance("浅色")
+        captureAppearance("外观-蓝雾玻璃-浅色", dark: false, editorial: false)
+        chooseAppearance("数字刊物")
+        captureAppearance("外观-数字刊物-浅色", dark: false, editorial: true)
+        chooseAppearance("深色")
+        captureAppearance("外观-数字刊物-深色", dark: true, editorial: true)
+
+        let slider = reachableAction("settings_font_scale_slider")
+        let preview = element("settings_font_scale_preview")
+        let originalHeight = preview.frame.height
+        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let upper = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5))
+        thumb.press(forDuration: 0.15, thenDragTo: upper)
+        XCTAssertTrue(scale.wait(for: \.label, toEqual: "130%", timeout: 8),
+                      "滑动后为 \(scale.label)，滑杆区域 \(slider.frame)")
+        XCTAssertGreaterThan(preview.frame.height, originalHeight)
+        closeAppearance()
+        let sample = labeledElement("打开离线双语样本")
+        XCTAssertTrue(sample.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        sample.tap()
+        _ = element("subtitle_cue_body_1")
+        captureAppearance("离线字幕-数字刊物-深色-130%", dark: true, editorial: true)
+        element("reader-actions").tap()
+        element("font-menu").tap()
+        XCTAssertEqual(element("font-value").label, "130%")
+
+        app.terminate()
+        launchAppearance()
+        XCTAssertTrue(labeledElement("深色").isSelected)
+        XCTAssertTrue(labeledElement("数字刊物").isSelected)
+        XCTAssertEqual(element("settings_font_scale_value").label, "130%")
+        captureAppearance("重启外观-数字刊物-深色-130%", dark: true, editorial: true)
+        #endif
+    }
+
     @MainActor
     func testReadingScale() {
         app.launchArguments = ["-OfflineSample"]
@@ -877,7 +1135,7 @@ final class ReaderTests: XCTestCase {
         element("subtitle_cue_body_1").tap()
         device.orientation = .landscapeLeft
         assertWideReader()
-        capture("横屏字幕与对话双栏")
+        capture("横屏字幕与对话双栏", wide: true)
         element("context").tap()
         XCTAssertTrue(element("answer-0").label.contains("以下是"))
         device.press(.home)
@@ -891,7 +1149,7 @@ final class ReaderTests: XCTestCase {
         device.orientation = .landscapeRight
         assertWideReader()
         stopAndRetryEnglishReply()
-        capture("返回前台并重试英文对话")
+        capture("返回前台并重试英文对话", wide: true)
     }
 
     @MainActor

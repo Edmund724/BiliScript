@@ -117,6 +117,87 @@ class BiliAccountWorkerTest {
         }
     }
 
+    private class LibraryPrompt(private val source: String, private val onRequest: () -> Unit = {}) {
+        val requests = mutableListOf<String>()
+        fun answer(url: String, payload: ByteArray?): String? {
+            if (url != "https://service.test/v1/chat/completions") return null
+            requests += checkNotNull(payload).decodeToString()
+            if (requests.size == 1) {
+                onRequest()
+                return """
+                    data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"list","type":"function","function":{"name":"query_bilibili_personal_library","arguments":"{\"source\":\"$source\",\"pageSize\":1}"}}]},"finish_reason":"tool_calls"}]}
+
+                    data: [DONE]
+                """.trimIndent() + "\n\n"
+            }
+            return """
+                data: {"choices":[{"index":0,"delta":{"content":"已核对"},"finish_reason":"stop"}]}
+
+                data: [DONE]
+            """.trimIndent() + "\n\n"
+        }
+    }
+
+    private suspend fun query(
+        prompt: LibraryPrompt, video: Boolean, grant: BiliPermit?,
+        current: () -> BiliPermit? = { grant }, onRead: () -> Unit = {}
+    ): String {
+        val permit = grant ?: permit()
+        val server = LibraryServer(permit)
+        val site = Replay(::asset, fixture = { url, body -> server.fetch(url, body).also { onRead() } }) {}
+        val source = Replay(::asset, prompt::answer) {}
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { accountThread ->
+            Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { chatThread ->
+                val account = CoreReader(accountThread, site, ::installPlatform)
+                val reader = CoreReader(chatThread, source, ::installPlatform, if (video) null else TestChatArchive())
+                try {
+                    reader.accountLibrary = { current()?.let { BiliAccountLibrary(account, it) } }
+                    val question = Turn("查询个人片单")
+                    if (video) {
+                        val track = reader.open().tracks.first()
+                        assertTrue(reader.ask(question, track, 0) {})
+                    } else {
+                        assertTrue(reader.askGeneral("own-list", question) {})
+                    }
+                    assertEquals(2, prompt.requests.size)
+                    assertFalse(prompt.requests.any { it.contains(credential.getValue("SESSDATA")) || it.contains("bili_jct") })
+                    assertTrue(site.idle && source.idle)
+                    return prompt.requests.last()
+                } finally {
+                    reader.close()
+                    account.close()
+                }
+            }
+        }
+    }
+
+    @Test fun generalAndVideoToolsUseOnlyTheCurrentLibraryWithoutExposingCredentials() = runBlocking {
+        assertTrue(query(LibraryPrompt("watch_history"), false, permit()).contains("海风"))
+        assertTrue(query(LibraryPrompt("watchlater"), true, permit()).contains("稍后字幕"))
+        assertTrue(query(LibraryPrompt("folders"), false, permit()).contains("自建"))
+        assertTrue(query(LibraryPrompt("watch_history"), false, null).contains("未登录"))
+    }
+
+    @Test fun anAccountChangeBeforeTheToolCallCannotLendTheNewIdentityToAnEarlierPrompt() = runBlocking {
+        val previous = permit()
+        val next = BiliPermit(checkNotNull(BiliCredentials.login(credential + ("DedeUserID" to "87")))) {}
+        var active = previous
+        val prompt = LibraryPrompt("watchlater") {
+            previous.revoke(BiliSuspension.CLOSED)
+            active = next
+        }
+        val followUp = query(prompt, false, next, current = { active })
+        assertTrue(followUp.contains("账号已更换或退出"))
+        assertFalse(followUp.contains("稍后字幕"))
+    }
+
+    @Test fun logoutDuringPersonalLookupRejectsTheLateResult() = runBlocking {
+        val grant = permit()
+        val next = query(LibraryPrompt("watch_history"), false, grant) { grant.revoke(BiliSuspension.CLOSED) }
+        assertFalse(next.contains("海风"))
+        assertTrue(next.contains("账号已更换或退出"))
+    }
+
     private class LibraryServer(private val grant: BiliPermit) {
         var search = ""
         var cursorRequested = false

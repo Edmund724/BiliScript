@@ -24,12 +24,12 @@ class ConfigurationSnapshot(
 class ConfigurationUpdate(
     val chat: List<ModelInput>, val transcription: List<ModelInput>, val search: List<ModelInput>,
     val selectedChat: String?, val selectedTranscription: String?,
-    val preferences: String?, val updateThinking: Boolean, val thinkingLevel: String?
+    val preferences: String?, val updateThinking: Boolean, val thinkingLevel: String?, val enableCostGuard: Boolean
 ) {
     constructor(
         chat: List<ModelInput>, transcription: List<ModelInput>, search: List<ModelInput>,
         selectedChat: String?, selectedTranscription: String?
-    ) : this(chat, transcription, search, selectedChat, selectedTranscription, null, false, null)
+    ) : this(chat, transcription, search, selectedChat, selectedTranscription, null, false, null, false)
 }
 
 internal data class AppearancePatch(val theme: String?, val palette: String?, val scale: Int?) {
@@ -40,8 +40,12 @@ internal data class AppearancePatch(val theme: String?, val palette: String?, va
     }
 }
 
+internal class UnsupportedSearchOnlyBackup(count: Int) :
+    IllegalArgumentException("本机不支持备份中的 $count 个搜索服务，没有可导入的配置。")
+
 internal class BackupPreview(
-    val update: ConfigurationUpdate, val appearance: AppearancePatch, notes: List<String> = emptyList()
+    val update: ConfigurationUpdate, val appearance: AppearancePatch, notes: List<String> = emptyList(),
+    skippedSearchProviders: Int = 0
 ) {
     val description: String = buildList {
         val providers = update.chat + update.transcription + update.search
@@ -54,10 +58,15 @@ internal class BackupPreview(
         if (update.updateThinking) add(if (update.thinkingLevel == null) "思考强度恢复自动。" else "更新思考强度。")
         addAll(notes)
         require(isNotEmpty())
+        if (skippedSearchProviders > 0) add("本机不支持 $skippedSearchProviders 个搜索服务，将跳过这些服务。")
         if (providers.any { it.position >= 0 }) add("同标识平台的设置将更新，变更接口地址或协议会清除旧密钥。")
         if (providers.any { it.replacementKey.isNotEmpty() }) add("文件包含密钥，将写入本机钥匙串。请确认文件来源可信。")
         if (providers.any { !it.enabled }) add("已停用、缺少密钥或新导入的搜索平台，请在对应设置中检查并启用。")
     }.joinToString("\n")
+
+    val successMessage = if (skippedSearchProviders > 0) {
+        "已跳过本机不支持的 $skippedSearchProviders 个搜索服务，其余兼容配置已导入。"
+    } else "已导入所确认的设置。"
 }
 
 internal fun supportsConfiguration(family: ProviderFamily, protocol: String, endpoint: String): Boolean {
@@ -117,7 +126,7 @@ internal fun JsonObject.toModelInput(
     require((listOf(id, label, endpoint, preset, protocol) + models).all { value ->
         value.safeField() && secrets.none { it in value }
     })
-    return ModelInput(position, endpoint, name, key, costGuard == true || original?.enableCostGuard == true,
+    return ModelInput(position, endpoint, name, key, chat && (saved.enableCostGuard || costGuard == true),
         id, label, preset, protocol, models, enabled, requiresKey, get("supportsTimestamps")?.jsonPrimitive?.boolean ?: true)
 }
 
@@ -131,7 +140,7 @@ internal fun ConfigurationSnapshot.preview(config: JsonObject): BackupPreview {
         val row = it.jsonObject
         val selected = selectedChat == row.string("id")
         row.toModelInput(chat, ProviderFamily.AI, settings["defaultAiModel"]?.jsonPrimitive?.content?.takeIf { selected },
-            if (selected) guard == true || chat.current?.enableCostGuard == true else null)
+            guard)
     }
     val asr = config.getValue("asr").jsonArray.mapNotNull {
         it.jsonObject.toModelInput(transcription, ProviderFamily.ASR, null, null)
@@ -139,14 +148,19 @@ internal fun ConfigurationSnapshot.preview(config: JsonObject): BackupPreview {
     val services = config.getValue("search").jsonArray.mapNotNull {
         it.jsonObject.toModelInput(search, ProviderFamily.SEARCH, null, null)
     }
-    if (guard == false && ai.any { it.providerId == selectedChat && it.enableCostGuard }) {
-        notes.add("保留本机已开启的费用保护。")
+    when {
+        guard == true -> notes.add("所有模型启用费用保护。")
+        guard == false && chat.enableCostGuard -> notes.add("保留本机已开启的费用保护。")
     }
     val preferences = importPreferences(settings, ai, notes)
     val thinking = settings["chatThinkingLevel"]
+    val skipped = config.getValue("skippedSearchProviders").jsonPrimitive.int
+    if (skipped > 0 && ai.isEmpty() && asr.isEmpty() && services.isEmpty() &&
+        preferences.isEmpty() && thinking == null && guard != true
+    ) throw UnsupportedSearchOnlyBackup(skipped)
     return BackupPreview(ConfigurationUpdate(ai, asr, services,
         selectedChat?.takeIf { id -> ai.any { it.providerId == id && it.enabled } },
         selectedAsr?.takeIf { id -> asr.any { it.providerId == id && it.enabled } },
-        preferences.toString(), thinking != null, thinking?.jsonPrimitive?.contentOrNull),
-        settings.appearance(), notes)
+        preferences.toString(), thinking != null, thinking?.jsonPrimitive?.contentOrNull, chat.enableCostGuard || guard == true),
+        settings.appearance(), notes, skipped)
 }

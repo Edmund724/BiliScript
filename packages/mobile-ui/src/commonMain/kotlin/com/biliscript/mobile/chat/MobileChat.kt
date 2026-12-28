@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,11 +16,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -31,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.markdown.isSafeMarkdownUrl
 import com.biliscript.mobile.reader.formatTimestampSeconds
 import com.biliscript.mobile.theme.BiliScriptSpacing
@@ -39,6 +44,8 @@ import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
+import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.rememberBoundTextFieldState
 import com.biliscript.mobile.theme.tabularNumberStyle
 
@@ -84,7 +91,8 @@ internal class VideoChatContext(
     val headerAction: (@Composable () -> Unit)? = null,
     val autoQuestions: Boolean = true,
     val initialQuestions: List<String> = emptyList(),
-    val overviewQuestions: List<String> = emptyList()
+    val overviewQuestions: List<String> = emptyList(),
+    val diagramSeekLimit: Double? = null
 )
 
 @Composable
@@ -145,8 +153,16 @@ internal fun MobileChat(
         linkFailed = !isSafeMarkdownUrl(url) ||
             runCatching { if (onOpenUrl == null) uri.openUri(url) else onOpenUrl(url) }.isFailure
     }
-    var sources by remember { mutableStateOf<List<ChatSearchSourceItem>?>(null) }
-    sources?.let { ChatSourcesSheet(it, openUrl) { sources = null } }
+    var sourceRow by remember { mutableStateOf<Int?>(null) }
+    sourceRow?.let { row ->
+        val steps = turns.getOrNull(row)?.toolSteps.orEmpty()
+        val sources = remember(steps) { collectChatSources(steps) }
+        if (sources.isEmpty()) {
+            LaunchedEffect(row) { sourceRow = null }
+        } else {
+            ChatSourcesSheet(sources, openUrl) { sourceRow = null }
+        }
+    }
     val selection = remember { ChatSelection() }
     val editor = rememberBoundTextFieldState(draft) {
         voice?.clearNotices()
@@ -287,7 +303,7 @@ internal fun MobileChat(
                         videoTitle = video?.title.orEmpty(),
                         onJumpToTime = { video?.onJump?.invoke(it) },
                         onOpenUrl = openUrl,
-                        onShowSources = { sources = it },
+                        onShowSources = { sourceRow = i },
                         onRegenerate = { retry(i) },
                         onQuoteSelection = onQuoteChange,
                         isReading = activeSpeechId == id,
@@ -298,7 +314,7 @@ internal fun MobileChat(
                         onExitSelection = { selection.exit(id) },
                         onSelectionBoundsChanged = { selection.update(id, it) },
                         isVideoContext = video != null,
-                        diagramSeekLimit = null,
+                        diagramSeekLimit = video?.diagramSeekLimit,
                         autoReadMenu = autoReadMenu,
                         bodyTag = id
                     )
@@ -345,45 +361,57 @@ internal fun MobileChat(
                 voice = voice,
                 inputTag = "question"
             )
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (attachmentActions?.canPick == true || compaction != null || autoReadMenu != null) {
-                    ChatToolsMenu(attachmentActions, !composerEnabled, compaction, extraItems = autoReadMenu)
-                }
-                if (video != null && composerAction == null) {
-                    video.SelectedTime(Modifier.weight(1f))
-                } else {
-                    Box(Modifier.weight(1f)) {
-                        CompositionLocalProvider(LocalChatFollowUpControls provides showFollowUps) { composerAction?.invoke() }
+            val tools = attachmentActions?.canPick == true || compaction != null || autoReadMenu != null
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // 窄栏给模型名和下拉箭头各留出空间，工具、上下文和发送仍保留完整触控区。
+                val compactActions = tools && composerAction != null && maxWidth < BiliScriptTouchMin * 7
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (compactActions) Arrangement.Start else Arrangement.spacedBy(BiliScriptSpacing.detail),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (tools) {
+                        ChatToolsMenu(attachmentActions, !composerEnabled, compaction, extraItems = autoReadMenu)
                     }
-                }
-                if (video != null && !showFollowUps) {
-                    val time = formatTimestampSeconds(video.selectedSeconds)
-                    val ask = { start { video.onAsk("查看 $time 附近的字幕") } }
-                    val action = Modifier.testTag("context").heightIn(min = BiliScriptTouchMin)
-                    if (composerAction == null) {
-                        BiliSecondaryButton("查看上下文", ask, action, enabled = !disabled, minHeight = BiliScriptTouchMin)
+                    if (video != null && composerAction == null) {
+                        video.SelectedTime(Modifier.weight(1f))
                     } else {
-                        TextButton(
-                            onClick = ask, modifier = action, enabled = !disabled,
-                            contentPadding = PaddingValues(horizontal = BiliScriptSpacing.detail)
-                        ) {
-                            Text("查看上下文", style = MaterialTheme.typography.labelMedium)
+                        Box(Modifier.weight(1f)) {
+                            CompositionLocalProvider(LocalChatFollowUpControls provides showFollowUps) { composerAction?.invoke() }
                         }
                     }
+                    if (video != null && !showFollowUps) {
+                        val time = formatTimestampSeconds(video.selectedSeconds)
+                        val ask = { start { video.onAsk("查看 $time 附近的字幕") } }
+                        val action = Modifier.testTag("context").heightIn(min = BiliScriptTouchMin)
+                        if (composerAction == null) {
+                            BiliSecondaryButton("查看上下文", ask, action, enabled = !disabled, minHeight = BiliScriptTouchMin)
+                        } else if (compactActions) {
+                            BiliTouchIconButton(
+                                onClick = ask, contentDescription = "查看上下文", modifier = action,
+                                enabled = !disabled, tint = colors.textSecondary
+                            ) {
+                                Icon(ReaderIcons.subtitles, contentDescription = null, modifier = Modifier.size(20.dp))
+                            }
+                        } else {
+                            TextButton(
+                                onClick = ask, modifier = action, enabled = !disabled,
+                                contentPadding = PaddingValues(horizontal = BiliScriptSpacing.detail)
+                            ) {
+                                Text("查看上下文", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                    ChatSendControls(
+                        hasPayload = hasPayload && !blocked,
+                        busy = !composerEnabled,
+                        onStop = if (busy || compaction?.compacting == true) onStop else null,
+                        onSend = submit,
+                        steerByDefault = activeQueue?.steerByDefault,
+                        sendTag = "send",
+                        stopTag = "stop"
+                    )
                 }
-                ChatSendControls(
-                    hasPayload = hasPayload && !blocked,
-                    busy = !composerEnabled,
-                    onStop = if (busy) onStop else null,
-                    onSend = submit,
-                    steerByDefault = activeQueue?.steerByDefault,
-                    sendTag = "send",
-                    stopTag = "stop"
-                )
             }
         }
     }

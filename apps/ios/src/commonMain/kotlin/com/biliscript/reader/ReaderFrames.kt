@@ -237,6 +237,16 @@ internal fun JsonObjectBuilder.writeQuestion(turn: Turn, current: Boolean) {
     writeAttachments(turn)
 }
 
+internal fun TurnHistory.promptMessages() = buildJsonArray {
+    rows.forEach { (turn, tools) ->
+        if (!turn.stopped) {
+            addJsonObject { writeQuestion(turn, current = false) }
+            tools.forEach { add(it) }
+            addJsonObject { put("role", "assistant"); put("content", turn.answer) }
+        }
+    }
+}
+
 internal fun TurnHistory.generalMessages(id: String) = buildJsonArray {
     rows.forEachIndexed { index, (turn, tools) ->
         addJsonObject {

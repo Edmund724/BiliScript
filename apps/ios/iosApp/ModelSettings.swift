@@ -19,7 +19,7 @@ struct ModelProfile: Codable, Equatable {
     var available: Bool { enabled != false && (requiresKey == false || !key.isEmpty) }
 
     var model: ChatModel {
-        ChatModel(baseUrl: endpoint, name: name, apiKey: key, enableCostGuard: enableCostGuard ?? false,
+        ChatModel(baseUrl: endpoint, name: name, apiKey: key, enableCostGuard: false,
                   providerId: providerId ?? "ios-model", providerName: providerName ?? name,
                   presetId: presetId ?? "custom", protocol: wireProtocol ?? "openai",
                   models: models ?? [name], enabled: available, requiresKey: requiresKey ?? true,
@@ -37,7 +37,7 @@ struct ModelProfile: Codable, Equatable {
             (original?.presetId ?? "custom") == input.presetId
         return ModelProfile(endpoint: input.endpoint, name: input.name,
                             key: reuseKey ? original?.key ?? "" : input.replacementKey,
-                            enableCostGuard: input.enableCostGuard, providerId: identifier,
+                            providerId: identifier,
                             providerName: input.providerName, presetId: input.presetId,
                             wireProtocol: input.wireProtocol, models: input.models,
                             enabled: input.enabled, requiresKey: input.requiresKey,
@@ -69,6 +69,7 @@ struct ModelProfiles: Codable, Equatable {
     var allowPaidSearchProviders: Bool?
     var chatThinkingLevel: String?
     var automaticRecognition: Bool?
+    var enableCostGuard: Bool?
 
     var searchSnapshot: SearchSnapshot? {
         guard let webSearchEnabled else { return nil }
@@ -109,6 +110,15 @@ struct ModelProfiles: Codable, Equatable {
             profiles = ModelProfiles(items: [legacy], selected: 0)
         } else {
             return nil
+        }
+        // 旧账户即使暂时停用，也要保留用户已开启的保护。迁移后只有全局开关生效。
+        if account == .chat {
+            if profiles.enableCostGuard == nil && profiles.items.contains(where: { $0.enableCostGuard == true }) {
+                profiles.enableCostGuard = true
+            }
+            for index in profiles.items.indices {
+                profiles.items[index].enableCostGuard = nil
+            }
         }
         // 旧记录首次编辑前也需有稳定标识，以便跨进程保存前比较读取的完整版本。
         for index in profiles.items.indices where profiles.items[index].providerId == nil {
@@ -154,7 +164,7 @@ struct ModelProfiles: Codable, Equatable {
 
     func store(_ account: Account = .chat) -> Bool {
         let query = Self.query(account)
-        if items.isEmpty && account != .search && chatThinkingLevel == nil && automaticRecognition != true {
+        if items.isEmpty && account != .search && chatThinkingLevel == nil && automaticRecognition != true && enableCostGuard == nil {
             let status = SecItemDelete(query as CFDictionary)
             return status == errSecSuccess || status == errSecItemNotFound
         }

@@ -35,6 +35,15 @@ internal class BiliAccountLibrary(private val reader: CoreReader, private val pe
         Result.failure(IllegalStateException(permit.suspension?.message ?: fallback))
     }
 
+    // 工具只可传递 worker 已校验的只读片单参数。账号引擎独立执行，模型引擎不持有 Cookie。
+    suspend fun queryFromChat(input: JsonObject): String {
+        val source = input.string("source")
+        require(source in setOf("history", "watchlater", "folders", "folder", "all"))
+        return read(source, "无法查询 B 站个人片单，请检查登录状态后重试。", {
+            input.forEach { (key, value) -> if (key != "source") put(key, value) }
+        }) { it }.getOrThrow()
+    }
+
     suspend fun profile() = read("profile", "无法核实 B 站账号，请检查网络后重试。") {
         val profile = it.asObject()
         check(profile["isLogin"]?.jsonPrimitive?.boolean == true)

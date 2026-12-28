@@ -123,6 +123,8 @@ class SpeechServiceTest {
         val id = saved.string("activeId")
         val same = change(saved, provider(id = id))
         assertEquals("device-secret", checkNotNull(same.saved).getValue("keys").jsonObject.string(id))
+        val retyped = change(saved, provider("https://Speech.test:443/v1/audio/speech", id))
+        assertTrue(checkNotNull(retyped.saved).getValue("keys").jsonObject.isEmpty())
         val moved = change(saved, provider("https://second.test/speech", id))
         assertTrue(checkNotNull(moved.saved).getValue("keys").jsonObject.isEmpty())
         assertFalse(moved.view.getValue("providers").jsonArray.single().jsonObject.getValue("hasKey").jsonPrimitive.boolean)
@@ -241,6 +243,52 @@ class SpeechServiceTest {
         return source.sent.single()
     }
 
+    private fun account(baseUrl: String, preset: String, protocol: String) = ChatModel(
+        baseUrl, "model", "device-secret", false, preset, preset, preset, protocol, listOf("model"), true, true
+    )
+
+    @Test fun untrustedOrMismatchedAccountsNeverOfferReferencesToTheWorker() {
+        val snapshot = SpeechSnapshot(empty, ai = listOf(
+            account("http://generativelanguage.googleapis.com:443", "gemini", "gemini"),
+            account("https://user@generativelanguage.googleapis.com:443", "gemini", "gemini"),
+            account("https://generativelanguage.googleapis.com:8443", "gemini", "gemini"),
+            account("https://dashscope.aliyuncs.com.evil:443/api/v1", "qwen", "openai"),
+            account("https://dashscope.aliyuncs.com:443/api/v1", "custom", "openai")
+        ))
+        assertTrue(snapshot.config.getValue("ai").jsonArray.isEmpty())
+    }
+
+    @Test fun geminiUsesTheOfficialAccountWithAnExplicitHttpsPort() = runBlocking {
+        val model = account("https://generativelanguage.googleapis.com:443", "gemini", "gemini")
+        val request = preview("gemini", listOf(model), "")
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/interactions", request.url)
+        assertEquals("device-secret", request.headers["x-goog-api-key"])
+    }
+
+    @Test fun sambertAcceptsMixedCaseBailianHost() = runBlocking {
+        val model = account("https://DashScope.AliyunCS.com/api/v1", "bailian-paraformer", "bailian")
+        val request = preview("sambert", emptyList(), "", listOf(model))
+        assertEquals("wss://dashscope.aliyuncs.com/api-ws/v1/inference", request.url)
+        assertEquals("Bearer device-secret", request.headers["Authorization"])
+    }
+
+    @Test fun sambertReusesQwenWithAnExplicitHttpsPort() = runBlocking {
+        val model = account("https://dashscope.aliyuncs.com:443/compatible-mode/v1", "qwen", "openai")
+        val request = preview("sambert", listOf(model), "")
+        assertEquals("Bearer device-secret", request.headers["Authorization"])
+    }
+
+    @Test fun customSpeechAllowsWorkerToOmitTheDefaultHttpsPortWithoutChangingThePath() = runBlocking {
+        val task = SpeechService(SpeechSnapshot(empty), provider("https://speech.test:443/v1/Audio/Speech"), "device-secret")
+        val source = Network()
+        source.run(task) { reader ->
+            task.play(reader, "试听", { true }, { true }) { assertArrayEquals(sound, it) }
+        }
+        val request = source.sent.single()
+        assertEquals("https://speech.test/v1/Audio/Speech", request.url)
+        assertEquals("Bearer device-secret", request.headers["Authorization"])
+    }
+
     @Test fun officialPresetsUseOnlyTheirApprovedHeaderAndEndpoint() = runBlocking {
         val gemini = ChatModel(
             "https://generativelanguage.googleapis.com", "chat", "device-secret", false,
@@ -282,6 +330,19 @@ class SpeechServiceTest {
             put("Cookie", "untrusted")
         }
         assertNull(route.request(endpoint, "POST", headers).headers["Cookie"])
+        val mixed = provider("https://Speech.TEST:443/v1/audio/speech").getValue("provider").jsonObject
+        val authorized = SpeechRoute(mixed, listOf(key)).request(endpoint, "POST", headers)
+        assertEquals(endpoint, authorized.url)
+        assertEquals("Bearer device-secret", authorized.headers["Authorization"])
+        assertThrows(IllegalArgumentException::class.java) {
+            route.request("https://speech.test:8443/v1/audio/speech", "POST", headers)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            route.request("https://Speech.TEST:443/v1/Audio/speech", "POST", headers)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            route.request("https://user@speech.test:443/v1/audio/speech", "POST", headers)
+        }
         assertThrows(IllegalArgumentException::class.java) { route.request("$endpoint?x", "POST", headers) }
         assertThrows(IllegalArgumentException::class.java) { route.request(endpoint, "GET", headers) }
         assertThrows(IllegalArgumentException::class.java) {

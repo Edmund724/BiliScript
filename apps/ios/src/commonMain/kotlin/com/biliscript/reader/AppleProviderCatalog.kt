@@ -13,7 +13,8 @@ class ModelInput(
 
 class SavedModels(
     val items: List<ChatModel>, selected: Int, val references: List<ChatModel>, val search: SearchSnapshot?,
-    val chatThinkingLevel: String?, val automaticRecognition: Boolean
+    val chatThinkingLevel: String?, val automaticRecognition: Boolean,
+    val enableCostGuard: Boolean = items.any { it.enableCostGuard }
 ) {
     constructor(
         items: List<ChatModel>, selected: Int, references: List<ChatModel>, search: SearchSnapshot?, chatThinkingLevel: String?
@@ -36,20 +37,21 @@ class SavedModels(
                 val marker = if (provider.apiKey.isEmpty()) "" else "present"
                 add(JsonObject(provider.workerProvider() + ("apiKey" to JsonPrimitive(marker))))
             }
-        })
+        }, enableCostGuard)
 
     // 切换默认模型或思考档位只影响下次提问。撤销原授权后，不得让旧请求继续调用服务。
     internal fun permits(previous: ChatModel): Boolean {
         val row = items.singleOrNull { it.providerId == previous.providerId } ?: return false
         return row.enabled && previous.name in row.models && (!row.requiresKey || row.apiKey.isNotBlank()) &&
-            previous.sameAuthority(row) && previous.search.matches(search ?: SearchSnapshot.off)
+            previous.sameAuthority(row, enableCostGuard) && previous.search.matches(search ?: SearchSnapshot.off)
     }
 }
 
 interface ModelVault {
     fun readModels(): SavedModels?
     fun previewModel(input: ModelInput): ChatModel?
-    fun saveModel(input: ModelInput): Boolean
+    fun saveModel(input: ModelInput, updateCostGuard: Boolean): Boolean
+    fun setCostGuard(enabled: Boolean): Boolean
     fun setModelEnabled(providerId: String, enabled: Boolean): Boolean
     fun selectModel(position: Int): Boolean
     fun selectChatChoice(providerId: String, model: String, thinkingLevel: String?): Boolean

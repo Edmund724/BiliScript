@@ -18,24 +18,27 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
+internal class TestChatArchive : GeneralChatArchive {
+    val saved = mutableMapOf<String, String>()
+    override fun chatAssetKeys() = JsonArray(saved.keys.map(::JsonPrimitive)).toString()
+    override fun readChatAsset(key: String) = saved[key]
+    override fun writeChatAssets(rows: String): Boolean {
+        Json.parseToJsonElement(rows).jsonArray.forEach { item ->
+            val row = item.jsonObject
+            saved[row.string("key")] = row.string("json")
+        }
+        return true
+    }
+    override fun removeChatAssets(keys: String): Boolean {
+        Json.parseToJsonElement(keys).jsonArray.forEach { saved.remove(it.jsonPrimitive.content) }
+        return true
+    }
+}
+
 class GeneralChatTest {
     private val requests = mutableListOf<JsonObject>()
-    private val saved = mutableMapOf<String, String>()
-    private val archive = object : GeneralChatArchive {
-        override fun chatAssetKeys() = JsonArray(saved.keys.map(::JsonPrimitive)).toString()
-        override fun readChatAsset(key: String) = saved[key]
-        override fun writeChatAssets(rows: String): Boolean {
-            Json.parseToJsonElement(rows).jsonArray.forEach { item ->
-                val row = item.jsonObject
-                saved[row.string("key")] = row.string("json")
-            }
-            return true
-        }
-        override fun removeChatAssets(keys: String): Boolean {
-            Json.parseToJsonElement(keys).jsonArray.forEach { saved.remove(it.jsonPrimitive.content) }
-            return true
-        }
-    }
+    private val archive = TestChatArchive()
+    private val saved get() = archive.saved
     private fun respond(url: String, body: ByteArray?): String {
         check(url == "https://service.test/v1/chat/completions") { "普通提问不应预取视频内容" }
         requests += checkNotNull(body).decodeToString().asObject()
@@ -53,6 +56,82 @@ class GeneralChatTest {
                 block(reader)
             } finally {
                 reader.close()
+            }
+        }
+    }
+
+    @Test fun manualCompressionKeepsFullHistoryAndRestoresOnlyTheUneditedPrefix() = runBlocking {
+        val source = Replay(::asset) { yield() }
+        val initial = TurnHistory(
+            Turn("先讨论原文", 0.0, "这是首轮原始内容。".repeat(100)),
+            Turn("第二问", 0.0, "第二回答"),
+            Turn("最后一问", 0.0, "最后的回应")
+        )
+        withEngine(source) { reader ->
+            reader.saveGeneral("history", initial)
+            val chat = GeneralChatState(reader, this, { 0L }, "history", initial)
+            var notice = ""
+            val menu = chat.compaction { notice = it }
+            chat.draft = "另一个草稿"
+            assertTrue(menu.available())
+            menu.onCompact()
+            chat.awaitReply()
+            assertNull(chat.error)
+            assertTrue(notice.startsWith("对话已压缩"))
+            assertEquals(initial, reader.loadGeneral("history"))
+            assertFalse(menu.available())
+            assertEquals("另一个草稿", chat.draft)
+        }
+        withEngine(source) { reader ->
+            val chat = GeneralChatState(reader, this, { 0L }, "history", checkNotNull(reader.loadGeneral("history")))
+            chat.ask("继续")
+            chat.awaitReply()
+            assertNull(chat.error)
+            val compressed = source.messages.toString()
+            assertTrue(compressed.contains("离线样本的前序讨论已归档。"))
+            assertFalse(compressed.contains("这是首轮原始内容。"))
+            assertTrue(compressed.contains("最后的回应"))
+            assertEquals(initial.first().answer, chat.turns.first().answer)
+            chat.resend(0, "另一个起点")
+            chat.awaitReply()
+            chat.ask("新问题")
+            chat.awaitReply()
+            assertNull(chat.error)
+            assertFalse(source.messages.toString().contains("离线样本的前序讨论已归档。"))
+            assertEquals("另一个起点", reader.loadGeneral("history")?.first()?.question)
+        }
+    }
+
+    @Test fun costProtectedCompressionCanStopBeforeSendingAndDoesNotLeavePendingWorkerState() = runBlocking {
+        withTimeout(30_000) {
+            val source = Replay(::asset) { yield() }
+            source.model = ChatModel("https://service.test/v1", "fixture-model", "fixture", enableCostGuard = true)
+            val turns = TurnHistory(
+                Turn("起点", 0.0, "较长的材料".repeat(150)),
+                Turn("第二问", 0.0, "回答"),
+                Turn("第三问", 0.0, "结尾")
+            )
+            withEngine(source) { reader ->
+                reader.saveGeneral("guard", turns)
+                val chat = GeneralChatState(reader, this, { 0L }, "guard", turns)
+                val tools = chat.compaction {}
+                tools.onCompact()
+                val prompt = reader.costPrompt.filterNotNull().first()
+                assertTrue(prompt.message.contains("压缩对话"))
+                assertTrue(chat.compacting)
+                chat.stop()
+                chat.awaitReply()
+                assertFalse(chat.compacting)
+                assertTrue(source.messages.isEmpty())
+                assertNull(reader.costPrompt.value)
+                assertEquals(turns, reader.loadGeneral("guard"))
+                assertTrue(tools.available())
+                tools.onCompact()
+                reader.costPrompt.filterNotNull().first().decision.complete(true)
+                chat.awaitReply()
+                assertNull(chat.error)
+                assertFalse(tools.available())
+                assertTrue(source.idle)
             }
         }
     }
@@ -204,6 +283,46 @@ class GeneralChatTest {
         }
     }
 
+    private suspend fun seedConversations(reader: CoreReader) {
+        repeat(21) { index ->
+            reader.saveGeneral("chat-$index", TurnHistory(Turn("历史 $index", 0.0, "回复")))
+        }
+        // 离线写入可能在同一毫秒内完成，构造有明确先后顺序的持久化记录。
+        saved.replaceAll { _, raw ->
+            val row = raw.asObject()
+            val index = row.string("id").substringAfterLast('-').toInt()
+            JsonObject(row + ("updatedAt" to JsonPrimitive(1_800_000_000_000L + index))).toString()
+        }
+    }
+
+    @Test fun nextSavedConversationAppliesTheLocalLimitAndRevokesOnlyPrunedHistory() = runBlocking {
+        withEngine(Replay(::asset, ::respond) { yield() }) { reader ->
+            seedConversations(reader)
+            val sessions = GeneralConversations(reader, this) { 100L }
+            sessions.refresh("")
+            coroutineContext.job.children.toList().joinAll()
+            assertEquals(21, sessions.history.size)
+            val device = TaskActivityTest.Device()
+            device.enable()
+            device.deliver(TaskTarget(TaskKind.GENERAL_CHAT, "chat-0"))
+            val keep = device.deliver(TaskTarget(TaskKind.GENERAL_CHAT, "chat-20"))
+            device.inBackground = false
+            reader.taskHost = device.host
+            reader.chatHistoryLimit = 20
+            assertEquals(21, reader.generalConversations().size)
+            sessions.current.ask("新问题")
+            sessions.current.awaitReply()
+            val ids = reader.generalConversations().map { it.id }.toSet()
+            assertEquals((2..20).map { "chat-$it" }.toSet() + sessions.current.id, ids)
+            assertEquals(ids - sessions.current.id, sessions.history.map { it.id }.toSet())
+            assertEquals(setOf(keep), device.notifications.keys)
+            reader.chatHistoryLimit = 0
+            reader.saveGeneral("again", TurnHistory(Turn("取消限制", 0.0, "回复")))
+            assertEquals(21, reader.generalConversations().size)
+            assertNull(reader.loadGeneral("chat-0"))
+        }
+    }
+
     @Test fun workerKeepsGeneralHistorySeparateAcrossRuntimesAndDeletesByConversation() = runBlocking {
         val turns = TurnHistory(
             Turn("为什么", 0.0, "第一条回复", thinking = "分析", processElapsedMs = 90),
@@ -285,6 +404,78 @@ class GeneralChatTest {
             if (number == target && ++reads == 3) {
                 ready.complete(Unit)
                 resume.await()
+            }
+        }
+    }
+
+    @Test fun aBackgroundAnswerPersistsBeforeNotificationAndLeavesTheQueueForForegroundConfirmation() = runBlocking {
+        withTimeout(30_000) {
+            val pause = Pause(1)
+            withEngine(Replay(::asset, nextFrame = pause::read)) { reader ->
+                val device = TaskActivityTest.Device()
+                device.enable()
+                reader.taskHost = device.host
+                val sessions = GeneralConversations(reader, this) { 10L }
+                val chat = sessions.current
+                chat.ask("第一问")
+                pause.ready.await()
+                chat.draft = "等到前台"
+                chat.followUps().submit(false)
+                chat.draft = "保留草稿"
+                device.inBackground = true
+                pause.resume.complete(Unit)
+                chat.awaitReply()
+                assertEquals(chat.turns, reader.loadGeneral(chat.id))
+                assertEquals(1, chat.turns.size)
+                assertTrue(chat.followUps().items.single().paused)
+                assertEquals("保留草稿", chat.draft)
+                device.authorizations.removeFirst()(true)
+                device.posts.removeFirst()(true)
+                assertEquals(1, device.grants.single().ends)
+                val token = device.notifications.keys.single()
+                assertEquals(true, device.notifications[token])
+                device.inBackground = false
+                var restored: TaskTarget? = null
+                device.host.observeTap { restored = it }
+                device.host.handleTap(token)
+                device.authorizations.removeFirst()(true)
+                assertEquals(TaskTarget(TaskKind.GENERAL_CHAT, chat.id), restored)
+                chat.followUps().resume()
+                chat.awaitReply()
+                assertEquals("等到前台", chat.turns.last().question)
+                assertEquals("保留草稿", chat.draft)
+                assertEquals(listOf(1, 1), device.grants.map { it.ends })
+                assertTrue(device.notifications.isEmpty())
+            }
+        }
+    }
+
+    @Test fun anExpiredReplyStopsTheWorkerAndCannotConsumeAnotherDraftInTheBackground() = runBlocking {
+        withTimeout(30_000) {
+            val pause = Pause(1)
+            withEngine(Replay(::asset, nextFrame = pause::read)) { reader ->
+                val device = TaskActivityTest.Device()
+                device.enable()
+                reader.taskHost = device.host
+                val chat = GeneralConversations(reader, this) { 0L }.current
+                chat.ask("中断的回答")
+                pause.ready.await()
+                device.inBackground = true
+                device.grants.single().expire()
+                chat.awaitReply()
+                assertTrue(chat.turns.single().stopped)
+                chat.draft = "新的输入"
+                chat.ask(chat.draft)
+                assertEquals("新的输入", chat.draft)
+                assertEquals(1, chat.turns.size)
+                assertTrue(device.notifications.isEmpty())
+                assertTrue(device.authorizations.isEmpty())
+                assertEquals(1, device.grants.single().ends)
+                device.inBackground = false
+                chat.resend(0)
+                chat.awaitReply()
+                assertFalse(chat.turns.single().stopped)
+                assertEquals("新的输入", chat.draft)
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,6 +17,8 @@ import com.biliscript.mobile.navigation.MainTab
 import com.biliscript.mobile.navigation.MobileTabShell
 import com.biliscript.mobile.theme.*
 import com.biliscript.mobile.widgets.AnkiAction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import platform.Foundation.*
 
 private val homeTags = HomeTags(input = "video-link", open = "chat", error = "video-error", search = "shelf-search")
@@ -34,14 +37,17 @@ private fun LibraryItem.shelfItem() = ShelfItem(
 )
 
 private fun conversations(
-    videos: Map<String, LibraryItem>, ordinary: Map<String, GeneralChatSummary>
+    videos: Map<String, LibraryItem>, threads: Map<String, VideoConversation>,
+    ordinary: Map<String, GeneralChatSummary>
 ): List<ConversationEntry> {
     val formatter = NSDateFormatter().apply { dateFormat = "M月d日 HH:mm" }
     fun date(seconds: Double) = formatter.stringFromDate(NSDate.dateWithTimeIntervalSince1970(seconds))
-    val reading = videos.map { (id, item) ->
-        item.updated to ConversationEntry(
-            id = id, title = item.title, excerpt = item.preview, contextTitle = item.author,
-            updatedLabel = date(item.updated), url = item.url
+    val reading = threads.mapNotNull { (id, thread) ->
+        val item = videos[thread.clip] ?: return@mapNotNull null
+        thread.updated to ConversationEntry(
+            id = id, title = item.title, excerpt = thread.preview,
+            contextTitle = listOf(item.author, thread.track).filter(String::isNotBlank).joinToString(" · "),
+            updatedLabel = date(thread.updated), url = item.url, messageCount = thread.messageCount
         )
     }
     val general = ordinary.map { (id, item) ->
@@ -56,15 +62,15 @@ private fun conversations(
 
 @Composable
 internal fun AppleHome(
-    archive: VideoArchive?, sharedLink: String?, flow: VideoFlow,
+    archive: VideoArchive?, sharedLink: String?, flow: VideoFlow, navigation: AppleHomeNavigation,
     general: Lazy<AppleChatSession>?, sendAnki: suspend (ReaderFile, AnkiAction) -> Unit,
     onPaste: () -> String?, onFinish: () -> Unit, onTranscribe: (() -> Unit)?,
     onModels: () -> Unit, onSettings: () -> Unit, account: AppleBiliAccount?
 ) {
     val focus = LocalFocusManager.current
-    var tab by rememberSaveable { mutableStateOf(MainTab.COMPANION) }
+    var tab by navigation.tab
     var group by rememberSaveable { mutableStateOf(ShelfGroup.RECENT) }
-    var input by rememberSaveable { mutableStateOf(sharedLink.orEmpty()) }
+    var input by navigation.input
     var keyword by rememberSaveable { mutableStateOf("") }
     var conversationQuery by rememberSaveable { mutableStateOf("") }
     var pasteError by remember { mutableStateOf<String?>(null) }
@@ -84,11 +90,12 @@ internal fun AppleHome(
         syncShelf()
     }
 
-    fun open(link: String?, track: String? = null) {
+    fun open(link: String?, track: String? = null, mode: VideoOpenMode = flow.opening) {
         if (flow.loading) return
         focus.clearFocus()
         pasteError = null
-        flow.open(link, Destination.READER, track)
+        val destination = if (link == null || track != null) VideoOpenMode.READER else mode
+        flow.open(link, destination, track)
     }
     val library = archive?.let {
         LibraryActions(
@@ -106,6 +113,7 @@ internal fun AppleHome(
         val matches = rememberShelfOverviewMatches(archive, keyword, videos)
         CompanionTabContent(
             videoInput = input,
+            openMode = flow.opening,
             onVideoInputChange = {
                 input = it
                 pasteError = null
@@ -118,13 +126,19 @@ internal fun AppleHome(
                 flow.cancel()
                 val link = onPaste()
                 pasteError = if (link == null) "剪贴板中未找到 B 站视频，请复制视频链接或编号后重试。" else null
-                if (link != null) input = link
+                if (link != null) {
+                    input = link
+                    if (flow.opening != VideoOpenMode.READER) open(link)
+                }
             }),
             history = if (archive == null) null else shelf,
             coverBitmap = { rememberAppleCoverBitmap(it) },
             historyKeyword = keyword,
             onHistoryKeywordChange = { keyword = it },
             onOpenHistoryItem = { item, _ -> open(item.input) },
+            onOpenInReader = if (flow.opening == VideoOpenMode.READER) null else ({
+                open(it, mode = VideoOpenMode.READER)
+            }),
             isBookshelfView = bookshelf,
             onToggleBookshelfView = {
                 bookshelf = it
@@ -134,9 +148,7 @@ internal fun AppleHome(
             readOnly = archive == null,
             libraryActions = library,
             onForward = {
-                focus.clearFocus()
-                pasteError = null
-                flow.open(it, Destination.SHARE)
+                open(it, mode = if (flow.opening == VideoOpenMode.READER) VideoOpenMode.SHARE else VideoOpenMode.READER)
             },
             onCancel = flow::cancel,
             progress = flow.progress,
@@ -144,7 +156,7 @@ internal fun AppleHome(
             onOpenSample = if (archive == null) null else ({ open(null) }),
             headerActions = {
                 if (generating) {
-                    TextButton(onClick = flow::resume, modifier = Modifier.testTag("resume-reader")) { Text("返回阅读") }
+                    TextButton(onClick = { flow.resume() }, modifier = Modifier.testTag("resume-reader")) { Text("返回阅读") }
                 }
                 BiliTouchIconButton(
                     onClick = onSettings, contentDescription = "设置", modifier = Modifier.testTag("appearance-settings")
@@ -156,6 +168,7 @@ internal fun AppleHome(
                 if (sharedLink != null) TextButton(onClick = onFinish) { Text("完成") }
             },
             tags = homeTags,
+            backHandler = { enabled, close -> AppleBack(enabled, close) },
             matchingOverviewKeys = matches.keys,
             libraryError = failure ?: matches.error,
             group = group,
@@ -173,11 +186,22 @@ internal fun AppleHome(
             MainTab.CHAT -> {
                 val session = checkNotNull(general).value
                 val chats = session.conversations
-                val byVideo = remember(videos) {
-                    videos.filter { it.conversationTrack != null }.associateBy { "video:" + it.clip }
+                val clips = remember(videos) { videos.associateBy { it.clip } }
+                var byVideo by remember { mutableStateOf(emptyMap<String, VideoConversation>()) }
+                var historyRevision by remember { mutableIntStateOf(0) }
+                var loadingHistory by remember { mutableStateOf(false) }
+                LaunchedEffect(historyRevision) {
+                    if (historyRevision == 0) return@LaunchedEffect
+                    loadingHistory = true
+                    val rows = withContext(Dispatchers.Default) {
+                        (archive as? VideoConversationArchive)?.listVideoConversations()
+                    }
+                    if (rows == null) failure = "无法读取视频对话，请重新打开历史记录。"
+                    byVideo = rows.orEmpty().associateBy { it.id }
+                    loadingHistory = false
                 }
                 val byId = remember(chats.history) { chats.history.associateBy { "chat:" + it.id } }
-                val items = remember(byVideo, byId) { conversations(byVideo, byId) }
+                val items = remember(clips, byVideo, byId) { conversations(clips, byVideo, byId) }
                 val speech = rememberAppleSpeech(allowAutoRead = true)
                 Column(Modifier.fillMaxSize()) {
                     val warning = failure ?: flow.error
@@ -199,6 +223,7 @@ internal fun AppleHome(
                         onOpenHistory = {
                             archive.refresh()
                             syncShelf()
+                            historyRevision++
                             chats.refresh(conversationQuery)
                         },
                         onNew = {
@@ -207,13 +232,21 @@ internal fun AppleHome(
                         },
                         onOpen = { item ->
                             focus.clearFocus()
-                            byVideo[item.id]?.let { open(it.url, it.conversationTrack) }
+                            byVideo[item.id]?.let { thread -> clips[thread.clip]?.let { open(it.url, thread.track) } }
                             byId[item.id]?.let { session.open(it.id) }
                         },
                         modifier = Modifier.weight(1f),
-                        historyBusy = chats.listing || chats.changing,
+                        handleBack = { enabled, close -> AppleBack(enabled, close) },
+                        historyBusy = chats.listing || chats.changing || loadingHistory || flow.deleting,
                         itemActions = { item ->
-                            byVideo[item.id]?.let { ShelfItemActions(it.shelfItem(), library, enabled = !flow.loading) }
+                            byVideo[item.id]?.let { record ->
+                                ConversationDeleteButton(item) {
+                                    flow.deleteConversation(record) {
+                                        syncShelf()
+                                        historyRevision++
+                                    }
+                                }
+                            }
                             byId[item.id]?.let { record -> ConversationDeleteButton(item) { session.delete(record.id) } }
                         }
                     ) {
@@ -224,7 +257,7 @@ internal fun AppleHome(
                 }
             }
             MainTab.ME -> AppleBiliProfile(
-                account = checkNotNull(account),
+                account = checkNotNull(account), navigation = navigation,
                 onOpenVideo = { link ->
                     tab = MainTab.COMPANION
                     if (!flow.loading) {

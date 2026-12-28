@@ -51,10 +51,10 @@ private fun ConfigurationSnapshot.redacted(appearance: AppearancePatch, defaults
     return buildJsonObject {
         putJsonObject("settings") {
             exportPreferences(appearance).forEach { (key, value) -> put(key, value) }
+            if (chat.enableCostGuard) put("enableCostGuard", true)
             chat.current?.let {
                 put("defaultModel", it.providerId)
                 put("defaultAiModel", it.name)
-                if (it.enableCostGuard) put("enableCostGuard", true)
             }
             transcription.items.getOrNull(transcription.selected)?.takeIf { it.enabled && !transcription.automaticRecognition }?.let {
                 put("activeAsrProviderId", it.providerId)
@@ -114,7 +114,7 @@ internal suspend fun CoreReader.previewBackup(saved: ConfigurationSnapshot, text
     val config = evaluateWorker(buildJsonObject { put("text", text) }, """
         const {settings, storage} = biliscriptCore;
         await storage.set("local", "androidConfig", {settings: {searchPresetsAutoActivated: true}});
-        await settings.importSettings(input.text);
+        const {skippedSearchProviders} = await settings.importSettings(input.text);
         const {ai, asr, search, settings: normalized} = await storage.get("local", "androidConfig");
         const source = JSON.parse(input.text);
         const explicit = Object.fromEntries(Object.entries(normalized).filter(([key, value]) =>
@@ -125,7 +125,7 @@ internal suspend fun CoreReader.previewBackup(saved: ConfigurationSnapshot, text
         }
         $ELIGIBLE_CHAT_ROWS
         const ids = await chatIds(ai);
-        return JSON.stringify({ai: ai.filter(item => ids.has(item.id)), asr, search, settings: explicit});
+        return JSON.stringify({ai: ai.filter(item => ids.has(item.id)), asr, search, settings: explicit, skippedSearchProviders});
     """)
     return saved.preview(config.asObject())
 }
