@@ -38,7 +38,7 @@ internal fun AppleSpeechProvider(entry: VideoEntry, enabled: Boolean, content: @
 
 @Composable
 internal fun AppleSpeechDialogs() {
-    LocalAppleSpeech.current?.Dialogs()
+    LocalAppleSpeech.current?.consent?.Dialogs()
 }
 
 @Composable
@@ -145,7 +145,7 @@ internal class AppleSpeech(
                 if (!current()) return@launch
                 val notice = (error as? SpeechFailure)?.notice ?: "语音合成失败，请检查平台设置与网络。"
                 if (edit.isNotEmpty()) previewError = notice
-                else if (host.systemFallback(notice) && current()) system(id, text)
+                else if (host.consent.systemFallback(notice) && current()) system(id, text)
             } finally {
                 if (job == session) {
                     session = null
@@ -236,8 +236,8 @@ private fun availableVoices(): List<SettingsOption<String>> {
 
 @Composable
 internal fun AppleSpeechSettings() {
-    val preview = remember { AppleSpeech() }
-    var preferences by remember { mutableStateOf(VoiceSettings.read()) }
+    val preview = rememberAppleSpeech(allowAutoRead = false)
+    val host = LocalAppleSpeech.current
     var revision by remember { mutableIntStateOf(0) }
     DisposableEffect(preview) {
         val center = NSNotificationCenter.defaultCenter
@@ -247,14 +247,31 @@ internal fun AppleSpeechSettings() {
             preview.stop()
             revision++
         }
-        onDispose {
-            center.removeObserver(observer)
-            preview.stop()
-        }
+        onDispose { center.removeObserver(observer) }
     }
     val options by produceState<List<SettingsOption<String>>?>(null, revision) {
         value = withContext(Dispatchers.Default) { availableVoices() }
     }
+    @Composable
+    fun voice(selected: String, onSelect: (String) -> Unit) {
+        SystemVoicePicker(
+            selected = selected,
+            options = options.orEmpty(),
+            loading = options == null,
+            notice = if (options?.none { it.value == selected } == true) {
+                "当前音色已不可用，朗读时将自动识别语言。"
+            } else null,
+            onSelect = onSelect
+        )
+    }
+    if (host != null) {
+        AppleSpeechPreferences(host::settings, preview, preview::preview, preview.previewError) { selected, onSelect ->
+            voice(selected, onSelect)
+        }
+        return
+    }
+
+    var preferences by remember { mutableStateOf(VoiceSettings.read()) }
     fun change(next: VoiceSettings) {
         preview.stop()
         preferences = next
@@ -266,14 +283,6 @@ internal fun AppleSpeechSettings() {
         onVolumeChange = { change(preferences.copy(volume = it)) },
         onTogglePreview = { preview.toggle("preview", SPEECH_PREVIEW_TEXT) }
     ) {
-        SystemVoicePicker(
-            selected = preferences.voice,
-            options = options.orEmpty(),
-            loading = options == null,
-            notice = if (options?.none { it.value == preferences.voice } == true) {
-                "当前音色已不可用，朗读时将自动识别语言。"
-            } else null,
-            onSelect = { change(preferences.copy(voice = it)) }
-        )
+        voice(preferences.voice) { change(preferences.copy(voice = it)) }
     }
 }
