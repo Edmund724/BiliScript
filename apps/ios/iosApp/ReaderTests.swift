@@ -173,6 +173,27 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(reopened.readChunks(clip: "p2"), ["其他分 P"])
     }
 
+    func testChatTranscriptionCanBeReusedWithoutCreatingARecentVisit() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = Library(directory: folder)
+        let url = "https://example.test/1"
+        XCTAssertTrue(first.prepareChatTranscription(clip: "p1", title: "样本", author: "测试", url: url, coverUrl: ""))
+        first.cacheTranscription(clip: "p1", data: "转写成稿")
+        let resumed = Library(directory: folder)
+        XCTAssertEqual(resumed.readTranscription(clip: "p1"), "转写成稿")
+        XCTAssertNil(resumed.readTranscription(clip: "p2"))
+        XCTAssertEqual(resumed.videos.first?.recent, false)
+        _ = resumed.visit(clip: "p1", title: "伴读", author: "测试", url: url, coverUrl: "")
+        XCTAssertTrue(resumed.prepareChatTranscription(clip: "p1", title: "样本", author: "测试", url: url, coverUrl: ""))
+        resumed.refresh()
+        XCTAssertEqual(resumed.videos.first?.recent, true)
+        XCTAssertEqual(resumed.videos.first?.title, "伴读")
+        resumed.deleteVideo(clip: "p1")
+        resumed.cacheTranscription(clip: "p1", data: "迟到的成稿")
+        XCTAssertNil(resumed.readTranscription(clip: "p1"))
+    }
+
     func testReopenRestoresRecentWithOverviewButDeletedChatsStayDeleted() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
