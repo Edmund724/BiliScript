@@ -92,7 +92,8 @@ internal class VideoChatContext(
     val autoQuestions: Boolean = true,
     val initialQuestions: List<String> = emptyList(),
     val overviewQuestions: List<String> = emptyList(),
-    val diagramSeekLimit: Double? = null
+    val diagramSeekLimit: Double? = null,
+    val onQuoteContext: (() -> Unit)? = null
 )
 
 @Composable
@@ -380,25 +381,28 @@ internal fun MobileChat(
                             CompositionLocalProvider(LocalChatFollowUpControls provides showFollowUps) { composerAction?.invoke() }
                         }
                     }
-                    if (video != null && !showFollowUps) {
-                        val time = formatTimestampSeconds(video.selectedSeconds)
-                        val ask = { start { video.onAsk("查看 $time 附近的字幕") } }
+                    if (video != null && !showFollowUps && (video.onQuoteContext != null || video.sampleLanguage != null)) {
+                        val label = if (video.onQuoteContext != null) "引用字幕" else "查看上下文"
+                        val onContext = video.onQuoteContext ?: {
+                            val time = formatTimestampSeconds(video.selectedSeconds)
+                            start { video.onAsk("查看 $time 附近的字幕") }
+                        }
                         val action = Modifier.testTag("context").heightIn(min = BiliScriptTouchMin)
                         if (composerAction == null) {
-                            BiliSecondaryButton("查看上下文", ask, action, enabled = !disabled, minHeight = BiliScriptTouchMin)
+                            BiliSecondaryButton(label, onContext, action, enabled = !disabled, minHeight = BiliScriptTouchMin)
                         } else if (compactActions) {
                             BiliTouchIconButton(
-                                onClick = ask, contentDescription = "查看上下文", modifier = action,
+                                onClick = onContext, contentDescription = label, modifier = action,
                                 enabled = !disabled, tint = colors.textSecondary
                             ) {
                                 Icon(ReaderIcons.subtitles, contentDescription = null, modifier = Modifier.size(20.dp))
                             }
                         } else {
                             TextButton(
-                                onClick = ask, modifier = action, enabled = !disabled,
+                                onClick = onContext, modifier = action, enabled = !disabled,
                                 contentPadding = PaddingValues(horizontal = BiliScriptSpacing.detail)
                             ) {
-                                Text("查看上下文", style = MaterialTheme.typography.labelMedium)
+                                Text(label, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }

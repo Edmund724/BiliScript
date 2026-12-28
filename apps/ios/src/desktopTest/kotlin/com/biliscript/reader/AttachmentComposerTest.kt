@@ -59,7 +59,8 @@ private class AttachmentPage {
             onPickFiles = { files = listOf(note) }, maxFiles = 1
         )
         val clip = if (video) VideoChatContext(
-            5.0, "中文", "双语示例", onAsk = { context = it }, onJump = { error("时间不能触发跳转") }
+            5.0, "中文", "双语示例", onAsk = { context = it }, onJump = { error("时间不能触发跳转") },
+            sampleLanguage = "zh"
         ) else null
         CompositionLocalProvider(LocalCopyText provides { { label, text -> copied = label to text; true } }) {
             MobileChat(

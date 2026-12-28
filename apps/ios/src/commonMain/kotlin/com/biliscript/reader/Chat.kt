@@ -5,10 +5,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.mobile.chat.ChatModelSelector
+import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.VideoChatContext
 import com.biliscript.mobile.reader.OverviewChapter
+import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
 import com.biliscript.mobile.theme.BiliEmptyStateText
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -123,6 +125,10 @@ internal fun ChatState.Chat(
             if (speech?.active != "quote") speech?.stop()
         }
     }
+    val display = translation.display
+    val currentCue = if (reader.sample) null else remember(reader.clipKey, display, selected) {
+        buildSubtitleQuoteDraft(reader.clipKey, listOf(selected), display.cues) { it.end }
+    }
     val showOverview = reader.configured || overview != null || sourceChapters.isNotEmpty()
     val setup: (@Composable () -> Unit)? = if (reader.configured) null else {
         {
@@ -154,6 +160,7 @@ internal fun ChatState.Chat(
             onJump = jumpToTime,
             diagramSeekLimit = duration.takeIf { track.timestampsReliable && it > 0 },
             sampleLanguage = track.code.takeIf { reader.sample },
+            onQuoteContext = currentCue?.let { cue -> { quote = ChatQuoteAttachment.fromSubtitleQuote(cue) } },
             autoQuestions = reader.chatSettings.autoGenerateQuestions,
             overviewQuestions = overview?.questions.orEmpty(),
             initialQuestions = if (reader.sample) emptyList() else initialQuestions,

@@ -53,7 +53,10 @@ private class ModelPage {
 
     @Composable
     fun Show(video: Boolean) {
-        val clip = if (video) VideoChatContext(5.0, "中文", "示例", { error("查看上下文") }, { error("跳转") }) else null
+        val clip = if (video) VideoChatContext(
+            5.0, "中文", "示例", { error("未请求提问") }, { error("跳转") },
+            onQuoteContext = { quote = ChatQuoteAttachment("示例字幕", startSec = 5.0) }
+        ) else null
         val thinking = ThinkingView(
             label = if (level != null) effort.string("label") else "默认",
             entries = listOf(
@@ -128,6 +131,7 @@ class ModelComposerTest {
             capture.parentFile.mkdirs()
             val bitmap = onNodeWithTag("model_page").captureToImage().toAwtImage()
             ImageIO.write(bitmap, "png", capture)
+            onNodeWithTag("context").assertIsDisplayed()
             val label = onNodeWithText(page.first.model, useUnmergedTree = true).getUnclippedBoundsInRoot()
             assertTrue("高字号和上下文按钮共存时至少留出几个模型字符，实际为 $label", label.width >= 32.dp)
             onNodeWithTag("chat_tools_button").performClick()
