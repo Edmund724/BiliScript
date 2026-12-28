@@ -6,7 +6,6 @@ import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import java.security.MessageDigest
-import kotlin.io.encoding.Base64
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -79,7 +78,6 @@ class TranscriptionTest {
                 js.function("__winterSha256") {
                     MessageDigest.getInstance("SHA-256").digest((it.single() as UByteArray).asByteArray()).asUByteArray()
                 }
-                js.function("__winterBase64") { Base64.encode((it.single() as UByteArray).asByteArray()) }
             }
         }
     }

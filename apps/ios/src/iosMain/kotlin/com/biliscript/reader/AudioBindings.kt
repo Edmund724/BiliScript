@@ -11,7 +11,6 @@ import kotlinx.serialization.json.*
 import platform.CoreCrypto.CC_SHA256
 import platform.Foundation.NSData
 import platform.posix.memcpy
-import kotlin.io.encoding.Base64
 import kotlin.math.abs
 
 interface AudioSource {
@@ -64,5 +63,4 @@ internal fun QuickJs.installAudio(current: () -> Transcription) {
             }
         }
     }
-    function("__winterBase64") { Base64.encode((it.single() as UByteArray).asByteArray()) }
 }
