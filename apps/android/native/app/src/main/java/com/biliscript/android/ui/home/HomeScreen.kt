@@ -45,6 +45,7 @@ internal fun CompanionTabScreen(
 ) {
     val scope = rememberCoroutineScope()
     val history by store.history.collectAsState()
+    val opening by store.videoOpening.collectAsState()
     val isBookshelfView by store.homeBookshelfView.collectAsState()
 
     var videoInput by rememberSaveable { mutableStateOf("") }
@@ -100,6 +101,7 @@ internal fun CompanionTabScreen(
     }
 
     CompanionTabContent(
+        openMode = opening?.mode ?: VideoOpenMode.SHARE,
         videoInput = videoInput,
         onVideoInputChange = {
             videoInput = it
@@ -142,6 +144,7 @@ internal fun CompanionTabContent(
     onDeleteHistory: (String) -> Unit,
     isBookshelfView: Boolean = true,
     onToggleBookshelfView: (Boolean) -> Unit = {},
+    openMode: VideoOpenMode = VideoOpenMode.READER,
     modifier: Modifier = Modifier
 ) {
     val items = remember(history) {
@@ -159,6 +162,7 @@ internal fun CompanionTabContent(
         }
     }
     SharedCompanionTabContent(
+        openMode = openMode,
         videoInput = videoInput,
         onVideoInputChange = onVideoInputChange,
         openingSource = openingSource,

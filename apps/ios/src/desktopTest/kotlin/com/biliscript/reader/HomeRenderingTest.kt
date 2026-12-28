@@ -22,6 +22,8 @@ import com.biliscript.mobile.home.OpeningSource
 import com.biliscript.mobile.home.ShelfGroup
 import com.biliscript.mobile.home.ShelfItem
 import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.settings.VideoOpeningCard
+import com.biliscript.mobile.settings.VideoOpenMode
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.ReaderPalette
@@ -45,6 +47,38 @@ private val libraryTags = HomeTags(input = "video-link", open = "chat", error = 
 
 @OptIn(ExperimentalTestApi::class)
 class HomeRenderingTest {
+    @Test fun theDefaultVideoActionChangesWithoutHidingTheAlternativeOrOpeningAShareSheet() {
+        runDesktopComposeUiTest(width = 390, height = 844) {
+            var mode by mutableStateOf(VideoOpenMode.READER)
+            var opened: VideoOpenMode? = null
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, 100) {
+                    androidx.compose.foundation.layout.Column {
+                        VideoOpeningCard(mode, select = { mode = it })
+                        CompanionTabContent(
+                            videoInput = sample.input, onVideoInputChange = {},
+                            openingSource = null, errorMessage = null, openMode = mode,
+                            onSubmitInput = { opened = mode }, onPasteClipboard = null,
+                            history = null, historyKeyword = "", onHistoryKeywordChange = {},
+                            onOpenHistoryItem = { _, _ -> }, tags = libraryTags,
+                            isBookshelfView = true, onToggleBookshelfView = {},
+                            onForward = { opened = VideoOpenMode.READER }
+                        )
+                    }
+                }
+            }
+            onNodeWithTag("chat").assertContentDescriptionEquals("打开伴读")
+            onNodeWithText("复制字幕").performClick()
+            onNodeWithTag("chat").assertContentDescriptionEquals("复制字幕").performClick()
+            assertEquals(VideoOpenMode.COPY, opened)
+            onNodeWithText("发给 AI").performClick()
+            onNodeWithTag("chat").assertContentDescriptionEquals("发给 AI")
+            assertEquals(VideoOpenMode.COPY, opened)
+            onNodeWithTag("forward").performClick()
+            assertEquals(VideoOpenMode.READER, opened)
+        }
+    }
+
     @Test fun switchingBetweenShelfAndListKeepsInputAndHostManagedRemoval() {
         runDesktopComposeUiTest(width = 840, height = 760) {
             var width by mutableStateOf(599.dp)

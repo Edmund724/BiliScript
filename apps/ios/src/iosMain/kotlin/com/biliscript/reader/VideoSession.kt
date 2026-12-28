@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.runtime.*
 import com.biliscript.mobile.reader.VideoPageItem
 import kotlinx.coroutines.*
@@ -112,16 +113,17 @@ internal class VideoSession(
     }
 }
 
-internal enum class Destination { READER, SHARE }
-
 internal class VideoFlow(
     private val entry: VideoEntry,
     private val archive: VideoArchive?,
     private val scope: CoroutineScope,
     private val account: AppleBiliAccount?,
+    private val copySummary: (String) -> Unit,
     private val share: (String) -> Unit
 ) {
     var session by mutableStateOf<VideoSession?>(null)
+        private set
+    var opening by mutableStateOf(if (archive == null) VideoOpenMode.READER else appleVideoOpenMode())
         private set
     var reading by mutableStateOf(false)
         private set
@@ -134,7 +136,7 @@ internal class VideoFlow(
     private val drafts = ReaderDrafts()
     private var requestedTrack: String? = null
     private var request: Job? = null
-    private var pending by mutableStateOf<Destination?>(null)
+    private var pending by mutableStateOf<VideoOpenMode?>(null)
     val canTranscribe get() = pending != null && archive != null
     var progress by mutableStateOf<String?>(null)
         private set
@@ -147,24 +149,26 @@ internal class VideoFlow(
     }
 
     fun refreshModel() {
+        if (archive != null) opening = appleVideoOpenMode()
         val current = session ?: return
         current.reloadServices()
         val snapshot = (current.source as? PublicVideo)?.transcription?.snapshot ?: return
         if (!snapshot.matches(entry.recognitionSnapshot())) current.reader.stop()
     }
 
-    private fun present(destination: Destination, clip: Video) {
+    private fun present(destination: VideoOpenMode, clip: Video) {
         pending = null
         when (destination) {
-            Destination.READER -> {
+            VideoOpenMode.READER -> {
                 checkNotNull(session).enter(clip, archive, requestedTrack)
                 reading = true
             }
-            Destination.SHARE -> share(clip.summaryText(clip.tracks.first()))
+            VideoOpenMode.COPY -> copySummary(clip.summaryText(clip.tracks.first()))
+            VideoOpenMode.SHARE -> share(clip.summaryText(clip.tracks.first()))
         }
     }
 
-    fun open(input: String?, destination: Destination?, track: String? = null) {
+    fun open(input: String?, destination: VideoOpenMode?, track: String? = null) {
         if (loading || deleting) return
         val link = input?.let(entry::normalizeLink)
         if (input != null && link == null) {
@@ -255,7 +259,7 @@ internal class VideoFlow(
             previous.close()
             requestedTrack = null
             if (target == null) {
-                pending = Destination.READER
+                pending = VideoOpenMode.READER
                 error = "所选分 P 暂无公开字幕。"
                 reading = false
             }

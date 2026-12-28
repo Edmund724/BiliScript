@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -89,11 +90,12 @@ internal fun AppleHome(
         syncShelf()
     }
 
-    fun open(link: String?, track: String? = null) {
+    fun open(link: String?, track: String? = null, mode: VideoOpenMode = flow.opening) {
         if (flow.loading) return
         focus.clearFocus()
         pasteError = null
-        flow.open(link, Destination.READER, track)
+        val destination = if (link == null || track != null) VideoOpenMode.READER else mode
+        flow.open(link, destination, track)
     }
     val library = archive?.let {
         LibraryActions(
@@ -111,6 +113,7 @@ internal fun AppleHome(
         val matches = rememberShelfOverviewMatches(archive, keyword, videos)
         CompanionTabContent(
             videoInput = input,
+            openMode = flow.opening,
             onVideoInputChange = {
                 input = it
                 pasteError = null
@@ -123,13 +126,19 @@ internal fun AppleHome(
                 flow.cancel()
                 val link = onPaste()
                 pasteError = if (link == null) "剪贴板中未找到 B 站视频，请复制视频链接或编号后重试。" else null
-                if (link != null) input = link
+                if (link != null) {
+                    input = link
+                    if (flow.opening != VideoOpenMode.READER) open(link)
+                }
             }),
             history = if (archive == null) null else shelf,
             coverBitmap = { rememberAppleCoverBitmap(it) },
             historyKeyword = keyword,
             onHistoryKeywordChange = { keyword = it },
             onOpenHistoryItem = { item, _ -> open(item.input) },
+            onOpenInReader = if (flow.opening == VideoOpenMode.READER) null else ({
+                open(it, mode = VideoOpenMode.READER)
+            }),
             isBookshelfView = bookshelf,
             onToggleBookshelfView = {
                 bookshelf = it
@@ -139,9 +148,7 @@ internal fun AppleHome(
             readOnly = archive == null,
             libraryActions = library,
             onForward = {
-                focus.clearFocus()
-                pasteError = null
-                flow.open(it, Destination.SHARE)
+                open(it, mode = if (flow.opening == VideoOpenMode.READER) VideoOpenMode.SHARE else VideoOpenMode.READER)
             },
             onCancel = flow::cancel,
             progress = flow.progress,
