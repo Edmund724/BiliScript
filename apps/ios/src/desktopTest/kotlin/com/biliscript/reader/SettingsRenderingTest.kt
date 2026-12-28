@@ -139,7 +139,12 @@ class SettingsRenderingTest {
                         availableSections = listOf(SettingsSection.ABOUT, SettingsSection.APPEARANCE),
                         searchEntries = data.entries
                     ) {
-                        AppleAboutContent(data.about, "0.1.0", logo) { true }
+                        AppleAboutContent(
+                            about = data.about,
+                            appVersion = "0.1.0",
+                            icon = logo,
+                            readThirdPartyNotices = { File("sample", "third-party-notices.txt").readText() }
+                        ) { true }
                     }
                 }
             }
@@ -158,6 +163,11 @@ class SettingsRenderingTest {
             onNodeWithText("iOS 视频伴读工作台（实验版）").performScrollTo().assertIsDisplayed()
             onNodeWithTag("settings_about_check_update").assertDoesNotExist()
             onNodeWithTag("settings_about_link_cnb").performScrollTo().assertIsDisplayed()
+            onNodeWithTag("settings_about_notices").performScrollTo().performClick()
+            onNodeWithTag("settings_text_preview").assertIsDisplayed()
+            onNodeWithText("BiliScript · iOS · 第三方许可与声明", substring = true).assertIsDisplayed()
+            onNodeWithTag("settings_text_close").performClick()
+            onNodeWithTag("settings_text_preview").assertDoesNotExist()
         }
     }
 

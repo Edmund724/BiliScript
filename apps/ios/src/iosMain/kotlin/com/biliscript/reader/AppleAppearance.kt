@@ -64,7 +64,12 @@ internal fun appleAppIcon() = remember { SkiaImage.makeFromEncoded(sampleBytes("
 @Composable
 private fun AppleAbout() {
     val about = settingsResources.about
-    AppleAboutContent(about, appVersion, appleAppIcon()) {
+    AppleAboutContent(
+        about = about,
+        appVersion = appVersion,
+        icon = appleAppIcon(),
+        readThirdPartyNotices = { sampleBytes("third-party-notices.txt").decodeToString() }
+    ) {
         val device = UIDevice.currentDevice
         UIPasteboard.generalPasteboard.string = "${about.appName} v$appVersion · ${device.systemName} ${device.systemVersion}"
         true
