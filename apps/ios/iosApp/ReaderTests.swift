@@ -207,11 +207,20 @@ final class ReaderTests: XCTestCase {
     @MainActor
     private func reachableAction(_ identifier: String) -> XCUIElement {
         let button = lookup(identifier)
+        var previous = CGRect.null
+        // Compose 的滚动减速可能晚于 XCTest 判定应用空闲，提前点击只会停住滚动。
+        func aligned() -> Bool {
+            guard button.exists && button.isHittable else { return false }
+            let frame = button.frame
+            defer { previous = frame }
+            return frame == previous && !frame.isEmpty
+        }
         for _ in 0..<4 {
-            if button.wait(for: \.isHittable, toEqual: true, timeout: 2) { return button }
+            if button.wait(for: \.isHittable, toEqual: true, timeout: 2) { break }
             app.swipeUp(velocity: .slow)
         }
-        let ready = button.wait(for: \.isHittable, toEqual: true, timeout: 30)
+        let stable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in aligned() }, object: button)
+        let ready = XCTWaiter.wait(for: [stable], timeout: 15) == .completed
         if !ready { capture("操作不可见-\(identifier)") }
         XCTAssertTrue(ready, "操作无法点击：\(identifier)")
         return button
@@ -235,6 +244,7 @@ final class ReaderTests: XCTestCase {
     private func fillProviderField(_ identifier: String, _ value: String) {
         let field = reachableAction(identifier)
         field.tap()
+        XCTAssertTrue(lookup("model-dismiss-keyboard").waitForExistence(timeout: 10))
         field.typeText(value)
         finishModelEditing()
     }
