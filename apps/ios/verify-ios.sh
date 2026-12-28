@@ -144,7 +144,7 @@ if not {"katex_main_regular.ttf", "katex_math_italic.ttf"} <= {font.name for fon
     sys.exit("缺少 KaTeX 字体，请检查 prepareAppleFonts 的输出。")
 assets = [Path("sample") / name for name in (
     "biliscript-core.js", "rich-media.html", "rich-media.js",
-    "compose_latex_license.txt", "provider_icons_license.txt", "logo.png",
+    "compose_latex_license.txt", "provider_icons_license.txt", "third-party-notices.txt", "logo.png",
     "reading-font.json", "MiSans-LICENSE.pdf", "sample-15.webp", "sample-20.webp",
     "about.json", "settings-search-index.json",
     "meta.json", "bundles.json", "bodies.json", "search-expectations.json",

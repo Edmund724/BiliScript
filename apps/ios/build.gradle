@@ -65,6 +65,23 @@ def prepareAppleFonts = tasks.register('prepareAppleFonts', Sync) {
 }
 def prepareSample = tasks.register('prepareSample', Exec) {
     dependsOn prepareAppleFonts
+    def iosModules = providers.provider {
+        configurations.getByName('iosArm64CompileKlibraries').incoming.resolutionResult.allComponents
+            .collect { it.id }
+            .findAll { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            .collect { "${it.group}:${it.module}:${it.version}".toString() }
+            .toSet()
+            .sort()
+            .join('\n')
+    }
+    inputs.property('iosModules', iosModules)
+    inputs.files(
+        file('../../scripts/build-notices.mjs'),
+        fileTree('../../vendor/notices'),
+        file('../../vendor/material-symbols.LICENSE.txt'),
+        file('../../apps/android/native/app/src/main/resources/META-INF')
+    )
+    doFirst { environment('BILISCRIPT_IOS_MODULES', iosModules.get()) }
     commandLine 'node', 'prepare.mjs'
 }
 def checkTypography = tasks.register('checkTypography') {

@@ -1,0 +1,131 @@
+name: Build iOS Unsigned IPA
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      run_verify:
+        description: 'Run apps/ios/verify-ios.sh on iOS simulators before packaging'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Inspect Xcode environment
+        run: |
+          xcodebuild -version
+          uname -m
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check version sync and resolve version
+        id: version
+        run: |
+          pnpm run version:check
+          VERSION="$(node -p "require('./package.json').version")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=BiliScript-v${VERSION}-iOS-unsigned.ipa" >> "$GITHUB_OUTPUT"
+
+      - name: Run iOS simulator verification
+        if: ${{ inputs.run_verify }}
+        run: bash apps/ios/verify-ios.sh
+
+      - name: Prepare iOS assets and third-party notices
+        working-directory: apps/ios
+        run: sh gradlew :prepareSample
+
+      - name: Build unsigned Release app for iPhone/iPad
+        run: |
+          xcodebuild \
+            -project apps/ios/iosApp/BiliScript.xcodeproj \
+            -scheme BiliScript \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/apps/ios/build/DerivedDataRelease" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA and verify bundle contents
+        id: package
+        env:
+          IPA_NAME: ${{ steps.version.outputs.ipa_name }}
+        run: |
+          set -euo pipefail
+          APP_PATH="$PWD/apps/ios/build/DerivedDataRelease/Build/Products/Release-iphoneos/BiliScript.app"
+          test -d "$APP_PATH"
+          test -d "$APP_PATH/PlugIns/BiliScriptShare.appex"
+          test -s "$APP_PATH/sample/biliscript-core.js"
+          test -s "$APP_PATH/sample/third-party-notices.txt"
+          test -s "$APP_PATH/PlugIns/BiliScriptShare.appex/sample/third-party-notices.txt"
+
+          OUT_DIR="$PWD/release"
+          STAGE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$STAGE_DIR"' EXIT
+          mkdir -p "$OUT_DIR" "$STAGE_DIR/Payload"
+          cp -R "$APP_PATH" "$STAGE_DIR/Payload/BiliScript.app"
+
+          IPA_PATH="$OUT_DIR/$IPA_NAME"
+          rm -f "$IPA_PATH" "$IPA_PATH.sha256"
+          (cd "$STAGE_DIR" && zip -qry "$IPA_PATH" Payload)
+
+          SHA256="$(shasum -a 256 "$IPA_PATH" | awk '{print $1}')"
+          BYTES="$(stat -f%z "$IPA_PATH")"
+          echo "${SHA256}  ${IPA_NAME}" > "$IPA_PATH.sha256"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "bytes=$BYTES" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### iOS 未签名实验包构建完成"
+            echo ""
+            echo "- 文件：\`$IPA_NAME\`"
+            echo "- 大小：\`$BYTES\` bytes"
+            echo "- SHA-256：\`$SHA256\`"
+            echo "- 说明：实验版未签名 IPA（iOS 18.5+），需通过 Sideloadly / AltStore / 轻松签 / Xcode 等工具自行签名安装。本工作流仅上传 artifact，不自动创建或修改 Release。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.ipa_name }}
+          path: |
+            release/${{ steps.version.outputs.ipa_name }}
+            release/${{ steps.version.outputs.ipa_name }}.sha256
+          if-no-files-found: error
+          retention-days: 30

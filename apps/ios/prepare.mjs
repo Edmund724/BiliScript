@@ -2,6 +2,7 @@ import { build } from "esbuild";
 import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
 import { buildCoreWorker } from "../../packages/mobile-core/scripts/build-core-worker.mjs";
 import { buildRichMedia } from "../../packages/mobile-core/scripts/build-rich-media.mjs";
+import { buildNotices } from "../../scripts/build-notices.mjs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -64,6 +65,7 @@ const worker = (await buildCoreWorker({
   `
 })).outputFiles[0];
 await writeFile(resolve(data, "biliscript-core.js"), worker.contents);
+await buildNotices("ios", resolve(data, "third-party-notices.txt"));
 for (const name of ["meta.json", "bundles.json", "bodies.json", "search-expectations.json"]) {
   await copyFile(resolve(root, "tests/fixtures/bilibili/bilingual-walkthrough", name), resolve(data, name));
 }

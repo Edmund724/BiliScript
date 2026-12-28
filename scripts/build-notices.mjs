@@ -35,9 +35,13 @@ function packageInfo(workspace, name, expectedLicense) {
 function verifyDependencies(platform) {
   const workspaces = {
     "packages/core": [],
-    "packages/reader": [...mermaidPackages, "katex"],
-    [`apps/${platform}`]: platform === "extension" ? ["mediabunny", "onnxruntime-web", "qrcode-generator"] : []
+    "packages/reader": [...mermaidPackages, "katex"]
   };
+  if (platform === "extension") {
+    workspaces["apps/extension"] = ["mediabunny", "onnxruntime-web", "qrcode-generator"];
+  } else if (platform === "android") {
+    workspaces["apps/android"] = [];
+  }
   for (const [workspace, covered] of Object.entries(workspaces)) {
     const { dependencies } = JSON.parse(text(`${workspace}/package.json`));
     const installed = Object.entries(dependencies ?? {})
@@ -49,16 +53,15 @@ function verifyDependencies(platform) {
   }
 }
 
-function androidModules() {
-  const file = `${notices}/android-modules.txt`;
+function verifyModuleList(file, envName, configurationLabel) {
   const modules = text(file);
-  const resolved = process.env.BILISCRIPT_ANDROID_MODULES;
+  const resolved = process.env[envName];
   if (resolved !== undefined) {
     const expected = modules.split("\n").filter((line) => line.includes(":")).sort();
-    const actual = resolved.trim().split(/\r?\n/).sort();
+    const actual = resolved.trim().split(/\r?\n/).filter(Boolean).sort();
     if (expected.join("\n") !== actual.join("\n")) {
       const changes = actual.filter((id) => !expected.includes(id)).concat(expected.filter((id) => !actual.includes(id)));
-      throw new Error(`Android 运行依赖已变动，请核对 releaseRuntimeClasspath 的许可并更新 ${file}。\n${changes.join("\n")}`);
+      throw new Error(`${configurationLabel} 运行依赖已变动，请核对许可并更新 ${file}。\n${changes.join("\n")}`);
     }
   }
   return modules;
@@ -69,11 +72,28 @@ function androidNotices() {
     mit: [text(`${notices}/android-mit.txt`)],
     other: [
       text(`${androidResources}/compose_latex_license.txt`),
-      "Android 运行依赖（含版本管理元数据）\n" + androidModules(),
+      "Android 运行依赖（含版本管理元数据）\n" +
+        verifyModuleList(`${notices}/android-modules.txt`, "BILISCRIPT_ANDROID_MODULES", "Android releaseRuntimeClasspath"),
       "CameraX · libyuv (BSD-3-Clause)\n" + text(`${notices}/libyuv.LICENSE.txt`),
       text(`${notices}/jakarta.inject.NOTICE.md`),
       "Google Material Symbols Outlined · Apache-2.0\nhttps://github.com/google/material-design-icons\n图标着色与镜像已适配 BiliScript。",
       text("vendor/material-symbols.LICENSE.txt")
+    ]
+  };
+}
+
+function iosNotices() {
+  return {
+    mit: [text(`${notices}/ios-mit.txt`)],
+    other: [
+      text(`${androidResources}/compose_latex_license.txt`),
+      "iOS 运行依赖（含版本管理元数据）\n" +
+        verifyModuleList(`${notices}/ios-modules.txt`, "BILISCRIPT_IOS_MODULES", "iOS iosArm64CompileKlibraries"),
+      "Skiko / Skia · Apache-2.0 / BSD-3-Clause\nhttps://github.com/JetBrains/skiko\n" +
+        "Compose Multiplatform iOS 通过 Skiko（Apache-2.0）使用 Skia（BSD-3-Clause，Copyright (c) 2011 Google Inc.）。",
+      "Google Material Symbols Outlined · Apache-2.0\nhttps://github.com/google/material-design-icons\n图标着色与镜像已适配 BiliScript。",
+      text("vendor/material-symbols.LICENSE.txt"),
+      "Apple 宿主工程（SwiftUI / UIKit / WebKit / AVFoundation）仅链接 Apple 系统框架与上述静态框架，不引入 CocoaPods 或 Swift Package Manager 外部依赖。"
     ]
   };
 }
@@ -109,7 +129,9 @@ function extensionNotices(credit) {
 }
 
 export async function buildNotices(platform, outputPath) {
-  if (platform !== "extension" && platform !== "android") throw new Error(`未知的许可清单平台 ${platform}`);
+  if (platform !== "extension" && platform !== "android" && platform !== "ios") {
+    throw new Error(`未知的许可清单平台 ${platform}`);
+  }
   verifyDependencies(platform);
   const original = text(`${notices}/Bilibili-Obsidian-Clipper.LICENSE.txt`);
   const grant = original.indexOf("Permission is hereby granted");
@@ -124,10 +146,11 @@ export async function buildNotices(platform, outputPath) {
   }
 
   const extension = platform === "extension";
+  const platformLabel = extension ? "浏览器扩展" : platform === "android" ? "Android" : "iOS";
   const mermaid = mermaidPackages.map((name) => packageInfo("packages/reader", name, "MIT"));
   const simpleIcons = packageInfo(".", "simple-icons", "CC0-1.0");
   const font = JSON.parse(text("packages/core/src/shared/reading-font.json"));
-  const extra = extension ? extensionNotices(credit) : androidNotices();
+  const extra = extension ? extensionNotices(credit) : platform === "android" ? androidNotices() : iosNotices();
   const mit = [
     "models.dev · 模型能力数据\nhttps://github.com/anomalyco/models.dev\nCopyright (c) 2025 models.dev",
     "Mermaid\n" + mermaid.map((item) => item.label).join("\n") + `\n${mermaid[0].url}\n` +
@@ -135,7 +158,7 @@ export async function buildNotices(platform, outputPath) {
     credit(extension ? `${icons}/provider-icons.LICENSE.txt` : `${androidResources}/provider_icons_license.txt`)
   ];
   const sections = [
-    `BiliScript · ${extension ? "浏览器扩展" : "Android"} · 第三方许可与声明`,
+    `BiliScript · ${platformLabel} · 第三方许可与声明`,
     "Bilibili-Obsidian-Clipper\nhttps://github.com/haixiong1997/Bilibili-Obsidian-Clipper",
     original,
     "采用 MIT 许可的其他组件（下方共用许可正文）",
