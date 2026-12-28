@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.settings.ProviderFamily
 import com.biliscript.mobile.theme.ReaderFontScale
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
@@ -15,10 +16,10 @@ interface ConfigurationVault {
     fun saveConfiguration(update: ConfigurationUpdate): String?
 }
 
-class ConfigurationSnapshot(val chat: SavedModels, val transcription: SavedModels)
+class ConfigurationSnapshot(val chat: SavedModels, val transcription: SavedModels, val search: SavedModels)
 
 class ConfigurationUpdate(
-    val chat: List<ModelInput>, val transcription: List<ModelInput>,
+    val chat: List<ModelInput>, val transcription: List<ModelInput>, val search: List<ModelInput>,
     val selectedChat: String?, val selectedTranscription: String?
 )
 
@@ -32,16 +33,17 @@ internal data class AppearancePatch(val theme: String?, val palette: String?, va
 
 internal class BackupPreview(val update: ConfigurationUpdate, val appearance: AppearancePatch) {
     val description: String = buildList {
-        val providers = update.chat + update.transcription
+        val providers = update.chat + update.transcription + update.search
         if (update.chat.isNotEmpty()) add("AI 模型平台 ${update.chat.size} 个")
         if (update.transcription.isNotEmpty()) add("语音转写平台 ${update.transcription.size} 个")
+        if (update.search.isNotEmpty()) add("联网搜索平台 ${update.search.size} 个，不导入联网或付费授权。")
         val style = listOfNotNull(appearance.theme?.let { "明暗模式" }, appearance.palette?.let { "配色" },
             appearance.scale?.let { "阅读字号" })
         if (style.isNotEmpty()) add(style.joinToString("、"))
         require(isNotEmpty())
         if (providers.any { it.position >= 0 }) add("同标识平台的设置将更新，变更接口地址或协议会清除旧密钥。")
         if (providers.any { it.replacementKey.isNotEmpty() }) add("文件包含密钥，将写入本机钥匙串。请确认文件来源可信。")
-        if (providers.any { !it.enabled }) add("已停用或缺少密钥的平台会保持关闭。")
+        if (providers.any { !it.enabled }) add("已停用、缺少密钥或新导入的搜索平台，请在对应设置中检查并启用。")
     }.joinToString("\n")
 }
 
@@ -63,27 +65,34 @@ internal fun String.credentialParts(protocol: String): List<String> {
 }
 
 internal fun JsonObject.toModelInput(
-    saved: SavedModels, chat: Boolean, preferred: String?, costGuard: Boolean?
+    saved: SavedModels, family: ProviderFamily, preferred: String?, costGuard: Boolean?
 ): ModelInput? {
+    val chat = family == ProviderFamily.AI
     val id = string("id")
     val endpoint = string("baseUrl")
     val protocol = string(if (chat) "protocol" else "type")
-    if (!chat && protocol !in supportedRecognition) return null
+    if (family == ProviderFamily.ASR && protocol !in supportedRecognition) return null
     if (protocol == "tencent-asr" && endpoint != TENCENT_STANDARD ||
         protocol == "bcut-asr" && endpoint != BCUT_BASE || protocol == "deepseek-asr" && endpoint != DEEPSEEK_BASE) return null
     val preset = string("presetId")
     val position = saved.items.indexOfFirst { it.providerId == id }
     val original = saved.items.getOrNull(position)
     val matching = original?.takeIf {
-        it.baseUrl == endpoint && it.presetId == preset && (if (chat) it.protocol else it.recognitionType) == protocol
+        it.baseUrl == endpoint && it.presetId == preset && (if (family == ProviderFamily.ASR) it.recognitionType else it.protocol) == protocol
     }
-    val models = if (chat) getValue("models").jsonArray.map { it.jsonPrimitive.content }
-        else listOf(get("model")?.jsonPrimitive?.content.orEmpty())
+    val models = when (family) {
+        ProviderFamily.AI -> getValue("models").jsonArray.map { it.jsonPrimitive.content }
+        ProviderFamily.ASR -> listOf(get("model")?.jsonPrimitive?.content.orEmpty())
+        ProviderFamily.SEARCH -> emptyList()
+    }
     val name = preferred?.takeIf { it in models } ?: matching?.name?.takeIf { it in models } ?: models.firstOrNull().orEmpty()
     val label = string("name")
     val key = string("apiKey")
     val requiresKey = getValue("requiresKey").jsonPrimitive.boolean
-    val enabled = getValue("enabled").jsonPrimitive.boolean &&
+    // 智能搜索可能调用所有启用的服务。新端点或新密钥须经本机再次启用。
+    val authorized = family != ProviderFamily.SEARCH ||
+        (matching?.enabled == true && (key.isEmpty() || matching.apiKey == key))
+    val enabled = authorized && getValue("enabled").jsonPrimitive.boolean &&
         (!requiresKey || key.isNotEmpty() || !matching?.apiKey.isNullOrEmpty()) && (!chat || models.isNotEmpty())
     require(key.none { it.isWhitespace() || it.isISOControl() })
     val secrets = key.credentialParts(protocol)
@@ -103,13 +112,16 @@ internal fun ConfigurationSnapshot.preview(config: JsonObject): BackupPreview {
     val ai = config.getValue("ai").jsonArray.mapNotNull {
         val row = it.jsonObject
         val selected = selectedChat == row.string("id")
-        row.toModelInput(chat, true, settings["defaultAiModel"]?.jsonPrimitive?.content?.takeIf { selected },
+        row.toModelInput(chat, ProviderFamily.AI, settings["defaultAiModel"]?.jsonPrimitive?.content?.takeIf { selected },
             settings["enableCostGuard"]?.jsonPrimitive?.boolean?.takeIf { selected })
     }
     val asr = config.getValue("asr").jsonArray.mapNotNull {
-        it.jsonObject.toModelInput(transcription, false, null, null)
+        it.jsonObject.toModelInput(transcription, ProviderFamily.ASR, null, null)
     }
-    return BackupPreview(ConfigurationUpdate(ai, asr,
+    val services = config.getValue("search").jsonArray.mapNotNull {
+        it.jsonObject.toModelInput(search, ProviderFamily.SEARCH, null, null)
+    }
+    return BackupPreview(ConfigurationUpdate(ai, asr, services,
         selectedChat?.takeIf { id -> ai.any { it.providerId == id && it.enabled } },
         selectedAsr?.takeIf { id -> asr.any { it.providerId == id && it.enabled } }), appearance)
 }

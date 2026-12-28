@@ -12,8 +12,8 @@ class ConfigurationTest {
     private val asr = ChatModel("https://speech.example/v1", "whisper-1", UUID.randomUUID().toString(),
         false, "speech", "转写", "custom", "openai-transcriptions", listOf("whisper-1"), true, true)
     private val empty = SavedModels(emptyList(), -1)
-    private val saved = ConfigurationSnapshot(SavedModels(listOf(chat), 0), SavedModels(listOf(asr), 0))
-    private val fresh = ConfigurationSnapshot(empty, empty)
+    private val saved = ConfigurationSnapshot(SavedModels(listOf(chat), 0), SavedModels(listOf(asr), 0), empty)
+    private val fresh = ConfigurationSnapshot(empty, empty, empty)
     private val style = AppearancePatch("light", null, 120)
 
     private fun <T> worker(block: suspend CoreReader.() -> T) = runBlocking {
@@ -100,7 +100,7 @@ class ConfigurationTest {
         }.toString()
         val provider = ChatModel(TENCENT_STANDARD, "16k_zh", token, false, "tencent", "转写",
             "tencent-asr", "tencent-asr", listOf("16k_zh"), true, true)
-        val settings = ConfigurationSnapshot(empty, SavedModels(listOf(provider), 0))
+        val settings = ConfigurationSnapshot(empty, SavedModels(listOf(provider), 0), empty)
         val text = worker { exportBackup(settings, style) }.text
         assertFalse(text.contains(id))
         assertFalse(text.contains(key))
@@ -115,7 +115,39 @@ class ConfigurationTest {
 
     @Test fun redactionAlsoRejectsSecretsCopiedIntoAnotherServicesName() {
         val bad = ChatModel("https://model.example/v1", asr.apiKey, key, true)
-        val settings = ConfigurationSnapshot(SavedModels(listOf(bad), 0), saved.transcription)
+        val settings = ConfigurationSnapshot(SavedModels(listOf(bad), 0), saved.transcription, empty)
         assertTrue(runCatching { worker { exportBackup(settings, style) } }.isFailure)
+    }
+
+    @Test fun importedSearchCannotEnableNetworkPaidAccessOrUnreviewedEndpoints() {
+        val row = ChatModel("https://api.exa.ai", "", key, false, "search-exa", "Exa",
+            "exa", "exa", emptyList(), true, true)
+        val settings = ConfigurationSnapshot(empty, empty, SavedModels(listOf(row), 0))
+        val text = worker { exportBackup(settings, style) }.text
+        assertFalse(text.contains(key))
+        assertFalse(text.contains("allowPaidSearchProviders"))
+        assertFalse(text.contains("webSearchEnabled"))
+        assertFalse(text.contains("activeSearchProviderId"))
+        val authorized = text.replace("\"includesSecrets\": false", "\"includesSecrets\": true")
+            .replace("\"apiKey\": \"\"", "\"apiKey\": \"$key\"")
+        val incoming = worker { previewBackup(fresh, authorized) }.update.search.single()
+        assertFalse(incoming.enabled)
+        assertEquals(key, incoming.replacementKey)
+        assertTrue(worker { previewBackup(settings, text) }.update.search.single().enabled)
+        assertFalse(worker { previewBackup(settings, authorized.replace("api.exa.ai", "other.example")) }
+            .update.search.single().enabled)
+        assertFalse(worker { previewBackup(settings, authorized.replace(key, UUID.randomUUID().toString())) }
+            .update.search.single().enabled)
+    }
+
+    @Test fun automaticAnonymousPresetsDoNotBecomeAnExplicitBackup() {
+        val defaults = worker { searchDefaults() }.map {
+            ChatModel(it.endpoint, "", "", false, it.providerId, it.providerName, it.presetId, it.wireProtocol,
+                emptyList(), it.enabled, it.requiresKey)
+        }
+        val local = ConfigurationSnapshot(empty, empty, SavedModels(defaults, -1))
+        val backup = worker { exportBackup(local, style) }.text.asObject()
+        assertFalse("search" in backup.getValue("providers").jsonObject)
+        assertTrue(runCatching { worker { exportBackup(local, AppearancePatch(null, null, null)) } }.isFailure)
     }
 }

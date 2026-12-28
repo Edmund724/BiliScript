@@ -32,20 +32,25 @@ private extension ModelProfiles {
             else { return nil }
             updated.selected = index
         }
+        if account == .search && !changes.isEmpty && (webSearchEnabled == nil || updated.selected != selected) {
+            updated.webSearchEnabled = false
+            updated.allowPaidSearchProviders = false
+        }
         return updated
     }
 }
 
 private final class DeviceConfigurationVault: NSObject, ConfigurationVault {
-    private var snapshot: (chat: ModelProfiles, transcription: ModelProfiles)?
+    private var snapshot: (chat: ModelProfiles, transcription: ModelProfiles, search: ModelProfiles)?
 
     func readConfiguration() -> ConfigurationSnapshot? {
         snapshot = nil
         guard Bundle.main.bundleURL.pathExtension != "appex",
-              let chat = ModelProfiles.load(.chat), let transcription = ModelProfiles.load(.transcription)
+              let chat = ModelProfiles.load(.chat), let transcription = ModelProfiles.load(.transcription),
+              let search = ModelProfiles.load(.search)
         else { return nil }
-        snapshot = (chat, transcription)
-        return ConfigurationSnapshot(chat: chat.snapshot, transcription: transcription.snapshot)
+        snapshot = (chat, transcription, search)
+        return ConfigurationSnapshot(chat: chat.snapshot, transcription: transcription.snapshot, search: search.snapshot)
     }
 
     func saveConfiguration(update: ConfigurationUpdate) -> String? {
@@ -56,22 +61,29 @@ private final class DeviceConfigurationVault: NSObject, ConfigurationVault {
         guard let chat = snapshot.chat.merging(update.chat, selecting: update.selectedChat, account: .chat),
               let transcription = snapshot.transcription.merging(
                 update.transcription, selecting: update.selectedTranscription, account: .transcription
-              ) else { return "部分平台设置无效，请检查配置来源后重试。" }
+              ),
+              let search = snapshot.search.merging(update.search, selecting: nil, account: .search)
+        else { return "部分平台设置无效，请检查配置来源后重试。" }
 
-        guard ModelProfiles.load(.chat) == snapshot.chat,
-              ModelProfiles.load(.transcription) == snapshot.transcription else { return stale }
-        let chatChanged = chat != snapshot.chat
-        if chatChanged && !chat.store(.chat) { return failure }
-        guard transcription != snapshot.transcription else { return nil }
-        let valid = ModelProfiles.load(.transcription) == snapshot.transcription
-        if valid && transcription.store(.transcription) { return nil }
+        typealias Change = (account: ModelProfiles.Account, prior: ModelProfiles, next: ModelProfiles)
+        let groups: [Change] = [(.chat, snapshot.chat, chat), (.transcription, snapshot.transcription, transcription),
+                                (.search, snapshot.search, search)]
+        let changes = groups.filter { $0.prior != $0.next }
+        guard changes.allSatisfy({ ModelProfiles.load($0.account) == $0.prior }) else { return stale }
+        for (index, item) in changes.enumerated() {
+            let valid = ModelProfiles.load(item.account) == item.prior
+            if valid && item.next.store(item.account) { continue }
 
-        // 钥匙串按用途分项保存。只撤回本次写入，保留其它会话在此期间的变更。
-        if chatChanged {
-            guard ModelProfiles.load(.chat) == chat, snapshot.chat.store(.chat) else {
-                return "转写设置未写入，AI 设置可能已更新，请检查两项设置。"
+            // 钥匙串按用途分项保存。只撤回本次写入，保留其它会话在此期间的变更。
+            var restored = true
+            for written in changes[..<index].reversed() {
+                if ModelProfiles.load(written.account) != written.next || !written.prior.store(written.account) {
+                    restored = false
+                }
             }
+            if !restored { return "部分配置未能恢复，请检查 AI、转写和搜索设置。" }
+            return valid ? failure : stale
         }
-        return valid ? failure : stale
+        return nil
     }
 }

@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.settings.ProviderFamily
 import com.dokar.quickjs.QuickJs
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -31,13 +32,17 @@ internal suspend fun <T> withConfigurationWorker(
     }
 }
 
-internal fun ChatModel.configurationRow(chat: Boolean): JsonObject {
-    val row = if (chat) workerProvider() else RecognitionSnapshot(this).workerConfig().getValue("service").jsonObject
+internal fun ChatModel.configurationRow(family: ProviderFamily): JsonObject {
+    val row = when (family) {
+        ProviderFamily.AI -> workerProvider()
+        ProviderFamily.ASR -> RecognitionSnapshot(this).workerConfig().getValue("service").jsonObject
+        ProviderFamily.SEARCH -> searchProvider()
+    }
     return JsonObject(row + ("apiKey" to JsonPrimitive("")))
 }
 
-private fun ConfigurationSnapshot.redacted(appearance: AppearancePatch): JsonObject {
-    val items = chat.items + transcription.items
+private fun ConfigurationSnapshot.redacted(appearance: AppearancePatch, defaults: List<ModelInput>): JsonObject {
+    val items = chat.items + transcription.items + search.items
     val secrets = items.flatMap { it.apiKey.credentialParts(it.protocol) + it.credentialRef }.filter(String::isNotEmpty)
     require(items.all { item ->
         (listOf(item.baseUrl, item.providerId, item.providerName, item.presetId, item.protocol, item.name) + item.models)
@@ -55,15 +60,25 @@ private fun ConfigurationSnapshot.redacted(appearance: AppearancePatch): JsonObj
                 put("activeAsrProviderId", it.providerId)
             }
         }
-        putJsonArray("ai") { chat.items.forEach { add(it.configurationRow(true)) } }
-        putJsonArray("asr") { transcription.items.forEach { add(it.configurationRow(false)) } }
+        putJsonArray("ai") { chat.items.forEach { add(it.configurationRow(ProviderFamily.AI)) } }
+        putJsonArray("asr") { transcription.items.forEach { add(it.configurationRow(ProviderFamily.ASR)) } }
+        putJsonArray("search") {
+            search.items.filterNot { item ->
+                item.apiKey.isEmpty() && defaults.any {
+                    it.providerId == item.providerId && it.providerName == item.providerName &&
+                        it.presetId == item.presetId && it.endpoint == item.baseUrl && it.wireProtocol == item.protocol &&
+                        it.enabled == item.enabled && it.requiresKey == item.requiresKey
+                }
+            }.forEach { add(it.configurationRow(ProviderFamily.SEARCH)) }
+        }
     }
 }
 
 internal suspend fun CoreReader.exportBackup(saved: ConfigurationSnapshot, appearance: AppearancePatch): ReaderFile {
-    val data = saved.redacted(appearance)
+    val defaults = if (saved.search.items.any { !it.requiresKey }) searchDefaults() else emptyList()
+    val data = saved.redacted(appearance, defaults)
     require(data.getValue("ai").jsonArray.isNotEmpty() || data.getValue("asr").jsonArray.isNotEmpty() ||
-        data.getValue("settings").jsonObject.isNotEmpty())
+        data.getValue("search").jsonArray.isNotEmpty() || data.getValue("settings").jsonObject.isNotEmpty())
     val text = evaluateWorker(data, """
         const {settings, storage} = biliscriptCore;
         await storage.set("local", "androidConfig", {
@@ -72,8 +87,8 @@ internal suspend fun CoreReader.exportBackup(saved: ConfigurationSnapshot, appea
         const backup = JSON.parse(await settings.exportSettings());
         backup.settings = Object.fromEntries(Object.entries(backup.settings)
             .filter(([key, value]) => value === input.settings[key]));
-        const {ai, asr} = backup.providers;
-        backup.providers = {ai, asr};
+        const {ai, asr, search} = backup.providers;
+        backup.providers = search.length ? {ai, asr, search} : {ai, asr};
         delete backup.slashSkills;
         return JSON.stringify(backup, null, 2) + "\n";
     """)
@@ -88,12 +103,12 @@ internal suspend fun CoreReader.previewBackup(saved: ConfigurationSnapshot, text
         const {settings, storage} = biliscriptCore;
         await storage.set("local", "androidConfig", {settings: {searchPresetsAutoActivated: true}});
         await settings.importSettings(input.text);
-        const {ai, asr, settings: normalized} = await storage.get("local", "androidConfig");
+        const {ai, asr, search, settings: normalized} = await storage.get("local", "androidConfig");
         const source = JSON.parse(input.text);
         const explicit = Object.fromEntries(Object.entries(normalized).filter(([key, value]) =>
             value === source.settings?.[key]));
         const ids = new Set(source.providers?.ai?.map?.(item => item?.id));
-        return JSON.stringify({ai: ai.filter(item => ids.has(item.id)), asr, settings: explicit});
+        return JSON.stringify({ai: ai.filter(item => ids.has(item.id)), asr, search, settings: explicit});
     """)
     return saved.preview(config.asObject())
 }
