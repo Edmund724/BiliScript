@@ -79,6 +79,7 @@ internal fun TransferContent(
                     onStart,
                     Modifier
                         .fillMaxWidth()
+                        .testTag("transfer_receive_button")
                         .settingsSearchAnchor("transfer.receive")
                 )
             }

@@ -325,25 +325,51 @@ final class ReaderTests: XCTestCase {
             app.launch()
             element("appearance-settings").tap()
             element("settings_entry_subtitle_recognition").tap()
-            element("edit-speech-model").tap()
+            _ = element("settings_panel_subtitle_recognition")
         }
 
         openSpeech()
+        reachableAction("provider_add_asr").tap()
+        element("provider_preset_custom_asr").tap()
         fillProviderField("provider_field_base_url", "https://speech.example.test/v1")
         _ = reachableAction("provider_field_asr_model")
         fillProviderField("model-key", "fixture")
         saveProvider()
-        _ = element("edit-speech-model")
+        _ = element("provider_row_asr_asr-custom")
         app.terminate()
         openSpeech()
-        XCTAssertTrue(element("model-title-0").label.contains("whisper-1"))
-        element("edit-model-0").tap()
+        capture("字幕识别平台")
+        element("provider_row_asr_asr-custom").tap()
+        let model = reachableAction("provider_field_asr_model")
+        XCTAssertTrue(model.label.contains("whisper-1") || model.value as? String == "whisper-1")
         _ = modelDeleteButton()
         app.terminate()
         app.launch()
         element("model-settings").tap()
         _ = reachableAction("provider_field_base_url")
         #endif
+    }
+
+    @MainActor
+    func testBackupAndTransferKeepCameraOffUntilScanning() {
+        app.launch()
+        element("appearance-settings").tap()
+        reachableAction("settings_entry_storage").tap()
+        _ = element("settings_export_share_button")
+        _ = element("settings_export_saf_button")
+        _ = element("settings_import_button")
+        capture("配置备份")
+        element("settings_back_button").tap()
+        reachableAction("settings_entry_transfer").tap()
+        _ = element("transfer_receive_button")
+        capture("从电脑导入密钥")
+        element("transfer_receive_button").tap()
+        _ = element("transfer_code")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(lookup("transfer_code").waitForNonExistence(timeout: 10))
+        _ = element("transfer_receive_button")
     }
 
     @MainActor

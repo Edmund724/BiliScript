@@ -61,7 +61,7 @@ internal fun AppleSettingsSheet(title: String, onClose: () -> Unit, content: @Co
 }
 
 internal enum class ModelPurpose(val transcription: Boolean) {
-    CHAT(false), SPEECH(true), TRANSCRIBE(true)
+    CHAT(false), TRANSCRIBE(true)
 }
 
 @Composable

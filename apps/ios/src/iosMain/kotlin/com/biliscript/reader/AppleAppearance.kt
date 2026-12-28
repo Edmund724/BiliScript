@@ -3,7 +3,6 @@ package com.biliscript.reader
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.biliscript.mobile.settings.*
-import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import org.jetbrains.skia.Image as SkiaImage
@@ -76,7 +75,7 @@ private fun ModelVault.status() = readModels()?.let { it.current?.let { model ->
 internal fun AppleSettings(
     entry: VideoEntry, appearance: AppleAppearance, mainApp: Boolean, revision: Int,
     onChanged: () -> Unit, writeDocument: suspend (ReaderFile, Boolean) -> Unit,
-    onModels: (ModelPurpose) -> Unit, onClose: () -> Unit
+    onClose: () -> Unit
 ) {
     var selected by remember { mutableStateOf<SettingsSection?>(null) }
     val configuration = (entry as? ConfigurationEntry)?.takeIf { mainApp }
@@ -89,7 +88,10 @@ internal fun AppleSettings(
             add(SettingsSection.AI_PROVIDERS)
             if (mainApp) add(SettingsSection.SUBTITLE_RECOGNITION)
             add(SettingsSection.APPEARANCE)
-            if (configuration != null) add(SettingsSection.STORAGE)
+            if (configuration != null) {
+                add(SettingsSection.STORAGE)
+                add(SettingsSection.TRANSFER)
+            }
             add(SettingsSection.ABOUT)
         }
     }
@@ -115,25 +117,14 @@ internal fun AppleSettings(
         )
     ) { section ->
         when (section) {
-            SettingsSection.AI_PROVIDERS -> SettingsGroupCard("AI 服务") {
-                SettingsEntryRow(
-                    icon = ReaderIcons.autoAwesome, title = "模型设置", subtitle = "管理模型、密钥和用量提醒",
-                    statusText = statuses.aiProviders, testTag = "edit-chat-models", searchKey = "ai.addProvider",
-                    onClick = { onModels(ModelPurpose.CHAT) }
-                )
-            }
-            SettingsSection.SUBTITLE_RECOGNITION -> SettingsGroupCard("语音转写") {
-                SettingsEntryRow(
-                    icon = ReaderIcons.graphicEq, title = "语音模型", subtitle = "配置转写服务和密钥",
-                    statusText = statuses.subtitleRecognition, testTag = "edit-speech-model", searchKey = "asr.addProvider",
-                    onClick = { onModels(ModelPurpose.SPEECH) }
-                )
-            }
+            SettingsSection.AI_PROVIDERS -> AppleProviderSettings(entry, ProviderFamily.AI, onChanged)
+            SettingsSection.SUBTITLE_RECOGNITION -> AppleProviderSettings(entry, ProviderFamily.ASR, onChanged)
             SettingsSection.APPEARANCE -> appearance.Controls()
             SettingsSection.STORAGE -> AppleBackup(checkNotNull(configuration), writeDocument) { theme, colors, size ->
                 appearance.apply(theme, colors, size)
                 onChanged()
             }
+            SettingsSection.TRANSFER -> AppleTransfer(checkNotNull(configuration), onChanged)
             SettingsSection.ABOUT -> AppleAbout()
             else -> error("未接入的设置项：$section")
         }

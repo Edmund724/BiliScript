@@ -121,7 +121,7 @@ from xml.etree import ElementTree
 import json, plistlib, sys
 
 report = Path(sys.argv[1])
-for folder, count, minimum in ((report, 21, 26), (report / "ipad", 1, 3)):
+for folder, count, minimum in ((report, 22, 29), (report / "ipad", 1, 3)):
     summary = json.loads((folder / "summary.json").read_text())
     if summary.get("passedTests") != count or summary.get("totalTestCount") != count:
         sys.exit(f"{count} 项验收测试未全部通过，请检查 {folder / 'summary.json'}")
@@ -150,12 +150,12 @@ expected = [(path, path) for path in assets] + [(font, font.relative_to("build")
 for product in (app, app / "PlugIns/BiliScriptShare.appex"):
     metadata = plistlib.loads((product / "Info.plist").read_bytes())
     if product == app:
-        if not metadata.get("NSMicrophoneUsageDescription") or not metadata.get("BiliAccountGroup"):
-            sys.exit("主应用缺失语音权限说明或账号访问组。")
+        if not all(metadata.get(key) for key in ("NSMicrophoneUsageDescription", "NSCameraUsageDescription", "BiliAccountGroup")):
+            sys.exit("主应用缺少录音、相机权限说明或账号访问组。")
         if metadata["BiliAccountGroup"] == metadata.get("ModelGroup"):
             sys.exit("主应用账号访问组不能与模型访问组共用。")
-    elif "NSMicrophoneUsageDescription" in metadata or "BiliAccountGroup" in metadata:
-        sys.exit("分享扩展不应声明主应用的录音和账号能力。")
+    elif any(key in metadata for key in ("NSMicrophoneUsageDescription", "NSCameraUsageDescription", "BiliAccountGroup")):
+        sys.exit("分享扩展不应声明主应用的录音、相机和账号能力。")
     if not {1, 2} <= set(metadata.get("UIDeviceFamily", [])):
         sys.exit(f"{product.name} 未同时支持 iPhone 和 iPad，请检查构建目标。")
     for source, relative in expected:

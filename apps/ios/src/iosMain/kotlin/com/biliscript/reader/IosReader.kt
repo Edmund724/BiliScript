@@ -194,7 +194,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     AppleSettings(
                         entry, appearance, mainApp = archive != null, revision = revision,
                         onChanged = { refreshModels(); revision++ }, writeDocument = ::writeDocument,
-                        onModels = { modelPurpose = it }, onClose = { settings = false }
+                        onClose = { settings = false }
                     )
                 }
             }
@@ -204,7 +204,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         modelPurpose = null
                         revision++
                         when (purpose) {
-                            ModelPurpose.CHAT, ModelPurpose.SPEECH -> refreshModels()
+                            ModelPurpose.CHAT -> refreshModels()
                             ModelPurpose.TRANSCRIBE -> if (service != null) flow.transcribe(service)
                         }
                     }, onClose = {
