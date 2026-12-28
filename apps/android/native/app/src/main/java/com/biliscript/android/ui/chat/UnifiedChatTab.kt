@@ -36,7 +36,7 @@ internal fun UnifiedChatTab(
         store = store,
         conversations = uiState.allConversations,
         loading = uiState.conversationsLoading,
-        clipKey = videoKey?.takeIf { drawer.currentVideoOnly && it.isNotBlank() },
+        clipKey = drawer.videoScope,
         query = keyword
     )
     val history = remember(results.items, keyword) { results.drawerEntries(keyword) }

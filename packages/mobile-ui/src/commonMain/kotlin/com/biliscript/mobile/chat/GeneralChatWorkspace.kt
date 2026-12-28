@@ -50,6 +50,7 @@ import com.biliscript.mobile.theme.safeTopPadding
 internal val LocalVideoHistory = compositionLocalOf<(() -> Unit)?> { null }
 
 internal class ConversationDrawerState(
+    private val videoKey: String?,
     expanded: MutableState<Boolean>,
     filter: MutableState<Boolean>
 ) {
@@ -57,13 +58,14 @@ internal class ConversationDrawerState(
         internal set
     var currentVideoOnly by filter
         internal set
+    val videoScope get() = videoKey?.takeIf { currentVideoOnly && it.isNotBlank() }
 }
 
 @Composable
 internal fun rememberConversationDrawerState(videoKey: String?): ConversationDrawerState {
     val expanded = rememberSaveable { mutableStateOf(false) }
     val filter = rememberSaveable(videoKey) { mutableStateOf(false) }
-    return remember(expanded, filter) { ConversationDrawerState(expanded, filter) }
+    return remember(videoKey, expanded, filter) { ConversationDrawerState(videoKey, expanded, filter) }
 }
 
 @Composable

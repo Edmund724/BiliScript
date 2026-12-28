@@ -7,11 +7,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import com.biliscript.mobile.chat.ConversationDeleteButton
 import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.GeneralChatWorkspace
+import com.biliscript.mobile.chat.rememberConversationDrawerState
+import com.biliscript.mobile.chat.rememberConversationSearch
 import com.biliscript.mobile.navigation.MainTab
 import com.biliscript.mobile.settings.VideoOpenMode
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import platform.Foundation.*
 
@@ -50,33 +51,24 @@ internal fun AppleConversations(
     var revision by remember { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     val keyword = query.trim()
-    val chats = if (page == null || revision > 0) general.value.conversations else null
+    val videoKey = page?.video?.clipKey
+    val drawer = rememberConversationDrawerState(videoKey)
+    val includeGeneral = revision > 0 && drawer.videoScope == null
+    val chats = if (page == null || includeGeneral) general.value.conversations else null
     var clips by remember { mutableStateOf(emptyMap<String, LibraryItem>()) }
-    var byVideo by remember(revision, keyword) { mutableStateOf(emptyMap<String, VideoConversation>()) }
-    var loading by remember(revision, keyword) { mutableStateOf(revision > 0) }
-    var problem by remember(revision, keyword) { mutableStateOf<String?>(null) }
-    LaunchedEffect(revision, keyword) {
-        if (revision == 0) return@LaunchedEffect
-        if (keyword.isNotEmpty()) delay(200)
-        chats?.refresh(keyword)
-        val storage = archive as? VideoConversationArchive
-        val rows = try {
-            when {
-                storage == null -> null
-                keyword.isEmpty() -> withContext(Dispatchers.Default) { storage.listVideoConversations() }
-                else -> appleConfiguration { videoConversations(storage, keyword) }
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
-        if (rows == null) problem = "无法读取视频对话，请重新打开历史记录。"
-        byVideo = rows.orEmpty().associateBy { it.id }
-        loading = false
+    val results = if (revision == 0) null else rememberConversationSearch(
+        archive, revision, keyword, drawer.videoScope
+    ) { term, scope ->
+        if (scope == null) launch { chats?.refresh(term) }
+        val storage = archive as? VideoConversationArchive ?: return@rememberConversationSearch null
+        if (term.isEmpty()) withContext(Dispatchers.Default) { storage.conversationRows(scope) }
+        else appleConfiguration { videoConversations(storage, term, scope) }
     }
-    val byId = remember(chats?.history, keyword) {
-        chats?.history.orEmpty().filter { it.matchedQuery.orEmpty() == keyword }.associateBy { "chat:" + it.id }
+    val problem = if (results?.failed == true) "无法读取视频对话，请重新打开历史记录。" else null
+    val byVideo = remember(results) { results?.items.orEmpty().associateBy { it.id } }
+    val byId = remember(chats?.history, keyword, includeGeneral) {
+        if (!includeGeneral) emptyMap() else chats?.history.orEmpty()
+            .filter { it.matchedQuery.orEmpty() == keyword }.associateBy { "chat:" + it.id }
     }
     val items = remember(clips, byVideo, byId) { conversations(clips, byVideo, byId) }
     val currentId = if (page == null) "chat:" + chats?.current?.id else {
@@ -106,7 +98,8 @@ internal fun AppleConversations(
         title = chats?.current?.turns?.firstOrNull()?.question.orEmpty(),
         items = items,
         currentId = currentId,
-        videoKey = page?.video?.clipKey,
+        videoKey = videoKey,
+        drawer = drawer,
         query = query,
         onQueryChange = { query = it },
         onOpenHistory = {
@@ -130,7 +123,7 @@ internal fun AppleConversations(
         },
         modifier = modifier,
         handleBack = { enabled, close -> AppleBack(enabled, close) },
-        historyBusy = chats?.listing == true || chats?.changing == true || loading || flow.deleting,
+        historyBusy = chats?.listing == true || chats?.changing == true || results?.loading == true || flow.deleting,
         historyError = problem ?: archive.error ?: chats?.error ?: flow.error.takeIf { page != null },
         itemActions = { item ->
             byVideo[item.id]?.let { record ->
