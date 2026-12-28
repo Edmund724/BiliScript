@@ -12,7 +12,7 @@ import org.junit.Test
 
 class TranscriptionTest {
     private val audioUrl = "https://upos-test.bilivideo.com/audio.m4s"
-    private val service = ChatModel("https://speech.test/v1", "whisper-1", "fixture")
+    private val snapshot = RecognitionSnapshot(ChatModel("https://speech.test/v1", "whisper-1", "fixture"))
 
     private class Chunks : TranscriptionChunks {
         val stored = mutableMapOf<String, String>()
@@ -91,12 +91,12 @@ class TranscriptionTest {
                     val missing = runCatching { reader.open() }.exceptionOrNull()
                     check(missing is SubtitleUnavailable && missing.asrEligible) { "缺少转写入口 $missing" }
                     assertEquals(0, fixture.opened)
-                    val task = async { reader.transcribe(service) {} }
+                    val task = async { reader.transcribe(snapshot) {} }
                     fixture.firstRead.await()
                     reader.stop()
                     assertNull(task.await())
                     val messages = mutableListOf<String>()
-                    val video = checkNotNull(reader.transcribe(service, fixture.chunks) { messages.add(it) })
+                    val video = checkNotNull(reader.transcribe(snapshot, fixture.chunks) { messages.add(it) })
                     assertEquals("https://i0.hdslb.com/bfs/archive/offline-sample.jpg", video.coverUrl)
                     val track = video.tracks.single()
                     assertEquals("语音转写", track.label)
@@ -111,7 +111,7 @@ class TranscriptionTest {
                     val resumed = CoreReader(dispatcher, fixture.source, ::installPlatform)
                     try {
                         assertTrue(runCatching { resumed.open() }.exceptionOrNull() is SubtitleUnavailable)
-                        val recovered = checkNotNull(resumed.transcribe(service, fixture.chunks) {})
+                        val recovered = checkNotNull(resumed.transcribe(snapshot, fixture.chunks) {})
                         assertEquals(track.cues, recovered.tracks.single().cues)
                         assertEquals(1, fixture.chunks.stored.size)
                         assertEquals(1, fixture.uploads)

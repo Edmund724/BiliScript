@@ -48,12 +48,14 @@ internal class VideoSession(val link: String?, parent: CoroutineScope, private v
     }
 
     suspend fun transcribe(
-        service: ChatModel, audio: AudioSource, archive: VideoArchive, notify: (String) -> Unit
+        snapshot: RecognitionSnapshot, audio: AudioSource, archive: VideoArchive, notify: (String) -> Unit
     ): Video? {
         check(source is PublicVideo && source.transcription == null)
-        source.transcription = Transcription(service, audio)
+        source.transcription = Transcription(snapshot, audio)
         try {
-            return reader.transcribe(service, archive, notify)?.also { video = it }
+            return source.withRecognition(snapshot) {
+                reader.transcribe(snapshot, archive, notify)?.also { video = it }
+            }
         } finally {
             audio.close()
             source.transcription = null
@@ -132,8 +134,8 @@ internal class VideoFlow(
     fun refreshModel() {
         val current = session?.takeUnless { it.reader.sample } ?: return
         current.configure(entry.models(false).readModels()?.current)
-        val service = (current.source as? PublicVideo)?.transcription?.service ?: return
-        if (!service.matches(entry.models(true).readModels()?.current)) current.reader.stop()
+        val snapshot = (current.source as? PublicVideo)?.transcription?.snapshot ?: return
+        if (!snapshot.matches(entry.recognitionSnapshot())) current.reader.stop()
     }
 
     private fun present(destination: Destination, clip: Video) {
@@ -183,6 +185,11 @@ internal class VideoFlow(
         val current = session ?: return
         val destination = pending ?: return
         if (loading || archive == null) return
+        val confirmed = entry.recognitionSnapshot(service, paidConfirmed = true)
+        if (!confirmed.matches(entry.recognitionSnapshot())) {
+            error = "语音服务已变化，请重新确认转写。"
+            return
+        }
         loading = true
         progress = "正在获取音轨…"
         error = null
@@ -190,7 +197,7 @@ internal class VideoFlow(
             val events = Channel<String>(Channel.CONFLATED)
             val reporter = launch { for (message in events) progress = message }
             try {
-                val clip = current.transcribe(service, entry.audioSource(), archive) { events.trySend(it) }
+                val clip = current.transcribe(confirmed, entry.audioSource(), archive) { events.trySend(it) }
                 if (session !== current) return@launch
                 if (clip == null) error = "已停止转写。" else present(destination, clip)
             } catch (e: CancellationException) {

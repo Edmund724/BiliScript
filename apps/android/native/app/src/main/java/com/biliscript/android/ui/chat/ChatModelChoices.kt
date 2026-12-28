@@ -1,15 +1,12 @@
 package com.biliscript.android.ui.chat
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderItem
-import com.biliscript.android.model.ThinkingView
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.mobile.settings.modelLabel
 import com.biliscript.android.ui.rememberThinkingView
 
 private val TRANSLATION_ONLY_PROVIDER_IDS = setOf(
@@ -18,24 +15,8 @@ private val TRANSLATION_ONLY_PROVIDER_IDS = setOf(
     "siliconflow-translate"
 )
 
-@Immutable
-internal data class ChatModelPicker(
-    val choices: List<ChatModelChoice>,
-    val active: ChatModelChoice?,
-    val thinking: ThinkingView?,
-    val overridesThinking: Boolean,
-    val emptyLabel: String = "未配置平台"
-)
-
-@Immutable
-internal data class ChatModelChoice(
-    val provider: ProviderItem,
-    val model: String
-) {
-    val providerId: String get() = provider.id
-    val providerName: String get() = provider.name.ifBlank { provider.id }
-    val shortLabel: String get() = provider.modelLabel(model)
-}
+internal typealias ChatModelPicker = com.biliscript.mobile.chat.ChatModelPicker
+internal typealias ChatModelChoice = com.biliscript.mobile.chat.ChatModelChoice
 
 private fun ProviderItem.isEnabledAiPlatform(): Boolean =
     enabled && id !in TRANSLATION_ONLY_PROVIDER_IDS && presetId !in TRANSLATION_ONLY_PROVIDER_IDS
