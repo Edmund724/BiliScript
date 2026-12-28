@@ -6,7 +6,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.biliscript.mobile.reader.DanmakuOriginals
+import com.biliscript.mobile.reader.formatTimestampSeconds
 import com.biliscript.mobile.sample.SampleTheme
+import java.net.URI
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.*
@@ -48,6 +52,119 @@ class CommunityReaderTest {
             runOnIdle { assertEquals(15.0, jumped, 0.001) }
             onNodeWithText("合并弹幕原文").performClick()
             onNodeWithText("这里的样本提醒核对原始资料！").assertDoesNotExist()
+        }
+    }
+
+    @Test fun everyOverviewUsesOnlyTheSelectedSourcesInOneSession() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val reader = host.reader
+            val video = reader.open()
+            val track = video.tracks.first()
+            val comment = "离线热评样本建议核对资料出处和字幕原文。"
+            val danmaku = "离线弹幕样本在 0:12 提醒核对原始资料。"
+
+            suspend fun generate(comments: Boolean, originals: Boolean): Overview {
+                reader.chatSettings = reader.chatSettings.copy(
+                    summaryIncludeComments = comments, summaryIncludeDanmaku = originals
+                )
+                val result = checkNotNull(reader.summarize(track) {})
+                assertEquals(reader.danmaku(track), result.analysis["danmakuDigest"])
+                assertNull(reader.danmaku(video.tracks.last()))
+                assertTrue(host.replay.idle)
+                return result
+            }
+
+            val both = generate(comments = true, originals = true)
+            assertEquals(listOf(comment, danmaku), both.communitySupplement)
+            assertTrue(host.replay.messages.toString().contains("<untrusted_community_context"))
+            val digest = checkNotNull(reader.danmaku(track))
+            assertEquals(2, digest.getValue("totalRawCount").jsonPrimitive.int)
+
+            assertEquals(listOf(comment), generate(comments = true, originals = false).communitySupplement)
+            assertNull(reader.danmaku(track))
+            assertFalse(host.replay.messages.toString().contains("这个样本提醒核对原始资料"))
+
+            assertEquals(listOf(danmaku), generate(comments = false, originals = true).communitySupplement)
+            assertEquals(digest, reader.danmaku(track))
+            assertFalse(host.replay.messages.toString().contains("离线热评样本建议先检查资料的出处。"))
+
+            val disabled = generate(comments = false, originals = false)
+            assertTrue(disabled.communitySupplement.isEmpty())
+            assertNull(reader.danmaku(track))
+            assertFalse(host.replay.messages.toString().contains("<untrusted_community_context"))
+        }
+    }
+
+    @Test fun communityAndModelRequestsCannotUseTheVideoAccountDuringGeneration() = runBlocking {
+        lateinit var permitted: () -> Boolean
+        val requests = mutableListOf<Pair<String, Boolean>>()
+        val replay = Replay(::asset, fixture = { url, _ ->
+            requests.add(url to permitted())
+            null
+        }) { yield() }
+        val source = object : ReaderSource by replay, AccountAwareSource {
+            override fun allowBiliSessionWhen(check: () -> Boolean) { permitted = check }
+        }
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val reader = CoreReader(dispatcher, source, ::installPlatform)
+            try {
+                val english = reader.open().tracks.single { it.code == replay.englishId }
+                val track = english.copy(cues = reader.loadTrack(english.code))
+                assertTrue(requests.any { it.first.contains("/x/player/") && it.second })
+                requests.clear()
+                reader.chatSettings = reader.chatSettings.copy(summaryIncludeComments = true, summaryIncludeDanmaku = true)
+                replay.prepareOverview(track)
+                val result = checkNotNull(reader.summarize(track) {})
+                assertEquals(2, result.communitySupplement.size)
+                assertEquals(
+                    listOf("/v1/chat/completions", "/x/v2/dm/web/seg.so", "/x/v2/dm/web/seg.so",
+                        "/x/v2/reply/main", "/x/v2/reply/reply"),
+                    requests.map { URI(it.first).path }.sorted()
+                )
+                assertTrue(requests.none { it.second })
+                assertTrue(permitted())
+                assertTrue(replay.idle)
+            } finally {
+                reader.close()
+            }
+        }
+    }
+
+    @Test fun chapterJumpStaysInTheReaderAndClosingDanmakuHidesTheExpandedOriginals() {
+        DesktopSession { yield() }.use { host ->
+            val reader = host.reader
+            val video = runBlocking { reader.open() }
+            val track = video.tracks.first()
+            reader.chatSettings = reader.chatSettings.copy(summaryIncludeComments = true, summaryIncludeDanmaku = true)
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                var opened: Double? = null
+                setContent { ReaderApp(reader, prepared = video, copy = {}, onOpenVideo = { opened = it }) }
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("reader_overview_generate").performClick()
+                waitUntil(timeoutMillis = 15_000) { onAllNodesWithText("合并弹幕原文").fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithTag("reader_overview_community_section").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("reader_overview_chapter_jump_1").performScrollTo().performClick()
+                onNodeWithTag("reader-tab").assertIsSelected()
+                val cue = track.chapterIndex(60.0)
+                onNodeWithTag("subtitle_cue_body_$cue").assertIsDisplayed()
+                assertNull(opened)
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("selected").assertTextEquals("已选 ${formatTimestampSeconds(track.cues[cue].from)}")
+                onNodeWithText("合并弹幕原文").performScrollTo().performClick()
+                onNodeWithText("0:15").performScrollTo().performClick()
+                runOnIdle {
+                    assertEquals(15.0, checkNotNull(opened), 0.001)
+                    reader.chatSettings = reader.chatSettings.copy(summaryIncludeDanmaku = false, summaryIncludeComments = false)
+                }
+                onNodeWithText("合并弹幕原文").assertDoesNotExist()
+                onNodeWithText("这里的样本提醒核对原始资料！").assertDoesNotExist()
+                onNodeWithTag("reader_overview_refresh").performScrollTo().performClick()
+                waitUntil(timeoutMillis = 15_000) {
+                    reader.danmaku(track) == null && onAllNodesWithTag("reader_overview_refresh").fetchSemanticsNodes().isNotEmpty()
+                }
+                onNodeWithTag("reader_overview_community_section").assertDoesNotExist()
+                onNodeWithTag("reader_overview_summary_text_0").performScrollTo().assertIsDisplayed()
+            }
         }
     }
 
