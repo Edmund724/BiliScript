@@ -391,6 +391,7 @@ function installOffscreenFixtures(cdp) {
           const fixture = completionFixture(body);
           requestLog.push({ kind: "completion", url, model: body?.model || "", promptKind: fixture.kind, stream: body?.stream !== false, hasTools: Array.isArray(body?.tools) && body.tools.length > 0, at: Date.now() });
           const failure = completionFailures.shift();
+          if (failure === "silent") return;
           if (failure) {
             if (failure === "disconnect") await cdp.send("Fetch.failRequest", { requestId, errorReason: "ConnectionReset" });
             else await cdp.send("Fetch.fulfillRequest", { requestId, responseCode: failure, body: "" });
@@ -1823,6 +1824,24 @@ async function verifyProviderFallback() {
     await waitFor("超时和断连后切换完成", () => cdp.evaluate('document.querySelectorAll(".chat-msg-assistant .chat-msg-actions").length >= 4'));
     const retried = requestLog.slice(recovery).filter(r => r.kind === "completion").map(r => r.model);
     check("504 后原模型重试一次，断连后切换", retried.join(",") === [AI_ALPHA.models[0], AI_ALPHA.models[0], second.models[0]].join(","), retried);
+    await seedLocal({ aiModelCooldowns: {} });
+    const askAgain = async (prompt, count) => {
+      const start = requestLog.length;
+      await fillField(cdp, "#biliscript-reading-chat-input", prompt);
+      await clickCenter(cdp, "#biliscript-reading-chat-send-btn");
+      await waitFor(prompt, () => cdp.evaluate(`document.querySelectorAll(".chat-msg-assistant .chat-msg-actions").length >= ${count}`));
+      return requestLog.slice(start).filter(r => r.kind === "completion");
+    };
+    completionFailures.push("silent");
+    const slow = await askAgain("请再举一个例子", 5);
+    const latencyMs = slow.at(-1).at - slow[0].at;
+    const expected = [AI_ALPHA.models[0], second.models[0]].join(",");
+    check("首选无首响约 15 秒直接切换", slow.map(r => r.model).join(",") === expected && latencyMs >= 14_500 && latencyMs < 20_000, { latencyMs });
+    completionFailures.push("silent");
+    const repeated = await askAgain("请解释这个例子", 6);
+    check("第一次首响超时后仍先请求首选模型", repeated.map(r => r.model).join(",") === expected);
+    const cooled = await askAgain("请概括重点", 7);
+    check("连续两次首响超时后跳过首选模型", cooled.length === 1 && cooled[0].model === second.models[0]);
   } catch (error) {
     await failShot(page?.cdp, "fallback");
     throw error;

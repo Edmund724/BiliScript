@@ -14,7 +14,7 @@ function normalizeCooldowns(raw: unknown): AiCooldownMap {
   if (!isRecord(raw)) return result;
   for (const [key, item] of Object.entries(raw)) {
     if (!key.startsWith("[") || !isRecord(item) || !isFailureKind(item.failure) ||
-        typeof item.level !== "number" || !Number.isSafeInteger(item.level) || item.level < 1 ||
+        typeof item.level !== "number" || !Number.isSafeInteger(item.level) || item.level < (item.failure === "first-response" ? 0 : 1) ||
         typeof item.cooldownUntil !== "number" || !Number.isSafeInteger(item.cooldownUntil) ||
         item.cooldownUntil < Date.now() - 60 * 60_000) continue;
     result[key] = { failure: item.failure, cooldownUntil: item.cooldownUntil, level: item.level };
@@ -42,9 +42,10 @@ export function recordAiFallbackHealth({ target, failure, retryAfterMs }: AiFall
       if (!previous || previous.cooldownUntil > now) return { ok: true };
       delete cooldowns[key];
     } else {
-      const level = previous?.failure === failure && previous.cooldownUntil <= now ? previous.level + 1 : 1;
-      const cooldownUntil = now + cooldownMs(failure, level, retryAfterMs);
-      if (previous && previous.cooldownUntil >= cooldownUntil) return { ok: true };
+      const initialLevel = failure === "first-response" ? 0 : 1;
+      const level = previous?.failure === failure && previous.cooldownUntil <= now ? previous.level + 1 : initialLevel;
+      const cooldownUntil = level === 0 ? now : now + cooldownMs(failure, level, retryAfterMs);
+      if (previous && previous.cooldownUntil >= cooldownUntil && previous.cooldownUntil > now) return { ok: true };
       cooldowns[key] = { level, failure, cooldownUntil };
     }
     await chrome.storage.local.set({ [AI_COOLDOWNS_KEY]: cooldowns });

@@ -55,6 +55,24 @@ function requestWith(fetchImpl: typeof fetch, signal?: AbortSignal) {
 
 const urls = (fetchImpl: ReturnType<typeof fetchQueue>) => fetchImpl.mock.calls.map(([url]) => new URL(String(url)).origin);
 
+const stall: typeof fetch = (_url, init) => new Promise((_resolve, reject) => {
+  init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true });
+});
+
+function streamedRequest() {
+  const encoder = new TextEncoder();
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({ start(controller) { stream = controller; } });
+  const fetchImpl = fetchQueue().mockImplementationOnce(async (_url, init) => {
+    init!.signal!.addEventListener("abort", () => stream.error(init!.signal!.reason), { once: true });
+    return new Response(body);
+  }).mockResolvedValueOnce(streamAnswer());
+  const pending = createTurnCompletion(primary, undefined)({
+    provider: primary, messages: [], stream: true, retryDelayMs: 0, http: createBrowserHttpStreamPort({ fetchImpl })
+  });
+  return { fetchImpl, pending, send: (line: string) => stream.enqueue(encoder.encode(line + "\n\n")), end: () => stream.close() };
+}
+
 describe("自动切换与跨轮冷却", () => {
   it("429 按 Retry-After 冷却，在恢复时间前跳过首选，到期恢复", async () => {
     vi.useFakeTimers();
@@ -81,18 +99,102 @@ describe("自动切换与跨轮冷却", () => {
     expect(urls(fetchImpl)).toEqual(["https://first.example", "https://first.example", "https://second.example", "https://second.example", "https://first.example"]);
   });
 
-  it("两次无响应均中止原请求，切换后清理计时器", async () => {
+  it("15 秒无首响直接切换，下一轮仍试首选，连续第二次才冷却 1 分钟", async () => {
     vi.useFakeTimers();
     await expandedSettings();
-    const stall: typeof fetch = (_url, init) => new Promise((_resolve, reject) => {
-      init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true });
-    });
-    const fetchImpl = fetchQueue().mockImplementationOnce(stall).mockImplementationOnce(stall).mockResolvedValueOnce(answer());
-    const pending = requestWith(fetchImpl);
-    await vi.runAllTimersAsync();
-    await expect(pending).resolves.toBe("完成");
-    expect(urls(fetchImpl)).toEqual(["https://first.example", "https://first.example", "https://second.example"]);
+    const fetchImpl = fetchQueue().mockImplementationOnce(stall).mockResolvedValueOnce(answer())
+      .mockImplementationOnce(stall).mockImplementation(async () => answer());
+    const first = requestWith(fetchImpl);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(urls(fetchImpl)).toEqual(["https://first.example", "https://second.example"]);
+    await expect(first).resolves.toBe("完成");
+    const second = requestWith(fetchImpl);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expect(second).resolves.toBe("完成");
+    await vi.advanceTimersByTimeAsync(59_999);
+    await requestWith(fetchImpl);
+    await vi.advanceTimersByTimeAsync(1);
+    await requestWith(fetchImpl);
+    expect(urls(fetchImpl)).toEqual([
+      "https://first.example", "https://second.example", "https://first.example",
+      "https://second.example", "https://second.example", "https://first.example"
+    ]);
+    expect((await readAiFallbackState()).cooldowns).toEqual({});
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("成功答复打断连续首响超时", async () => {
+    vi.useFakeTimers();
+    await expandedSettings();
+    const fetchImpl = fetchQueue().mockImplementationOnce(stall).mockResolvedValueOnce(answer())
+      .mockResolvedValueOnce(answer()).mockImplementationOnce(stall).mockImplementation(async () => answer());
+    const first = requestWith(fetchImpl);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await first;
+    await requestWith(fetchImpl);
+    const third = requestWith(fetchImpl);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await third;
+    await requestWith(fetchImpl);
+    expect(urls(fetchImpl)).toEqual([
+      "https://first.example", "https://second.example", "https://first.example",
+      "https://first.example", "https://second.example", "https://first.example"
+    ]);
+  });
+
+  it("仅收到响应头、心跳和空白内容仍在第 15 秒切换", async () => {
+    vi.useFakeTimers();
+    await expandedSettings();
+    const { fetchImpl, pending, send } = streamedRequest();
+    await vi.advanceTimersByTimeAsync(12_000);
+    send(": ping");
+    send('data: {"choices":[{"delta":{"content":" "}}]}');
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(urls(fetchImpl)).toEqual(["https://first.example", "https://second.example"]);
+    await expect(pending).resolves.toMatchObject({ done: true });
+  });
+
+  it("思考输出将空闲等待延至 45 秒，正文开始后不再因首响切换", async () => {
+    vi.useFakeTimers();
+    await expandedSettings();
+    const { fetchImpl, pending, send, end } = streamedRequest();
+    await vi.advanceTimersByTimeAsync(14_000);
+    send('data: {"choices":[{"delta":{"reasoning_content":"分析中"}}]}');
+    await vi.advanceTimersByTimeAsync(44_999);
+    send('data: {"choices":[{"delta":{"content":"正文"}}]}');
+    await vi.advanceTimersByTimeAsync(50_000);
+    end();
+    await expect(pending).resolves.toMatchObject({ done: true });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
+  it("收到思考后静默满 45 秒先重试原模型", async () => {
+    vi.useFakeTimers();
+    await expandedSettings();
+    const { fetchImpl, pending, send } = streamedRequest();
+    await vi.advanceTimersByTimeAsync(1_000);
+    send('data: {"choices":[{"delta":{"reasoning_content":"分析中"}}]}');
+    await vi.advanceTimersByTimeAsync(44_999);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(urls(fetchImpl)).toEqual(["https://first.example", "https://first.example"]);
+    await expect(pending).resolves.toMatchObject({ done: true });
+    expect((await readAiFallbackState()).cooldowns).toEqual({});
+  });
+
+  it("工具调用首个片段算首响，参数尚未收完时不切换", async () => {
+    vi.useFakeTimers();
+    await expandedSettings();
+    const { fetchImpl, pending, send, end } = streamedRequest();
+    await vi.advanceTimersByTimeAsync(10_000);
+    send('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call","function":{"name":"lookup"}}]}}]}');
+    await vi.advanceTimersByTimeAsync(20_000);
+    send('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]},"finish_reason":"tool_calls"}]}');
+    end();
+    await expect(pending).resolves.toMatchObject({ toolCalls: [{ function: { name: "lookup", arguments: "{}" } }] });
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   it("503 中断连续超时计数，保留原模型重试", async () => {

@@ -346,6 +346,7 @@ export interface ChatCompletionInput {
   mediaResolution?: NativeVideoMediaResolution;
   onNativeSearch?: (result: NativeWebSearchResult) => void;
   onContextUsage?: (inputTokens: number) => void;
+  onToolProgress?: () => void;
   onEvent?: (event: StreamChatEvent) => void;
   onRetry?: (payload: RetryPayload) => void;
   onStreamReset?: () => void;
@@ -390,6 +391,7 @@ export async function chatCompletion({
   nativeWebSearch,
   mediaResolution,
   onNativeSearch,
+  onToolProgress,
   onContextUsage,
   onEvent,
   onRetry,
@@ -575,6 +577,7 @@ export async function chatCompletion({
       let streamResult: DrainResult;
       try {
         streamResult = await adapter.drainStream(response, {
+          ...(onToolProgress ? { onToolProgress } : {}),
           ...(signal !== undefined ? { signal } : {}),
           ...(onEvent !== undefined ? { onEvent } : {})
         });

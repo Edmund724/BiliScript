@@ -139,7 +139,7 @@ function buildOpenAiNativeSearch(sources: NormalizedSearchResult[]): NativeWebSe
   };
 }
 
-async function drainSseStream({ response, signal, onEvent }: { response: HttpStreamResponse } & DrainContext): Promise<DrainResult> {
+async function drainSseStream({ response, signal, onEvent, onToolProgress }: { response: HttpStreamResponse } & DrainContext): Promise<DrainResult> {
   let content = "";
   let finishReason: string | null = null;
   let usage: ChatUsage | undefined;
@@ -172,6 +172,7 @@ async function drainSseStream({ response, signal, onEvent }: { response: HttpStr
           onEvent?.({ type: "token", data: event.data });
           break;
         case "tool-call-fragment": {
+          if (event.name || event.id || event.argsFragment.trim()) onToolProgress?.();
           const existing = fragments.get(event.index) || { id: "", name: "", args: "" };
           if (event.id) existing.id = event.id;
           if (event.name) existing.name = event.name;
@@ -308,11 +309,7 @@ export const openaiAdapter: ProtocolAdapter = {
   },
 
   async drainStream(response: HttpStreamResponse, ctx: DrainContext): Promise<DrainResult> {
-    return drainSseStream({
-      response,
-      ...(ctx.signal !== undefined ? { signal: ctx.signal } : {}),
-      ...(ctx.onEvent !== undefined ? { onEvent: ctx.onEvent } : {})
-    });
+    return drainSseStream({ ...ctx, response });
   },
 
   parseResponse(json: unknown): DrainResult {

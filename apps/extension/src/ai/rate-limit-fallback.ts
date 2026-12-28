@@ -4,7 +4,7 @@ import { normalizeProviderModels } from "@biliscript/core/shared/selected-provid
 import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { checkHostPermissionFromOffscreen } from "../core/host-permissions.js";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
-import { classifyFailure, failureLabel } from "@biliscript/core/shared/fallback-policy";
+import { classifyFailure, failureLabel, FIRST_RESPONSE_SECONDS } from "@biliscript/core/shared/fallback-policy";
 import type { AiFallbackHealthMessage } from "../shared/messaging-protocol.js";
 import { browserHttp } from "../shared/browser-http-stream.js";
 import { aiCooldownKey, type AiFallbackTarget } from "../core/ai-fallback-prefs.js";
@@ -48,16 +48,19 @@ function createAttemptTimeout(input: ChatCompletionInput, onActivity?: () => voi
   let timer: ReturnType<typeof setTimeout> | undefined;
   let controller: AbortController;
   const clear = () => clearTimeout(timer);
-  const arm = () => {
+  let waitingForFirst = true;
+  const arm = (first: boolean) => {
     clear();
-    timer = setTimeout(() => controller.abort(new Error("模型请求超时")), MODEL_IDLE_MS);
+    waitingForFirst = first;
+    timer = setTimeout(() => controller.abort(new Error(first ? "模型首响超时" : "模型请求超时")),
+      first ? FIRST_RESPONSE_SECONDS * 1000 : MODEL_IDLE_MS);
   };
   const port: HttpStreamPort = {
     supportsStreaming: http.supportsStreaming,
     async request(request) {
       controller = new AbortController();
       const signal = request.signal ? AbortSignal.any([request.signal, controller.signal]) : controller.signal;
-      arm();
+      arm(true);
       onActivity?.();
       try {
         return await http.request({ ...request, signal });
@@ -67,7 +70,11 @@ function createAttemptTimeout(input: ChatCompletionInput, onActivity?: () => voi
       }
     }
   };
-  return { port, arm, clear, expired: () => controller?.signal.aborted };
+  return {
+    port, clear,
+    progress: () => arm(false),
+    expired: () => controller?.signal.aborted && (waitingForFirst ? "first-response" : "timeout")
+  };
 }
 
 async function tryModel(input: ChatCompletionInput, expanded: boolean, onActivity?: () => void) {
@@ -79,18 +86,29 @@ async function tryModel(input: ChatCompletionInput, expanded: boolean, onActivit
   try {
     const result = await chatCompletion({
       ...input,
-      ...(timeout ? { http: timeout.port } : {}),
+      ...(timeout ? {
+        http: timeout.port,
+        onToolProgress: () => {
+          if (!emittedText) timeout.progress();
+          onActivity?.();
+        }
+      } : {}),
       onEvent: event => {
         if (event.type === "token" && event.data.trim()) emittedText = true;
         if (emittedText) timeout?.clear();
-        else timeout?.arm();
+        else if ((event.type === "reasoning" && event.data.trim()) || event.type === "tool-call" ||
+                 event.type === "video-navigation") timeout?.progress();
         input.onEvent?.(event);
       },
       onRetry: retry => input.onRetry?.(interrupted ? { ...retry, attempt: 1, maxRetries: 1 } : retry),
       retryPolicy: retry => {
         timeout?.clear();
         if (input.signal?.aborted) return false;
-        const category = timeout?.expired() ? "timeout" : classifyFailure(retry.error);
+        const category = timeout?.expired() || classifyFailure(retry.error);
+        if (category === "first-response") {
+          failure = category;
+          return false;
+        }
         if (retry.kind === "http" && category === "rate-limit") {
           failure = category;
           retryAfterMs = retry.retryAfterMs;
@@ -152,13 +170,18 @@ export function createTurnCompletion(
         reason = `模型冷却中（${failureLabel(cooldown.failure)}）`;
         cause = new Error(`${reason}，暂无可用备用模型，请稍后重试`);
       } else {
-        const outcome = await tryModel(current ? switchProvider(input, current) : input, expanded, onActivity);
+        const outcome = await tryModel(current ? switchProvider(input, current) : input, expanded, onActivity)
+          .catch(async error => {
+            if (cooldown?.failure === "first-response" && !input.signal?.aborted) await recordHealth(target, null);
+            throw error;
+          });
         if (!outcome.failure) {
           if (cooldown) await recordHealth(target, null);
           return outcome.result;
         }
         cause = outcome.error;
-        reason = outcome.failure === "rate-limit" ? "模型请求被限流（HTTP 429）" : "模型连续两次超时或连接中断";
+        reason = outcome.failure === "first-response" ? `模型 ${FIRST_RESPONSE_SECONDS} 秒内未响应`
+          : outcome.failure === "rate-limit" ? "模型请求被限流（HTTP 429）" : "模型连续两次超时或连接中断";
         if (expanded) await recordHealth(target, outcome.failure, outcome.retryAfterMs);
         const latest = await readState();
         if (!latest || (outcome.failure !== "rate-limit" && !latest.prefs.expanded)) throw cause;

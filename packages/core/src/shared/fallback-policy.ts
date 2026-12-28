@@ -1,4 +1,7 @@
+export const FIRST_RESPONSE_SECONDS = 15;
+
 const labels = {
+  "first-response": "首响超时",
   "rate-limit": "已达限速",
   balance: "余额不足",
   auth: "鉴权失败",
@@ -45,9 +48,7 @@ export function cooldownMs(kind: FailureKind, level: number, retryAfterMs?: numb
   if (kind === "balance") return 60 * minute;
   if (kind === "auth") return 10 * minute;
   const factor = 2 ** (level - 1);
-  if (kind === "rate-limit") {
-    if (retryAfterMs && Number.isFinite(retryAfterMs) && retryAfterMs > 0) return retryAfterMs;
-    return Math.min(factor, 30) * minute;
-  }
+  if (kind === "rate-limit" && retryAfterMs && Number.isFinite(retryAfterMs) && retryAfterMs > 0) return retryAfterMs;
+  if (kind === "rate-limit" || kind === "first-response") return Math.min(factor, 30) * minute;
   return Math.min(5 * factor, 60) * minute;
 }

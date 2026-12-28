@@ -111,7 +111,7 @@ function parseResponse(json: unknown): DrainResult {
   };
 }
 
-const drainStream: ProtocolAdapter["drainStream"] = async (response, { signal, onEvent }) => {
+const drainStream: ProtocolAdapter["drainStream"] = async (response, { signal, onEvent, onToolProgress }) => {
   let text = "";
   let terminal: Item | undefined;
   const completedItems = new Map<number, Item>();
@@ -135,6 +135,12 @@ const drainStream: ProtocolAdapter["drainStream"] = async (response, { signal, o
         break;
       case "response.reasoning_summary_text.delta":
         if (typeof event.delta === "string") onEvent?.({ type: "reasoning", data: event.delta });
+        break;
+      case "response.output_item.added":
+        if (isRecord(event.item) && (event.item.type === "function_call" || event.item.type === "web_search_call")) onToolProgress?.();
+        break;
+      case "response.function_call_arguments.delta":
+        if (typeof event.delta === "string" && event.delta.trim()) onToolProgress?.();
         break;
       case "response.output_item.done":
         if (typeof event.output_index === "number" && isRecord(event.item)) {

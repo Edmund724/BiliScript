@@ -565,7 +565,7 @@ export type GetAiFallbackPrefsResponse = { ok: true; prefs: AiFallbackPrefs; coo
 export type AiFallbackHealthMessage = {
   type: "ai-fallback-health";
   target: AiFallbackTarget;
-  failure: "rate-limit" | "timeout" | "connection" | null;
+  failure: "first-response" | "rate-limit" | "timeout" | "connection" | null;
   retryAfterMs?: number;
 };
 export type AiFallbackHealthResponse = { ok: boolean; error?: string };
@@ -1865,7 +1865,7 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   "ai-fallback-health": registerBackgroundMessage<AiFallbackHealthMessage, AiFallbackHealthResponse>({
     reply: "async",
     shape: message => !!message.target && typeof message.target === "object" &&
-      (message.failure === null || message.failure === "rate-limit" || message.failure === "timeout" || message.failure === "connection")
+      (message.failure === null || message.failure === "first-response" || message.failure === "rate-limit" || message.failure === "timeout" || message.failure === "connection")
   }),
   "get-ai-fallback-prefs": registerBackgroundMessage<
     GetAiFallbackPrefsMessage,
