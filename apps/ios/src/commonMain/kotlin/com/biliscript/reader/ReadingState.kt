@@ -55,6 +55,10 @@ internal class ReadingState(
         archive.select(clip, track.code, time)
     }
 
+    fun forgetConversation(track: String) {
+        sessions.remove(track)
+    }
+
     fun notes(track: Transcript) = sessions.getOrPut(track.code) {
         TrackNotes(archive, clip, track)
     }
@@ -76,11 +80,13 @@ internal class TrackNotes(
         runCatching { Overview(it.asObject()) }.getOrNull()
     }
     private var readable = true
+    private var conversationEpoch: String? = null
 
     init {
         archive.read(clip, track.code)?.let { data ->
             try {
                 val record = data.asObject()
+                conversationEpoch = record["conversationEpoch"]?.jsonPrimitive?.contentOrNull
                 history = TurnHistory(record.getValue("turns").jsonArray.map { it.jsonObject.turn() })
                 val times = record.getValue("marks").jsonArray
                 if (times.isNotEmpty()) {
@@ -122,6 +128,7 @@ internal class TrackNotes(
 
     private fun persist(conversationChanged: Boolean) {
         val data = buildJsonObject {
+            conversationEpoch?.let { put("conversationEpoch", it) }
             putJsonArray("marks") { marks.forEach { add(it) } }
             putJsonArray("turns") { history.rows.forEach { add(it.record()) } }
         }

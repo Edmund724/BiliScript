@@ -3,7 +3,7 @@ import SQLite3
 import Foundation
 
 // 只有主应用记录本机历史。直接分享和扩展内的临时对话不创建历史。
-final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex {
+final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex, VideoConversationArchive {
     private(set) var videos: [LibraryItem] = []
     var error: String?
     private var database: OpaquePointer?
@@ -270,12 +270,50 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex 
 
     func save(clip: String, track: String, data: String, preview: String, conversationChanged: Bool) -> Bool {
         do {
-            try execute("""
+            // 首次删除前两侧的版本均为空。旧会话即使在取消后完成保存，也不能覆盖后来的空对话。
+            return try value("""
                 INSERT INTO notes(clip, track, body, preview, updated) VALUES(?, ?, ?, ?, ?)
                 ON CONFLICT(clip, track) DO UPDATE SET body=excluded.body, preview=excluded.preview,
                     updated=CASE WHEN ?='1' THEN excluded.updated ELSE notes.updated END
-                """, [clip, track, data, preview, String(Date().timeIntervalSince1970), conversationChanged ? "1" : "0"])
-            return true
+                WHERE json_extract(notes.body,'$.conversationEpoch') IS json_extract(excluded.body,'$.conversationEpoch')
+                RETURNING 1
+                """, [clip, track, data, preview, String(Date().timeIntervalSince1970), conversationChanged ? "1" : "0"]) == "1"
+        } catch {
+            return false
+        }
+    }
+
+    func listVideoConversations() -> [VideoConversation]? {
+        do {
+            var rows = [VideoConversation]()
+            try execute("""
+                SELECT n.clip, n.track, n.preview, n.updated,
+                       SUM(2 + COALESCE(json_array_length(turn.value, '$.toolMessages'), 0))
+                FROM notes n CROSS JOIN json_each(CASE WHEN json_valid(n.body) THEN n.body END, '$.turns') AS turn
+                WHERE n.clip IS NOT NULL AND turn.type='object' AND typeof(turn.key)='integer'
+                GROUP BY n.rowid ORDER BY n.updated DESC, n.clip, n.track
+                """) { statement in
+                func text(_ column: Int32) -> String { String(cString: sqlite3_column_text(statement, column)) }
+                rows.append(VideoConversation(clip: text(0), track: text(1), preview: text(2),
+                                              updated: sqlite3_column_double(statement, 3),
+                                              messageCount: sqlite3_column_int(statement, 4)))
+            }
+            return rows
+        } catch {
+            return nil
+        }
+    }
+
+    func deleteVideoConversation(clip: String, track: String) -> Bool {
+        do {
+            return try value("""
+                UPDATE notes SET preview='',
+                    body=json_set(json_remove(body,'$.summaryAnchor'),
+                                  '$.turns',json('[]'),'$.conversationEpoch',?)
+                WHERE clip=? AND track=? AND json_type(body,'$.turns')='array'
+                    AND json_array_length(body,'$.turns')>0 AND json_type(body,'$.marks')='array'
+                RETURNING 1
+                """, [UUID().uuidString, clip, track]) == "1"
         } catch {
             return false
         }
