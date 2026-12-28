@@ -45,6 +45,10 @@ internal fun sharedVideo(intent: Intent): String? {
         Log.w("VideoShare", "Rejected malformed shared text")
         null
     } ?: return null
+    return sharedVideoTarget(text)
+}
+
+internal fun sharedVideoTarget(text: String): String? {
     sharedLink.find(text)?.let { return "https://" + it.groupValues[1].trimEnd('.') }
     val match = sharedId.find(text) ?: return null
     val (id, page) = match.destructured

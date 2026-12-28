@@ -16,7 +16,7 @@ import { createBiliAuthService } from "./auth";
 import { conversationPrefix, GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { createHttpPort } from "./http";
 import { createSettings, generationConfig } from "./settings";
-import { createPublicReader, resolvePlayback, saveAsr, type PlaybackLookup } from "./public-reader";
+import { createPublicReader, resolvePlayback, restoreChatTranscription, saveAsr, type PlaybackLookup } from "./public-reader";
 import { MediaNotice } from "./media-source";
 import { createStoragePort } from "./storage";
 
@@ -85,8 +85,12 @@ const biliscriptCore = {
   transcribeDictation(key: string, pcmBase64: string, before: string, after: string) {
     return transcribeDictation(this.storage, this.http, key, __winterUnbase64(pcmBase64), before, after);
   },
-  runSubtitleTask(task: Parameters<typeof runAndroidAsr>[0] & { kind: "asr" }, clip: AiContext, signal?: AbortSignal) {
+  runSubtitleTask(task: Parameters<typeof runAndroidAsr>[0] & { kind: "asr"; reuseTranscript?: boolean }, clip: AiContext, signal?: AbortSignal) {
     return withActiveClipEvictionLock(this.storage, task.clipKey, async () => {
+      if (task.reuseTranscript) {
+        const cached = await restoreChatTranscription(this.storage, task.clipKey);
+        if (cached) return cached;
+      }
       const result = await runAndroidAsr(task, clip, this.http, this.storage, signal);
       signal?.throwIfAborted();
       if (!__subtitleBeginSave()) throw new Error("语音转写已取消。");

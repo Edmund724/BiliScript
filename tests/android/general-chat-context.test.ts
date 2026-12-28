@@ -3,10 +3,13 @@ import { buildMessages } from "@biliscript/core/ai/context";
 import { generateConversationId } from "@biliscript/core/ai/conversation";
 import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
 import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
+import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
+import { biliChatVideoInputs } from "@biliscript/core/bilibili/chat-input";
 import { generate, type GenerationConfig } from "../../apps/android/src/core-worker/ai";
 import { ANDROID_LOGIN_REQUIRED_ERROR, createBiliAuthService } from "../../apps/android/src/core-worker/auth";
 import {
   createBiliChatTools,
+  type CreateBiliChatToolsDeps,
   GET_BILI_DANMAKU_SUMMARY_TOOL_NAME,
   GET_BILI_HOT_COMMENTS_TOOL_NAME,
   GET_BILI_SUBTITLES_TOOL_NAME,
@@ -15,7 +18,7 @@ import {
 } from "../../apps/android/src/core-worker/bili-chat-tools";
 import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "../../apps/android/src/core-worker/history";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { createPublicReader } from "../../apps/android/src/core-worker/public-reader";
+import { createPublicReader, saveAsr } from "../../apps/android/src/core-worker/public-reader";
 import { createStoragePort } from "../../apps/android/src/core-worker/storage";
 
 afterEach(() => {
@@ -119,9 +122,14 @@ function setupWorkerMocks(handler: (url: string, body: string) => { status?: num
   return { http, storage, auth, requestedUrls, requestBodies, events, activeClips };
 }
 
-function setupChatTools({ http, storage, auth }: ReturnType<typeof setupWorkerMocks>) {
+function setupChatTools(
+  { http, storage, auth }: ReturnType<typeof setupWorkerMocks>,
+  transcript?: CreateBiliChatToolsDeps["transcript"]
+) {
   const controller = new AbortController();
-  const tools = createBiliChatTools({ http, storage, auth, signal: controller.signal });
+  const { tools, readUserVideos } = createBiliChatTools({
+    http, storage, auth, signal: controller.signal, ...(transcript ? { transcript } : {})
+  });
   const statuses: ToolStatusPayload[] = [];
   async function runTool(name: string, args: Record<string, unknown>) {
     const descriptor = tools.find((tool) => tool.name === name);
@@ -137,7 +145,7 @@ function setupChatTools({ http, storage, auth }: ReturnType<typeof setupWorkerMo
       emitNotice: () => {}
     });
   }
-  return { tools, runTool, statuses, controller };
+  return { tools, runTool, statuses, controller, readUserVideos };
 }
 
 describe("通用对话与视频对话系统提示构建", () => {
@@ -175,8 +183,8 @@ describe("通用对话与视频对话系统提示构建", () => {
     expect(systemText).not.toContain("不应注入的弹幕");
 
     expect(systemText).toContain("通用 AI 对话模式");
-    expect(systemText).toContain("B 站只读工具");
-    expect(systemText).toContain("手动确认启动语音转写");
+    expect(systemText).toContain("B 站工具");
+    expect(systemText).toContain("语音转写后继续回答原问题");
     expect(systemText).toContain("回答保持极简分点，优先使用中文术语。");
 
     const userMessage = messages[messages.length - 1];
@@ -232,7 +240,7 @@ describe("通用对话与视频对话系统提示构建", () => {
   });
 });
 
-describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
+describe("Android Core Worker 通用对话历史与 B 站工具", () => {
   it("全部对话与当前视频按标题、链接和用户或助手正文检索，片段仅随搜索结果返回", async () => {
     const { storage } = setupWorkerMocks(() => ({ status: 404, body: "{}" }));
     const history = createHistory(storage);
@@ -309,7 +317,7 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
     ]);
   });
 
-  it("auth.queryWatchHistory 将 -101 转为 Android 未登录错误，且 5 项 B 站只读工具正常执行", async () => {
+  it("auth.queryWatchHistory 将 -101 转为 Android 未登录错误，且 5 项 B 站工具正常执行", async () => {
     let loggedIn = false;
     const worker = setupWorkerMocks((url) => {
       const parsed = new URL(url);
@@ -412,11 +420,11 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
 
     const infoOutcome = await runTool(GET_BILI_VIDEO_INFO_TOOL_NAME, { video: "BV17x411w7KC", page: 1 });
     expect(infoOutcome.content).toContain("AI 工程化指南");
-    expect(infoOutcome.content).toContain("手动确认启动语音转写");
+    expect(infoOutcome.content).toContain("直接发送该分 P 的链接");
 
     const noSubOutcome = await runTool(GET_BILI_SUBTITLES_TOOL_NAME, { video: "BV17x411w7KC" });
     expect(noSubOutcome.content).toContain("暂无原生字幕");
-    expect(noSubOutcome.content).toContain("手动确认启动语音转写");
+    expect(noSubOutcome.content).toContain("直接发送该分 P 的链接");
 
     const commentsOutcome = await runTool(GET_BILI_HOT_COMMENTS_TOOL_NAME, { video: "BV17x411w7KC" });
     expect(commentsOutcome.content).toContain("示例仓库已更新");
@@ -467,6 +475,146 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
     const { controller, runTool, statuses } = setupChatTools(worker);
     await expect(runTool(GET_BILI_VIDEO_INFO_TOOL_NAME, { video: "BV17x411w7KC" })).rejects.toBe(reason);
     expect(statuses).toMatchObject([{ toolName: GET_BILI_VIDEO_INFO_TOOL_NAME, status: "searching" }]);
+  });
+
+  function videoWithoutCaptions(data: unknown, request: NonNullable<CreateBiliChatToolsDeps["transcript"]>) {
+    const worker = setupWorkerMocks(url => {
+      const path = new URL(url).pathname;
+      if (path === "/x/web-interface/view") return { body: JSON.stringify({ code: 0, data: {
+        aid: 42, bvid: "BV17x411w7KC", pages: [{ page: 1, cid: 101, duration: 10 }]
+      } }) };
+      if (path === "/x/tag/archive/tags") return { body: JSON.stringify({ code: 0, data: [] }) };
+      if (path.startsWith("/x/player/")) return { body: JSON.stringify({ code: 0, data }) };
+      return { status: 403, body: "{}" };
+    });
+    return setupChatTools(worker, request);
+  }
+
+  it("只处理明确的视频标识，忽略分享标题里的编号、非官方域名和外站的链接参数", () => {
+    const text = "【BV17x411w7KC-哔哩哔哩】 https://b23.tv/abc。再比较 av42?p=3 和 https://b23.tv/abc";
+    expect(biliChatVideoInputs(text)).toEqual(["https://b23.tv/abc", "https://www.bilibili.com/video/av42?p=3"]);
+    expect(biliChatVideoInputs("【av42】-哔哩哔哩 https://b23.tv/short")).toEqual(["https://b23.tv/short"]);
+    expect(biliChatVideoInputs("https://b23.tv.invalid/BV17x411w7KC https://example.org/?q=https://b23.tv/abc")).toEqual([]);
+  });
+
+  it("同轮用户链接和字幕续读只转写一次", async () => {
+    const operations: string[] = [];
+    const { runTool, readUserVideos } = videoWithoutCaptions({ subtitle: { subtitles: [] } }, async ({ clipKey }, mode) => {
+      operations.push(mode + ":" + clipKey);
+      return mode === "cached" ? null : { language: "zh", body: [{ from: 0, to: 3, content: "语音成稿" }] };
+    });
+    const video = "BV17x411w7KC";
+    const context = await readUserVideos(`请总结 ${video}，链接 https://www.bilibili.com/video/${video}`, GENERAL_CHAT_CONTEXT_KEY);
+    expect(context).toHaveLength(1);
+    expect(context[0]).toContain("语音成稿");
+    const retry = await runTool(GET_BILI_SUBTITLES_TOOL_NAME, { video, from: 2 });
+    expect(retry.content).toContain("语音成稿");
+    expect(operations).toEqual(["cached:bilibili|BV17x411w7KC|101", "transcribe:bilibili|BV17x411w7KC|101"]);
+  });
+
+  it("仅模型查询视频信息或字幕时不自动转写", async () => {
+    const operations: string[] = [];
+    const { runTool } = videoWithoutCaptions({ subtitle: { subtitles: [] } }, async (_, mode) => {
+      operations.push(mode);
+      return null;
+    });
+    const args = { video: "BV17x411w7KC" };
+    await Promise.all([runTool(GET_BILI_VIDEO_INFO_TOOL_NAME, args), runTool(GET_BILI_SUBTITLES_TOOL_NAME, args)]);
+    expect(operations).toEqual(["cached"]);
+  });
+
+  it("视频对话只转写用户直接提供的另一分 P，在首个模型请求中同时提供原视频和新成稿", async () => {
+    const video = "BV17x411w7KC";
+    const uploads: string[] = [];
+    const completions: string[] = [];
+    const worker = setupWorkerMocks((url, request) => {
+      const target = new URL(url);
+      if (target.hostname === "service.test") {
+        completions.push(request);
+        return { body: 'data: {"choices":[{"index":0,"delta":{"content":"对照结果"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n' };
+      }
+      if (target.pathname === "/x/web-interface/view") return { body: JSON.stringify({ code: 0, data: {
+        aid: 42, bvid: video, title: "分集", pages: [
+          { page: 1, cid: 101, duration: 10 }, { page: 2, cid: 102, duration: 10 }, { page: 3, cid: 103, duration: 10 }
+        ]
+      } }) };
+      return { body: JSON.stringify({ code: 0, data: { subtitle: { subtitles: [] } } }) };
+    });
+    vi.stubGlobal("__aiVideoTranscript", async (raw: string) => {
+      const input = JSON.parse(raw);
+      if (input.mode === "cached") return "null";
+      uploads.push(input.clipKey);
+      return JSON.stringify({ body: [{ from: 0, to: 5, content: "第二分集成稿" }] });
+    });
+    const page = `https://www.bilibili.com/video/${video}?p=2`;
+    const question = `请比较 ${video} 和 【分享标题 -哔哩哔哩】${page} 的具体计划`;
+    await generate.call(worker, {
+      kind: "chat", clipKey: `bilibili|${video}|101`, requestId: "video-link", conversationId: generateConversationId(),
+      messages: [{ role: "user", content: `引用 ${video}?p=3\n${question}`, userInput: question }]
+    }, {
+      isVideoContext: true, site: "bilibili", bvid: video, cid: "101", title: "第一分集",
+      subtitleBody: [{ from: 0, to: 5, content: "第一分集原声" }]
+    }, {
+      provider: { baseUrl: "https://service.test/v1", model: "mock-model", apiKey: "fixture", protocol: "openai" },
+      settings: { summaryIncludeDanmaku: false }, searchProviders: []
+    });
+    expect(uploads).toEqual([`bilibili|${video}|102`]);
+    expect(completions).toHaveLength(1);
+    expect(completions[0]).toContain("第一分集原声");
+    expect(completions[0]).toContain("第二分集成稿");
+    expect(completions[0]).toContain(`请比较 ${video} 和 ${page} 的具体计划`);
+    expect(completions[0]).not.toContain("分享标题");
+    expect(worker.activeClips).toEqual([]);
+  });
+
+  it.each([
+    ["登录受限", { need_login_subtitle: true, subtitle: { subtitles: [] } }, "登录 B 站"],
+    ["缺少列表", { subtitle: {} }, "未能确认"],
+    ["轨道无地址", { subtitle: { subtitles: [{ lan: "zh" }] } }, "未能确认"]
+  ] as const)("字幕%s时不会请求转写", async (_, data, notice) => {
+    const operations: string[] = [];
+    const { readUserVideos } = videoWithoutCaptions(data, async (_, mode) => {
+      operations.push(mode);
+      return null;
+    });
+    const result = await readUserVideos("BV17x411w7KC", GENERAL_CHAT_CONTEXT_KEY);
+    expect(result[0]).toContain(notice);
+    expect(operations).toEqual(["cached"]);
+  });
+
+  it("普通对话从带标题的短链读取伴读转写，按分 P 和时间范围复用成稿", async () => {
+    const video = "BV17x411w7KC";
+    const link = `https://www.bilibili.com/video/${video}?p=2`;
+    const worker = setupWorkerMocks(url => {
+      const path = new URL(url).pathname;
+      if (path === "/short") return { status: 302, headers: { location: link }, body: "" };
+      if (path === "/x/web-interface/view") return { body: JSON.stringify({ code: 0, data: {
+        aid: 42, bvid: video, title: "原题", pages: [
+          { page: 1, cid: 101, duration: 10 }, { page: 2, cid: 102, duration: 10 }
+        ]
+      } }) };
+      return { body: JSON.stringify({ code: 0, data: { subtitle: { subtitles: [] } } }) };
+    });
+    const reader = createPublicReader(worker.http, worker.storage);
+    const { clip, clipKey } = await reader.open(link);
+    await saveAsr(worker.storage, clipKey, clip, {
+      sourceKey: subtitleSourceKey({ kind: "asr", providerId: "groq", model: "whisper", lang: "zh" }),
+      language: "zh",
+      body: [{ from: 0, to: 2, content: "片头。" }, { from: 6, to: 9, content: "第二集正文。" }]
+    });
+    const { runTool } = setupChatTools(worker);
+    const args = { video: "【原题-哔哩哔哩】 https://b23.tv/short" };
+    const info = await runTool(GET_BILI_VIDEO_INFO_TOOL_NAME, args);
+    expect(info.content).toContain("语音转写");
+    expect(info.content).not.toContain("暂无原生字幕");
+    const result = await runTool(GET_BILI_SUBTITLES_TOOL_NAME, { ...args, from: 5 });
+    expect(result.content).toContain("第二集正文");
+    expect(result.content).toContain("语音转写");
+    expect(result.content).not.toContain("片头");
+    expect(result.content).not.toContain("原生字幕");
+    const other = await runTool(GET_BILI_SUBTITLES_TOOL_NAME, { video, page: 1 });
+    expect(other.content).not.toContain("第二集正文");
+    expect(worker.activeClips).toEqual([]);
   });
 
   it("聊天按时间截取字幕后，阅读器复用整轨缓存，两次加载均释放视频锁", async () => {

@@ -1,5 +1,9 @@
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
-import { fetchSubtitleBodyJson, type ResolvedBiliTargetUnit, type SubtitleTrack } from "@biliscript/core/bilibili/video-api";
+import { inspectBiliSubtitles } from "@biliscript/core/bilibili/subtitle-inspection";
+import {
+  fetchSubtitleBodyJson,
+  type ResolvedBiliTargetUnit, type SubtitleTrack
+} from "@biliscript/core/bilibili/video-api";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
@@ -12,6 +16,17 @@ export interface NativeSubtitleSource {
   clipKey: string;
   unit: ResolvedBiliTargetUnit;
   transport: JsonTransport;
+}
+
+export function inspectSubtitles(
+  { unit, transport }: NativeSubtitleSource,
+  signWbiUrl?: (url: string) => Promise<string>
+) {
+  return inspectBiliSubtitles(unit, async (request, options) => {
+    const target = signWbiUrl && request.includes("/x/player/wbi/")
+      ? await signWbiUrl(request).catch(() => request) : request;
+    return transport(target, options);
+  });
 }
 
 export function createSubtitleCacheAdapter(

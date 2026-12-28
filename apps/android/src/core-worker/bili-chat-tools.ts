@@ -6,6 +6,7 @@ import type {
 } from "@biliscript/core/ai/tool-registry";
 import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
 import { parseTranscriptRangeTime } from "@biliscript/core/ai/transcript-range-tool";
+import { biliChatVideoInputs } from "@biliscript/core/bilibili/chat-input";
 import {
   BILI_LOGIN_REQUIRED_ERROR,
   type CollectionFolderKind,
@@ -25,10 +26,7 @@ import {
 import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
   fetchBiliTargetUnit,
-  fetchSubtitleBundle,
-  resolveBiliSubtitleAccessBlocker,
-  type ResolvedBiliTargetUnit,
-  type SubtitleBundleResult
+  type SubtitleTrack
 } from "@biliscript/core/bilibili/video-api";
 import {
   buildCanonicalVideoUrl,
@@ -53,7 +51,8 @@ import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
 import { sortSubtitleBodyByFrom } from "@biliscript/core/subtitle/selection";
 import { ANDROID_LOGIN_REQUIRED_ERROR } from "./auth";
-import { loadNativeSubtitles, type NativeSubtitleSource } from "./native-subtitles";
+import { inspectSubtitles, loadNativeSubtitles, type NativeSubtitleSource } from "./native-subtitles";
+import { readGenerated } from "./public-reader";
 
 export const GET_BILI_VIDEO_INFO_TOOL_NAME = "get_bilibili_video_info";
 export const GET_BILI_SUBTITLES_TOOL_NAME = "get_bilibili_subtitles";
@@ -88,6 +87,7 @@ export interface CreateBiliChatToolsDeps {
   storage: StoragePort;
   auth?: BiliChatToolsAuthPort;
   signal: AbortSignal;
+  transcript?: (video: ResolvedVideoContext, mode: "cached" | "transcribe") => Promise<ChatTranscript | null>;
 }
 
 interface ResolvedVideoContext extends NativeSubtitleSource {
@@ -283,38 +283,70 @@ async function resolveVideoContext(
   throw lastError instanceof Error ? lastError : new Error("无法获取目标视频信息，请检查链接或编号。");
 }
 
-async function fetchSignedSubtitleBundle(
-  deps: CreateBiliChatToolsDeps,
-  resolved: ResolvedVideoContext
-): Promise<SubtitleBundleResult> {
-  return fetchSubtitleBundle(async (requestUrl) => {
-    const signedUrl =
-      deps.auth && requestUrl.includes("/x/player/wbi/")
-        ? await deps.auth.signUrl(requestUrl).catch(() => requestUrl)
-        : requestUrl;
-    return resolved.transport(signedUrl);
-  }, resolved.unit.subtitleBundleParams);
+interface ChatTranscript {
+  body: SubtitleBodyItem[];
+  language: string;
 }
 
-function buildNoSubtitleGuidance(
-  unit: ResolvedBiliTargetUnit,
-  url: string,
-  bundle: SubtitleBundleResult | null
-): string {
-  const blocker = resolveBiliSubtitleAccessBlocker(unit.meta, bundle);
-  const titleText = unit.meta.title || unit.realBvid || unit.storageBvid;
-  if (blocker === "bili-login-required") {
-    return `视频「${titleText}」（${url}）暂无匿名可用字幕，疑似需要登录 B 站获取 AI 字幕。请先在「我」页面登录 B 站后重试，或前往该视频详情页手动确认启动语音转写（不可自动转写）。`;
+type ChatSubtitleSource =
+  | { tracks: SubtitleTrack[] }
+  | { generated: ChatTranscript }
+  | { notice: string };
+
+async function findChatSubtitles(
+  deps: CreateBiliChatToolsDeps,
+  resolved: ResolvedVideoContext,
+  fromUserInput: boolean
+): Promise<ChatSubtitleSource> {
+  const { unit } = resolved;
+  const cached = !unit.isPreview && (deps.transcript
+    ? await deps.transcript(resolved, "cached")
+    : await readGenerated(deps.storage, resolved));
+  deps.signal.throwIfAborted();
+  if (cached) return { generated: cached };
+  const { bundle, failed, blocker, asrEligible } = await inspectSubtitles(resolved, deps.auth?.signUrl.bind(deps.auth));
+  deps.signal.throwIfAborted();
+  if (bundle?.tracks.length) return { tracks: bundle.tracks };
+  if (!asrEligible) {
+    if (unit.isPreview) return { notice: "只能试看，无法转写完整视频。请先取得播放权限。" };
+    if (blocker === "upower-exclusive") return { notice: "充电专属视频，请先确认观看权限。" };
+    if (blocker === "bili-login-required") return { notice: "请在「我」页面登录 B 站后重试获取字幕。" };
+    return { notice: failed ? "字幕请求失败，请稍后重试。" : "未能确认字幕列表为空，请重试获取字幕。" };
   }
-  if (blocker === "upower-exclusive") {
-    return `视频「${titleText}」（${url}）为充电专属视频，无法获取完整原生字幕。`;
+  if (!fromUserInput || !deps.transcript) {
+    return { notice: "暂无原生字幕。用户可以在下一条消息中直接发送该分 P 的链接以按需转写。" };
   }
-  return `视频「${titleText}」（${url}）暂无原生字幕。如需识别视频语音内容，请引导用户前往该视频详情页手动确认启动语音转写，不可自动转写或编造视频内容。`;
+  const generated = await deps.transcript(resolved, "transcribe");
+  deps.signal.throwIfAborted();
+  return generated ? { generated } : { notice: "未能读取转写结果，请检查字幕识别设置后重试。" };
+}
+
+async function readSubtitleWindow(
+  storage: StoragePort, resolved: ResolvedVideoContext, subtitles: ChatSubtitleSource,
+  from?: number, to?: number
+) {
+  const { unit, url } = resolved;
+  const title = unit.meta.title || unit.realBvid || unit.storageBvid;
+  if ("notice" in subtitles) {
+    return { content: `视频「${title}」（${url}）${subtitles.notice}`, returnedCount: 0 };
+  }
+  const window = { title, url, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) };
+  if ("generated" in subtitles) {
+    return formatSubtitlesWindowOutput({
+      ...window, source: "语音转写", body: subtitles.generated.body, trackLabel: subtitles.generated.language
+    });
+  }
+  const loaded = await loadNativeSubtitles(storage, resolved, subtitles.tracks);
+  if (!loaded?.body.length) {
+    return { content: `视频「${title}」的字幕轨道没有可读取的内容，请重试获取字幕。`, returnedCount: 0 };
+  }
+  const { track, body } = loaded;
+  return formatSubtitlesWindowOutput({ ...window, source: "原生字幕", body, trackLabel: track.lanDoc || track.lan || track.id });
 }
 
 function formatVideoInfoOutput(
   resolved: ResolvedVideoContext,
-  bundle: SubtitleBundleResult | null
+  subtitles: ChatSubtitleSource
 ): string {
   const { unit, url } = resolved;
   const { meta } = unit;
@@ -361,8 +393,8 @@ function formatVideoInfoOutput(
     }
   }
 
-  const tracks = bundle?.tracks ?? [];
-  if (tracks.length > 0) {
+  if ("tracks" in subtitles) {
+    const { tracks } = subtitles;
     const trackNames = tracks.map((track) => {
       const isAi = track.lan.toLowerCase().startsWith("ai-");
       const suffix = isAi ? " [AI 字幕]" : "";
@@ -370,15 +402,17 @@ function formatVideoInfoOutput(
       return `${label} (${track.lan})${suffix}`;
     });
     lines.push(`可用原生字幕轨道（${tracks.length} 条）：${trackNames.join("；")}`);
+  } else if ("generated" in subtitles) {
+    lines.push(`该分 P 已有语音转写，可通过 ${GET_BILI_SUBTITLES_TOOL_NAME} 分段读取。`);
   } else {
-    lines.push(`原生字幕状态：无可用原生字幕。${buildNoSubtitleGuidance(unit, url, bundle)}`);
+    lines.push(subtitles.notice);
   }
 
   return lines.join("\n");
 }
 
 function formatSubtitlesWindowOutput(input: {
-  videoArg: string;
+  source: "原生字幕" | "语音转写";
   title: string;
   url: string;
   trackLabel: string;
@@ -429,7 +463,7 @@ function formatSubtitlesWindowOutput(input: {
     formattedLines.push(`[${formatClock(sec, { hours: clockHours })}] ${text}`);
   }
 
-  const header = `视频「${input.title}」（${input.url}）原生字幕（轨道：${input.trackLabel}，命中 ${formattedLines.length}/${sorted.length} 条）：`;
+  const header = `视频「${input.title}」（${input.url}）${input.source}（轨道：${input.trackLabel}，命中 ${formattedLines.length}/${sorted.length} 条）：`;
   const fullText = `${header}\n${formattedLines.join("\n")}`;
   if (fullText.length <= SUBTITLE_TOOL_MAX_CHARS) {
     return { content: fullText, returnedCount: formattedLines.length };
@@ -445,7 +479,7 @@ function formatSubtitlesWindowOutput(input: {
     const nextFromSec = Math.max(0, Math.floor(nextItem.from));
     const nextClock = formatClock(nextFromSec, { hours: clockHours });
     const toPart = input.to !== undefined ? `, to=${Math.floor(input.to)}` : "";
-    return `[已按字幕行边界截断：本段返回前 ${count}/${formattedLines.length} 条（已覆盖 ${startClock}–${endClock}），剩余 ${remaining} 条未返回。如需续读，请调用 ${GET_BILI_SUBTITLES_TOOL_NAME} 传入 video="${input.videoArg}", from=${nextFromSec}（${nextClock}）${toPart}。]`;
+    return `[已按字幕行边界截断：本段返回前 ${count}/${formattedLines.length} 条（已覆盖 ${startClock}–${endClock}），剩余 ${remaining} 条未返回。如需续读，请调用 ${GET_BILI_SUBTITLES_TOOL_NAME} 传入 video="${input.url}", from=${nextFromSec}（${nextClock}）${toPart}。]`;
   };
 
   for (let i = 0; i < formattedLines.length; i += 1) {
@@ -608,7 +642,7 @@ const GET_BILI_VIDEO_INFO_DEFINITION: ChatToolDefinition = {
   function: {
     name: GET_BILI_VIDEO_INFO_TOOL_NAME,
     description:
-      "只读查询任意 B 站视频的基本信息、分 P 概览与可用原生字幕轨道列表。支持 B 站完整链接、b23.tv 短链、BV 号、av 号或番剧/课程 ep/ss 编号。不会自动启动语音转写。",
+      "查询 B 站视频信息、分 P 概览、可用字幕或语音转写。支持完整链接、b23.tv 短链、BV 号、av 号或番剧/课程 ep/ss 编号。",
     parameters: {
       type: "object",
       properties: {
@@ -632,7 +666,7 @@ const GET_BILI_SUBTITLES_DEFINITION: ChatToolDefinition = {
   function: {
     name: GET_BILI_SUBTITLES_TOOL_NAME,
     description:
-      "只读拉取指定 B 站视频的首选原生字幕（带 [M:SS] 时间戳），支持按 from/to（秒或 mm:ss）截取时间区间。若返回因长度截断可按提示分段续读；若目标视频无原生字幕将如实返回说明，绝不自动启动 ASR 语音转写。",
+      "读取指定 B 站视频的语音转写或原生字幕（带 [M:SS] 时间戳），支持按 from/to（秒或 mm:ss）截取时间区间。长字幕按提示续读，按实际返回内容作答。",
     parameters: {
       type: "object",
       properties: {
@@ -784,9 +818,38 @@ function buildPersonalLibraryQueryLabel(
 
 export function createBiliChatTools(
   deps: CreateBiliChatToolsDeps
-): ToolDescriptor<ToolStatusPayload>[] {
+) {
   const abortableHttp = createAbortableHttp(deps.http, deps.signal);
   const danmakuCache = createDanmakuDigestCache(deps.storage);
+
+  const sources = new Map<string, Promise<ChatSubtitleSource>>();
+  function subtitlesFor(resolved: ResolvedVideoContext, fromUserInput: boolean) {
+    const existing = sources.get(resolved.clipKey);
+    if (existing) return existing;
+    const source = findChatSubtitles(deps, resolved, fromUserInput);
+    sources.set(resolved.clipKey, source);
+    return source;
+  }
+
+  async function readUserVideos(text: string, currentClipKey?: string) {
+    const contexts: string[] = [];
+    const seen = new Set(currentClipKey ? [currentClipKey] : []);
+    for (const input of biliChatVideoInputs(text)) {
+      deps.signal.throwIfAborted();
+      try {
+        const resolved = await resolveVideoContext(deps, input);
+        if (seen.has(resolved.clipKey)) continue;
+        seen.add(resolved.clipKey);
+        const source = await subtitlesFor(resolved, true);
+        const window = await readSubtitleWindow(deps.storage, resolved, source);
+        contexts.push(window.content);
+      } catch (error) {
+        deps.signal.throwIfAborted();
+        contexts.push(`读取视频「${input}」失败：${readErrorMessage(error)}`);
+      }
+    }
+    return contexts;
+  }
 
   function beginQuery(ctx: ToolExecutionContext<ToolStatusPayload>, toolName: string, label: string, query: string) {
     const event = { tool: "custom_tool" as const, toolName, label, query, callId: ctx.call.id };
@@ -838,9 +901,9 @@ export function createBiliChatTools(
     const status = begin(rawVideo, page);
     return status.run(async () => {
       const resolved = await resolveVideoContext(deps, rawVideo, page);
-      const bundle = await fetchSignedSubtitleBundle(deps, resolved).catch(() => null);
+      const subtitles = await subtitlesFor(resolved, false);
       status.done(1);
-      return { content: formatVideoInfoOutput(resolved, bundle) };
+      return { content: formatVideoInfoOutput(resolved, subtitles) };
     });
   });
 
@@ -867,29 +930,9 @@ export function createBiliChatTools(
     const status = begin(rawVideo, page);
     return status.run(async () => {
       const resolved = await resolveVideoContext(deps, rawVideo, page);
-      const bundle = await fetchSignedSubtitleBundle(deps, resolved);
-      if (bundle.tracks.length === 0) {
-        status.done(0);
-        return { content: buildNoSubtitleGuidance(resolved.unit, resolved.url, bundle) };
-      }
-
-      const loaded = await loadNativeSubtitles(deps.storage, resolved, bundle.tracks);
-
-      if (!loaded || loaded.body.length === 0) {
-        status.done(0);
-        return { content: buildNoSubtitleGuidance(resolved.unit, resolved.url, bundle) };
-      }
-
-      const trackLabel = loaded.track.lanDoc || loaded.track.lan || loaded.track.id;
-      const formatted = formatSubtitlesWindowOutput({
-        videoArg: rawVideo,
-        title: resolved.unit.meta.title || resolved.unit.realBvid || resolved.unit.storageBvid,
-        url: resolved.url,
-        trackLabel,
-        body: loaded.body,
-        ...(from !== null ? { from } : {}),
-        ...(to !== null ? { to } : {})
-      });
+      const formatted = await readSubtitleWindow(
+        deps.storage, resolved, await subtitlesFor(resolved, false), from ?? undefined, to ?? undefined
+      );
       status.done(formatted.returnedCount);
       return { content: formatted.content };
     });
@@ -1050,11 +1093,8 @@ export function createBiliChatTools(
     });
   });
 
-  return [
-    videoInfoTool,
-    subtitlesTool,
-    hotCommentsTool,
-    danmakuSummaryTool,
-    personalLibraryTool
-  ];
+  return {
+    tools: [videoInfoTool, subtitlesTool, hotCommentsTool, danmakuSummaryTool, personalLibraryTool],
+    readUserVideos
+  };
 }
