@@ -10,6 +10,10 @@ import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Base64
 import com.biliscript.android.model.ChatImageAttachment
+import com.biliscript.mobile.chat.CHAT_IMAGE_MAX_BYTES
+import com.biliscript.mobile.chat.CHAT_IMAGE_MAX_COUNT
+import com.biliscript.mobile.chat.CHAT_IMAGE_MAX_EDGE
+import com.biliscript.mobile.chat.CHAT_IMAGE_MAX_TOTAL_BYTES
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -18,11 +22,11 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 internal object ImageWebpCompressor {
-    const val IMAGE_MAX_COUNT = 4
-    const val IMAGE_MAX_EDGE = 1568
+    const val IMAGE_MAX_COUNT = CHAT_IMAGE_MAX_COUNT
+    const val IMAGE_MAX_EDGE = CHAT_IMAGE_MAX_EDGE
     const val IMAGE_WEBP_INITIAL_QUALITY = 90
-    const val IMAGE_MAX_BYTES = 1024 * 1024
-    const val IMAGE_MAX_TOTAL_BYTES = 4 * 1024 * 1024
+    const val IMAGE_MAX_BYTES = CHAT_IMAGE_MAX_BYTES
+    const val IMAGE_MAX_TOTAL_BYTES = CHAT_IMAGE_MAX_TOTAL_BYTES
     const val IMAGE_OUTPUT_MIME = "image/webp"
 
     private val QUALITY_LADDER = intArrayOf(90, 80, 70, 60, 50, 40, 30)

@@ -157,42 +157,11 @@ internal class CoreReader(
         try {
             withContext(dispatcher) {
                 val result = evaluate(buildJsonObject {
-                    put("baseUrl", model.baseUrl)
-                    put("model", model.name)
+                    put("provider", model.workerProvider())
                     put("listModels", listModels)
-                }, """
-                    const {http} = biliscriptCore;
-                    const provider = {
-                        id:"ios-probe", baseUrl:input.baseUrl, model:input.model,
-                        apiKey:"native", protocol:"openai"
-                    };
-                    if (input.listModels) {
-                        return JSON.stringify(await biliscriptCore.settings.listModels(provider));
-                    }
-                    // 由共享适配器按模型选择输出上限参数。仅在独立探测会话中额外校验成功响应。
-                    const request = http.request;
-                    http.request = async options => {
-                        const response = await request(options);
-                        if (!response.ok) return response;
-                        const result = await response.json();
-                        const choice = result?.choices?.[0];
-                        if (result?.error || !Array.isArray(result?.choices) ||
-                            choice?.message?.role !== "assistant" ||
-                            !(typeof choice.message.content === "string" || choice.finish_reason === "length")) {
-                            throw new Error("未收到有效的模型回复");
-                        }
-                        return response;
-                    };
-                    try {
-                        const test = await biliscriptCore.settings.testProvider("ai", provider);
-                        if (!test.ok) throw new Error("连接测试失败");
-                    } finally {
-                        http.request = request;
-                    }
-                    return "[]";
-                """)
+                }, MODEL_PROBE)
                 Json.parseToJsonElement(result).jsonArray.map { it.jsonPrimitive.content }
-                    .filterNot { it.isBlank() || it.contains(model.apiKey) }.distinct()
+                    .filterNot { it.isBlank() || (model.apiKey.isNotEmpty() && it.contains(model.apiKey)) }.distinct()
             }
         } finally {
             active.value = null
@@ -530,8 +499,7 @@ internal class CoreReader(
                     request++
                     val inputData = buildJsonObject {
                         put("enableCostGuard", model.enableCostGuard)
-                        put("baseUrl", model.baseUrl)
-                        put("model", model.name)
+                        put("provider", model.workerProvider())
                         put("requestId", "ask-" + request)
                         track?.let { put("track", it.code) }
                         task()
@@ -555,7 +523,7 @@ internal class CoreReader(
                             messages:[...input.history,{role:"user",content:input.question}]
                         };
                         const config = {
-                            provider:{baseUrl:input.baseUrl, model:input.model, apiKey:"native", protocol:"openai"},
+                            provider:input.provider,
                             settings:{enableCostGuard:input.enableCostGuard,summaryIncludeDanmaku:false,summaryIncludeComments:false,
                                 autoGenerateQuestions:input.kind === "overview"}, searchProviders:[]
                         };
@@ -621,8 +589,7 @@ internal class CoreReader(
                     var received = 0
                     translationProgress = { progress(++received) }
                     val result = evaluate(buildJsonObject {
-                        put("baseUrl", model.baseUrl)
-                        put("model", model.name)
+                        put("provider", model.workerProvider())
                         put("track", track.code)
                         put("target", target)
                         put("confirm", model.enableCostGuard)
@@ -632,8 +599,7 @@ internal class CoreReader(
                         const items = track?.body || clip.subtitleBody;
                         const source = track?.language || clip.selectedSubtitleLang;
                         const provider = {
-                            provider:{id:"reader"}, baseUrl:input.baseUrl, model:input.model,
-                            apiKey:"native", protocol:"openai", presetId:"", isFallback:false
+                            ...input.provider, provider:{id:input.provider.id}, isFallback:false
                         };
                         const controller = new AbortController();
                         const {signal} = controller;
@@ -644,7 +610,7 @@ internal class CoreReader(
                         };
                         try {
                             if (input.confirm && !await __aiConfirmCost(
-                                "使用 " + input.model + " 翻译整轨 " + items.length + " 段字幕，可能产生多次调用费用。"
+                                "使用 " + input.provider.model + " 翻译整轨 " + items.length + " 段字幕，可能产生多次调用费用。"
                             )) return "stopped";
                             signal.throwIfAborted();
                             // 保持逐句对应，以便复用原轨的选段、定位和标记。
