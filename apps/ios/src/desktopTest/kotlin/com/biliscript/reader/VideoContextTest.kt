@@ -3,6 +3,7 @@ package com.biliscript.reader
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.VideoChatContext
 import com.biliscript.mobile.reader.formatTimestampSeconds
@@ -89,8 +90,8 @@ class VideoContextTest {
             setContent {
                 SampleTheme {
                     MobileChat(
-                        turns = emptyList(), busy = false, draft = "", error = null, conversationKey = "clip",
-                        onDraft = {}, quote = null, onQuoteChange = {}, onSubmit = {}, onEdit = { _, _ -> },
+                        turns = emptyList(), busy = false, draft = ChatComposerDraft(), error = null, conversationKey = "clip",
+                        onDraft = {}, onSubmit = {}, onEdit = { _, _ -> },
                         onStop = {}, onRetry = {},
                         video = VideoChatContext(0.0, "中文", "示例", onAsk = { error("未请求提问") }, onJump = {})
                     )

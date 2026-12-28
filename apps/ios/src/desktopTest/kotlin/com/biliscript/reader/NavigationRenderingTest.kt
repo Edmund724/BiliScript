@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.ChatArchive
 import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.MobileChat
@@ -49,9 +50,9 @@ class NavigationRenderingTest {
                                 MainTab.CHAT -> {
                                     var draft by rememberSaveable { mutableStateOf("") }
                                     MobileChat(
-                                        turns = emptyList(), busy = false, draft = draft, error = null,
-                                        conversationKey = "en", onDraft = { draft = it },
-                                        quote = null, onQuoteChange = {}, onSubmit = {}, onEdit = { _, _ -> },
+                                        turns = emptyList(), busy = false, draft = ChatComposerDraft(draft), error = null,
+                                        conversationKey = "en", onDraft = { draft = it.text },
+                                        onSubmit = {}, onEdit = { _, _ -> },
                                         onStop = {}, onRetry = {},
                                         video = VideoChatContext(9.0, "英文", "双语字幕", onAsk = {}, onJump = {})
                                     )

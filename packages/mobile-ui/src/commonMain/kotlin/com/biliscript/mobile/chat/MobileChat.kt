@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -21,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -46,7 +44,6 @@ import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.ReaderIcons
-import com.biliscript.mobile.theme.rememberBoundTextFieldState
 import com.biliscript.mobile.theme.tabularNumberStyle
 
 @Immutable
@@ -110,12 +107,10 @@ private fun VideoChatContext.SelectedTime(modifier: Modifier = Modifier) {
 internal fun MobileChat(
     turns: List<MobileChatTurn>,
     busy: Boolean,
-    draft: String,
+    draft: ChatComposerDraft,
     error: String?,
     conversationKey: String,
-    onDraft: (String) -> Unit,
-    quote: ChatQuoteAttachment?,
-    onQuoteChange: (ChatQuoteAttachment?) -> Unit,
+    onDraft: (ChatComposerDraft) -> Unit,
     onSubmit: (String) -> Unit,
     onEdit: (Int, String) -> Unit,
     onStop: () -> Unit,
@@ -140,12 +135,8 @@ internal fun MobileChat(
 ) = key(conversationKey) {
     val colors = BiliScriptTheme.colors
     val messages = listState ?: rememberLazyListState()
-    val locked = blocked || unconfigured != null || voice?.active == true
-    val disabled = busy || locked
-    val activeQueue = followUps?.takeIf { busy && !locked }
-    val composerEnabled = !locked && (!busy || activeQueue != null)
+    val disabled = busy || blocked || unconfigured != null || voice?.active == true
     val preview = remember(imageDecoder) { ChatAttachmentPreview(imageDecoder) }
-    val hasAttachments = attachmentActions?.hasPayload == true
     preview.Dialogs()
     val empty = turns.isEmpty() && video?.overview == null
     val uri = LocalUriHandler.current
@@ -165,10 +156,6 @@ internal fun MobileChat(
         }
     }
     val selection = remember { ChatSelection() }
-    val editor = rememberBoundTextFieldState(draft) {
-        voice?.clearNotices()
-        onDraft(it)
-    }
     val follow = rememberChatFollow(
         messages, conversationKey, stream = null, activeTask = if (busy) turns.lastOrNull() else null,
         readingOverview = video?.overview != null && turns.isEmpty()
@@ -180,10 +167,8 @@ internal fun MobileChat(
         action()
     }
     fun retry(index: Int) = start { onRetry(index) }
-    val hasPayload = draft.isNotBlank() || quote != null || hasAttachments
-    val showFollowUps = activeQueue != null && hasPayload
     val questions = if (video == null) emptyList() else videoQuestions(
-        ready = !disabled && (!hasPayload || video.sampleLanguage != null && turns.isEmpty()),
+        ready = !disabled && (!draft.hasPayload || video.sampleLanguage != null && turns.isEmpty()),
         empty = turns.isEmpty(),
         automatic = video.autoQuestions,
         initial = video.initialQuestions,
@@ -192,11 +177,22 @@ internal fun MobileChat(
     )
     val keyboardQuestions = questions.isNotEmpty() && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     fun sendQuestion(text: String) = start { video?.onAsk?.invoke(text) }
-    val submit = rememberChatSubmit(editor, draft, hasPayload, composerEnabled) { steer ->
-        selection.exit()
-        follow.resume()
-        if (steer == null) onSubmit(draft) else activeQueue?.submit(steer)
-    }
+    val composer = rememberChatComposer(
+        draft = draft,
+        onDraftChange = {
+            voice?.clearNotices()
+            onDraft(it)
+        },
+        voice = voice,
+        ready = !blocked && unconfigured == null,
+        busy = busy,
+        followUps = followUps,
+        beforeSend = {
+            selection.exit()
+            follow.resume()
+        },
+        onSend = { onSubmit(draft.text) }
+    )
 
     // 进行中的最后一轮可追加连续提问，正文逐帧更新时沿用原有行与键。
     val rows = remember(turns, turns.size, turns.lastOrNull()?.followUpQuestions?.size) {
@@ -306,7 +302,7 @@ internal fun MobileChat(
                         onOpenUrl = openUrl,
                         onShowSources = { sourceRow = i },
                         onRegenerate = { retry(i) },
-                        onQuoteSelection = onQuoteChange,
+                        onQuoteSelection = { onDraft(draft.copy(quote = it)) },
                         isReading = activeSpeechId == id,
                         onToggleRead = onRead?.let { read -> { read(id, speechTextFromMarkdown(turn.answer)) } },
                         onReadSelection = onRead?.let { read -> { text -> read(id, text) } },
@@ -340,83 +336,58 @@ internal fun MobileChat(
             if (!empty) unconfigured()
             return@Column
         }
-        ChatComposerCard {
-            if (compaction?.compacting == true) ChatCompactionStatus()
-            if (quote != null) {
-                ChatQuoteCapsule(
-                    quote = quote,
-                    onDismiss = { onQuoteChange(null) },
-                    modifier = Modifier.padding(horizontal = BiliScriptSpacing.detail).testTag("reader_chat_quote_banner")
-                )
-            }
-            if (attachmentActions != null) ChatComposerAttachments(attachmentActions, preview)
-            val sendKeys = chatComposerSendKeys(sendOnEnter, activeQueue?.steerByDefault, hasPayload, submit)
-            ChatComposerEditor(
-                editor = editor,
-                placeholder = when {
-                    video == null -> "输入问题"
-                    video.sampleLanguage != null -> "输入字幕关键词"
-                    else -> "问问这个视频"
-                },
-                sendKeys = sendKeys,
-                voice = voice,
-                inputTag = "question"
-            )
-            val tools = attachmentActions?.canPick == true || compaction != null || autoReadMenu != null
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                // 窄栏给模型名和下拉箭头各留出空间，工具、上下文和发送仍保留完整触控区。
-                val compactActions = tools && composerAction != null && maxWidth < BiliScriptTouchMin * 7
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (compactActions) Arrangement.Start else Arrangement.spacedBy(BiliScriptSpacing.detail),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (tools) {
-                        ChatToolsMenu(attachmentActions, !composerEnabled, compaction, extraItems = autoReadMenu)
+        ChatComposerBar(
+            state = composer,
+            placeholder = when {
+                video == null -> "输入问题"
+                video.sampleLanguage != null -> "输入字幕关键词"
+                else -> "问问这个视频"
+            },
+            sendOnEnter = sendOnEnter,
+            onStop = if (busy || compaction?.compacting == true) onStop else null,
+            attachments = attachmentActions,
+            preview = preview,
+            compaction = compaction,
+            autoReadMenu = autoReadMenu,
+            modelMenu = composerAction,
+            timeLabel = video?.let { { it.SelectedTime() } },
+            contextAction = if (video != null && (video.onQuoteContext != null || video.sampleLanguage != null)) {
+                { compact ->
+                    val onContext = video.onQuoteContext ?: {
+                        val time = formatTimestampSeconds(video.selectedSeconds)
+                        start { video.onAsk("查看 $time 附近的字幕") }
                     }
-                    if (video != null && composerAction == null) {
-                        video.SelectedTime(Modifier.weight(1f))
-                    } else {
-                        Box(Modifier.weight(1f)) {
-                            CompositionLocalProvider(LocalChatFollowUpControls provides showFollowUps) { composerAction?.invoke() }
-                        }
-                    }
-                    if (video != null && !showFollowUps && (video.onQuoteContext != null || video.sampleLanguage != null)) {
-                        val label = if (video.onQuoteContext != null) "引用字幕" else "查看上下文"
-                        val onContext = video.onQuoteContext ?: {
-                            val time = formatTimestampSeconds(video.selectedSeconds)
-                            start { video.onAsk("查看 $time 附近的字幕") }
-                        }
-                        val action = Modifier.testTag("context").heightIn(min = BiliScriptTouchMin)
-                        if (composerAction == null) {
-                            BiliSecondaryButton(label, onContext, action, enabled = !disabled, minHeight = BiliScriptTouchMin)
-                        } else if (compactActions) {
-                            BiliTouchIconButton(
-                                onClick = onContext, contentDescription = label, modifier = action,
-                                enabled = !disabled, tint = colors.textSecondary
-                            ) {
-                                Icon(ReaderIcons.subtitles, contentDescription = null, modifier = Modifier.size(20.dp))
-                            }
-                        } else {
-                            TextButton(
-                                onClick = onContext, modifier = action, enabled = !disabled,
-                                contentPadding = PaddingValues(horizontal = BiliScriptSpacing.detail)
-                            ) {
-                                Text(label, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
-                    ChatSendControls(
-                        hasPayload = hasPayload && !blocked,
-                        busy = !composerEnabled,
-                        onStop = if (busy || compaction?.compacting == true) onStop else null,
-                        onSend = submit,
-                        steerByDefault = activeQueue?.steerByDefault,
-                        sendTag = "send",
-                        stopTag = "stop"
+                    ContextButton(
+                        label = if (video.onQuoteContext != null) "引用字幕" else "查看上下文",
+                        onClick = onContext, enabled = !disabled, withModel = composerAction != null, compact = compact
                     )
                 }
-            }
+            } else null,
+            inputTag = "question", sendTag = "send", stopTag = "stop"
+        )
+    }
+}
+
+@Composable
+private fun ContextButton(
+    label: String, onClick: () -> Unit, enabled: Boolean, withModel: Boolean, compact: Boolean
+) {
+    val action = Modifier.testTag("context").heightIn(min = BiliScriptTouchMin)
+    if (!withModel) {
+        BiliSecondaryButton(label, onClick, action, enabled = enabled, minHeight = BiliScriptTouchMin)
+    } else if (compact) {
+        BiliTouchIconButton(
+            onClick = onClick, contentDescription = label, modifier = action,
+            enabled = enabled, tint = BiliScriptTheme.colors.textSecondary
+        ) {
+            Icon(ReaderIcons.subtitles, contentDescription = null, modifier = Modifier.size(20.dp))
+        }
+    } else {
+        TextButton(
+            onClick = onClick, modifier = action, enabled = enabled,
+            contentPadding = PaddingValues(horizontal = BiliScriptSpacing.detail)
+        ) {
+            Text(label, style = MaterialTheme.typography.labelMedium)
         }
     }
 }

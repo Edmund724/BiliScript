@@ -72,8 +72,3 @@ internal fun rememberChatModelPicker(
     }
     return ChatModelPicker(choices, active, thinking, settings.chatThinkingLevel != null, emptyLabel)
 }
-
-internal fun resolveModelChoices(providers: List<ProviderItem>): List<ChatModelChoice> =
-    providers.filter { it.chatAvailable }.flatMap { provider ->
-        provider.models.map { ChatModelChoice(provider, it) }
-    }

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.ChatDictation
 import com.biliscript.mobile.chat.DictationHost
 import com.biliscript.mobile.chat.DictationPlatform
@@ -34,8 +35,8 @@ private class TestSpeech(allowed: Boolean = true) : ReaderSpeech {
         AutoReadReplies(this, completed, null)
         MobileChat(
             turns = listOf(Turn("原有问题", answer = "原有回复")), busy = false,
-            draft = "", error = null, conversationKey = "speech", onDraft = { error("不应编辑草稿") },
-            quote = null, onQuoteChange = { error("没有选段") }, onSubmit = { error("不应发送") },
+            draft = ChatComposerDraft(), error = null, conversationKey = "speech", onDraft = { error("不应编辑草稿") },
+            onSubmit = { error("不应发送") },
             onEdit = { _, _ -> error("不应编辑") }, onStop = { error("没有任务") }, onRetry = { error("不应重试") },
             activeSpeechId = active, onRead = this::toggle, autoReadMenu = autoReadMenu()
         )

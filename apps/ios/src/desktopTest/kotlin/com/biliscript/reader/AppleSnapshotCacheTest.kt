@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.richmedia.*
@@ -121,8 +122,8 @@ class AppleSnapshotCacheTest {
                 SampleTheme(ReaderThemeMode.LIGHT) {
                     CompositionLocalProvider(LocalRichMediaRenderer provides graphics) {
                         MobileChat(
-                            turns = turns, busy = true, draft = "", error = null, conversationKey = "走势",
-                            onDraft = {}, quote = null, onQuoteChange = {}, onSubmit = {}, onEdit = { _, _ -> },
+                            turns = turns, busy = true, draft = ChatComposerDraft(), error = null, conversationKey = "走势",
+                            onDraft = {}, onSubmit = {}, onEdit = { _, _ -> },
                             onStop = {}, onRetry = {}
                         )
                     }

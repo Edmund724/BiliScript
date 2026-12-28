@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.ChatComposerCard
 import com.biliscript.mobile.chat.ChatComposerEditor
 import com.biliscript.mobile.chat.ChatDictation
@@ -89,8 +90,8 @@ private class DictationPage {
                 }
             } else {
                 MobileChat(
-                    turns = emptyList(), busy = false, draft = draft, error = null, conversationKey = "voice",
-                    onDraft = { draft = it }, quote = null, onQuoteChange = { error("没有引用") },
+                    turns = emptyList(), busy = false, draft = ChatComposerDraft(draft), error = null, conversationKey = "voice",
+                    onDraft = { draft = it.text },
                     onSubmit = { error("不能自动发送听写") }, onEdit = { _, _ -> error("没有消息") },
                     onRetry = { error("没有消息") }, onStop = { error("没有生成任务") }, voice = voice
                 )

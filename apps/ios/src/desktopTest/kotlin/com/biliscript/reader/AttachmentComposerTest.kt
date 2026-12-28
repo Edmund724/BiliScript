@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.ChatAttachmentActions
 import com.biliscript.mobile.chat.ChatImageAttachment
 import com.biliscript.mobile.chat.ChatImageDecoder
@@ -64,8 +65,11 @@ private class AttachmentPage {
         ) else null
         CompositionLocalProvider(LocalCopyText provides { { label, text -> copied = label to text; true } }) {
             MobileChat(
-                turns = turns, busy = busy, draft = draft, error = null, conversationKey = conversation,
-                onDraft = { draft = it }, quote = quote, onQuoteChange = { quote = it },
+                turns = turns, busy = busy, draft = ChatComposerDraft(draft, quote, images, files), error = null, conversationKey = conversation,
+                onDraft = {
+                    draft = it.text
+                    quote = it.quote
+                },
                 onSubmit = { submitted = it }, onEdit = { row, text -> edited = row to text },
                 onStop = { busy = false }, onRetry = { retried = it },
                 modifier = Modifier.testTag("attachment_page"), video = clip,

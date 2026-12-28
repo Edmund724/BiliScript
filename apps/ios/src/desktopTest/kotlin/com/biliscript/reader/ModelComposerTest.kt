@@ -8,6 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.ChatCompactionActions
 import com.biliscript.mobile.chat.ChatModelChoice
 import com.biliscript.mobile.chat.ChatModelMenu
@@ -68,8 +69,11 @@ private class ModelPage {
         )
         val picker = ChatModelPicker(listOf(first, other), active, thinking, level != null)
         MobileChat(
-            turns = emptyList(), busy = busy, draft = draft, error = null, conversationKey = "model",
-            onDraft = { draft = it }, quote = quote, onQuoteChange = { quote = it },
+            turns = emptyList(), busy = busy, draft = ChatComposerDraft(draft, quote), error = null, conversationKey = "model",
+            onDraft = {
+                draft = it.text
+                quote = it.quote
+            },
             onSubmit = { error("不应发送草稿") }, onEdit = { _, _ -> error("尚无消息") },
             onStop = { busy = false }, onRetry = { error("尚无消息") },
             modifier = Modifier.testTag("model_page"), video = clip,

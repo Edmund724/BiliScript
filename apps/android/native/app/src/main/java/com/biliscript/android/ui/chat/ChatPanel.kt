@@ -5,7 +5,7 @@ import com.biliscript.mobile.chat.GeneralChatEmpty
 import com.biliscript.mobile.chat.ChatCostGuardDialog
 import com.biliscript.mobile.chat.ChatFollowUpActions
 import com.biliscript.mobile.chat.ChatFollowUpList
-import com.biliscript.mobile.chat.rememberChatSubmit
+import com.biliscript.mobile.chat.rememberChatComposer
 import com.biliscript.mobile.chat.ChatMessages
 import com.biliscript.mobile.chat.ChatSelection
 import com.biliscript.mobile.chat.ChatError
@@ -64,7 +64,6 @@ import com.biliscript.android.ui.navigation.CtrlShortcut
 import com.biliscript.mobile.reader.AsrProgressBar
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.rememberBoundTextFieldState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -151,9 +150,6 @@ internal fun ChatPanel(
         attachmentWarning = null
         input.onDraftChange(next)
     }
-    val editor = key(conversationKey) {
-        rememberBoundTextFieldState(input.draft.text) { changeDraft(input.draft.copy(text = it)) }
-    }
     val pendingId = previewId?.let(::assistantMessageId)?.takeUnless { it == displayMessages.lastOrNull()?.id }
     val hasStreamingItem = pendingId != null
     val questions = videoQuestions(
@@ -185,16 +181,20 @@ internal fun ChatPanel(
         input.onNewConversation()
     }
 
-    val followUps = input.followUps?.takeIf {
-        input.activeChatTask != null && input.transcription == null && voice?.active != true && input.conversationReady
-    }
-
-    val send = rememberChatSubmit(
-        editor, input.draft.text, input.draft.hasPayload, input.conversationReady && (!busy || followUps != null)
-    ) { steer ->
-        attachmentWarning = null
-        resumeConversation()
-        if (steer == null) input.onSendMessage() else followUps?.submit(steer)
+    val composer = key(conversationKey) {
+        rememberChatComposer(
+            draft = input.draft,
+            onDraftChange = ::changeDraft,
+            voice = voice,
+            ready = input.conversationReady,
+            busy = busy,
+            followUps = input.followUps?.takeIf { input.activeChatTask != null && input.transcription == null },
+            beforeSend = {
+                attachmentWarning = null
+                resumeConversation()
+            },
+            onSend = input.onSendMessage
+        )
     }
 
     fun sendQuestion(question: String) {
@@ -204,8 +204,8 @@ internal fun ChatPanel(
     }
 
     CtrlShortcut(KeyEvent.KEYCODE_N, "新建对话", ::newConversation)
-    if ((!busy || followUps != null) && input.draft.hasPayload) {
-        CtrlShortcut(KeyEvent.KEYCODE_ENTER, "发送提问") { send(followUps?.steerByDefault) }
+    if (composer.enabled && input.draft.hasPayload) {
+        CtrlShortcut(KeyEvent.KEYCODE_ENTER, "发送提问") { composer.send(composer.steerByDefault) }
     }
     BackHandler(enabled = messageSelection.id != null) { messageSelection.exit() }
 
@@ -395,28 +395,8 @@ internal fun ChatPanel(
 
         input.followUps?.let { ChatFollowUpList(it) }
 
-        ChatComposerBar(
-            compactionTarget = compactionTarget,
-            steerByDefault = followUps?.steerByDefault,
-            voice = voice,
-            imeVisible = imeVisible,
-            editor = editor,
-            attachmentLoader = input.attachmentLoader,
-            draft = input.draft,
-            sendOnEnter = input.sendOnEnter,
-            onDraftChange = ::changeDraft,
-            busy = (busy && followUps == null) || !input.conversationReady,
-            activeTaskRequestId = input.activeChatTask?.requestId ?: input.transcription?.requestId,
-            modelPicker = input.modelPicker,
-            onModelSelect = input.onModelSelect,
-            onThinkingLevelChange = input.onThinkingLevelChange,
-            onSend = send,
-            onCancelTask = input.onCancelTask,
-            onAttachmentError = { msg -> attachmentWarning = msg },
-            attachmentPreview = attachmentPreview,
-            onRequestFullSheet = input.onRequestFullSheet,
-            autoFocus = input.autoFocusInput,
-            isVideoContext = input.isVideoContext
-        )
+        AndroidChatComposer(input, composer, imeVisible, attachmentPreview, compactionTarget) {
+            attachmentWarning = it
+        }
     }
 }

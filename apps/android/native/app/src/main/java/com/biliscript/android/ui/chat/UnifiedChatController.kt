@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.chat
 
+import com.biliscript.mobile.chat.resolveModelChoices
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord

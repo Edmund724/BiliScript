@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.ChatModelSelector
@@ -65,12 +66,13 @@ private class ChatPage {
             MobileChat(
                 turns = turns[id].orEmpty(),
                 busy = busy,
-                draft = drafts[id].orEmpty(),
+                draft = ChatComposerDraft(drafts[id].orEmpty(), quotes[id]),
                 error = null,
                 conversationKey = id,
-                onDraft = { drafts[id] = it },
-                quote = quotes[id],
-                onQuoteChange = { quotes[id] = it },
+                onDraft = {
+                    drafts[id] = it.text
+                    quotes[id] = it.quote
+                },
                 onSubmit = { sent = it },
                 onEdit = { row, text -> edited = row to text },
                 onRetry = { retried = it },
