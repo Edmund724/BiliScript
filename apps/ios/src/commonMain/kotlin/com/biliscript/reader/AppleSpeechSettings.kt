@@ -1,6 +1,5 @@
 package com.biliscript.reader
 
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalUriHandler
 import com.biliscript.mobile.settings.*
@@ -113,31 +112,26 @@ internal fun AppleSpeechPreferences(
     editing?.let { row ->
         val uri = LocalUriHandler.current
         val options = remember(row) { row.editor(preset(row)) }
-        var form by remember(row) {
-            mutableStateOf(SpeechForm(row.string("name"), row.string("baseUrl"), row.string("model"), row.string("voice")))
+        val initial = remember(row) {
+            SpeechForm(row.string("name"), row.string("baseUrl"), row.string("model"), row.string("voice"))
         }
-        val secret = remember(row) { TextFieldState() }
-        fun draft() = buildJsonObject {
+        fun draft(form: SpeechForm) = buildJsonObject {
             putJsonObject("provider") {
                 put("id", options.id)
                 put("kind", options.kind)
-                put("name", form.name.trim())
-                put("baseUrl", form.baseUrl.trim())
-                put("model", form.model.trim())
-                put("voice", form.voice.trim())
+                put("name", form.name)
+                put("baseUrl", form.baseUrl)
+                put("model", form.model)
+                put("voice", form.voice)
             }
         }
         SpeechPlatformEditor(
-            options = options, form = form, onFormChange = { form = it },
-            secret = secret, busy = busy, error = error,
+            options = options, initial = initial, busy = busy, error = error,
             previewing = player.active == "draft", previewError = previewError,
             onOpenKeyPage = uri::openUri,
-            onTogglePreview = {
-                if (player.active == "draft") player.stop()
-                else preview(draft(), secret.text.toString())
-            },
+            onPreview = { form, key -> preview(draft(form), key) },
             onStopPreview = player::stop,
-            onSave = { update(draft(), secret.text.toString()) },
+            onSave = { form, key -> update(draft(form), key) },
             onDelete = { update(buildJsonObject { put("remove", options.id) }) },
             onClose = { edit(null) }
         )

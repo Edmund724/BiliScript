@@ -12,6 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,27 +48,55 @@ internal data class SpeechEditorOptions(
     val keyUrl: String
 )
 
+private class SpeechEditorDraft(initial: SpeechForm) {
+    var form by mutableStateOf(initial)
+    var secret by mutableStateOf(TextFieldState())
+        private set
+
+    fun discardCredential(): Boolean {
+        val entered = secret.text.isNotBlank()
+        secret.edit { replace(0, length, "") }
+        // 新地址不能通过输入法撤销取回原地址的内容。
+        secret = TextFieldState()
+        return entered
+    }
+
+    fun submit(action: (SpeechForm, String) -> Unit) {
+        val current = form
+        action(
+            SpeechForm(current.name.trim(), current.baseUrl.trim(), current.model.trim(), current.voice.trim()),
+            secret.text.toString().trim()
+        )
+    }
+}
+
 @Composable
 internal fun SpeechPlatformEditor(
     options: SpeechEditorOptions,
-    form: SpeechForm,
-    onFormChange: (SpeechForm) -> Unit,
-    secret: TextFieldState,
+    initial: SpeechForm,
     busy: Boolean,
     error: String,
     previewing: Boolean,
     previewError: String,
     onOpenKeyPage: (String) -> Unit,
-    onTogglePreview: () -> Unit,
+    onPreview: (SpeechForm, String) -> Unit,
     onStopPreview: () -> Unit,
-    onSave: () -> Unit,
+    onSave: (SpeechForm, String) -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val id = options.id
     val kind = options.kind
-    var deleting by remember { mutableStateOf(false) }
+    val draft = remember(id, kind, initial.baseUrl.trim()) { SpeechEditorDraft(initial) }
+    val form = draft.form
+    var deleting by remember(draft) { mutableStateOf(false) }
+    var cleared by remember { mutableStateOf(false) }
+    fun unbind() {
+        onStopPreview()
+        if (draft.discardCredential()) cleared = true
+    }
+    DisposableEffect(draft) { onDispose { unbind() } }
 
     AlertDialog(
         onDismissRequest = {
@@ -94,7 +123,7 @@ internal fun SpeechPlatformEditor(
                 SettingsTextField(
                     label = "平台名称",
                     value = form.name,
-                    onValueChange = { onFormChange(form.copy(name = it)) },
+                    onValueChange = { draft.form = draft.form.copy(name = it) },
                     fieldTestTag = "tts_name"
                 )
                 val address = when (kind) {
@@ -107,15 +136,18 @@ internal fun SpeechPlatformEditor(
                     SettingsTextField(
                         label = address,
                         value = form.baseUrl,
-                        onValueChange = { onFormChange(form.copy(baseUrl = it)) },
+                        onValueChange = {
+                            if (it.trim() != draft.form.baseUrl.trim()) unbind()
+                            draft.form = draft.form.copy(baseUrl = it)
+                        },
                         fieldTestTag = "tts_url"
                     )
                 }
                 if (kind == "openai") {
-                    SettingsTextField("模型", form.model, { onFormChange(form.copy(model = it)) })
-                    SettingsTextField("音色", form.voice, { onFormChange(form.copy(voice = it)) })
+                    SettingsTextField("模型", form.model, { draft.form = draft.form.copy(model = it) })
+                    SettingsTextField("音色", form.voice, { draft.form = draft.form.copy(voice = it) })
                 } else {
-                    SettingsPickerRow("音色", options.voices, form.voice, { onFormChange(form.copy(voice = it)) })
+                    SettingsPickerRow("音色", options.voices, form.voice, { draft.form = draft.form.copy(voice = it) })
                 }
                 val hint = when {
                     form.baseUrl.trim() == options.savedBaseUrl -> "留空保留原密钥"
@@ -126,8 +158,10 @@ internal fun SpeechPlatformEditor(
                 }
                 SettingsSecretField(
                     label = "API Key",
-                    state = secret,
-                    supportingText = hint,
+                    state = draft.secret,
+                    supportingText = if (cleared && draft.secret.text.isBlank()) {
+                        "平台或地址已更改，已清除未保存的密钥。$hint"
+                    } else hint,
                     fieldTestTag = "tts_key"
                 )
                 if (options.keyUrl.isNotBlank()) {
@@ -135,7 +169,7 @@ internal fun SpeechPlatformEditor(
                 }
                 BiliSecondaryButton(
                     text = if (previewing) "停止试听" else "试听",
-                    onClick = onTogglePreview,
+                    onClick = { if (previewing) onStopPreview() else draft.submit(onPreview) },
                     enabled = !busy,
                     leadingIcon = {
                         Icon(
@@ -163,7 +197,7 @@ internal fun SpeechPlatformEditor(
                 text = "保存",
                 onClick = {
                     onStopPreview()
-                    onSave()
+                    draft.submit(onSave)
                 },
                 enabled = !busy,
                 modifier = Modifier.testTag("tts_save")
