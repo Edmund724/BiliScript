@@ -337,9 +337,9 @@ export const PRESETS: readonly AiProviderPreset[] = [
 
 export const NO_CATALOG_PRESETS = ["ollama", "custom"] as const;
 
-export type SearchProviderAccess = "keyless" | "free-quota" | "paid";
+export type SearchProviderAccess = "keyless" | "free-quota" | "paid" | "mcp";
 
-export type SearchProviderType = "tavily" | "exa" | "firecrawl";
+export type SearchProviderType = "tavily" | "exa" | "firecrawl" | "mcp";
 
 export interface SearchProviderPreset {
   id: string;

@@ -1,5 +1,5 @@
 import { chatCompletion } from "./completion.js";
-import { runToolLoop, webSearchTool, type ToolLoopSearchOutcome, type ToolStatusPayload } from "./tool-loop.js";
+import { runToolLoop, webSearchTool, type WebSearchRuntime, type ToolStatusPayload } from "./tool-loop.js";
 import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import type { AiProvider, ChatMessage } from "./types.js";
@@ -28,12 +28,7 @@ export interface ExplainSelectionInput {
   runToolLoopFn?: typeof runToolLoop;
 }
 
-export interface ExplainWebSearch {
-  maxToolCalls: number;
-  nativeOnly?: boolean;
-  fallbackNotice?: string;
-  executeSearch: (query: string) => Promise<ToolLoopSearchOutcome>;
-}
+export type ExplainWebSearch = WebSearchRuntime;
 
 const CONTEXT_WINDOW_SENTENCES = 2;
 const EXPLAIN_MAX_TOKENS = 320;
@@ -158,6 +153,7 @@ export async function explainSelection({
         thinkingLevel: "off",
         toolDefinition: webSearchTool({ requireCitations: false }),
         hasThirdPartyWebSearch: !webSearch.nativeOnly,
+        ...(webSearch.mcpOnly ? { mcpOnly: true } : {}),
         ...(webSearch.fallbackNotice ? { thirdPartyFallbackNotice: webSearch.fallbackNotice } : {}),
         maxTokens: EXPLAIN_MAX_TOKENS,
         retries: 1,

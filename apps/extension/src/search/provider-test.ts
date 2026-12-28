@@ -1,8 +1,10 @@
 import {
   DEFAULT_SEARCH_PROVIDER_PRESET,
-  SEARCH_PROVIDER_PRESETS,
   type SearchProviderType
 } from "@biliscript/core/settings/presets";
+import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { executeMcpSearch } from "./mcp-search.js";
+import { EXTENSION_SEARCH_PROVIDER_PRESETS } from "./search-presets.js";
 import { backgroundProviderHttp } from "../core/provider-http.js";
 import { classifySearchFailure } from "./search-chain.js";
 import { executeWebSearch } from "@biliscript/core/search/search-executor";
@@ -13,7 +15,7 @@ export const SEARCH_TEST_QUERY = "联网搜索测试";
 export function parseSearchProviderType(value: unknown): SearchProviderType | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
-  return SEARCH_PROVIDER_PRESETS.find((preset) => preset.type === trimmed)?.type;
+  return EXTENSION_SEARCH_PROVIDER_PRESETS.find((preset) => preset.type === trimmed)?.type;
 }
 
 export interface SearchConnectionTestInput {
@@ -21,6 +23,8 @@ export interface SearchConnectionTestInput {
   presetId?: string;
   type?: SearchProviderType;
   baseUrl: string;
+  mcpServerName?: string;
+  mcpToolName?: string;
   apiKey?: string;
   requiresKey?: boolean;
 }
@@ -32,13 +36,22 @@ export type SearchConnectionTestResult =
 export async function testSearchConnection(
   input: SearchConnectionTestInput
 ): Promise<SearchConnectionTestResult> {
+  const presetId = String(input.presetId || "").trim();
+  const preset = EXTENSION_SEARCH_PROVIDER_PRESETS.find((item) => item.id === presetId) ?? null;
+  const type: SearchProviderType = input.type ?? preset?.type ?? DEFAULT_SEARCH_PROVIDER_PRESET.type;
+  if (type === "mcp") {
+    try {
+      const results = await executeMcpSearch(input, SEARCH_TEST_QUERY);
+      return { ok: true, message: `连接成功 · ${results.length} 条结果` };
+    } catch (error) {
+      return { ok: false, error: readErrorMessage(error, "MCP 搜索失败，请检查本机 Bridge 连接") };
+    }
+  }
   const baseUrl = String(input.baseUrl || "").trim();
   if (!baseUrl) {
     return { ok: false, error: "请填写 API 地址" };
   }
 
-  const presetId = String(input.presetId || "").trim();
-  const preset = SEARCH_PROVIDER_PRESETS.find((item) => item.id === presetId) ?? null;
   const requiresKey = input.requiresKey ?? preset?.access === "free-quota";
 
   const apiKey = await searchProviderStore.resolveDraftApiKey(input.apiKey, input.id);
@@ -47,7 +60,6 @@ export async function testSearchConnection(
     return { ok: false, error: "请先填写 API Key" };
   }
 
-  const type: SearchProviderType = input.type ?? preset?.type ?? DEFAULT_SEARCH_PROVIDER_PRESET.type;
   try {
     const outcome = await executeWebSearch(
       {

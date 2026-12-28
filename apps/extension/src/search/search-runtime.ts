@@ -1,4 +1,5 @@
 import { canAttemptNativeWebSearch } from "@biliscript/core/ai/native-web-search";
+import type { WebSearchRuntime as CoreWebSearchRuntime } from "@biliscript/core/ai/tool-loop";
 import {
   DEFAULT_WEB_SEARCH_MAX_TOOL_CALLS,
   normalizeWebSearchMaxToolCalls
@@ -11,13 +12,10 @@ import type {
 } from "../shared/messaging-protocol.js";
 import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
 import type { SearchCacheEntryView } from "./search-cache.js";
-import { executeSearchChain, type SearchChainOutcome } from "./search-chain.js";
+import { executeSearchChain } from "./search-chain.js";
 
-export interface WebSearchRuntime {
-  maxToolCalls: number;
-  nativeOnly?: boolean;
-  fallbackNotice?: string;
-  executeSearch: (query: string) => Promise<SearchChainOutcome>;
+export interface WebSearchRuntime extends CoreWebSearchRuntime {
+  mcpBindings?: Array<{ serverName: string; toolName: string }>;
 }
 
 export interface ResolveWebSearchRuntimeOptions {
@@ -45,8 +43,8 @@ async function searchCacheRequest(message: SearchCacheMessage): Promise<SearchCa
   }
 }
 
-async function readSearchCache(query: string): Promise<SearchCacheEntryView | null> {
-  const response = await searchCacheRequest({ type: "search-cache", op: "get", query });
+async function readSearchCache(query: string, scope: string): Promise<SearchCacheEntryView | null> {
+  const response = await searchCacheRequest({ type: "search-cache", op: "get", query, scope });
   if (!response?.ok || !("hit" in response) || response.hit !== true || !response.entry) return null;
   const { results, platform } = response.entry;
   if (!Array.isArray(results) || typeof platform !== "string") return null;
@@ -55,6 +53,7 @@ async function readSearchCache(query: string): Promise<SearchCacheEntryView | nu
 
 async function writeSearchCache(input: {
   query: string;
+  scope: string;
   results: NormalizedSearchResult[];
   platform: string;
 }): Promise<void> {
@@ -62,6 +61,7 @@ async function writeSearchCache(input: {
     type: "search-cache",
     op: "put",
     query: input.query,
+    scope: input.scope,
     results: input.results,
     platform: input.platform
   });
@@ -122,22 +122,34 @@ export async function resolveWebSearchRuntime(
     const maxToolCalls = resolveMaxToolCalls(resp.maxToolCalls);
     const chain = Array.isArray(resp.chain) ? resp.chain : [];
     if (chain.length === 0) {
+      if (resp.mcpOnly) return { notice: "所选 MCP 搜索不可用，请在设置中启用搜索平台并连接本机 Bridge" };
       return fallbackForNotice(
         resp.chainEmptyReason === "cooldown" ? SEARCH_COOLDOWN_NOTICE : SEARCH_NOT_CONFIGURED_NOTICE,
         maxToolCalls
       );
     }
+    const scope = JSON.stringify(chain.map(({ provider }) => [
+      provider.id, provider.type, provider.baseUrl, provider.mcpServerName, provider.mcpToolName
+    ]));
+    const mcpBindings = chain.flatMap(({ provider }) =>
+      provider.type === "mcp" && provider.mcpServerName && provider.mcpToolName
+        ? [{ serverName: provider.mcpServerName, toolName: provider.mcpToolName }]
+        : []
+    );
     return {
       runtime: {
         maxToolCalls,
+        ...(mcpBindings.length ? { mcpBindings } : {}),
+        ...(resp.mcpOnly ? { mcpOnly: true } : {}),
         executeSearch: async (query) => {
-          const cached = await readSearchCache(query);
+          const cached = await readSearchCache(query, scope);
           if (cached) {
             return { results: cached.results, platform: cached.platform };
           }
           const outcome = await executeSearchChain(chain, query, { signal });
           void writeSearchCache({
             query,
+            scope,
             results: outcome.results,
             platform: outcome.platform
           });

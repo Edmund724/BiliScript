@@ -319,6 +319,15 @@ export interface ToolLoopSearchOutcome {
 }
 
 export type ExecuteSearchFn = (query: string) => Promise<ToolLoopSearchOutcome>;
+
+export interface WebSearchRuntime {
+  maxToolCalls: number;
+  nativeOnly?: boolean;
+  mcpOnly?: boolean;
+  fallbackNotice?: string;
+  executeSearch: ExecuteSearchFn;
+}
+
 export interface ToolLoopHotComment {
   uname?: string;
   like?: number;
@@ -435,6 +444,7 @@ export interface ToolLoopRequestProfile
   toolDefinition?: ChatToolDefinition;
   includeWebSearchTool?: boolean;
   hasThirdPartyWebSearch?: boolean;
+  mcpOnly?: boolean;
   thirdPartyFallbackNotice?: string;
   includeHistoricalFrameTool?: boolean;
 }
@@ -593,6 +603,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     toolDefinition = WEB_SEARCH_TOOL,
     includeWebSearchTool = true,
     hasThirdPartyWebSearch = true,
+    mcpOnly = false,
     thirdPartyFallbackNotice,
     includeHistoricalFrameTool = true,
     stream = true
@@ -619,7 +630,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   let finalText = "";
 
   const webSearchEnabled = includeWebSearchTool && maxToolCalls > 0;
-  const canUseDeepSeekOfficialSearch = webSearchEnabled && canUseDeepSeekOfficialSearchEndpoint(provider);
+  const allowNativeSearch = webSearchEnabled && !mcpOnly;
+  const canUseDeepSeekOfficialSearch = allowNativeSearch && canUseDeepSeekOfficialSearchEndpoint(provider);
   const canUseFunctionSearch = hasThirdPartyWebSearch || canUseDeepSeekOfficialSearch;
 
   const runEffectiveSearch: ExecuteSearchFn = async (query) => {
@@ -967,7 +979,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   const otherClientTools: ChatToolDefinition[] = otherDescriptors.map((item) => item.definition);
   const adapterProtocol = resolveAdapter(provider.protocol).protocol;
   const messages = adapterProtocol === "openai-responses" ? input.messages.slice() : input.messages;
-  const nativePlan = webSearchEnabled
+  const nativePlan = allowNativeSearch
     ? resolveNativeWebSearchPlan({
         protocol: adapterProtocol,
         baseUrl: provider.baseUrl,

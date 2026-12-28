@@ -54,18 +54,13 @@ import {
   type ReadTranscriptRangeFn,
   type RequestToolApprovalFn,
   type ToolDescriptor,
-  type ToolLoopSearchOutcome,
+  type WebSearchRuntime,
   type ToolStatusPayload
 } from "./tool-loop.js";
 import type { HttpStreamPort } from "../ports/http-stream.js";
 import type { SegmentCacheOps } from "./segment-cache-key-fields.js";
 
-export interface WebSearchRuntime {
-  maxToolCalls: number;
-  nativeOnly?: boolean;
-  fallbackNotice?: string;
-  executeSearch: (query: string) => Promise<ToolLoopSearchOutcome>;
-}
+export type { WebSearchRuntime };
 
 export type ChatContext = AiContext;
 
