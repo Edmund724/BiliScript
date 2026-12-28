@@ -1,13 +1,15 @@
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import { makeAbortError } from "@biliscript/core/settings/provider-http-shared";
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
+import { classifyFailure, type FailureKind } from "@biliscript/core/shared/fallback-policy";
+import { isRecord } from "@biliscript/core/shared/record";
 import type { SearchHealthMessage } from "../shared/messaging-protocol.js";
 import { backgroundProviderHttp } from "../core/provider-http.js";
+import { executeMcpSearch } from "./mcp-search.js";
 import { executeWebSearch, isSearchPermissionDeniedError } from "@biliscript/core/search/search-executor";
 import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
 import {
-  formatPaidFallbackNotice,
-  type PaidFallbackReason,
+  searchHealthKey,
   type PaidSearchFallback,
   type SearchChainCandidate
 } from "@biliscript/core/search/search-chain-resolve";
@@ -47,19 +49,15 @@ export interface SearchChainOutcome {
   paidFallback?: PaidSearchFallback;
 }
 
-function isErrorRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function readErrorField(error: unknown, field: "status" | "providerCode"): unknown {
-  return isErrorRecord(error) ? error[field] : undefined;
-}
-
-function paidFallbackReason(error: unknown): PaidFallbackReason {
-  const status = Number(readErrorField(error, "status"));
-  if (status === 402) return "balance";
-  if (status === 429) return "rate-limit";
-  return "timeout";
+function searchFailureKind(error: unknown): FailureKind {
+  if (isSearchPermissionDeniedError(error)) return "auth";
+  const kind = classifyFailure(error);
+  if (kind !== "other" || !isRecord(error)) return kind;
+  const code = Number(error.providerCode);
+  if (code === 700429) return "rate-limit";
+  if (code === 10406 || code === 10407) return "balance";
+  if (code === 700901 || code === 10403) return "auth";
+  return kind;
 }
 
 export interface SearchChainError extends Error {
@@ -76,26 +74,19 @@ export interface ExecuteSearchChainDeps {
   http?: HttpStreamPort;
   checkPermission?: (url: string) => Promise<boolean>;
   signal?: AbortSignal | null;
-  recordAttempt?: (presetId: string, ok: boolean, latencyMs: number) => void | Promise<void>;
+  recordAttempt?: (
+    presetId: string, ok: boolean, latencyMs: number, failure?: FailureKind, retryAfterMs?: number
+  ) => void | Promise<void>;
   nowMs?: () => number;
 }
 
-const QUOTA_HTTP_STATUSES = new Set([402, 429]);
-const AUTH_HTTP_STATUSES = new Set([401, 403]);
-const QUOTA_PROVIDER_CODES = new Set(["10406", "10407", "700429"]);
-const AUTH_PROVIDER_CODES = new Set(["700901", "10403"]);
+function failureClass(kind: FailureKind): SearchFailureClass {
+  if (kind === "rate-limit" || kind === "balance") return "quota";
+  return kind === "auth" ? "auth" : "other";
+}
 
 export function classifySearchFailure(error: unknown): SearchFailureClass {
-  if (isSearchPermissionDeniedError(error)) return "auth";
-  const status = Number(readErrorField(error, "status"));
-  if (Number.isFinite(status)) {
-    if (QUOTA_HTTP_STATUSES.has(status)) return "quota";
-    if (AUTH_HTTP_STATUSES.has(status)) return "auth";
-  }
-  const providerCode = String(readErrorField(error, "providerCode") ?? "").trim();
-  if (QUOTA_PROVIDER_CODES.has(providerCode)) return "quota";
-  if (AUTH_PROVIDER_CODES.has(providerCode)) return "auth";
-  return "other";
+  return failureClass(searchFailureKind(error));
 }
 
 function isAbortError(error: unknown): boolean {
@@ -127,14 +118,18 @@ function createSearchChainError(
   });
 }
 
-function recordSearchAttempt(presetId: string, ok: boolean, latencyMs: number): void {
+function recordSearchAttempt(
+  presetId: string, ok: boolean, latencyMs: number, failure?: FailureKind, retryAfterMs?: number
+): void {
   try {
     const pending = chrome.runtime.sendMessage({
       type: "search-health",
       op: "record",
       presetId,
       ok,
-      latencyMs
+      latencyMs,
+      ...(failure ? { failure } : {}),
+      ...(retryAfterMs !== undefined ? { retryAfterMs } : {})
     } satisfies SearchHealthMessage) as Promise<unknown> | undefined;
     void pending?.catch(() => {});
   } catch {
@@ -146,8 +141,12 @@ function defaultChainExecute(deps: ExecuteSearchChainDeps) {
     http: deps.http ?? backgroundProviderHttp,
     ...(deps.checkPermission ? { checkPermission: deps.checkPermission } : {})
   };
-  return (candidate: SearchChainCandidate, query: string, signal?: AbortSignal | null) =>
-    executeWebSearch(
+  return async (candidate: SearchChainCandidate, query: string, signal?: AbortSignal | null) => {
+    if (candidate.provider.type === "mcp") {
+      const results = await executeMcpSearch(candidate.provider, query, signal);
+      return { results, platform: candidate.provider.name };
+    }
+    return executeWebSearch(
       {
         type: candidate.provider.type,
         baseUrl: candidate.provider.baseUrl,
@@ -157,6 +156,7 @@ function defaultChainExecute(deps: ExecuteSearchChainDeps) {
       execDeps,
       signal ?? null
     );
+  };
 }
 
 export async function executeSearchChain(
@@ -171,9 +171,9 @@ export async function executeSearchChain(
   const execute = deps.execute ?? defaultChainExecute(deps);
   const nowMs = deps.nowMs ?? Date.now;
   const recordAttempt = deps.recordAttempt ?? recordSearchAttempt;
-  const noteAttempt = (presetId: string, ok: boolean, latencyMs: number): void => {
+  const noteAttempt = (presetId: string, latencyMs: number, failure?: FailureKind, retryAfterMs?: number): void => {
     try {
-      const pending = recordAttempt(presetId, ok, Math.max(0, latencyMs));
+      const pending = recordAttempt(presetId, !failure, Math.max(0, latencyMs), failure, retryAfterMs);
       if (pending && typeof pending.catch === "function") {
         void pending.catch(() => {});
       }
@@ -201,23 +201,18 @@ export async function executeSearchChain(
   });
 
   const run = async (): Promise<SearchChainOutcome> => {
-    const paidFailures: Array<{ name: string; error: unknown }> = [];
+    let firstPaidFailure: Omit<PaidSearchFallback, "fallbackTo"> | undefined;
     let permissionDeniedCount = 0;
     for (const [index, candidate] of candidates.entries()) {
       if (externalSignal?.aborted) throw makeAbortError();
-      const presetId = candidate.provider.presetId;
+      const presetId = searchHealthKey(candidate.provider);
       const startedAt = nowMs();
       try {
         const outcome = await execute(candidate, query, controller.signal);
-        noteAttempt(presetId, true, nowMs() - startedAt);
+        noteAttempt(presetId, nowMs() - startedAt);
         const paid = candidate.provider.access === "paid";
-        const firstPaidFailure = paidFailures[0];
         const paidFallback = firstPaidFailure
-          ? {
-              platform: firstPaidFailure.name,
-              reason: paidFallbackReason(firstPaidFailure.error),
-              fallbackTo: outcome.platform
-            }
+          ? { ...firstPaidFailure, fallbackTo: outcome.platform }
           : undefined;
         const base =
           index > 0 && headName
@@ -227,17 +222,20 @@ export async function executeSearchChain(
       } catch (error) {
         if (externalSignal?.aborted) throw error;
         if (!budgetExpired && isAbortError(error)) throw error;
+        const reason = budgetExpired ? "timeout" : searchFailureKind(error);
+        const detail = isRecord(error) ? error : undefined;
         if (isSearchPermissionDeniedError(error)) {
           permissionDeniedCount += 1;
-        } else {
-          noteAttempt(presetId, false, nowMs() - startedAt);
+        } else if (detail?.status !== 400 && detail?.status !== 422) {
+          const retryAfterMs = typeof detail?.retryAfterMs === "number" ? detail.retryAfterMs : undefined;
+          noteAttempt(presetId, nowMs() - startedAt, reason, retryAfterMs);
         }
         if (candidate.provider.access === "paid") {
-          paidFailures.push({ name: candidate.provider.name, error });
+          firstPaidFailure ??= { platform: candidate.provider.name, reason };
         }
         if (budgetExpired) break;
         lastError = error;
-        failures.push(classifySearchFailure(error));
+        failures.push(failureClass(reason));
       }
     }
     if (externalSignal?.aborted) throw makeAbortError();

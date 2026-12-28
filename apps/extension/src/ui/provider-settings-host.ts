@@ -12,12 +12,16 @@ import {
   ASR_PROVIDER_PRESETS,
   BAILIAN_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
-  PRESETS,
-  SEARCH_PROVIDER_PRESETS,
   type AiProviderPreset,
   type AsrProviderPreset
 } from "@biliscript/core/settings/presets";
 import { getSettings } from "../core/runtime.js";
+import { EXTENSION_AI_PRESETS as PRESETS } from "../core/ai-presets.js";
+import { EXTENSION_SEARCH_PROVIDER_PRESETS } from "../search/search-presets.js";
+import { createAiFallbackSettings } from "./ai-fallback-settings.js";
+import { watchProviderCooldowns } from "./provider-cooldowns.js";
+import { SEARCH_HEALTH_KEY } from "../search/search-health.js";
+import { searchHealthKey } from "@biliscript/core/search/search-chain-resolve";
 import { isSmartSearchActive } from "@biliscript/core/settings/search-mode";
 import { state } from "@biliscript/reader/state/page-state";
 import { resolveActiveAsrProviderId, canUseProviderForLiveStreaming } from "@biliscript/core/asr/asr-provider-normalize";
@@ -279,6 +283,9 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     options.onStatus(message, isError);
   };
 
+  const fallbackSettings = aiNodes ? createAiFallbackSettings({ root: options.host, reportStatus }) : null;
+  const searchCooldowns = searchNodes ? watchProviderCooldowns(SEARCH_HEALTH_KEY) : null;
+
   const reportMutationText = (message: string): void => {
     if (options.reportMutationStatus !== false) {
       reportStatus(message);
@@ -386,7 +393,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   function presetsForKind(kind: ProviderEditorKind): readonly ProviderRowPreset[] {
     if (kind === "live") return LIVE_PROVIDER_PRESETS;
     if (kind === "asr") return asrPresets;
-    if (kind === "search") return SEARCH_PROVIDER_PRESETS;
+    if (kind === "search") return EXTENSION_SEARCH_PROVIDER_PRESETS;
     return aiPresets.length ? aiPresets : PRESETS;
   }
 
@@ -800,6 +807,16 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     const paidRow = searchExtra?.allowPaidToggle?.closest<HTMLElement>(".biliscript-toggle-row");
     if (paidRow) paidRow.hidden = single;
     searchNodes?.listNode.classList.toggle("search-chain-single-mode", single);
+    if (!searchNodes || !searchCooldowns) return;
+    const keys = new Map<HTMLElement, string>();
+    if (!single) {
+      for (const row of searchNodes.listNode.querySelectorAll<HTMLElement>(".search-provider-row")) {
+        const preset = EXTENSION_SEARCH_PROVIDER_PRESETS.find(item => item.id === row.dataset.currentPresetId);
+        const id = row.dataset.providerId;
+        if (id && preset) keys.set(row, searchHealthKey({ id, presetId: preset.id, type: preset.type }));
+      }
+    }
+    searchCooldowns.render(keys);
   }
 
   function syncSearchDanglingHint(activeIdValue: string, providers: ProviderRowItem[]): void {
@@ -819,7 +836,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       searchNodes.listNode,
       searchNodes.emptyNode,
       annotateAiCredentialRows("search", sortSearchProviders(providers), knownAiProviders),
-      { presets: SEARCH_PROVIDER_PRESETS, activeId: activeSearchProviderId }
+      { presets: EXTENSION_SEARCH_PROVIDER_PRESETS, activeId: activeSearchProviderId }
     );
     syncResetSearchOrderButton();
     syncSearchDanglingHint(activeSearchProviderId, providers);
@@ -863,6 +880,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
 
   function renderAiProviders(providers: ProviderRowItem[]): void {
     if (disposed || !aiNodes) return;
+    fallbackSettings?.render(providers);
     aiProviders = providers;
     aiProvidersLoaded = true;
     familyRows.ai.render(aiNodes.listNode, aiNodes.emptyNode, providers, {
@@ -1296,6 +1314,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     familyRows.ai.controller.setErrorHandler((msg) => reportStatus(msg, true));
     aiNodes.addButton.addEventListener("click", () => void openEditor({ kind: "ai", providerId: "" }));
   }
+  let releaseSearchDrag: (() => void) | undefined;
   if (searchNodes) {
     familyRows.search.controller.setErrorHandler((msg) => reportStatus(msg, true));
     familyRows.search.setActiveChangeHandler?.((providerId) => {
@@ -1310,7 +1329,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       syncSearchModeControls();
       emitSummarySnapshot();
     });
-    wireProviderRowDrag(searchNodes.listNode, {
+    releaseSearchDrag = wireProviderRowDrag(searchNodes.listNode, {
       onCommit: async (orderedIds) => {
         const prevOrder = [...searchProviderOrder];
         searchProviderOrder = orderedIds;
@@ -1405,6 +1424,9 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
 
   function dispose(): void {
     if (disposed) return;
+    fallbackSettings?.dispose();
+    releaseSearchDrag?.();
+    searchCooldowns?.dispose();
     disposed = true;
     generation += 1;
     for (const entry of credentialStates.values()) {

@@ -1,7 +1,7 @@
-import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import { normalizeWebSearchMaxToolCalls, resolveSearchMode } from "@biliscript/core/settings/search-mode";
 import { resolveSearchChain } from "@biliscript/core/search/search-chain-resolve";
 import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
+import { EXTENSION_HTTP_SEARCH_PRESETS, EXTENSION_SEARCH_PROVIDER_PRESETS } from "./search-presets.js";
 import type { SearchHealthMap } from "./search-health.js";
 import { cooldownUntilByPresetId } from "./search-health.js";
 import type { AiCredentialRecordLike } from "@biliscript/core/settings/ai-credential-reference";
@@ -12,6 +12,7 @@ export interface ResolveSearchProviderHandlerDeps {
   getSettings: () => Promise<{
     activeSearchProviderId?: unknown;
     allowPaidSearchProviders?: unknown;
+    enableAgentBridge?: boolean;
     webSearchMaxToolCalls?: number;
   }>;
   getSearchStore: () => Promise<{
@@ -44,15 +45,16 @@ export function createResolveSearchProviderHandler({
         const settings = await getSettings();
         const { providers, keys } = await getSearchStore();
         const order = await getOrder();
-        const activeId = String(settings.activeSearchProviderId || "");
+        const activeId = String(settings.activeSearchProviderId || "").trim();
         const at = now ? now() : Date.now();
         const cooldownUntil = cooldownUntilByPresetId(await getHealth(), at);
         const mode = resolveSearchMode(activeId);
+        const mcpOnly = mode === "single" && providers.some((item) => item.id === activeId && item.type === "mcp");
         const resolved = resolveSearchChain({
           providers,
           keys,
           activeId,
-          presets: SEARCH_PROVIDER_PRESETS,
+          presets: settings.enableAgentBridge === true ? EXTENSION_SEARCH_PROVIDER_PRESETS : EXTENSION_HTTP_SEARCH_PRESETS,
           mode,
           ...(order !== undefined ? { order } : {}),
           cooldownUntil,
@@ -61,6 +63,7 @@ export function createResolveSearchProviderHandler({
         });
         const maxToolCalls = normalizeWebSearchMaxToolCalls(settings.webSearchMaxToolCalls);
         if (resolved.chain.length === 0) {
+          if (mcpOnly) return { ok: true, mcpOnly, maxToolCalls };
           return resolved.emptyCause === "cooldown"
             ? { ok: true, chainEmptyReason: "cooldown", maxToolCalls }
             : { ok: true, maxToolCalls };
@@ -68,6 +71,7 @@ export function createResolveSearchProviderHandler({
         return {
           ok: true,
           chain: resolved.chain,
+          ...(mcpOnly ? { mcpOnly } : {}),
           maxToolCalls
         };
       })(),

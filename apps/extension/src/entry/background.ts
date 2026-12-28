@@ -1,7 +1,8 @@
 import { createBrowserTasks } from "../browser/background.js";
 import { VIDEO_TAGS_TIMEOUT_MS } from "@biliscript/core/bilibili/gateway-core";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
-import { PRESETS, ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
+import { ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
+import { EXTENSION_AI_PRESETS } from "../core/ai-presets.js";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
 import { clearLegacySessionData, ONBOARDING_PAGE_PATH, reinjectOpenSupportedTabs, runOnInstalled } from "./on-installed.js";
@@ -60,7 +61,7 @@ import {
   syncLiveRoomContentScriptRegistration
 } from "../live/live-room-script-registration.js";
 import {
-  aiProviderStore
+  AI_PROVIDER_KEYS_STORAGE, aiProviderStore
 } from "../core/ai-provider-store.js";
 import { asrProviderStore } from "../asr/asr-provider-store.js";
 import { TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE } from "../asr/tencent-flash-quota.js";
@@ -70,7 +71,8 @@ import {
   liveSessionTracker,
   clearMossLiveWsAuthRule
 } from "../live/live-session-tracker.js";
-import { searchProviderStore } from "../search/search-provider-store.js";
+import { SEARCH_PROVIDERS_STORAGE, SEARCH_PROVIDER_KEYS_STORAGE, resetChangedSearchHealth, searchProviderStore } from "../search/search-provider-store.js";
+import { readAiFallbackState, recordAiFallbackHealth, resetChangedAiCooldowns } from "../core/ai-fallback-health.js";
 import { deleteSearchProviderAndClearCache } from "../search/search-provider-deletion.js";
 import { createSearchCacheHandler } from "../search/search-cache-handler.js";
 import { createSearchHealthHandler } from "../search/search-health-handler.js";
@@ -560,7 +562,7 @@ const subtitleTranslateSiliconFlowKeyHandlers = createSubtitleTranslateSiliconFl
 });
 
 function handleAiPresetsList(_message: Msg<"ai-presets-list">, _sender: MessageSender, sendResponse: Reply<"ai-presets-list">): void {
-  sendResponse({ ok: true, presets: PRESETS.slice() });
+  sendResponse({ ok: true, presets: EXTENSION_AI_PRESETS.slice() });
 }
 
 function handleProviderHttp(message: Msg<"provider-http">, _sender: MessageSender, sendResponse: Reply<"provider-http">): void {
@@ -790,6 +792,12 @@ const messageHandlerTable = {
   "provider-http": handleProviderHttp,
   "provider-http-cancel": handleProviderHttpCancel,
   "resolve-ai-provider": aiResolvedProviderHandler,
+  "ai-fallback-health": (message, _sender, sendResponse) => {
+    withOkResponse(recordAiFallbackHealth(message), sendResponse);
+  },
+  "get-ai-fallback-prefs": (_message, _sender, sendResponse) => {
+    withOkResponse(readAiFallbackState(), sendResponse);
+  },
   "resolve-subtitle-translate-provider": subtitleTranslateProviderHandler,
   "subtitle-translate-siliconflow-key-status": subtitleTranslateSiliconFlowKeyHandlers.status,
   "subtitle-translate-siliconflow-key-save": subtitleTranslateSiliconFlowKeyHandlers.save,
@@ -1014,6 +1022,10 @@ watchStorageKeys(
   },
   { sync: ["enableAgentBridge", "agentBridgeUrl"], local: [AGENT_BRIDGE_TOKEN_STORAGE_KEY] }
 );
+watchStorageKeys((changes) => {
+  void resetChangedAiCooldowns(changes);
+  void resetChangedSearchHealth(changes);
+}, { sync: [SEARCH_PROVIDERS_STORAGE], local: [AI_PROVIDER_KEYS_STORAGE, SEARCH_PROVIDER_KEYS_STORAGE] });
 watchStorageKeys(syncVideoCacheQuotaFromSettings, { sync: ["videoCacheMaxMb"] });
 if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") && chrome.sidePanel) {
   void Promise.resolve(chrome.runtime.sendMessage({ type: SIDE_PANEL_RECONNECT })).catch(() => {});

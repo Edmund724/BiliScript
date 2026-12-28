@@ -22,6 +22,8 @@ export interface ProviderRowItem {
   model?: string;
   models?: string[];
   type?: string;
+  mcpServerName?: string;
+  mcpToolName?: string;
   requiresKey?: boolean;
   enabled?: boolean;
   apiKey?: string;
@@ -52,6 +54,7 @@ export interface ProviderRowPreset {
   modelOptions?: readonly string[];
   modelAnnotations?: Readonly<Record<string, AsrPresetModelAnnotation>>;
   access?: SearchProviderAccess;
+  credentialMode?: string;
   protocol?: string;
   protocolBaseUrls?: Record<string, string>;
   streamingUrl?: string;
@@ -341,7 +344,7 @@ export function createProviderRow({
         ? credentialStatus === "ok" ? "saved" : "missing"
         : hasSavedKey
           ? "saved"
-          : preset?.access === "keyless" ||
+          : preset?.access === "keyless" || preset?.access === "mcp" || preset?.id === "magpie" ||
               preset?.type === "builtin-offline" || item.type === "builtin-offline" ||
               preset?.type === "bcut-asr" || item.type === "bcut-asr" ||
               preset?.type === "custom-streaming" || item.type === "custom-streaming"
@@ -352,7 +355,7 @@ export function createProviderRow({
         : keyState === "saved"
           ? "已保存 API Key"
           : keyState === "keyless"
-            ? "免 Key 可用"
+            ? preset?.access === "mcp" ? "通过本机 Bridge 调用" : "免 Key 可用"
             : "未保存 API Key";
       const badge = String(resolveBadge?.(preset, hasSavedKey, item) || "");
       const dragHandle = dragHandleClass

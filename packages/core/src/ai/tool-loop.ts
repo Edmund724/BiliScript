@@ -319,6 +319,15 @@ export interface ToolLoopSearchOutcome {
 }
 
 export type ExecuteSearchFn = (query: string) => Promise<ToolLoopSearchOutcome>;
+
+export interface WebSearchRuntime {
+  maxToolCalls: number;
+  nativeOnly?: boolean;
+  mcpOnly?: boolean;
+  fallbackNotice?: string;
+  executeSearch: ExecuteSearchFn;
+}
+
 export interface ToolLoopHotComment {
   uname?: string;
   like?: number;
@@ -435,6 +444,7 @@ export interface ToolLoopRequestProfile
   toolDefinition?: ChatToolDefinition;
   includeWebSearchTool?: boolean;
   hasThirdPartyWebSearch?: boolean;
+  mcpOnly?: boolean;
   thirdPartyFallbackNotice?: string;
   includeHistoricalFrameTool?: boolean;
 }
@@ -587,12 +597,13 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     takeSteers,
     chatCompletionFn = chatCompletion
   } = input;
+  let provider = requestProfile.provider;
   const {
-    provider,
     signal,
     toolDefinition = WEB_SEARCH_TOOL,
     includeWebSearchTool = true,
     hasThirdPartyWebSearch = true,
+    mcpOnly = false,
     thirdPartyFallbackNotice,
     includeHistoricalFrameTool = true,
     stream = true
@@ -619,11 +630,12 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   let finalText = "";
 
   const webSearchEnabled = includeWebSearchTool && maxToolCalls > 0;
-  const canUseDeepSeekOfficialSearch = webSearchEnabled && canUseDeepSeekOfficialSearchEndpoint(provider);
-  const canUseFunctionSearch = hasThirdPartyWebSearch || canUseDeepSeekOfficialSearch;
+  const allowNativeSearch = webSearchEnabled && !mcpOnly;
+  const canUseDeepSeekOfficialSearch = () => allowNativeSearch && canUseDeepSeekOfficialSearchEndpoint(provider);
+  const canUseFunctionSearch = () => hasThirdPartyWebSearch || canUseDeepSeekOfficialSearch();
 
   const runEffectiveSearch: ExecuteSearchFn = async (query) => {
-    if (canUseDeepSeekOfficialSearch) {
+    if (canUseDeepSeekOfficialSearch()) {
       try {
         if (!requestProfile.http) throw new Error("DeepSeek 搜索缺少 HttpStreamPort");
         return await executeDeepSeekNativeSearch({
@@ -965,26 +977,27 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   ]);
 
   const otherClientTools: ChatToolDefinition[] = otherDescriptors.map((item) => item.definition);
-  const adapterProtocol = resolveAdapter(provider.protocol).protocol;
-  const messages = adapterProtocol === "openai-responses" ? input.messages.slice() : input.messages;
-  const nativePlan = webSearchEnabled
+  const messages = provider.protocol === "openai-responses" ? input.messages.slice() : input.messages;
+  const planSearch = () => allowNativeSearch
     ? resolveNativeWebSearchPlan({
-        protocol: adapterProtocol,
+        protocol: resolveAdapter(provider.protocol).protocol,
         baseUrl: provider.baseUrl,
         model: provider.model,
         maxUses: maxToolCalls,
         hasOtherClientTools: otherClientTools.length > 0,
-        hasThirdPartyFallback: canUseFunctionSearch
+        hasThirdPartyFallback: canUseFunctionSearch()
       })
     : { mode: "third-party" as const };
 
-  let searchMode: "native" | "function-tool" | "none" = !webSearchEnabled
+  let nativePlan = planSearch();
+  const initialSearchMode = (): "native" | "function-tool" | "none" => !webSearchEnabled
     ? "none"
     : nativePlan.mode === "native"
       ? "native"
-      : canUseFunctionSearch
+      : canUseFunctionSearch()
         ? "function-tool"
         : "none";
+  let searchMode = initialSearchMode();
   let nativeSearchSeq = 0;
 
   const emitNativeSearchStatus = (nativeResult: NativeWebSearchResult): void => {
@@ -1032,6 +1045,25 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   };
 
   let frozenRoundConfig = resolveStaticToolsForCurrentMode();
+  const bindProviderTools: NonNullable<ChatCompletionInput["bindProviderTools"]> = next => {
+    if (provider !== next) {
+      provider = next;
+      nativePlan = planSearch();
+      searchMode = initialSearchMode();
+      retriedWithoutTools = false;
+      frozenRoundConfig = resolveStaticToolsForCurrentMode();
+      for (const [index, message] of messages.entries()) {
+        if (message.role !== "assistant") continue;
+        const { responseItems, thoughtSignature, thinkingBlocks, ...portable } = message;
+        messages[index] = portable;
+      }
+    }
+    const { tools, activeNativeWebSearch } = frozenRoundConfig;
+    return {
+      ...(tools.length ? { tools } : {}),
+      ...(activeNativeWebSearch ? { nativeWebSearch: activeNativeWebSearch, onNativeSearch: emitNativeSearchStatus } : {})
+    };
+  };
 
   const resolveDisabledToolMessage = (toolName: string): string => {
     if (toolName === CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME && !includeHistoricalFrameTool) {
@@ -1166,9 +1198,6 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   let strippedThinkingForTurn = false;
 
   while (true) {
-    const { activeNativeWebSearch, tools } = frozenRoundConfig;
-    const withTools = tools.length > 0;
-
     let roundThinking = "";
     const baseOnEvent = requestProfile.onEvent;
     const baseOnStreamReset = requestProfile.onStreamReset;
@@ -1192,8 +1221,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         ...(onNotice ? { onNotice } : {}),
         ...(strippedThinkingForTurn ? { omitThinkingFields: true } : {}),
         ...(stream ? { onEvent: roundOnEvent, onStreamReset: roundOnStreamReset } : {}),
-        ...(withTools ? { tools } : {}),
-        ...(activeNativeWebSearch ? { nativeWebSearch: activeNativeWebSearch, onNativeSearch: emitNativeSearchStatus } : {})
+        bindProviderTools,
+        ...bindProviderTools(provider)
       });
     } catch (e) {
       if (isAbortedMarkerError(e) || signal?.aborted) {
@@ -1211,7 +1240,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         !retryable &&
         status === 400 &&
         !strippedThinkingForTurn &&
-        adapterProtocol === "anthropic" &&
+        provider.protocol === "anthropic" &&
         (hopsUsed > 0 || messages.some((item) => item.role === "assistant" && Boolean(item.thinkingBlocks?.length))) &&
         isAnthropicThinkingSignatureError(e)
       ) {
@@ -1228,8 +1257,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         continue;
       }
       if (!retryable && (status === 400 || status === 422)) {
-        if (activeNativeWebSearch) {
-          if (canUseFunctionSearch) {
+        if (frozenRoundConfig.activeNativeWebSearch) {
+          if (canUseFunctionSearch()) {
             searchMode = "function-tool";
             frozenRoundConfig = resolveStaticToolsForCurrentMode();
             continue;
@@ -1239,7 +1268,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
           frozenRoundConfig = resolveStaticToolsForCurrentMode();
           continue;
         }
-        if (withTools && !retriedWithoutTools) {
+        if (frozenRoundConfig.tools.length && !retriedWithoutTools) {
           const unavailableActions: string[] = [];
           const pushLabel = (label: string) => {
             if (label && !unavailableActions.includes(label)) {

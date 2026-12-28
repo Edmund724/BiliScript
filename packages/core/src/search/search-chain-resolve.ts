@@ -1,24 +1,18 @@
-import type {
-  SearchProviderAccess,
-  SearchProviderPreset,
-  SearchProviderType
-} from "../settings/presets.js";
+import type { SearchProviderAccess, SearchProviderPreset } from "../settings/presets.js";
 import type { Brand } from "../shared/brand.js";
+import { failureLabel, type FailureKind } from "../shared/fallback-policy.js";
 import type { SearchMode } from "../settings/search-mode.js";
 import { normalizeSearchProviderOrder, providerOrderRank } from "./search-order.js";
 import type { SearchProvider } from "./search-provider-normalize.js";
 
 export type SearchChainCandidate = {
-  provider: {
-    id: string;
-    presetId: string;
-    name: string;
-    type: SearchProviderType;
-    baseUrl: string;
-    access?: SearchProviderAccess;
-  };
+  provider: Omit<SearchProvider, "enabled"> & { access?: SearchProviderAccess };
   apiKey: string;
 };
+
+export function searchHealthKey(provider: Pick<SearchProvider, "id" | "presetId" | "type">): string {
+  return provider.type === "mcp" ? `mcp:${provider.id}` : provider.presetId;
+}
 
 export type SearchProviderId = Brand<string, "SearchProviderId">;
 export type SearchPresetId = Brand<string, "SearchPresetId">;
@@ -75,8 +69,8 @@ function buildTrimmedKeyMap<K extends string>(
 
 function buildPresetCooldownMap(
   cooldownUntil: Record<string, number> | null | undefined
-): Map<SearchPresetId, number> {
-  const out = new Map<SearchPresetId, number>();
+): Map<string, number> {
+  const out = new Map<string, number>();
   if (!cooldownUntil) return out;
   for (const [rawId, rawUntil] of Object.entries(cooldownUntil)) {
     const presetId = parseSearchPresetId(rawId);
@@ -132,8 +126,9 @@ export function resolveSearchChain({
     const presetId = parseSearchPresetId(record.presetId);
     if (!providerId || !presetId) return null;
     const preset = presetById.get(presetId);
-    if (!preset) return null;
-    let apiKey = providerKeys.get(providerId) ?? "";
+    if (!preset || preset.type !== record.type) return null;
+    if (record.type === "mcp" && (!record.mcpServerName || !record.mcpToolName)) return null;
+    let apiKey = preset.credentialMode === "none" ? "" : providerKeys.get(providerId) ?? "";
     if (preset.access === "paid") {
       if (mode === "smart" && options.allowPaid !== true) return null;
       apiKey = paidKeysByPreset.get(presetId) ?? apiKey;
@@ -151,6 +146,8 @@ export function resolveSearchChain({
           name: record.name,
           type: record.type,
           baseUrl: record.baseUrl,
+          ...(record.mcpServerName && record.type === "mcp" ? { mcpServerName: record.mcpServerName } : {}),
+          ...(record.mcpToolName && record.type === "mcp" ? { mcpToolName: record.mcpToolName } : {}),
           access: preset.access
         },
         apiKey
@@ -166,7 +163,6 @@ export function resolveSearchChain({
 
   const ranked: Array<{
     candidate: SearchChainCandidate;
-    presetId: SearchPresetId;
     orderIndex: number;
     defaultIndex: number;
   }> = [];
@@ -174,20 +170,21 @@ export function resolveSearchChain({
     const qualified = qualify(record);
     if (!qualified) continue;
     const [orderIndex, defaultIndex] = providerOrderRank(qualified.providerId, qualified.presetId, order);
-    ranked.push({ candidate: qualified.candidate, presetId: qualified.presetId, orderIndex, defaultIndex });
+    ranked.push({ candidate: qualified.candidate, orderIndex, defaultIndex });
   }
   ranked.sort((a, b) =>
     a.orderIndex !== b.orderIndex ? a.orderIndex - b.orderIndex : a.defaultIndex - b.defaultIndex
   );
 
   const now = Number.isFinite(options.now) ? Number(options.now) : 0;
-  const seen = new Set<SearchPresetId>();
+  const seen = new Set<string>();
   const chain: SearchChainCandidate[] = [];
   let cooledFiltered = false;
-  for (const { candidate, presetId } of ranked) {
-    if (seen.has(presetId)) continue;
-    seen.add(presetId);
-    if ((cooldownByPreset.get(presetId) ?? 0) > now) {
+  for (const { candidate } of ranked) {
+    const key = searchHealthKey(candidate.provider);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if ((cooldownByPreset.get(key) ?? 0) > now) {
       cooledFiltered = true;
       continue;
     }
@@ -196,7 +193,7 @@ export function resolveSearchChain({
   return chain.length === 0 && cooledFiltered ? { chain, emptyCause: "cooldown" } : { chain };
 }
 
-export type PaidFallbackReason = "balance" | "rate-limit" | "timeout";
+export type PaidFallbackReason = FailureKind;
 
 export interface PaidSearchFallback {
   platform: string;
@@ -205,21 +202,6 @@ export interface PaidSearchFallback {
 }
 
 export function formatPaidFallbackNotice(fallback: PaidSearchFallback): string {
-  let reasonText: string;
-  switch (fallback.reason) {
-    case "balance":
-      reasonText = "余额不足";
-      break;
-    case "rate-limit":
-      reasonText = "已达限速";
-      break;
-    case "timeout":
-      reasonText = "请求超时";
-      break;
-    default: {
-      const _exhaustive: never = fallback.reason;
-      return _exhaustive;
-    }
-  }
+  const reasonText = failureLabel(fallback.reason);
   return `${fallback.platform} 搜索不可用（${reasonText}），已回退至 ${fallback.fallbackTo}`;
 }

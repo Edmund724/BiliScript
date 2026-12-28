@@ -253,6 +253,51 @@ describe("高级设置页：聊天保留条数、视频缓存合并上限与占�
     });
   });
 
+  it("设置页分别展示历史与附件，取消后保留缓存，确认后只回收视频缓存", async () => {
+    const store = createSubtitleIdbStore({ indexedDB: null });
+    configureSubtitleCacheStoreForTests(store);
+    await store.putConversation(makeConversation("keep", 1000));
+    await store.putChatImage({
+      id: "img_keep", conversationId: "keep", mime: "image/png", blob: new Blob([new Uint8Array(2048)])
+    });
+    await store.putRawTrack({
+      bvid: "BV1keep", cid: "100", trackKey: "id_zh", kind: "manual-cc",
+      items: [{ from: 0, to: 1, content: "站点字幕" }]
+    });
+    await store.putAiArtifact({ key: "biliscript_lvs_summary_BV1keep_100_id_zh_0", payload: "小结" });
+    const before = await store.getVideoCacheUsage();
+    const historyBytes = await store.getConversationBytes();
+    expect(historyBytes).toBeGreaterThan(0);
+    expect(before.artifactCount).toBe(1);
+
+    document.body.innerHTML = `<div id="${ids.readingView}"><div id="${ids.readingSettingsPanel}"><div id="${ids.readingSettingsHost}"></div></div></div>`;
+    installSettingsPanelBus({
+      "get-settings": () => ({ ok: true, settings: { chatHistoryMaxCount: 0, videoCacheMaxMb: 150 } })
+    });
+    await renderReaderSettingsPanel();
+    document.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
+    const clear = document.querySelector<HTMLButtonElement>("#clearVideoCacheBtn")!;
+    const usage = document.querySelector<HTMLElement>("#videoCacheUsage")!;
+    await vi.waitFor(() => {
+      expect(document.querySelector("#conversationUsage")?.textContent).toBe(formatCacheBytes(historyBytes));
+      expect(document.querySelector("#chatAttachmentsUsage")?.textContent).toBe("2.0 KB");
+      expect(usage.textContent).toBe(`${formatCacheBytes(before.totalBytes)} / 150 MB`);
+    });
+    clear.click();
+    expect(document.querySelector(".confirm-dialog-message")?.textContent).toContain("手动校对");
+    document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!.click();
+    expect(await store.getVideoCacheUsage()).toEqual(before);
+    clear.click();
+    document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!.click();
+    await vi.waitFor(() => expect(usage.textContent).toBe("0 MB / 150 MB"));
+    expect(await store.getPageRecord("BV1keep", "100")).toBeNull();
+    expect(await store.listAllAiArtifacts()).toEqual([]);
+    expect(await store.getConversation("keep")).toMatchObject({ messages: makeConversation("keep", 1000).messages });
+    expect(await store.getConversationBytes()).toBe(historyBytes);
+    expect((await store.getChatAttachmentsUsage()).totalBytes).toBe(2048);
+    expect(clear.disabled).toBe(false);
+  });
+
   it("伴看记录与普通对话混存时，预检计数、确认弹窗与 keptCount 均严格排除伴看记录且保留伴看完好", async () => {
     const idb = createSubtitleIdbStore({ indexedDB: null });
     configureSubtitleCacheStoreForTests(idb);

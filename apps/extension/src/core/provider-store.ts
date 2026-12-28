@@ -10,6 +10,7 @@ export interface CreateProviderStoreDeps<T extends ProviderBase> {
   listStorageKey: string;
   keysStorageKey: string;
   normalizeProvider: (item: unknown) => T | null;
+  acceptsKey?: (provider: T) => boolean;
   mergeKey?: (incomingKey: string, existingKey: string, provider: T) => string;
 }
 
@@ -29,6 +30,7 @@ export function createProviderStore<T extends ProviderBase>({
   listStorageKey,
   keysStorageKey,
   normalizeProvider,
+  acceptsKey,
   mergeKey
 }: CreateProviderStoreDeps<T>): ProviderStore<T> {
   async function loadKeys(): Promise<ProviderKeys> {
@@ -81,6 +83,10 @@ export function createProviderStore<T extends ProviderBase>({
       const normalized = normalizeProvider(raw);
       if (!normalized) continue;
       nextList.push(normalized);
+      if (acceptsKey && !acceptsKey(normalized)) {
+        delete keys[normalized.id];
+        continue;
+      }
       const incomingKey =
         raw && typeof raw === "object" && "apiKey" in raw ? String(raw.apiKey || "").trim() : "";
       if (incomingKey) {

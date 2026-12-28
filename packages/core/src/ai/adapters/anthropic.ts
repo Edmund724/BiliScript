@@ -373,6 +373,7 @@ export const anthropicAdapter: ProtocolAdapter = {
       switch (eventType) {
         case "content_block_start": {
           const contentBlock = isRecord(parsed.content_block) ? parsed.content_block : null;
+          if (contentBlock?.type === "tool_use" || contentBlock?.type === "server_tool_use") ctx.onToolProgress?.();
           if (contentBlock?.type === "tool_use") {
             fragments.set(index, {
               id: typeof contentBlock.id === "string" ? contentBlock.id : "",
@@ -428,6 +429,7 @@ export const anthropicAdapter: ProtocolAdapter = {
             }
           } else if (delta?.type === "input_json_delta") {
             const partial = typeof delta.partial_json === "string" ? delta.partial_json : "";
+            if (partial.trim()) ctx.onToolProgress?.();
             const serverFragment = serverToolFragments.get(index);
             if (serverFragment) {
               serverFragment.args += partial;

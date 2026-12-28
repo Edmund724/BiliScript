@@ -12,7 +12,7 @@ import type {
   SearchHealthMessage
 } from "../../apps/extension/src/shared/messaging-protocol.js";
 
-const CHAIN_OK: ResolveSearchProviderResponse = {
+const CHAIN_OK = {
   ok: true,
   chain: [
     {
@@ -21,7 +21,7 @@ const CHAIN_OK: ResolveSearchProviderResponse = {
     }
   ],
   maxToolCalls: 3
-};
+} satisfies ResolveSearchProviderResponse;
 
 const FIRECRAWL_CANDIDATE: SearchChainCandidate = {
   provider: {
@@ -208,6 +208,32 @@ describe("resolveWebSearchRuntime 联网搜索运行时解析", () => {
     expect(healthMessages().every((message) => typeof message.latencyMs === "number" && message.latencyMs >= 0)).toBe(
       true
     );
+  });
+
+  it("请求参数被拒后换引擎，不记为平台故障", async () => {
+    vi.stubGlobal("chrome", {
+      runtime: stubRuntime(
+        { ok: true, chain: [FIRECRAWL_CANDIDATE, ...CHAIN_OK.chain] },
+        [
+          { ok: true, status: 400, body: "" },
+          { ok: true, status: 200, body: JSON.stringify({ results: [{ title: "t", url: "u", content: "c" }] }) }
+        ]
+      )
+    });
+    const runtime = (await resolveWebSearchRuntime()).runtime!;
+    await expect(runtime.executeSearch("q")).resolves.toMatchObject({ platform: "Tavily" });
+    expect(healthMessages()).toMatchObject([{ presetId: "tavily", ok: true }]);
+  });
+
+  it("后台转发的 Retry-After 参与搜索限流冷却", async () => {
+    vi.stubGlobal("chrome", {
+      runtime: stubRuntime(CHAIN_OK, [{ ok: true, status: 429, retryAfter: "17", body: "" }])
+    });
+    const runtime = (await resolveWebSearchRuntime()).runtime!;
+    await expect(runtime.executeSearch("q")).rejects.toMatchObject({ searchFailureClass: "quota" });
+    expect(healthMessages()).toMatchObject([
+      { presetId: "tavily", ok: false, failure: "rate-limit", retryAfterMs: 17_000 }
+    ]);
   });
 
   it("全部候选失败（其余类）→ 抛末条既有文案的链错误（§10 第 44 行）", async () => {

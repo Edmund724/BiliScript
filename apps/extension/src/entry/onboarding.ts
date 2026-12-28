@@ -15,7 +15,6 @@ import {
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_PRESET_ID,
   OPENROUTER_ASR_PRESET_ID,
-  PRESETS,
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_ASR_GUIDE_URL,
   TENCENT_ASR_PRESET_ID,
@@ -25,6 +24,7 @@ import {
   type AiProviderPreset,
   type AsrProviderPreset
 } from "@biliscript/core/settings/presets";
+import { EXTENSION_AI_PRESETS as PRESETS } from "../core/ai-presets.js";
 import { resolvePresetCredentialMeta } from "@biliscript/reader/ui/preset-credentials";
 import {
   normalizeAsrAutoFallback,

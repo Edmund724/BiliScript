@@ -51,6 +51,7 @@ describe("resolveActiveProvider presetId 穿线（resolve-ai-provider 单趟）"
     const provider = await activeProvider.resolveActiveProvider();
 
     expect(provider).toEqual({
+      id: "p1",
       baseUrl: "https://thinking-proxy.example.com/v1",
       apiKey: "sk-test",
       model: "qwen3-max",

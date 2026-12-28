@@ -10,10 +10,11 @@ import {
   videoCacheMaxMbToBytes
 } from "@biliscript/core/settings/validators";
 import type { VideoCacheUsage } from "../../subtitle/idb-store.js";
+import { clearAllVideoCache } from "../../subtitle/cache.js";
 import { resolveActiveSubtitleStore } from "../../subtitle/store-client.js";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { initCustomSelect, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
-import { setStatus, type SettingsElements } from "./elements.js";
+import { scheduleStatusAutoClear, setStatus, type SettingsElements } from "./elements.js";
 import {
   createOptimisticSettingChannel,
   type KnownSettingsPatch
@@ -63,11 +64,14 @@ export function bindDataRetentionSettings(
   cacheChannel.hydrate(150);
   let disposed = false;
   let usageRequestSeq = 0;
+  let chatUsageSeq = 0;
+  let clearingCache = false;
   let pendingChatChange = false;
 
   const chatSelect = elements.chatHistoryMaxCount;
   const cacheSelect = elements.videoCacheMaxMb;
   const usageEl = elements.videoCacheUsage;
+  const clearBtn = elements.clearVideoCacheBtn;
 
   const getCommittedChatLimit = (): ChatHistoryMaxCount => chatChannel.getCommitted(() => 0);
   const getCommittedCacheLimit = (): VideoCacheMaxMb => cacheChannel.getCommitted(() => 150);
@@ -84,7 +88,24 @@ export function bindDataRetentionSettings(
     usageEl.textContent = formatVideoCacheUsageText(usage, getCommittedCacheLimit());
   }
 
+  async function refreshChatUsage(): Promise<void> {
+    const reqId = ++chatUsageSeq;
+    const store = resolveActiveSubtitleStore();
+    const [history, attachments] = await Promise.allSettled([
+      store.getConversationBytes(),
+      store.getChatAttachmentsUsage()
+    ]);
+    if (disposed || reqId !== chatUsageSeq) return;
+    elements.conversationUsage.textContent = history.status === "fulfilled" ? formatCacheBytes(history.value) : "—";
+    elements.chatAttachmentsUsage.textContent = attachments.status === "fulfilled"
+      ? formatCacheBytes(attachments.value.totalBytes) : "—";
+  }
+
   async function refreshUsage(): Promise<void> {
+    await Promise.all([refreshVideoUsage(), refreshChatUsage()]);
+  }
+
+  async function refreshVideoUsage(): Promise<void> {
     const reqId = ++usageRequestSeq;
     try {
       const usage = await resolveActiveSubtitleStore().getVideoCacheUsage();
@@ -93,6 +114,32 @@ export function bindDataRetentionSettings(
     } catch {
       if (disposed || reqId !== usageRequestSeq) return;
       usageEl.textContent = `— / ${formatCacheLimitMb(getCommittedCacheLimit())}`;
+    }
+  }
+
+  async function onClearCache(): Promise<void> {
+    if (disposed || clearingCache) return;
+    clearingCache = true;
+    try {
+      const confirmed = await confirmDialog({
+        title: "清空视频缓存？",
+        message: "将删除缓存的字幕、译文、概览和分段小结。保留导入的 SRT、手动校对的字幕、会话与附件、笔记和高亮。",
+        confirmText: "清空缓存",
+        danger: true
+      });
+      if (!confirmed || disposed) return;
+      clearBtn.disabled = true;
+      await clearAllVideoCache();
+      if (disposed) return;
+      const status = "视频缓存已清空";
+      setStatus(elements, status);
+      scheduleStatusAutoClear(elements, status, 3000);
+      await refreshVideoUsage();
+    } catch {
+      if (!disposed) setStatus(elements, "未能清空视频缓存，请重试。", true);
+    } finally {
+      clearingCache = false;
+      if (!disposed) clearBtn.disabled = false;
     }
   }
 
@@ -155,6 +202,7 @@ export function bindDataRetentionSettings(
       if (nextValue > 0) {
         try {
           await pruneConversationHistoryToLimit(nextValue);
+          if (!disposed) await refreshChatUsage();
         } catch {
           if (!disposed) {
             setStatus(elements, "保存成功，但历史记录裁剪失败", true);
@@ -200,7 +248,7 @@ export function bindDataRetentionSettings(
       renderUsage(res.usage);
     } catch {
       if (disposed || reqId !== usageRequestSeq) return;
-      void refreshUsage();
+      void refreshVideoUsage();
     }
   };
 
@@ -211,6 +259,7 @@ export function bindDataRetentionSettings(
     void onVideoCacheChange();
   };
 
+  clearBtn.addEventListener("click", onClearCache);
   chatSelect.addEventListener("change", chatChangeListener);
   cacheSelect.addEventListener("change", cacheChangeListener);
 
@@ -233,7 +282,7 @@ export function bindDataRetentionSettings(
         const nextCache = normalizeVideoCacheMaxMb(changes.videoCacheMaxMb.newValue);
         cacheChannel.hydrate(nextCache);
         setCustomSelectValue(cacheSelect, String(nextCache));
-        void refreshUsage();
+        void refreshVideoUsage();
         changed = true;
       }
       if (changed) {
@@ -245,6 +294,7 @@ export function bindDataRetentionSettings(
       disposed = true;
       chatChannel.invalidateInFlight();
       cacheChannel.invalidateInFlight();
+      clearBtn.removeEventListener("click", onClearCache);
       chatSelect.removeEventListener("change", chatChangeListener);
       cacheSelect.removeEventListener("change", cacheChangeListener);
     }

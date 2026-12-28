@@ -15,10 +15,12 @@ import { mountPanelModalShell } from "./focus-scope.js";
 import { shakeFormTarget } from "./form-error-feedback.js";
 import { wireModelPicker } from "./model-picker.js";
 import { FetchModelsController } from "./provider-editor-fetch-dialog.js";
+import { wireBridgeSources } from "./provider-editor-bridge.js";
 import { modelRowHtml, syncModelRowTailDom } from "./provider-editor-model-rows.js";
 import { renderUiIcon } from "./icon-registry.js";
 import {
   DRAFT_INPUT_FIELDS,
+  bridgeSourceField,
   normalizeProtocolValue,
   presetBaseUrlForProtocol,
   presetProtocol,
@@ -100,6 +102,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
           ${blocks.preset}
           ${isAi ? `\n        ${blocks.protocol}` : ""}
           ${blocks.name}
+          ${bridgeSourceField(session.kind)}
           ${blocks.baseUrl}
           ${isAsr
             ? `\n          ${blocks.streamingUrl}\n          ${blocks.streamingModel}\n          ${blocks.streamingLanguage}\n          ${blocks.streamingProtocol}`
@@ -126,6 +129,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
             : isSearch
               ? `
         ${linkedCredentialHtml(linkedCredential)}
+        ${blocks.presetNote}
         <div class="provider-editor-testrow">
           <button type="button" class="provider-editor-test" data-provider-editor-action="test" title="会真实发起一次搜索，占用一次平台额度" aria-describedby="provider-editor-test-hint">测试</button>
           <p class="provider-editor-test-hint" id="provider-editor-test-hint">会真实发起一次搜索，占用一次平台额度</p>
@@ -205,6 +209,17 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
     session.applyDraft(
       (current) => {
         current.presetId = next.id;
+        delete current.magpieKeySource;
+        delete current.mcpServerName;
+        delete current.mcpToolName;
+        const switchedSearch = session.kind === "search" && previous?.id !== next.id;
+        const switchedMagpie = session.kind === "ai" && previous?.id !== next.id &&
+          (previous?.id === "magpie" || next.id === "magpie");
+        if (switchedSearch || switchedMagpie) {
+          current.apiKey = "";
+          const keyInput = dialog.querySelector<HTMLInputElement>(".provider-editor-apikey");
+          if (keyInput) keyInput.value = "";
+        }
         if (session.kind === "ai") {
           const previousBaseUrl = presetBaseUrlForProtocol(previous, current.protocol);
           if (!current.protocol || current.protocol === presetProtocol(previous)) {
@@ -221,6 +236,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           const nextPolicy = resolveProviderPresetPolicy(session.kind, next);
           if (
             !currentBaseUrl ||
+            switchedSearch ||
             nextPolicy.credentialMode === "ai-reference" ||
             nextPolicy.fixedBaseUrl !== null ||
             (previous && currentBaseUrl === String(previous.baseUrl || ""))
@@ -248,7 +264,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           if (!currentName || (previous && currentName === previous.name)) {
             current.name = next.name || "";
           }
-          if (next.requiresKey === false) {
+          if (next.requiresKey === false || nextPolicy.credentialMode === "none") {
             current.apiKey = "";
             current.secretId = "";
             current.secretKey = "";
@@ -391,6 +407,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
       session.applyDraft(
         (draft) => {
           draft[field.key] = input.value;
+          if (field.key === "apiKey" || field.key === "baseUrl") delete draft.magpieKeySource;
         },
         {
           project:
@@ -522,6 +539,7 @@ function mountSession(
   }
 
   const dialog = session.getDialog();
+  if (dialog) wireBridgeSources(session, dialog);
   const editorHead = dialog?.querySelector<HTMLElement>(".provider-editor-head") ?? null;
   const editorBody = dialog?.querySelector<HTMLElement>(".provider-editor-body") ?? null;
   const bodyScrollState =

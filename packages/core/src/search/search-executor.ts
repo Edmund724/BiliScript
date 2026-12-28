@@ -1,9 +1,10 @@
 import type { HttpStreamPort, HttpStreamResponse } from "../ports/http-stream.js";
+import { parseRetryAfterMs } from "../shared/fallback-policy.js";
 import type { SearchProviderType } from "../settings/presets.js";
 import { resolveSearchAdapter } from "./search-adapters.js";
-import type { ParsedSearchResponse } from "./adapters/types.js";
+import { SEARCH_RESULT_COUNT, type ParsedSearchResponse } from "./adapters/types.js";
 
-export const SEARCH_RESULT_COUNT = 5;
+export { SEARCH_RESULT_COUNT };
 export const SEARCH_HOST_PERMISSION_HINT = "该平台域名未授权，请在保存时允许权限" as const;
 
 export interface SearchExecutorConfig {
@@ -100,7 +101,11 @@ export async function executeWebSearch(
     throw error;
   }
   if (!response.ok) {
-    throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+    const retryAfterMs = response.status === 429 ? parseRetryAfterMs(response.headers["retry-after"]) : undefined;
+    throw Object.assign(new Error(`HTTP ${response.status}`), {
+      status: response.status,
+      ...(retryAfterMs !== undefined ? { retryAfterMs } : {})
+    });
   }
   let payload: unknown = null;
   try {

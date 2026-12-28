@@ -84,8 +84,9 @@ export function resetSubtitleStoreClientForTests(): void {
   }
 }
 
-(globalThis as SubtitleStoreResetGlobal)[SUBTITLE_STORE_RESET_SYMBOL] =
-  resetSubtitleStoreClientForTests;
+if (typeof __BILISCRIPT_TARGET__ === "undefined") {
+  (globalThis as SubtitleStoreResetGlobal)[SUBTITLE_STORE_RESET_SYMBOL] = resetSubtitleStoreClientForTests;
+}
 
 export function resolveDirectSubtitleStore(): SubtitleIdbStore {
   const store = getDirectSubtitleStoreIfAvailable();

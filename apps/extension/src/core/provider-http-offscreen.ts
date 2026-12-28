@@ -75,7 +75,7 @@ function parsePortReply(raw: unknown): OffscreenProviderHttpPortReply {
   if (raw.done === true) {
     return { ok: true, status, done: true };
   }
-  return { ok: true, status };
+  return { ok: true, status, ...(typeof raw.retryAfter === "string" ? { retryAfter: raw.retryAfter } : {}) };
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {
@@ -193,13 +193,13 @@ function createPortStreamResponse(onCancel: () => void) {
       chunks.length = 0;
       close();
     },
-    toResponse(url: string, rawStatus: unknown): HttpStreamResponse {
+    toResponse(url: string, rawStatus: unknown, retryAfter?: string): HttpStreamResponse {
       const status = normalizeResponseStatus(rawStatus);
       return {
         url,
         status,
         ok: status >= 200 && status < 300,
-        headers: {},
+        headers: retryAfter ? { "retry-after": retryAfter } : {},
         stream,
         text,
         async json(): Promise<unknown> { return JSON.parse(await text()); },
@@ -288,7 +288,7 @@ function openProviderStream(
       }
       if (!settled) {
         settled = true;
-        resolve(portStream.toResponse(payload.url ?? "", reply.status));
+        resolve(portStream.toResponse(payload.url ?? "", reply.status, "retryAfter" in reply ? reply.retryAfter : undefined));
       }
       if (streamDone) {
         return;
@@ -484,7 +484,8 @@ async function forwardProviderRequest(
     safePostMessage(port, { ok: false, error: errorText(error) } satisfies OffscreenProviderHttpPortReply);
     return;
   }
-  safePostMessage(port, { ok: true, status: resp.status } satisfies OffscreenProviderHttpPortReply);
+  const retryAfter = resp.headers?.get("retry-after");
+  safePostMessage(port, { ok: true, status: resp.status, ...(retryAfter ? { retryAfter } : {}) } satisfies OffscreenProviderHttpPortReply);
   const body = resp.body;
   if (!body) {
     safePostMessage(port, { ok: true, status: resp.status, done: true } satisfies OffscreenProviderHttpPortReply);

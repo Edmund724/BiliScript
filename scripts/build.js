@@ -66,7 +66,7 @@ const copyFiles = [
 
 const copyDirs = ["icons", "assets", "_locales"];
 
-const BACKGROUND_JS_MAX_KB = 412;
+const BACKGROUND_JS_MAX_KB = 417;
 const ORT_DIST_DIR = path.join(extensionDir, "node_modules", "onnxruntime-web", "dist");
 const ORT_ASSETS = new Map([
   ["ort.wasm.bundle.min.mjs", ORT_DIST_DIR],
@@ -1079,7 +1079,7 @@ function printOffscreenSplitReport(result) {
   return { entryRaw, entryMin, chunkRaw, chunkMin, chunkCount };
 }
 
-const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 7006000 : 7330000;
+const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 7054000 : 7376000;
 
 function printDistSummary() {
   const files = [];

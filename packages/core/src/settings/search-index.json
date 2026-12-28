@@ -39,6 +39,15 @@
       }
     },
     {
+      "id": "ai.rateLimitFallback",
+      "title": "自动切换备用模型",
+      "aliases": ["429", "限流", "超时", "连接中断", "冷却", "自动重试", "模型切换", "限额"],
+      "path": ["AI 模型平台", "备用模型"],
+      "platforms": {
+        "extension": { "view": "ai-providers" }
+      }
+    },
+    {
       "id": "overview.summaryMode",
       "title": "总结默认快速还是深入",
       "aliases": ["总结默认", "快速", "深入", "深入总结", "总结模式", "思考", "summary mode"],
@@ -892,6 +901,20 @@
       }
     },
     {
+      "id": "storage.conversationUsage",
+      "title": "会话历史",
+      "aliases": ["会话占用", "聊天记录大小"],
+      "path": ["快捷键与数据", "聊天记录与视频缓存"],
+      "platforms": { "extension": { "view": "system" } }
+    },
+    {
+      "id": "storage.chatAttachmentsUsage",
+      "title": "会话附件",
+      "aliases": ["附件占用", "聊天图片", "文本附件"],
+      "path": ["快捷键与数据", "聊天记录与视频缓存"],
+      "platforms": { "extension": { "view": "system" } }
+    },
+    {
       "id": "storage.cacheMax",
       "title": "视频缓存上限",
       "aliases": ["缓存", "缓存上限", "视频缓存", "存储上限"],
@@ -905,9 +928,10 @@
       "id": "storage.clearCache",
       "title": "清空视频缓存",
       "aliases": ["清理缓存", "清除缓存", "缓存清理"],
-      "path": ["存储与备份", "存储与缓存"],
+      "path": ["快捷键与数据", "聊天记录与视频缓存"],
       "platforms": {
-        "android": { "section": "storage" }
+        "extension": { "view": "system" },
+        "android": { "section": "storage", "path": ["存储与备份", "存储与缓存"] }
       }
     },
     {
@@ -1121,7 +1145,7 @@
     {
       "id": "agent.mcpAdd",
       "title": "添加外部 MCP 服务",
-      "aliases": ["MCP", "添加服务", "外部服务", "模型上下文协议"],
+      "aliases": ["MCP", "添加服务", "外部服务", "模型上下文协议", "Magpie", "MCP 搜索"],
       "path": ["外部连接", "外部 MCP 服务"],
       "platforms": {
         "extension": { "view": "agent", "capability": "agent" }

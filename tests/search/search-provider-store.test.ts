@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { readSearchHealth, recordSearchAttempt } from "../../apps/extension/src/search/search-health.js";
 import {
+  resetChangedSearchHealth,
   SEARCH_PROVIDER_ORDER_STORAGE,
   searchProviderStore
 } from "../../apps/extension/src/search/search-provider-store.js";
@@ -41,6 +43,63 @@ beforeEach(() => {
 });
 
 describe("searchProviderStore", () => {
+  it("换密钥或改地址只重置相关引擎的冷却，改显示名不重置", async () => {
+    const exa = { id: "a", presetId: "exa", type: "exa", baseUrl: "https://api.exa.ai" };
+    const tavily = { id: "b", presetId: "tavily", type: "tavily", baseUrl: "https://api.tavily.com" };
+    await searchProviderStore.saveProviders([exa, tavily]);
+    const request = { ok: false, latencyMs: 1, failure: "auth" } as const;
+    await recordSearchAttempt({ ...request, presetId: "exa" });
+    await recordSearchAttempt({ ...request, presetId: "tavily" });
+    await resetChangedSearchHealth({ searchProviderKeys: { oldValue: { a: "one" }, newValue: { a: "two" } } });
+    expect(Object.keys(await readSearchHealth())).toEqual(["tavily"]);
+    await resetChangedSearchHealth({
+      searchProviders: { oldValue: [exa, tavily], newValue: [exa, { ...tavily, name: "备用" }] }
+    });
+    expect(Object.keys(await readSearchHealth())).toEqual(["tavily"]);
+    await resetChangedSearchHealth({
+      searchProviders: { oldValue: [exa, tavily], newValue: [exa, { ...tavily, baseUrl: "https://other.example" }] }
+    });
+    expect(await readSearchHealth()).toEqual({});
+  });
+
+  it("已保存的豆包搜索改用免 Key 平台后移除旧凭据，不恢复已淘汰的豆包配置", async () => {
+    await searchProviderStore.saveProviders([
+      { id: "source", type: "volcengine", presetId: "volcengine", apiKey: crypto.randomUUID(), baseUrl: "https://open.feedcoopapi.com" },
+      { id: "old", type: "doubao", presetId: "doubao", baseUrl: "https://open.feedcoopapi.com" }
+    ]);
+    expect(await searchProviderStore.loadProviders()).toMatchObject([{ id: "source", hasSavedKey: true }]);
+    await searchProviderStore.saveProviders([
+      { id: "source", type: "you", presetId: "you", baseUrl: "https://api.you.com" }
+    ]);
+    expect(await searchProviderStore.loadProviders()).toMatchObject([{ type: "you", hasSavedKey: false }]);
+    expect(localStorage.searchProviderKeys).toEqual({});
+  });
+
+  it("把原有搜索记录改为 MCP 时不保留原平台密钥", async () => {
+    await searchProviderStore.saveProviders([
+      { id: "lookup", type: "exa", presetId: "exa", apiKey: "previous", baseUrl: "https://api.exa.ai" }
+    ]);
+    await searchProviderStore.saveProviders([
+      { id: "lookup", type: "mcp", presetId: "mcp", mcpServerName: "local", mcpToolName: "web_search" }
+    ]);
+    expect(await searchProviderStore.getKey("lookup")).toBe("");
+  });
+
+  it("MCP 搜索只保存服务和工具引用，忽略手填的外部地址、密钥和不完整的记录", async () => {
+    const provider = {
+      id: "m1", presetId: "mcp", type: "mcp", name: "Magpie",
+      mcpServerName: "magpie", mcpToolName: "web_search"
+    };
+    await searchProviderStore.saveProviders([
+      { ...provider, baseUrl: "https://ignored.example", apiKey: "unused" },
+      { ...provider, id: "m2", mcpToolName: "" }
+    ]);
+    expect(await searchProviderStore.loadProviders()).toEqual([
+      { ...provider, baseUrl: "", enabled: true, hasSavedKey: false }
+    ]);
+    expect(localStorage.searchProviderKeys).toEqual({});
+  });
+
   it("列表存 sync 的 searchProviders，明文 Key 只存 local 的 searchProviderKeys", async () => {
     await searchProviderStore.saveProviders([
       { id: "search_1", presetId: "tavily", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com", apiKey: "tk_1" }

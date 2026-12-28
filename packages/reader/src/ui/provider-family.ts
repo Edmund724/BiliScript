@@ -3,6 +3,7 @@ import {
   BUILTIN_OFFLINE_ASR_PRESET_ID,
   DEFAULT_SEARCH_PROVIDER_PRESET,
   SILICONFLOW_ASR_PRESET_ID,
+  searchRequiresKey,
   normalizeAsrStreamingLanguage
 } from "@biliscript/core/settings/presets";
 import { isKnownTimestamplessAsrModel } from "@biliscript/core/asr/asr-provider-normalize";
@@ -29,6 +30,8 @@ import {
 export type { ProviderEditorKind };
 
 export interface EditorUpsertFields {
+  mcpServerName?: string;
+  mcpToolName?: string;
   id: string;
   preset: ProviderRowPreset | null;
   name: string;
@@ -239,7 +242,7 @@ const ASR_FAMILY: FamilyRowDeclaration = {
 };
 
 function searchKeyRequired(preset: ProviderRowPreset | null): boolean {
-  return preset?.access === "free-quota";
+  return searchRequiresKey(preset?.access);
 }
 
 function searchAccessBadge(preset: ProviderRowPreset | null, hasSavedKey: boolean): string {
@@ -258,6 +261,7 @@ const SEARCH_FAMILY: FamilyRowDeclaration = {
   resolvePreset: (presets, presetId) => presets.find((p) => p.id === presetId) || null,
   displayName: (item, preset) => String(item.name || preset?.name || "自定义"),
   displayModel: (item, preset) => {
+    if (preset?.access === "mcp") return [item.mcpServerName, item.mcpToolName].filter(Boolean).join(" / ");
     const note = String(item.statusNote ?? preset?.note ?? "");
     const source = String(item.credentialSource || "");
     return [note, source].filter(Boolean).join(" · ");
@@ -283,10 +287,12 @@ const SEARCH_FAMILY: FamilyRowDeclaration = {
     modelSource: "none",
     usesProtocol: false,
     supportsPlatformTest: true,
-    serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey }) => ({
+    serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, mcpServerName, mcpToolName }) => ({
+      ...(preset?.access === "mcp" && (!mcpServerName || !mcpToolName) ? { validationError: "请先选择 MCP 搜索工具" } : {}),
       upsert: {
         id,
         presetId: preset?.id || DEFAULT_SEARCH_PROVIDER_PRESET.id,
+        ...(preset?.access === "mcp" && mcpServerName && mcpToolName ? { mcpServerName, mcpToolName } : {}),
         name,
         type: preset?.type || DEFAULT_SEARCH_PROVIDER_PRESET.type,
         baseUrl,

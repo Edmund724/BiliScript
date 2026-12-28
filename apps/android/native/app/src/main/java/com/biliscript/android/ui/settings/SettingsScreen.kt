@@ -406,10 +406,13 @@ internal fun SettingsScreen(
                 backupBusy = true
                 backupFeedback = null
                 scope.launch {
-                    val result = store.importSettingsJson(payload)
+                    var message = "配置已导入并立即生效。"
+                    val result = store.importSettingsJson(payload) { skipped ->
+                        message = "已跳过本机不支持的 $skipped 个搜索服务，其余兼容配置已导入。"
+                    }
                     if (result.isSuccess) {
                         refreshAllState()
-                        backupFeedback = "配置已导入并立即生效。" to false
+                        backupFeedback = message to false
                     } else {
                         backupFeedback = (result.exceptionOrNull()?.message ?: "导入配置失败，请检查文件格式。") to true
                     }

@@ -611,6 +611,7 @@ function chatPortDeps(): AttachOffscreenChatPortDeps {
       const gateway = await mcpGatewayLoader.load();
       const resolved = await gateway.resolveTools({
         ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
+        ...(webSearch?.mcpBindings ? { searchBindings: webSearch.mcpBindings } : {}),
         selection,
         bridgeEnabled,
         signal,

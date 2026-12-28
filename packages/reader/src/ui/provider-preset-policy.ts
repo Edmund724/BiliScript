@@ -121,8 +121,9 @@ export function resolveProviderPresetPolicy(
       preset?.type === "tencent-asr" ||
       preset?.type === "dashscope-paraformer");
   const isLinkedAiCredential = usesAiCredentialReference(kind, presetId) || isDeepSeekAsr;
+  const isMcpSearch = kind === "search" && presetId === "mcp";
 
-  const credentialMode: ProviderCredentialMode = isBuiltinOffline || isBcut
+  const credentialMode: ProviderCredentialMode = isBuiltinOffline || isBcut || isMcpSearch || preset?.credentialMode === "none"
     ? "none"
     : isLinkedAiCredential
       ? "ai-reference"
@@ -130,7 +131,7 @@ export function resolveProviderPresetPolicy(
         ? "tencent-secret-pair"
         : "api-key";
 
-  const fixedBaseUrl: string | null = isBuiltinOffline || isCustomStreaming
+  const fixedBaseUrl: string | null = isBuiltinOffline || isCustomStreaming || isMcpSearch
     ? ""
     : isDeepSeekAsr
       ? DEEPSEEK_ASR_BASE_URL
@@ -176,7 +177,7 @@ export function resolveProviderPresetPolicy(
     liveFeatures,
     asrStreaming,
     isBuiltinOffline,
-    showPresetNote: isDeepSeekAsr || isBuiltinOffline || isBcut || isCustomStreaming,
+    showPresetNote: kind === "search" || isDeepSeekAsr || isBuiltinOffline || isBcut || isCustomStreaming,
     normalizeModel
   };
 }

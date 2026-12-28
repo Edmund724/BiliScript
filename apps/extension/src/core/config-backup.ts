@@ -51,7 +51,8 @@ import {
   type LiveProvider
 } from "../live/live-provider-store.js";
 import { normalizeSearchProviderOrder } from "@biliscript/core/search/search-order";
-import { normalizeSearchProvider, type SearchProvider } from "@biliscript/core/search/search-provider-normalize";
+import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
+import { normalizeExtensionSearchProvider as normalizeSearchProvider } from "../search/search-presets.js";
 import {
   SEARCH_PROVIDER_KEYS_STORAGE,
   SEARCH_PROVIDER_ORDER_STORAGE,

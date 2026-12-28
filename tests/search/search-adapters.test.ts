@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
+import { EXTENSION_HTTP_SEARCH_PRESETS } from "../../apps/extension/src/search/search-presets.js";
 import { SEARCH_ADAPTERS, resolveSearchAdapter } from "@biliscript/core/search/search-adapters";
 
 describe("SEARCH_ADAPTERS 注册表", () => {
-  it("键集与 SEARCH_PROVIDER_PRESETS 的 type 集一致（加第 4 家 = adapter + 登记一行）", () => {
-    const presetTypes = SEARCH_PROVIDER_PRESETS.map((preset) => preset.type).sort();
+  it("键集与扩展的 HTTP 搜索平台一致", () => {
+    const presetTypes = EXTENSION_HTTP_SEARCH_PRESETS.map((preset) => preset.type).sort();
     expect(Object.keys(SEARCH_ADAPTERS).sort()).toEqual(presetTypes);
   });
 

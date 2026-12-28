@@ -8,7 +8,7 @@ import {
 } from "../shared/cross-doc.js";
 import { secondaryAlignmentFor } from "../subtitle/alignment.js";
 import { speechButton } from "../ui/speech-button.js";
-import { READING_EDIT_ICON } from "../ui/reading-icons.js";
+import { READING_EDIT_ICON, READING_PLAY_ICON } from "../ui/reading-icons.js";
 import type { ReadingSubtitleItem } from "../subtitle/items.js";
 import {
   SUBTITLE_ITEM_CLASS,
@@ -133,7 +133,7 @@ export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHour
       data-subtitle-index="${item.index}"
       data-seconds="${item.from}"${orderAttr}
     >
-      <button type="button" class="biliscript-reading-time" aria-label="跳转到 ${time}">${time}</button>
+      <button type="button" class="biliscript-reading-time" aria-label="跳转到 ${time}">${time}${READING_PLAY_ICON}</button>
       <span class="${SUBTITLE_TEXT_CLASS}">${textBodyHtml}</span>
       <span class="biliscript-line-actions">${reviewBadge}${editButton}${speakOriginal}</span>
     </div>

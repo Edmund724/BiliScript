@@ -18,7 +18,7 @@ import {
   type ReadTranscriptRangeFn,
   type RequestToolApprovalFn,
   type ToolDescriptor,
-  type ToolLoopSearchOutcome,
+  type WebSearchRuntime,
   type ToolStatusPayload
 } from "./tool-loop.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
@@ -56,12 +56,7 @@ export interface StreamChatInput extends ConversationSession {
   signal?: AbortSignal | null;
   onActivity?: () => void;
   thinkingLevel?: ThinkingLevelInput;
-  webSearch?: {
-    maxToolCalls: number;
-    nativeOnly?: boolean;
-    fallbackNotice?: string;
-    executeSearch: (query: string) => Promise<ToolLoopSearchOutcome>;
-  };
+  webSearch?: WebSearchRuntime;
   fetchHotComments?: FetchHotCommentsFn;
   fetchDanmakuSummary?: FetchDanmakuSummaryFn;
   readTranscriptRange?: ReadTranscriptRangeFn;
@@ -262,6 +257,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
               ...(effectiveMediaResolution !== undefined ? { mediaResolution: effectiveMediaResolution } : {}),
               includeWebSearchTool: Boolean(webSearch),
               hasThirdPartyWebSearch: Boolean(webSearch && !webSearch.nativeOnly),
+              ...(webSearch?.mcpOnly ? { mcpOnly: true } : {}),
               ...(webSearch?.fallbackNotice ? { thirdPartyFallbackNotice: webSearch.fallbackNotice } : {}),
               includeHistoricalFrameTool: effectiveIncludeHistoricalFrameTool,
               ...(http !== undefined ? { http } : {}),

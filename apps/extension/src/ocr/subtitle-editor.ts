@@ -158,6 +158,7 @@ export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: 
         bvid,
         cid,
         origin: saveOrigin,
+        edited: true,
         body,
         select: true,
         remember: true,

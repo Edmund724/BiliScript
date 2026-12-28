@@ -1,4 +1,6 @@
+import { FIRST_RESPONSE_SECONDS } from "@biliscript/core/shared/fallback-policy";
 import { READING_RESET_ICON } from "../../reading-icons.js";
+import { renderUiIcon } from "../../icon-registry.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 import { ASR_AUTO_FALLBACK_LABELS, ASR_AUTO_FALLBACK_MODES } from "@biliscript/core/settings/defaults";
 import {
@@ -130,6 +132,28 @@ export function buildAiPreferencesHtml(): string {
         <div class="biliscript-set-card biliscript-provider-group">
           <div id="${ids.aiProvidersList}" class="ai-providers-list" data-search-ignore="true"></div>
           <p id="${ids.aiProvidersEmpty}" class="ai-providers-empty">暂无已配置平台</p>
+        </div>
+      </section>
+
+      <section class="biliscript-set-group" data-settings-section="llm-fallback">
+        <div class="biliscript-set-h">备用模型</div>
+        <div class="biliscript-set-card" data-setting-key="ai.rateLimitFallback">
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">自动切换备用模型</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.aiRateLimitFallback}" type="checkbox" class="biliscript-toggle-input" aria-label="自动切换备用模型" aria-describedby="${ids.aiRateLimitFallback}Hint" disabled />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+          <div class="biliscript-set-row biliscript-set-row-stack">
+            <p class="biliscript-set-hint" id="${ids.aiRateLimitFallback}Hint"><span class="biliscript-fallback-legacy" hidden>当前仅在限流时切换。启用新规则后，</span>超时或断连后等 1 秒、3 秒重试，第三次失败切换。${FIRST_RESPONSE_SECONDS} 秒无响应（含重试）或限流（429）立即切换。请求会发给勾选的备用模型，跳过冷却中的模型，可能产生费用。</p>
+            <button type="button" class="add-property-btn biliscript-fallback-upgrade" aria-describedby="${ids.aiRateLimitFallback}Hint" hidden>启用新规则</button>
+            <template class="biliscript-fallback-grip">${renderUiIcon("gripVertical")}</template>
+            <div class="biliscript-fallback-models" role="group" aria-label="备用模型顺序" hidden>
+              <div class="biliscript-fallback-selected"></div>
+              <div class="biliscript-fallback-available"></div>
+            </div>
+          </div>
         </div>
       </section>
 

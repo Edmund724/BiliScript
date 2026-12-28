@@ -88,7 +88,7 @@ export async function handleProviderHttpRequest({
     if (!permission.granted) {
       return { ok: false, error: hostPermissionErrorMessage(permission.status) };
     }
-    const { status, body: responseText } = await withTimeout(
+    const result = await withTimeout(
       (async () => {
         const resp = await fetch(target, buildProviderFetchInit({ method, headers, body }, controller.signal));
         if (controller.signal.aborted) {
@@ -102,12 +102,13 @@ export async function handleProviderHttpRequest({
             void resp.body.cancel().catch(() => {});
           }
         });
-        return { status: resp.status, body: text };
+        const retryAfter = resp.status === 429 ? resp.headers.get("retry-after") : null;
+        return { status: resp.status, body: text, ...(retryAfter ? { retryAfter } : {}) };
       })(),
       15000,
       timeoutError
     );
-    return { ok: true, status, body: responseText };
+    return { ok: true, ...result };
   } catch (error) {
     if (error === timeoutError) {
       controller.abort();
@@ -153,7 +154,10 @@ export async function providerFetchViaBackground(input: RequestInfo | URL, init?
     }
     throw new Error(resp?.error || "请求失败");
   }
-  return new Response(resp.body ?? "", { status: normalizeResponseStatus(resp.status) });
+  return new Response(resp.body ?? "", {
+    status: normalizeResponseStatus(resp.status),
+    ...(resp.retryAfter ? { headers: { "retry-after": resp.retryAfter } } : {})
+  });
 }
 
 export const backgroundProviderHttp = createBrowserHttpStreamPort({

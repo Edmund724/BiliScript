@@ -214,6 +214,9 @@ export const aiProviderStore: ProviderStore<AiProvider> = {
         raw && typeof raw === "object" && "apiKey" in raw ? String(raw.apiKey || "").trim() : "";
       if (incomingKey) {
         keys[normalized.id] = incomingKey;
+      } else if (!normalized.requiresKey && raw && typeof raw === "object" &&
+          "apiKey" in raw && "hasSavedKey" in raw && raw.hasSavedKey === false) {
+        delete keys[normalized.id];
       }
     }
     const localModels = buildLocalModelsMap(nextList);

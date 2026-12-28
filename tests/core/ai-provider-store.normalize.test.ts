@@ -112,6 +112,17 @@ function installSplitStorageStub(
 }
 
 describe("aiProviderStore sync 8KB 防爆分离、跨设备回退与旧版迁移", () => {
+  it("编辑器更换 Magpie 端口并留空可选密钥时，旧网关密钥不会沿用", async () => {
+    installSplitStorageStub();
+    const { aiProviderStore } = await import("../../apps/extension/src/core/ai-provider-store.js");
+    const provider = { id: "mp", presetId: "magpie", requiresKey: false, baseUrl: "http://127.0.0.1:3425/v1" };
+    const [saved] = await aiProviderStore.saveProviders([{ ...provider, apiKey: "fixture" }]);
+    await aiProviderStore.saveProviders([{ ...saved, apiKey: "" }]);
+    expect(await aiProviderStore.getKey(provider.id)).toBe("fixture");
+    await aiProviderStore.saveProviders([{ ...provider, baseUrl: "http://127.0.0.1:3426/v1", hasSavedKey: false, apiKey: "" }]);
+    expect(await aiProviderStore.getKey(provider.id)).toBe("");
+  });
+
   it("200 个模型的平台写入 sync 体积远低于 8192B，完整清单落盘 local 并读取合并", async () => {
     const { syncData, localData } = installSplitStorageStub();
     const {

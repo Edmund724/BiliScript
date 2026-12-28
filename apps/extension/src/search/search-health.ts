@@ -1,4 +1,5 @@
 import { RETIRED_SEARCH_PRESET_IDS } from "@biliscript/core/settings/presets";
+import { cooldownMs, isFailureKind, type FailureKind } from "@biliscript/core/shared/fallback-policy";
 import { createSerialQueue } from "../shared/serial-queue.js";
 
 const healthWrites = createSerialQueue();
@@ -14,6 +15,7 @@ export interface SearchProviderHealth {
   consecutiveFailures: number;
   cooldownLevel: number;
   cooldownUntil: number;
+  failure?: FailureKind;
 }
 
 export type SearchHealthMap = Record<string, SearchProviderHealth>;
@@ -21,8 +23,6 @@ export type SearchHealthMap = Record<string, SearchProviderHealth>;
 export const SEARCH_HEALTH_KEY = "biliscript_search_health";
 export const SEARCH_HEALTH_WINDOW = 20;
 export const SEARCH_COOLDOWN_FAILURE_THRESHOLD = 3;
-export const SEARCH_COOLDOWN_BASE_MS = 300_000;
-export const SEARCH_COOLDOWN_MAX_MS = 3_600_000;
 
 const finiteNumber = (value: unknown, fallback: number): number => {
   const parsed = Number(value);
@@ -62,7 +62,8 @@ export function normalizeSearchHealth(entry: unknown): SearchProviderHealth | nu
     attempts,
     consecutiveFailures: normalizeCount(entry.consecutiveFailures),
     cooldownLevel: normalizeCount(entry.cooldownLevel),
-    cooldownUntil: normalizeUntil(entry.cooldownUntil)
+    cooldownUntil: normalizeUntil(entry.cooldownUntil),
+    ...(isFailureKind(entry.failure) ? { failure: entry.failure } : {})
   };
 }
 
@@ -78,10 +79,10 @@ export function normalizeSearchHealthMap(raw: unknown): SearchHealthMap {
   return map;
 }
 
-export interface ApplySearchAttemptInput {
+export interface ApplySearchAttemptInput extends SearchAttempt {
   current: SearchProviderHealth | null | undefined;
-  ok: boolean;
-  latencyMs: number;
+  failure?: FailureKind;
+  retryAfterMs?: number;
   now: number;
 }
 
@@ -89,6 +90,8 @@ export function applySearchAttempt({
   current,
   ok,
   latencyMs,
+  failure = "other",
+  retryAfterMs,
   now
 }: ApplySearchAttemptInput): SearchProviderHealth {
   const attempts = [
@@ -104,12 +107,16 @@ export function applySearchAttempt({
   const cooldownLevel = normalizeCount(current?.cooldownLevel);
   const cooldownUntil = normalizeUntil(current?.cooldownUntil);
   const at = Number.isFinite(now) ? now : 0;
-  if (consecutiveFailures >= SEARCH_COOLDOWN_FAILURE_THRESHOLD && at >= cooldownUntil) {
-    const level = cooldownLevel + 1;
-    const duration = Math.min(SEARCH_COOLDOWN_BASE_MS * 2 ** (level - 1), SEARCH_COOLDOWN_MAX_MS);
-    return { attempts, consecutiveFailures: 0, cooldownLevel: level, cooldownUntil: at + duration };
+  const immediate = failure === "rate-limit" || failure === "auth" || failure === "balance";
+  if ((immediate || consecutiveFailures >= SEARCH_COOLDOWN_FAILURE_THRESHOLD) && at >= cooldownUntil) {
+    const level = (current?.failure ?? "other") === failure ? cooldownLevel + 1 : 1;
+    const duration = cooldownMs(failure, level, retryAfterMs);
+    return { attempts, consecutiveFailures: 0, cooldownLevel: level, cooldownUntil: at + duration, failure };
   }
-  return { attempts, consecutiveFailures, cooldownLevel, cooldownUntil };
+  return {
+    attempts, consecutiveFailures, cooldownLevel, cooldownUntil,
+    ...(current?.failure ? { failure: current.failure } : {})
+  };
 }
 
 export function cooldownUntilByPresetId(
@@ -134,25 +141,32 @@ export function readSearchHealth(): Promise<SearchHealthMap> {
   return readStoredSearchHealth().catch(() => ({}));
 }
 
-export interface RecordSearchAttemptInput {
+export interface RecordSearchAttemptInput extends Omit<ApplySearchAttemptInput, "current" | "now"> {
   presetId: string;
-  ok: boolean;
-  latencyMs: number;
   now?: number;
 }
 
 export async function recordSearchAttempt({
   presetId,
-  ok,
-  latencyMs,
-  now
+  now,
+  ...attempt
 }: RecordSearchAttemptInput): Promise<void> {
   const id = presetId.trim();
   if (!id || RETIRED_HEALTH_PRESET_SET.has(id)) return;
   const at = now !== undefined && Number.isFinite(now) ? now : Date.now();
   await healthWrites.enqueue(async () => {
     const map = await readStoredSearchHealth();
-    map[id] = applySearchAttempt({ current: map[id], ok, latencyMs, now: at });
+    map[id] = applySearchAttempt({ current: map[id], ...attempt, now: at });
+    await chrome.storage.local.set({ [SEARCH_HEALTH_KEY]: map });
+  }).catch(() => {});
+}
+
+export async function clearSearchHealth(ids: Set<string>): Promise<void> {
+  if (!ids.size) return;
+  await healthWrites.enqueue(async () => {
+    const map = await readStoredSearchHealth();
+    if (![...ids].some(id => map[id])) return;
+    for (const id of ids) delete map[id];
     await chrome.storage.local.set({ [SEARCH_HEALTH_KEY]: map });
   }).catch(() => {});
 }

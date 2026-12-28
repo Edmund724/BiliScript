@@ -30,7 +30,7 @@ import {
 } from "../../apps/extension/src/notes/note-draft-store.js";
 import { isOverviewShape } from "../../apps/extension/src/ai/l1-chapter-index.js";
 
-describe("单视频合成笔记草稿存储（IDB v5 独立永久资产表与幂等迁移）", () => {
+describe("单视频合成笔记草稿存储（独立永久资产表与幂等迁移）", () => {
   beforeEach(() => {
     const fakeIdb = createFakeIdbEnvironment();
     const store = createSubtitleIdbStore({
@@ -45,8 +45,8 @@ describe("单视频合成笔记草稿存储（IDB v5 独立永久资产表与幂
     vi.restoreAllMocks();
   });
 
-  it("升级至 IDB v5 后草稿持久化至独立 note_drafts 资产表，不进入 ai_artifacts 且零占用视频缓存字节账本", async () => {
-    expect(SUBTITLE_IDB_VERSION).toBe(5);
+  it("草稿持久化至独立 note_drafts 资产表，不进入 ai_artifacts 且零占用视频缓存字节账本", async () => {
+    expect(SUBTITLE_IDB_VERSION).toBe(6);
     const fakeIdb = createFakeIdbEnvironment();
     const dbName = "biliscript-note-draft-ledger-test";
     const store = createSubtitleIdbStore({
@@ -143,7 +143,7 @@ describe("单视频合成笔记草稿存储（IDB v5 独立永久资产表与幂
     expect((await loadVideoNoteDraft(protectedTarget))?.markdown).toBe("## 未导出珍贵笔记\n\n不要被缓存淘汰");
   });
 
-  it("v4 升 v5 保留既有字幕轨与账本，首次读取旧 ai_artifacts 草稿执行先写后删幂等懒迁移并扣减账本字节", async () => {
+  it("升级 v4 时保留既有字幕轨，首次清理前迁移旧 ai_artifacts 草稿并扣减缓存字节", async () => {
     const fakeIdb = createFakeIdbEnvironment();
     const dbName = "biliscript-note-draft-v4-migrate-test";
     const target = { site: "bilibili" as const, bvid: "BV1leg0001", cid: "77" };
@@ -258,12 +258,14 @@ describe("单视频合成笔记草稿存储（IDB v5 独立永久资产表与幂
     expect(await store.getRawTrack("BV1leg0001", "77", "id_zh")).toEqual([
       { from: 0, to: 2, content: "v4 保留字幕" }
     ]);
-    expect(fakeIdb.databases.get(dbName)?.version).toBe(5);
+    expect(fakeIdb.databases.get(dbName)?.version).toBe(SUBTITLE_IDB_VERSION);
     expect(fakeIdb.databases.get(dbName)?.stores.has(NOTE_DRAFTS_IDB_STORE)).toBe(true);
 
     const usageBefore = await store.getVideoCacheUsage();
-    expect(usageBefore.artifactBytes).toBe(320);
-    expect(usageBefore.artifactCount).toBe(1);
+    expect(usageBefore.artifactBytes).toBe(0);
+    expect(usageBefore.artifactCount).toBe(0);
+    expect(usageBefore.subtitleBytes).toBe(256);
+    await store.clearVideoCache();
 
     const firstLoad = await loadVideoNoteDraft(target);
     expect(firstLoad?.markdown).toBe("## 旧表存量草稿\n\n升级后应无损迁移");
@@ -273,7 +275,7 @@ describe("单视频合成笔记草稿存储（IDB v5 独立永久资产表与幂
     const usageAfter = await store.getVideoCacheUsage();
     expect(usageAfter.artifactBytes).toBe(0);
     expect(usageAfter.artifactCount).toBe(0);
-    expect(usageAfter.subtitleBytes).toBe(256);
+    expect(usageAfter.subtitleBytes).toBe(0);
 
     const secondLoad = await loadVideoNoteDraft(target);
     expect(secondLoad?.markdown).toBe("## 旧表存量草稿\n\n升级后应无损迁移");

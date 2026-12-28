@@ -54,6 +54,7 @@ export interface DrainResult {
 }
 
 export interface DrainContext {
+  onToolProgress?: () => void;
   signal?: AbortSignal | null;
   onEvent?: (event: StreamChatEvent) => void;
 }

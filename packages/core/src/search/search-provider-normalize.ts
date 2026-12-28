@@ -3,14 +3,11 @@ import {
   normalizeBaseUrl,
   RETIRED_SEARCH_PRESET_IDS,
   SEARCH_PROVIDER_PRESETS,
+  type SearchProviderPreset,
   type SearchProviderType
 } from "../settings/presets.js";
 
 const RETIRED_PRESET_SET = new Set<string>(RETIRED_SEARCH_PRESET_IDS);
-
-function parseSearchProviderType(value: string): SearchProviderType | undefined {
-  return SEARCH_PROVIDER_PRESETS.find((preset) => preset.type === value)?.type;
-}
 
 export interface SearchProvider {
   id: string;
@@ -18,14 +15,21 @@ export interface SearchProvider {
   name: string;
   type: SearchProviderType;
   baseUrl: string;
+  mcpServerName?: string;
+  mcpToolName?: string;
   enabled: boolean;
 }
 
 export function normalizeSearchProvider(item: unknown): SearchProvider | null {
+  return normalizeHttpSearchProvider(item, SEARCH_PROVIDER_PRESETS);
+}
+
+export function normalizeHttpSearchProvider(item: unknown, presets: readonly SearchProviderPreset[]): SearchProvider | null {
   if (!isNonNullObject(item)) return null;
   const id = String(item.id || "").trim();
   if (!id) return null;
-  const type = parseSearchProviderType(String(item.type || "").trim());
+  const rawType = String(item.type || "").trim();
+  const type = presets.find(preset => preset.type === rawType)?.type;
   if (!type) return null;
   const presetId = String(item.presetId || "custom").trim();
   if (RETIRED_PRESET_SET.has(presetId)) return null;

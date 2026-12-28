@@ -201,7 +201,7 @@ async function run(job: Job, manual: boolean, target: OcrTarget): Promise<OcrOut
     const { saveLocalTrack } = await import("./tracks.js");
     if (!current()) return "skip";
     const select = selectedSubtitleId === state.clip.selectedSubtitleId;
-    await saveLocalTrack({ origin: mode ? "fusion" : "ocr", bvid, cid, body, select, remember: manual && select });
+    await saveLocalTrack({ origin: mode ? "fusion" : "ocr", bvid, cid, body, select, edited: reviewIndex >= 0, remember: manual && select });
     end = mode ? { kind: "speech", mode, status: "saved" } : { kind: "idle" };
     return "done";
   } catch {

@@ -95,6 +95,7 @@ export function createSubtitleCacheHandler(
           trackKey: str(m.trackKey),
           ...(m.lang ? { lang: m.lang } : {}),
           ...(m.kind ? { kind: m.kind } : {}),
+          ...(m.edited === true ? { edited: true } : {}),
           items: Array.isArray(m.items) ? m.items : []
         });
         return res.ok
@@ -234,6 +235,11 @@ export function createSubtitleCacheHandler(
           })
         }),
       "clear-chat-images": async () => ok({ removedIds: await store.clearAllChatImages() }),
+      "get-conversation-bytes": async () => ok({ bytes: await store.getConversationBytes() }),
+      "clear-video-cache": async () => {
+        await store.clearVideoCache();
+        return ok({});
+      },
       "get-chat-attachments-usage": async () => ok({ usage: await store.getChatAttachmentsUsage() }),
       "get-video-cache-usage": async () => {
         await ensureVideoCacheMaxBytesSynced();

@@ -352,6 +352,7 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
           trackKey: input.trackKey,
           ...(input.lang ? { lang: input.lang } : {}),
           ...(input.kind ? { kind: input.kind } : {}),
+          ...(input.edited ? { edited: true } : {}),
           items: input.items
         },
         (fallbackStore) => fallbackStore.putRawTrack(input),
@@ -574,6 +575,20 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
     listChatImagesByConversationId: async (conversationId) =>
       (await requireFallbackSubtitleStore()).listChatImagesByConversationId(conversationId),
     listAllChatImages: async () => (await requireFallbackSubtitleStore()).listAllChatImages(),
+    getConversationBytes: () =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "get-conversation-bytes" },
+        (response) => response.bytes,
+        (store) => store.getConversationBytes(),
+        "读取会话占用失败"
+      ),
+    clearVideoCache: () =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "clear-video-cache" },
+        () => undefined,
+        (store) => store.clearVideoCache(),
+        "清空视频缓存失败"
+      ),
     getChatAttachmentsUsage: () =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-chat-attachments-usage" },
@@ -910,7 +925,7 @@ export function resolveActiveSubtitleStore(): SubtitleIdbStore {
   return resolveDirectSubtitleStore();
 }
 
-export type VideoCacheClearHook = (bvid: string, cid?: string) => void;
+export type VideoCacheClearHook = (bvid?: string, cid?: string) => void;
 
 const videoCacheClearHooks = new Set<VideoCacheClearHook>();
 
@@ -921,7 +936,7 @@ export function registerVideoCacheClearHook(hook: VideoCacheClearHook): () => vo
   };
 }
 
-export function runVideoCacheClearHooks(bvid: string, cid?: string): void {
+export function runVideoCacheClearHooks(bvid?: string, cid?: string): void {
   for (const hook of videoCacheClearHooks) {
     try {
       hook(bvid, cid);
