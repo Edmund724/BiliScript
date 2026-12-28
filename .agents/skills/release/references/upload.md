@@ -18,7 +18,7 @@ $env:NO_PROXY = "cnb.cool,api.cnb.cool,.cnb.cool,localhost,127.0.0.1"
 
 - GitHub Release 上传、`gh run download` 及 `gh api` 均在该会话变量下执行，命令结束自动失效，不修改系统或用户全局环境变量。
 - 执行 `pnpm run publish:cnb` 时保留上述 `NO_PROXY`，确保其内部调用的 `gh api` 走代理而 CNB API 与附件直连上传。
-- 若 PATH 优先命中的 `gh` 插件启动器首次联网下载二进制失败，先带上述会话代理运行一次 `gh --version` 完成本地缓存；临时应急时也可前置系统已安装的 `C:\Program Files\GitHub CLI` 目录或直接调用 `& "C:\Program Files\GitHub CLI\gh.exe"`。
+- 若 PATH 优先命中的 `gh` 插件启动器因 shim 剥离代理环境变量导致首次下载返回 502，用 `curl.exe -x $proxy` 下载启动器脚本内对应的压缩包、按其中 SHA-256 校验后解压 `bin\gh.exe` 到 `$env:USERPROFILE\.gemini\antigravity\plugin_data\github\bin\gh-<version>.exe`；临时应急时也可前置系统已安装的 `C:\Program Files\GitHub CLI` 目录或直接调用 `& "C:\Program Files\GitHub CLI\gh.exe"`。
 
 ## 排查与重试
 
