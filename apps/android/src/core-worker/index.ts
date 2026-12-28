@@ -7,6 +7,7 @@ import { decodeUtf8TextAttachment, TextAttachmentRejectError } from "@biliscript
 import { abortGeneration, compactConversation, generate } from "./ai";
 import { loadCommunity } from "./ai-tools";
 import { translate } from "./translation";
+import { findConversationExcerpt } from "@biliscript/core/ai/conversation-search";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru";
@@ -33,6 +34,7 @@ let reader: ReturnType<typeof createPublicReader> | undefined;
 const biliscriptCore = {
   GENERAL_CHAT_CONTEXT_KEY,
   conversationPrefix,
+  findConversationExcerpt,
   parseBiliTargetInput,
   renderSubtitleBatch,
   subtitleFileName,
