@@ -207,11 +207,33 @@ final class ReaderTests: XCTestCase {
     @MainActor
     private func reachableAction(_ identifier: String) -> XCUIElement {
         let button = lookup(identifier)
-        if !button.wait(for: \.isHittable, toEqual: true, timeout: 2) { app.swipeUp() }
+        for _ in 0..<4 {
+            if button.wait(for: \.isHittable, toEqual: true, timeout: 2) { return button }
+            app.swipeUp(velocity: .slow)
+        }
         let ready = button.wait(for: \.isHittable, toEqual: true, timeout: 30)
         if !ready { capture("操作不可见-\(identifier)") }
         XCTAssertTrue(ready, "操作无法点击：\(identifier)")
         return button
+    }
+
+    @MainActor
+    private func fillProviderField(_ identifier: String, _ value: String) {
+        let field = reachableAction(identifier)
+        field.tap()
+        field.typeText(value)
+        finishModelEditing()
+    }
+
+    @MainActor
+    private func saveProvider() {
+        let button = element("provider_save_button")
+        XCTAssertTrue(button.label.contains("保存平台"))
+        XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        button.tap()
+        let saved = button.waitForNonExistence(timeout: 10)
+        if !saved { capture("平台保存未完成") }
+        XCTAssertTrue(saved)
     }
 
     @MainActor
@@ -222,28 +244,15 @@ final class ReaderTests: XCTestCase {
         app.launchEnvironment["BILISCRIPT_TEST_PROFILE"] = UUID().uuidString
         app.launch()
         func fill(_ name: String) {
-            let endpoint = element("model-endpoint")
-            endpoint.tap()
-            endpoint.typeText("https://example.test/v1")
-            let model = element("model-name")
-            model.tap()
-            model.typeText(name)
-            let key = element("model-key")
-            key.tap()
-            key.typeText("fixture")
-            finishModelEditing()
+            fillProviderField("provider_field_base_url", "https://example.test/v1")
+            fillProviderField("model-key", "fixture")
+            fillProviderField("provider_custom_model_input", name)
+            reachableAction("provider_custom_model_add").tap()
         }
         func relaunch() {
             app.terminate()
             app.launch()
             element("model-settings").tap()
-        }
-        func save() {
-            let button = reachableAction("model-save")
-            button.tap()
-            let saved = button.waitForNonExistence(timeout: 10)
-            if !saved { capture("模型保存未完成") }
-            XCTAssertTrue(saved)
         }
         func remove() {
             element("edit-model-0").tap()
@@ -256,12 +265,12 @@ final class ReaderTests: XCTestCase {
         element("model-settings").tap()
         fill("first")
         reachableAction("model-cost-guard").tap()
-        save()
+        saveProvider()
         relaunch()
         XCTAssertTrue(element("select-model-0").label.contains("使用中"))
         element("model-add").tap()
         fill("second")
-        save()
+        saveProvider()
         relaunch()
         XCTAssertTrue(element("select-model-1").label.contains("使用中"))
         let first = element("select-model-0")
@@ -271,17 +280,14 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(element("select-model-0").label.contains("使用中"))
         capture("模型切换")
         element("edit-model-0").tap()
-        XCTAssertEqual(element("model-cost-guard").value as? String, "1")
-        let name = element("model-name")
-        name.tap()
-        name.typeText("updated")
-        finishModelEditing()
-        save()
+        fillProviderField("provider_field_name", "updated")
+        XCTAssertEqual(reachableAction("model-cost-guard").value as? String, "1")
+        saveProvider()
         element("model-settings").tap()
         XCTAssertTrue(element("model-title-0").label.lowercased().contains("updated"))
         remove()
         remove()
-        _ = element("model-endpoint")
+        _ = reachableAction("provider_field_base_url")
         #endif
     }
 
@@ -299,25 +305,20 @@ final class ReaderTests: XCTestCase {
         }
 
         openSpeech()
-        let endpoint = element("model-endpoint")
-        endpoint.tap()
-        endpoint.typeText("https://speech.example.test/v1")
-        let key = element("model-key")
-        key.tap()
-        key.typeText("fixture")
-        finishModelEditing()
-        let save = reachableAction("model-save")
-        XCTAssertTrue(save.label.contains("保存语音模型"))
-        save.tap()
-        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+        fillProviderField("provider_field_base_url", "https://speech.example.test/v1")
+        _ = reachableAction("provider_field_asr_model")
+        fillProviderField("model-key", "fixture")
+        saveProvider()
         _ = element("edit-speech-model")
         app.terminate()
         openSpeech()
-        _ = element("model-delete")
+        XCTAssertTrue(element("model-title-0").label.contains("whisper-1"))
+        element("edit-model-0").tap()
+        _ = reachableAction("model-delete")
         app.terminate()
         app.launch()
         element("model-settings").tap()
-        _ = element("model-endpoint")
+        _ = reachableAction("provider_field_base_url")
         #endif
     }
 
@@ -383,8 +384,8 @@ final class ReaderTests: XCTestCase {
         app.launch()
         element("main_tab_chat").tap()
         element("setup-chat").tap()
-        _ = element("model-endpoint")
-        _ = element("model-name")
+        _ = reachableAction("provider_field_base_url")
+        _ = reachableAction("provider_custom_model_input")
         #endif
     }
 
