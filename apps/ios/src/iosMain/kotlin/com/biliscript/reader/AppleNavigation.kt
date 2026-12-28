@@ -60,7 +60,8 @@ internal fun rememberAppleNavigation(
                 }
                 is Activation.Task -> {
                     val target = request.target
-                    if (target.kind == TaskKind.GENERAL_CHAT) {
+                    val visit = target.readerVisit()
+                    if (visit == null) {
                         val conversations = checkNotNull(general).value.conversations
                         conversations.open(target.id)
                         if (conversations.current.id != target.id) {
@@ -90,8 +91,8 @@ internal fun rememberAppleNavigation(
                             notice(archive.error ?: "此视频已不在本机书架。")
                             return@LaunchedEffect
                         }
-                        if (page?.video?.clipKey == target.id) flow.resume(target.track)
-                        else flow.open(item.url, VideoOpenMode.READER, target.track)
+                        if (page?.video?.clipKey == target.id) flow.resume(visit)
+                        else flow.open(item.url, VideoOpenMode.READER, visit)
                     }
                 }
             }

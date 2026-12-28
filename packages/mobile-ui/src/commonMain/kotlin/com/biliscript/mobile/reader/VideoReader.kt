@@ -32,7 +32,7 @@ internal fun VideoReader(
     quickSwitch: Boolean,
     tabs: List<BiliSegmentOption<String>> = videoTabs,
     initialSelection: Int = -1,
-    startInChat: Boolean = false,
+    tabState: MutableState<String> = rememberSaveable(clipKey) { mutableStateOf(READER_TAB_SUBTITLES) },
     queryState: MutableState<String> = rememberSaveable(clipKey) { mutableStateOf("") },
     translated: Boolean = false,
     translationAvailable: Boolean = false,
@@ -48,9 +48,7 @@ internal fun VideoReader(
     companionContent: @Composable (index: Int) -> Unit
 ) {
     val focus = LocalFocusManager.current
-    var tab by rememberSaveable(clipKey) {
-        mutableStateOf(if (startInChat) READER_TAB_CHAT else READER_TAB_SUBTITLES)
-    }
+    var tab by tabState
     val positions = rememberCuePositions(clipKey)
     val selected = (positions[language] ?: initialSelection).takeIf { it in cues.indices } ?: -1
     var pending by remember(clipKey, language) { mutableStateOf<ReaderJump?>(null) }

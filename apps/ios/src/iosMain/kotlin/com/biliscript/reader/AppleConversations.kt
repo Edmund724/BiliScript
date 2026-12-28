@@ -10,6 +10,7 @@ import com.biliscript.mobile.chat.GeneralChatWorkspace
 import com.biliscript.mobile.chat.rememberConversationDrawerState
 import com.biliscript.mobile.chat.rememberConversationSearch
 import com.biliscript.mobile.navigation.MainTab
+import com.biliscript.mobile.reader.ReaderDestination
 import com.biliscript.mobile.settings.VideoOpenMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -87,11 +88,12 @@ internal fun AppleConversations(
             notice("另一个视频任务仍在进行，请完成或停止后再切换对话。")
             return
         }
+        val visit = ReaderVisit(thread.track, ReaderDestination.CHAT)
         if (current?.video?.clipKey == thread.clip) {
-            flow.resume(thread.track)
+            flow.resume(visit)
         } else {
             showChat()
-            flow.open(item.url, VideoOpenMode.READER, thread.track)
+            flow.open(item.url, VideoOpenMode.READER, visit)
         }
     }
     GeneralChatWorkspace(

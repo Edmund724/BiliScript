@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.biliscript.android.OPEN_READER_TASK
 import com.biliscript.android.READER_TASK_ACTIVITY
+import com.biliscript.mobile.reader.ReaderDestination
 import kotlinx.serialization.Serializable
 
 internal const val OPEN_MAIN_READER = "com.biliscript.android.OPEN_MAIN_READER"
@@ -79,11 +80,7 @@ internal data class MainLaunchRequest(
     val skipAutoOverview: Boolean = false
 )
 
-internal fun taskKindToInitialTab(kind: String?): String = when (kind) {
-    "overview" -> "overview"
-    "chat" -> "chat"
-    else -> "subtitles"
-}
+internal fun taskKindToInitialTab(kind: String?): String = ReaderDestination.fromRoute(kind).route
 
 private fun internalMainHandoffIntent(context: Context, target: MainLaunchTarget): Intent =
     Intent(OPEN_MAIN_READER)

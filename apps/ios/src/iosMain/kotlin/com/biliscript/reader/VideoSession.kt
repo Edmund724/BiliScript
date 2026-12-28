@@ -76,23 +76,20 @@ internal class VideoSession(
     fun matches(target: String?, permit: BiliRequestSession?) =
         authorization === permit && (link == target || link != null && target != null && video?.url == target)
 
-    fun enter(clip: Video, archive: VideoArchive?, track: String?) {
+    fun enter(clip: Video, archive: VideoArchive?, visit: ReaderVisit?) {
         val existing = page
         if (existing != null) {
             existing.reading?.recordVisit()
-            if (track != null) {
-                existing.pendingTrack = track
-                existing.showConversation = true
-            }
+            if (visit != null) existing.visit(visit)
             return
         }
         val reading = if (archive == null || reader.sample) null else {
-            ReadingState(archive, clip, track).also {
+            ReadingState(archive, clip, visit?.track).also {
                 reader.transcription?.let { data -> archive.cacheTranscription(clip.clipKey, data) }
             }
         }
         if (reading != null) reader.translations = TranslationStore(checkNotNull(archive), clip.clipKey, ::saveAppleTranslationLanguage)
-        page = ReaderSessionState(clip, reading, scope, if (reading != null) drafts else null)
+        page = ReaderSessionState(clip, reading, scope, if (reading != null) drafts else null, visit)
     }
 
     fun configure(models: SavedModels?, subtitles: SubtitlePreferences?) {
@@ -143,7 +140,7 @@ internal class VideoFlow(
     val tasks = if (archive == null) null else (entry as? TaskEntry)?.taskHost()
     val switch = VideoSwitch()
     private val drafts = ReaderDrafts()
-    private var requestedTrack: String? = null
+    private var requestedVisit: ReaderVisit? = null
     private var request: Job? = null
     private class PendingSubtitle(val destination: VideoOpenMode, val cause: SubtitleUnavailable)
     private var pending by mutableStateOf<PendingSubtitle?>(null)
@@ -174,7 +171,7 @@ internal class VideoFlow(
         pending = null
         when (destination) {
             VideoOpenMode.READER -> {
-                checkNotNull(session).enter(clip, archive, requestedTrack)
+                checkNotNull(session).enter(clip, archive, requestedVisit)
                 reading = true
             }
             VideoOpenMode.COPY -> copySummary(clip.summaryText(clip.tracks.first()))
@@ -182,7 +179,7 @@ internal class VideoFlow(
         }
     }
 
-    fun open(input: String?, destination: VideoOpenMode?, track: String? = null) {
+    fun open(input: String?, destination: VideoOpenMode?, visit: ReaderVisit? = null) {
         if (loading || deleting) return
         val link = input?.let(entry::normalizeLink)
         if (input != null && link == null) {
@@ -190,17 +187,17 @@ internal class VideoFlow(
             error = "请粘贴有效的 B 站视频链接或视频编号。"
             return
         }
-        load(link, destination, track)
+        load(link, destination, visit)
     }
 
     fun retrySubtitles() {
         val retry = pending ?: return
         if (loading || deleting) return
         // 分 P 可能是 worker 已校验的内部单集标识，只复用当前请求，重新取得账号权限。
-        load(session?.link ?: return, retry.destination, requestedTrack)
+        load(session?.link ?: return, retry.destination, requestedVisit)
     }
 
-    private fun load(link: String?, destination: VideoOpenMode?, track: String?) {
+    private fun load(link: String?, destination: VideoOpenMode?, visit: ReaderVisit?) {
         val permit = link?.let { account?.videoSession() }
         val previous = session?.takeUnless { it.matches(link, permit) }
         if (previous != null && (previous.page == null || destination == null)) close()
@@ -210,13 +207,13 @@ internal class VideoFlow(
             val operation = coroutineContext.job
             try {
                 if (previous?.page != null && destination != null) {
-                    replace(previous, link, permit, destination, track) { request === operation }
+                    replace(previous, link, permit, destination, visit) { request === operation }
                     return@launch
                 }
                 val current = session ?: VideoSession(link, scope, drafts, permit).also { session = it }
                 refreshModel()
                 pending = null
-                requestedTrack = track
+                requestedVisit = visit
                 val clip = current.prepare(archive)
                 if (request === operation && destination != null) present(destination, clip)
             } catch (e: CancellationException) {
@@ -301,7 +298,7 @@ internal class VideoFlow(
 
     private suspend fun replace(
         previous: VideoSession, link: String?, permit: BiliRequestSession?, destination: VideoOpenMode,
-        track: String?, current: () -> Boolean
+        visit: ReaderVisit?, current: () -> Boolean
     ) {
         val next = VideoSession(link, scope, drafts, permit)
         try {
@@ -326,10 +323,10 @@ internal class VideoFlow(
                     present(destination, target)
                 } else {
                     next.reloadServices()
-                    if (target != null) next.enter(target, archive, track)
+                    if (target != null) next.enter(target, archive, visit)
                     session = next
                     previous.close()
-                    requestedTrack = track
+                    requestedVisit = visit
                     pending = retry?.let { PendingSubtitle(destination, it) }
                     error = retry?.message
                     reading = target != null
@@ -373,11 +370,11 @@ internal class VideoFlow(
         tasks?.forgetTask(clip)
     }
 
-    fun resume(track: String? = null) {
+    fun resume(visit: ReaderVisit? = null) {
         if (loading || deleting) return
         val current = session ?: return
         val page = current.page ?: return
-        current.enter(page.video, archive, track)
+        current.enter(page.video, archive, visit)
         reading = true
     }
 
