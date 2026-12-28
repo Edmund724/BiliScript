@@ -50,19 +50,25 @@ internal fun rememberConversationResults(
     return results
 }
 
-private fun formatConversationTime(epochMs: Long): String {
-    if (epochMs <= 0L) return ""
-    return runCatching {
-        SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(epochMs))
-    }.getOrDefault("")
+private fun conversationTimeFormat() = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+
+internal fun ConversationResults.drawerEntries(keyword: String): Map<ConversationEntry, ConversationSummaryModel> {
+    if (items.isEmpty()) return emptyMap()
+    val format = conversationTimeFormat()
+    val match = keyword.ifEmpty { null }
+    return items.associateBy { it.entry(format, match) }
 }
 
-internal fun ConversationSummaryModel.entry() = ConversationEntry(
+internal fun ConversationSummaryModel.entry() = entry(conversationTimeFormat(), null)
+
+private fun ConversationSummaryModel.entry(format: SimpleDateFormat, matchedQuery: String?) = ConversationEntry(
     id = id,
     title = title,
     excerpt = excerpt,
     contextTitle = contextTitle.takeIf { isVideoContext && contextKey != GENERAL_CHAT_CONTEXT_KEY }.orEmpty(),
     messageCount = messageCount,
-    updatedLabel = formatConversationTime(updatedAtMs),
-    url = contextUrl
+    updatedLabel = if (updatedAtMs <= 0L) "" else runCatching { format.format(Date(updatedAtMs)) }.getOrDefault(""),
+    url = contextUrl,
+    videoKey = contextKey.takeIf { it.isNotBlank() && it != GENERAL_CHAT_CONTEXT_KEY },
+    matchedQuery = matchedQuery
 )
