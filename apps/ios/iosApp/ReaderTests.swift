@@ -134,8 +134,10 @@ final class ReaderTests: XCTestCase {
         let cover = "https://i0.hdslb.com/bfs/archive/offline-sample.jpg"
         _ = original.visit(clip: "part-1", title: "阅读样本", author: "测试", url: url, coverUrl: cover)
         original.select(clip: "part-1", track: "en", seconds: 9.25)
-        let overview = #"{"summary":"样本","chapters":[]}"#
+        let overview = #"{"summary":"英文轨 Searchable","chapters":[]}"#
         XCTAssertTrue(original.cacheOverview(clip: "part-1", track: "en", revision: "v1", data: overview))
+        let chinese = #"{"summary":"中文轨 searchable","chapters":[]}"#
+        XCTAssertTrue(original.cacheOverview(clip: "part-1", track: "zh", revision: "v2", data: chinese))
         let notes = #"{"turns":[{"question":"英文追问","at":9.25,"answer":"答复","stopped":false}],"marks":[]}"#
         XCTAssertTrue(original.save(clip: "part-1", track: "en", data: notes, preview: "英文追问", conversationChanged: true))
         XCTAssertTrue(original.saveTranslation(clip: "part-1", track: "en", target: "zh", data: "译文初稿"))
@@ -150,6 +152,9 @@ final class ReaderTests: XCTestCase {
 
         let library = Library(directory: folder)
         XCTAssertEqual(library.videos.first?.coverUrl, cover)
+        XCTAssertEqual(library.clipsMatchingOverview(keyword: "中文轨"), ["part-1"])
+        XCTAssertEqual(library.clipsMatchingOverview(keyword: "SEARCHABLE"), ["part-1"])
+        XCTAssertEqual(library.clipsMatchingOverview(keyword: "英文追问"), [])
         XCTAssertEqual(library.readTranslation(clip: "part-1", track: "en", target: "zh"), "译文更新")
         XCTAssertEqual(library.readTranslation(clip: "part-1", track: "en", target: "ja"), "別の訳文")
         XCTAssertNil(library.readTranslation(clip: "part-1", track: "fr", target: "zh"))
@@ -173,6 +178,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertNil(original.readTranslation(clip: "part-1", track: "en", target: "ja"))
         XCTAssertFalse(original.saveTranslation(clip: "part-1", track: "en", target: "zh", data: "后台旧任务"))
         XCTAssertNil(original.readOverview(clip: "part-1", track: "en", revision: "v1"))
+        XCTAssertEqual(original.clipsMatchingOverview(keyword: "SEARCHABLE"), [])
     }
 
     func testGeneralChatAssetsStaySeparateFromTheVideoLibrary() throws {
