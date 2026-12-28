@@ -133,6 +133,23 @@ class GeneralChatRenderingTest {
         }
     }
 
+    @Test fun drawerKeepsANormalizedBodyMatchOnlyWhileItsSearchIsCurrent() {
+        runDesktopComposeUiTest(width = 320, height = 640) {
+            val keyword = "北方的   鸟类"
+            val page = ChatPage()
+            setContent { SampleTheme { page.Show() } }
+            onNodeWithTag("unified_chat_drawer_button").performClick()
+            onNodeWithTag("unified_chat_drawer_search").performTextInput(keyword)
+            runOnIdle { page.items = listOf(firstChat, secondChat.copy(matchedQuery = keyword)) }
+            onNodeWithTag("unified_chat_item_second").assertIsDisplayed()
+            onNodeWithTag("unified_chat_item_first").assertDoesNotExist()
+            onNodeWithTag("unified_chat_drawer_search").performTextReplacement("数据")
+            onNodeWithTag("unified_chat_item_second").assertDoesNotExist()
+            onNodeWithTag("unified_chat_item_first").performClick()
+            runOnIdle { assertEquals(firstChat.id, page.active?.id) }
+        }
+    }
+
     @Test fun openingHistorySearchesConversationTextWithoutCarryingDraftQuoteOrEditAcrossSessions() {
         runDesktopComposeUiTest(width = 390, height = 844) {
             val page = ChatPage().apply {

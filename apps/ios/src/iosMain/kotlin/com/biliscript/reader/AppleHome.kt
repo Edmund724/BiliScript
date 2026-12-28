@@ -20,7 +20,9 @@ import com.biliscript.mobile.navigation.MainTab
 import com.biliscript.mobile.navigation.MobileTabShell
 import com.biliscript.mobile.theme.*
 import com.biliscript.mobile.widgets.AnkiAction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import platform.Foundation.*
 
@@ -50,14 +52,15 @@ private fun conversations(
         thread.updated to ConversationEntry(
             id = id, title = item.title, excerpt = thread.preview,
             contextTitle = listOf(item.author, thread.track).filter(String::isNotBlank).joinToString(" · "),
-            updatedLabel = date(thread.updated), url = item.url, messageCount = thread.messageCount
+            updatedLabel = date(thread.updated), url = item.url, messageCount = thread.messageCount,
+            matchedQuery = thread.matchedQuery
         )
     }
     val general = ordinary.map { (id, item) ->
         val seconds = item.updatedAtMs / 1000.0
         seconds to ConversationEntry(
             id = id, title = item.title, excerpt = item.excerpt, updatedLabel = date(seconds),
-            messageCount = item.messageCount
+            messageCount = item.messageCount, matchedQuery = item.matchedQuery
         )
     }
     return (reading + general).sortedByDescending { it.first }.map { it.second }
@@ -209,24 +212,38 @@ internal fun AppleHome(
                 val session = checkNotNull(general).value
                 val chats = session.conversations
                 val clips = remember(videos) { videos.associateBy { it.clip } }
-                var byVideo by remember { mutableStateOf(emptyMap<String, VideoConversation>()) }
                 var historyRevision by remember { mutableIntStateOf(0) }
-                var loadingHistory by remember { mutableStateOf(false) }
-                LaunchedEffect(historyRevision) {
+                val query = conversationQuery.trim()
+                var byVideo by remember(historyRevision, query) { mutableStateOf(emptyMap<String, VideoConversation>()) }
+                var loadingHistory by remember(historyRevision, query) { mutableStateOf(historyRevision > 0) }
+                var historyError by remember(historyRevision, query) { mutableStateOf<String?>(null) }
+                LaunchedEffect(historyRevision, query) {
                     if (historyRevision == 0) return@LaunchedEffect
-                    loadingHistory = true
-                    val rows = withContext(Dispatchers.Default) {
-                        (archive as? VideoConversationArchive)?.listVideoConversations()
+                    if (query.isNotEmpty()) delay(200)
+                    chats.refresh(query)
+                    val storage = archive as? VideoConversationArchive
+                    val rows = try {
+                        when {
+                            storage == null -> null
+                            query.isEmpty() -> withContext(Dispatchers.Default) { storage.listVideoConversations() }
+                            else -> appleConfiguration { videoConversations(storage, query) }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
                     }
-                    if (rows == null) failure = "无法读取视频对话，请重新打开历史记录。"
+                    if (rows == null) historyError = "无法读取视频对话，请重新打开历史记录。"
                     byVideo = rows.orEmpty().associateBy { it.id }
                     loadingHistory = false
                 }
-                val byId = remember(chats.history) { chats.history.associateBy { "chat:" + it.id } }
+                val byId = remember(chats.history, query) {
+                    chats.history.filter { it.matchedQuery.orEmpty() == query }.associateBy { "chat:" + it.id }
+                }
                 val items = remember(clips, byVideo, byId) { conversations(clips, byVideo, byId) }
                 val speech = rememberAppleSpeech(allowAutoRead = true)
                 Column(Modifier.fillMaxSize()) {
-                    (failure ?: warning)?.let {
+                    (historyError ?: failure ?: warning)?.let {
                         Text(it, Modifier.padding(BiliScriptTheme.pageGutter), color = BiliScriptTheme.colors.danger)
                     }
                     subtitleActions?.invoke()
@@ -240,15 +257,11 @@ internal fun AppleHome(
                         items = items,
                         currentId = "chat:" + chats.current.id,
                         query = conversationQuery,
-                        onQueryChange = {
-                            conversationQuery = it
-                            chats.refresh(it)
-                        },
+                        onQueryChange = { conversationQuery = it },
                         onOpenHistory = {
                             archive.refresh()
                             syncShelf()
                             historyRevision++
-                            chats.refresh(conversationQuery)
                         },
                         onNew = {
                             focus.clearFocus()

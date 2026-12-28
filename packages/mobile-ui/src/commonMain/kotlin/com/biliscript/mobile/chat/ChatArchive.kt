@@ -52,7 +52,9 @@ internal data class ConversationEntry(
     val updatedLabel: String = "",
     val contextTitle: String = "",
     val messageCount: Int? = null,
-    val url: String = ""
+    val url: String = "",
+    // 核心会折叠空白并截短预览，命中的正文可能没有完整显示在摘录中。
+    val matchedQuery: String? = null
 )
 
 @Composable
@@ -70,7 +72,7 @@ internal fun ChatArchive(
     val keyword = query.trim()
     val matches = remember(items, keyword) {
         if (keyword.isEmpty()) items else items.filter {
-            it.title.contains(keyword, true) || it.excerpt.contains(keyword, true) ||
+            it.matchedQuery == keyword || it.title.contains(keyword, true) || it.excerpt.contains(keyword, true) ||
                 it.contextTitle.contains(keyword, true) || it.url.contains(keyword, true)
         }
     }
@@ -83,8 +85,7 @@ internal fun ChatArchive(
         emptyMessage = if (keyword.isBlank()) "暂无历史对话。" else "没有找到匹配的对话。",
         modifier = modifier.imePadding(),
         loading = loading,
-        onClose = onClose,
-        searchPlaceholder = "搜索标题、作者、链接或摘要"
+        onClose = onClose
     ) { item ->
         ConversationRow(
             item = item,

@@ -15,7 +15,8 @@ internal data class GeneralChatSummary(
     val title: String,
     val excerpt: String,
     val updatedAtMs: Long,
-    val messageCount: Int
+    val messageCount: Int,
+    val matchedQuery: String?
 )
 
 internal suspend fun CoreReader.generalConversations(keyword: String = ""): List<GeneralChatSummary> {
@@ -30,7 +31,8 @@ internal suspend fun CoreReader.generalConversations(keyword: String = ""): List
             title = row.string("title"),
             excerpt = row["excerpt"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             updatedAtMs = row.getValue("updatedAt").jsonPrimitive.long,
-            messageCount = row.getValue("messageCount").jsonPrimitive.int
+            messageCount = row.getValue("messageCount").jsonPrimitive.int,
+            matchedQuery = keyword.trim().ifEmpty { null }
         )
     }
 }
