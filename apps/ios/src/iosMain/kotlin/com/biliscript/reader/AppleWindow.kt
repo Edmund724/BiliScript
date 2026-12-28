@@ -59,11 +59,12 @@ private fun PublishBeforeDeactivation(publish: () -> Unit) {
 }
 
 @Composable
-internal fun AppleWindow(canPickFiles: Boolean, content: @Composable BoxScope.() -> Unit) {
+internal fun AppleWindow(app: VideoEntry?, content: @Composable BoxScope.() -> Unit) {
     val host = LocalUIViewController.current
-    val picker = remember(host, canPickFiles) { if (canPickFiles) AppleAttachmentPicker(host) else null }
+    val picker = remember(host, app) { app?.let { AppleAttachmentPicker(host) } }
     CompositionLocalProvider(
         LocalAttachmentPicker provides picker,
+        LocalDictation provides if (app == null) null else { chat, speech -> app.rememberDictation(chat, speech) },
         LocalVisualPreferences provides rememberAppleVisualPreferences(),
         LocalRichMediaRenderer provides AppleRichMediaRenderer,
         LocalInputPauseEffect provides { publish -> PublishBeforeDeactivation(publish) }

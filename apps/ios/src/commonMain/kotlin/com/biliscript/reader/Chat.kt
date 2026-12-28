@@ -100,7 +100,8 @@ internal fun ChatState.Chat(
 ) {
     val jumpToTime: (Double) -> Unit = openVideo ?: { jump(track.indexAt(it)) }
     val speech = LocalSpeech.current
-    AutoReadReplies(speech, completedReplies, voice = null)
+    val voice = dictation(speech)
+    AutoReadReplies(speech, completedReplies, voice)
     DisposableEffect(speech, track) {
         onDispose {
             if (speech?.active != "quote") speech?.stop()
@@ -140,12 +141,13 @@ internal fun ChatState.Chat(
             } else null,
             headerAction = { ReadingScaleMenu() }
         ),
-        composerAction = reader.modelAction(onModels, generating),
+        composerAction = reader.modelAction(onModels, generating || voice?.active == true),
         blocked = summarizing || translation.running || selectingAttachments,
         attachmentActions = attachmentActions(),
         imageDecoder = LocalAttachmentPicker.current?.decode,
         listState = scroll,
         unconfigured = setup,
+        voice = voice,
         autoReadMenu = speech?.autoReadMenu(),
         activeSpeechId = speech?.active,
         onRead = speech?.let { it::toggle }

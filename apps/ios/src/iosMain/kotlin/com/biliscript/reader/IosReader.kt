@@ -133,7 +133,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
             onDispose { notifications.removeObserver(observer) }
         }
-        AppleWindow(canPickFiles = archive != null) {
+        AppleWindow(app = entry.takeIf { archive != null }) {
             val session = flow.session
             val page = session?.page
             val readerState = key(session) { rememberSaveableStateHolder() }

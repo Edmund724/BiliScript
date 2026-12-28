@@ -3,6 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>BiliAccountGroup</key><string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>NSMicrophoneUsageDescription</key><string>在对话中按住说话，将录音发送至你确认的语音识别服务，转为可编辑的文字。</string>
     <key>ModelGroup</key><string>$(AppIdentifierPrefix)$(MODEL_GROUP)</string>
     <key>CFBundleDisplayName</key><string>BiliScript</string>
     <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
