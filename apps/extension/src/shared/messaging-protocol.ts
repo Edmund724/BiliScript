@@ -18,6 +18,7 @@ import type {
 } from "../asr/offline-model-protocol.js";
 import type { OfflineModelSourceId } from "../asr/offline-model-registry.js";
 import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
+import type { AiFallbackPrefs } from "../core/ai-fallback-prefs.js";
 import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
 import type { SearchChainCandidate } from "@biliscript/core/search/search-chain-resolve";
 import type { SearchCacheEntryView } from "../search/search-cache.js";
@@ -558,6 +559,8 @@ export type ProviderHttpCancelMessage = {
 export type ProviderHttpCancelResponse =
   | { ok: true; cancelled: boolean }
   | { ok: false; error?: string };
+export type GetAiFallbackPrefsMessage = { type: "get-ai-fallback-prefs" };
+export type GetAiFallbackPrefsResponse = { ok: true; prefs: AiFallbackPrefs } | { ok: false; error?: string };
 export type ResolveAiProviderMessage = {
   type: "resolve-ai-provider";
   providerId?: string;
@@ -1015,6 +1018,7 @@ export type ResolveSearchProviderResponse =
   | {
       ok: true;
       chain?: SearchChainCandidate[];
+      mcpOnly?: boolean;
       maxToolCalls?: number;
       chainEmptyReason?: "cooldown";
     }
@@ -1023,12 +1027,14 @@ export type ResolveSearchProviderResponse =
 export type SearchCacheGetMessage = {
   type: "search-cache";
   op: "get";
+  scope?: string;
   query: string;
 };
 
 export type SearchCachePutMessage = {
   type: "search-cache";
   op: "put";
+  scope?: string;
   query: string;
   results: NormalizedSearchResult[];
   platform: string;
@@ -1333,6 +1339,7 @@ export type BackgroundMessage =
   | ProviderHttpMessage
   | ProviderHttpCancelMessage
   | ResolveAiProviderMessage
+  | GetAiFallbackPrefsMessage
   | ResolveSubtitleTranslateProviderMessage
   | SubtitleTranslateSiliconFlowKeyStatusMessage
   | SubtitleTranslateSiliconFlowKeySaveMessage
@@ -1839,6 +1846,10 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     reply: "sync",
     shape: (message) => isNonEmptyStr(message.requestId)
   }),
+  "get-ai-fallback-prefs": registerBackgroundMessage<
+    GetAiFallbackPrefsMessage,
+    GetAiFallbackPrefsResponse
+  >({ reply: "async" }),
   "resolve-ai-provider": registerBackgroundMessage<
     ResolveAiProviderMessage,
     ResolveAiProviderResponse
