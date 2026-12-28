@@ -258,6 +258,7 @@ class GeneralChatTest {
                 val first = sessions.current
                 sessions.newConversation()
                 assertSame(first, sessions.current)
+                val forReading = async(start = CoroutineStart.UNDISPATCHED) { first.completedReplies.first() }
                 first.draft = "第一条"
                 first.ask(first.draft)
                 pause.ready.await()
@@ -273,6 +274,7 @@ class GeneralChatTest {
                 assertEquals("未发出的追问", first.draft)
                 assertEquals("修改提问", first.turns.single().question)
                 assertEquals("这是离线普通对话的回答。", first.turns.single().answer)
+                assertEquals(0 to first.turns.single(), forReading.await())
                 assertFalse(first.turns.single().stopped)
                 assertFalse(source.messages.toString().contains("第一条"))
                 val quote = ChatQuoteAttachment(first.turns.single().answer, sourceRole = "assistant")

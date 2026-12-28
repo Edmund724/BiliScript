@@ -176,7 +176,7 @@ internal fun AppleHome(
                 }
                 val byId = remember(chats.history) { chats.history.associateBy { "chat:" + it.id } }
                 val items = remember(byVideo, byId) { conversations(byVideo, byId) }
-                val speech = remember { AppleSpeech() }
+                val speech = remember { AppleSpeech(allowAutoRead = true) }
                 Column(Modifier.fillMaxSize()) {
                     val warning = failure ?: flow.error
                     if (warning != null) Text(warning, Modifier.padding(BiliScriptTheme.pageGutter), color = BiliScriptTheme.colors.danger)

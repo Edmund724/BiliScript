@@ -148,7 +148,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         palette = appearance.palette,
                         scale = appearance.scale,
                         readingFont = AppleReadingFont.activeFamily,
-                        speech = remember(session) { AppleSpeech() },
+                        speech = remember(session) { AppleSpeech(allowAutoRead = archive != null) },
                         boundaries = ::appleStreamBoundaries,
                         copy = { UIPasteboard.generalPasteboard.string = it },
                         retained = page,

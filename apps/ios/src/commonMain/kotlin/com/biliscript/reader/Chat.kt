@@ -100,6 +100,7 @@ internal fun ChatState.Chat(
 ) {
     val jumpToTime: (Double) -> Unit = openVideo ?: { jump(track.indexAt(it)) }
     val speech = LocalSpeech.current
+    AutoReadReplies(speech, completedReplies, voice = null)
     DisposableEffect(speech, track) {
         onDispose {
             if (speech?.active != "quote") speech?.stop()
@@ -145,6 +146,7 @@ internal fun ChatState.Chat(
         imageDecoder = LocalAttachmentPicker.current?.decode,
         listState = scroll,
         unconfigured = setup,
+        autoReadMenu = speech?.autoReadMenu(),
         activeSpeechId = speech?.active,
         onRead = speech?.let { it::toggle }
     )
