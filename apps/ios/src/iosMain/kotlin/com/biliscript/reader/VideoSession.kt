@@ -141,6 +141,7 @@ internal class VideoFlow(
     var deleting by mutableStateOf(false)
         private set
     val tasks = if (archive == null) null else (entry as? TaskEntry)?.taskHost()
+    val switch = VideoSwitch()
     private val drafts = ReaderDrafts()
     private var requestedTrack: String? = null
     private var request: Job? = null
@@ -201,29 +202,41 @@ internal class VideoFlow(
 
     private fun load(link: String?, destination: VideoOpenMode?, track: String?) {
         val permit = link?.let { account?.videoSession() }
-        if (session?.matches(link, permit) == false) close()
-        val current = session ?: VideoSession(link, scope, drafts, permit).also { session = it }
-        refreshModel()
-        pending = null
-        requestedTrack = track
+        val previous = session?.takeUnless { it.matches(link, permit) }
+        if (previous != null && (previous.page == null || destination == null)) close()
         error = null
         loading = true
-        request = scope.launch {
+        request = scope.launch(start = CoroutineStart.LAZY) {
+            val operation = coroutineContext.job
             try {
+                if (previous?.page != null && destination != null) {
+                    replace(previous, link, permit, destination, track) { request === operation }
+                    return@launch
+                }
+                val current = session ?: VideoSession(link, scope, drafts, permit).also { session = it }
+                refreshModel()
+                pending = null
+                requestedTrack = track
                 val clip = current.prepare(archive)
-                if (session === current && destination != null) present(destination, clip)
+                if (request === operation && destination != null) present(destination, clip)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SubtitleUnavailable) {
-                if (session !== current) return@launch
-                if (destination != null && archive != null) pending = PendingSubtitle(destination, e)
+                if (request !== operation) return@launch
+                if (session?.page == null && destination != null && archive != null) {
+                    pending = PendingSubtitle(destination, e)
+                }
                 error = e.message
             } catch (_: Exception) {
-                if (session === current) error = "无法读取视频，请检查链接和网络后重试。"
+                if (request === operation) error = "无法读取视频，请检查链接和网络后重试。"
             } finally {
-                if (session === current) loading = false
+                if (request === operation) {
+                    request = null
+                    loading = false
+                }
             }
         }
+        request?.start()
     }
 
     fun transcribe(service: ChatModel) {
@@ -280,29 +293,47 @@ internal class VideoFlow(
         val video = checkNotNull(previous.video)
         // 选集参数来自 worker 的当前快照，包含番剧和课程的内部单集标识。
         require(page in video.pages && page.input.isNotBlank())
-        if (loading || !reading || page.pageIndex == video.pageIndex) return
-        val next = VideoSession(page.input, scope, drafts, account?.videoSession())
+        if (loading || deleting || !reading || page.pageIndex == video.pageIndex) return
+        replace(previous, page.input, account?.videoSession(), VideoOpenMode.READER, null) {
+            reading && !loading && !deleting
+        }
+    }
+
+    private suspend fun replace(
+        previous: VideoSession, link: String?, permit: BiliRequestSession?, destination: VideoOpenMode,
+        track: String?, current: () -> Boolean
+    ) {
+        val next = VideoSession(link, scope, drafts, permit)
         try {
             var retry: SubtitleUnavailable? = null
-            val target = try {
-                next.prepare(archive)
-            } catch (e: SubtitleUnavailable) {
-                val access = e.access(loggedIn = account?.videoSession() != null)
-                if (archive == null || !(access.offerRecognition || access.showLoginAction || access.retryFetch)) throw e
-                retry = e
-                null
-            }
-            currentCoroutineContext().ensureActive()
-            if (session !== previous || !reading) return
-            next.reloadServices()
-            if (target != null) next.enter(target, archive, track = null)
-            session = next
-            previous.close()
-            requestedTrack = null
-            if (retry != null) {
-                pending = PendingSubtitle(VideoOpenMode.READER, retry)
-                error = retry.message
-                reading = false
+            switch.open(
+                checkNotNull(previous.page), destination,
+                current = {
+                    session === previous && current() && (link == null || permit === account?.videoSession())
+                },
+                prepare = {
+                    try {
+                        next.prepare(archive)
+                    } catch (e: SubtitleUnavailable) {
+                        val access = e.access(loggedIn = permit != null)
+                        if (archive == null || !(access.offerRecognition || access.showLoginAction || access.retryFetch)) throw e
+                        retry = e
+                        null
+                    }
+                }
+            ) { target ->
+                if (target != null && destination != VideoOpenMode.READER) {
+                    present(destination, target)
+                } else {
+                    next.reloadServices()
+                    if (target != null) next.enter(target, archive, track)
+                    session = next
+                    previous.close()
+                    requestedTrack = track
+                    pending = retry?.let { PendingSubtitle(destination, it) }
+                    error = retry?.message
+                    reading = target != null
+                }
             }
         } finally {
             if (session !== next) next.close()
@@ -357,8 +388,13 @@ internal class VideoFlow(
     fun cancel() {
         when {
             progress != null -> session?.reader?.stop()
-            loading || session?.page == null -> close()
+            session?.page == null -> close()
             else -> {
+                if (loading) {
+                    request?.cancel()
+                    request = null
+                    loading = false
+                }
                 pending = null
                 error = null
             }

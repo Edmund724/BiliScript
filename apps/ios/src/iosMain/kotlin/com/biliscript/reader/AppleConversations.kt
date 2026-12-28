@@ -82,8 +82,8 @@ internal fun AppleConversations(
         val item = clips[thread.clip] ?: return
         val current = flow.session?.page
         val active = current?.let { it.chats[it.tracks[it.active].code] }
-        if (current != null && active?.generating == true &&
-            (current.video.clipKey != thread.clip || active.track.code != thread.track)) {
+        if (current?.video?.clipKey == thread.clip && active?.generating == true &&
+            active.track.code != thread.track) {
             notice("另一个视频任务仍在进行，请完成或停止后再切换对话。")
             return
         }
@@ -123,7 +123,8 @@ internal fun AppleConversations(
         },
         modifier = modifier,
         handleBack = { enabled, close -> AppleBack(enabled, close) },
-        historyBusy = chats?.listing == true || chats?.changing == true || results?.loading == true || flow.deleting,
+        historyBusy = chats?.listing == true || chats?.changing == true || results?.loading == true ||
+            flow.loading || flow.deleting,
         historyError = problem ?: archive.error ?: chats?.error ?: flow.error.takeIf { page != null },
         itemActions = { item ->
             byVideo[item.id]?.let { record ->
