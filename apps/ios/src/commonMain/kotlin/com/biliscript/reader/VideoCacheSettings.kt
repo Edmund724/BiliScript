@@ -89,8 +89,9 @@ internal fun VideoCacheSettings(
         onClearDerivedCache = { applyChange(cache::clearVideoCache) }
     ) {
         if (options != null) {
-            val limit = usage?.limit
-            if (cache is TranscriptionCacheLimit && limit != null) {
+            if (cache is TranscriptionCacheLimit) {
+                // 首次读取结束后一起展示两行，避免用户点按时视频缓存上限挤走普通对话上限。
+                val limit = usage?.limit ?: return@StorageCachePanel
                 val choices = listOf(0) + options.videoCacheMb
                 val selected = choices.firstOrNull { it * MIB == limit }
                 if (selected != null) {

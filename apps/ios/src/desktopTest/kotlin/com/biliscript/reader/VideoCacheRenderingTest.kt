@@ -19,11 +19,14 @@ import org.junit.Test
 
 @OptIn(ExperimentalTestApi::class)
 class VideoCacheRenderingTest {
-    private class Parts(bytes: Long) : VideoCachePort, TranscriptionCacheLimit {
+    private class Parts(bytes: Long, private val limitReady: CompletableDeferred<Unit>? = null) : VideoCachePort, TranscriptionCacheLimit {
         val size = AtomicLong(bytes)
         val limit = AtomicLong()
         var accept = true
-        override fun videoCacheLimitBytes() = limit.get()
+        override fun videoCacheLimitBytes(): Long {
+            limitReady?.let { runBlocking { it.await() } }
+            return limit.get()
+        }
         override fun setVideoCacheLimitBytes(bytes: Long): Boolean {
             if (!accept) return false
             limit.set(bytes)
@@ -92,6 +95,7 @@ class VideoCacheRenderingTest {
                     }) { "$it B" }
                 }
             }
+            waitUntil { onAllNodesWithText("50 MB").fetchSemanticsNodes().isNotEmpty() }
             val picker = onNodeWithTag("settings_chat_history")
             picker.assertTextContains("普通对话保留上限").assertTextContains("不限").performClick()
             onNodeWithText("20 条").performClick()
@@ -108,6 +112,37 @@ class VideoCacheRenderingTest {
             picker.assertTextContains("不限")
             runOnIdle { assertEquals(listOf(50, 0), changes) }
             assertEquals(50L * 1024 * 1024, cache.limit.get())
+            assertFalse(cache.clearing.isCompleted)
+        }
+    }
+
+    @Test fun historyNeverTakesTheVideoLimitPositionAndRemainsAvailableOnReadFailure() {
+        val options = options()
+        runDesktopComposeUiTest(width = 360, height = 780) {
+            val limitReady = CompletableDeferred<Unit>()
+            val cache = Parts(128, limitReady).apply { limit.set(-1) }
+            var current by mutableIntStateOf(0)
+            try {
+                setContent {
+                    SampleTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, 130) {
+                        VideoCacheSettings(cache, false, options, historyLimit = { choices ->
+                            OrdinaryHistoryLimit(choices, current) { current = it }
+                        }) { "$it B" }
+                    }
+                }
+                onNodeWithTag("settings_cache_bytes").assertTextEquals("…")
+                onNodeWithTag("settings_chat_history").assertDoesNotExist()
+            } finally {
+                limitReady.complete(Unit)
+            }
+            waitUntil { onAllNodesWithText("128 B").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("无法读取缓存上限，请重新打开设置。").assertIsDisplayed()
+            val history = onNodeWithTag("settings_chat_history")
+            history.assertIsEnabled().assertTextContains("不限").performClick()
+            onNodeWithText("20 条").performClick()
+            onNodeWithText("确认设置").performClick()
+            history.assertTextContains("20 条")
+            assertEquals(-1L, cache.limit.get())
             assertFalse(cache.clearing.isCompleted)
         }
     }
