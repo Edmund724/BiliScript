@@ -3,6 +3,7 @@ import Foundation
 
 extension AppleBridge: ConfigurationEntry {
     func configurationVault() -> ConfigurationVault { DeviceConfigurationVault() }
+    func credentialReceiver() -> CredentialReceiver? { DeviceCredentialReceiver.generate() }
 }
 
 private extension ModelProfiles {
