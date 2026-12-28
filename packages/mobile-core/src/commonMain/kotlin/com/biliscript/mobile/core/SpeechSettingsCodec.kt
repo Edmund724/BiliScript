@@ -64,7 +64,8 @@ internal fun decodeSpeechProvider(
         quota = preset.optRawString("quota").orEmpty(),
         hasKey = row.optBooleanOrFalse("hasKey"),
         uploadNotice = uploadNotice,
-        normalizeNumbers = row.optBooleanOrFalse("normalizeNumbers")
+        normalizeNumbers = row.optBooleanOrFalse("normalizeNumbers"),
+        desktopOnly = row.optBooleanOrFalse("desktopOnly")
     )
 }
 

@@ -1,6 +1,6 @@
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
-  TTS_PRESETS, ttsVoiceLabel, validateTtsProvider,
+  isLoopbackTtsUrl, TTS_PRESETS, ttsVoiceLabel, validateTtsProvider,
   type TtsKind, type TtsPreset, type TtsProvider
 } from "@biliscript/core/shared/tts";
 import { state } from "@biliscript/reader/state/page-state";
@@ -27,10 +27,23 @@ export interface TtsEditorHandle {
   dispose(): void;
 }
 
-function presetOf(kind: TtsKind): TtsPreset {
-  const preset = TTS_PRESETS.find(item => item.kind === kind);
+function presetKey(preset: TtsPreset): string {
+  return preset.id ?? preset.kind;
+}
+
+function presetByKey(key: string): TtsPreset {
+  const preset = TTS_PRESETS.find(item => presetKey(item) === key);
   if (!preset) throw new Error("未知朗读平台预设");
   return preset;
+}
+
+function initialPresetKey(editing?: TtsProvider): string {
+  if (!editing) return TTS_PRESETS[0] ? presetKey(TTS_PRESETS[0]) : "mimo";
+  if (editing.kind === "openai" && isLoopbackTtsUrl(editing.baseUrl)) {
+    const local = TTS_PRESETS.find(item => item.kind === "openai" && item.desktopOnly);
+    if (local) return presetKey(local);
+  }
+  return editing.kind;
 }
 
 function voicePairs(preset: TtsPreset, selected: string): Array<[string, string]> {
@@ -43,7 +56,8 @@ function voicePairs(preset: TtsPreset, selected: string): Array<[string, string]
 export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
   const editing = options.editing;
   const title = editing ? "编辑朗读平台" : "添加朗读平台";
-  let presetKind: TtsKind = editing?.kind ?? TTS_PRESETS[0]?.kind ?? "mimo";
+  let selectedPresetKey = initialPresetKey(editing);
+  let presetKind: TtsKind = presetByKey(selectedPresetKey).kind;
   const providerId = editing?.id ?? crypto.randomUUID();
   let disposed = false;
   let busyAction: "save" | "delete" | null = null;
@@ -186,10 +200,10 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
 
   setSelectOptions(
     presetSelect,
-    TTS_PRESETS.map(preset => [preset.kind, preset.name, preset.kind] as const),
-    presetKind
+    TTS_PRESETS.map(preset => [presetKey(preset), preset.name, preset.kind] as const),
+    selectedPresetKey
   );
-  const initialPreset = presetOf(presetKind);
+  const initialPreset = presetByKey(selectedPresetKey);
   const initialVoice = editing?.voice ?? initialPreset.voice;
   setSelectOptions(voiceSelect, voicePairs(initialPreset, initialVoice), initialVoice);
   initCustomSelect(presetSelect, "custom-select-wrapper provider-editor-preset-wrapper");
@@ -212,7 +226,9 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       options.current.saved.includes(editing.id) &&
       endpointInput.value.trim() === editing.baseUrl
     );
+    const loopback = presetKind === "openai" && isLoopbackTtsUrl(endpointInput.value);
     keyInput.placeholder = unchanged ? "已保存，留空保留"
+      : loopback ? "本地服务可留空"
       : presetKind === "openai" ? "按需填写"
       : presetKind === "azure" ? "填写语音资源密钥"
       : presetKind === "sambert" ? "可复用百炼北京 Key"
@@ -220,11 +236,12 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       : "可复用官方 AI Key";
   }
 
-  function applyKind(
-    nextKind: TtsKind,
+  function applyPreset(
+    nextKey: string,
     initial?: { name: string; baseUrl: string; model: string; voice: string; normalizeNumbers?: boolean }
   ): void {
-    const preset = presetOf(nextKind);
+    const preset = presetByKey(nextKey);
+    selectedPresetKey = presetKey(preset);
     presetKind = preset.kind;
     presetField.hidden = Boolean(editing);
     endpointField.hidden = presetKind === "gemini" || presetKind === "mimo";
@@ -253,7 +270,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     syncKeyPlaceholder();
   }
 
-  applyKind(presetKind, editing ? {
+  applyPreset(selectedPresetKey, editing ? {
     name: editing.name,
     baseUrl: editing.baseUrl,
     model: editing.model,
@@ -302,7 +319,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
   }
 
   function buildDraft(): TtsDraft {
-    const preset = presetOf(presetKind);
+    const preset = presetByKey(selectedPresetKey);
     const baseUrl = presetKind === "gemini" || presetKind === "mimo"
       ? preset.baseUrl
       : endpointInput.value.trim();
@@ -486,8 +503,8 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
   presetSelect.addEventListener("change", () => {
     if (busyAction) return;
     setStatus("");
-    const nextKind = TTS_PRESETS.find(preset => preset.kind === presetSelect.value)?.kind;
-    if (nextKind) applyKind(nextKind);
+    const nextPreset = TTS_PRESETS.find(preset => presetKey(preset) === presetSelect.value);
+    if (nextPreset) applyPreset(presetKey(nextPreset));
   });
 
   endpointInput.addEventListener("input", syncKeyPlaceholder);

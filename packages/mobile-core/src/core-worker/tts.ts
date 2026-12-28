@@ -1,6 +1,6 @@
 import {
-  TTS_PRESETS, buildTtsRequest, decodeTtsAudio, normalizeTtsSettings, resolveTtsCredential, splitTtsText,
-  ttsError, validateTtsProvider, type TtsCredentialSources, type TtsProvider, type TtsSettings
+  TTS_PRESETS, buildTtsRequest, decodeTtsAudio, isLoopbackTtsUrl, normalizeTtsSettings, resolveTtsCredential,
+  splitTtsText, ttsError, validateTtsProvider, type TtsCredentialSources, type TtsProvider, type TtsSettings
 } from "@biliscript/core/shared/tts";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
@@ -11,6 +11,12 @@ import { describeProvider, diagnosticHttp } from "./diagnostics";
 
 const STORAGE = "androidSpeech";
 const MAX_BYTES = 16 * 1024 * 1024;
+const MOBILE_TTS_PRESETS = TTS_PRESETS.filter(preset => !preset.desktopOnly);
+const DESKTOP_ONLY_ERROR = "此配置仅桌面扩展可用";
+
+function isDesktopOnlyProvider(provider: TtsProvider): boolean {
+  return provider.kind === "openai" && isLoopbackTtsUrl(provider.baseUrl);
+}
 declare function __sambert(request: string): Promise<Uint8Array>;
 declare function __speechAudio(bytes: Uint8Array): void;
 declare const __speechMeta: ((meta: string) => void) | undefined;
@@ -61,7 +67,10 @@ export async function speechSettings(storage: StoragePort, edit: Edit) {
     } catch (e) {
       return { error: (e as Error).message };
     }
-    if (p.kind === "openai" && !p.baseUrl.startsWith("https://")) return { error: "请输入 HTTPS 语音合成地址。" };
+    if (p.kind === "openai") {
+      if (isLoopbackTtsUrl(p.baseUrl)) return { error: DESKTOP_ONLY_ERROR };
+      if (!p.baseUrl.startsWith("https://")) return { error: "请输入 HTTPS 语音合成地址。" };
+    }
     if (old && (p.kind !== old.kind || p.baseUrl !== old.baseUrl)) delete saved.keys[p.id];
     if (edit.apiKey?.trim()) saved.keys[p.id] = edit.apiKey.trim();
     if (p.kind !== "openai" && !credential(p, saved, sources)) {
@@ -75,21 +84,39 @@ export async function speechSettings(storage: StoragePort, edit: Edit) {
     delete saved.keys[edit.remove];
     if (saved.activeId === edit.remove) saved.activeId = "";
   }
-  if (edit.activeId !== undefined) saved.activeId = edit.activeId;
+  if (edit.activeId !== undefined) {
+    if (edit.activeId && saved.providers.some(row => row.id === edit.activeId && isDesktopOnlyProvider(row))) {
+      return { error: DESKTOP_ONLY_ERROR };
+    }
+    saved.activeId = edit.activeId;
+  }
   if (edit.rate !== undefined) saved.rate = edit.rate;
   if (edit.voice !== undefined) saved.voice = edit.voice;
   if (edit.volume !== undefined) saved.volume = Math.max(0, Math.min(1, edit.volume));
   const settings = normalizeTtsSettings(saved);
   if (Object.keys(edit).length) await storage.set("local", STORAGE, { ...settings, volume: saved.volume, keys: saved.keys });
-  return { ...settings, volume: saved.volume, presets: TTS_PRESETS,
-    providers: settings.providers.map(row => ({ ...row, hasKey: Boolean(credential(row, saved, sources)) })) };
+  const active = settings.providers.find(row => row.id === settings.activeId);
+  return {
+    ...settings,
+    activeId: active && isDesktopOnlyProvider(active) ? "" : settings.activeId,
+    volume: saved.volume,
+    presets: MOBILE_TTS_PRESETS,
+    providers: settings.providers.map(row => ({
+      ...row,
+      hasKey: Boolean(credential(row, saved, sources)),
+      ...(isDesktopOnlyProvider(row) ? { desktopOnly: true } : {})
+    }))
+  };
 }
 
 export async function prepareSpeech(storage: StoragePort, text: string) {
   const saved = await load(storage);
   const p = saved.providers.find(row => row.id === saved.activeId);
+  if (!p || isDesktopOnlyProvider(p)) {
+    return { id: "", rate: saved.rate, volume: saved.volume, voice: saved.voice, chunks: [] };
+  }
   return { id: saved.activeId, rate: saved.rate, volume: saved.volume, voice: saved.voice,
-    chunks: p ? splitTtsText(text, p.kind, { normalizeNumbers: p.normalizeNumbers === true }) : [] };
+    chunks: splitTtsText(text, p.kind, { normalizeNumbers: p.normalizeNumbers === true }) };
 }
 
 async function synthesize(
@@ -141,7 +168,9 @@ export async function synthesizeSpeech(
 ) {
   const saved = await load(storage);
   const provider = saved.providers.find(p => p.id === id);
-  if (!provider || saved.activeId !== id) return "朗读平台已变更，请重新朗读。";
+  if (!provider) return "朗读平台已变更，请重新朗读。";
+  if (isDesktopOnlyProvider(provider)) return DESKTOP_ONLY_ERROR;
+  if (saved.activeId !== id) return "朗读平台已变更，请重新朗读。";
   const key = credential(provider, saved, await credentialSources(storage));
   if (!key && provider.kind !== "openai") return "请在语音合成设置中填写 API Key。";
   return synthesize(http, provider, key, text, rate ?? saved.rate);
@@ -170,8 +199,11 @@ export async function previewSpeechDraft(
   } catch (e) {
     return (e as Error).message;
   }
-  if (provider.kind === "openai" && !provider.baseUrl.startsWith("https://")) {
-    return "请输入 HTTPS 语音合成地址。";
+  if (provider.kind === "openai") {
+    if (isLoopbackTtsUrl(provider.baseUrl)) return DESKTOP_ONLY_ERROR;
+    if (!provider.baseUrl.startsWith("https://")) {
+      return "请输入 HTTPS 语音合成地址。";
+    }
   }
   const [saved, sources] = await Promise.all([load(storage), credentialSources(storage)]);
   const old = saved.providers.find(row => row.id === provider.id);

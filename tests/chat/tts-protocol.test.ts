@@ -3,8 +3,8 @@ import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { BAILIAN_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import {
   TTS_PRESETS, buildTtsRequest, cleanTtsText, clampOpenAiTtsSpeed, decodeTtsAudio,
-  normalizeTtsSettings, normalizeTtsText, resolveTtsCredential, resolveTtsUrl,
-  splitTtsText, ttsPlaybackRate, type TtsCredentialSource, type TtsKind, type TtsProvider
+  isLoopbackTtsUrl, normalizeTtsSettings, normalizeTtsText, resolveTtsCredential, resolveTtsUrl,
+  splitTtsText, ttsPlaybackRate, validateTtsProvider, type TtsCredentialSource, type TtsKind, type TtsProvider
 } from "@biliscript/core/shared/tts";
 
 function provider(kind: TtsKind): TtsProvider {
@@ -57,6 +57,54 @@ describe("跨端语音合成协议", () => {
     expect(buildTtsRequest(p, "", sample, "").headers).not.toHaveProperty("Authorization");
     expect(() => resolveTtsUrl({ ...p, baseUrl: "https://key@example.org/audio/speech" })).toThrow();
     expect(() => decodeTtsAudio("audio", encode({ error: "quota" }))).toThrow("有效音频");
+  });
+
+  it("仅允许 127.0.0.1 / localhost / [::1] 的本机回环 HTTP，且空密钥不附带 Authorization", () => {
+    const p = provider("openai");
+    const allowed = [
+      "http://127.0.0.1:8000/v1/audio/speech",
+      "http://localhost:8000/v1/audio/speech",
+      "http://[::1]:8000/v1/audio/speech"
+    ];
+    for (const baseUrl of allowed) {
+      expect(isLoopbackTtsUrl(baseUrl)).toBe(true);
+      expect(resolveTtsUrl({ ...p, baseUrl })).toBe(baseUrl);
+      const noKey = buildTtsRequest({ ...p, baseUrl }, "", sample, "");
+      expect(noKey.headers).not.toHaveProperty("Authorization");
+      const withKey = buildTtsRequest({ ...p, baseUrl }, "local-token", sample, "");
+      expect(withKey.headers.Authorization).toBe("Bearer local-token");
+    }
+
+    const rejected = [
+      "http://example.com/v1/audio/speech",
+      "http://192.168.1.10:8000/v1/audio/speech",
+      "http://10.0.0.1:8000/v1/audio/speech",
+      "http://172.16.0.1:8000/v1/audio/speech",
+      "http://0.0.0.0:8000/v1/audio/speech",
+      "http://127.0.0.2:8000/v1/audio/speech",
+      "http://localhost.evil.com/v1/audio/speech",
+      "http://127.0.0.1:8000/",
+      "http://user@127.0.0.1:8000/v1/audio/speech",
+      "http://127.0.0.1:8000/v1/audio/speech?key=1",
+      "http://127.0.0.1:8000/v1/audio/speech#frag"
+    ];
+    for (const baseUrl of rejected) {
+      expect(isLoopbackTtsUrl(baseUrl)).toBe(false);
+      expect(() => resolveTtsUrl({ ...p, baseUrl })).toThrow();
+    }
+    expect(isLoopbackTtsUrl("https://127.0.0.1:8000/v1/audio/speech")).toBe(false);
+  });
+
+  it("OmniVoice 预设标记为仅桌面扩展可用，复用 openai 并默认启用数字口语化", () => {
+    const preset = TTS_PRESETS.find(item => item.id === "openai-omnivoice");
+    expect(preset).toMatchObject({
+      kind: "openai",
+      name: "本地 TTS（OmniVoice / OpenAI 兼容）",
+      normalizeNumbers: true,
+      desktopOnly: true
+    });
+    expect(isLoopbackTtsUrl(preset!.baseUrl)).toBe(true);
+    expect(() => validateTtsProvider({ ...preset!, id: "local-omni" })).not.toThrow();
   });
 
   it("配置只保留平台元数据，拒绝将官方密钥发往替换后的主机", () => {

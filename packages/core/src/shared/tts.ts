@@ -26,10 +26,12 @@ export interface TtsSettings {
 }
 
 export interface TtsPreset extends Omit<TtsProvider, "id"> {
+  id?: string;
   quota: string;
   voices: readonly string[];
   voiceLabels?: Readonly<Record<string, string>>;
   keyUrl: string;
+  desktopOnly?: boolean;
 }
 
 export interface TtsCredentialSource {
@@ -76,8 +78,35 @@ export const TTS_PRESETS: readonly TtsPreset[] = [
     kind: "openai", name: "自定义（OpenAI 兼容）", baseUrl: "https://api.openai.com/v1/audio/speech",
     model: "tts-1", voice: "alloy", voices: [],
     quota: "费用和文本处理方式由所填平台决定", keyUrl: ""
+  },
+  {
+    id: "openai-omnivoice",
+    kind: "openai",
+    name: "本地 TTS（OmniVoice / OpenAI 兼容）",
+    baseUrl: "http://127.0.0.1:8000/v1/audio/speech",
+    model: "omnivoice",
+    voice: "default",
+    voices: [],
+    normalizeNumbers: true,
+    desktopOnly: true,
+    quota: "仅桌面扩展可用，需在本机运行 OmniVoice 或兼容服务；费用与隐私由本机服务决定",
+    keyUrl: ""
   }
 ];
+
+const LOOPBACK_TTS_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+export function isLoopbackTtsUrl(value: string): boolean {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "http:" &&
+      LOOPBACK_TTS_HOSTS.has(url.hostname) &&
+      !url.username && !url.password && !url.search && !url.hash &&
+      url.pathname !== "/";
+  } catch {
+    return false;
+  }
+}
 
 function clean(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -127,8 +156,8 @@ export function resolveTtsUrl(p: TtsProvider): string {
     } catch {
       throw new Error("请填写完整的语音合成接口地址，包含 /audio/speech 路径。");
     }
-    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if ((url.protocol !== "https:" && !(local && url.protocol === "http:")) ||
+    if (isLoopbackTtsUrl(value)) return url.href;
+    if (url.protocol !== "https:" ||
         url.username || url.password || url.search || url.hash || url.pathname === "/") {
       throw new Error("请填写不含凭据和查询参数的 HTTPS 语音合成接口地址，仅本机允许 HTTP。");
     }

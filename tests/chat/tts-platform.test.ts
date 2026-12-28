@@ -387,4 +387,60 @@ describe("语音平台授权边界", () => {
     await sendSettings({ voice: "other-system-voice" });
     await vi.waitFor(() => expect(replies2).toContainEqual({ type: "cancel" }));
   });
+
+  it("桌面扩展支持 OmniVoice 本地回环预设免密朗读并默认规范数字，拒绝非回环 HTTP", async () => {
+    setup();
+    const omniPreset = TTS_PRESETS.find(p => p.id === "openai-omnivoice")!;
+    const omni: TtsProvider = {
+      id: "local-omni",
+      kind: omniPreset.kind,
+      name: omniPreset.name,
+      baseUrl: omniPreset.baseUrl,
+      model: omniPreset.model,
+      voice: omniPreset.voice,
+      normalizeNumbers: omniPreset.normalizeNumbers
+    };
+    await expect(updateTtsSettings({
+      action: "save",
+      draft: { provider: { ...omni, baseUrl: "http://192.168.1.10:8000/v1/audio/speech" }, apiKey: "" }
+    })).rejects.toThrow("HTTPS");
+
+    await updateTtsSettings({ action: "save", draft: { provider: omni, apiKey: "" } });
+    await updateTtsSettings({ action: "settings", activeId: omni.id, rate: 1 });
+    const playback = await getTtsPlayback();
+    expect(playback).toMatchObject({ cloud: true });
+    expect(await resolveTtsKey({ provider: omni, apiKey: "" })).toBe("");
+
+    const mp3 = new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const calls: Array<{ url: string; headers: Record<string, string>; body: { input: string } }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options: RequestInit) => {
+      calls.push({
+        url,
+        headers: options.headers as Record<string, string>,
+        body: JSON.parse(String(options.body))
+      });
+      return new Response(mp3, { status: 200 });
+    }));
+
+    let receive!: (raw: unknown) => void;
+    const done = new Promise<void>((resolve, reject) => {
+      attachTtsPort({
+        name: TTS_PORT,
+        postMessage: (msg: TtsReply) => {
+          if (msg.type === "audio") receive({ action: "next" });
+          else if (msg.type === "end") resolve();
+          else if (msg.type === "error") reject(new Error(msg.error));
+        },
+        onMessage: { addListener(listener) { receive = listener; }, removeListener() {} },
+        onDisconnect: { addListener() {}, removeListener() {} }, disconnect() {}
+      });
+    });
+    receive({ action: "speak", text: "2026年 12.5%", providerId: playback.providerId });
+    await done;
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(omni.baseUrl);
+    expect(calls[0]!.headers).not.toHaveProperty("Authorization");
+    expect(calls[0]!.body.input).toBe("二零二六年 百分之十二点五");
+  });
 });

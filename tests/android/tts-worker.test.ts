@@ -207,4 +207,63 @@ describe("Android 朗读凭据来源", () => {
     expect(geminiApp.requests[0]!.body).not.toContain('"speed"');
     expect(geminiApp.metaCalls[0]).toEqual({ speedApplied: false });
   });
+
+  it("预设列表过滤 desktopOnly 项，拒绝保存或试听本地回环及非回环 HTTP 地址", async () => {
+    const app = worker();
+    const state = speechState(await speechSettings(app.storage, {}));
+    expect(state.presets.some(p => p.desktopOnly)).toBe(false);
+    expect(state.presets.some(p => p.name.includes("OmniVoice"))).toBe(false);
+
+    const omni = TTS_PRESETS.find(p => p.id === "openai-omnivoice")!;
+    const draft: TtsProvider = { ...omni, id: "" };
+    expect(await speechSettings(app.storage, { provider: draft })).toEqual({ error: "此配置仅桌面扩展可用" });
+    expect(await previewSpeechDraft(app.storage, app.http, { provider: draft }, "试听")).toBe("此配置仅桌面扩展可用");
+
+    const lan: TtsProvider = { ...draft, baseUrl: "http://192.168.1.10:8000/v1/audio/speech" };
+    const pub: TtsProvider = { ...draft, baseUrl: "http://example.com/v1/audio/speech" };
+    expect(await speechSettings(app.storage, { provider: lan })).toHaveProperty("error");
+    expect(await speechSettings(app.storage, { provider: pub })).toHaveProperty("error");
+    expect(app.requests).toHaveLength(0);
+  });
+
+  it("导入包含本地回环 TTS 的配置时不崩溃，标记 desktopOnly、阻止启用和合成，其余平台正常", async () => {
+    const app = worker();
+    const omni = TTS_PRESETS.find(p => p.id === "openai-omnivoice")!;
+    const gemini = TTS_PRESETS.find(p => p.kind === "gemini")!;
+    await app.storage.set("local", "androidSpeech", {
+      providers: [
+        {
+          id: "local-1", kind: "openai", name: omni.name, baseUrl: omni.baseUrl,
+          model: omni.model, voice: omni.voice, normalizeNumbers: true
+        },
+        {
+          id: "gemini-1", kind: "gemini", name: gemini.name, baseUrl: gemini.baseUrl,
+          model: gemini.model, voice: gemini.voice
+        }
+      ],
+      activeId: "local-1",
+      rate: 1,
+      volume: 1,
+      keys: { "gemini-1": "direct-key" }
+    });
+
+    const state = speechState(await speechSettings(app.storage, {}));
+    expect(state.activeId).toBe("");
+    expect(state.providers).toHaveLength(2);
+    expect(state.providers[0]).toMatchObject({ id: "local-1", desktopOnly: true });
+    expect(state.providers[1]).toMatchObject({ id: "gemini-1", hasKey: true });
+    expect(state.providers[1]).not.toHaveProperty("desktopOnly");
+
+    expect(await prepareSpeech(app.storage, "测试")).toMatchObject({ id: "", chunks: [] });
+    expect(await speechSettings(app.storage, { activeId: "local-1" })).toEqual({ error: "此配置仅桌面扩展可用" });
+    expect(await synthesizeSpeech(app.storage, app.http, "local-1", "测试")).toBe("此配置仅桌面扩展可用");
+    expect(app.requests).toHaveLength(0);
+
+    await speechSettings(app.storage, { activeId: "gemini-1" });
+    expect(await synthesizeSpeech(app.storage, app.http, "gemini-1", "测试")).toBe("");
+    expect(app.requests).toHaveLength(1);
+
+    const removed = speechState(await speechSettings(app.storage, { remove: "local-1" }));
+    expect(removed.providers.map(p => p.id)).toEqual(["gemini-1"]);
+  });
 });

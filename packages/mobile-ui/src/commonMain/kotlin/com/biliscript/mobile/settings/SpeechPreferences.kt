@@ -40,7 +40,8 @@ internal data class SpeechProvider(
     val quota: String,
     val hasKey: Boolean,
     val uploadNotice: String = "朗读文字会发送给所选平台。开启自动朗读后，新回复也会自动发送，可能产生费用。",
-    val normalizeNumbers: Boolean = false
+    val normalizeNumbers: Boolean = false,
+    val desktopOnly: Boolean = false
 )
 
 @Immutable
@@ -139,7 +140,7 @@ internal fun SpeechPreferences(
         ) {
             SettingsPickerRow(
                 title = "默认朗读平台",
-                options = listOf(SettingsOption("", "系统语音")) + rows.map { row ->
+                options = listOf(SettingsOption("", "系统语音")) + rows.filterNot { it.desktopOnly }.map { row ->
                     SettingsOption(
                         value = row.id,
                         label = row.name,
@@ -235,7 +236,11 @@ private fun SpeechProviderRow(
     val name = row.name.ifBlank { row.id }
     val summary = listOfNotNull(
         row.voice.takeIf { it.isNotBlank() },
-        if (row.hasKey) "已配置密钥" else "未配置密钥"
+        when {
+            row.desktopOnly -> null
+            row.hasKey -> "已配置密钥"
+            else -> "未配置密钥"
+        }
     ).joinToString(" · ")
     var confirmDelete by remember(row.id) { mutableStateOf(false) }
 
@@ -244,12 +249,18 @@ private fun SpeechProviderRow(
         host = row.address,
         presetId = row.kind,
         summary = summary,
-        missingKey = !row.hasKey && row.kind != "openai",
+        missingKey = row.desktopOnly || (!row.hasKey && row.kind != "openai"),
         modifier = Modifier
             .testTag("tts_row_${row.id}")
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = "编辑 $name", onClick = onEdit),
         badge = {
-            if (isActive) {
+            if (row.desktopOnly) {
+                BiliStatusDot(
+                    label = "仅桌面扩展可用",
+                    tone = BiliStatusTone.WARN,
+                    modifier = Modifier.testTag("tts_desktop_only_${row.id}")
+                )
+            } else if (isActive) {
                 BiliStatusDot(
                     label = "使用中",
                     tone = BiliStatusTone.ACCENT,
