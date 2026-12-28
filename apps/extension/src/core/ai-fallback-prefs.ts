@@ -1,3 +1,4 @@
+import type { FailureKind } from "@biliscript/core/shared/fallback-policy";
 import { normalizeBaseUrl } from "@biliscript/core/settings/presets";
 import { isRecord } from "@biliscript/core/shared/record";
 import { buildModelOptionValue } from "@biliscript/core/shared/selected-provider";
@@ -10,7 +11,15 @@ export interface AiFallbackTarget {
   baseUrl: string;
 }
 
+export const AI_COOLDOWNS_KEY = "aiModelCooldowns";
+export type AiCooldownMap = Record<string, { failure: FailureKind; cooldownUntil: number; level: number }>;
+
+export function aiCooldownKey({ providerId, baseUrl, model }: AiFallbackTarget): string {
+  return JSON.stringify([providerId, normalizeBaseUrl(baseUrl), model]);
+}
+
 export interface AiFallbackPrefs {
+  expanded?: boolean;
   enabled: boolean;
   targets: AiFallbackTarget[];
 }
@@ -42,7 +51,7 @@ export function normalizeAiFallbackPrefs(value: unknown): AiFallbackPrefs {
     seen.add(key);
     targets.push({ providerId, model, baseUrl });
   }
-  return { enabled: value.enabled === true, targets };
+  return { enabled: value.enabled === true, ...(value.expanded === true ? { expanded: true } : {}), targets };
 }
 
 export async function loadAiFallbackPrefs(): Promise<AiFallbackPrefs> {

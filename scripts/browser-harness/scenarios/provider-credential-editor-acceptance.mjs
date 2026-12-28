@@ -185,7 +185,7 @@ function fulfilled(payload, headers = jsonHeaders(), status = 200) {
 let searchRunId = 0;
 let searchRound = 0;
 let toolCallBudget = 0;
-let limitNextCompletion = false;
+const completionFailures = [];
 
 function openAiSse(content) {
   return [
@@ -390,9 +390,10 @@ function installOffscreenFixtures(cdp) {
           try { body = JSON.parse(params.request.postData || "{}"); } catch {}
           const fixture = completionFixture(body);
           requestLog.push({ kind: "completion", url, model: body?.model || "", promptKind: fixture.kind, stream: body?.stream !== false, hasTools: Array.isArray(body?.tools) && body.tools.length > 0, at: Date.now() });
-          if (limitNextCompletion) {
-            limitNextCompletion = false;
-            await cdp.send("Fetch.fulfillRequest", { requestId, responseCode: 429, body: "" });
+          const failure = completionFailures.shift();
+          if (failure) {
+            if (failure === "disconnect") await cdp.send("Fetch.failRequest", { requestId, errorReason: "ConnectionReset" });
+            else await cdp.send("Fetch.fulfillRequest", { requestId, responseCode: failure, body: "" });
             return;
           }
           await cdp.send("Fetch.fulfillRequest", {
@@ -1801,13 +1802,27 @@ async function verifyProviderFallback() {
     await closeEditorIfOpen(cdp);
     await closeSettings(cdp);
     const before = requestLog.length;
-    limitNextCompletion = true;
+    completionFailures.push(429);
     await fillField(cdp, "#biliscript-reading-chat-input", "请简短回答");
     await clickCenter(cdp, "#biliscript-reading-chat-send-btn");
     await waitFor("备用模型完成本轮回答", () => cdp.evaluate('document.querySelectorAll(".chat-msg-assistant .chat-msg-actions").length >= 2'));
     const models = requestLog.slice(before).filter(r => r.kind === "completion").map(r => r.model);
     check("HTTP 429 后首次请求切换且不重放", models.join(",") === [AI_ALPHA.models[0], second.models[0]].join(","), models);
     await shot(cdp, "fallback-answer.png");
+    const followup = requestLog.length;
+    await fillField(cdp, "#biliscript-reading-chat-input", "请继续");
+    await clickCenter(cdp, "#biliscript-reading-chat-send-btn");
+    await waitFor("冷却期间直接使用备用模型", () => cdp.evaluate('document.querySelectorAll(".chat-msg-assistant .chat-msg-actions").length >= 3'));
+    const skipped = requestLog.slice(followup).filter(r => r.kind === "completion").map(r => r.model);
+    check("首选模型冷却期间不重复请求", skipped.join(",") === second.models[0], skipped);
+    await seedLocal({ aiModelCooldowns: {} });
+    const recovery = requestLog.length;
+    completionFailures.push(504, "disconnect");
+    await fillField(cdp, "#biliscript-reading-chat-input", "请用一句话总结");
+    await clickCenter(cdp, "#biliscript-reading-chat-send-btn");
+    await waitFor("超时和断连后切换完成", () => cdp.evaluate('document.querySelectorAll(".chat-msg-assistant .chat-msg-actions").length >= 4'));
+    const retried = requestLog.slice(recovery).filter(r => r.kind === "completion").map(r => r.model);
+    check("504 后原模型重试一次，断连后切换", retried.join(",") === [AI_ALPHA.models[0], AI_ALPHA.models[0], second.models[0]].join(","), retried);
   } catch (error) {
     await failShot(page?.cdp, "fallback");
     throw error;

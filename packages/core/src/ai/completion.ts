@@ -1,3 +1,4 @@
+import { parseRetryAfterMs } from "../shared/fallback-policy.js";
 import { createLruCache } from "../shared/lru-cache.js";
 import { waitWithAbort } from "../shared/abort.js";
 import { escapeRegExp } from "../shared/escape-regexp.js";
@@ -333,7 +334,7 @@ export interface ChatCompletionInput {
   signal?: AbortSignal | null;
   thinkingLevel?: ThinkingLevelInput;
   retries?: number;
-  shouldRetryRateLimit?: () => Promise<boolean>;
+  retryPolicy?: (failure: Pick<RetryPayload, "kind" | "error"> & { retryAfterMs?: number }) => boolean | undefined;
   bindProviderTools?: (next: ProviderRequest) => Pick<ChatCompletionInput, "tools" | "nativeWebSearch" | "onNativeSearch">;
   probe?: boolean;
   maxTokens?: number | null;
@@ -379,7 +380,7 @@ export async function chatCompletion({
   signal,
   thinkingLevel,
   retries,
-  shouldRetryRateLimit,
+  retryPolicy,
   probe = false,
   maxTokens,
   temperature,
@@ -545,9 +546,7 @@ export async function chatCompletion({
         throw e instanceof Error ? e : new Error(String(readCauseText(e)));
       }
       const error = makeNetworkError(e);
-      if (attempt >= maxRetries) {
-        throw error;
-      }
+      if (!(retryPolicy?.({ kind: "fetch", error }) ?? (attempt < maxRetries))) throw error;
       lastFailure = { kind: "fetch", error };
       continue;
     }
@@ -560,15 +559,9 @@ export async function chatCompletion({
         throw makeOverflowError(`HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
       }
       const error = makeHttpError(response.status, detail);
-      if (response.status === 429 && shouldRetryRateLimit && !(await shouldRetryRateLimit())) {
-        throw error;
-      }
-      if (!error.retryable || isAgenticMediaProcessingUnsupportedError(error)) {
-        throw error;
-      }
-      if (attempt >= maxRetries) {
-        throw error;
-      }
+      if (!error.retryable || isAgenticMediaProcessingUnsupportedError(error)) throw error;
+      const retryAfterMs = parseRetryAfterMs(response.headers["retry-after"]);
+      if (!(retryPolicy?.({ kind: "http", error, ...(retryAfterMs ? { retryAfterMs } : {}) }) ?? (attempt < maxRetries))) throw error;
       lastFailure = { kind: "http", error };
       continue;
     }
@@ -602,9 +595,7 @@ export async function chatCompletion({
         if (isAgenticMediaProcessingUnsupportedError(error)) {
           throw error;
         }
-        if (attempt >= maxRetries) {
-          throw error;
-        }
+        if (!(retryPolicy?.({ kind: "stream", error }) ?? (attempt < maxRetries))) throw error;
         lastFailure = { kind: "stream", error };
         continue;
       }
@@ -625,9 +616,7 @@ export async function chatCompletion({
       }
       if (!streamResult.content.trim() && streamResult.finishReason !== "length") {
         const error = new Error(EMPTY_STREAM_ERROR_MESSAGE);
-        if (attempt >= maxRetries) {
-          throw error;
-        }
+        if (!(retryPolicy?.({ kind: "empty", error }) ?? (attempt < maxRetries))) throw error;
         lastFailure = { kind: "empty", error };
         continue;
       }
@@ -638,7 +627,10 @@ export async function chatCompletion({
     try {
       json = await response.json();
     } catch (e) {
-      throw new Error(`响应解析失败：${(e as { message?: unknown })?.message || e}`);
+      const error = new Error(`响应解析失败：${(e as { message?: unknown })?.message || e}`);
+      if (!retryPolicy?.({ kind: "stream", error })) throw error;
+      lastFailure = { kind: "stream", error };
+      continue;
     }
     const parsed = adapter.parseResponse(json);
     noteResponseUsage(parsed.usage);

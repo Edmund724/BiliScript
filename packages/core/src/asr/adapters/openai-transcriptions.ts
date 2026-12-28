@@ -1,3 +1,4 @@
+import { parseRetryAfterMs } from "../../shared/fallback-policy.js";
 import type { HttpStreamPort, HttpStreamResponse } from "../../ports/http-stream.js";
 import { bytesToBase64 } from "../../shared/bytes.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
@@ -61,26 +62,6 @@ function readHeaderCaseInsensitive(
     }
   }
   return null;
-}
-
-function parseRetryAfterMs(headerValue: string | null): number | undefined {
-  if (!headerValue) {
-    return undefined;
-  }
-  const trimmed = headerValue.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-  const seconds = Number(trimmed);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.round(seconds * 1000);
-  }
-  const dateMs = Date.parse(trimmed);
-  if (Number.isFinite(dateMs)) {
-    const delta = dateMs - Date.now();
-    return delta > 0 ? delta : undefined;
-  }
-  return undefined;
 }
 
 const GROQ_RATELIMIT_MARKERS = [

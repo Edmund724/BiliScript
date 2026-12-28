@@ -18,7 +18,8 @@ import type {
 } from "../asr/offline-model-protocol.js";
 import type { OfflineModelSourceId } from "../asr/offline-model-registry.js";
 import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
-import type { AiFallbackPrefs } from "../core/ai-fallback-prefs.js";
+import type { FailureKind } from "@biliscript/core/shared/fallback-policy";
+import type { AiCooldownMap, AiFallbackPrefs, AiFallbackTarget } from "../core/ai-fallback-prefs.js";
 import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
 import type { SearchChainCandidate } from "@biliscript/core/search/search-chain-resolve";
 import type { SearchCacheEntryView } from "../search/search-cache.js";
@@ -550,7 +551,7 @@ export type ProviderHttpMessage = {
   body?: string | undefined;
 };
 export type ProviderHttpResponse =
-  | { ok: true; status: number; body: string }
+  | { ok: true; status: number; body: string; retryAfter?: string }
   | { ok: false; error?: string };
 export type ProviderHttpCancelMessage = {
   type: "provider-http-cancel";
@@ -560,7 +561,14 @@ export type ProviderHttpCancelResponse =
   | { ok: true; cancelled: boolean }
   | { ok: false; error?: string };
 export type GetAiFallbackPrefsMessage = { type: "get-ai-fallback-prefs" };
-export type GetAiFallbackPrefsResponse = { ok: true; prefs: AiFallbackPrefs } | { ok: false; error?: string };
+export type GetAiFallbackPrefsResponse = { ok: true; prefs: AiFallbackPrefs; cooldowns: AiCooldownMap } | { ok: false; error?: string };
+export type AiFallbackHealthMessage = {
+  type: "ai-fallback-health";
+  target: AiFallbackTarget;
+  failure: "rate-limit" | "timeout" | "connection" | null;
+  retryAfterMs?: number;
+};
+export type AiFallbackHealthResponse = { ok: boolean; error?: string };
 export type ResolveAiProviderMessage = {
   type: "resolve-ai-provider";
   providerId?: string;
@@ -1066,6 +1074,8 @@ export type SearchCacheResponse = SearchCacheResponseMap[SearchCacheMessage["op"
 export type SearchHealthMessage = {
   type: "search-health";
   op: "record";
+  failure?: FailureKind;
+  retryAfterMs?: number;
   presetId?: string;
   ok?: boolean;
   latencyMs?: number;
@@ -1344,6 +1354,7 @@ export type BackgroundMessage =
   | ProviderHttpMessage
   | ProviderHttpCancelMessage
   | ResolveAiProviderMessage
+  | AiFallbackHealthMessage
   | GetAiFallbackPrefsMessage
   | ResolveSubtitleTranslateProviderMessage
   | SubtitleTranslateSiliconFlowKeyStatusMessage
@@ -1589,7 +1600,7 @@ export type OffscreenProviderHttpPortMessage = {
 
 export type OffscreenProviderHttpPortReply =
   | { ok: true; accepted: true }
-  | { ok: true; status: number; accepted?: false; chunk?: undefined; done?: false }
+  | { ok: true; status: number; retryAfter?: string; accepted?: false; chunk?: undefined; done?: false }
   | { ok: true; status: number; chunk: string; accepted?: false; done?: false }
   | { ok: true; status: number; done: true; accepted?: false; chunk?: undefined }
   | { ok: false; error?: string; accepted?: false };
@@ -1850,6 +1861,11 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   >({
     reply: "sync",
     shape: (message) => isNonEmptyStr(message.requestId)
+  }),
+  "ai-fallback-health": registerBackgroundMessage<AiFallbackHealthMessage, AiFallbackHealthResponse>({
+    reply: "async",
+    shape: message => !!message.target && typeof message.target === "object" &&
+      (message.failure === null || message.failure === "rate-limit" || message.failure === "timeout" || message.failure === "connection")
   }),
   "get-ai-fallback-prefs": registerBackgroundMessage<
     GetAiFallbackPrefsMessage,

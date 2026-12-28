@@ -61,7 +61,7 @@ import {
   syncLiveRoomContentScriptRegistration
 } from "../live/live-room-script-registration.js";
 import {
-  aiProviderStore
+  AI_PROVIDER_KEYS_STORAGE, aiProviderStore
 } from "../core/ai-provider-store.js";
 import { asrProviderStore } from "../asr/asr-provider-store.js";
 import { TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE } from "../asr/tencent-flash-quota.js";
@@ -71,8 +71,8 @@ import {
   liveSessionTracker,
   clearMossLiveWsAuthRule
 } from "../live/live-session-tracker.js";
-import { searchProviderStore } from "../search/search-provider-store.js";
-import { loadAiFallbackPrefs } from "../core/ai-fallback-prefs.js";
+import { SEARCH_PROVIDERS_STORAGE, SEARCH_PROVIDER_KEYS_STORAGE, resetChangedSearchHealth, searchProviderStore } from "../search/search-provider-store.js";
+import { readAiFallbackState, recordAiFallbackHealth, resetChangedAiCooldowns } from "../core/ai-fallback-health.js";
 import { deleteSearchProviderAndClearCache } from "../search/search-provider-deletion.js";
 import { createSearchCacheHandler } from "../search/search-cache-handler.js";
 import { createSearchHealthHandler } from "../search/search-health-handler.js";
@@ -792,11 +792,11 @@ const messageHandlerTable = {
   "provider-http": handleProviderHttp,
   "provider-http-cancel": handleProviderHttpCancel,
   "resolve-ai-provider": aiResolvedProviderHandler,
+  "ai-fallback-health": (message, _sender, sendResponse) => {
+    withOkResponse(recordAiFallbackHealth(message), sendResponse);
+  },
   "get-ai-fallback-prefs": (_message, _sender, sendResponse) => {
-    withOkResponse(
-      loadAiFallbackPrefs().then(prefs => ({ ok: true as const, prefs })),
-      sendResponse
-    );
+    withOkResponse(readAiFallbackState(), sendResponse);
   },
   "resolve-subtitle-translate-provider": subtitleTranslateProviderHandler,
   "subtitle-translate-siliconflow-key-status": subtitleTranslateSiliconFlowKeyHandlers.status,
@@ -1022,6 +1022,10 @@ watchStorageKeys(
   },
   { sync: ["enableAgentBridge", "agentBridgeUrl"], local: [AGENT_BRIDGE_TOKEN_STORAGE_KEY] }
 );
+watchStorageKeys((changes) => {
+  void resetChangedAiCooldowns(changes);
+  void resetChangedSearchHealth(changes);
+}, { sync: [SEARCH_PROVIDERS_STORAGE], local: [AI_PROVIDER_KEYS_STORAGE, SEARCH_PROVIDER_KEYS_STORAGE] });
 watchStorageKeys(syncVideoCacheQuotaFromSettings, { sync: ["videoCacheMaxMb"] });
 if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") && chrome.sidePanel) {
   void Promise.resolve(chrome.runtime.sendMessage({ type: SIDE_PANEL_RECONNECT })).catch(() => {});

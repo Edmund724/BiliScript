@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTurnCompletion } from "../../apps/extension/src/ai/rate-limit-fallback.js";
+import { readAiFallbackState, recordAiFallbackHealth, resetChangedAiCooldowns } from "../../apps/extension/src/core/ai-fallback-health.js";
+import { saveAiFallbackPrefs } from "../../apps/extension/src/core/ai-fallback-prefs.js";
 import { explainSelection } from "../../apps/extension/src/ai/explain.js";
 import { runLadderChat } from "../../apps/extension/src/ai/ladder.js";
 import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
@@ -30,7 +32,113 @@ function settings(enabled: boolean, providers: AiProvider[] = [spare, last]) {
 }
 
 const fetchQueue = () => vi.fn<typeof fetch>();
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function expandedSettings() {
+  installMinimalChromeHost({ storage: true, replies: {
+    "get-ai-fallback-prefs": readAiFallbackState,
+    "ai-fallback-health": recordAiFallbackHealth,
+    "resolve-ai-provider": () => ({ ok: true, provider: spare, apiKey: "" })
+  } });
+  await saveAiFallbackPrefs({ enabled: true, expanded: true, targets: [target(spare)] });
+}
+
+function requestWith(fetchImpl: typeof fetch, signal?: AbortSignal) {
+  return createTurnCompletion(primary, undefined)({
+    provider: primary, messages: [], retryDelayMs: 0, retries: 3,
+    ...(signal ? { signal } : {}), http: createBrowserHttpStreamPort({ fetchImpl })
+  });
+}
+
+const urls = (fetchImpl: ReturnType<typeof fetchQueue>) => fetchImpl.mock.calls.map(([url]) => new URL(String(url)).origin);
+
+describe("自动切换与跨轮冷却", () => {
+  it("429 按 Retry-After 冷却，在恢复时间前跳过首选，到期恢复", async () => {
+    vi.useFakeTimers();
+    await expandedSettings();
+    const fetchImpl = fetchQueue().mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "8" } }))
+      .mockImplementation(async () => answer());
+    await requestWith(fetchImpl);
+    await vi.advanceTimersByTimeAsync(7999);
+    await requestWith(fetchImpl);
+    await vi.advanceTimersByTimeAsync(1);
+    await requestWith(fetchImpl);
+    expect(urls(fetchImpl)).toEqual(["https://first.example", "https://second.example", "https://second.example", "https://first.example"]);
+    expect((await readAiFallbackState()).cooldowns).toEqual({});
+  });
+
+  it("超时和连接中断合计两次立即换模型，密钥更新后恢复首选", async () => {
+    await expandedSettings();
+    const fetchImpl = fetchQueue().mockResolvedValueOnce(new Response(null, { status: 504 }))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockImplementation(async () => answer());
+    await requestWith(fetchImpl);
+    await requestWith(fetchImpl);
+    await resetChangedAiCooldowns({ aiProviderKeys: { newValue: { main: "updated" } } });
+    await requestWith(fetchImpl);
+    expect(urls(fetchImpl)).toEqual(["https://first.example", "https://first.example", "https://second.example", "https://second.example", "https://first.example"]);
+  });
+
+  it("两次无响应均中止原请求，切换后清理计时器", async () => {
+    vi.useFakeTimers();
+    await expandedSettings();
+    const stall: typeof fetch = (_url, init) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true });
+    });
+    const fetchImpl = fetchQueue().mockImplementationOnce(stall).mockImplementationOnce(stall).mockResolvedValueOnce(answer());
+    const pending = requestWith(fetchImpl);
+    await vi.runAllTimersAsync();
+    await expect(pending).resolves.toBe("完成");
+    expect(urls(fetchImpl)).toEqual(["https://first.example", "https://first.example", "https://second.example"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("503 中断连续超时计数，保留原模型重试", async () => {
+    await expandedSettings();
+    const fetchImpl = fetchQueue().mockResolvedValueOnce(new Response(null, { status: 408 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 504 })).mockResolvedValueOnce(answer());
+    await expect(requestWith(fetchImpl)).resolves.toBe("完成");
+    expect(new Set(urls(fetchImpl))).toEqual(new Set(["https://first.example"]));
+  });
+
+  it("已收到正文再断连或遇到 429 时不切换", async () => {
+    await expandedSettings();
+    const partial = new Response('data: {"choices":[{"delta":{"content":"开头"}}]}\n\ndata: {"error":{"message":"connection reset"}}\n\n');
+    const fetchImpl = fetchQueue().mockResolvedValueOnce(partial).mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(streamAnswer());
+    const events: string[] = [];
+    await expect(createTurnCompletion(primary, undefined)({
+      provider: primary, messages: [], stream: true, retries: 1, retryDelayMs: 0,
+      onEvent: event => events.push(event.type), http: createBrowserHttpStreamPort({ fetchImpl })
+    })).rejects.toMatchObject({ status: 429 });
+    expect(events).toContain("token");
+    expect(urls(fetchImpl)).toEqual(Array(2).fill("https://first.example"));
+    expect((await readAiFallbackState()).cooldowns).toEqual({});
+  });
+
+  it("未升级的 429 授权不转发断连请求", async () => {
+    settings(true);
+    const fetchImpl = fetchQueue().mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(answer());
+    await requestWith(fetchImpl);
+    expect(urls(fetchImpl)).toEqual(Array(3).fill("https://first.example"));
+  });
+
+  it("取消优先于第二次失败，不冷却也不切换", async () => {
+    await expandedSettings();
+    const controller = new AbortController();
+    const fetchImpl = fetchQueue().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockImplementationOnce(async () => {
+      controller.abort();
+      throw new TypeError("Failed to fetch");
+    });
+    await expect(requestWith(fetchImpl, controller.signal)).rejects.toMatchObject({ aborted: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect((await readAiFallbackState()).cooldowns).toEqual({});
+  });
+});
 
 describe("按轮次切换备用模型", () => {
   it("关闭时沿用原模型重试，不读取备用平台凭据", async () => {

@@ -57,7 +57,7 @@ export function runLadderChat(
   args: RunLadderChatArgs,
   deps: RunLadderChatDeps
 ): Promise<RunLadderChatResult> {
-  const complete = createTurnCompletion(args.provider, text => args.port.postMessage({ type: "notice", data: text }));
+  const complete = createTurnCompletion(args.provider, text => args.port.postMessage({ type: "notice", data: text }), deps.onActivity);
   return coreRunLadderChat(args, {
     ...deps,
     streamChat: deps.streamChat ?? (input => streamChat({ ...input, chatCompletionFn: complete })),

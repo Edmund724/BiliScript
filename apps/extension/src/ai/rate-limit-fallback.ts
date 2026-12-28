@@ -3,7 +3,11 @@ import { normalizeBaseUrl } from "@biliscript/core/settings/presets";
 import { normalizeProviderModels } from "@biliscript/core/shared/selected-provider";
 import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { checkHostPermissionFromOffscreen } from "../core/host-permissions.js";
-import type { AiFallbackTarget } from "../core/ai-fallback-prefs.js";
+import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
+import { classifyFailure, failureLabel } from "@biliscript/core/shared/fallback-policy";
+import type { AiFallbackHealthMessage } from "../shared/messaging-protocol.js";
+import { browserHttp } from "../shared/browser-http-stream.js";
+import { aiCooldownKey, type AiFallbackTarget } from "../core/ai-fallback-prefs.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { chatCompletion, type ChatCompletionInput } from "./completion.js";
 
@@ -24,54 +28,159 @@ function switchProvider(input: ChatCompletionInput, provider: ResolvedAiProvider
   return { ...options, ...bindings, provider };
 }
 
-export function createTurnCompletion(primary: AiProvider, notify: ((message: string) => void) | undefined): typeof chatCompletion {
+type SwitchFailure = NonNullable<AiFallbackHealthMessage["failure"]>;
+const MODEL_IDLE_MS = 45_000;
+
+async function readState() {
+  const state = await sendRuntimeMessagePromise({ type: "get-ai-fallback-prefs" }).catch(() => null);
+  return state?.ok && state.prefs?.enabled && state.prefs.targets.length ? state : null;
+}
+
+async function recordHealth(target: AiFallbackTarget, failure: SwitchFailure | null, retryAfterMs?: number) {
+  if (!target.providerId) return;
+  await sendRuntimeMessagePromise({
+    type: "ai-fallback-health", target, failure, ...(retryAfterMs ? { retryAfterMs } : {})
+  }).catch(() => {});
+}
+
+function createAttemptTimeout(input: ChatCompletionInput, onActivity?: () => void) {
+  const http = input.http ?? browserHttp;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let controller: AbortController;
+  const clear = () => clearTimeout(timer);
+  const arm = () => {
+    clear();
+    timer = setTimeout(() => controller.abort(new Error("模型请求超时")), MODEL_IDLE_MS);
+  };
+  const port: HttpStreamPort = {
+    supportsStreaming: http.supportsStreaming,
+    async request(request) {
+      controller = new AbortController();
+      const signal = request.signal ? AbortSignal.any([request.signal, controller.signal]) : controller.signal;
+      arm();
+      onActivity?.();
+      try {
+        return await http.request({ ...request, signal });
+      } catch (error) {
+        if (controller.signal.aborted) throw controller.signal.reason;
+        throw error;
+      }
+    }
+  };
+  return { port, arm, clear, expired: () => controller?.signal.aborted };
+}
+
+async function tryModel(input: ChatCompletionInput, expanded: boolean, onActivity?: () => void) {
+  const timeout = expanded ? createAttemptTimeout(input, onActivity) : undefined;
+  let emittedText = false;
+  let interrupted = false;
+  let failure: SwitchFailure | undefined;
+  let retryAfterMs: number | undefined;
+  try {
+    const result = await chatCompletion({
+      ...input,
+      ...(timeout ? { http: timeout.port } : {}),
+      onEvent: event => {
+        if (event.type === "token" && event.data.trim()) emittedText = true;
+        if (emittedText) timeout?.clear();
+        else timeout?.arm();
+        input.onEvent?.(event);
+      },
+      onRetry: retry => input.onRetry?.(interrupted ? { ...retry, attempt: 1, maxRetries: 1 } : retry),
+      retryPolicy: retry => {
+        timeout?.clear();
+        if (input.signal?.aborted) return false;
+        const category = timeout?.expired() ? "timeout" : classifyFailure(retry.error);
+        if (retry.kind === "http" && category === "rate-limit") {
+          failure = category;
+          retryAfterMs = retry.retryAfterMs;
+          return false;
+        }
+        if (!expanded || emittedText || (category !== "timeout" && category !== "connection")) {
+          interrupted = false;
+          return undefined;
+        }
+        if (!interrupted) {
+          interrupted = true;
+          return input.retries !== 0;
+        }
+        failure = category;
+        return false;
+      }
+    });
+    return { result };
+  } catch (error) {
+    if (input.signal?.aborted) throw makeAbortedError();
+    if (!failure || emittedText) throw error;
+    return { failure, retryAfterMs, error };
+  } finally {
+    timeout?.clear();
+  }
+}
+
+export function createTurnCompletion(
+  primary: AiProvider,
+  notify: ((message: string) => void) | undefined,
+  onActivity?: () => void
+): typeof chatCompletion {
   const attempted = new Set<string>();
   let active: ResolvedAiProvider | undefined;
   return async input => {
     if (input.probe || input.messages.some(message => message.role === "user" && message.parts?.some(part => "fileData" in part))) {
       return chatCompletion(input);
     }
-    let emittedText = false;
+    const original: AiFallbackTarget = {
+      providerId: primary.id ?? "", model: input.provider.model ?? "", baseUrl: input.provider.baseUrl ?? ""
+    };
+    const isOriginal = (item: AiFallbackTarget) => item.providerId === original.providerId && item.model === original.model;
+    let state = await readState();
+    if (input.signal?.aborted) throw makeAbortedError();
+    if (!state || !state.prefs.targets.some(item => !isOriginal(item))) return chatCompletion(input);
     for (;;) {
       if (input.signal?.aborted) throw makeAbortedError();
       const current = active;
-      const request = current ? switchProvider(input, current) : input;
-      let targets: AiFallbackTarget[] = [];
-      try {
-        return await chatCompletion({
-          ...request,
-          ...(input.onEvent ? { onEvent: event => {
-            if (event.type === "token" && event.data.trim()) emittedText = true;
-            input.onEvent?.(event);
-          } } : {}),
-          shouldRetryRateLimit: async () => {
-            const response = await sendRuntimeMessagePromise({ type: "get-ai-fallback-prefs" }).catch(() => null);
-            if (!response?.ok || !response.prefs.enabled || !response.prefs.targets.length) return true;
-            targets = response.prefs.targets.filter(target =>
-              target.providerId !== primary.id || target.model !== input.provider.model
-            );
-            if (!targets.length && !current) return true;
-            return false;
-          }
-        });
-      } catch (error) {
-        if (input.signal?.aborted) throw makeAbortedError();
-        if (!targets.length || emittedText) throw error;
-        if (current !== active) continue;
-        for (const target of targets) {
-          if (input.signal?.aborted) throw makeAbortedError();
-          const key = JSON.stringify([target.providerId, target.model]);
-          if (attempted.has(key)) continue;
-          attempted.add(key);
-          const next = await resolveTarget(target).catch(() => null);
-          if (!next) continue;
-          if (input.signal?.aborted) throw makeAbortedError();
-          active = { ...next, ...(input.provider.sessionId ? { sessionId: input.provider.sessionId } : {}) };
-          notify?.(`模型请求被限流（HTTP 429），已切换至 ${next.name || "备用平台"} / ${next.model}`);
-          break;
+      const target = current
+        ? { providerId: current.id ?? "", model: current.model, baseUrl: current.baseUrl }
+        : original;
+      const key = aiCooldownKey(target);
+      if (current && !state.prefs.targets.some(item => aiCooldownKey(item) === key)) return chatCompletion(input);
+      const expanded = state.prefs.expanded === true;
+      const cooldown = expanded ? state.cooldowns[key] : undefined;
+      let cause: unknown;
+      let reason: string;
+      if (cooldown && cooldown.cooldownUntil > Date.now()) {
+        reason = `模型冷却中（${failureLabel(cooldown.failure)}）`;
+        cause = new Error(`${reason}，暂无可用备用模型，请稍后重试`);
+      } else {
+        const outcome = await tryModel(current ? switchProvider(input, current) : input, expanded, onActivity);
+        if (!outcome.failure) {
+          if (cooldown) await recordHealth(target, null);
+          return outcome.result;
         }
-        if (current === active) throw error;
+        cause = outcome.error;
+        reason = outcome.failure === "rate-limit" ? "模型请求被限流（HTTP 429）" : "模型连续两次超时或连接中断";
+        if (expanded) await recordHealth(target, outcome.failure, outcome.retryAfterMs);
+        const latest = await readState();
+        if (!latest || (outcome.failure !== "rate-limit" && !latest.prefs.expanded)) throw cause;
+        state = latest;
       }
+
+      if (current !== active) continue;
+      for (const candidate of state.prefs.targets) {
+        if (input.signal?.aborted) throw makeAbortedError();
+        const candidateKey = aiCooldownKey(candidate);
+        if (isOriginal(candidate) || attempted.has(candidateKey) ||
+            (state.cooldowns?.[candidateKey]?.cooldownUntil ?? 0) > Date.now()) continue;
+        attempted.add(candidateKey);
+        const next = await resolveTarget(candidate).catch(() => null);
+        if (!next) continue;
+        if (input.signal?.aborted) throw makeAbortedError();
+        if (current !== active) break;
+        active = { ...next, ...(input.provider.sessionId ? { sessionId: input.provider.sessionId } : {}) };
+        notify?.(`${reason}，已切换至 ${next.name || "备用平台"} / ${next.model}`);
+        break;
+      }
+      if (current === active) throw cause;
     }
   };
 }
