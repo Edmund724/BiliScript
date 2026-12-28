@@ -38,7 +38,10 @@ import type {
 import type { GenerationConfig } from "./ai";
 import { createTransferCommands } from "./credential-transfer";
 import { listModels, testProvider } from "./provider-probes";
-import { resolveDefaultModel, resolveGenerationModel, families, family, keyFor, keys, listPresets, normalize, publicRows, streamingCredentialIssue, type Family, type Providers } from "./providers";
+import {
+  resolveDefaultModel, resolveGenerationModel, families, family, isExtensionSearchBackup, keyFor, keys,
+  listPresets, normalize, publicRows, streamingCredentialIssue, type Family, type Providers
+} from "./providers";
 import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
 
 type StoredSettings = Partial<Omit<AndroidSettings, "defaultSubtitleExportFormat">>;
@@ -175,10 +178,15 @@ function resolveSettings(config: Config): AndroidSettings {
   };
 }
 
-function importBackup(text: string, config: Config): { cacheBudgetUpdated: boolean } {
+function importBackup(text: string, config: Config) {
+  let skippedSearchProviders = 0;
   function codec(kind: Family) {
     return (item: unknown) => {
       if (!item || typeof item !== "object" || !("id" in item) || !("baseUrl" in item)) return null;
+      if (kind === "search" && isExtensionSearchBackup(item)) {
+        skippedSearchProviders++;
+        return null;
+      }
       const stream = kind === "asr" && "type" in item && item.type === "custom-streaming";
       if (!stream && (typeof item.baseUrl !== "string" || !item.baseUrl.startsWith("https://"))) return null;
       return normalize(kind, item as ReaderProviderInput, []);
@@ -195,6 +203,13 @@ function importBackup(text: string, config: Config): { cacheBudgetUpdated: boole
   if (!result.ok) throw new Error(result.error);
   const { settings, providers, includesSecrets, slashSkills } = result.backup;
   const imported = settings as StoredSettings;
+  if (skippedSearchProviders) {
+    delete imported.webSearchEnabled;
+    delete imported.allowPaidSearchProviders;
+    if (!providers?.search?.some(row => row.enabled && row.id === imported.activeSearchProviderId)) {
+      delete imported.activeSearchProviderId;
+    }
+  }
   Object.assign(config.settings, imported);
   config.settings.liveCaptionCloudConfirmedProviderId = "";
   if (slashSkills !== undefined) {
@@ -203,8 +218,8 @@ function importBackup(text: string, config: Config): { cacheBudgetUpdated: boole
   if (providers?.asr?.length || settings.activeAsrProviderId !== undefined) {
     config.settings.asrSiliconFlowPaidConfirmed = false;
   }
-  const cacheBudgetUpdated = imported.videoCacheMaxMb !== undefined;
-  if (!providers) return { cacheBudgetUpdated };
+  const changes = { cacheBudgetUpdated: imported.videoCacheMaxMb !== undefined, skippedSearchProviders };
+  if (!providers) return changes;
   const translationKey = providers.subtitleTranslateSiliconFlowKey;
   if ((includesSecrets && translationKey) || settings.subtitleTranslateProviderId === SILICONFLOW_TRANSLATE_PROVIDER_ID) {
     const preset = listPresets("ai").find(item => item.id === SILICONFLOW_TRANSLATE_PROVIDER_ID);
@@ -218,10 +233,11 @@ function importBackup(text: string, config: Config): { cacheBudgetUpdated: boole
     }
     config[kind] = [...rows.values()];
   }
-  const order = providers.searchOrder ?? [];
+  const importedIds = new Set(providers.search?.map(row => row.id));
+  const order = providers.searchOrder?.filter(id => !skippedSearchProviders || importedIds.has(id)) ?? [];
   const rank = (id: string) => order.includes(id) ? order.indexOf(id) : order.length;
   config.search.sort((a, b) => rank(a.id) - rank(b.id));
-  return { cacheBudgetUpdated };
+  return changes;
 }
 
 function reconcile({ settings, ai, asr, search }: Config) {
@@ -372,7 +388,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
     async importSettings(text) {
       await ensureSearchPresets(storage);
       const config = await read(storage);
-      const { cacheBudgetUpdated } = importBackup(text, config);
+      const { cacheBudgetUpdated, skippedSearchProviders } = importBackup(text, config);
       await save(config);
       if (cacheBudgetUpdated) {
         const budget = validators.videoCacheMaxMbToBytes(
@@ -380,6 +396,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
         );
         await storage.evictCacheToBudget(budget);
       }
+      return { skippedSearchProviders };
     },
     async exportSettings() {
       await ensureSearchPresets(storage);

@@ -316,6 +316,88 @@ it.each([
   expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toBeUndefined();
 });
 
+it("混合备份只跳过扩展专属搜索行，保留移动平台、账号标识和本机授权", async () => {
+  const { settings, storage, requests } = worker();
+  const local = { id: "on-device", name: "手机", type: "exa", baseUrl: "https://local.test/v1", apiKey: "device-fixture" };
+  await settings.saveProviders("search", [local]);
+  await settings.saveSettings({ webSearchEnabled: false, allowPaidSearchProviders: false, activeSearchProviderId: local.id });
+  const portable = { id: "my-search", name: "自选搜索", type: "firecrawl", presetId: "custom", baseUrl: "https://shared.test" };
+  const result = await settings.importSettings(JSON.stringify({
+    app: "biliscript", schemaVersion: 1, includesSecrets: true,
+    settings: {
+      readerTheme: "dark", enableCostGuard: true, activeSearchProviderId: "extra-paid",
+      webSearchEnabled: true, allowPaidSearchProviders: true
+    },
+    providers: {
+      ai: [ai], asr: [speech], searchOrder: [local.id, "extra-paid", portable.id],
+      search: [
+        { id: local.id, type: "you", presetId: "you", baseUrl: "https://api.you.com" },
+        { id: "ctx", type: "contextdev", presetId: "contextdev", baseUrl: "https://api.context.dev" },
+        { id: "keen", type: "keenable", presetId: "keenable", baseUrl: "https://api.keenable.ai" },
+        { id: "instance", type: "searxng", presetId: "custom", baseUrl: "https://instance.test" },
+        { id: "extra-paid", type: "volcengine", presetId: "volcengine", baseUrl: "https://open.feedcoopapi.com", apiKey: "ignored-fixture" },
+        { id: "tool", type: "mcp", presetId: "mcp", baseUrl: "", mcpServerName: "server", mcpToolName: "lookup" },
+        null, {}, { id: "bad", type: "you", baseUrl: "http://invalid.test" }, portable
+      ]
+    }
+  }));
+  expect(result).toEqual({ skippedSearchProviders: 6 });
+  expect(await settings.getSettings()).toMatchObject({
+    readerTheme: "dark", enableCostGuard: true, activeSearchProviderId: local.id,
+    webSearchEnabled: false, allowPaidSearchProviders: false
+  });
+  expect((await settings.listProviders("ai")).map(row => row.id)).toEqual([ai.id]);
+  expect((await settings.listProviders("asr")).map(row => row.id)).toEqual([speech.id]);
+  const retained = await settings.listProviders("search");
+  expect(retained).toHaveLength(2);
+  expect(retained).toContainEqual(expect.objectContaining(portable));
+  expect(retained).toContainEqual(expect.objectContaining({ id: local.id, baseUrl: local.baseUrl, hasSavedKey: true }));
+  expect(JSON.stringify(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY))).not.toContain("ignored-fixture");
+  expect(requests).toHaveLength(0);
+});
+
+it("备份仅包含不兼容搜索平台时不按它的排序调整本机同名账号", async () => {
+  const { settings } = worker();
+  const initial = await settings.listProviders("search");
+  await settings.saveSettings({ activeSearchProviderId: initial[0]!.id });
+  const result = await settings.importSettings(JSON.stringify({
+    app: "biliscript", schemaVersion: 1,
+    settings: { activeSearchProviderId: "", readerPalette: "editorial" },
+    providers: {
+      search: [{ id: initial[1]!.id, type: "searxng", presetId: "searxng", baseUrl: "https://search.test" }],
+      searchOrder: [initial[1]!.id, initial[0]!.id]
+    }
+  }));
+  expect(result).toEqual({ skippedSearchProviders: 1 });
+  expect(await settings.listProviders("search")).toEqual(initial);
+  expect(await settings.getSettings()).toMatchObject({ activeSearchProviderId: initial[0]!.id, readerPalette: "editorial" });
+});
+
+it("混合备份保留可用的指定平台和原有自定义标识，不改用智能搜索", async () => {
+  const { settings } = worker();
+  const portable = { id: "team-search", type: "tavily", presetId: "custom", baseUrl: "https://search.test" };
+  const result = await settings.importSettings(JSON.stringify({
+    app: "biliscript", schemaVersion: 1, settings: { activeSearchProviderId: portable.id },
+    providers: { search: [portable, { id: "browser", presetId: "you", type: "you", baseUrl: "https://api.you.com" }] }
+  }));
+  expect(result).toEqual({ skippedSearchProviders: 1 });
+  expect((await settings.getSettings()).activeSearchProviderId).toBe(portable.id);
+});
+
+it.each([
+  ["future", "https://unknown.test"], ["searxng", "https://user@bad.test"],
+  ["volcengine", "https://invalid.test?foo=bar"], ["tavily", "https://invalid.test/#fragment"]
+])("搜索备份不吞掉未识别协议或无效地址（%s）", async (type, baseUrl) => {
+  const { settings, storage } = worker();
+  await settings.saveSettings({ readerTheme: "light", webSearchEnabled: false });
+  const original = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY);
+  await expect(settings.importSettings(JSON.stringify({
+    app: "biliscript", schemaVersion: 1, settings: { readerTheme: "dark", webSearchEnabled: true },
+    providers: { search: [{ id: "invalid", type, presetId: type, baseUrl }] }
+  }))).rejects.toThrow();
+  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toEqual(original);
+});
+
 it("桌面备份按标识合并，保留相同地址的密钥并校正删除后的默认选择", async () => {
   const app = worker();
   const { settings } = app;
@@ -663,7 +745,7 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
   expect(parsed.settings).not.toHaveProperty("asrSiliconFlowPaidConfirmed");
 
   const target = worker();
-  await target.settings.importSettings(exported);
+  expect(await target.settings.importSettings(exported)).toEqual({ skippedSearchProviders: 0 });
   expect(await target.settings.getSettings()).toMatchObject({
     chatThinkingLevel: "low",
     chatFollowUpMode: "steer",

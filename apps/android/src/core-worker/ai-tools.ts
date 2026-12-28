@@ -17,7 +17,6 @@ const compatiblePresets = SEARCH_PROVIDER_PRESETS.filter(preset =>
   preset.access === "keyless" || preset.access === "free-quota"
 );
 
-// 旧编辑器切换搜索协议后仍保留初始预设。仅为本轮搜索匹配实际协议，保留原地址和账户。
 function searchChainRecord(item: SearchConfig): SearchConfig {
   if (item.presetId !== "custom") {
     const original = compatiblePresets.find(preset => preset.id === item.presetId);
