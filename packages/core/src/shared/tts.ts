@@ -436,9 +436,26 @@ export interface TtsRequest {
   headers: Record<string, string>;
   body: string;
   format: "sambert" | "audio" | "mimo" | "gemini";
+  speedApplied: boolean;
 }
 
-export function buildTtsRequest(p: TtsProvider, key: string, text: string, taskId: string): TtsRequest {
+export function clampOpenAiTtsSpeed(rate?: number): number {
+  if (typeof rate !== "number" || !Number.isFinite(rate)) return 1;
+  return Math.min(4, Math.max(0.25, rate));
+}
+
+export function ttsPlaybackRate(rate: number, speedApplied?: boolean): number {
+  if (speedApplied === true) return 1;
+  return typeof rate === "number" && Number.isFinite(rate) ? rate : 1;
+}
+
+export function buildTtsRequest(
+  p: TtsProvider,
+  key: string,
+  text: string,
+  taskId: string,
+  rate = 1
+): TtsRequest {
   validateTtsProvider(p);
   const url = resolveTtsUrl(p);
   const { model, voice } = p;
@@ -449,7 +466,7 @@ export function buildTtsRequest(p: TtsProvider, key: string, text: string, taskI
   switch (p.kind) {
     case "sambert":
       return {
-        url, format: "sambert", headers: { Authorization: "Bearer " + token },
+        url, format: "sambert", speedApplied: false, headers: { Authorization: "Bearer " + token },
         body: JSON.stringify({
           header: { action: "run-task", task_id: taskId, streaming: "out" },
           payload: {
@@ -462,7 +479,7 @@ export function buildTtsRequest(p: TtsProvider, key: string, text: string, taskI
       const language = voice.split("-").slice(0, 2).join("-");
       const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       return {
-        url, format: "audio",
+        url, format: "audio", speedApplied: false,
         headers: {
           "Content-Type": "application/ssml+xml",
           "Ocp-Apim-Subscription-Key": token,
@@ -474,7 +491,7 @@ export function buildTtsRequest(p: TtsProvider, key: string, text: string, taskI
     }
     case "gemini":
       return {
-        url, format: "gemini", headers: { ...headers, "x-goog-api-key": token },
+        url, format: "gemini", speedApplied: false, headers: { ...headers, "x-goog-api-key": token },
         body: JSON.stringify({
           model, store: false, input: [{ type: "user_input", content: [{ type: "text", text }] }],
           response_format: { type: "audio", mime_type: "audio/wav" },
@@ -483,12 +500,15 @@ export function buildTtsRequest(p: TtsProvider, key: string, text: string, taskI
       };
     case "mimo":
       return {
-        url, format: "mimo", headers: { ...headers, Authorization: "Bearer " + token },
+        url, format: "mimo", speedApplied: false, headers: { ...headers, Authorization: "Bearer " + token },
         body: JSON.stringify({ model, messages: [{ role: "assistant", content: text }], audio: { format: "mp3", voice } })
       };
     case "openai":
       if (token) headers.Authorization = "Bearer " + token;
-      return { url, format: "audio", headers, body: JSON.stringify({ model, input: text, voice, response_format: "mp3" }) };
+      return {
+        url, format: "audio", speedApplied: true, headers,
+        body: JSON.stringify({ model, input: text, voice, response_format: "mp3", speed: clampOpenAiTtsSpeed(rate) })
+      };
     default: {
       const _exhaustive: never = p.kind;
       return _exhaustive;

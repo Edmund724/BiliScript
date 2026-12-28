@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TTS_PRESETS, type TtsProvider } from "@biliscript/core/shared/tts";
 import { BAILIAN_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import { attachTtsPort, interruptCloudSpeech } from "../../apps/extension/src/tts/background.js";
-import { getTtsPlayback } from "../../apps/extension/src/tts/playback.js";
+import { getTtsPlayback, speakCloud } from "../../apps/extension/src/tts/playback.js";
 import { TTS_PORT, TTS_SETTINGS, type TtsReply } from "../../apps/extension/src/tts/protocol.js";
 import { resolveTtsKey, updateTtsSettings } from "../../apps/extension/src/tts/store.js";
 import { invalidate } from "../../apps/extension/src/core/settings-snapshot.js";
@@ -204,5 +204,187 @@ describe("语音平台授权边界", () => {
     expect(reset.providerId).toBe(before.providerId);
     await sendSpeak("**2026年** 12.5% https://example.com [laughter]", reset.providerId);
     expect(bodies[1]?.input).toBe("2026年 12.5% [laughter]");
+  });
+
+  it("openai 播放锁定 1.0x，非后端变速平台保持 playbackRate 为 rate，且新片段会停止旧节点", async () => {
+    const sources: Array<{
+      playbackRate: { value: number };
+      onended: (() => void) | null;
+      start: ReturnType<typeof vi.fn>;
+      stop: ReturnType<typeof vi.fn>;
+      connect: ReturnType<typeof vi.fn>;
+    }> = [];
+    class FakeAudioContext {
+      state = "running";
+      destination = {};
+      async resume() {}
+      async close() { this.state = "closed"; }
+      async decodeAudioData() { return {}; }
+      createGain() { return { gain: { value: 1 }, connect: () => ({ connect: () => {} }) }; }
+      createBufferSource() {
+        const node = {
+          buffer: null,
+          playbackRate: { value: 1 },
+          onended: null as (() => void) | null,
+          start: vi.fn(),
+          stop: vi.fn(() => { node.onended?.(); }),
+          connect: vi.fn(() => ({ connect: () => {} }))
+        };
+        sources.push(node);
+        return node;
+      }
+    }
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+
+    const posted: unknown[] = [];
+    let emitReply!: (msg: TtsReply) => void;
+    vi.stubGlobal("chrome", {
+      runtime: {
+        connect: () => ({
+          postMessage: (msg: unknown) => posted.push(msg),
+          disconnect: vi.fn(),
+          onMessage: { addListener(fn: (msg: TtsReply) => void) { emitReply = fn; }, removeListener() {} },
+          onDisconnect: { addListener() {}, removeListener() {} }
+        })
+      }
+    });
+
+    const controller = new AbortController();
+    const done = speakCloud("第一段。第二段。", { providerId: "p", signal: controller.signal, onStart: () => {} });
+
+    emitReply({ type: "audio", data: "SUQz", rate: 1.5, speedApplied: true, seq: 1 });
+    await vi.waitFor(() => expect(sources).toHaveLength(1));
+    expect(sources[0]!.playbackRate.value).toBe(1);
+
+    emitReply({ type: "audio", data: "SUQz", rate: 1.8, speedApplied: false, seq: 2 });
+    await vi.waitFor(() => expect(sources).toHaveLength(2));
+    expect(sources[0]!.stop).toHaveBeenCalledOnce();
+    expect(sources[1]!.playbackRate.value).toBe(1.8);
+    expect(posted.filter(m => typeof m === "object" && m !== null && "action" in m && m.action === "next")).toEqual([]);
+
+    sources[1]!.onended?.();
+    await vi.waitFor(() => expect(posted).toContainEqual({ action: "next", seq: 2 }));
+    emitReply({ type: "end" });
+    await done;
+  });
+
+  it("openai 朗读中途仅改倍速时取消旧请求并从当前分片按新倍速重合成，切平台仍中止", async () => {
+    const listeners = new Set<(changes: Record<string, chrome.storage.StorageChange>, area: chrome.storage.AreaName) => void>();
+    const host = installChromeHost();
+    const emitChanges = (area: chrome.storage.AreaName, keys: Record<string, { oldValue: unknown; newValue: unknown }>) => {
+      for (const listener of [...listeners]) listener(keys, area);
+    };
+    const wrapSet = (area: chrome.storage.AreaName, map: Map<string, unknown>, original: typeof host.local.set) =>
+      vi.fn(async (items: Record<string, unknown>) => {
+        const changes: Record<string, { oldValue: unknown; newValue: unknown }> = {};
+        for (const [k, v] of Object.entries(items)) changes[k] = { oldValue: map.get(k), newValue: v };
+        await original(items);
+        emitChanges(area, changes);
+      });
+    vi.stubGlobal("chrome", {
+      ...chrome,
+      permissions: { contains: async () => true },
+      storage: {
+        local: { ...host.local, set: wrapSet("local", host.map, host.local.set) },
+        sync: { ...host.sync, set: wrapSet("sync", host.syncMap, host.sync.set) },
+        onChanged: {
+          addListener: (fn: (c: Record<string, chrome.storage.StorageChange>, a: chrome.storage.AreaName) => void) => listeners.add(fn),
+          removeListener: (fn: (c: Record<string, chrome.storage.StorageChange>, a: chrome.storage.AreaName) => void) => listeners.delete(fn)
+        }
+      }
+    });
+
+    await updateTtsSettings(save);
+    await updateTtsSettings({ action: "settings", activeId: provider.id, rate: 1 });
+    const { providerId } = await getTtsPlayback();
+
+    const mp3 = new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const calls: Array<{ input: string; speed: number; signal: AbortSignal }> = [];
+    let holdFirst = true;
+    const fetcher = vi.fn((_url: string, options: RequestInit) => {
+      const body = JSON.parse(String(options.body)) as { input: string; speed: number };
+      const signal = options.signal!;
+      calls.push({ input: body.input, speed: body.speed, signal });
+      if (holdFirst) {
+        holdFirst = false;
+        return new Promise<Response>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+      }
+      return Promise.resolve(new Response(mp3, { status: 200 }));
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    const replies: TtsReply[] = [];
+    let receive!: (raw: unknown) => void;
+    const audioSeqs: Array<number | undefined> = [];
+    attachTtsPort({
+      name: TTS_PORT,
+      postMessage: (msg: TtsReply) => {
+        replies.push(msg);
+        if (msg.type === "audio") audioSeqs.push(msg.seq);
+      },
+      onMessage: { addListener(listener) { receive = listener; }, removeListener() {} },
+      onDisconnect: { addListener() {}, removeListener() {} }, disconnect() {}
+    });
+
+    const sendSettings = async (patch: { activeId?: string; rate?: number; voice?: string }) => {
+      let onSettings!: (raw: unknown) => void;
+      await new Promise<void>((resolve, reject) => {
+        attachTtsPort({
+          name: TTS_PORT,
+          postMessage: (msg: TtsReply) => msg.type === "state" ? resolve() : reject(new Error(JSON.stringify(msg))),
+          onMessage: { addListener(l) { onSettings = l; }, removeListener() {} },
+          onDisconnect: { addListener() {}, removeListener() {} }, disconnect() {}
+        });
+        onSettings({ action: "settings", ...patch });
+      });
+    };
+
+    const chunk1 = "第一段。".repeat(90);
+    const chunk2 = "第二段。".repeat(20);
+    receive({ action: "speak", text: chunk1 + chunk2, providerId });
+
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]!.speed).toBe(1);
+
+    await sendSettings({ rate: 1.5 });
+    await vi.waitFor(() => expect(audioSeqs).toHaveLength(1));
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.signal.aborted).toBe(true);
+    expect(calls[1]!.input).toBe(calls[0]!.input);
+    expect(calls[1]!.speed).toBe(1.5);
+    expect(replies.find(r => r.type === "audio")).toMatchObject({ type: "audio", rate: 1.5, speedApplied: true });
+
+    await sendSettings({ rate: 2 });
+    await vi.waitFor(() => expect(audioSeqs).toHaveLength(2));
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.input).toBe(calls[1]!.input);
+    expect(calls[2]!.speed).toBe(2);
+
+    receive({ action: "next", seq: audioSeqs[0] });
+    await Promise.resolve();
+    expect(calls).toHaveLength(3);
+
+    receive({ action: "next", seq: audioSeqs[1] });
+    await vi.waitFor(() => expect(audioSeqs).toHaveLength(3));
+    expect(calls).toHaveLength(4);
+    expect(calls[3]!.speed).toBe(2);
+    expect(calls[3]!.input).not.toBe(calls[2]!.input);
+
+    receive({ action: "next", seq: audioSeqs[2] });
+    await vi.waitFor(() => expect(replies.some(r => r.type === "end")).toBe(true));
+    expect(replies.some(r => r.type === "cancel")).toBe(false);
+
+    const replies2: TtsReply[] = [];
+    let receive2!: (raw: unknown) => void;
+    attachTtsPort({
+      name: TTS_PORT,
+      postMessage: (msg: TtsReply) => { replies2.push(msg); },
+      onMessage: { addListener(l) { receive2 = l; }, removeListener() {} },
+      onDisconnect: { addListener() {}, removeListener() {} }, disconnect() {}
+    });
+    receive2({ action: "speak", text: chunk1, providerId });
+    await vi.waitFor(() => expect(replies2.some(r => r.type === "audio")).toBe(true));
+    await sendSettings({ voice: "other-system-voice" });
+    await vi.waitFor(() => expect(replies2).toContainEqual({ type: "cancel" }));
   });
 });

@@ -1,6 +1,7 @@
 import { bytesToBase64, concatByteArrays } from "@biliscript/core/shared/bytes";
+import { isRecord } from "@biliscript/core/shared/record";
 import {
-  buildTtsRequest, decodeTtsAudio, splitTtsText, ttsError, type TtsRequest
+  buildTtsRequest, decodeTtsAudio, normalizeTtsSettings, splitTtsText, ttsError, type TtsRequest
 } from "@biliscript/core/shared/tts";
 import { interruptSystemSpeech, registerCloudInterrupt } from "../chat/speech-focus.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -10,10 +11,23 @@ import {
 } from "./protocol.js";
 import { getTtsState, releaseUnusedOrigins, resolveTtsKey, TTS_KEYS, updateTtsSettings } from "./store.js";
 
-let active: AbortController | undefined;
+interface ActiveSpeech {
+  controller: AbortController;
+  backendSpeed: boolean;
+}
+
+let active: ActiveSpeech | undefined;
 
 export function interruptCloudSpeech(): void {
-  active?.abort();
+  active?.controller.abort();
+}
+
+function keyEntrySignature(raw: unknown, id: string): string {
+  if (!isRecord(raw)) return "";
+  const entry = raw[id];
+  return isRecord(entry) && typeof entry.endpoint === "string" && typeof entry.key === "string"
+    ? JSON.stringify([entry.endpoint, entry.key])
+    : "";
 }
 
 async function synthesize(request: TtsRequest, signal: AbortSignal): Promise<Uint8Array> {
@@ -61,6 +75,8 @@ export function attachTtsPort(port: chrome.runtime.Port): boolean {
   let connected = true;
   let started = false;
   let next: (() => void) | undefined;
+  let activeSeq: number | undefined;
+  let nextSeq = 0;
   function send(message: TtsReply) {
     if (connected) port.postMessage(message);
   }
@@ -72,44 +88,129 @@ export function attachTtsPort(port: chrome.runtime.Port): boolean {
   async function run(command: TtsCommand) {
     if (command.action === "read") return send({ type: "state", state: await getTtsState() });
     if (command.action === "save" || command.action === "settings" || command.action === "delete") {
-      interruptCloudSpeech();
-      interruptSystemSpeech();
+      const rateOnly = command.action === "settings" &&
+        command.activeId === undefined && command.voice === undefined &&
+        typeof command.rate === "number";
+      if (!(rateOnly && active?.backendSpeed)) {
+        interruptCloudSpeech();
+        interruptSystemSpeech();
+      }
       return send({ type: "state", state: await updateTtsSettings(command) });
     }
     interruptCloudSpeech();
     interruptSystemSpeech();
-    active = controller;
-    const unwatch = watchStorageKeys(() => controller.abort(), { sync: [TTS_SETTINGS], local: [TTS_KEYS, TTS_ACTIVE] });
+    const session: ActiveSpeech = { controller, backendSpeed: false };
+    active = session;
+    let unwatch: (() => void) | undefined;
+    let chunkController: AbortController | undefined;
     const cancel = () => {
+      chunkController?.abort();
       next?.();
       send({ type: "cancel" });
     };
     signal.addEventListener("abort", cancel);
     try {
       const settings = await readTtsSettings();
+      signal.throwIfAborted();
       const provider = command.action === "sample"
         ? command.draft.provider
         : settings.providers.find(p => p.id === settings.activeId && playbackId(p) === command.providerId);
       if (!provider) throw new Error("朗读平台已变更，请重新点击朗读。");
+      const isBackendSpeed = command.action === "speak" && provider.kind === "openai";
+      const expectedPlaybackId = playbackId(provider);
+      const initialVoice = settings.voice;
       const key = await resolveTtsKey(command.action === "sample" ? command.draft : { provider, apiKey: "" });
-      const rate = command.action === "sample" ? command.rate : settings.rate;
+      signal.throwIfAborted();
+      const savedKeySig = isBackendSpeed
+        ? keyEntrySignature((await globalThis.chrome?.storage?.local?.get?.([TTS_KEYS]))?.[TTS_KEYS], provider.id)
+        : "";
+      signal.throwIfAborted();
+      let currentRate = command.action === "sample" ? command.rate : settings.rate;
+      let restartPending = false;
+      session.backendSpeed = isBackendSpeed;
+      unwatch = watchStorageKeys((changes, area) => {
+        if (signal.aborted) return;
+        if (!isBackendSpeed) {
+          controller.abort();
+          return;
+        }
+        if (area === "local") {
+          if (Object.prototype.hasOwnProperty.call(changes, TTS_ACTIVE) &&
+              changes[TTS_ACTIVE]?.newValue !== expectedPlaybackId) {
+            controller.abort();
+            return;
+          }
+          if (Object.prototype.hasOwnProperty.call(changes, TTS_KEYS) &&
+              keyEntrySignature(changes[TTS_KEYS]?.newValue, provider.id) !== savedKeySig) {
+            controller.abort();
+          }
+          return;
+        }
+        if (area === "sync" && Object.prototype.hasOwnProperty.call(changes, TTS_SETTINGS)) {
+          const nextSettings = normalizeTtsSettings(changes[TTS_SETTINGS]?.newValue);
+          const nextProvider = nextSettings.providers.find(p => p.id === provider.id);
+          if (!nextProvider || playbackId(nextProvider) !== expectedPlaybackId || nextSettings.voice !== initialVoice) {
+            controller.abort();
+            return;
+          }
+          if (nextSettings.rate !== currentRate) {
+            currentRate = nextSettings.rate;
+            restartPending = true;
+            chunkController?.abort();
+            next?.();
+          }
+        }
+      }, { sync: [TTS_SETTINGS], local: [TTS_KEYS, TTS_ACTIVE] });
       const text = command.action === "sample" ? TTS_SAMPLE : command.text;
-      for (const part of splitTtsText(text, provider.kind, { normalizeNumbers: provider.normalizeNumbers === true })) {
+      const chunks = splitTtsText(text, provider.kind, { normalizeNumbers: provider.normalizeNumbers === true });
+      let chunkIndex = 0;
+      while (chunkIndex < chunks.length) {
         signal.throwIfAborted();
-        const request = buildTtsRequest(provider, key, part, crypto.randomUUID());
-        const audio = await synthesize(request, signal);
-        signal.throwIfAborted();
+        const part = chunks[chunkIndex];
+        if (part === undefined) break;
+        restartPending = false;
+        const attemptController = new AbortController();
+        const onParentAbort = () => attemptController.abort();
+        signal.addEventListener("abort", onParentAbort, { once: true });
+        chunkController = attemptController;
+        const attemptRate = currentRate;
+        const request = buildTtsRequest(provider, key, part, crypto.randomUUID(), attemptRate);
+        let audio: Uint8Array;
+        try {
+          audio = await synthesize(request, attemptController.signal);
+        } catch (error) {
+          if (signal.aborted) break;
+          if (restartPending) continue;
+          throw error;
+        } finally {
+          signal.removeEventListener("abort", onParentAbort);
+          if (chunkController === attemptController) chunkController = undefined;
+        }
+        if (signal.aborted) break;
+        if (restartPending) continue;
+        const seq = ++nextSeq;
         await new Promise<void>(resolve => {
+          activeSeq = seq;
           next = resolve;
-          send({ type: "audio", rate, data: bytesToBase64(audio) });
+          send({
+            type: "audio",
+            rate: attemptRate,
+            speedApplied: request.speedApplied,
+            data: bytesToBase64(audio),
+            seq
+          });
         });
         next = undefined;
+        activeSeq = undefined;
+        if (signal.aborted) break;
+        if (restartPending) continue;
+        chunkIndex += 1;
       }
       if (!signal.aborted) send({ type: "end" });
     } finally {
       signal.removeEventListener("abort", cancel);
-      unwatch();
-      if (active === controller) active = undefined;
+      unwatch?.();
+      if (active === session) active = undefined;
       if (command.action === "sample") {
         const settings = await readTtsSettings();
         if (!active) await releaseUnusedOrigins(command.draft.provider, settings);
@@ -119,7 +220,10 @@ export function attachTtsPort(port: chrome.runtime.Port): boolean {
 
   port.onMessage.addListener((raw) => {
     if (!raw || typeof raw !== "object" || !("action" in raw)) return;
-    if (raw.action === "next") return next?.();
+    if (raw.action === "next") {
+      if (!("seq" in raw) || raw.seq === activeSeq) next?.();
+      return;
+    }
     if (started) return;
     if (!isTtsCommand(raw)) return send({ type: "error", error: "朗读请求无效，请重新打开设置后重试。" });
     started = true;

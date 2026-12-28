@@ -20,8 +20,11 @@ import org.json.JSONObject
 
 internal class SpeechFailure(val notice: String) : IOException()
 
+internal class SpeechAudioResult(val bytes: ByteArray, val speedApplied: Boolean)
+
 internal class SpeechTask(val http: NativeHttp, val diagnostic: FeedbackLog.Task) {
     var result: ByteArray? = null
+    var speedApplied: Boolean = false
 }
 
 internal fun speechRuntimes(context: Context, storage: NativeStorage) = TaskRuntimes<SpeechTask>(context, storage) { task ->
@@ -29,6 +32,10 @@ internal fun speechRuntimes(context: Context, storage: NativeStorage) = TaskRunt
     bindDiagnostics { task().diagnostic }
     function("__speechAudio") { args ->
         task().result = (args.single() as UByteArray).toByteArray()
+    }
+    function("__speechMeta") { args ->
+        val meta = JSONObject(args.single() as String)
+        task().speedApplied = meta.optBoolean("speedApplied", false)
     }
     asyncFunction("__sambert") { args ->
         synthesizeSambert(JSONObject(args.single() as String)).asUByteArray()

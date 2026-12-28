@@ -1,4 +1,5 @@
 import { base64ToBytes } from "@biliscript/core/shared/bytes";
+import { ttsPlaybackRate } from "@biliscript/core/shared/tts";
 import {
   TTS_PORT, parseTtsReply, playbackId, readTtsSettings, type TtsCommand, type TtsDraft, type TtsState, type TtsUpdate
 } from "./protocol.js";
@@ -42,22 +43,37 @@ async function play(command: Extract<TtsCommand, { action: "speak" | "sample" }>
   signal.throwIfAborted();
   const context = new AudioContext();
   let started = false;
-  async function playChunk(data: string, rate: number) {
+  let closed = false;
+  let playToken = 0;
+  let currentSource: AudioBufferSourceNode | undefined;
+  async function playChunk(token: number, data: string, rate: number, speedApplied: boolean, seq?: number) {
     const source = context.createBufferSource();
     source.buffer = await context.decodeAudioData(base64ToBytes(data).buffer);
-    if (context.state === "closed") return;
+    if (closed || context.state === "closed" || token !== playToken) return;
+    if (currentSource) {
+      const previous = currentSource;
+      currentSource = undefined;
+      try { previous.stop(); } catch {}
+    }
     const gain = context.createGain();
     gain.gain.value = Math.min(1, Math.max(0, volume));
     source.connect(gain).connect(context.destination);
-    source.playbackRate.value = rate;
-    return new Promise<void>(resolve => {
-      source.onended = () => resolve();
+    source.playbackRate.value = ttsPlaybackRate(rate, speedApplied);
+    currentSource = source;
+    await new Promise<void>(resolve => {
+      source.onended = () => {
+        if (currentSource === source) currentSource = undefined;
+        resolve();
+      };
       source.start();
       if (!started) {
         started = true;
         onStart();
       }
     });
+    if (token === playToken && !closed) {
+      port.postMessage(seq === undefined ? { action: "next" } : { action: "next", seq });
+    }
   }
   const port = chrome.runtime.connect({ name: TTS_PORT });
   let abort: () => void = () => {};
@@ -79,13 +95,20 @@ async function play(command: Extract<TtsCommand, { action: "speak" | "sample" }>
           reject(new Error("浏览器阻止播放语音，请允许当前页面播放音频后重试。"));
           return;
         }
-        void playChunk(reply.data, reply.rate)
-          .then(() => { if (context.state !== "closed") port.postMessage({ action: "next" }); })
-          .catch(() => reject(new Error("无法播放合成音频，请检查平台的音频格式后重试。")));
+        const token = ++playToken;
+        void playChunk(token, reply.data, reply.rate, reply.speedApplied, reply.seq)
+          .catch(() => {
+            if (token === playToken && !closed) {
+              reject(new Error("无法播放合成音频，请检查平台的音频格式后重试。"));
+            }
+          });
       });
       port.postMessage(command);
     });
   } finally {
+    closed = true;
+    playToken += 1;
+    currentSource = undefined;
     clearInterval(keepAlive);
     signal.removeEventListener("abort", abort);
     port.disconnect();

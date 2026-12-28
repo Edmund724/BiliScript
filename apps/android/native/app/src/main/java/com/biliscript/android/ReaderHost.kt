@@ -259,26 +259,40 @@ internal class ReaderHost(
         return command(args)
     }
 
-    suspend fun synthesizeSpeech(id: String, text: String, diagnostic: FeedbackLog.Task): ByteArray = http.fork().use { network ->
+    suspend fun synthesizeSpeech(
+        id: String,
+        text: String,
+        diagnostic: FeedbackLog.Task,
+        rate: Double? = null
+    ): SpeechAudioResult = http.fork().use { network ->
         val task = SpeechTask(network, diagnostic)
+        val args = JSONArray().put(id).put(text)
+        if (rate != null) args.put(rate)
         val error = speechRuntimes.evaluate(
-            task, "biliscriptCore.synthesizeSpeech(...JSON.parse(__winterInput()))", JSONArray().put(id).put(text).toString()
+            task, "biliscriptCore.synthesizeSpeech(...JSON.parse(__winterInput()))", args.toString()
         )
         if (error.isNotBlank()) throw SpeechFailure(error)
-        checkNotNull(task.result)
+        SpeechAudioResult(checkNotNull(task.result), task.speedApplied)
     }
 
-    suspend fun previewSpeechDraft(provider: JSONObject, apiKey: String, text: String): ByteArray =
+    suspend fun previewSpeechDraft(
+        provider: JSONObject,
+        apiKey: String,
+        text: String,
+        rate: Double? = null
+    ): SpeechAudioResult =
         http.fork().use { network ->
             val task = SpeechTask(network, storage.feedback.task("speech"))
             val draft = JSONObject().put("provider", provider).put("apiKey", apiKey)
+            val args = JSONArray().put(draft).put(text)
+            if (rate != null) args.put(rate)
             val error = speechRuntimes.evaluate(
                 task,
                 "biliscriptCore.previewSpeechDraft(...JSON.parse(__winterInput()))",
-                JSONArray().put(draft).put(text).toString()
+                args.toString()
             )
             if (error.isNotBlank()) throw SpeechFailure(error)
-            checkNotNull(task.result)
+            SpeechAudioResult(checkNotNull(task.result), task.speedApplied)
         }
 
     fun activeTask(clipKey: String): Pair<String, String?>? =

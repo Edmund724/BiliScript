@@ -78,11 +78,11 @@ internal class ProviderSpeechEngine(
                 val config = JSONObject(host.dispatch("prepareSpeech", JSONArray().put(chunks.joinToString("\n"))))
                 val id = config.getString("id")
                 val volume = config.getDouble("volume").toFloat()
-                val rate = config.getDouble("rate").toFloat()
+                val rate = config.getDouble("rate")
                 fun useSystem() {
                     fallback = null
                     system?.release()
-                    system = AndroidChatSpeechEngine(context, rate, volume, config.getString("voice")).also {
+                    system = AndroidChatSpeechEngine(context, rate.toFloat(), volume, config.getString("voice")).also {
                         it.speak(chunks, onDone) {
                             scope.launch { host.storage.feedback.task("speech").finish(failed = true) }
                             onError()
@@ -100,10 +100,10 @@ internal class ProviderSpeechEngine(
                     for (i in 0 until parts.length()) {
                         ensureActive()
                         diagnostic.signal("stage", "synthesis")
-                        val bytes = host.synthesizeSpeech(id, parts.getString(i), diagnostic)
+                        val audio = host.synthesizeSpeech(id, parts.getString(i), diagnostic, rate)
                         ensureActive()
                         diagnostic.signal("stage", "playback")
-                        playAudio(bytes, rate, volume)
+                        playAudio(audio.bytes, if (audio.speedApplied) 1f else rate.toFloat(), volume)
                         played = true
                     }
                     onDone()

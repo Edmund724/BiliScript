@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { BAILIAN_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import {
-  TTS_PRESETS, buildTtsRequest, cleanTtsText, decodeTtsAudio, normalizeTtsSettings, normalizeTtsText,
-  resolveTtsCredential, resolveTtsUrl, splitTtsText, type TtsCredentialSource, type TtsKind, type TtsProvider
+  TTS_PRESETS, buildTtsRequest, cleanTtsText, clampOpenAiTtsSpeed, decodeTtsAudio,
+  normalizeTtsSettings, normalizeTtsText, resolveTtsCredential, resolveTtsUrl,
+  splitTtsText, ttsPlaybackRate, type TtsCredentialSource, type TtsKind, type TtsProvider
 } from "@biliscript/core/shared/tts";
 
 function provider(kind: TtsKind): TtsProvider {
@@ -91,6 +92,37 @@ describe("跨端语音合成协议", () => {
       activeId: "sample"
     });
     expect(invalid.providers[0]).not.toHaveProperty("normalizeNumbers");
+  });
+
+  it("openai 透传并裁剪 speed 且标记 speedApplied，其余平台不改请求体", () => {
+    const openai = provider("openai");
+    expect(clampOpenAiTtsSpeed(0.1)).toBe(0.25);
+    expect(clampOpenAiTtsSpeed(1.5)).toBe(1.5);
+    expect(clampOpenAiTtsSpeed(5)).toBe(4);
+    expect(clampOpenAiTtsSpeed(Number.NaN)).toBe(1);
+    expect(clampOpenAiTtsSpeed(Number.POSITIVE_INFINITY)).toBe(1);
+
+    for (const [input, expected] of [
+      [undefined, 1],
+      [0.1, 0.25],
+      [1.5, 1.5],
+      [5, 4],
+      [Number.NaN, 1]
+    ] as const) {
+      const req = buildTtsRequest(openai, "", sample, "id", input);
+      expect(req.speedApplied).toBe(true);
+      expect(JSON.parse(req.body).speed).toBe(expected);
+    }
+
+    for (const kind of ["mimo", "sambert", "gemini", "azure"] as const) {
+      const req = buildTtsRequest(provider(kind), "key", sample, "task-id", 1.8);
+      expect(req.speedApplied).toBe(false);
+      expect(req.body).not.toContain('"speed"');
+    }
+
+    expect(ttsPlaybackRate(1.5, true)).toBe(1);
+    expect(ttsPlaybackRate(1.5, false)).toBe(1.5);
+    expect(ttsPlaybackRate(Number.NaN, false)).toBe(1);
   });
 });
 

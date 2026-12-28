@@ -66,11 +66,11 @@ const biliscriptCore = {
   prepareSpeech(text: string) {
     return prepareSpeech(this.storage, text);
   },
-  synthesizeSpeech(id: string, text: string) {
-    return synthesizeSpeech(this.storage, this.http, id, text);
+  synthesizeSpeech(id: string, text: string, rate?: number) {
+    return synthesizeSpeech(this.storage, this.http, id, text, rate);
   },
-  previewSpeechDraft(draft: Parameters<typeof previewSpeechDraft>[2], text: string) {
-    return previewSpeechDraft(this.storage, this.http, draft, text);
+  previewSpeechDraft(draft: Parameters<typeof previewSpeechDraft>[2], text: string, rate?: number) {
+    return previewSpeechDraft(this.storage, this.http, draft, text, rate);
   },
   openLiveCaption(id: string, mode: "stream" | "probe") {
     return openLiveCaption(this.storage, id, mode);

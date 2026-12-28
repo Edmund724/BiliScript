@@ -24,7 +24,7 @@ export interface TtsState {
 
 export type TtsReply =
   | { type: "state"; state: TtsState }
-  | { type: "audio"; data: string; rate: number }
+  | { type: "audio"; data: string; rate: number; speedApplied: boolean; seq?: number }
   | { type: "end" | "cancel" }
   | { type: "error"; error: string };
 
@@ -61,8 +61,18 @@ export function parseTtsReply(raw: unknown): TtsReply | undefined {
     const saved = raw.state.saved.filter((id): id is string => typeof id === "string");
     return { type: "state", state: { settings, saved } };
   }
-  if (raw.type === "audio" && typeof raw.data === "string" && typeof raw.rate === "number") {
-    return { type: "audio", data: raw.data, rate: raw.rate };
+  if (
+    raw.type === "audio" && typeof raw.data === "string" && typeof raw.rate === "number" &&
+    (raw.speedApplied === undefined || typeof raw.speedApplied === "boolean") &&
+    (raw.seq === undefined || typeof raw.seq === "number")
+  ) {
+    return {
+      type: "audio",
+      data: raw.data,
+      rate: raw.rate,
+      speedApplied: raw.speedApplied === true,
+      ...(typeof raw.seq === "number" ? { seq: raw.seq } : {})
+    };
   }
   if (raw.type === "error" && typeof raw.error === "string") return { type: "error", error: raw.error };
   if (raw.type === "end" || raw.type === "cancel") return { type: raw.type };

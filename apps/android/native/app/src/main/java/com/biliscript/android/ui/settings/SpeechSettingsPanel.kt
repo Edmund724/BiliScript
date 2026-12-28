@@ -262,8 +262,8 @@ private fun SpeechEditor(
         previewing = true
         previewJob = scope.launch {
             try {
-                val bytes = host.previewSpeechDraft(JSONObject(draft.toString()), key, SPEECH_PREVIEW_TEXT)
-                playAudio(bytes, rate.toFloat(), volume.toFloat())
+                val audio = host.previewSpeechDraft(JSONObject(draft.toString()), key, SPEECH_PREVIEW_TEXT, rate)
+                playAudio(audio.bytes, if (audio.speedApplied) 1f else rate.toFloat(), volume.toFloat())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

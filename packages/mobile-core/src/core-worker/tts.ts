@@ -13,6 +13,7 @@ const STORAGE = "androidSpeech";
 const MAX_BYTES = 16 * 1024 * 1024;
 declare function __sambert(request: string): Promise<Uint8Array>;
 declare function __speechAudio(bytes: Uint8Array): void;
+declare const __speechMeta: ((meta: string) => void) | undefined;
 
 type Saved = TtsSettings & { volume: number; keys: Record<string, string> };
 export type TtsDraft = { provider: TtsProvider; apiKey?: string };
@@ -91,11 +92,21 @@ export async function prepareSpeech(storage: StoragePort, text: string) {
     chunks: p ? splitTtsText(text, p.kind, { normalizeNumbers: p.normalizeNumbers === true }) : [] };
 }
 
-async function synthesize(http: HttpStreamPort, provider: TtsProvider, key: string, text: string) {
+async function synthesize(
+  http: HttpStreamPort,
+  provider: TtsProvider,
+  key: string,
+  text: string,
+  rate = 1
+) {
   describeProvider({ presetId: `tts-${provider.kind}`, baseUrl: provider.baseUrl, model: provider.model });
-  const request = buildTtsRequest(provider, key, text, crypto.randomUUID());
+  const request = buildTtsRequest(provider, key, text, crypto.randomUUID(), rate);
   if (request.format === "sambert") {
-    __speechAudio(await __sambert(JSON.stringify(request)));
+    const audio = await __sambert(JSON.stringify(request));
+    if (typeof __speechMeta === "function") {
+      __speechMeta(JSON.stringify({ speedApplied: request.speedApplied }));
+    }
+    __speechAudio(audio);
     return "";
   }
   const { url, headers, body, format } = request;
@@ -113,24 +124,35 @@ async function synthesize(http: HttpStreamPort, provider: TtsProvider, key: stri
     if (size > MAX_BYTES) return "音频过长，请缩短朗读内容后重试。";
     parts.push(part);
   }
-  __speechAudio(decodeTtsAudio(format, concatByteArrays(parts)));
+  const audio = decodeTtsAudio(format, concatByteArrays(parts));
+  if (typeof __speechMeta === "function") {
+    __speechMeta(JSON.stringify({ speedApplied: request.speedApplied }));
+  }
+  __speechAudio(audio);
   return "";
 }
 
-export async function synthesizeSpeech(storage: StoragePort, http: HttpStreamPort, id: string, text: string) {
+export async function synthesizeSpeech(
+  storage: StoragePort,
+  http: HttpStreamPort,
+  id: string,
+  text: string,
+  rate?: number
+) {
   const saved = await load(storage);
   const provider = saved.providers.find(p => p.id === id);
   if (!provider || saved.activeId !== id) return "朗读平台已变更，请重新朗读。";
   const key = credential(provider, saved, await credentialSources(storage));
   if (!key && provider.kind !== "openai") return "请在语音合成设置中填写 API Key。";
-  return synthesize(http, provider, key, text);
+  return synthesize(http, provider, key, text, rate ?? saved.rate);
 }
 
 export async function previewSpeechDraft(
   storage: StoragePort,
   http: HttpStreamPort,
   draft: TtsDraft,
-  text: string
+  text: string,
+  rate?: number
 ) {
   const raw = draft?.provider;
   if (!raw || typeof raw !== "object") return "朗读平台配置无效，请检查填写内容。";
@@ -159,5 +181,5 @@ export async function previewSpeechDraft(
   const directKey = typeof draft.apiKey === "string" ? draft.apiKey.trim() : "";
   const key = resolveTtsCredential(provider, sources, directKey || savedKey);
   if (!key && provider.kind !== "openai") return "当前语音平台没有可用的 API Key，请在语音合成设置中填写后重试。";
-  return synthesize(http, provider, key, text);
+  return synthesize(http, provider, key, text, rate ?? saved.rate);
 }

@@ -12,11 +12,12 @@ const geminiReply = JSON.stringify({
 
 afterEach(() => vi.unstubAllGlobals());
 
-function worker() {
+function worker(replyBody?: Uint8Array) {
   const scopes = new Map<string, Map<string, string>>();
-  const requests: { url: string; headers: Record<string, string> }[] = [];
+  const requests: { url: string; headers: Record<string, string>; body?: string }[] = [];
   const sambertRequests: string[] = [];
   const audioCalls: Uint8Array[] = [];
+  const metaCalls: Array<{ speedApplied: boolean }> = [];
   const replies = new Map<string, Uint8Array[]>();
   let nextId = 0;
 
@@ -44,10 +45,10 @@ function worker() {
     }
   });
   vi.stubGlobal("__httpReserve", () => String(++nextId));
-  vi.stubGlobal("__httpOpen", async (id: string, options: string) => {
+  vi.stubGlobal("__httpOpen", async (id: string, options: string, body: Uint8Array | null) => {
     const request = JSON.parse(options);
-    requests.push(request);
-    replies.set(id, [new TextEncoder().encode(geminiReply)]);
+    requests.push({ ...request, ...(body ? { body: new TextDecoder().decode(body) } : {}) });
+    replies.set(id, [replyBody ?? new TextEncoder().encode(geminiReply)]);
     return JSON.stringify({ status: 200, url: request.url, headers: {} });
   });
   vi.stubGlobal("__httpRead", async (id: string) => replies.get(id)?.shift() ?? null);
@@ -57,9 +58,10 @@ function worker() {
     return new Uint8Array([1, 2, 3]);
   });
   vi.stubGlobal("__speechAudio", (bytes: Uint8Array) => audioCalls.push(bytes));
+  vi.stubGlobal("__speechMeta", (meta: string) => metaCalls.push(JSON.parse(meta)));
 
   const storage = createStoragePort();
-  return { storage, http: createHttpPort(), requests, sambertRequests, audioCalls };
+  return { storage, http: createHttpPort(), requests, sambertRequests, audioCalls, metaCalls };
 }
 
 function speechState(result: Awaited<ReturnType<typeof speechSettings>>) {
@@ -177,5 +179,32 @@ describe("Android 朗读凭据来源", () => {
     expect(updated.providers[0]?.normalizeNumbers).toBe(true);
     const onResult = await prepareSpeech(app.storage, sample);
     expect(onResult.chunks).toEqual(["二零二六年 百分之十二点五 [laughter]"]);
+  });
+
+  it("openai 透传 speed 并上报 speedApplied=true，非 openai 上报 false 且不带 speed", async () => {
+    const mp3 = new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const openaiApp = worker(mp3);
+    const openai = { ...TTS_PRESETS.find(p => p.kind === "openai")!, id: "", baseUrl: "https://voice.example.com/v1/audio/speech" };
+    const row = await addSpeech(openaiApp.storage, openai);
+    await speechSettings(openaiApp.storage, { rate: 1.4 });
+
+    expect(await synthesizeSpeech(openaiApp.storage, openaiApp.http, row.id, "默认倍速")).toBe("");
+    expect(JSON.parse(openaiApp.requests[0]!.body!).speed).toBe(1.4);
+    expect(openaiApp.metaCalls[0]).toEqual({ speedApplied: true });
+
+    expect(await synthesizeSpeech(openaiApp.storage, openaiApp.http, row.id, "显式倍速", 1.8)).toBe("");
+    expect(JSON.parse(openaiApp.requests[1]!.body!).speed).toBe(1.8);
+    expect(openaiApp.metaCalls[1]).toEqual({ speedApplied: true });
+
+    expect(await previewSpeechDraft(openaiApp.storage, openaiApp.http, { provider: openai }, "草稿试听", 0.1)).toBe("");
+    expect(JSON.parse(openaiApp.requests[2]!.body!).speed).toBe(0.25);
+    expect(openaiApp.metaCalls[2]).toEqual({ speedApplied: true });
+
+    const geminiApp = worker();
+    const gemini = { ...TTS_PRESETS.find(p => p.kind === "gemini")!, id: "" };
+    const geminiRow = await addSpeech(geminiApp.storage, gemini, "direct-key");
+    expect(await synthesizeSpeech(geminiApp.storage, geminiApp.http, geminiRow.id, "测试", 1.6)).toBe("");
+    expect(geminiApp.requests[0]!.body).not.toContain('"speed"');
+    expect(geminiApp.metaCalls[0]).toEqual({ speedApplied: false });
   });
 });
