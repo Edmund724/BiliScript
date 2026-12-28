@@ -88,15 +88,99 @@ describe("自动切换与跨轮冷却", () => {
     expect((await readAiFallbackState()).cooldowns).toEqual({});
   });
 
-  it("超时和连接中断合计两次立即换模型，密钥更新后恢复首选", async () => {
+  it("首次失败等 1 秒，第二次等 3 秒，第三次立即换模型", async () => {
+    vi.useFakeTimers();
+    await expandedSettings();
+    const fetchImpl = fetchQueue().mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(new Response(null, { status: 408 }))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(streamAnswer());
+    const retries: string[] = [];
+    const pending = createTurnCompletion(primary, undefined)({
+      provider: primary, messages: [], stream: true, http: createBrowserHttpStreamPort({ fetchImpl }),
+      onRetry: ({ attempt, maxRetries }) => retries.push(`${attempt}/${maxRetries}`)
+    });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(urls(fetchImpl)).toEqual(Array(2).fill("https://first.example"));
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(urls(fetchImpl)).toEqual([...Array(3).fill("https://first.example"), "https://second.example"]);
+    await expect(pending).resolves.toMatchObject({ done: true });
+    expect(retries).toEqual(["1/2", "2/2"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("重试中的请求只用剩余首响时间，备用模型另计 15 秒", async () => {
+    vi.useFakeTimers();
+    await expandedSettings();
+    const fetchImpl = fetchQueue().mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockImplementationOnce(stall).mockImplementationOnce(stall);
+    const pending = createTurnCompletion(primary, undefined)({
+      provider: primary, messages: [], stream: true, http: createBrowserHttpStreamPort({ fetchImpl })
+    });
+    const settled = expect(pending).rejects.toThrow("首响超时");
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(urls(fetchImpl)).toEqual(Array(2).fill("https://first.example"));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(urls(fetchImpl)).toEqual(["https://first.example", "https://first.example", "https://second.example"]);
+    expect(fetchImpl.mock.calls[1]![1]!.signal!.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(fetchImpl.mock.calls[2]![1]!.signal!.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await settled;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("退避等待也计入 15 秒，到期后不再请求首选", async () => {
+    vi.useFakeTimers();
+    await expandedSettings();
+    let respond!: (response: Response) => void;
+    const failed = new Promise<Response>(resolve => { respond = resolve; });
+    const fetchImpl = fetchQueue().mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockReturnValueOnce(failed).mockResolvedValueOnce(answer());
+    const pending = createTurnCompletion(primary, undefined)({
+      provider: primary, messages: [], http: createBrowserHttpStreamPort({ fetchImpl })
+    });
+    await vi.advanceTimersByTimeAsync(14_000);
+    respond(new Response(null, { status: 504 }));
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(urls(fetchImpl)).toEqual(["https://first.example", "https://first.example", "https://second.example"]);
+    await expect(pending).resolves.toBe("完成");
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("退避期间用户取消，不重试、不转发、不记冷却", async () => {
+    vi.useFakeTimers();
+    await expandedSettings();
+    const controller = new AbortController();
+    const fetchImpl = fetchQueue().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const pending = createTurnCompletion(primary, undefined)({
+      provider: primary, messages: [], signal: controller.signal, http: createBrowserHttpStreamPort({ fetchImpl })
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ aborted: true });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+    expect((await readAiFallbackState()).cooldowns).toEqual({});
+  });
+
+  it("超时和连接中断合计三次立即换模型，密钥更新后恢复首选", async () => {
     await expandedSettings();
     const fetchImpl = fetchQueue().mockResolvedValueOnce(new Response(null, { status: 504 }))
-      .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockImplementation(async () => answer());
+      .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(new Response(null, { status: 504 }))
+      .mockImplementation(async () => answer());
     await requestWith(fetchImpl);
     await requestWith(fetchImpl);
     await resetChangedAiCooldowns({ aiProviderKeys: { newValue: { main: "updated" } } });
     await requestWith(fetchImpl);
-    expect(urls(fetchImpl)).toEqual(["https://first.example", "https://first.example", "https://second.example", "https://second.example", "https://first.example"]);
+    expect(urls(fetchImpl)).toEqual([...Array(3).fill("https://first.example"), "https://second.example", "https://second.example", "https://first.example"]);
   });
 
   it("15 秒无首响直接切换，下一轮仍试首选，连续第二次才冷却 1 分钟", async () => {

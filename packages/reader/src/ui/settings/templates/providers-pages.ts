@@ -146,7 +146,7 @@ export function buildAiPreferencesHtml(): string {
             </label>
           </div>
           <div class="biliscript-set-row biliscript-set-row-stack">
-            <p class="biliscript-set-hint" id="${ids.aiRateLimitFallback}Hint"><span class="biliscript-fallback-legacy" hidden>当前仅在限流时切换。启用新规则后，</span>限流（429）或 ${FIRST_RESPONSE_SECONDS} 秒未收到有效回复时立即切换。其他超时或断连连续两次才切换。后续请求跳过冷却中的模型。请求内容会发给勾选的备用模型，可能产生费用。</p>
+            <p class="biliscript-set-hint" id="${ids.aiRateLimitFallback}Hint"><span class="biliscript-fallback-legacy" hidden>当前仅在限流时切换。启用新规则后，</span>超时或断连后等 1 秒、3 秒重试，第三次失败切换。${FIRST_RESPONSE_SECONDS} 秒无响应（含重试）或限流（429）立即切换。请求会发给勾选的备用模型，跳过冷却中的模型，可能产生费用。</p>
             <button type="button" class="add-property-btn biliscript-fallback-upgrade" aria-describedby="${ids.aiRateLimitFallback}Hint" hidden>启用新规则</button>
             <template class="biliscript-fallback-grip">${renderUiIcon("gripVertical")}</template>
             <div class="biliscript-fallback-models" role="group" aria-label="备用模型顺序" hidden>

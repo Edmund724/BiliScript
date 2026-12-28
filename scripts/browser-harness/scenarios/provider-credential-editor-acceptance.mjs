@@ -1818,12 +1818,15 @@ async function verifyProviderFallback() {
     check("首选模型冷却期间不重复请求", skipped.join(",") === second.models[0], skipped);
     await seedLocal({ aiModelCooldowns: {} });
     const recovery = requestLog.length;
-    completionFailures.push(504, "disconnect");
+    completionFailures.push(504, "disconnect", "disconnect");
     await fillField(cdp, "#biliscript-reading-chat-input", "请用一句话总结");
     await clickCenter(cdp, "#biliscript-reading-chat-send-btn");
     await waitFor("超时和断连后切换完成", () => cdp.evaluate('document.querySelectorAll(".chat-msg-assistant .chat-msg-actions").length >= 4'));
-    const retried = requestLog.slice(recovery).filter(r => r.kind === "completion").map(r => r.model);
-    check("504 后原模型重试一次，断连后切换", retried.join(",") === [AI_ALPHA.models[0], AI_ALPHA.models[0], second.models[0]].join(","), retried);
+    const retried = requestLog.slice(recovery).filter(r => r.kind === "completion");
+    const expectedRetries = [AI_ALPHA.models[0], AI_ALPHA.models[0], AI_ALPHA.models[0], second.models[0]].join(",");
+    const gaps = retried.slice(1).map((r, index) => r.at - retried[index].at);
+    check("先等 1 秒，再等 3 秒，第三次断连立即切换", retried.map(r => r.model).join(",") === expectedRetries &&
+      gaps[0] >= 950 && gaps[0] < 2000 && gaps[1] >= 2950 && gaps[1] < 4000 && gaps[2] < 1000, { gaps });
     await seedLocal({ aiModelCooldowns: {} });
     const askAgain = async (prompt, count) => {
       const start = requestLog.length;
@@ -1832,11 +1835,11 @@ async function verifyProviderFallback() {
       await waitFor(prompt, () => cdp.evaluate(`document.querySelectorAll(".chat-msg-assistant .chat-msg-actions").length >= ${count}`));
       return requestLog.slice(start).filter(r => r.kind === "completion");
     };
-    completionFailures.push("silent");
+    completionFailures.push("disconnect", "disconnect", "silent");
     const slow = await askAgain("请再举一个例子", 5);
     const latencyMs = slow.at(-1).at - slow[0].at;
     const expected = [AI_ALPHA.models[0], second.models[0]].join(",");
-    check("首选无首响约 15 秒直接切换", slow.map(r => r.model).join(",") === expected && latencyMs >= 14_500 && latencyMs < 20_000, { latencyMs });
+    check("两次退避和重试共用 15 秒首响预算", slow.map(r => r.model).join(",") === expectedRetries && latencyMs >= 14_500 && latencyMs < 17_000, { latencyMs });
     completionFailures.push("silent");
     const repeated = await askAgain("请解释这个例子", 6);
     check("第一次首响超时后仍先请求首选模型", repeated.map(r => r.model).join(",") === expected);
