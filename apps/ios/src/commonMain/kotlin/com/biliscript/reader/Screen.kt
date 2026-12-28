@@ -27,7 +27,7 @@ import com.biliscript.mobile.reader.SubtitleOptionsMenu
 import com.biliscript.mobile.reader.SubtitlePicker
 import com.biliscript.mobile.reader.SubtitleSelectionActions
 import com.biliscript.mobile.reader.ReaderJump
-import com.biliscript.mobile.sample.BilingualReader
+import com.biliscript.mobile.reader.VideoReader
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.settings.SettingsOption
 import com.biliscript.mobile.theme.*
@@ -267,7 +267,7 @@ private fun Workspace(
         val idle = !chat.generating && !switching && !exporting
         translation.Status(idle)
         val selectTrack: (String) -> Unit = { code -> scope.launch { switch(code) } }
-        BilingualReader(
+        VideoReader(
             clipKey = video.clipKey,
             title = if (pageLabel == null) video.title else {
                 video.pages.getOrNull(video.pageIndex - 1)?.title?.takeIf { it.isNotBlank() } ?: video.title
@@ -279,6 +279,7 @@ private fun Workspace(
             canSwitch = idle,
             onSwitch = selectTrack,
             tracks = choices,
+            quickSwitch = reader.sample,
             jump = jump,
             initialSelection = reading?.selected(track) ?: -1,
             queryState = state.query,

@@ -6,15 +6,33 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import kotlinx.coroutines.launch
 
 internal class ReaderJump(val index: Int, val toChat: Boolean = false)
+
+// 当前位置为对话提供字幕上下文，与临时连选范围分开保存。
+private val cuePositionsSaver = mapSaver<SnapshotStateMap<String, Int>>(
+    save = { it.toMap() },
+    restore = { saved ->
+        mutableStateMapOf<String, Int>().apply {
+            saved.forEach { (track, index) -> put(track, index as Int) }
+        }
+    }
+)
+
+@Composable
+internal fun rememberCuePositions(clipKey: String) = rememberSaveable(clipKey, saver = cuePositionsSaver) {
+    mutableStateMapOf<String, Int>()
+}
 
 internal class SubtitleSearch(
     val query: String,

@@ -64,7 +64,6 @@ import com.biliscript.android.ui.chat.ChatCompactionTarget
 import com.biliscript.android.ui.chat.ChatDrafts
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
-import com.biliscript.mobile.chat.ConversationHistoryButton
 import com.biliscript.android.ui.chat.DictationTarget
 import com.biliscript.android.ui.chat.UnifiedChatTopBar
 import com.biliscript.android.ui.chat.VideoChatHistory
@@ -89,8 +88,7 @@ import com.biliscript.mobile.reader.OverviewPanel
 import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.reader.ReaderWorkspace
-import com.biliscript.mobile.reader.OpenVideoLink
-import com.biliscript.mobile.reader.VideoReaderTopBar
+import com.biliscript.mobile.reader.VideoReaderHeader
 import com.biliscript.mobile.reader.WIDE_SPLIT_DEFAULT
 import com.biliscript.mobile.reader.videoTabs
 import com.biliscript.mobile.theme.BiliScriptSpacing
@@ -575,28 +573,22 @@ internal fun ReaderWorkspaceContent(
                     onTransferToMain = onTransferToMain,
                     applyStatusBarPadding = applySystemInsets
                 )
-            } else if (!isWide) {
-                VideoReaderTopBar(
+            } else {
+                VideoReaderHeader(
+                    wide = isWide,
                     selected = stackedSelectedTab,
                     enabled = activeClip != null,
-                    leading = { ConversationHistoryButton(onOpenConversationHistory) },
-                    onSelectTab = onSelectTab,
-                    trailing = { showLabel ->
-                        OpenVideoLink(activeClip != null, showLabel) { onJumpToBilibili(null) }
-                    },
-                    trailingLabel = "去 B 站",
-                    modifier = if (applySystemInsets) Modifier.safeTopPadding() else Modifier
-                )
-            } else {
-                UnifiedChatTopBar(
                     onOpenHistory = onOpenConversationHistory,
-                    onNewConversation = onExitVideo,
-                    autoRead = autoRead,
-                    modifier = Modifier
-                        .then(if (applySystemInsets) Modifier.safeTopPadding() else Modifier)
-                        .testTag("reader_top_bar")
-                ) {
-                    OpenVideoLink(enabled = activeClip != null) { onJumpToBilibili(null) }
+                    onOpenVideo = { onJumpToBilibili(null) },
+                    onSelectTab = onSelectTab,
+                    modifier = if (applySystemInsets) Modifier.safeTopPadding() else Modifier
+                ) { _, source ->
+                    UnifiedChatTopBar(
+                        onOpenHistory = onOpenConversationHistory,
+                        onNewConversation = onExitVideo,
+                        autoRead = autoRead,
+                        center = source
+                    )
                 }
             }
             if (!isWide && shareFocusChatMode) {
