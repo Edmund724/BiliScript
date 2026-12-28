@@ -25,11 +25,10 @@ import com.biliscript.mobile.reader.SubtitleExportDialog
 import com.biliscript.mobile.reader.SubtitleMenuTags
 import com.biliscript.mobile.reader.SubtitleOptionsMenu
 import com.biliscript.mobile.reader.SubtitlePicker
-import com.biliscript.mobile.reader.SubtitleSelectionCapsule
-import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
+import com.biliscript.mobile.reader.SubtitleSelectionActions
+import com.biliscript.mobile.reader.ReaderJump
 import com.biliscript.mobile.sample.BilingualReader
 import com.biliscript.mobile.sample.SampleTheme
-import com.biliscript.mobile.sample.ReaderJump
 import com.biliscript.mobile.settings.SettingsOption
 import com.biliscript.mobile.theme.*
 import com.biliscript.mobile.widgets.AnkiAction
@@ -276,6 +275,7 @@ private fun Workspace(
             language = track.code,
             cues = display.cues,
             translated = translated,
+            translationAvailable = translation.translationAvailable,
             canSwitch = idle,
             onSwitch = selectTrack,
             tracks = choices,
@@ -287,29 +287,23 @@ private fun Workspace(
             onSelect = { reading?.select(track, it) },
             selection = selection,
             selectionActions = {
-                val indices = selection.indices
-                val quote = remember(indices, display) {
-                    buildSubtitleQuoteDraft(video.clipKey, indices, display.cues) { it.end }
-                }
-                if (quote != null) {
-                    SubtitleSelectionCapsule(
-                        selectedCount = indices.size,
-                        read = { ReadSelection(quote.text) },
-                        multiSelectMode = selection.multiple,
-                        allHighlighted = notes != null && indices.all { it in notes.marked },
-                        onToggleHighlight = notes?.let { state -> { state.toggle(quote.cueIndices) } },
-                        onQuoteToChat = {
-                            chat.quote = ChatQuoteAttachment.fromSubtitleQuote(quote)
-                            jump = ReaderJump(quote.cueIndices.first(), toChat = true)
-                        },
-                        onCopySubtitle = { copy(quote.text) },
-                        onCopyTimestampUrl = { copy(quote.timestampUrl(video)) },
-                        onShare = share?.let { action -> { action(quote.share(video)) } },
-                        onOpenQuoteCard = rememberQuoteCardAction(video, display, quote, video.uploadDate),
-                        onClearSelection = selection::clear,
-                        modifier = Modifier.padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
-                    )
-                }
+                SubtitleSelectionActions(
+                    clipKey = video.clipKey,
+                    selection = selection,
+                    cues = display.cues,
+                    endTime = Cue::end,
+                    highlighted = notes?.marked?.keys.orEmpty(),
+                    read = { ReadSelection(it.text) },
+                    onToggleHighlight = notes?.let { entry -> { quote -> entry.toggle(quote.cueIndices) } },
+                    onQuoteToChat = { quote ->
+                        chat.quote = ChatQuoteAttachment.fromSubtitleQuote(quote)
+                        jump = ReaderJump(quote.cueIndices.first(), toChat = true)
+                    },
+                    onCopySubtitle = { copy(it.text) },
+                    onCopyTimestampUrl = { copy(it.timestampUrl(video)) },
+                    onShare = share?.let { action -> { quote -> action(quote.share(video)) } },
+                    quoteCard = { rememberQuoteCardAction(video, display, it, video.uploadDate) }
+                )
             },
             onBack = onBack,
             onOpenVideo = openVideo,

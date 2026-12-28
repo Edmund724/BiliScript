@@ -1,9 +1,8 @@
 package com.biliscript.android.ui.reader
 
 import com.biliscript.mobile.reader.SubtitleQuoteDraft
-import com.biliscript.mobile.reader.SubtitleSelectionCapsule
-import com.biliscript.mobile.reader.buildSelectedSubtitleCopyText
-import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
+import com.biliscript.mobile.reader.SubtitlePane
+import com.biliscript.mobile.reader.SubtitleSelectionActions
 import com.biliscript.mobile.reader.indexSubtitleHighlights
 import com.biliscript.mobile.reader.toggleSubtitleHighlights
 import android.content.ClipData
@@ -11,21 +10,17 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,11 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -72,14 +64,11 @@ import com.biliscript.android.model.TranslationLanguageView
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.ui.chat.rememberChatSpeech
 import com.biliscript.android.ui.navigation.CtrlShortcut
-import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.mobile.settings.SettingsOption
 import com.biliscript.mobile.settings.SettingsSection
 import com.biliscript.android.ui.share.SummaryDelivery
-import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.performToggleFeedback
-import com.biliscript.mobile.reader.LocalCompactVideoReader
 import com.biliscript.mobile.reader.SubtitleAccess
 import com.biliscript.mobile.reader.SubtitleAccessButton
 import com.biliscript.mobile.reader.SubtitleAccessEmpty
@@ -87,21 +76,13 @@ import com.biliscript.mobile.reader.SubtitleExportDialog
 import com.biliscript.mobile.reader.SubtitleLanguageSwitch
 import com.biliscript.mobile.reader.SubtitleOptionsMenu
 import com.biliscript.mobile.reader.SubtitlePicker
-import com.biliscript.mobile.reader.SubtitleSearchBar
-import com.biliscript.mobile.reader.SubtitleSearchCounter
-import com.biliscript.mobile.reader.SubtitleSearchEmpty
-import com.biliscript.mobile.reader.rememberSubtitleSearch
 import com.biliscript.mobile.reader.rememberSubtitleSelection
-import com.biliscript.mobile.reader.subtitleItems
-import com.biliscript.mobile.reader.subtitlePadding
 import com.biliscript.mobile.theme.BiliDangerButton
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliSegmentOption
-import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
-import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlinx.coroutines.CancellationException
@@ -109,7 +90,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SubtitlePanel(
     exporter: SubtitleExporter,
@@ -158,9 +138,6 @@ internal fun SubtitlePanel(
     val isDark = BiliScriptTheme.isDark
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
-    val searchFocus = remember { FocusRequester() }
 
     val effectiveTargetLang = languageView?.effectiveTarget
     val translatedCount = remember(secondaryCues) { secondaryCues.count { it.content.isNotBlank() } }
@@ -194,9 +171,6 @@ internal fun SubtitlePanel(
         mutableStateOf<SelectedQuoteCard?>(null)
     }
 
-    val search = rememberSubtitleSearch(
-        searchQuery, displayCues, listState, clip.clipKey, clip.selectedSubtitleId, showingTranslation
-    )
     val highlighted = remember(currentCues, highlights) { indexSubtitleHighlights(highlights, currentCues) }
 
     fun copyAndNotify(label: String, text: String, notice: String) {
@@ -240,24 +214,29 @@ internal fun SubtitlePanel(
     )
     val busyTranslating = activeTranslationTask != null
     val toolbarLocked = subtitleLoading || activeSubtitleTask != null
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("reader_subtitles_panel")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.related),
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-        ) {
-            val status = when {
+    SubtitlePane(
+        clipKey = clip.clipKey,
+        trackId = clip.selectedSubtitleId,
+        cues = displayCues,
+        translated = showingTranslation,
+        translationAvailable = translationAvailable,
+        query = searchQuery,
+        onQueryChange = onSearchQueryChange,
+        selection = selection,
+        highlighted = highlighted.keys,
+        onJump = { onJumpToBilibili(displayCues[it].from) },
+        modifier = modifier,
+        isStreamingPreview = isStreamingPreview,
+        hasOtherTracks = clip.subtitleTracks.size > 1,
+        searchShortcut = { CtrlShortcut(KeyEvent.KEYCODE_F, "搜索字幕", it) },
+        onSearchFocus = onRequestFullSheet,
+        status = { searchStatus ->
+            when {
                 activeSubtitleTask != null -> {
                     val label = subtitleProgress.ifBlank { activeSubtitleTask.progress }.ifBlank { "语音转写中" }
                     label to BiliStatusTone.ACCENT
                 }
-                busyTranslating -> {
+                activeTranslationTask != null -> {
                     val label = if (translatedCount > 0 && cues.isNotEmpty()) {
                         "字幕翻译中 · $translatedCount/${cues.size}"
                     } else {
@@ -266,48 +245,36 @@ internal fun SubtitlePanel(
                     label to BiliStatusTone.ACCENT
                 }
                 else -> access.status(
-                    searchStatus = if (cues.isNotEmpty() && search.query.isNotEmpty()) search.status(currentCues.size) else null,
+                    searchStatus = searchStatus,
                     trackCount = clip.subtitleTracks.size
                 )
             }
-            if (status != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    BiliStatusDot(
-                        label = status.first,
-                        tone = status.second,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SubtitleSearchCounter(search)
-
-                    if (activeSubtitleTask != null) {
-                        Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
-                        BiliDangerButton(
-                            text = "取消",
-                            onClick = { onCancelTask(activeSubtitleTask.requestId) },
-                            modifier = Modifier.testTag("subtitle_${activeSubtitleTask.kind}_cancel_button")
-                        )
-                    } else if (activeTranslationTask != null) {
-                        Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
-                        BiliSecondaryButton(
-                            text = "停止翻译",
-                            onClick = { onCancelTask(activeTranslationTask.requestId) },
-                            modifier = Modifier.testTag("subtitle_stop_translation")
-                        )
-                    } else {
-                        SubtitleAccessButton(
-                            access = access,
-                            onOpenAuthLogin = onOpenAuthLogin,
-                            onRetrySubtitles = onRetrySubtitles,
-                            modifier = Modifier.padding(start = BiliScriptSpacing.related)
-                        )
-                    }
-                }
+        },
+        statusAction = {
+            if (activeSubtitleTask != null) {
+                Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
+                BiliDangerButton(
+                    text = "取消",
+                    onClick = { onCancelTask(activeSubtitleTask.requestId) },
+                    modifier = Modifier.testTag("subtitle_${activeSubtitleTask.kind}_cancel_button")
+                )
+            } else if (activeTranslationTask != null) {
+                Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
+                BiliSecondaryButton(
+                    text = "停止翻译",
+                    onClick = { onCancelTask(activeTranslationTask.requestId) },
+                    modifier = Modifier.testTag("subtitle_stop_translation")
+                )
+            } else {
+                SubtitleAccessButton(
+                    access = access,
+                    onOpenAuthLogin = onOpenAuthLogin,
+                    onRetrySubtitles = onRetrySubtitles,
+                    modifier = Modifier.padding(start = BiliScriptSpacing.related)
+                )
             }
-
+        },
+        beforeSearch = {
             if (activeSubtitleTask != null) {
                 Column(
                     modifier = Modifier
@@ -372,71 +339,53 @@ internal fun SubtitlePanel(
                     )
                 }
             }
-
-            val showTools = displayCues.isNotEmpty() || clip.subtitleTracks.size > 1 || searchQuery.isNotEmpty()
-            if (showTools) {
-                CtrlShortcut(KeyEvent.KEYCODE_F, "搜索字幕") { searchFocus.requestFocus() }
-                SubtitleSearchBar(
-                    search = search,
-                    searchQuery = searchQuery,
-                    onSearchQueryChange = onSearchQueryChange,
-                    placeholder = when {
-                        showingTranslation -> "搜索译文"
-                        translationAvailable -> "搜索原文"
-                        cues.isNotEmpty() -> "搜索 ${cues.size} 条字幕"
-                        else -> "搜索字幕"
-                    },
-                    inputModifier = Modifier.focusRequester(searchFocus),
-                    onFocus = onRequestFullSheet
-                ) {
-                    if (cues.isNotEmpty() || clip.subtitleTracks.isNotEmpty()) {
-                        if (!busyTranslating && cues.isNotEmpty()) {
-                            SubtitleLanguageSwitch(
-                                translationAvailable = translationAvailable,
-                                showingTranslation = showingTranslation,
-                                enabled = languageView != null && !toolbarLocked,
-                                onToggle = onToggleTranslation
-                            )
-                        }
-                        val canDeliver = cues.isNotEmpty() && !toolbarLocked
-                        val targets = remember(languageView?.options) {
-                            languageView?.options.orEmpty().map { SettingsOption(it.value, it.label) }
-                        }
-                        val tracks = remember(clip.subtitleTracks) {
-                            clip.subtitleTracks.map { track ->
-                                SettingsOption(
-                                    value = track.id,
-                                    label = track.label.ifBlank { track.language.ifBlank { track.id } },
-                                    description = if (track.isAuto) "自动生成 / 语音转写" else track.language.takeIf { it.isNotBlank() }
-                                )
-                            }
-                        }
-                        SubtitleOptionsMenu(
-                            enabled = (cues.isNotEmpty() || tracks.size > 1) && !toolbarLocked,
-                            onExport = if (canDeliver) ({ showExportDialog = true }) else null,
-                            onCopy = if (canDeliver) ({ deliver = VideoOpening(VideoOpenMode.COPY) }) else null,
-                            onShare = if (canDeliver) ({ deliver = videoOpening.copy(mode = VideoOpenMode.SHARE) }) else null,
-                            target = SubtitlePicker(
-                                options = targets,
-                                selected = effectiveTargetLang,
-                                enabled = languageView != null && cues.isNotEmpty() && !busyTranslating,
-                                onSelect = onSelectTargetLanguage
-                            ),
-                            tracks = if (tracks.size > 1) {
-                                SubtitlePicker(tracks, clip.selectedSubtitleId, !toolbarLocked) { trackId ->
-                                    if (trackId != clip.selectedSubtitleId) {
-                                        selection.clear()
-                                        onSelectTrack(trackId)
-                                    }
-                                }
-                            } else null
+        },
+        actions = {
+            if (cues.isNotEmpty() || clip.subtitleTracks.isNotEmpty()) {
+                if (!busyTranslating && cues.isNotEmpty()) {
+                    SubtitleLanguageSwitch(
+                        translationAvailable = translationAvailable,
+                        showingTranslation = showingTranslation,
+                        enabled = languageView != null && !toolbarLocked,
+                        onToggle = onToggleTranslation
+                    )
+                }
+                val canDeliver = cues.isNotEmpty() && !toolbarLocked
+                val targets = remember(languageView?.options) {
+                    languageView?.options.orEmpty().map { SettingsOption(it.value, it.label) }
+                }
+                val tracks = remember(clip.subtitleTracks) {
+                    clip.subtitleTracks.map { track ->
+                        SettingsOption(
+                            value = track.id,
+                            label = track.label.ifBlank { track.language.ifBlank { track.id } },
+                            description = if (track.isAuto) "自动生成 / 语音转写" else track.language.takeIf { it.isNotBlank() }
                         )
                     }
                 }
+                SubtitleOptionsMenu(
+                    enabled = (cues.isNotEmpty() || tracks.size > 1) && !toolbarLocked,
+                    onExport = if (canDeliver) ({ showExportDialog = true }) else null,
+                    onCopy = if (canDeliver) ({ deliver = VideoOpening(VideoOpenMode.COPY) }) else null,
+                    onShare = if (canDeliver) ({ deliver = videoOpening.copy(mode = VideoOpenMode.SHARE) }) else null,
+                    target = SubtitlePicker(
+                        options = targets,
+                        selected = effectiveTargetLang,
+                        enabled = languageView != null && cues.isNotEmpty() && !busyTranslating,
+                        onSelect = onSelectTargetLanguage
+                    ),
+                    tracks = if (tracks.size > 1) {
+                        SubtitlePicker(tracks, clip.selectedSubtitleId, !toolbarLocked) { trackId ->
+                            if (trackId != clip.selectedSubtitleId) {
+                                selection.clear()
+                                onSelectTrack(trackId)
+                            }
+                        }
+                    } else null
+                )
             }
-
-            SubtitleSearchEmpty(search, displayCues.isNotEmpty())
-
+        },
+        afterSearch = {
             if (!actionNotice.isNullOrBlank()) {
                 Row(
                     modifier = Modifier
@@ -467,139 +416,60 @@ internal fun SubtitlePanel(
                     }
                 }
             }
-        }
-
-        if (!LocalCompactVideoReader.current) HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            val hasSelection = !isStreamingPreview && selectedIndices.isNotEmpty()
-            val bottomOverlayPadding = LocalBottomOverlayPadding.current
-            val listBottomPadding = if (hasSelection) 132.dp else BiliScriptSpacing.group
-
-            BiliLazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("reader_subtitles_list"),
-                contentPadding = subtitlePadding(bottomOverlayPadding + listBottomPadding),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-            ) {
-                if (displayCues.isEmpty()) {
-                    item(key = "subtitle_empty_state") {
-                        BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                            if (access.offerRecognition && asrSetup != null) {
-                                AsrSetupPrompt(asrSetup, onOpenAsrSettings)
-                                return@BiliSurfaceCard
-                            }
-                            SubtitleAccessEmpty(
-                                access = access,
-                                canStartRecognition = subtitleError == null,
-                                onRetrySubtitles = onRetrySubtitles,
-                                onStartRecognition = { onStartSubtitleTask(SubtitleTaskKind.ASR) }
-                            )
-                        }
-                    }
-                } else {
-                    if (isStreamingPreview) {
-                        item(key = "asr_preview_banner") {
-                            BiliStatusDot(
-                                label = "实时转写预览 · 完成后将自动切换至正式字幕轨",
-                                tone = BiliStatusTone.ACCENT,
-                                modifier = Modifier
-                                    .padding(bottom = BiliScriptSpacing.detail)
-                                    .testTag("subtitle_asr_preview_header")
-                            )
-                        }
-                    }
-                    subtitleItems(
-                        cues = displayCues,
-                        search = search,
-                        selectedIndices = selectedIndices,
-                        highlighted = highlighted.keys,
-                        isStreamingPreview = isStreamingPreview,
-                        onJump = { onJumpToBilibili(displayCues[it].from) },
-                        onSelect = {
-                            if (selection.select(it)) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        },
-                        onLongPress = selection::extend
-                    )
-                }
-            }
-
-            if (hasSelection) {
-                val sortedSelection = remember(selectedIndices) { selectedIndices.sorted() }
-                val allSelectedHighlighted = remember(sortedSelection, highlighted) {
-                    sortedSelection.all { it in highlighted }
-                }
-                val selectedCard = remember(clip.title, clip.author, palette, isDark, sortedSelection, currentCues) {
-                    buildQuoteCard(clip.title, clip.author, palette, isDark, sortedSelection, currentCues, SubtitleCue::to)
-                }
-                SubtitleSelectionCapsule(
-                    selectedCount = sortedSelection.size,
-                    read = {
-                        SpeechButton(speech, "subtitles", if (showingTranslation) "朗读选中译文" else "朗读选中字幕") {
-                            sortedSelection.mapNotNull { currentCues.getOrNull(it)?.content }.joinToString("\n")
-                        }
-                    },
-                    multiSelectMode = selection.multiple,
-                    allHighlighted = allSelectedHighlighted,
-                    onToggleHighlight = {
-                        val (updated, added) = toggleSubtitleHighlights(
-                            existing = highlights,
-                            matchedByIndex = highlighted,
-                            nowMillis = System.currentTimeMillis(),
-                            selectedIndices = sortedSelection,
-                            cues = currentCues
-                        )
-                        if (updated != highlights) haptic.performToggleFeedback(added)
-                        onSaveHighlights(updated)
-                        actionNotice = if (added) "已高亮选中字幕" else "已取消选中字幕高亮"
-                    },
-                    onQuoteToChat = {
-                        val draft = buildSubtitleQuoteDraft(
-                            clipKey = clip.clipKey,
-                            selectedIndices = sortedSelection,
-                            cues = currentCues,
-                            endTime = SubtitleCue::to
-                        )
-                        if (draft != null) {
-                            selection.clear()
-                            onQuoteToChat(draft)
-                        }
-                    },
-                    onCopySubtitle = {
-                        val text = buildSelectedSubtitleCopyText(
-                            sortedIndices = sortedSelection,
-                            cues = currentCues
-                        )
-                        if (text.isNotBlank()) {
-                            copyAndNotify("BiliScript 字幕", text, "已复制 ${sortedSelection.size} 条字幕")
-                        }
-                    },
-                    onCopyTimestampUrl = {
-                        val firstCue = sortedSelection.firstOrNull()?.let { currentCues.getOrNull(it) }
-                        if (firstCue != null) {
-                            val url = buildTimestampedBilibiliUrl(clip, firstCue.from)
-                            copyAndNotify("BiliScript 时间戳链接", url, "已复制带时间戳 B 站链接")
-                        }
-                    },
-                    onOpenQuoteCard = selectedCard?.let { card -> { quoteCard = card } },
-                    onClearSelection = {
-                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        selection.clear()
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = bottomOverlayPadding)
-                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
+        },
+        empty = {
+            if (access.offerRecognition && asrSetup != null) {
+                AsrSetupPrompt(asrSetup, onOpenAsrSettings)
+            } else {
+                SubtitleAccessEmpty(
+                    access = access,
+                    canStartRecognition = subtitleError == null,
+                    onRetrySubtitles = onRetrySubtitles,
+                    onStartRecognition = { onStartSubtitleTask(SubtitleTaskKind.ASR) }
                 )
             }
+        },
+        selectionActions = {
+            SubtitleSelectionActions(
+                clipKey = clip.clipKey,
+                selection = selection,
+                cues = currentCues,
+                endTime = SubtitleCue::to,
+                highlighted = highlighted.keys,
+                read = { draft ->
+                    SpeechButton(speech, "subtitles", if (showingTranslation) "朗读选中译文" else "朗读选中字幕") {
+                        draft.cueIndices.mapNotNull { currentCues.getOrNull(it)?.content }.joinToString("\n")
+                    }
+                },
+                onToggleHighlight = { draft ->
+                    val (updated, added) = toggleSubtitleHighlights(
+                        existing = highlights,
+                        matchedByIndex = highlighted,
+                        nowMillis = System.currentTimeMillis(),
+                        selectedIndices = draft.cueIndices,
+                        cues = currentCues
+                    )
+                    if (updated != highlights) haptic.performToggleFeedback(added)
+                    onSaveHighlights(updated)
+                    actionNotice = if (added) "已高亮选中字幕" else "已取消选中字幕高亮"
+                },
+                onQuoteToChat = onQuoteToChat,
+                onCopySubtitle = { draft ->
+                    copyAndNotify("BiliScript 字幕", draft.text, "已复制 ${draft.cueIndices.size} 条字幕")
+                },
+                onCopyTimestampUrl = { draft ->
+                    val url = buildTimestampedBilibiliUrl(clip, currentCues[draft.cueIndices.first()].from)
+                    copyAndNotify("BiliScript 时间戳链接", url, "已复制带时间戳 B 站链接")
+                },
+                quoteCard = { draft ->
+                    val card = remember(clip.title, clip.author, palette, isDark, draft.cueIndices, currentCues) {
+                        buildQuoteCard(clip.title, clip.author, palette, isDark, draft.cueIndices, currentCues, SubtitleCue::to)
+                    }
+                    card?.let { { quoteCard = it } }
+                }
+            )
         }
-    }
+    )
 }
 
 @Composable

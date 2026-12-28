@@ -3,18 +3,14 @@ package com.biliscript.mobile.sample
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,7 +18,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.chat.ConversationHistoryButton
 import com.biliscript.mobile.chat.LocalVideoHistory
@@ -50,8 +45,6 @@ private val languages = listOf(
     BiliSegmentOption("en", "英文", "en")
 )
 
-internal class ReaderJump(val index: Int, val toChat: Boolean = false)
-
 @Composable
 internal fun BilingualReader(
     clipKey: String,
@@ -66,6 +59,7 @@ internal fun BilingualReader(
     startInChat: Boolean = false,
     queryState: MutableState<String> = rememberSaveable(clipKey) { mutableStateOf("") },
     translated: Boolean = false,
+    translationAvailable: Boolean = false,
     jump: ReaderJump? = null,
     highlighted: Set<Int> = emptySet(),
     onSelect: (Int) -> Unit = {},
@@ -199,89 +193,29 @@ internal fun BilingualReader(
                 }
             },
             subtitlesContent = {
-                rememberSaveableStateHolder().SaveableStateProvider(language) {
-                    val list = rememberLazyListState(initialFirstVisibleItemIndex = selected.coerceAtLeast(0))
-                    if (selection != null && selected in selection.indices) KeepSelectionVisible(list, selected)
-                    LaunchedEffect(list, pending) {
-                        val target = pending ?: return@LaunchedEffect
-                        list.scrollToItem(target.index)
-                        pending = null
-                    }
-                    // 切到其他轨道时检索词可能已改变，旧游标只对应原查询和原文或译文。
-                    val search = key(query.trim(), translated) {
-                        rememberSubtitleSearch(query, cues, list, clipKey, language, translated)
-                    }
-                    Column(Modifier.fillMaxSize().testTag("reader_subtitles_panel")) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(
-                                horizontal = BiliScriptTheme.pageGutter,
-                                vertical = BiliScriptSpacing.related
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                        ) {
-                            if (search.query.isNotEmpty()) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    BiliStatusDot(search.status(cues.size), modifier = Modifier.weight(1f))
-                                    SubtitleSearchCounter(search)
-                                    actions()
-                                }
-                            }
-                            SubtitleSearchBar(search, query, { query = it }, "搜索 ${cues.size} 条字幕", actions = actions)
-                            SubtitleSearchEmpty(search, cues.isNotEmpty())
-                        }
-                        if (!LocalCompactVideoReader.current) {
-                            HorizontalDivider(color = BiliScriptTheme.colors.divider, thickness = 0.5.dp)
-                        }
-                        BiliLazyColumn(
-                            state = list,
-                            modifier = Modifier.weight(1f).fillMaxWidth().testTag("reader_subtitles_list"),
-                            contentPadding = subtitlePadding(),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                        ) {
-                            subtitleItems(
-                                cues, search,
-                                selectedIndices = selection?.indices ?: if (selected >= 0) setOf(selected) else emptySet(),
-                                highlighted = highlighted,
-                                onJump = { index ->
-                                    if (onOpenVideo != null) onOpenVideo(cues[index].from) else select(index)
-                                },
-                                onSelect = { index ->
-                                    selection?.select(index)
-                                    select(index)
-                                },
-                                onLongPress = selection?.let { state ->
-                                    { index -> state.extend(index); select(index) }
-                                }
-                            )
-                        }
-                        if (selection?.indices?.isNotEmpty() == true) selectionActions()
-                    }
-                }
+                SubtitlePane(
+                    clipKey = clipKey,
+                    trackId = language,
+                    cues = cues,
+                    translated = translated,
+                    translationAvailable = translationAvailable,
+                    query = query,
+                    onQueryChange = { query = it },
+                    selection = selection,
+                    highlighted = highlighted,
+                    currentIndex = selected,
+                    pending = pending,
+                    onScrolled = { pending = null },
+                    onSelect = ::select,
+                    onJump = { index ->
+                        if (onOpenVideo != null) onOpenVideo(cues[index].from) else select(index)
+                    },
+                    actions = actions,
+                    selectionActions = selectionActions
+                )
             },
             chatContent = { companionContent(selected.coerceAtLeast(0)) }
         )
-    }
-}
-
-@Composable
-private fun KeepSelectionVisible(list: LazyListState, index: Int) {
-    var wasVisible by rememberSaveable(index) { mutableStateOf(true) }
-    LaunchedEffect(list, index) {
-        var previous = IntSize.Zero
-        snapshotFlow { list.layoutInfo }.collect { layout ->
-            val size = layout.viewportSize
-            if (size.height == 0 || index !in 0 until layout.totalItemsCount) return@collect
-            val row = layout.visibleItemsInfo.firstOrNull { it.index == index }
-            val visible = row != null && row.offset >= layout.viewportStartOffset &&
-                row.offset + row.size <= layout.viewportEndOffset
-            // 操作栏或分栏可能挤掉刚点过的一行。用户主动滚走后保留新的阅读位置。
-            if (size != previous && wasVisible && !visible) {
-                list.scrollToItem(index)
-            } else {
-                wasVisible = visible
-            }
-            previous = size
-        }
     }
 }
 
