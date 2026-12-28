@@ -394,6 +394,28 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testAutomaticOverviewCanBeDisabledWithoutChangingCommunityConsent() {
+        func openOverview() -> XCUIElement {
+            app.launch()
+            element("appearance-settings").tap()
+            reachableAction("settings_entry_overview_chat").tap()
+            return element("settings_auto_overview_toggle")
+        }
+        let automatic = openOverview()
+        XCTAssertEqual(automatic.value as? String, "1")
+        XCTAssertEqual(element("settings_overview_comments_toggle").value as? String, "0")
+        XCTAssertEqual(element("settings_overview_danmaku_toggle").value as? String, "0")
+        automatic.tap()
+        XCTAssertEqual(automatic.value as? String, "0")
+        capture("自动总结已关闭")
+        app.terminate()
+        let restored = openOverview()
+        XCTAssertEqual(restored.value as? String, "0")
+        restored.tap()
+        XCTAssertEqual(restored.value as? String, "1")
+    }
+
+    @MainActor
     func testSearchNeedsConsentAndRestoresItsDisabledState() throws {
         #if !targetEnvironment(simulator)
         throw XCTSkip("使用模拟器专用钥匙串记录")

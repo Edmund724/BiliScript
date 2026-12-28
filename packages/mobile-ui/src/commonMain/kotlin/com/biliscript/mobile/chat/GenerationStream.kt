@@ -25,7 +25,8 @@ internal data class ChatFrame(
     val toolStatus: String? = null,
     val processStartedAtMs: Long? = null,
     val processElapsedMs: Long? = null,
-    val toolSources: List<ChatSearchSourceItem> = emptyList()
+    val toolSources: List<ChatSearchSourceItem> = emptyList(),
+    val questions: List<String> = emptyList()
 )
 
 @Immutable

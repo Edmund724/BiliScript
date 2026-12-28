@@ -1,5 +1,9 @@
 package com.biliscript.reader
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.ChatTextAttachment
@@ -37,6 +41,7 @@ internal interface AccountAwareSource : ReaderSource {
 // 公开字幕和转写完成后都从当前 worker 会话读取同一份视频信息。
 private const val VIDEO_METADATA = """
     title:clip.title, author:clip.author || "", url:clip.url, cover:clip.coverUrl || "", uploadDate:clip.uploadDate || "",
+    questions:(await biliscriptCore.settings.getSettingsOptions()).initialQuickPrompts,
     duration:clip.videoDuration || 0, page:clip.pageIndex, pageCount:clip.pageCount, pages:session.pages
 """
 
@@ -49,6 +54,9 @@ internal class CoreReader(
     override val sample get() = source is Replay
     internal val activeChatModel get() = source.model
     override val modelName get() = activeChatModel?.name
+    override var chatSettings by mutableStateOf(defaultChatSettings)
+    private val digests = mutableStateMapOf<String, JsonObject>()
+    override fun danmaku(track: Transcript) = digests[track.code]
     override var translations: TranslationStore? = null
     override val translationProfile get() = source.translator?.translationProfile
     override val costPrompt = MutableStateFlow<CostPrompt?>(null)
@@ -57,6 +65,7 @@ internal class CoreReader(
     private val storage = MemoryStorage(generalArchive)
     private class Generation(val model: ChatModel) {
         val stop = CompletableDeferred<Boolean>()
+        var digest: JsonObject? = null
     }
     private val active = MutableStateFlow<Generation?>(null)
     private var request = 0
@@ -91,6 +100,7 @@ internal class CoreReader(
         js.function("__winterInput") { input }
         js.function("__winterResolve") { output = it.single() as String }
         js.function("__winterReject") { failure = it.single() as String }
+        js.function("__readerDanmaku") { args -> checkNotNull(active.value).digest = (args.single() as String).asObject() }
         js.asyncFunction("__aiTakeSteers") { "[]" }
         js.asyncFunction("__aiWaitStop") { checkNotNull(active.value).stop.await() }
         js.asyncFunction("__aiConfirmCost") { args ->
@@ -242,6 +252,7 @@ internal class CoreReader(
             coverUrl = string("cover").substringBefore('?').substringBefore('#'),
             pageIndex = current,
             uploadDate = string("uploadDate"),
+            initialQuestions = getValue("questions").jsonArray.map { it.jsonPrimitive.content },
             pages = getValue("pages").jsonArray.mapIndexed { index, value ->
                 val item = value.jsonObject
                 VideoPageItem(item.string("title"), item.string("input"), pageIndex = index + 1)
@@ -431,18 +442,22 @@ internal class CoreReader(
     }
 
 
-    override suspend fun summarize(track: Transcript, emit: (OverviewFrame) -> Unit): Overview? {
+    override suspend fun summarize(track: Transcript, forceRefresh: Boolean, emit: (OverviewFrame) -> Unit): Overview? {
         var result: Overview? = null
         val done = generate(track, {
             if (source is Replay) source.prepareOverview(track)
             put("kind", "overview")
+            put("forceRefresh", forceRefresh)
         }) { message ->
             when (message.string("type")) {
                 "overview-delta" -> emit(message.overviewFrame())
                 "overview-ready" -> result = Overview(message.getValue("analysis").jsonObject)
             }
         }
-        return if (done) checkNotNull(result) else null
+        if (!done) return null
+        val analysis = checkNotNull(result)
+        val digest = danmaku(track) ?: return analysis
+        return Overview(JsonObject(analysis.analysis + ("danmakuDigest" to digest)))
     }
 
     override suspend fun ask(
@@ -508,7 +523,10 @@ internal class CoreReader(
                     "token", "reasoning", "tool-call", "tool-result", "notice", "stream-reset" ->
                         emit(message.chatFrame(event))
                     "tool-turn" -> onTools(event.getValue("messages").jsonArray.toolMessages())
-                    "done" -> finished = true
+                    "done" -> {
+                        finished = true
+                        if ("questions" in event) emit(message.chatFrame(event))
+                    }
                     "error" -> failure = event.toString()
                 }
             }
@@ -521,7 +539,9 @@ internal class CoreReader(
         track: Transcript?, task: JsonObjectBuilder.(ChatModel) -> Unit, onEvent: (JsonObject) -> Unit
     ): Boolean {
         val model = checkNotNull(source.model)
-        check(active.compareAndSet(null, Generation(model))) { "正在生成回答" }
+        val generation = Generation(model)
+        val preferences = chatSettings
+        check(active.compareAndSet(null, generation)) { "正在生成回答" }
         try {
             return mutex.withLock {
                 withContext(dispatcher) {
@@ -532,6 +552,10 @@ internal class CoreReader(
                     request++
                     val inputData = buildJsonObject {
                         put("enableCostGuard", model.enableCostGuard)
+                        put("overviewSummaryMode", preferences.overviewSummaryMode)
+                        put("autoGenerateQuestions", preferences.autoGenerateQuestions)
+                        put("includeDanmaku", track != null && preferences.summaryIncludeDanmaku)
+                        put("includeComments", track != null && preferences.summaryIncludeComments)
                         model.thinkingLevel?.let { put("thinkingLevel", it) }
                         put("provider", model.workerProvider())
                         put("requestId", "ask-" + request)
@@ -548,7 +572,7 @@ internal class CoreReader(
                         const clip = general ? {isVideoContext:false} : session.clip;
                         if (!general && !conversations.has(input.track)) conversations.set(input.track, __winterUuid());
                         const task = input.kind === "overview" ? {
-                            kind:"overview", requestId:input.requestId, clipKey, forceRefresh:true,
+                            kind:"overview", requestId:input.requestId, clipKey, forceRefresh:input.forceRefresh,
                             sections:{summary:true,chapters:true}
                         } : {
                             kind:"chat", requestId:input.requestId, clipKey,
@@ -560,8 +584,9 @@ internal class CoreReader(
                         const config = {
                             provider:input.provider,
                             settings:{enableCostGuard:input.enableCostGuard,chatThinkingLevel:input.thinkingLevel,
-                                summaryIncludeDanmaku:false,summaryIncludeComments:false,
-                                autoGenerateQuestions:input.kind === "overview",
+                                overviewSummaryMode:input.overviewSummaryMode,
+                                summaryIncludeDanmaku:input.includeDanmaku,summaryIncludeComments:input.includeComments,
+                                autoGenerateQuestions:input.autoGenerateQuestions,
                                 ...search,
                                 webSearchEnabled:search?.webSearchEnabled === true,
                                 webSearchMaxToolCalls:search?.webSearchEnabled
@@ -581,14 +606,17 @@ internal class CoreReader(
                                 selectedSubtitleId:track.trackId, selectedSubtitleLang:track.language,
                                 timestampsReliable:track.timestampsReliable,
                                 subtitleSource:track.subtitleSource ?? clip.subtitleSource} : clip;
+                            const generate = request => biliscriptCore.generate(
+                                request, selected, config, undefined, input.includeDanmaku ? __readerDanmaku : undefined
+                            );
                             try {
-                                await biliscriptCore.generate(task, selected, config);
+                                await generate(task);
                             } catch (error) {
                                 const prefix = "费用确认：";
                                 if (!input.enableCostGuard || !error?.message?.startsWith(prefix)) throw error;
                                 if (stopped || !await __aiConfirmCost(error.message.slice(prefix.length)) || stopped)
                                     return "stopped";
-                                await biliscriptCore.generate({...task, costConfirmed:true}, selected, config);
+                                await generate({...task, costConfirmed:true});
                             }
                             return stopped ? "stopped" : "done";
                         } catch (e) {
@@ -598,7 +626,13 @@ internal class CoreReader(
                             __aiComplete();
                         }
                     """)
-                    status == "done"
+                    if (status != "done" || generation.stop.await()) return@withContext false
+                    if (track != null) {
+                        val digest = generation.digest
+                        if (digest != null && preferences.summaryIncludeDanmaku) digests[track.code] = digest
+                        else if (inputData.string("kind") == "overview") digests.remove(track.code)
+                    }
+                    true
                 }
             }
         } finally {

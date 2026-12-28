@@ -13,6 +13,7 @@ import com.biliscript.mobile.chat.ChatUserMessageView
 import com.biliscript.mobile.chat.ChatAssistantMessageView
 import com.biliscript.mobile.chat.ChatQuickPromptsColumn
 import com.biliscript.mobile.chat.ChatQuickPromptsRow
+import com.biliscript.mobile.chat.videoQuestions
 import com.biliscript.mobile.chat.ChatSourcesSelection
 import com.biliscript.mobile.chat.ChatSourcesSheet
 import com.biliscript.mobile.chat.collectChatSources
@@ -155,16 +156,14 @@ internal fun ChatPanel(
     }
     val pendingId = previewId?.let(::assistantMessageId)?.takeUnless { it == displayMessages.lastOrNull()?.id }
     val hasStreamingItem = pendingId != null
-    val questions = when {
-        !input.isVideoContext || !input.conversationReady || busy || hasStreamingItem || input.draft.hasPayload -> emptyList()
-        displayMessages.isEmpty() -> if (input.autoGenerateQuestions && input.overviewQuestions.isNotEmpty()) {
-            input.overviewQuestions
-        } else {
-            input.initialQuickPrompts
-        }
-        !input.autoGenerateQuestions -> emptyList()
-        else -> displayMessages.last().takeIf { it.role == "assistant" && !it.stopped }?.questions.orEmpty()
-    }
+    val questions = videoQuestions(
+        ready = input.isVideoContext && input.conversationReady && !busy && !hasStreamingItem && !input.draft.hasPayload,
+        empty = displayMessages.isEmpty(),
+        automatic = input.autoGenerateQuestions,
+        initial = input.initialQuickPrompts,
+        overview = input.overviewQuestions,
+        reply = displayMessages.lastOrNull()?.takeIf { it.role == "assistant" && !it.stopped }?.questions.orEmpty()
+    )
     val imeVisible = input.imeVisibleOverride ?: (WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0)
     val showKeyboardQuestions = questions.isNotEmpty() && imeVisible
     var openedFromOverview by rememberSaveable(input.openAtOverview) { mutableStateOf(input.openAtOverview) }

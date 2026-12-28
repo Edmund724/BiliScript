@@ -42,6 +42,8 @@ const anchoredSettingIds = new Set([
   "ai.addProvider", "ai.costGuard", "asr.addProvider", "asr.defaultProvider", "asr.language",
   "appearance.theme", "appearance.palette", "appearance.fontSizeScale",
   "appearance.readingFont", "tts.platform", "tts.voice", "tts.rate", "tts.volume", "tts.preview", "tts.addProvider",
+  "overview.summaryMode", "overview.autoGenerate", "overview.includeComments", "overview.includeDanmaku",
+  "chat.autoGenerateQuestions", "chat.followUpMode", "chat.sendOnEnter",
   "search.enabled", "search.defaultProvider", "search.allowPaid", "search.addProvider",
   "subtitle.translateSource", "subtitle.translateModel", "subtitle.targetLang", "subtitle.exportFormat",
   ...subtitleExportEntries.keys(),

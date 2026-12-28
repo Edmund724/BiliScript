@@ -4,6 +4,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.*
@@ -100,6 +101,41 @@ class ReadingStateTest {
         }
     }
 
+    @Test fun automaticOverviewRunsOncePerClipOnlyWhenEnabledAndUncached() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val reader = host.reader
+            val clip = reader.open()
+            val track = clip.tracks.first()
+            val drafts = ReaderDrafts()
+            val initial = reader.chatSettings
+            assertTrue(initial.autoGenerateOverview)
+            assertFalse(initial.summaryIncludeDanmaku)
+            assertFalse(initial.summaryIncludeComments)
+            reader.chatSettings = initial.copy(autoGenerateOverview = false)
+            val disabled = ChatState(reader, this, track, null) { 0L }
+            drafts.startOverview(clip.clipKey, disabled)
+            assertFalse(disabled.summarizing)
+            assertNull(disabled.overview)
+
+            reader.chatSettings = initial
+            val first = coroutineScope {
+                ChatState(reader, this, track, ReadingState(archive, clip).notes(track)) { 0L }.also {
+                    drafts.startOverview(clip.clipKey, it)
+                }
+            }
+            assertNull(first.summaryError)
+            assertTrue(checkNotNull(first.overview).questions.isNotEmpty())
+            val otherTrack = ChatState(reader, this, clip.tracks.last(), null) { 0L }
+            drafts.startOverview(clip.clipKey, otherTrack)
+            assertFalse(otherTrack.summarizing)
+
+            val reopened = ChatState(reader, this, track, ReadingState(archive, clip).notes(track)) { 0L }
+            ReaderDrafts().startOverview(clip.clipKey, reopened)
+            assertFalse(reopened.summarizing)
+            assertEquals(first.overview?.summary, reopened.overview?.summary)
+        }
+    }
+
     private var calls = 0
     private var nextRequest: JsonArray? = null
 
@@ -125,7 +161,7 @@ class ReadingStateTest {
 
             data: {"choices":[{"index":0,"delta":{"content":"依据原文"},"finish_reason":null}]}
 
-            data: {"choices":[{"index":0,"delta":{"content":"完整回答"},"finish_reason":"stop"}]}
+            data: {"choices":[{"index":0,"delta":{"content":"完整回答\n<bs-questions>[\"为什么？\",\"如何验证？\"]"},"finish_reason":"stop"}]}
 
             data: [DONE]
         """.trimIndent() + "\n\n"
@@ -153,7 +189,8 @@ class ReadingStateTest {
                 }
                 val turn = ReadingState(archive, clip).notes(clip.tracks.first()).history.single()
                 assertFalse(turn.stopped)
-                assertEquals("依据原文完整回答", turn.answer)
+                assertEquals("依据原文完整回答\n", turn.answer)
+                assertEquals(listOf("为什么？", "如何验证？"), turn.suggestions)
                 assertEquals("离线思考", turn.thinking)
                 assertEquals("read_transcript_range", turn.toolSteps.single().name)
                 assertEquals("done", turn.toolSteps.single().status)

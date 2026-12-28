@@ -138,12 +138,14 @@ internal class VideoFlow(
         private set
 
     private fun VideoSession.reloadServices() {
+        if (archive != null) reader.chatSettings = appleChatSettings()
+        if (reader.sample) return
         val saved = entry.models(false).readModels()
         configure(saved, archive?.let { appleSubtitlePreferences(saved) })
     }
 
     fun refreshModel() {
-        val current = session?.takeUnless { it.reader.sample } ?: return
+        val current = session ?: return
         current.reloadServices()
         val snapshot = (current.source as? PublicVideo)?.transcription?.snapshot ?: return
         if (!snapshot.matches(entry.recognitionSnapshot())) current.reader.stop()

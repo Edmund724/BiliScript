@@ -1,6 +1,8 @@
 package com.biliscript.mobile.chat
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -25,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,7 +56,8 @@ internal data class MobileChatTurn(
     val processStartedAtMs: Long? = null,
     val images: List<ChatImageAttachment> = emptyList(),
     val attachments: List<ChatTextAttachment> = emptyList(),
-    val followUpQuestions: List<String> = emptyList()
+    val followUpQuestions: List<String> = emptyList(),
+    val suggestions: List<String> = emptyList()
 ) : ChatReply, ChatProgress {
     override val content get() = answer
     override val partialText get() = answer
@@ -77,7 +81,10 @@ internal class VideoChatContext(
     val onJump: (Double) -> Unit,
     val sampleLanguage: String? = null,
     val overview: (@Composable () -> Unit)? = null,
-    val headerAction: (@Composable () -> Unit)? = null
+    val headerAction: (@Composable () -> Unit)? = null,
+    val autoQuestions: Boolean = true,
+    val initialQuestions: List<String> = emptyList(),
+    val overviewQuestions: List<String> = emptyList()
 )
 
 @Composable
@@ -158,6 +165,16 @@ internal fun MobileChat(
     fun retry(index: Int) = start { onRetry(index) }
     val hasPayload = draft.isNotBlank() || quote != null || hasAttachments
     val showFollowUps = activeQueue != null && hasPayload
+    val questions = if (video == null) emptyList() else videoQuestions(
+        ready = !disabled && (!hasPayload || video.sampleLanguage != null && turns.isEmpty()),
+        empty = turns.isEmpty(),
+        automatic = video.autoQuestions,
+        initial = video.initialQuestions,
+        overview = video.overviewQuestions,
+        reply = turns.lastOrNull()?.takeUnless { it.stopped }?.suggestions.orEmpty()
+    )
+    val keyboardQuestions = questions.isNotEmpty() && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    fun sendQuestion(text: String) = start { video?.onAsk?.invoke(text) }
     val submit = rememberChatSubmit(editor, draft, hasPayload, composerEnabled) { steer ->
         selection.exit()
         follow.resume()
@@ -200,7 +217,14 @@ internal fun MobileChat(
             }
         }
         ChatMessages(messages, follow, turns.isNotEmpty(), Modifier.weight(1f)) {
-            video?.overview?.let { overview -> item(key = "video_overview") { overview() } }
+            video?.overview?.let { overview ->
+                item(key = "video_overview") {
+                    overview()
+                    if (turns.isEmpty() && questions.isNotEmpty() && !keyboardQuestions) {
+                        ChatQuickPromptsColumn(questions, ::sendQuestion)
+                    }
+                }
+            }
             if (empty && video == null) {
                 item(key = "chat_empty") { GeneralChatEmpty(unconfigured = unconfigured) }
             } else if (empty && unconfigured != null) {
@@ -283,6 +307,15 @@ internal fun MobileChat(
                     }
                 }
             }
+            if ((turns.isNotEmpty() || video?.overview == null) && questions.isNotEmpty() && !keyboardQuestions) {
+                item(key = "chat_questions") { ChatQuickPromptsColumn(questions, ::sendQuestion) }
+            }
+        }
+        if (keyboardQuestions) {
+            ChatQuickPromptsRow(
+                questions, ::sendQuestion,
+                Modifier.padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
+            )
         }
         ChatError(voice?.warning ?: error ?: if (linkFailed) "无法打开链接，请检查地址。" else null)
         followUps?.let { ChatFollowUpList(it) }

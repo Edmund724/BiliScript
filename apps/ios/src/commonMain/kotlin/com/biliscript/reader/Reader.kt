@@ -4,6 +4,7 @@ import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.ChatTextAttachment
 import com.biliscript.mobile.settings.TextAttachmentLimits
+import com.biliscript.mobile.settings.MobileSettings
 import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.reader.OverviewChapter
@@ -32,7 +33,8 @@ internal data class Video(
     val coverUrl: String = "",
     val pageIndex: Int = 1,
     val pages: List<VideoPageItem> = emptyList(),
-    val uploadDate: String = ""
+    val uploadDate: String = "",
+    val initialQuestions: List<String> = emptyList()
 )
 internal typealias Turn = MobileChatTurn
 
@@ -105,7 +107,11 @@ internal class CostPrompt(val message: String) {
 
 internal data class TranslationTargets(val default: String, val options: Map<String, String>)
 
+internal val defaultChatSettings = MobileSettings()
+
 internal interface Reader {
+    val chatSettings: MobileSettings get() = defaultChatSettings
+    fun danmaku(track: Transcript): JsonObject? = null
     val translations: TranslationStore? get() = null
     val translationProfile: TranslationProfile?
     suspend fun translationTargets(track: Transcript): TranslationTargets
@@ -120,7 +126,7 @@ internal interface Reader {
     suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile
     suspend fun parseWidgetPayload(kind: String, source: String): String
     suspend fun loadTrack(id: String): List<Cue>
-    suspend fun summarize(track: Transcript, emit: (OverviewFrame) -> Unit): Overview?
+    suspend fun summarize(track: Transcript, forceRefresh: Boolean = true, emit: (OverviewFrame) -> Unit): Overview?
     suspend fun ask(
         turn: Turn, track: Transcript, index: Int, history: TurnHistory = TurnHistory(),
         overview: Overview? = null, onTools: (List<JsonObject>) -> Unit = {}, emit: (ChatFrame) -> Unit

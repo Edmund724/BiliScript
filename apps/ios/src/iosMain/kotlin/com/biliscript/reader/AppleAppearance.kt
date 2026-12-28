@@ -120,7 +120,7 @@ internal fun AppleSettings(
         sectionSubtitles = mapOf(
             SettingsSection.SUBTITLE_RECOGNITION to "语音转写",
             SettingsSection.APPEARANCE to "主题 · 字体 · 朗读",
-            SettingsSection.OVERVIEW_CHAT to "联网搜索",
+            SettingsSection.OVERVIEW_CHAT to "自动总结 · 排队 · 联网搜索",
             SettingsSection.STORAGE to "缓存 · 导入与备份",
             SettingsSection.ABOUT to "版本 · 开源协议"
         )
@@ -130,10 +130,7 @@ internal fun AppleSettings(
             SettingsSection.SUBTITLE_RECOGNITION -> AppleProviderSettings(entry, ProviderFamily.ASR, onChanged)
             SettingsSection.APPEARANCE -> appearance.Controls()
             SettingsSection.OVERVIEW_CHAT -> AppleSearchSettings(checkNotNull(search), onChanged) { panel ->
-                SearchSettingsGroups(
-                    panel.settings, panel.providers, panel.presets, panel.actions, panel::setEnabled,
-                    panel::setActive, panel::setPaid
-                )
+                AppleOverviewSettings(panel, onChanged)
             }
             SettingsSection.SUBTITLE -> AppleSubtitleSettings(entry, onChanged)
             SettingsSection.STORAGE -> {
