@@ -14,6 +14,7 @@ import { getTtsState, releaseUnusedOrigins, resolveTtsKey, TTS_KEYS, updateTtsSe
 interface ActiveSpeech {
   controller: AbortController;
   backendSpeed: boolean;
+  onRateChange?: (rate: number) => void;
 }
 
 let active: ActiveSpeech | undefined;
@@ -91,11 +92,16 @@ export function attachTtsPort(port: chrome.runtime.Port): boolean {
       const rateOnly = command.action === "settings" &&
         command.activeId === undefined && command.voice === undefined &&
         typeof command.rate === "number";
-      if (!(rateOnly && active?.backendSpeed)) {
+      const restartTarget = rateOnly && active?.backendSpeed ? active : undefined;
+      if (!restartTarget) {
         interruptCloudSpeech();
         interruptSystemSpeech();
       }
-      return send({ type: "state", state: await updateTtsSettings(command) });
+      const state = await updateTtsSettings(command);
+      if (restartTarget && active === restartTarget) {
+        restartTarget.onRateChange?.(state.settings.rate);
+      }
+      return send({ type: "state", state });
     }
     interruptCloudSpeech();
     interruptSystemSpeech();
@@ -127,7 +133,15 @@ export function attachTtsPort(port: chrome.runtime.Port): boolean {
       signal.throwIfAborted();
       let currentRate = command.action === "sample" ? command.rate : settings.rate;
       let restartPending = false;
+      const applyRateChange = (nextRate: number) => {
+        if (signal.aborted || nextRate === currentRate) return;
+        currentRate = nextRate;
+        restartPending = true;
+        chunkController?.abort();
+        next?.();
+      };
       session.backendSpeed = isBackendSpeed;
+      if (isBackendSpeed) session.onRateChange = applyRateChange;
       unwatch = watchStorageKeys((changes, area) => {
         if (signal.aborted) return;
         if (!isBackendSpeed) {
@@ -153,12 +167,7 @@ export function attachTtsPort(port: chrome.runtime.Port): boolean {
             controller.abort();
             return;
           }
-          if (nextSettings.rate !== currentRate) {
-            currentRate = nextSettings.rate;
-            restartPending = true;
-            chunkController?.abort();
-            next?.();
-          }
+          applyRateChange(nextSettings.rate);
         }
       }, { sync: [TTS_SETTINGS], local: [TTS_KEYS, TTS_ACTIVE] });
       const text = command.action === "sample" ? TTS_SAMPLE : command.text;

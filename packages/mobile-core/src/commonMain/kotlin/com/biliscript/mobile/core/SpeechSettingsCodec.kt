@@ -147,8 +147,10 @@ internal fun encodeSpeechProviderJson(
     put("model", form.model)
     put("voice", form.voice)
     if (form.normalizeNumbers) put("normalizeNumbers", true)
-    val instructions = form.instructions.trim()
-    if (instructions.isNotEmpty()) put("instructions", instructions)
+    if (kind == "openai") {
+        val instructions = form.instructions.trim()
+        if (instructions.isNotEmpty()) put("instructions", instructions)
+    }
 }
 
 internal fun encodeSpeechProviderDraftEdit(
@@ -181,6 +183,8 @@ internal fun encodeSpeechPreviewProvider(
     )
     put("voice", form.voice)
     if (form.normalizeNumbers) put("normalizeNumbers", true)
-    val instructions = form.instructions.trim()
-    if (instructions.isNotEmpty()) put("instructions", instructions)
+    if (kind == "openai") {
+        val instructions = form.instructions.trim()
+        if (instructions.isNotEmpty()) put("instructions", instructions)
+    }
 }

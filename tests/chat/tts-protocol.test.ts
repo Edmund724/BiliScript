@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { BAILIAN_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import {
-  TTS_PRESETS, buildTtsRequest, cleanTtsText, clampOpenAiTtsSpeed, decodeTtsAudio,
+  MAX_TTS_INSTRUCTIONS_BYTES, TTS_PRESETS, buildTtsRequest, cleanTtsText, clampOpenAiTtsSpeed, decodeTtsAudio,
   isLoopbackTtsUrl, normalizeTtsSettings, normalizeTtsText, resolveTtsCredential, resolveTtsUrl,
   splitTtsText, ttsPlaybackRate, validateTtsProvider, type TtsCredentialSource, type TtsKind, type TtsProvider
 } from "@biliscript/core/shared/tts";
@@ -266,8 +266,27 @@ describe("朗读文本两层规范化管线", () => {
     );
     expect(normalizeTtsText("100010 1005 0.5 -5% 1,234 mimo-v2.5-tts 0xFF 2×3 2026-12-28", { normalizeNumbers: true }))
       .toBe("十万零一十 一千零五 零点五 负百分之五 一千二百三十四 mimo-v2.5-tts 0xFF 二×三 2026-12-28");
+    expect(normalizeTtsText("共2345. v1.2.3", { normalizeNumbers: true }))
+      .toBe("共二千三百四十五. v1.2.3");
     expect(splitTtsText("## **2026年** 12.5% 2345 [laughter]", "openai", { normalizeNumbers: true }))
       .toEqual(["二零二六年 百分之十二点五 二千三百四十五 [laughter]"]);
+  });
+
+  it("normalizeTtsSettings 截断超长 instructions UTF-8 字节并仅在 openai 保留", () => {
+    const long = "川".repeat(300);
+    const normalized = normalizeTtsSettings({
+      providers: [
+        { ...provider("openai"), id: "o1", instructions: long },
+        { ...provider("gemini"), id: "g1", instructions: "female, low pitch" }
+      ],
+      activeId: "o1",
+      rate: 1,
+      voice: ""
+    });
+    const stored = normalized.providers.find(p => p.id === "o1")?.instructions ?? "";
+    expect(stored.length).toBeGreaterThan(0);
+    expect(new TextEncoder().encode(stored).byteLength).toBeLessThanOrEqual(MAX_TTS_INSTRUCTIONS_BYTES);
+    expect(normalized.providers.find(p => p.id === "g1")).not.toHaveProperty("instructions");
   });
 });
 

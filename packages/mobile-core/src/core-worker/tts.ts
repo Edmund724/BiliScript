@@ -55,6 +55,13 @@ function credential(provider: TtsProvider, saved: Saved, sources: TtsCredentialS
   return resolveTtsCredential(provider, sources, saved.keys[provider.id]);
 }
 
+function mobileOpenAiUrlError(baseUrl: string): string | null {
+  const trimmed = baseUrl.trim();
+  if (isLoopbackTtsUrl(trimmed)) return DESKTOP_ONLY_ERROR;
+  if (!trimmed.startsWith("https://")) return "请输入 HTTPS 语音合成地址。";
+  return null;
+}
+
 export async function speechSettings(storage: StoragePort, edit: Edit) {
   const [saved, sources] = await Promise.all([load(storage), credentialSources(storage)]);
   if (edit.provider) {
@@ -68,8 +75,8 @@ export async function speechSettings(storage: StoragePort, edit: Edit) {
       return { error: (e as Error).message };
     }
     if (p.kind === "openai") {
-      if (isLoopbackTtsUrl(p.baseUrl)) return { error: DESKTOP_ONLY_ERROR };
-      if (!p.baseUrl.startsWith("https://")) return { error: "请输入 HTTPS 语音合成地址。" };
+      const urlError = mobileOpenAiUrlError(p.baseUrl);
+      if (urlError) return { error: urlError };
     }
     if (old && (p.kind !== old.kind || p.baseUrl !== old.baseUrl)) delete saved.keys[p.id];
     if (edit.apiKey?.trim()) saved.keys[p.id] = edit.apiKey.trim();
@@ -127,7 +134,8 @@ async function synthesize(
   rate = 1
 ) {
   describeProvider({ presetId: `tts-${provider.kind}`, baseUrl: provider.baseUrl, model: provider.model });
-  const request = buildTtsRequest(provider, key, text, crypto.randomUUID(), rate);
+  const effectiveRate = typeof __speechMeta === "function" ? rate : 1;
+  const request = buildTtsRequest(provider, key, text, crypto.randomUUID(), effectiveRate);
   if (request.format === "sambert") {
     const audio = await __sambert(JSON.stringify(request));
     if (typeof __speechMeta === "function") {
@@ -202,10 +210,8 @@ export async function previewSpeechDraft(
     return (e as Error).message;
   }
   if (provider.kind === "openai") {
-    if (isLoopbackTtsUrl(provider.baseUrl)) return DESKTOP_ONLY_ERROR;
-    if (!provider.baseUrl.startsWith("https://")) {
-      return "请输入 HTTPS 语音合成地址。";
-    }
+    const urlError = mobileOpenAiUrlError(provider.baseUrl);
+    if (urlError) return urlError;
   }
   const [saved, sources] = await Promise.all([load(storage), credentialSources(storage)]);
   const old = saved.providers.find(row => row.id === provider.id);

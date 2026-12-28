@@ -334,4 +334,22 @@ describe("Android 朗读凭据来源", () => {
     expect(await synthesizeSpeech(geminiApp.storage, geminiApp.http, geminiRow.id, "忽略描述")).toBe("");
     expect(geminiApp.requests[0]!.body).not.toContain("instructions");
   });
+
+  it("未绑定 __speechMeta 的宿主降级为后端 1.0x 避免双倍速，且 speechSettings 对 baseUrl 先 trim", async () => {
+    const app = worker(wav);
+    vi.stubGlobal("__speechMeta", undefined);
+    const trimmed = await addSpeech(app.storage, {
+      id: "",
+      kind: "openai",
+      name: "Trimmed OpenAI",
+      baseUrl: "  https://voice.example.com/v1/audio/speech  ",
+      model: "tts-1",
+      voice: "alloy"
+    });
+    expect(trimmed.baseUrl).toBe("https://voice.example.com/v1/audio/speech");
+    expect(await synthesizeSpeech(app.storage, app.http, trimmed.id, "防双倍速", 1.5)).toBe("");
+    const body = JSON.parse(app.requests[0]!.body!) as Record<string, unknown>;
+    expect(body.speed).toBe(1);
+    expect(app.metaCalls).toEqual([]);
+  });
 });

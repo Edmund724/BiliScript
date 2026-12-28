@@ -93,7 +93,9 @@ export async function readTtsSettings(): Promise<TtsSettings> {
 export function playbackId(provider: TtsProvider): string {
   const base: Array<string | boolean> = [provider.id, provider.kind, provider.baseUrl, provider.model, provider.voice];
   if (provider.normalizeNumbers === true) base.push(true);
-  const instructions = typeof provider.instructions === "string" ? provider.instructions.trim() : "";
+  const instructions = provider.kind === "openai" && typeof provider.instructions === "string"
+    ? provider.instructions.trim()
+    : "";
   if (instructions) base.push(instructions);
   return JSON.stringify(base);
 }

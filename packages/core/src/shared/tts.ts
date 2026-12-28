@@ -1,6 +1,9 @@
 import { base64ToBytes } from "./bytes.js";
 import { isRecord } from "./record.js";
 import { BAILIAN_API_KEY_URL, BAILIAN_ASR_PRESET_ID, PRESETS, effectivePresetBaseUrl } from "../settings/presets.js";
+import { truncateUtf8ByBytes } from "../settings/validators.js";
+
+export const MAX_TTS_INSTRUCTIONS_BYTES = 512;
 
 export type TtsKind = "mimo" | "sambert" | "gemini" | "azure" | "openai";
 
@@ -125,7 +128,9 @@ export function normalizeTtsSettings(raw: unknown): TtsSettings {
     const preset = TTS_PRESETS.find(x => x.kind === p.kind);
     const id = clean(p.id);
     if (!preset || !id || providers.some(x => x.id === id)) continue;
-    const instructions = clean(p.instructions);
+    const instructions = preset.kind === "openai"
+      ? truncateUtf8ByBytes(clean(p.instructions), MAX_TTS_INSTRUCTIONS_BYTES)
+      : "";
     providers.push({
       id, kind: preset.kind, name: clean(p.name), baseUrl: clean(p.baseUrl),
       model: clean(p.model), voice: clean(p.voice),
@@ -429,7 +434,7 @@ export function normalizeTtsNumbers(text: string): string {
     for (const rule of TTS_UNIT_RULES) {
       out = out.replace(rule.re, (_m, raw: string) => `${readZhDecimal(raw)}${rule.spoken}`);
     }
-    out = out.replace(/(?<![a-zA-Z0-9_.-])(-?\d+(?:,\d{3})*(?:\.\d+)?)(?![a-zA-Z0-9_.-])/gu, (_m, raw: string) => {
+    out = out.replace(/(?<![a-zA-Z0-9_.-])(-?\d+(?:,\d{3})*(?:\.\d+)?)(?![a-zA-Z0-9_-]|\.\d)/gu, (_m, raw: string) => {
       return readZhDecimal(raw);
     });
     return out;
