@@ -133,6 +133,23 @@ export function buildAiPreferencesHtml(): string {
         </div>
       </section>
 
+      <section class="biliscript-set-group" data-settings-section="llm-fallback">
+        <div class="biliscript-set-h">备用模型</div>
+        <div class="biliscript-set-card" data-setting-key="ai.rateLimitFallback">
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">限流时自动切换模型</span>
+            <label class="biliscript-toggle-switch">
+              <input type="checkbox" class="biliscript-toggle-input" aria-label="限流时自动切换模型" disabled />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+          <div class="biliscript-set-row biliscript-set-row-stack" hidden>
+            <p class="biliscript-set-hint">收到 429 时，按列表顺序将请求内容重发给勾选的备用模型，可能产生费用。</p>
+            <div class="biliscript-fallback-models" role="group" aria-label="备用模型顺序"></div>
+          </div>
+        </div>
+      </section>
+
       <section class="biliscript-set-group" data-settings-section="llm-preferences">
         <div class="biliscript-set-h">用量护栏</div>
         <div class="biliscript-set-card">

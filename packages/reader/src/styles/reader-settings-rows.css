@@ -785,6 +785,41 @@
     border-bottom: 0;
   }
 
+  .biliscript-fallback-models {
+    overflow-y: auto;
+    max-height: 320px;
+    overscroll-behavior: contain;
+    min-width: 0;
+  }
+
+  .biliscript-fallback-models > div {
+    display: flex;
+    align-items: center;
+    gap: var(--bs-gap-related);
+    padding: var(--bs-gap-detail);
+  }
+
+  .biliscript-fallback-models .biliscript-set-check {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 32px;
+    align-items: center;
+    overflow-wrap: anywhere;
+  }
+
+  .biliscript-fallback-models input {
+    flex: none;
+    margin: 0;
+  }
+
+  .biliscript-fallback-models .biliscript-slider-reset-btn {
+    margin: 0;
+  }
+
+  .biliscript-fallback-models button:last-of-type svg {
+    transform: rotate(180deg);
+  }
+
   .provider-row-line {
     display: flex;
     align-items: center;

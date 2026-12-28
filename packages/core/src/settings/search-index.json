@@ -39,6 +39,15 @@
       }
     },
     {
+      "id": "ai.rateLimitFallback",
+      "title": "限流时自动切换模型",
+      "aliases": ["429", "备用模型", "自动重试", "模型切换", "限额"],
+      "path": ["AI 模型平台", "备用模型"],
+      "platforms": {
+        "extension": { "view": "ai-providers" }
+      }
+    },
+    {
       "id": "overview.summaryMode",
       "title": "总结默认快速还是深入",
       "aliases": ["总结默认", "快速", "深入", "深入总结", "总结模式", "思考", "summary mode"],
@@ -1121,7 +1130,7 @@
     {
       "id": "agent.mcpAdd",
       "title": "添加外部 MCP 服务",
-      "aliases": ["MCP", "添加服务", "外部服务", "模型上下文协议"],
+      "aliases": ["MCP", "添加服务", "外部服务", "模型上下文协议", "Magpie", "MCP 搜索"],
       "path": ["外部连接", "外部 MCP 服务"],
       "platforms": {
         "extension": { "view": "agent", "capability": "agent" }
