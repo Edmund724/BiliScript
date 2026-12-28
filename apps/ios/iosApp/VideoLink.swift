@@ -3,7 +3,8 @@ import Foundation
 enum VideoLink {
     private static func videoPath(_ url: URLComponents) -> String? {
         let path = url.percentEncodedPath
-        if path.wholeMatch(of: /\/(video\/(BV[A-Za-z0-9]{10}|av[1-9][0-9]*)|(bangumi|cheese)\/play\/(ep|ss)[1-9][0-9]*)\/?/) != nil {
+        if path.wholeMatch(of: /\/video\/[aA][vV][1-9][0-9]*\/?/) != nil { return path.lowercased() }
+        if path.wholeMatch(of: /\/(video\/BV[A-Za-z0-9]{10}|(bangumi|cheese)\/play\/(ep|ss)[1-9][0-9]*)\/?/) != nil {
             return path
         }
         // 稍后再看和播放列表必须指向一条已选视频。只提取该视频，丢弃列表及跟踪信息。
@@ -22,16 +23,33 @@ enum VideoLink {
         return nil
     }
 
-    // 分享文本可能含有标题、短链和跟踪参数。只保留视频地址和分 P。
-    static func extract(in text: String) -> String? {
-        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if input.wholeMatch(of: /BV[A-Za-z0-9]{10}|av[1-9][0-9]*/) != nil {
-            return "https://www.bilibili.com/video/" + input
+    private static func standaloneID(in word: Substring) -> String? {
+        let pattern = /(?:^|[^A-Za-z0-9.@=_-])(BV[A-Za-z0-9]{10}|[aA][vV][1-9][0-9]*)(?:\?p=([1-9][0-9]*))?(?![A-Za-z0-9?@])/
+        guard let match = word.firstMatch(of: pattern),
+              !word[..<match.1.startIndex].contains(where: { "\\@?#&=%".contains($0) })
+        else { return nil }
+        let id = match.1.hasPrefix("BV") ? String(match.1) : match.1.lowercased()
+        var result = "https://www.bilibili.com/video/" + id
+        if let page = match.2 {
+            guard Int(page) != nil else { return nil }
+            result += "?p=\(page)"
         }
-        for match in input.matches(of: /https?:\/\/[^\s，。！？、【】《》）]+/) {
-            let value = String(match.output).trimmingCharacters(in: CharacterSet(charactersIn: ".,;)]>\"'"))
-            guard let url = URLComponents(string: value), let host = url.host?.lowercased(),
-                  url.user == nil, url.password == nil, url.port == nil else { continue }
+        return result
+    }
+
+    // 视频链接优先于标题里的编号。带路径的词整体校验，不从被拒绝的网址中提取编号。
+    static func extract(in text: String) -> String? {
+        let words = text.split { $0.isWhitespace || "，。！？、【】《》）".contains($0) }
+        for word in words where word.contains("/") {
+            guard let match = word.firstMatch(of: /([A-Za-z][A-Za-z0-9+.-]*:\/\/|[A-Za-z0-9][A-Za-z0-9._-]*\/).+/),
+                  !word[..<match.range.lowerBound].contains(where: { "./\\@?#&=%:".contains($0) })
+            else { continue }
+            let value = String(word[match.range]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;)]>\"'"))
+            let address = match.1.hasSuffix("://") ? value : "https://" + value
+            guard let url = URLComponents(string: address), let host = url.host?.lowercased(),
+                  let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+                  url.user == nil, url.password == nil, url.port == nil,
+                  address.lowercased().hasPrefix("\(scheme)://\(host)/") else { continue }
             let path = url.percentEncodedPath
             if ["b23.tv", "bili2233.cn"].contains(host),
                path.wholeMatch(of: /\/[A-Za-z0-9_-]+\/?/) != nil {
@@ -46,6 +64,9 @@ enum VideoLink {
                 result += "?p=\(page)"
             }
             return result
+        }
+        for word in text.split(whereSeparator: \.isWhitespace) where !word.contains("/") {
+            if let video = standaloneID(in: word) { return video }
         }
         return nil
     }
