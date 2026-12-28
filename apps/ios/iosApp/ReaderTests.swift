@@ -320,6 +320,25 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(saved)
     }
 
+    func testCostGuardMigratesFromDisabledAccountAndStaysOffWhenExplicitlyDisabled() throws {
+        let legacy = """
+        {"items":[
+            {"endpoint":"https://one.test/v1","name":"old","key":"fixture","enabled":false,"enableCostGuard":true},
+            {"endpoint":"https://two.test/v1","name":"other","key":"second","providerId":"selected"}
+        ],"selected":1}
+        """
+        var accounts = try XCTUnwrap(ModelProfiles.decode(Data(legacy.utf8)))
+        XCTAssertEqual(accounts.enableCostGuard, true)
+        XCTAssertNil(accounts.items.first?.enableCostGuard)
+        XCTAssertEqual(accounts.selected, 1)
+        XCTAssertEqual(accounts.current?.providerId, "selected")
+        XCTAssertEqual(accounts.items.map(\.key), ["fixture", "second"])
+        accounts.enableCostGuard = false
+        let roundTrip = try XCTUnwrap(ModelProfiles.decode(JSONEncoder().encode(accounts)))
+        XCTAssertEqual(roundTrip.enableCostGuard, false)
+        XCTAssertEqual(roundTrip, accounts)
+    }
+
     @MainActor
     func testModelProfiles() throws {
         #if !targetEnvironment(simulator)
@@ -354,6 +373,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(element("select-model-0").label.contains("使用中"))
         element("model-add").tap()
         fill("second")
+        XCTAssertEqual(reachableAction("model-cost-guard").value as? String, "1")
         saveProvider()
         relaunch()
         XCTAssertTrue(element("select-model-1").label.contains("使用中"))
@@ -372,6 +392,14 @@ final class ReaderTests: XCTestCase {
         remove()
         remove()
         _ = reachableAction("provider_field_base_url")
+        let guardAfterRemoval = reachableAction("model-cost-guard")
+        XCTAssertEqual(guardAfterRemoval.value as? String, "1")
+        guardAfterRemoval.tap()
+        fill("third")
+        saveProvider()
+        relaunch()
+        element("edit-model-0").tap()
+        XCTAssertEqual(reachableAction("model-cost-guard").value as? String, "0")
         #endif
     }
 
@@ -703,7 +731,7 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
-    func testSubtitleExport() {
+    private func previewExport() {
         app.launchArguments = ["-OfflineSample"]
         app.launch()
         element("reader_subtitle_search").tap()
@@ -714,6 +742,28 @@ final class ReaderTests: XCTestCase {
         _ = element("export-srt")
         _ = element("export-vtt")
         element("export-txt").tap()
+        let name = element("subtitle_export_filename")
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label ENDSWITH[c] %@", ".txt"), object: name)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed)
+        XCTAssertTrue(element("subtitle_export_share_button").wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertTrue(element("subtitle_export_save_as_button").isEnabled)
+    }
+
+    @MainActor
+    func testSaveAsOpensSubtitleDocumentPicker() {
+        previewExport()
+        element("subtitle_export_save_as_button").tap()
+        let save = app.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Save", "存储", "保存"])
+        ).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 15))
+        XCTAssertTrue(save.isHittable)
+        capture("另存为整轨字幕")
+    }
+
+    @MainActor
+    func testSubtitleExport() {
+        previewExport()
         element("subtitle_export_share_button").tap()
         let save = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@ OR label == %@", "Save to Files", "存储到“文件”")
