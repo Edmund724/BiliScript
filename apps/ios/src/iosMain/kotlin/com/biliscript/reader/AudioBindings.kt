@@ -19,7 +19,8 @@ interface AudioSource {
     fun close()
 }
 
-internal class Transcription(val service: ChatModel, val audio: AudioSource) {
+internal class Transcription(val snapshot: RecognitionSnapshot, val audio: AudioSource) {
+    val service get() = checkNotNull(snapshot.service)
     private var pending: ByteArray? = null
     var peak = 0.0
         private set
