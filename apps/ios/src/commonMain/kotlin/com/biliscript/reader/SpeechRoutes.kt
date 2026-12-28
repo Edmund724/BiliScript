@@ -82,13 +82,18 @@ private fun speechEndpoint(kind: String, value: String): String = when (kind) {
     }
     "mimo" -> "https://api.xiaomimimo.com/v1/chat/completions".also { require(it == value) }
     "gemini" -> "https://generativelanguage.googleapis.com/v1beta/interactions".also { require(it == value) }
+    "sambert" -> {
+        require(value.isEmpty() || Regex("[a-zA-Z0-9][a-zA-Z0-9-]{0,62}").matches(value))
+        val host = if (value.isEmpty()) "dashscope.aliyuncs.com" else "$value.cn-beijing.maas.aliyuncs.com"
+        "wss://$host/api-ws/v1/inference"
+    }
     "openai" -> {
         require(value.startsWith("https://") && value.none { it in "?#\\" || it.isWhitespace() || it.isISOControl() })
         val authority = value.removePrefix("https://").substringBefore('/')
         require(authority.isNotEmpty() && '@' !in authority && value.length > authority.length + "https:///".length)
         value
     }
-    else -> throw SpeechFailure("当前系统暂不支持该朗读平台。")
+    else -> throw SpeechFailure("朗读平台无效，请重新选择。")
 }
 
 internal class SpeechRoute(provider: JsonObject, private val keys: List<SpeechKey>) {
@@ -96,7 +101,7 @@ internal class SpeechRoute(provider: JsonObject, private val keys: List<SpeechKe
     val endpoint = speechEndpoint(kind, provider.string("baseUrl"))
 
     fun request(url: String, method: String, headers: JsonObject): NativeRequest {
-        require(url == endpoint && method == "POST")
+        require(url == endpoint && method == if (kind == "sambert") "GET" else "POST")
         val result = headers.forward(setOf("content-type", "x-microsoft-outputformat"))
         val field = when (kind) {
             "gemini" -> "x-goog-api-key"

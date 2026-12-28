@@ -29,7 +29,15 @@ class SpeechServiceTest {
         override val idle get() = open.isEmpty()
 
         override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
-            service.bind(js)
+            service.bind(js) { task ->
+                sent += task.request
+                bodies += task.body
+                val id = task.body.asObject().getValue("header").jsonObject.string("task_id")
+                task.event("""{"header":{"task_id":"$id","event":"task-started"}}""")
+                task.append(sound.copyOfRange(0, 4))
+                task.append(sound.copyOfRange(4, sound.size))
+                checkNotNull(task.event("""{"header":{"task_id":"$id","event":"task-finished"}}"""))
+            }
             js.function("__httpReserve") { sent.size.toString() }
             js.asyncFunction("__httpOpen") { args ->
                 val options = (args[1] as String).asObject()
@@ -178,7 +186,9 @@ class SpeechServiceTest {
         assertEquals("试听", source.bodies.single().asObject().string("input"))
     }
 
-    private suspend fun preview(kind: String, ai: List<ChatModel>, key: String): NativeRequest {
+    private suspend fun preview(
+        kind: String, ai: List<ChatModel>, key: String, asr: List<ChatModel> = emptyList()
+    ): NativeRequest {
         val presets = change(empty, empty).view.getValue("presets").jsonArray
         val preset = presets.single { it.jsonObject.string("kind") == kind }.jsonObject
         val edit = buildJsonObject {
@@ -187,7 +197,7 @@ class SpeechServiceTest {
                 listOf("name", "kind", "model", "voice", "baseUrl").forEach { put(it, preset.string(it)) }
             }
         }
-        val snapshot = SpeechSnapshot(empty, ai)
+        val snapshot = SpeechSnapshot(empty, ai, asr)
         assertFalse(snapshot.config.toString().contains("device-secret"))
         val task = SpeechService(snapshot, edit, key)
         val source = Network()
@@ -208,6 +218,25 @@ class SpeechServiceTest {
         assertEquals("https://eastasia.tts.speech.microsoft.com/cognitiveservices/v1", azure.url)
         assertEquals("device-secret", azure.headers["Ocp-Apim-Subscription-Key"])
         assertEquals("audio-24khz-48kbitrate-mono-mp3", azure.headers["x-microsoft-outputformat"])
+    }
+
+    @Test fun sambertUsesTheApprovedBeijingAccountAndMatchesTaskEvents() = runBlocking {
+        val bailian = ChatModel(
+            "https://dashscope.aliyuncs.com/api/v1", "asr", "device-secret", false,
+            "bailian", "百炼", "bailian-paraformer", "bailian", listOf("asr"), true, true
+        )
+        val request = preview("sambert", emptyList(), "", listOf(bailian))
+        assertEquals("wss://dashscope.aliyuncs.com/api-ws/v1/inference", request.url)
+        assertEquals("Bearer device-secret", request.headers["Authorization"])
+        val task = SambertSpeech(request, """{"header":{"task_id":"first"}}""")
+        task.append(sound)
+        assertThrows(IllegalArgumentException::class.java) {
+            task.event("""{"header":{"task_id":"second","event":"task-finished"}}""")
+        }
+        val failure = assertThrows(SpeechFailure::class.java) {
+            task.event("""{"header":{"task_id":"first","event":"task-failed"}}""")
+        }
+        assertTrue(failure.notice.contains("百炼"))
     }
 
     @Test fun nativeRequestRequiresApprovedUrlAndMatchingReference() {

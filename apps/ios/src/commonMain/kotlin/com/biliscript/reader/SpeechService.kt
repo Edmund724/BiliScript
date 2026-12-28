@@ -3,6 +3,7 @@
 package com.biliscript.reader
 
 import com.dokar.quickjs.QuickJs
+import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -32,7 +33,15 @@ internal class SpeechService(
     private var route: SpeechRoute? = null
     private var audio: ByteArray? = null
 
-    fun bind(js: QuickJs) {
+    fun bind(js: QuickJs, sambert: suspend (SambertSpeech) -> ByteArray) {
+        js.asyncFunction("__sambert") { args ->
+            val input = (args.single() as String).asObject()
+            val task = SambertSpeech(
+                request(input.string("url"), "GET", input.getValue("headers").jsonObject),
+                input.string("body")
+            )
+            sambert(task).asUByteArray()
+        }
         js.function("__speechAudio") { args ->
             check(route != null && audio == null)
             val bytes = args.single() as UByteArray
