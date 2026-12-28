@@ -7,6 +7,7 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex,
     private(set) var videos: [LibraryItem] = []
     var error: String?
     private var database: OpaquePointer?
+    private var hasMessageCount = false
 
     private static func databasePath(in customDirectory: URL?) throws -> String {
         let files = FileManager.default
@@ -65,6 +66,11 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex,
                     PRIMARY KEY(clip, track)
                 )
                 """)
+            let countColumn = "SELECT 1 FROM pragma_table_info('notes') WHERE name='message_count'"
+            if (try? value(countColumn, [])) == nil {
+                try? execute("ALTER TABLE notes ADD COLUMN message_count INTEGER")
+            }
+            hasMessageCount = (try? value(countColumn, [])) != nil
             try execute("""
                 CREATE TABLE IF NOT EXISTS overviews (
                     clip TEXT REFERENCES videos(id) ON DELETE CASCADE, track TEXT NOT NULL,
@@ -268,13 +274,15 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex,
         }
     }
 
+    private var invalidateMessageCount: String { hasMessageCount ? ", message_count=NULL" : "" }
+
     func save(clip: String, track: String, data: String, preview: String, conversationChanged: Bool) -> Bool {
         do {
             // 首次删除前两侧的版本均为空。旧会话即使在取消后完成保存，也不能覆盖后来的空对话。
             return try value("""
                 INSERT INTO notes(clip, track, body, preview, updated) VALUES(?, ?, ?, ?, ?)
                 ON CONFLICT(clip, track) DO UPDATE SET body=excluded.body, preview=excluded.preview,
-                    updated=CASE WHEN ?='1' THEN excluded.updated ELSE notes.updated END
+                    updated=CASE WHEN ?='1' THEN excluded.updated ELSE notes.updated END\(invalidateMessageCount)
                 WHERE json_extract(notes.body,'$.conversationEpoch') IS json_extract(excluded.body,'$.conversationEpoch')
                 RETURNING 1
                 """, [clip, track, data, preview, String(Date().timeIntervalSince1970), conversationChanged ? "1" : "0"]) == "1"
@@ -283,20 +291,48 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex,
         }
     }
 
+    private static let messageCount = """
+        (SELECT COALESCE(SUM(2 + COALESCE(json_array_length(turn.value, '$.toolMessages'), 0)), 0)
+         FROM json_each(CASE WHEN json_valid(n.body) THEN n.body END, '$.turns') AS turn
+         WHERE turn.type='object' AND typeof(turn.key)='integer')
+        """
+
+    // 旧库在后台首次打开历史时分批补数，给同一连接上的书架读写留出机会。
+    private func indexConversations() throws {
+        try execute("CREATE INDEX IF NOT EXISTS notes_pending ON notes(message_count) WHERE message_count IS NULL")
+        try execute("CREATE INDEX IF NOT EXISTS notes_history ON notes(updated DESC,clip,track) WHERE message_count IS NOT 0")
+        guard try value("SELECT 1 FROM notes WHERE message_count IS NULL LIMIT 1", []) != nil else { return }
+        var cursor = Int64.min
+        while true {
+            var last = cursor
+            try execute("""
+                UPDATE notes AS n SET message_count=\(Self.messageCount)
+                WHERE rowid IN (SELECT rowid FROM notes WHERE message_count IS NULL AND rowid>?
+                                ORDER BY rowid LIMIT 64)
+                RETURNING rowid
+                """, [String(cursor)]) { last = max(last, sqlite3_column_int64($0, 0)) }
+            guard last > cursor else { return }
+            cursor = last
+        }
+    }
+
     func listVideoConversations() -> [VideoConversation]? {
+        if hasMessageCount { try? indexConversations() }
+        // 补数失败或补数后又有写入时，只现算未命中的记录。零条表示没有对话。
+        let count = hasMessageCount ? "COALESCE(n.message_count, \(Self.messageCount))" : Self.messageCount
+        let filter = hasMessageCount ? "AND n.message_count IS NOT 0" : ""
         do {
             var rows = [VideoConversation]()
             try execute("""
-                SELECT n.clip, n.track, n.preview, n.updated,
-                       SUM(2 + COALESCE(json_array_length(turn.value, '$.toolMessages'), 0))
-                FROM notes n CROSS JOIN json_each(CASE WHEN json_valid(n.body) THEN n.body END, '$.turns') AS turn
-                WHERE n.clip IS NOT NULL AND turn.type='object' AND typeof(turn.key)='integer'
-                GROUP BY n.rowid ORDER BY n.updated DESC, n.clip, n.track
+                SELECT n.clip, n.track, n.preview, n.updated, \(count)
+                FROM notes n WHERE n.clip IS NOT NULL \(filter)
+                ORDER BY n.updated DESC, n.clip, n.track
                 """) { statement in
+                let messages = sqlite3_column_int(statement, 4)
+                guard messages > 0 else { return }
                 func text(_ column: Int32) -> String { String(cString: sqlite3_column_text(statement, column)) }
                 rows.append(VideoConversation(clip: text(0), track: text(1), preview: text(2),
-                                              updated: sqlite3_column_double(statement, 3),
-                                              messageCount: sqlite3_column_int(statement, 4)))
+                                              updated: sqlite3_column_double(statement, 3), messageCount: messages))
             }
             return rows
         } catch {
@@ -309,7 +345,7 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex,
             return try value("""
                 UPDATE notes SET preview='',
                     body=json_set(json_remove(body,'$.summaryAnchor'),
-                                  '$.turns',json('[]'),'$.conversationEpoch',?)
+                                  '$.turns',json('[]'),'$.conversationEpoch',?)\(invalidateMessageCount)
                 WHERE clip=? AND track=? AND json_type(body,'$.turns')='array'
                     AND json_array_length(body,'$.turns')>0 AND json_type(body,'$.marks')='array'
                 RETURNING 1
