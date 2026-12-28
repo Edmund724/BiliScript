@@ -4,13 +4,16 @@
   <p><strong>浏览器扩展</strong> · 在 B 站与 YouTube 视频旁读双语字幕、看章节概览，与 AI 对话或实时伴看。</p>
   <p><strong>安卓端</strong> · 从 B 站分享视频，把带时间戳的字幕发给常用 AI，也可以在应用内读字幕、看总结、继续追问。</p>
   <p>
-    <a href="https://chromewebstore.google.com/detail/phffdhelmfigcncecodfdjhlocbeommh"><img src="https://img.shields.io/badge/Chrome%20%E5%BA%94%E7%94%A8%E5%95%86%E5%BA%97-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-4285F4?logo=googlechrome" alt="Chrome 应用商店立即安装" /></a>
-    <a href="https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn"><img src="https://img.shields.io/badge/Edge%20%E5%BA%94%E7%94%A8%E5%B8%82%E5%9C%BA-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-0078D4?logo=microsoftedge" alt="Edge 应用市场立即安装" /></a>
-    <a href="https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/"><img src="https://img.shields.io/badge/Firefox%20AMO-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-FF7139?logo=firefox" alt="Firefox AMO 立即安装" /></a>
-    <a href="https://cnb.cool/Edmund724/BiliScript/-/releases"><img src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%20APK-087F5B?logo=android&logoColor=white" alt="Android 下载 APK（CNB）" /></a>
-    <a href="apps/ios/README.md"><img src="https://img.shields.io/badge/iOS-%E6%BA%90%E7%A0%81%E7%BC%96%E8%AF%91-000000?logo=apple&logoColor=white" alt="iOS 源码编译" /></a>
-    <a href="https://github.com/Edmund724/BiliScript/releases"><img src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%20zip-24292F?logo=github" alt="GitHub Releases 下载 zip" /></a>
+    <a href="https://chromewebstore.google.com/detail/phffdhelmfigcncecodfdjhlocbeommh"><img src="https://img.shields.io/badge/Chrome-120%2B-4285F4?style=flat-square&logo=googlechrome&logoColor=white&labelColor=2B3245" alt="Chrome 应用商店立即安装" /></a>
+    <a href="https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn"><img src="https://img.shields.io/badge/Edge-120%2B-0078D4?style=flat-square&logo=microsoftedge&logoColor=white&labelColor=2B3245" alt="Edge 应用市场立即安装" /></a>
+    <a href="https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/"><img src="https://img.shields.io/badge/Firefox-153%2B-FF7139?style=flat-square&logo=firefox&logoColor=white&labelColor=2B3245" alt="Firefox AMO 立即安装" /></a>
+    <a href="https://cnb.cool/Edmund724/BiliScript/-/releases"><img src="https://img.shields.io/badge/Android-10%2B-087F5B?style=flat-square&logo=android&logoColor=white&labelColor=2B3245" alt="Android 下载 APK（CNB）" /></a>
+    <a href="apps/ios/README.md"><img src="https://img.shields.io/badge/iOS-18.5%2B-475569?style=flat-square&logo=apple&logoColor=white&labelColor=2B3245" alt="iOS 源码编译说明" /></a>
   </p>
+  <p>
+    <a href="https://github.com/Edmund724/BiliScript/releases"><img src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-24292F?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245" alt="GitHub Releases 下载安装包" /></a>&emsp;<a href="https://cnb.cool/Edmund724/BiliScript/-/releases"><img src="https://img.shields.io/badge/CNB%20Releases-Android%20APK-087F5B?style=for-the-badge&labelColor=2B3245" alt="CNB Releases 下载 Android APK" /></a>
+  </p>
+  <p><sub>Chrome / Edge / Firefox 商店直装 · Android arm64 APK · iOS 源码编译（暂不上架 App Store）。</sub></p>
   <p><a href="https://www.bilibili.com/video/BV1zwWh61E8D">观看扩展演示</a> · <a href="docs/android.md">安卓端上手指南与截图</a> · <a href="apps/ios/README.md">iOS 端源码编译</a></p>
   <img src="assets/demo-overview.png" width="49%" alt="浏览器扩展的章节概览与重点引用" />
   <a href="docs/android.md"><img src="assets/android/summary.png" width="45%" alt="安卓端的视频总结示例，点击查看完整指南" /></a>
