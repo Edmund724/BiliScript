@@ -6,10 +6,10 @@ import {
   extractWbiKeySegment,
   md5Hex,
   signWbiUrl
-} from "../../apps/android/src/core-worker/auth";
-import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { createPublicReader } from "../../apps/android/src/core-worker/public-reader";
-import { createStoragePort } from "../../apps/android/src/core-worker/storage";
+} from "../../packages/mobile-core/src/core-worker/auth";
+import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
+import { createPublicReader } from "../../packages/mobile-core/src/core-worker/public-reader";
+import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
 
 afterEach(() => {
   vi.unstubAllGlobals();

@@ -2,6 +2,9 @@ package com.biliscript.android.auth
 
 import com.biliscript.android.NativeStorage
 import com.biliscript.android.cleanCredential
+import com.biliscript.mobile.core.parseBiliCookieHeader
+import com.biliscript.mobile.core.parseBiliEncodedQueryParams
+import com.biliscript.mobile.core.parseBiliSetCookieHeaders
 import org.json.JSONObject
 
 internal data class BiliCredentials(
@@ -22,61 +25,14 @@ internal data class BiliCredentials(
 internal fun sanitizeRawCredential(value: String): String =
     cleanCredential(value).trim()
 
-// SESSDATA 常含原始 %2C，解析查询参数时必须按字面拆解，禁止 URLDecoder 或 Uri.getQueryParameter 解码。
-internal fun parseEncodedQueryParams(rawUrl: String): Map<String, String> {
-    val qIndex = rawUrl.indexOf('?')
-    if (qIndex < 0 || qIndex + 1 >= rawUrl.length) return emptyMap()
-    val query = rawUrl.substring(qIndex + 1).substringBefore('#')
-    if (query.isEmpty()) return emptyMap()
-    val result = LinkedHashMap<String, String>()
-    for (segment in query.split('&')) {
-        if (segment.isEmpty()) continue
-        val eq = segment.indexOf('=')
-        if (eq <= 0) continue
-        val key = sanitizeRawCredential(segment.substring(0, eq))
-        val value = sanitizeRawCredential(segment.substring(eq + 1))
-        if (key.isNotEmpty() && value.isNotEmpty()) {
-            result[key] = value
-        }
-    }
-    return result
-}
+internal fun parseEncodedQueryParams(rawUrl: String): Map<String, String> =
+    parseBiliEncodedQueryParams(rawUrl, ::sanitizeRawCredential)
 
-internal fun parseSetCookieHeaders(setCookieHeaders: List<String>): Map<String, String> {
-    if (setCookieHeaders.isEmpty()) return emptyMap()
-    val result = LinkedHashMap<String, String>()
-    for (header in setCookieHeaders) {
-        val pair = header.substringBefore(';')
-        val eq = pair.indexOf('=')
-        if (eq <= 0) continue
-        val key = sanitizeRawCredential(pair.substring(0, eq))
-        val value = sanitizeRawCredential(pair.substring(eq + 1))
-        if (key.isNotEmpty() && value.isNotEmpty()) {
-            result[key] = value
-        }
-    }
-    return result
-}
+internal fun parseSetCookieHeaders(setCookieHeaders: List<String>): Map<String, String> =
+    parseBiliSetCookieHeaders(setCookieHeaders, ::sanitizeRawCredential)
 
-internal fun parseRawCookieHeader(rawCookieText: String): Map<String, String> {
-    val cleaned = cleanCredential(rawCookieText)
-        .trim()
-        .removePrefix("Cookie:")
-        .removePrefix("cookie:")
-        .trim()
-    if (cleaned.isEmpty()) return emptyMap()
-    val result = LinkedHashMap<String, String>()
-    for (segment in cleaned.split(';')) {
-        val eq = segment.indexOf('=')
-        if (eq <= 0) continue
-        val key = sanitizeRawCredential(segment.substring(0, eq))
-        val value = sanitizeRawCredential(segment.substring(eq + 1))
-        if (key.isNotEmpty() && value.isNotEmpty()) {
-            result[key] = value
-        }
-    }
-    return result
-}
+internal fun parseRawCookieHeader(rawCookieText: String): Map<String, String> =
+    parseBiliCookieHeader(rawCookieText, ::sanitizeRawCredential)
 
 internal fun extractCredentialsFromResponse(
     setCookieHeaders: List<String>,

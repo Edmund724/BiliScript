@@ -5,8 +5,8 @@ import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
 import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { biliChatVideoInputs } from "@biliscript/core/bilibili/chat-input";
-import { generate, type GenerationConfig } from "../../apps/android/src/core-worker/ai";
-import { ANDROID_LOGIN_REQUIRED_ERROR, createBiliAuthService } from "../../apps/android/src/core-worker/auth";
+import { generate, type GenerationConfig } from "../../packages/mobile-core/src/core-worker/ai";
+import { ANDROID_LOGIN_REQUIRED_ERROR, createBiliAuthService } from "../../packages/mobile-core/src/core-worker/auth";
 import {
   createBiliChatTools,
   type CreateBiliChatToolsDeps,
@@ -15,11 +15,11 @@ import {
   GET_BILI_SUBTITLES_TOOL_NAME,
   GET_BILI_VIDEO_INFO_TOOL_NAME,
   QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME
-} from "../../apps/android/src/core-worker/bili-chat-tools";
-import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "../../apps/android/src/core-worker/history";
-import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { createPublicReader, saveAsr } from "../../apps/android/src/core-worker/public-reader";
-import { createStoragePort } from "../../apps/android/src/core-worker/storage";
+} from "../../packages/mobile-core/src/core-worker/bili-chat-tools";
+import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "../../packages/mobile-core/src/core-worker/history";
+import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
+import { createPublicReader, saveAsr } from "../../packages/mobile-core/src/core-worker/public-reader";
+import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
 
 afterEach(() => {
   vi.unstubAllGlobals();

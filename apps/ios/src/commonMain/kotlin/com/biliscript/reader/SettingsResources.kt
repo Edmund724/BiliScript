@@ -11,9 +11,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.core.parseSettingsSearchIndexStrict
 import com.biliscript.mobile.settings.AboutInfoModel
 import com.biliscript.mobile.settings.AboutSettings
-import com.biliscript.mobile.settings.SettingsSearchIndex
 import com.biliscript.mobile.settings.SettingsSearchPlatform
 import com.biliscript.mobile.settings.resolveSettingsSearchEntries
 import kotlinx.serialization.json.Json
@@ -22,9 +22,7 @@ internal class SettingsResources(read: (String) -> String) {
     val about = Json.decodeFromString<AboutInfoModel>(read("about.json"))
     val entries = resolveSettingsSearchEntries(
         SettingsSearchPlatform.IOS,
-        index = Json.decodeFromString<SettingsSearchIndex>(read("settings-search-index.json")).also {
-            require(it.version == 1) { "不支持的设置索引版本" }
-        }
+        index = parseSettingsSearchIndexStrict(read("settings-search-index.json"))
     )
 }
 

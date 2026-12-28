@@ -3,9 +3,11 @@
 package com.biliscript.android
 
 import android.content.Context
+import com.biliscript.mobile.core.SAMBERT_FAILURE_MESSAGE
+import com.biliscript.mobile.core.SambertEvent
+import com.biliscript.mobile.core.SambertSpeechSession
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
@@ -42,12 +44,11 @@ private suspend fun synthesizeSambert(input: JSONObject): ByteArray {
     val headers = input.getJSONObject("headers")
     headers.keys().forEach { request.header(it, headers.getString(it)) }
     val body = input.getString("body")
-    val id = JSONObject(body).getJSONObject("header").getString("task_id")
-    val audio = ByteArrayOutputStream()
+    val session = SambertSpeechSession(body)
     val result = CompletableDeferred<ByteArray>()
     val socket = speechClient.newWebSocket(request.build(), object : WebSocketListener() {
         fun fail() {
-            result.completeExceptionally(IOException("百炼朗读失败，请检查北京地域的业务空间和 API Key。"))
+            result.completeExceptionally(IOException(SAMBERT_FAILURE_MESSAGE))
         }
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -56,16 +57,15 @@ private suspend fun synthesizeSambert(input: JSONObject): ByteArray {
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
             if (result.isCompleted) return
-            if (bytes.size > 16 * 1024 * 1024 - audio.size()) return fail()
-            bytes.write(audio)
+            if (!session.append(bytes.toByteArray())) fail()
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            val header = runCatching { JSONObject(text).getJSONObject("header") }.getOrNull() ?: return fail()
-            if (header.optString("task_id") != id) return fail()
-            when (header.optString("event")) {
-                "task-finished" -> if (audio.size() > 0) result.complete(audio.toByteArray()) else fail()
-                "task-failed" -> fail()
+            if (result.isCompleted) return
+            when (val event = session.onMessage(text)) {
+                SambertEvent.Continue -> Unit
+                is SambertEvent.Finished -> result.complete(event.audio)
+                SambertEvent.TaskFailed, SambertEvent.InvalidProtocol -> fail()
             }
         }
 

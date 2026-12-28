@@ -20,6 +20,12 @@ import com.biliscript.android.EXTRA_RESULT_SESSDATA
 import com.biliscript.android.biliClientPackages
 import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.isTrustedBiliClient
+import com.biliscript.mobile.core.BILI_QR_POLL_CONFIRMED
+import com.biliscript.mobile.core.BILI_QR_POLL_EXPIRED
+import com.biliscript.mobile.core.BILI_QR_POLL_SCANNED
+import com.biliscript.mobile.core.BILI_QR_POLL_WAITING
+import com.biliscript.mobile.core.BILI_QR_RISK_STATUS
+import com.biliscript.mobile.core.isBiliOfficialHttpsUrl
 import com.biliscript.mobile.me.AuthAccountState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -128,17 +134,7 @@ internal fun extractRefreshCsrf(html: String): String? =
 internal fun QrGenerateResult.buildBiliQrDeepLink(): Uri =
     Uri.parse("bilibili://browser?url=${URLEncoder.encode(url, "UTF-8")}")
 
-internal fun isSafeOfficialHttpsUrl(raw: String?): Boolean {
-    if (raw.isNullOrBlank()) return false
-    if (raw.any { it == '\\' || it.code < 0x20 || it.code == 0x7F }) return false
-    val url = raw.trim().toHttpUrlOrNull() ?: return false
-    if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty()) {
-        return false
-    }
-    val host = url.host.lowercase()
-    return host == "bilibili.com" || host.endsWith(".bilibili.com") ||
-        host == "biligame.com" || host.endsWith(".biligame.com")
-}
+internal fun isSafeOfficialHttpsUrl(raw: String?): Boolean = isBiliOfficialHttpsUrl(raw)
 
 private fun biliAppConfirmIntents(context: Context, session: QrGenerateResult): Sequence<Intent> {
     val deepLink = session.buildBiliQrDeepLink()
@@ -309,7 +305,7 @@ internal class BiliAuthManager(
                 val topStatus = json.optInt("status", -1)
                 val dataStatus = data.optInt("status", -1)
                 val callbackUrl = data.optString("url").trim().ifEmpty { null }
-                if (topStatus == 2 || dataStatus == 2) {
+                if (topStatus == BILI_QR_RISK_STATUS || dataStatus == BILI_QR_RISK_STATUS) {
                     requests.pause()
                     val safeUrl = callbackUrl?.takeIf(::isSafeOfficialHttpsUrl)
                     return@runCatching QrPollResult.RiskVerificationRequired(
@@ -319,10 +315,10 @@ internal class BiliAuthManager(
                 }
 
                 when (val pollCode = data.optInt("code", -1)) {
-                    86101 -> QrPollResult.WaitingScan
-                    86090 -> QrPollResult.ScannedAwaitingConfirm
-                    86038 -> QrPollResult.Expired
-                    0 -> {
+                    BILI_QR_POLL_WAITING -> QrPollResult.WaitingScan
+                    BILI_QR_POLL_SCANNED -> QrPollResult.ScannedAwaitingConfirm
+                    BILI_QR_POLL_EXPIRED -> QrPollResult.Expired
+                    BILI_QR_POLL_CONFIRMED -> {
                         val refreshToken = data.optString("refresh_token").trim().ifEmpty { null }
                         val extracted = extractCredentialsFromResponse(
                             setCookies,

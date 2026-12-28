@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodeWavBytes } from "@biliscript/core/asr/wav-encode";
-import { runAndroidAsr } from "../../apps/android/src/core-worker/asr.js";
-import { createHttpPort } from "../../apps/android/src/core-worker/http.js";
-import { createSettings } from "../../apps/android/src/core-worker/settings.js";
-import { createStoragePort } from "../../apps/android/src/core-worker/storage.js";
+import { runAndroidAsr } from "../../packages/mobile-core/src/core-worker/asr.js";
+import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http.js";
+import { createSettings } from "../../packages/mobile-core/src/core-worker/settings.js";
+import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage.js";
 
 const clip = { bvid: "BV1q9He6SEyX", cid: "42428139464" };
 const task = { clipKey: "test-clip", requestId: "test-request" };

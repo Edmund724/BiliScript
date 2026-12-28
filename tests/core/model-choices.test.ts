@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { buildModelChoices, resolveModelChoice } from "@biliscript/core/shared/selected-provider";
 import {
   normalize, publicRows, resolveDefaultModel, resolveGenerationModel
-} from "../../apps/android/src/core-worker/providers";
+} from "../../packages/mobile-core/src/core-worker/providers";
 
 it("缺密钥的平台只参与设置，翻译专用平台不进入默认模型与聊天候选", () => {
   const base = { name: "自定义", baseUrl: "https://service.test/v1", models: ["org/model"] };

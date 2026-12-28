@@ -1,6 +1,6 @@
 import { onTestFinished, vi } from "vitest";
 import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
-import { createStoragePort } from "../../apps/android/src/core-worker/storage";
+import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
 
 export function createTestCacheStorage() {
   type Row = CacheEntryMetadata & { json: string };

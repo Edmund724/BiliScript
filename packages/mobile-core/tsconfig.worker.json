@@ -1,0 +1,13 @@
+{
+  "extends": "../core/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": [
+    "../core/env/wintercg-minimal.d.ts",
+    "../core/src/shared/build-target.d.ts",
+    "src/settings-contract.ts",
+    "src/core-worker/**/*.ts"
+  ]
+}

@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
 import { segmentSubtitles } from "@biliscript/core/subtitle/segmentation";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
-import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { createPublicReader, saveAsr } from "../../apps/android/src/core-worker/public-reader";
-import { createSettings } from "../../apps/android/src/core-worker/settings";
-import { createStoragePort } from "../../apps/android/src/core-worker/storage";
+import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
+import { createPublicReader, saveAsr } from "../../packages/mobile-core/src/core-worker/public-reader";
+import { createSettings } from "../../packages/mobile-core/src/core-worker/settings";
+import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
 
 afterEach(() => vi.unstubAllGlobals());
 

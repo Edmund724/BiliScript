@@ -2,6 +2,9 @@ package com.biliscript.android
 
 import android.os.SystemClock
 import android.util.LruCache
+import com.biliscript.mobile.core.BILI_SESSION_READ_PATHS
+import com.biliscript.mobile.core.isBiliRiskHttpStatus
+import com.biliscript.mobile.core.isBiliRiskPayload
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.Call
@@ -29,15 +32,8 @@ internal const val BILI_RISK_MESSAGE = "B 站触发风控，已暂停请求。�
 private const val MAX_SHARED_BYTES = 1024 * 1024
 private const val CACHE_TTL_MS = 30_000L
 
-private val sessionReads = setOf(
-    "/x/player/wbi/v2", "/x/player/v2", "/x/player/playurl", "/pgc/player/web/playurl", "/pugv/player/web/playurl",
-    "/x/web-interface/nav", "/x/web-interface/history/cursor", "/x/v2/history/toview/web",
-    "/x/v3/fav/folder/created/list-all", "/x/v3/fav/folder/collected/list", "/x/v3/fav/resource/list",
-    "/x/space/fav/season/list"
-)
-
 internal fun HttpUrl.isSessionRead(method: String) =
-    method == "GET" && isHttps && port == 443 && host == "api.bilibili.com" && encodedPath in sessionReads
+    method == "GET" && isHttps && port == 443 && host == "api.bilibili.com" && encodedPath in BILI_SESSION_READ_PATHS
 
 private val reusablePaths = setOf(
     "/x/web-interface/view", "/x/tag/archive/tags", "/pgc/view/web/season", "/pugv/view/web/season",
@@ -172,7 +168,7 @@ internal class BiliRequests : Interceptor {
         } else null
         val code = payload?.optInt("code", Int.MIN_VALUE)
         val voucher = payload?.optJSONObject("data")?.opt("v_voucher") as? String
-        if (code == -352 || code == -412 || code == -509 || !voucher.isNullOrBlank()) rejectRisk()
+        if (isBiliRiskPayload(code, voucher)) rejectRisk()
         synchronized(this) {
             verify(epoch)
             if (share == null) return
@@ -222,7 +218,7 @@ internal class BiliRequests : Interceptor {
             }
             val response = chain.proceed(chain.request())
             try {
-                if (response.code == 412 || response.code == 429) rejectRisk()
+                if (isBiliRiskHttpStatus(response.code)) rejectRisk()
                 if (!api || response.body.source().request(MAX_SHARED_BYTES + 1L)) {
                     return response.releaseAfterReading(epoch, ::release).also { streaming = true }
                 }

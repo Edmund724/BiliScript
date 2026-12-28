@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import com.biliscript.mobile.core.encodeTencentCredentialsJson
 import com.biliscript.mobile.settings.ProviderFamily
 import com.biliscript.mobile.settings.SettingsDivider
 import com.biliscript.mobile.settings.SettingsSecretField
@@ -12,8 +13,6 @@ import com.biliscript.mobile.settings.SettingsToggleRow
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 // 只在当前编辑页持有新输入。终点或协议变化会创建新的输入状态。
 internal class ProviderCredentials(private val tencent: Boolean) {
@@ -38,11 +37,11 @@ internal class ProviderCredentials(private val tencent: Boolean) {
 
     fun value(): String {
         if (!tencent || empty) return secret.text.toString()
-        return buildJsonObject {
-            put("secretId", id.text.trim().toString())
-            put("secretKey", secret.text.trim().toString())
-            if (app.text.isNotEmpty()) put("appId", app.text.toString())
-        }.toString()
+        return encodeTencentCredentialsJson(
+            secretId = id.text.toString(),
+            secretKey = secret.text.toString(),
+            appId = app.text.toString()
+        )
     }
 
     @Composable

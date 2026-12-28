@@ -1,21 +1,19 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.core.BILI_QR_POLL_CONFIRMED
+import com.biliscript.mobile.core.BILI_QR_POLL_EXPIRED
+import com.biliscript.mobile.core.BILI_QR_POLL_SCANNED
+import com.biliscript.mobile.core.BILI_QR_POLL_WAITING
+import com.biliscript.mobile.core.BILI_QR_RISK_STATUS
+import com.biliscript.mobile.core.isBiliOfficialLoginCallbackUrl
+import com.biliscript.mobile.core.parseBiliStrictLoginFields
 import com.biliscript.mobile.me.QrGenerateResult
 import kotlinx.serialization.json.*
 
 private val loginNames = setOf("SESSDATA", "DedeUserID", "bili_jct", "buvid3", "buvid4")
 
-private fun parseLoginFields(raw: String, separator: Char): BiliCredentials? {
-    if (raw.length > 16_384 || raw.any { it.isISOControl() }) return null
-    val cookies = mutableMapOf<String, String>()
-    for (part in raw.split(separator)) {
-        val name = part.substringBefore('=').trim()
-        if (name !in loginNames) continue
-        val value = part.substringAfter('=', "").trim()
-        if (cookies.put(name, value) != null) return null
-    }
-    return BiliCredentials.login(cookies)
-}
+private fun parseLoginFields(raw: String, separator: Char): BiliCredentials? =
+    parseBiliStrictLoginFields(raw, separator, loginNames)?.let(BiliCredentials::login)
 
 internal fun manualCredentials(raw: String): BiliCredentials? =
     parseLoginFields(raw.trim().removePrefix("Cookie:").trim(), ';')
@@ -37,22 +35,20 @@ internal fun loginQr(payload: JsonObject): QrGenerateResult {
 internal fun loginPoll(payload: JsonObject, cookies: BiliCredentials?): BiliScanResult {
     check(payload.getValue("code").jsonPrimitive.int == 0)
     val data = payload.getValue("data").jsonObject
-    if (payload["status"]?.jsonPrimitive?.intOrNull == 2 || data["status"]?.jsonPrimitive?.intOrNull == 2) {
+    if (payload["status"]?.jsonPrimitive?.intOrNull == BILI_QR_RISK_STATUS ||
+        data["status"]?.jsonPrimitive?.intOrNull == BILI_QR_RISK_STATUS
+    ) {
         return BiliScanResult.Verification
     }
     return when (data.getValue("code").jsonPrimitive.int) {
-        86101 -> BiliScanResult.Waiting
-        86090 -> BiliScanResult.Scanned
-        86038 -> BiliScanResult.Expired
-        0 -> {
+        BILI_QR_POLL_WAITING -> BiliScanResult.Waiting
+        BILI_QR_POLL_SCANNED -> BiliScanResult.Scanned
+        BILI_QR_POLL_EXPIRED -> BiliScanResult.Expired
+        BILI_QR_POLL_CONFIRMED -> {
             val callback = data["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
             // 只在本机解析官方回调中的字段。既不跟随地址，也不将回调传回界面。
             val fields = if (callback.isEmpty()) null else {
-                check(callback.none { it <= ' ' || it == '\\' })
-                check(callback.startsWith("https://passport.bilibili.com/") ||
-                    callback.startsWith("https://passport.biligame.com/") ||
-                    callback.startsWith("https://account.bilibili.com/") ||
-                    callback.startsWith("https://www.bilibili.com/"))
+                check(isBiliOfficialLoginCallbackUrl(callback))
                 parseLoginFields(callback.substringAfter('?', "").substringBefore('#'), '&')
             }
             if (cookies != null && fields != null) check(cookies.matches(fields))

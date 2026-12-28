@@ -4,8 +4,8 @@ import {
   GITHUB_RELEASES_LIST_API_URL,
   GITHUB_RELEASE_ACCEPT_HEADER
 } from "@biliscript/core/shared/release-check";
-import { createAboutService } from "../../apps/android/src/core-worker/about";
-import type { AndroidHttpPort } from "../../apps/android/src/core-worker/http";
+import { createAboutService } from "../../packages/mobile-core/src/core-worker/about";
+import type { AndroidHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 
 const cnb = "https://cnb.cool/Edmund724/BiliScript/-/releases";
 const latestRedirect = { status: 307, headers: { location: "/Edmund724/BiliScript/-/releases/tag/v3.1.0" } };

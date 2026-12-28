@@ -1,8 +1,8 @@
 import { afterEach, assert, expect, it, vi } from "vitest";
-import { confirmDictation, prepareDictation, transcribeDictation } from "../../apps/android/src/core-worker/asr.js";
-import { createHttpPort } from "../../apps/android/src/core-worker/http.js";
-import { createSettings } from "../../apps/android/src/core-worker/settings.js";
-import { createStoragePort } from "../../apps/android/src/core-worker/storage.js";
+import { confirmDictation, prepareDictation, transcribeDictation } from "../../packages/mobile-core/src/core-worker/asr.js";
+import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http.js";
+import { createSettings } from "../../packages/mobile-core/src/core-worker/settings.js";
+import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage.js";
 
 const deepSeek = {
   id: "chat", presetId: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1",

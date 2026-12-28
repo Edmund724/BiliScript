@@ -1,7 +1,7 @@
 import { buildChunkPlan } from "@biliscript/core/asr/chunker";
 import { streamAsrAudioChunks } from "@biliscript/core/asr/vad-pipeline";
 import { mergeChunkResults } from "@biliscript/core/asr/pipeline";
-import { androidAudioDecode } from "../../../apps/android/src/core-worker/audio-decode.ts";
+import { androidAudioDecode } from "../../../packages/mobile-core/src/core-worker/audio-decode.ts";
 import {
   decodeSenseVoiceCtc, parseSenseVoiceTokens
 } from "../../../apps/extension/src/asr/sensevoice-decoder.ts";

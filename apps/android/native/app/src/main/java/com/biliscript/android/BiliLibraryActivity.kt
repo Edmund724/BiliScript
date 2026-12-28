@@ -63,6 +63,9 @@ import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.navigation.SyncSystemBars
 import com.biliscript.android.ui.reader.applyResponsiveOrientation
 import com.biliscript.android.ui.theme.avoidWindowFold
+import com.biliscript.mobile.core.BiliLibraryPage
+import com.biliscript.mobile.core.isBiliLibraryDocumentUrl
+import com.biliscript.mobile.core.isBiliLoginAllowedUrl
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
@@ -91,12 +94,8 @@ internal const val EXTRA_RESULT_BUVID4 = "buvid4"
 internal const val OFFICIAL_H5_LOGIN_URL = "https://passport.bilibili.com/h5-app/passport/login"
 internal const val RESULT_BILI_RISK = android.app.Activity.RESULT_FIRST_USER
 
-internal fun libraryEntry(page: String?): Uri? = when (page) {
-    "watchlater" -> Uri.parse("https://www.bilibili.com/watchlater/")
-    "space" -> Uri.parse("https://space.bilibili.com/")
-    "history" -> Uri.parse("https://www.bilibili.com/account/history")
-    else -> null
-}
+internal fun libraryEntry(page: String?): Uri? =
+    BiliLibraryPage.fromKey(page)?.official?.let(Uri::parse)
 
 private fun Intent.withLibraryTheme(settings: MobileSettings): Intent =
     putExtra(EXTRA_THEME_MODE, settings.readerTheme.wireValue)
@@ -145,34 +144,9 @@ internal val libraryVideoId = Regex("""BV[A-Za-z0-9]{10}|av[1-9]\d{0,17}""")
 private val playlist = Regex("""/list/(?:watchlater|(?:ml)?\d+)/?""")
 private val videoPath = Regex("""/(?:video|medialist/play/[^/]+)/([^/]+)/?""")
 
-internal fun libraryPage(uri: Uri): Boolean {
-    if (uri.scheme != "https") return false
-    val path = uri.encodedPath.orEmpty()
-    val normalizedPath = path.trimEnd('/')
-    return when (uri.encodedAuthority) {
-        "space.bilibili.com", "passport.bilibili.com", "account.bilibili.com" -> true
-        "www.bilibili.com", "m.bilibili.com" ->
-            path == "/" ||
-                normalizedPath == "/watchlater" ||
-                normalizedPath == "/account/history" ||
-                normalizedPath == "/history" ||
-                path.startsWith("/space/")
-        else -> false
-    }
-}
+internal fun libraryPage(uri: Uri): Boolean = isBiliLibraryDocumentUrl(uri.toString())
 
-internal fun loginAllowedPage(uri: Uri): Boolean {
-    if (uri.scheme != "https") return false
-    return when (uri.encodedAuthority) {
-        "passport.bilibili.com",
-        "account.bilibili.com",
-        "passport.biligame.com",
-        "www.bilibili.com",
-        "m.bilibili.com",
-        "space.bilibili.com" -> true
-        else -> false
-    }
-}
+internal fun loginAllowedPage(uri: Uri): Boolean = isBiliLoginAllowedUrl(uri.toString())
 
 internal fun librarySelection(uri: Uri, userGesture: Boolean): String? {
     if (!userGesture || uri.scheme != "https") return null

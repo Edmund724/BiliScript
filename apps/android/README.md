@@ -37,10 +37,10 @@ Gradle Wrapper 9.8.2 使用 AGP 9.4.1 的内置 Kotlin 支持，Kotlin、Compose
 
 - **原生界面**：应用主体由 Kotlin + Jetpack Compose 驱动。`MainActivity` 承载首次引导、首页与片单、全屏阅读器、设置中心与 B 站账号登录；`ShareActivity` 作为半透明可拖拽浮层承接系统分享与划词（`ACTION_SEND` / `ACTION_PROCESS_TEXT`）；`BiliLibraryActivity` 运行在独立进程 `:bili_auth`，隔离可选的 B 站登录与网页片单数据。普通手机上请求竖屏，大屏（最小宽度至少 600 dp）自动解锁方向；系统栏与安全区由 `WindowCompat.enableEdgeToEdge(window)` 和 `SyncSystemBars` 统一管理。
 - **主导航**由 `MainNavigator` 管理单一返回栈，`AppNavHost` 通过 `NavDisplay` 显示页面。「伴读」「对话」「我」共用首页。在收藏夹选择应用内阅读时，视频在「对话」中打开，再次进入收藏夹可恢复目录与搜索条件。分享浮层使用独立的 `InSheetNavigator`。
-- **QuickJS 核心 Worker**：使用 `tsconfig.json` 编译并打包 `src/core-worker/` 与 `@biliscript/core`，输出 `native/app/src/main/assets/biliscript-core.js`。任务、事件与服务商契约定义在 `src/core-worker/host-contracts.ts` 和 `src/settings-contract.ts`。
+- **QuickJS 核心 Worker**：通过 `packages/mobile-core/tsconfig.worker.json` 编译并打包 `packages/mobile-core/src/core-worker/` 与 `@biliscript/core`，输出 `native/app/src/main/assets/biliscript-core.js`。任务、事件与服务商契约定义在 `packages/mobile-core/src/core-worker/host-contracts.ts` 和 `packages/mobile-core/src/settings-contract.ts`。
 - **数学公式**由 Compose LaTeX 原生排版。行内公式随正文缩放，独立公式按可用宽度换行，超宽矩阵可横向滚动。解析失败时显示源码。
-- **块级局部富媒体 WebView 沙箱**：使用 `tsconfig.rich-media.json` 编译并打包 `src/rich-media/`，输出 `native/app/src/main/assets/rich-media/`（`index.html`、`main.js`、`styles.css`）。`RichMediaSandboxEngine` 通过 `WebViewAssetLoader` 在固定本地来源 `https://appassets.androidplatform.net/assets/rich-media/` 下离屏渲染 Mermaid 图表与清洗后的 SVG，执行严格 CSP（`default-src 'none'; connect-src 'none'`）且不接触业务网络、存储或 JS 核心上下文。
-- **静态构建守卫**：`scripts/check-rich-media.mjs`（构建自动执行，亦可单独运行 `pnpm --dir apps/android check:rich-media`）按 esbuild 依赖图限制进入富媒体沙箱的最小模块白名单，校验 CSP 与零外部 URL，并拦截 `chrome`、宿主运行时符号及动态代码求值片段。新增网络、AI 或 ASR 能力均由原生宿主与 QuickJS 核心执行。
+- **块级局部富媒体 WebView 沙箱**：通过 `packages/mobile-core/tsconfig.rich-media.json` 编译并打包 `packages/mobile-core/src/rich-media/`，输出 `native/app/src/main/assets/rich-media/`（`index.html`、`main.js`、`styles.css`）。`RichMediaSandboxEngine` 通过 `WebViewAssetLoader` 在固定本地来源 `https://appassets.androidplatform.net/assets/rich-media/` 下离屏渲染 Mermaid 图表与清洗后的 SVG，执行严格 CSP（`default-src 'none'; connect-src 'none'`）且不接触业务网络、存储或 JS 核心上下文。
+- **静态构建守卫**：`packages/mobile-core/scripts/check-rich-media.mjs`（构建自动执行，亦可单独运行 `pnpm --dir apps/android check:rich-media`）按 esbuild 依赖图限制进入富媒体沙箱的最小模块白名单，校验 CSP 与零外部 URL，并拦截 `chrome`、宿主运行时符号及动态代码求值片段。新增网络、AI 或 ASR 能力均由原生宿主与 QuickJS 核心执行。
 
 凭据由本机 Android Keystore 密钥加密。SQLite 数据库不参与系统云备份或设备间迁移，同库的字幕高亮和会话历史也仅保留在本机。
 

@@ -3,19 +3,10 @@ package com.biliscript.android.ui.settings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.compose.runtime.Immutable
-import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderFamily
-import org.json.JSONObject
-import java.net.URI
 import java.util.Locale
 
-@Immutable
-internal data class TencentCredentialFields(
-    val secretId: String = "",
-    val secretKey: String = "",
-    val appId: String = ""
-)
+internal typealias TencentCredentialFields = com.biliscript.mobile.core.TencentCredentialFields
 
 internal fun formatByteCount(bytes: Long): String {
     val safe = bytes.coerceAtLeast(0L)
@@ -27,74 +18,24 @@ internal fun formatByteCount(bytes: Long): String {
     }
 }
 
-internal fun validateHttpsBaseUrl(rawUrl: String): String? {
-    val trimmed = rawUrl.trim()
-    if (trimmed.isEmpty()) return "请输入 HTTPS 接口地址。"
-    val uri = try {
-        URI(trimmed)
-    } catch (_: Throwable) {
-        return "接口地址格式无效，请检查后重试。"
-    }
-    if (!uri.scheme.equals("https", ignoreCase = true)) {
-        return "仅支持 HTTPS 接口地址（需以 https:// 开头）。"
-    }
-    if (uri.host.isNullOrBlank()) {
-        return "接口地址缺少有效主机名。"
-    }
-    if (!uri.rawUserInfo.isNullOrEmpty()) {
-        return "接口地址不可包含用户名或密码。"
-    }
-    if (!uri.rawQuery.isNullOrEmpty() || !uri.rawFragment.isNullOrEmpty()) {
-        return "接口地址不可包含查询参数或锚点。"
-    }
-    return null
-}
+internal fun validateHttpsBaseUrl(rawUrl: String): String? =
+    com.biliscript.mobile.core.validateHttpsBaseUrl(rawUrl)
 
 internal fun isTencentAsrProvider(
     type: String?,
     id: String?,
     presetId: String?,
     baseUrl: String?
-): Boolean {
-    val normalizedType = type?.trim()?.lowercase(Locale.ROOT)
-    val normalizedId = id?.trim()?.lowercase(Locale.ROOT)
-    val normalizedPreset = presetId?.trim()?.lowercase(Locale.ROOT)
-    if (normalizedType == "tencent-asr" || normalizedType == "tencent") return true
-    if (normalizedId == "tencent-asr" || normalizedPreset == "tencent-asr") return true
-    val host = runCatching { URI(baseUrl?.trim().orEmpty()).host?.lowercase(Locale.ROOT) }.getOrNull()
-    return host == "asr.tencentcloudapi.com" || host == "asr.cloud.tencent.com"
-}
+): Boolean = com.biliscript.mobile.core.isTencentAsrProvider(type, id, presetId, baseUrl)
 
 internal fun encodeTencentCredentialsJson(
     secretId: String,
     secretKey: String,
     appId: String = ""
-): String {
-    val cleanId = secretId.trim()
-    val cleanKey = secretKey.trim()
-    val cleanAppId = appId.trim()
-    if (cleanId.isEmpty() && cleanKey.isEmpty() && cleanAppId.isEmpty()) return ""
-    val obj = JSONObject()
-        .put("secretId", cleanId)
-        .put("secretKey", cleanKey)
-    if (cleanAppId.isNotEmpty()) {
-        obj.put("appId", cleanAppId)
-    }
-    return obj.toString()
-}
+): String = com.biliscript.mobile.core.encodeTencentCredentialsJson(secretId, secretKey, appId)
 
-internal fun decodeTencentCredentialsJson(raw: String?): TencentCredentialFields {
-    val text = raw?.trim().orEmpty()
-    if (text.isEmpty()) return TencentCredentialFields()
-    return runCatching {
-        val obj = JSONObject(text)
-        TencentCredentialFields(
-            secretId = obj.optString("secretId", "").trim(),
-            secretKey = obj.optString("secretKey", "").trim(),
-            appId = obj.optString("appId", "").trim()
-        )
-    }.getOrDefault(TencentCredentialFields())
-}
+internal fun decodeTencentCredentialsJson(raw: String?): TencentCredentialFields =
+    com.biliscript.mobile.core.decodeTencentCredentialsJson(raw)
 
 internal fun isLikelyLocalNetworkError(error: String?): Boolean {
     if (error.isNullOrBlank()) return false

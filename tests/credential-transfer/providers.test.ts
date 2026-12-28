@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { asrConfig, createSettings, generationConfig, translationConfig } from "../../apps/android/src/core-worker/settings";
-import { createStoragePort } from "../../apps/android/src/core-worker/storage";
+import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
+import { asrConfig, createSettings, generationConfig, translationConfig } from "../../packages/mobile-core/src/core-worker/settings";
+import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
 import { AI_PROVIDER_MODELS_LOCAL_KEY } from "@biliscript/core/settings/defaults";
 import { encryptSelected, listTransferRows } from "../../apps/extension/src/credential-transfer/providers.js";
 import { receiver } from "./receiver.js";

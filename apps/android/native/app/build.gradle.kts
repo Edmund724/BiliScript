@@ -10,6 +10,7 @@ plugins {
 }
 
 val workspace = rootDir.resolve("../../..")
+val mobileCoreKotlin = workspace.resolve("packages/mobile-core/src/commonMain/kotlin")
 val mobileUi = workspace.resolve("packages/mobile-ui/src/commonMain/kotlin")
 val mobileMaterial = workspace.resolve("packages/mobile-ui/src/materialMain/kotlin")
 val mobileRichMedia = workspace.resolve("packages/mobile-ui/src/richMediaMain/kotlin")
@@ -76,6 +77,7 @@ android {
     compileSdk = rootProject.extra["compileSdkVersion"] as Int
     compileSdkMinor = 1
     buildToolsVersion = "36.0.0"
+    sourceSets.getByName("main").kotlin.directories.add(mobileCoreKotlin.path)
     sourceSets.getByName("main").kotlin.directories.add(mobileUi.path)
     sourceSets.getByName("main").kotlin.directories.add(mobileMaterial.path)
     sourceSets.getByName("main").kotlin.directories.add(mobileRichMedia.path)
@@ -158,15 +160,20 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
     }
     inputs.files(fileTree(rootDir.parentFile) {
         include(
-            "src/core-worker/**",
-            "src/rich-media/**",
-            "src/settings-contract.ts",
             "scripts/build-core-worker.mjs",
             "scripts/build-rich-media.mjs",
             "scripts/check-rich-media.mjs",
-            "tsconfig.json",
-            "tsconfig.rich-media.json",
             "package.json"
+        )
+    })
+    inputs.files(fileTree(workspace.resolve("packages/mobile-core")) {
+        include(
+            "src/core-worker/**",
+            "src/rich-media/**",
+            "src/settings-contract.ts",
+            "scripts/**",
+            "tsconfig.worker.json",
+            "tsconfig.rich-media.json"
         )
     })
     inputs.files(fileTree(workspace.resolve("packages/core")) {
@@ -200,6 +207,8 @@ val checkTypography = tasks.register("checkTypography") {
     val sources = fileTree("src/main/java/com/biliscript/android") {
         include("**/*.kt")
         exclude("ui/theme/BiliScriptTypography.kt")
+    } + fileTree(mobileCoreKotlin) {
+        include("**/*.kt")
     } + fileTree(mobileUi) {
         include("**/*.kt")
         exclude("com/biliscript/mobile/theme/BiliScriptTypography.kt")

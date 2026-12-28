@@ -1,5 +1,7 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.core.findChapterCueIndex
+import com.biliscript.mobile.core.findCueIndexAt
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.ChatTextAttachment
@@ -82,21 +84,12 @@ internal class Overview(val analysis: JsonObject) : OverviewContent {
         entries.any { it.jsonObject["missingSummary"]?.jsonPrimitive?.boolean == true }
 }
 
-internal fun Transcript.indexAt(seconds: Double) =
-    cues.indexOfLast { it.from <= seconds }.coerceAtLeast(0)
+internal fun Transcript.indexAt(seconds: Double) = findCueIndexAt(cues, seconds)
 
 internal fun Transcript.chapterIndex(chapter: OverviewChapter) = chapterIndex(chapter.timeSec, chapter.toSec ?: Double.POSITIVE_INFINITY)
 
-internal fun Transcript.chapterIndex(seconds: Double, end: Double = Double.POSITIVE_INFINITY): Int {
-    // 章节时间只有整秒精度，优先匹配这一秒内开始的第一句。
-    val next = cues.indexOfFirst { it.from >= seconds }
-    if (next < 0) return cues.lastIndex
-    if (next == 0) return 0
-    val start = cues[next].from
-    if (start >= end) return next - 1
-    if (start < seconds.toInt() + 1) return next
-    return if (seconds - cues[next - 1].end <= start - seconds) next - 1 else next
-}
+internal fun Transcript.chapterIndex(seconds: Double, end: Double = Double.POSITIVE_INFINITY): Int =
+    findChapterCueIndex(cues, { cues[it].end }, seconds, end)
 
 internal class AttachmentRejected(message: String) : Exception(message)
 

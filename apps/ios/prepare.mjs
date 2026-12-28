@@ -1,6 +1,7 @@
 import { build } from "esbuild";
 import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
-import { buildRichMedia } from "../android/scripts/build-rich-media.mjs";
+import { buildCoreWorker } from "../../packages/mobile-core/scripts/build-core-worker.mjs";
+import { buildRichMedia } from "../../packages/mobile-core/scripts/build-rich-media.mjs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -16,8 +17,7 @@ const android = resolve(root, "apps/android");
 for (const name of ["provider_icons_license.txt", "compose_latex_license.txt"]) {
   await copyFile(resolve(android, "native/app/src/main/resources/META-INF", name), resolve(data, name));
 }
-const { result } = await buildRichMedia({ write: false });
-const styles = await readFile(resolve(android, "src/rich-media/styles.css"), "utf8");
+const { result, css: styles } = await buildRichMedia({ write: false });
 const page = `<!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
@@ -27,7 +27,7 @@ await writeFile(resolve(data, "rich-media.html"), page);
 await writeFile(resolve(data, "rich-media.js"), result.outputFiles[0].contents);
 const aboutModule = resolve(import.meta.dirname, "build/about.mjs");
 await build({
-  absWorkingDir: android, entryPoints: ["@biliscript/core/shared/about"], outfile: aboutModule,
+  absWorkingDir: root, entryPoints: ["@biliscript/core/shared/about"], outfile: aboutModule,
   platform: "node", format: "esm", bundle: true
 });
 const { getAboutPayload } = await import(pathToFileURL(aboutModule).href);
@@ -55,18 +55,13 @@ const items = search.items.filter(item => anchoredSettingIds.has(item.id)).map((
 if (items.length !== anchoredSettingIds.size) throw new Error("iOS 设置索引缺少条目");
 await writeFile(resolve(data, "settings-search-index.json"), JSON.stringify({ version: search.version, items }));
 
-const worker = (await build({
-  absWorkingDir: android, bundle: true,
-  stdin: {
-    resolveDir: android,
-    contents: `
-      import "./src/core-worker/index.ts";
-      import { encodeWavBytes } from "@biliscript/core/asr/wav-encode";
-      globalThis.__encodeWav = (bytes, rate) =>
-        encodeWavBytes(new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4), rate);
-    `
-  },
-  platform: "neutral", format: "iife", target: "es2022", write: false
+const worker = (await buildCoreWorker({
+  write: false,
+  extraContents: `
+    import { encodeWavBytes } from "@biliscript/core/asr/wav-encode";
+    globalThis.__encodeWav = (bytes, rate) =>
+      encodeWavBytes(new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4), rate);
+  `
 })).outputFiles[0];
 await writeFile(resolve(data, "biliscript-core.js"), worker.contents);
 for (const name of ["meta.json", "bundles.json", "bodies.json", "search-expectations.json"]) {

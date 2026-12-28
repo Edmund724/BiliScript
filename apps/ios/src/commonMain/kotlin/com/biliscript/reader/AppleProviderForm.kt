@@ -6,6 +6,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import com.biliscript.mobile.core.extractHttpsHost
+import com.biliscript.mobile.core.isValidHttpsBaseUrl
 import com.biliscript.mobile.settings.*
 import com.biliscript.mobile.theme.*
 import kotlinx.coroutines.CancellationException
@@ -14,11 +16,9 @@ import kotlinx.coroutines.launch
 
 private const val DEEPSEEK_ASR = "deepseek-asr"
 
-private fun String.host() = removePrefix("https://").substringBefore('/')
+private fun String.host() = extractHttpsHost(this) ?: removePrefix("https://").substringBefore('/')
 
-private fun String.invalidAddress() =
-    !startsWith("https://") || host().isBlank() || '@' in host() ||
-        any { it.isWhitespace() || it.isISOControl() || it in "\\?#" }
+private fun String.invalidAddress() = !isValidHttpsBaseUrl(this, requireLowercaseScheme = true)
 
 @Composable
 internal fun AppleProviderForm(

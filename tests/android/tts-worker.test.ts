@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { TTS_PRESETS, type TtsProvider } from "@biliscript/core/shared/tts";
-import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../apps/android/src/core-worker/storage";
-import { previewSpeechDraft, speechSettings, synthesizeSpeech } from "../../apps/android/src/core-worker/tts";
+import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
+import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
+import { previewSpeechDraft, speechSettings, synthesizeSpeech } from "../../packages/mobile-core/src/core-worker/tts";
 
 const wav = new TextEncoder().encode("RIFF0000WAVEfmt ");
 const geminiReply = JSON.stringify({

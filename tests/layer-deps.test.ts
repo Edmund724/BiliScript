@@ -336,16 +336,16 @@ describe("分层依赖守卫", () => {
     expect(violations).toEqual([]);
   });
 
-  it("Android QuickJS 业务入口及其依赖不得引入 reader 视图包", () => {
-    const android = join(process.cwd(), "apps", "android");
-    const config = join(android, "tsconfig.json");
+  it("移动端 QuickJS 业务入口及其依赖不得引入 reader 视图包", () => {
+    const mobileCore = join(process.cwd(), "packages", "mobile-core");
+    const config = join(mobileCore, "tsconfig.worker.json");
     const api = new API();
     const snapshot = api.createSnapshot({ openProjects: [config] });
     try {
       const program = snapshot.getConfiguredProject(config)?.program;
       if (!program) throw new Error("无法加载 " + config);
       const files = program.getSourceFileNames().map(file => resolve(file));
-      expect(files).toContain(join(android, "src", "core-worker", "index.ts"));
+      expect(files).toContain(join(mobileCore, "src", "core-worker", "index.ts"));
       expect(files.filter(file => file.startsWith(READER_ROOT + sep))).toEqual([]);
     } finally {
       snapshot.dispose();

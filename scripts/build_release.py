@@ -46,7 +46,14 @@ SOURCE_INCLUDED_FILES = {
     "vendor/silero_vad.onnx",
     "vendor/silero_vad.LICENSE.md",
 }
-SOURCE_EXCLUDED_PREFIXES = ("apps/android/", "apps/extension/src/entry/chunks/")
+SOURCE_EXCLUDED_PREFIXES = (
+    "apps/android/",
+    "apps/ios/",
+    "apps/harmony/",
+    "packages/mobile-core/",
+    "packages/mobile-ui/",
+    "apps/extension/src/entry/chunks/",
+)
 SOURCE_EXCLUDED_FILES = {
     "apps/extension/src/entry/content-resident.iife.js",
     "apps/extension/src/entry/content-resident.iife.js.map",

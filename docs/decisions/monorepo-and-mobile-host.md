@@ -7,7 +7,8 @@
 - **`apps/extension`（`@biliscript/extension`）**：桌面浏览器扩展宿主（Chromium / Firefox）。内部按职责拆分 `public/`（清单、HTML 壳页、图标、本地化消息、引导图与主题防闪烁脚本）、`src/`（TS 与 CSS 源码）及 `chrome-types.d.ts`（扩展全局类型声明）。构建产物仍统一输出至根 `dist/` 与 `dist-firefox/`，运行时相对路径保持不变。
 - **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、原生互动组件数据解析与 Anki 导出、设置合并、LRU 缓存算法与显式宿主端口契约。
 - **`packages/reader`（`@biliscript/reader`）**：跨端阅读器视图组件、Markdown 与富媒体渲染器（KaTeX MathML、Mermaid、SVG 清洗、原生微件渲染）、交互原语及桌面扩展共享样式。仅通过细粒度子路径（`./ui/*`、`./views/*`、`./chat/*`、`./notes/*`、`./subtitle/*`、`./state/*`、`./shared/*`、`./styles/*`）暴露模块，不设顶层 `"."` 入口，不承载独立整页 DOM 挂载层或宿主壳契约。
-- **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动；无头业务入口位于 `src/core-worker/`（输出 QuickJS 核心包 `assets/biliscript-core.js`），块级局部富媒体渲染沙箱位于 `src/rich-media/`（输出 `assets/rich-media/`），Gradle 工程与 Kotlin 源码均在 `native/`。
+- **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动，Gradle 工程与原生源码位于 `native/`，`scripts/` 调用 [`packages/mobile-core`](../../packages/mobile-core/) 生成 QuickJS 核心包 `assets/biliscript-core.js` 与局部富媒体沙箱 `assets/rich-media/`。
+- [`packages/mobile-core`](../../packages/mobile-core/) 保存 Android 与 iOS 共用的非界面核心（无 `package.json` 与独立 Gradle 工程，不进入 pnpm workspace、扩展依赖图或 AMO 源码包）：`src/core-worker/` 与 `src/rich-media/` 承载 QuickJS worker 与富媒体沙箱源码，`scripts/` 提供双端共享打包与白名单守卫，`src/commonMain/kotlin` 提供纯 Kotlin 协议、风控策略、索引解析、微件编解码与流式文本工具（仅由 Android 与 iOS 各自 Gradle `sourceSets` 引入，不接入鸿蒙）。
 - [`packages/mobile-ui`](../../packages/mobile-ui/) 保存共享 Compose 源码。每个宿主从自己的 Gradle 工程引入 `commonMain`，按目标添加 `materialMain`、`richMediaMain` 或 `sampleMain`。插件、编译器和原生依赖在各宿主内解析。
 - [`apps/ios`](../../apps/ios/) 用 SwiftUI 和 UIKit 承载 `ComposeUIViewController`。主应用和分享扩展使用共享组件，通过 QuickJS 调用与 Android 同源的 TypeScript worker。Windows 的 JVM 回归与 Apple 目标共用离线测试数据和流式回放。
 - [`apps/harmony`](../../apps/harmony/) 用 ArkUI 与 N-API 承载相同的离线阅读器，编译时调用 `@biliscript/core` 的字幕分段函数生成双语样本。宿主只展示字幕和摘录，不加载 JavaScript 运行时。CPF 编译器与依赖仅在鸿蒙工程解析。
@@ -27,7 +28,7 @@
 
 ## Android 运行时边界
 
-- **原生 UI 与状态协调**：Kotlin + Jetpack Compose 直接消费 `ReaderStore` 与 `ReaderHost` 状态流。`ReaderHost` 独立于 Activity 生命周期，按 [Android 核心契约](../../apps/android/src/core-worker/host-contracts.ts) 交换可序列化的命令参数、结果和事件；`MainActivity` 与 `ShareActivity` 共享同一宿主门面，切换视频或重建界面时重新订阅 `clipKey`。
+- **原生 UI 与状态协调**：Kotlin + Jetpack Compose 直接消费 `ReaderStore` 与 `ReaderHost` 状态流。`ReaderHost` 独立于 Activity 生命周期，按 [移动端核心契约](../../packages/mobile-core/src/core-worker/host-contracts.ts) 交换可序列化的命令参数、结果和事件；`MainActivity` 与 `ShareActivity` 共享同一宿主门面，切换视频或重建界面时重新订阅 `clipKey`。
 - **QuickJS 核心线程**：Kotlin 在专用线程上串行访问 QuickJS，上下文内运行 `@biliscript/core`。宿主提供 `wintercg-minimal` 原语，以 Keystore 和 SQLite 实现 `StoragePort`，以 OkHttp 实现 `HttpStreamPort`。UI 层不持有 JS 上下文或原生资源句柄。
 - **Android 数学公式**由 Compose LaTeX 直接绘制。行内公式使用 Compose 文本占位符，块级公式按容器宽度排版，解析失败保留源码。扩展继续使用 KaTeX MathML。
 - **块级局部富媒体 WebView 沙箱**：仅 Mermaid 图表与清洗后的 SVG 块经 `RichMediaSandboxEngine` 与 `WebViewAssetLoader` 在离线本地源（`https://appassets.androidplatform.net/assets/rich-media/`）离屏渲染并回传位图。沙箱页面启用严格 CSP（`default-src 'none'; connect-src 'none'`），不接入任何业务网络、存储、服务商或扩展宿主能力。
@@ -46,8 +47,8 @@
 - **内环 `@biliscript/core`**：`packages/core/tsconfig.json` 仅启用 `"lib": ["ES2022"]`、`"types": []` 并引入最小非 DOM 运行时声明 `packages/core/env/wintercg-minimal.d.ts`（仅含 `URL`、`URLSearchParams`、`TextEncoder`/`TextDecoder`、`AbortSignal`/`AbortController`、`crypto.subtle`、`atob`/`btoa`、`structuredClone`、`setTimeout`/`clearTimeout`、`queueMicrotask`、`performance.now` 与最小 `Console`）。编译期严格禁止出现 `window`、`document`、`chrome`、`fetch`、`Request`、`Response`、`WebSocket`、`XMLHttpRequest`、`navigator`、`location`、`localStorage`、`indexedDB`、`HTMLElement`、`DOMParser` 等宿主全局符号。
 - **中环 `@biliscript/reader`**：`"lib": ["ES2022", "DOM", "DOM.Iterable"]`，允许消费标准 DOM/CSSOM API 与 `@biliscript/core` 子路径，严禁引入 `chrome.*` 扩展 API 与宿主页面脚本抓取逻辑。
 - **外环 `apps/extension`**：`apps/extension/tsconfig.json` 继承根编译选项并显式引入 `apps/extension/chrome-types.d.ts`，消费 `@biliscript/core` 与 `@biliscript/reader` 子路径，负责扩展清单、Service Worker、离屏文档、经典内容脚本注入、权限网关以及桌面端 `PlayerBridge` / `RuntimeCapabilities` 契约。
-- **Android worker**：`apps/android/tsconfig.json` 继承 `packages/core/tsconfig.json` 与最小运行时声明，禁用 DOM、扩展及 Node.js 全局类型，不依赖 `@biliscript/reader`。打包工具运行在构建机，独立于 worker 编译范围。
-- **Android 富媒体沙箱**：`apps/android/tsconfig.rich-media.json` 继承 `packages/reader/tsconfig.json`。`apps/android/scripts/check-rich-media.mjs` 按 esbuild 完整依赖图校验进入沙箱的最小模块白名单（仅限 Mermaid 核心、流程图与时序图插件及 SVG 清洗所需模块），强制校验严格 CSP 与零外部 URL，并禁止产物出现 `chrome`、业务核心运行时或动态求值符号。
+- **移动端 worker**：`packages/mobile-core/tsconfig.worker.json` 继承 `packages/core/tsconfig.json` 与最小运行时声明，禁用 DOM、扩展及 Node.js 全局类型，不依赖 `@biliscript/reader`。打包工具运行在构建机，独立于 worker 编译范围。
+- **移动端富媒体沙箱**：`packages/mobile-core/tsconfig.rich-media.json` 继承 `packages/reader/tsconfig.json`。`packages/mobile-core/scripts/check-rich-media.mjs` 按 esbuild 完整依赖图校验进入沙箱的最小模块白名单（仅限 Mermaid 核心、流程图与时序图插件及 SVG 清洗所需模块），强制校验严格 CSP 与零外部 URL，并禁止产物出现 `chrome`、业务核心运行时或动态求值符号。
 
 ## 子路径导出与打包体积保护
 
@@ -75,7 +76,7 @@
 
 在此之上，各端宿主按自身边界持有独立交互契约：
 
-- **Android `ReaderHost`**：原生宿主门面，协调 QuickJS 核心与 Kotlin 原生模块，承接设置读写、任务提交与取消、状态快照分发、导出及前台保活；命令与事件类型由 `apps/android/src/core-worker/host-contracts.ts` 声明。
+- **Android `ReaderHost`**：原生宿主门面，协调 QuickJS 核心与 Kotlin 原生模块，承接设置读写、任务提交与取消、状态快照分发、导出及前台保活；命令与事件类型由 `packages/mobile-core/src/core-worker/host-contracts.ts` 声明。
 - iOS 的 `VideoEntry` 提供入口、模型凭据和音频能力。主应用另传 `VideoArchive` 接入阅读记录、转写分片与普通对话资产。分享扩展不接入书架。
 - **桌面扩展 `PlayerBridge` 与 `RuntimeCapabilities`**：位于 `apps/extension/src/shared/`，分别封装网页 `<video>` 跳播、倍速、截帧与切集控制，以及 Chromium / Firefox / 原生侧边栏的能力门控快照。
 
@@ -90,5 +91,5 @@
 ## 边界与重开条件
 
 - `@biliscript/core` 严禁引入 DOM、浏览器扩展 API、全局网络对象或顶层 `"."` 导出。
-- `apps/android/`、`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 严禁进入扩展构建依赖图或 AMO 源码归档。
+- `apps/android/`、`apps/ios/`、`apps/harmony/`、`packages/mobile-core/`、`packages/mobile-ui/`、`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 严禁进入扩展构建依赖图或 AMO 源码归档。
 - 仅当核心业务逻辑改由非 TypeScript 跨端语言重写（如 Rust/Kotlin 共享内核），或移动端持久化模型出现无法通过 `StoragePort` 统一抽象的语义冲突时，重开评估本架构。

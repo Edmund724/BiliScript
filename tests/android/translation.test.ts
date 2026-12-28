@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createIndexTranslateResolution } from "@biliscript/core/ai/subtitle-translate-config";
-import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { createPublicReader } from "../../apps/android/src/core-worker/public-reader";
-import { createSettings } from "../../apps/android/src/core-worker/settings";
-import { createStoragePort } from "../../apps/android/src/core-worker/storage";
-import { translate } from "../../apps/android/src/core-worker/translation";
+import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
+import { createPublicReader } from "../../packages/mobile-core/src/core-worker/public-reader";
+import { createSettings } from "../../packages/mobile-core/src/core-worker/settings";
+import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
+import { translate } from "../../packages/mobile-core/src/core-worker/translation";
 
 afterEach(() => vi.unstubAllGlobals());
 

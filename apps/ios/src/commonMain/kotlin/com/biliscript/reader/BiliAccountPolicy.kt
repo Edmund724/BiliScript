@@ -1,24 +1,16 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.core.BILI_LIBRARY_READ_PATHS
+import com.biliscript.mobile.core.BILI_VIDEO_READ_PATHS
+import com.biliscript.mobile.core.isBiliAllowedReadUrl
+import com.biliscript.mobile.core.isBiliCookieValue
+import com.biliscript.mobile.core.isBiliExpiredPayload
+import com.biliscript.mobile.core.isBiliPlaybackReadUrl
+import com.biliscript.mobile.core.isBiliRiskHttpStatus
+import com.biliscript.mobile.core.isBiliRiskPayload
 import com.biliscript.mobile.me.AuthAccountState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.*
-
-private const val API = "https://api.bilibili.com"
-private const val NAV = "$API/x/web-interface/nav"
-private val playbackReads = setOf(
-    "$API/x/player/playurl", "$API/pgc/player/web/playurl", "$API/pugv/player/web/playurl"
-)
-private val videoReads = playbackReads + setOf("$API/x/player/wbi/v2", "$API/x/player/v2")
-private val libraryReads = setOf(
-    "$API/x/web-interface/history/cursor", "$API/x/v2/history/toview/web",
-    "$API/x/v3/fav/folder/created/list-all", "$API/x/v3/fav/folder/collected/list",
-    "$API/x/v3/fav/resource/list", "$API/x/space/fav/season/list"
-)
-
-private fun String.isCookieValue() = isNotEmpty() && length <= 4096 && all {
-    it in '!'..'~' && it !in "\";,\\"
-}
 
 // 登录只保留 GET 所需的字段。百分号转义属于 Cookie 原值，不能再解码。
 internal class BiliCredentials private constructor(
@@ -47,12 +39,17 @@ internal class BiliCredentials private constructor(
     companion object {
         private fun make(id: String?, value: String?, device3: String?, device4: String?): BiliCredentials? {
             val mid = id?.toLongOrNull()?.takeIf { it > 0L && it.toString() == id } ?: return null
-            if (value == null || !value.isCookieValue()) return null
-            return BiliCredentials(mid, value, device3?.takeIf { it.isCookieValue() }, device4?.takeIf { it.isCookieValue() })
+            if (value == null || !isBiliCookieValue(value)) return null
+            return BiliCredentials(
+                mid,
+                value,
+                device3?.takeIf(::isBiliCookieValue),
+                device4?.takeIf(::isBiliCookieValue)
+            )
         }
 
         fun login(cookies: Map<String, String>): BiliCredentials? {
-            if (cookies["bili_jct"]?.isCookieValue() != true) return null
+            if (cookies["bili_jct"]?.let(::isBiliCookieValue) != true) return null
             return make(cookies["DedeUserID"], cookies["SESSDATA"], cookies["buvid3"], cookies["buvid4"])
         }
 
@@ -66,7 +63,7 @@ internal class BiliCredentials private constructor(
     }
 }
 
-internal fun isBiliPlaybackRequest(address: String) = address.substringBefore('?') in playbackReads
+internal fun isBiliPlaybackRequest(address: String) = isBiliPlaybackReadUrl(address)
 
 internal enum class BiliAccess { LIBRARY, VIDEO }
 
@@ -97,19 +94,17 @@ internal class BiliPermit(
 
     fun cookieFor(url: String, method: String, access: BiliAccess): String? {
         checkActive()
-        if (method != "GET" || '#' in url || url.any { it <= ' ' || it == '\\' }) return null
-        val target = url.substringBefore('?')
         val allowed = when (access) {
-            BiliAccess.VIDEO -> videoReads
-            BiliAccess.LIBRARY -> libraryReads
+            BiliAccess.VIDEO -> BILI_VIDEO_READ_PATHS
+            BiliAccess.LIBRARY -> BILI_LIBRARY_READ_PATHS
         }
-        if (target != NAV && target !in allowed) return null
+        if (!isBiliAllowedReadUrl(url, method, allowed)) return null
         return active.value?.header()
     }
 
     fun inspect(status: Int, body: ByteArray) {
         checkActive()
-        if (status == 412 || status == 429) revoke(BiliSuspension.RISK)
+        if (isBiliRiskHttpStatus(status)) revoke(BiliSuspension.RISK)
         checkActive()
         if (status !in 200..299 || body.isEmpty()) return
         val payload = runCatching { Json.parseToJsonElement(body.decodeToString()).jsonObject }.getOrNull() ?: return
@@ -119,9 +114,8 @@ internal class BiliPermit(
         val voucher = (data?.get("v_voucher") as? JsonPrimitive)?.contentOrNull
         val account = (data?.get("mid") as? JsonPrimitive)?.longOrNull
         when {
-            code == -352 || code == -412 || code == -509 || !voucher.isNullOrBlank() -> revoke(BiliSuspension.RISK)
-            code == -101 || code == 0 && (loggedIn == false || loggedIn == true && account != null && account != mid) ->
-                revoke(BiliSuspension.EXPIRED)
+            isBiliRiskPayload(code, voucher) -> revoke(BiliSuspension.RISK)
+            isBiliExpiredPayload(code, loggedIn, account, mid) -> revoke(BiliSuspension.EXPIRED)
         }
         checkActive()
     }

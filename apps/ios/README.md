@@ -115,4 +115,4 @@ Set-Location apps/ios
 - `src/iosMain` 提供 Compose 控制器、URLSession、系统朗读、封面、字体、图表、系统分享和转写接线。
 - `iosApp` 包含 SwiftUI 应用壳、分享扩展、链接提取、SQLite、钥匙串、AVFoundation、启动图标与 XCTest。
 - `src/desktopMain` 与 `src/desktopTest` 用于 Windows 预览和回归。
-- `prepare.mjs` 打包 `apps/android/src/core-worker/index.ts` 和 `@biliscript/core` 的 WAV 编码器，打包离线图表脚本和页面，保留图标和公式渲染授权声明，并复制 `tests/fixtures/bilibili/bilingual-walkthrough` 下的合成样本和仓库图标。生成的 `sample/` 不提交。
+- `prepare.mjs` 通过 [packages/mobile-core](../../packages/mobile-core/) 打包共享 QuickJS worker 与 `@biliscript/core` 的 WAV 编码器、离线图表脚本和页面，保留图标和公式渲染授权声明，并复制 `tests/fixtures/bilibili/bilingual-walkthrough` 下的合成样本和仓库图标。生成的 `sample/` 不提交。

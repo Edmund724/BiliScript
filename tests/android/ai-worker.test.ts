@@ -1,11 +1,11 @@
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import type { ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
-import { createHistory } from "../../apps/android/src/core-worker/history";
+import { createHistory } from "../../packages/mobile-core/src/core-worker/history";
 import { generateConversationId } from "@biliscript/core/ai/conversation";
-import { abortGeneration, generate, type GenerationConfig } from "../../apps/android/src/core-worker/ai";
-import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { createSettings, generationConfig } from "../../apps/android/src/core-worker/settings";
-import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../apps/android/src/core-worker/storage";
+import { abortGeneration, generate, type GenerationConfig } from "../../packages/mobile-core/src/core-worker/ai";
+import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
+import { createSettings, generationConfig } from "../../packages/mobile-core/src/core-worker/settings";
+import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -615,7 +615,7 @@ it("隔离运行上下文生成首轮含弹幕对话时，经宿主内存回调�
 
   let capturedDanmaku: unknown;
   vi.resetModules();
-  const isolatedAi = await import("../../apps/android/src/core-worker/ai");
+  const isolatedAi = await import("../../packages/mobile-core/src/core-worker/ai");
   await isolatedAi.generate.call(
     { http: createHttpPort(), storage: createStoragePort() },
     initial,

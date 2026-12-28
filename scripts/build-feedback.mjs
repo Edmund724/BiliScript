@@ -11,7 +11,7 @@ export async function buildFeedback(platform, outDir) {
       contents: `
         export { ASR_PROVIDER_PRESETS } from "./packages/core/src/settings/presets.ts";
         ${platform === "android"
-          ? 'export { aiPresets as presets } from "./apps/android/src/core-worker/providers.ts";'
+          ? 'export { aiPresets as presets } from "./packages/mobile-core/src/core-worker/providers.ts";'
           : 'export { PRESETS as presets } from "./packages/core/src/settings/presets.ts";'}
         export { UPSTREAM_CATALOG } from "./packages/core/src/ai/catalog/models-dev-catalog.generated.ts";
         export { TTS_PRESETS } from "./packages/core/src/shared/tts.ts";

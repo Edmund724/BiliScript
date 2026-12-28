@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodeWavBytes } from "@biliscript/core/asr/wav-encode";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
-import { runAndroidAsr } from "../../apps/android/src/core-worker/asr";
-import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { createPublicReader, saveAsr } from "../../apps/android/src/core-worker/public-reader";
-import { createSettings } from "../../apps/android/src/core-worker/settings";
-import { createStoragePort } from "../../apps/android/src/core-worker/storage";
+import { runAndroidAsr } from "../../packages/mobile-core/src/core-worker/asr";
+import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
+import { createPublicReader, saveAsr } from "../../packages/mobile-core/src/core-worker/public-reader";
+import { createSettings } from "../../packages/mobile-core/src/core-worker/settings";
+import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
 
 afterEach(() => vi.unstubAllGlobals());
 

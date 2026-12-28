@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
-import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { createPublicReader, saveAsr } from "../../apps/android/src/core-worker/public-reader";
-import { createStoragePort } from "../../apps/android/src/core-worker/storage";
+import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
+import { createPublicReader, saveAsr } from "../../packages/mobile-core/src/core-worker/public-reader";
+import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
 
 const VIDEO_ID = "BV1abcdefghj";
 const VIDEO_URL = `https://www.bilibili.com/video/${VIDEO_ID}/`;

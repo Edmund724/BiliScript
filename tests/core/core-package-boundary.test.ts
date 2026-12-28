@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CACHE_LRU_MAX_BYTES } from "@biliscript/core/ports";
@@ -67,7 +67,7 @@ describe("@biliscript/core 包边界与 monorepo 工作区契约", () => {
     }
   });
 
-  it("pnpm-workspace.yaml 与 build_release.py 保持 AMO 多包归档范围一致并排除 dsh-plugin 与未来 apps/android", () => {
+  it("pnpm-workspace.yaml 与 build_release.py 保持 AMO 多包归档范围一致并排除 dsh-plugin 与移动端包", () => {
     const workspaceYaml = readFileSync(resolve(ROOT, "pnpm-workspace.yaml"), "utf8");
     expect(workspaceYaml).toContain('"apps/*"');
     expect(workspaceYaml).toContain('"packages/*"');
@@ -78,5 +78,8 @@ describe("@biliscript/core 包边界与 monorepo 工作区契约", () => {
     expect(releasePy).toContain('"packages/core/"');
     expect(releasePy).not.toContain('"packages/dsh-plugin"');
     expect(releasePy).not.toContain('"apps/android"');
+    expect(releasePy).toContain('"packages/mobile-core/"');
+    expect(releasePy).toContain('"packages/mobile-ui/"');
+    expect(existsSync(resolve(ROOT, "packages/mobile-core/package.json"))).toBe(false);
   });
 });

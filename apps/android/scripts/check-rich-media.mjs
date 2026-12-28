@@ -1,83 +1,9 @@
-import { assertMermaidInputs } from "../../../scripts/build-guards.js";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkRichMedia } from "../../../packages/mobile-core/scripts/check-rich-media.mjs";
 
-const allowedReaderModules = new Set([
-  "ui/mermaid-render.ts",
-  "ui/svg-sanitize.ts",
-  "ui/markdown-block-constants.ts",
-  "shared/active-host.ts",
-  "shared/cross-doc.ts"
-]);
-
-const allowedCoreModules = new Set([
-  "shared/font-tokens.ts",
-  "shared/logging.ts"
-]);
-
-const forbiddenNodeModuleTokens = [
-  "/katex/",
-  "/lodash-es/",
-  "/roughjs/",
-  "/dayjs/",
-  "/elkjs/",
-  "/@mermaid-js/layout-elk/",
-  "/cytoscape/"
-];
-
-const requiredCspDirectives = [
-  "default-src 'none'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "connect-src 'none'"
-];
-
-export function checkRichMedia({ metafile, outputFiles }, html) {
-  assertMermaidInputs(metafile);
-  for (const input of Object.keys(metafile.inputs)) {
-    const id = input.replaceAll("\\", "/");
-    if (id.startsWith("src/rich-media/")) continue;
-
-    const readerMatch = /^(?:\.\.\/)+packages\/reader\/src\/(.+)$/.exec(id);
-    if (readerMatch && allowedReaderModules.has(readerMatch[1])) continue;
-
-    const coreMatch = /^(?:\.\.\/)+packages\/core\/src\/(.+)$/.exec(id);
-    if (coreMatch && allowedCoreModules.has(coreMatch[1])) continue;
-
-    if (id.includes("node_modules/")) {
-      for (const forbidden of forbiddenNodeModuleTokens) {
-        if (id.includes(forbidden)) {
-          throw new Error(`Rich-media bundle pulled forbidden dependency ${id}`);
-        }
-      }
-      continue;
-    }
-
-    throw new Error(`Rich-media bundle disallows module: ${id}`);
-  }
-
-  for (const directive of requiredCspDirectives) {
-    if (!html.includes(directive)) {
-      throw new Error(`Rich-media index.html missing required CSP directive: ${directive}`);
-    }
-  }
-  if (html.includes("'unsafe-eval'") || /https?:\/\//i.test(html)) {
-    throw new Error("Rich-media index.html contains unsafe CSP or external URL");
-  }
-
-  for (const file of [...outputFiles, { path: "index.html", text: html }]) {
-    if (/\bchrome\b(?!-extension)/.test(file.text)) {
-      throw new Error(`Rich-media artifact ${file.path} references chrome API`);
-    }
-    if (/\b(?:biliscriptCore|Capacitor|BiliScriptReader)\b/.test(file.text)) {
-      throw new Error(`Rich-media artifact ${file.path} references disallowed host runtime symbol`);
-    }
-    if (/Function\(\s*["']return this["']\s*\)/.test(file.text)) {
-      throw new Error(`Rich-media artifact ${file.path} contains Function("return this")`);
-    }
-  }
-}
+export { checkRichMedia };
 
 const isCli =
   typeof process !== "undefined" &&

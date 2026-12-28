@@ -1,17 +1,10 @@
 package com.biliscript.reader
 
 import androidx.compose.runtime.*
+import com.biliscript.mobile.core.decodeNativeWidgetResult
+import com.biliscript.mobile.core.encodeNativeCardsElement
 import com.biliscript.mobile.widgets.*
 import kotlinx.coroutines.*
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-
-private val widgetJson = Json {
-    classDiscriminator = "kind"
-    encodeDefaults = true
-    explicitNulls = false
-}
 
 internal val LocalWidgetReader = staticCompositionLocalOf<(suspend () -> Reader)?> { null }
 
@@ -57,11 +50,11 @@ internal class ReaderWidgets(
 
     override suspend fun parse(kind: NativeWidgetKind, rawSource: String): NativeWidgetResult =
         withContext(Dispatchers.Default) {
-            widgetJson.decodeFromString(reader().parseWidgetPayload(kind.wireName, rawSource))
+            decodeNativeWidgetResult(reader().parseWidgetPayload(kind.wireName, rawSource))
         }
 
     suspend fun ankiFile(data: NativeCardsData, title: String): ReaderFile = withContext(Dispatchers.Default) {
-        reader().ankiFile(widgetJson.encodeToJsonElement(data).jsonObject, title)
+        reader().ankiFile(encodeNativeCardsElement(data), title)
     }
 
     @Composable

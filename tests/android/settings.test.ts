@@ -4,11 +4,11 @@ import { buildAiContextRef } from "@biliscript/core/ai/conversation";
 import type { OrdinaryConversation } from "@biliscript/core/ai/conversation-types";
 import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
 import { mustConversationId } from "../helpers/brand-fixtures";
-import { runAndroidAsr } from "../../apps/android/src/core-worker/asr";
-import { createHistory } from "../../apps/android/src/core-worker/history";
-import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { asrConfig, createSettings, generationConfig, liveCaptionConfig, translationConfig } from "../../apps/android/src/core-worker/settings";
-import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../apps/android/src/core-worker/storage";
+import { runAndroidAsr } from "../../packages/mobile-core/src/core-worker/asr";
+import { createHistory } from "../../packages/mobile-core/src/core-worker/history";
+import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
+import { asrConfig, createSettings, generationConfig, liveCaptionConfig, translationConfig } from "../../packages/mobile-core/src/core-worker/settings";
+import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
