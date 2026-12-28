@@ -33,6 +33,8 @@ internal abstract class ConversationState(
     var quote: ChatQuoteAttachment?
         get() = input.quote
         set(value) { input = input.copy(quote = value) }
+    var selectingAttachments by mutableStateOf(false)
+    var attachmentError by mutableStateOf<String?>(null)
     val scroll = LazyListState()
     var error by mutableStateOf<String?>(null)
         private set
@@ -95,7 +97,7 @@ internal abstract class ConversationState(
         turn: Turn, row: Int, clearDraft: Boolean,
         send: suspend (previous: TurnHistory, onTools: (List<JsonObject>) -> Unit, emit: (ChatFrame) -> Unit) -> Boolean
     ) {
-        if (generating || !reader.configured) return
+        if (generating || selectingAttachments || !reader.configured) return
         val replacing = row < turns.size
         if (replacing) rows.removeRange(row, rows.size)
         val previous = TurnHistory(rows.toList())
@@ -103,6 +105,7 @@ internal abstract class ConversationState(
         busy = true
         stopping = false
         error = null
+        attachmentError = null
         if (clearDraft) input = input.cleared()
         reply = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val tools = mutableListOf<JsonObject>()
