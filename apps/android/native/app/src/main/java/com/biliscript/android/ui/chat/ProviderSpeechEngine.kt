@@ -73,6 +73,7 @@ internal class ProviderSpeechEngine(
 
     override fun speak(chunks: List<String>, onDone: () -> Unit, onError: () -> Unit) {
         job = scope.launch {
+            val diagnostic = host.storage.feedback.task("speech")
             try {
                 val config = JSONObject(host.dispatch("prepareSpeech", JSONArray().put(chunks.joinToString("\n"))))
                 val id = config.getString("id")
@@ -82,7 +83,10 @@ internal class ProviderSpeechEngine(
                     fallback = null
                     system?.release()
                     system = AndroidChatSpeechEngine(context, rate, volume, config.getString("voice")).also {
-                        it.speak(chunks, onDone, onError)
+                        it.speak(chunks, onDone) {
+                            scope.launch { host.storage.feedback.task("speech").finish(failed = true) }
+                            onError()
+                        }
                     }
                 }
                 ensureActive()
@@ -94,7 +98,7 @@ internal class ProviderSpeechEngine(
                 try {
                     for (i in 0 until parts.length()) {
                         ensureActive()
-                        val bytes = host.synthesizeSpeech(id, parts.getString(i))
+                        val bytes = host.synthesizeSpeech(id, parts.getString(i), diagnostic)
                         ensureActive()
                         playAudio(bytes, rate, volume)
                     }
@@ -103,6 +107,7 @@ internal class ProviderSpeechEngine(
                     throw cancelled
                 } catch (e: Exception) {
                     ensureActive()
+                    diagnostic.finish(failed = true)
                     val message = (e as? SpeechFailure)?.notice ?: "合成或播放失败，请检查网络和平台设置。"
                     fallback = Retry(message, ::useSystem)
                 }
@@ -110,6 +115,7 @@ internal class ProviderSpeechEngine(
                 throw cancelled
             } catch (_: Exception) {
                 ensureActive()
+                diagnostic.finish(failed = true)
                 onError()
             }
         }

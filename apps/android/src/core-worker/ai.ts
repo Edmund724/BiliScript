@@ -1,4 +1,6 @@
 import { runOverviewAnalysis } from "@biliscript/core/ai/analysis-orchestrate";
+import { isIncompleteOverview } from "@biliscript/core/ai/analysis-validate";
+import { describeProvider, diagnostic, diagnosticHttp, taskFailure, taskRetry } from "./diagnostics";
 import type { ChatPortMessage, ChatSearchSource, ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import { buildClipOverviewIdentity } from "@biliscript/core/ai/l1-chapter-index";
 import { runConversationCompaction, runLadderChat } from "@biliscript/core/ai/ladder";
@@ -113,6 +115,7 @@ function chatEvent(message: ChatPortMessage): ReaderStreamChatEvent | undefined 
     case "tool-turn":
       return { type: "tool-turn", messages: message.messages };
     case "stopped":
+      diagnostic("ignore");
       throw new Error(message.reason);
     case "error":
       throw new Error(message.error);
@@ -137,6 +140,7 @@ export async function generate(
   if (active) throw new Error("当前生成任务尚未结束，请等待或停止后重试。");
   const { clipKey, requestId } = task;
   const { provider, searchProviders } = config;
+  describeProvider(provider);
   const settings = { ...DEFAULT_SETTINGS, ...config.settings };
   const overview = resolveOverviewConfigFromSettings(settings);
   const deepOverview =
@@ -178,6 +182,7 @@ export async function generate(
   }
   async function confirmCost(message: string) {
     if (settings.enableCostGuard && task.costConfirmed !== true) {
+      diagnostic("ignore");
       throw new Error(`费用确认：${message}。请确认本次生成费用，或缩小字幕范围后重试。`);
     }
     return true;
@@ -208,7 +213,8 @@ export async function generate(
           ? resolveOverviewDeepThinkingLevel({ chatThinkingLevel: settings.chatThinkingLevel, provider })
           : OVERVIEW_THINKING_LEVEL
       }, {
-        http: this.http,
+        http: diagnosticHttp(this.http),
+        onRetry: taskRetry,
         cache,
         askCostGuard: confirmCost,
         onProgress: message => emit({ clipKey, requestId, type: "progress", message: redact(message) }),
@@ -217,6 +223,7 @@ export async function generate(
         })
       });
       if (danmaku?.digest) onDanmakuDigest?.(JSON.stringify(danmaku.digest));
+      if (isIncompleteOverview(analysis)) diagnostic("partial");
       emit({ clipKey, requestId, type: "overview-ready", analysis });
       return;
     }
@@ -341,6 +348,7 @@ export async function generate(
       ...(search ? { webSearch: search } : {}),
       port: {
         postMessage(message) {
+          if (message.type === "notice" && message.code === "truncated") diagnostic("partial");
           const event = chatEvent(message);
           if (!event) return;
           if (event.type === "notice") {
@@ -352,7 +360,8 @@ export async function generate(
         }
       }
     }, {
-      http: this.http,
+      http: diagnosticHttp(this.http),
+      onRetry: taskRetry,
       askCostGuard: (_, message) => confirmCost(message),
       ...(onSummaryAnchor ? { onSummaryAnchor: anchor => onSummaryAnchor(JSON.stringify(anchor)) } : {}),
       ...(onTranscriptMode ? { onTranscriptMode } : {}),
@@ -361,6 +370,7 @@ export async function generate(
     signal.throwIfAborted();
   } catch (error) {
     signal.throwIfAborted();
+    taskFailure(error);
     throw new Error(redact(error instanceof Error ? error.message : String(error)));
   } finally {
     active = undefined;

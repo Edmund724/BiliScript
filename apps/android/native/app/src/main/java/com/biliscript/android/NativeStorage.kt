@@ -40,6 +40,7 @@ internal class NativeStorage(
     }
 
     private val db get() = helper.writableDatabase
+    val feedback = FeedbackLog(context.applicationContext.assets) { db }
 
     private fun table(scope: String) = when (scope) {
         "sync" -> "preferences"

@@ -34,6 +34,7 @@ import {
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { getMediaUrls } from "./media-source";
 import { androidAudioDecode, androidEncodeWav } from "./audio-decode";
+import { describeProvider, diagnostic, taskFailure, taskRetry } from "./diagnostics";
 import { LocalNetworkFailure } from "./http";
 import { asrConfig, dictationProvider } from "./settings";
 
@@ -245,6 +246,7 @@ export async function runAndroidAsr(
   try {
     signal.throwIfAborted();
     const { provider, segmentation } = await readConfig(storage, task);
+    describeProvider(provider);
     signal.throwIfAborted();
     const { id: providerId, model, language } = provider;
     const sourceKey = subtitleSourceKey({ kind: "asr", providerId, model, lang: language });
@@ -272,12 +274,14 @@ export async function runAndroidAsr(
       concurrency: scheduling.concurrency,
       engineOptions: {
         ...scheduling,
+        onRetry: taskRetry,
         maxPendingChunks: vadMode ? VAD_MAX_QUEUED_CHUNKS : FIXED_MAX_PENDING_CHUNKS,
         ...(provider.type === "bcut-asr" ? { retries: 0, maxPendingChunks: 1 } : {}),
         sleepFor: ms => sleepWithAbort(ms, signal).catch(error => {
           if (!signal.aborted) throw error;
         }),
         onChunkError(_chunk, error) {
+          taskFailure(error);
           const kind = readAsrFailureSummary(error)?.kind ?? "asr-unknown";
           const message = error instanceof LocalNetworkFailure
             ? error.notice("语音转写服务") : formatAsrFailureNoticeMessage(kind);
@@ -288,6 +292,7 @@ export async function runAndroidAsr(
     });
     signal.throwIfAborted();
     if (!body.length) {
+      diagnostic("failure", "media");
       await recovery.discardEmptyResults().catch(() => {});
       throw new AsrNotice(formatAsrFailureNoticeMessage("asr-empty"));
     }

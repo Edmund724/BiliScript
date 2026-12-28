@@ -57,10 +57,16 @@ internal enum class SettingsSection(
         subtitle = "扫码接收 API Key",
         category = SettingsCategory.SYSTEM
     ),
+    FEEDBACK(
+        wireKey = "feedback",
+        title = "帮助与反馈",
+        subtitle = "问题反馈 · 诊断日志",
+        category = SettingsCategory.SYSTEM
+    ),
     ABOUT(
         wireKey = "about",
         title = "关于 BiliScript",
-        subtitle = "检查更新 · 开源协议",
+        subtitle = "检查更新 · 项目许可与第三方声明",
         category = SettingsCategory.SYSTEM
     );
 
@@ -78,6 +84,7 @@ internal enum class SettingsSection(
                 "subtitle", "subtitles", "subtitle_asr", "translate" -> SUBTITLE
                 "storage", "backup", "cache" -> STORAGE
                 "transfer" -> TRANSFER
+                "feedback" -> FEEDBACK
                 "about" -> ABOUT
                 else -> null
             }

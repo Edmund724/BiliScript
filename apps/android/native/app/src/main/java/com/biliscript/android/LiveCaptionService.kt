@@ -101,6 +101,7 @@ class LiveCaptionService : Service() {
 
     private fun listen(capture: MediaProjection, uid: Int, provider: String) {
         val view = overlay ?: return
+        val feedback = (application as ReaderApplication).storage.feedback
         session?.cancel()
         session = scope.launch(Dispatchers.Main.immediate) {
             try {
@@ -110,9 +111,9 @@ class LiveCaptionService : Service() {
                         playbackFrames(capture, uid).onEach {
                             if (!canDisplay()) finishSession()
                         },
-                        view::status, view::clearDraft, view::caption
-                    ) { audio, ready, caption ->
-                        streamLiveCaptions(this@LiveCaptionService, provider, audio, ready, caption)
+                        view::status, view::clearDraft, view::caption, feedback
+                    ) { diagnostic, audio, ready, caption ->
+                        streamLiveCaptions(this@LiveCaptionService, provider, diagnostic, audio, ready, caption)
                     }
                 }
             } catch (error: CancellationException) {
@@ -120,6 +121,7 @@ class LiveCaptionService : Service() {
             } catch (error: CaptionStreamException) {
                 view.error(error.message.orEmpty())
             } catch (_: Exception) {
+                feedback.task("live").apply { reason("media") }.finish(failed = true)
                 view.error("无法读取播放音频，请检查 B 站播放状态和录音权限后重试。")
             }
         }

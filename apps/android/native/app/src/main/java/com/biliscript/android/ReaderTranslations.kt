@@ -59,13 +59,15 @@ internal suspend fun ReceiveChannel<String>.emitTranslationBatches(
 
 internal class ReaderTranslations(
     context: Context,
+    private val feedback: FeedbackLog,
     private val http: NativeHttp,
     private val runtimeAccess: Mutex,
     private val current: MutableStateFlow<ReaderEvent?>,
     private val evaluate: suspend (String, String, String) -> String,
     private val publish: suspend (ReaderEvent) -> Unit
 ) {
-    private class Task(val clipKey: String, val id: String, val source: JSONObject, val network: NativeHttp) {
+    private inner class Task(val clipKey: String, val id: String, val source: JSONObject, val network: NativeHttp) {
+        val diagnostic = feedback.task("translation")
         val preview = JSONArray()
         val cues = Channel<String>(Channel.UNLIMITED)
         lateinit var job: Job
@@ -88,6 +90,7 @@ internal class ReaderTranslations(
     private val worker = Mutex()
     private val runtimes = TaskRuntimes<Task>(context, null) { current ->
         NativeHttp.bind(this) { current().network }
+        bindDiagnostics { current().diagnostic }
         function("__translationCue") { args ->
             current().cues.trySend(args.single() as String)
             Unit
@@ -111,6 +114,9 @@ internal class ReaderTranslations(
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) { finishTranslation(key, null) }
             throw cancelled
+        } catch (error: Exception) {
+            feedback.task("translation").finish(failed = true)
+            throw error
         }
         val task = Task(key, id, JSONObject(source), http.fork())
         active[key] = task
@@ -172,7 +178,9 @@ internal class ReaderTranslations(
                     snapshot.put("secondary", result)
                 }
             }
-            publish(ReaderEvent(terminal))
+            val event = ReaderEvent(terminal)
+            task.diagnostic.complete(event)
+            publish(event)
         }
     }
 

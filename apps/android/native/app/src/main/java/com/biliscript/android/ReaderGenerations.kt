@@ -36,12 +36,14 @@ internal class ReaderGenerations(
     private val lifetime = SupervisorJob()
     private val scope = CoroutineScope(lifetime + Dispatchers.Default)
     private val active = ConcurrentHashMap<Pair<String, String>, Generation>()
+    private val feedback = storage.feedback
     private val compactions = ReaderCompactions(context, storage, http, scope, runtimeAccess, evaluate)
 
-    private class Session(val task: Generation, val events: Channel<String>)
+    private class Session(val task: Generation, val events: Channel<String>, val diagnostic: FeedbackLog.Task)
 
     private val runtimes = TaskRuntimes<Session>(context, storage) { current ->
         NativeHttp.bind(this) { current().task.network }
+        bindDiagnostics { current().diagnostic }
         function("__aiEvent") { args ->
             current().events.trySend(args.single() as String)
             Unit
@@ -221,9 +223,10 @@ internal class ReaderGenerations(
     }
 
     private suspend fun run(task: Generation, clip: JSONObject, lease: KeepAliveLease?) = lease.finish { release ->
+        val diagnostic = feedback.task(task.kind)
         var terminal = try {
             compactions.prepare(task)
-            if (task.finished.isCompleted) task.event("cancelled") else generate(task, clip, lease)
+            if (task.finished.isCompleted) task.event("cancelled") else generate(task, clip, lease, diagnostic)
         } catch (_: Exception) {
             task.failed(task.network.failureMessage("AI 或搜索服务", "生成失败，请检查 AI 平台、密钥和网络连接后重试。"))
         } finally {
@@ -263,10 +266,12 @@ internal class ReaderGenerations(
                 active.remove(task.key to task.kind, task)
             }
         }
-        ReaderEvent(terminal)
+        ReaderEvent(terminal).also { diagnostic.complete(it) }
     }
 
-    private suspend fun generate(task: Generation, clip: JSONObject, lease: KeepAliveLease?): JSONObject = coroutineScope {
+    private suspend fun generate(
+        task: Generation, clip: JSONObject, lease: KeepAliveLease?, diagnostic: FeedbackLog.Task
+    ): JSONObject = coroutineScope {
         val events = Channel<String>(Channel.UNLIMITED)
         var terminal: JSONObject? = null
         val stream = launch {
@@ -281,7 +286,7 @@ internal class ReaderGenerations(
         }
         val error = try {
             // 同一 QuickJS 实例串行求值，停止信号须在当前求值内唤醒 AbortController。
-            runtimes.evaluate(Session(task, events), """
+            runtimes.evaluate(Session(task, events, diagnostic), """
                 (async () => {
                     const [task, clip] = JSON.parse(__winterInput());
                     let stopped = false;
@@ -293,7 +298,10 @@ internal class ReaderGenerations(
                     });
                     try {
                         const config = await biliscriptCore.generationConfig(task).catch(() => null);
-                        if (!config) return "无法读取 AI 配置，请在设置中检查平台、模型和密钥后重试。";
+                        if (!config) {
+                            __diagnostic("failure", "config");
+                            return "无法读取 AI 配置，请在设置中检查平台、模型和密钥后重试。";
+                        }
                         if (!stopped) await biliscriptCore.generate(
                             task, clip, config, __aiTranscriptMode, __aiDanmakuDigest, __aiSummaryAnchor
                         );

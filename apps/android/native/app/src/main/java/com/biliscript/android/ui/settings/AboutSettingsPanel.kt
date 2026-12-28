@@ -40,6 +40,7 @@ internal fun AboutSettingsPanel(
     var checkingUpdate by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<ReleaseCheckResultModel?>(null) }
     var linkError by remember { mutableStateOf<String?>(null) }
+    var showNotices by remember { mutableStateOf(false) }
 
     LaunchedEffect(store) {
         store.loadAboutInfo().onSuccess { info -> aboutInfo = info }
@@ -91,8 +92,10 @@ internal fun AboutSettingsPanel(
         linkError = linkError,
         checkingUpdate = checkingUpdate,
         updateResult = remember(updateResult) { updateResult?.notice() },
-        onCheckUpdate = ::runUpdateCheck
+        onCheckUpdate = ::runUpdateCheck,
+        onReadThirdPartyNotices = { showNotices = true }
     )
+    if (showNotices) ThirdPartyNotices { showNotices = false }
 }
 
 private fun ReleaseCheckResultModel.notice(): AboutUpdate = when (this) {

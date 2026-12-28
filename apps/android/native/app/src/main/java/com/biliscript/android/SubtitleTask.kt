@@ -28,6 +28,7 @@ internal class SubtitleTask(
     clip: JSONObject
 ) {
     val kind = request.getString("kind")
+    val diagnostic = storage.feedback.task(kind)
     val clipKey = request.getString("clipKey")
     val requestId = request.getString("requestId")
     val completion = CompletableDeferred<ReaderEvent>()
@@ -43,6 +44,7 @@ internal class SubtitleTask(
     companion object {
         fun runtimes(context: Context, storage: NativeStorage) = TaskRuntimes<SubtitleTask>(context, storage) { current ->
             NativeHttp.bind(this) { current().http }
+            bindDiagnostics { current().diagnostic }
             NativeAudio.bind(this) { current().audio }
             function("__subtitleProgress") { args ->
                 current().updates.trySend(JSONObject(args.single() as String))
