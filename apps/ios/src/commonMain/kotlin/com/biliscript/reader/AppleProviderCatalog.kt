@@ -141,24 +141,26 @@ internal suspend fun CoreReader.checkProvider(
     return row
 }
 
-internal fun ChatModel.draft(family: ProviderFamily = ProviderFamily.AI) = ProviderForm(
-    id = providerId, name = providerName, presetId = presetId, baseUrl = baseUrl, protocol = protocol,
-    models = models, enabled = enabled, requiresKey = requiresKey, supportsTimestamps = supportsTimestamps,
-    model = name, type = when (family) {
+internal fun ChatModel.providerItem(family: ProviderFamily, hasKey: Boolean = apiKey.isNotEmpty()) = ProviderItem(
+    id = providerId, name = providerName, baseUrl = baseUrl, presetId = presetId,
+    type = when (family) {
+        ProviderFamily.AI -> null
         ProviderFamily.ASR -> recognitionType
         ProviderFamily.SEARCH -> protocol
-        ProviderFamily.AI -> ""
-    }
+    },
+    enabled = enabled, requiresKey = requiresKey, hasSavedKey = hasKey, protocol = protocol,
+    model = name, models = models, supportsTimestamps = supportsTimestamps
 )
 
+internal fun ChatModel.draft(family: ProviderFamily = ProviderFamily.AI) = providerItem(family).toForm()
+
 internal fun ProviderItem.newDraft(ids: Set<String>, family: ProviderFamily = ProviderFamily.AI): ProviderForm {
-    val base = if (id == "custom") family.wireValue + "-custom" else id
-    val identifier = generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in ids }
-    return ProviderForm(
-        id = identifier, name = if (id == "custom") "" else name, presetId = id, baseUrl = baseUrl,
-        protocol = protocol ?: "openai", models = models, requiresKey = requiresKey,
-        type = type.orEmpty(), supportsTimestamps = supportsTimestamps ?: true,
-        model = if (id == "custom" && family == ProviderFamily.ASR) "whisper-1" else model.orEmpty()
+    val draft = newProviderForm(family, this, ids)
+    if (family != ProviderFamily.ASR) return draft
+    // 预设同时包含 Android 实时字幕参数，Apple 宿主只消费批量转写配置。
+    return draft.copy(
+        model = if (id == "custom") "whisper-1" else draft.model,
+        streamingUrl = "", streamingProtocol = "", streamingModel = "", streamingLanguage = ""
     )
 }
 

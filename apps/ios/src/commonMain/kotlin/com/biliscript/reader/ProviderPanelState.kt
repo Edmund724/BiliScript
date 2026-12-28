@@ -23,19 +23,9 @@ internal open class ProviderPanelState(
         private set
     val providers by derivedStateOf {
         saved.items.map { service ->
-            val type = when (family) {
-                ProviderFamily.AI -> null
-                ProviderFamily.SEARCH -> service.protocol
-                ProviderFamily.ASR -> service.recognitionType
-            }
-            val hasKey = if (type == "deepseek-asr") RecognitionSnapshot(service, saved.references).deepSeek != null
-                else service.apiKey.isNotEmpty()
-            ProviderItem(
-                id = service.providerId, name = service.providerName, baseUrl = service.baseUrl,
-                presetId = service.presetId, type = type, enabled = service.enabled,
-                requiresKey = service.requiresKey, hasSavedKey = hasKey, protocol = service.protocol,
-                model = service.name, models = service.models, supportsTimestamps = service.supportsTimestamps
-            )
+            if (family == ProviderFamily.ASR && service.recognitionType == "deepseek-asr") {
+                service.providerItem(family, hasKey = RecognitionSnapshot(service, saved.references).deepSeek != null)
+            } else service.providerItem(family)
         }
     }
     val actions = ProviderActions(

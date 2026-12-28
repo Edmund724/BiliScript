@@ -1,6 +1,5 @@
 package com.biliscript.android.ui.settings
 
-import android.os.SystemClock
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -14,7 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,7 +36,8 @@ import com.biliscript.mobile.settings.SettingsDivider
 import com.biliscript.mobile.settings.SettingsSecretField
 import com.biliscript.mobile.settings.SettingsTextField
 import com.biliscript.mobile.settings.SettingsToggleRow
-import com.biliscript.mobile.theme.BiliConfirmDialog
+import com.biliscript.mobile.settings.newProviderForm
+import com.biliscript.mobile.settings.toForm
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
@@ -114,69 +113,7 @@ internal data class ProviderEditorDraft(
     }
 }
 
-internal fun buildDraftFromPreset(
-    family: ProviderFamily,
-    preset: ProviderItem?,
-    existingIds: Set<String>
-): ProviderEditorDraft {
-    val baseId = when {
-        preset == null || preset.id == "custom" -> generateUniqueProviderId("${family.wireValue}-custom", existingIds)
-        else -> generateUniqueProviderId(preset.id, existingIds)
-    }
-    return ProviderEditorDraft(
-        form = ProviderForm(
-            id = baseId,
-            presetId = preset?.id ?: "custom",
-            name = preset?.name?.takeIf { preset.id != "custom" } ?: "",
-            baseUrl = preset?.baseUrl ?: "",
-            protocol = preset?.protocol ?: "openai",
-            type = preset?.type ?: when (family) {
-                ProviderFamily.AI -> ""
-                ProviderFamily.ASR -> "openai-transcriptions"
-                ProviderFamily.SEARCH -> "tavily"
-            },
-            model = preset?.model ?: "",
-            models = preset?.models ?: emptyList(),
-            enabled = true,
-            requiresKey = preset?.requiresKey ?: true,
-            streamingUrl = preset?.streamingUrl.orEmpty(),
-            streamingProtocol = preset?.streamingProtocol.orEmpty(),
-            streamingLanguage = preset?.streamingLanguage.orEmpty(),
-            streamingModel = preset?.streamingModel.orEmpty(),
-            supportsTimestamps = preset?.supportsTimestamps ?: true
-        )
-    )
-}
-
-internal fun buildDraftFromExisting(item: ProviderItem): ProviderEditorDraft = ProviderEditorDraft(
-    form = ProviderForm(
-        id = item.id,
-        presetId = item.presetId,
-        name = item.name,
-        baseUrl = item.baseUrl,
-        protocol = item.protocol ?: "openai",
-        type = item.type ?: "",
-        model = item.model ?: "",
-        models = item.models,
-        enabled = item.enabled,
-        requiresKey = item.requiresKey,
-        streamingUrl = item.streamingUrl,
-        streamingProtocol = item.streamingProtocol,
-        streamingLanguage = item.streamingLanguage,
-        streamingModel = item.streamingModel,
-        supportsTimestamps = item.supportsTimestamps ?: true
-    )
-)
-
-private fun generateUniqueProviderId(base: String, existingIds: Set<String>): String {
-    val cleanBase = base.trim().ifEmpty { "custom" }
-    if (cleanBase !in existingIds) return cleanBase
-    var suffix = 2
-    while ("$cleanBase-$suffix" in existingIds) {
-        suffix += 1
-    }
-    return "$cleanBase-$suffix"
-}
+internal fun buildDraftFromExisting(item: ProviderItem) = ProviderEditorDraft(form = item.toForm())
 
 private class ProviderEditorState : ViewModel() {
     // 草稿可能含尚未保存的凭据，只随当前导航项保留在内存中。
@@ -248,7 +185,7 @@ internal fun ProviderEditorScreen(
                 ?: "custom"
             val requestedPresetId = editor.editedDraft?.form?.presetId?.takeIf { family == ProviderFamily.AI } ?: routePresetId
             val matchedPreset = presetsList.firstOrNull { it.id == requestedPresetId }
-            buildDraftFromPreset(family, matchedPreset, existingIds)
+            ProviderEditorDraft(form = newProviderForm(family, matchedPreset, existingIds))
         }
         initialDraft = seed
         loading = false
@@ -273,7 +210,7 @@ internal fun ProviderEditorScreen(
         },
         onSelectPresetForCreate = { preset ->
             val existingIds = existingProviders.mapTo(mutableSetOf()) { it.id }
-            val next = buildDraftFromPreset(family, preset, existingIds)
+            val next = ProviderEditorDraft(form = newProviderForm(family, preset, existingIds))
             if (family == ProviderFamily.AI) initialDraft = next
             editor.editedDraft = next
             clearProbeResults()
@@ -393,7 +330,6 @@ internal fun ProviderEditorScreenContent(
 ) {
     val context = LocalContext.current
     val form = draft.form
-    var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
     val isDirty = !loading && loadError == null && draft != initialDraft
     val customStream = form.isCustomStream(family)
     val baseUrlError = when {
@@ -429,19 +365,6 @@ internal fun ProviderEditorScreenContent(
         (family != ProviderFamily.AI || form.models.isNotEmpty())
 
     if (canSave && !saving) CtrlShortcut(KeyEvent.KEYCODE_S, "保存平台", onSave)
-
-    fun handleBackAttempt() {
-        if (saving) return
-        if (isDirty) {
-            showDiscardDialog = true
-        } else {
-            onBack()
-        }
-    }
-
-    BackHandler(enabled = isDirty && !saving) {
-        showDiscardDialog = true
-    }
 
     val testFailure = testResult?.takeUnless { it.ok }?.let {
         val local = it.isLocalNetworkError || isLikelyLocalNetworkError(it.error)
@@ -483,7 +406,9 @@ internal fun ProviderEditorScreenContent(
         onTestConnection = onTestConnection,
         onFetchRemoteModels = onFetchRemoteModels,
         onSave = onSave,
-        onBack = ::handleBackAttempt,
+        onBack = onBack,
+        backHandler = { enabled, handle -> BackHandler(enabled, onBack = handle) },
+        discardDismissGuardMillis = DISCARD_DIALOG_DISMISS_GUARD_MS,
         onOpenKeyPage = { url ->
             if (!launchExternalBrowser(context, url)) {
                 Toast.makeText(context, "无法打开密钥页面，请安装或启用浏览器。", Toast.LENGTH_LONG).show()
@@ -498,27 +423,6 @@ internal fun ProviderEditorScreenContent(
             customStream = customStream,
             credentialError = credentialError,
             onDraftChange = onDraftChange
-        )
-    }
-
-    if (showDiscardDialog) {
-        val dialogShownAt = remember { SystemClock.elapsedRealtime() }
-        BiliConfirmDialog(
-            title = "放弃未保存的修改？",
-            message = "当前平台配置尚未保存，离开后修改内容将丢失。",
-            confirmLabel = "放弃修改",
-            dismissLabel = "继续编辑",
-            destructive = true,
-            onDismissRequest = {
-                if (SystemClock.elapsedRealtime() - dialogShownAt >= DISCARD_DIALOG_DISMISS_GUARD_MS) {
-                    showDiscardDialog = false
-                }
-            },
-            onConfirm = {
-                showDiscardDialog = false
-                onBack()
-            },
-            onDismiss = { showDiscardDialog = false }
         )
     }
 }
