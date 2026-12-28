@@ -1004,8 +1004,11 @@ final class ReaderTests: XCTestCase {
         let slider = reachableAction("settings_font_scale_slider")
         let preview = element("settings_font_scale_preview")
         let originalHeight = preview.frame.height
-        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
-        XCTAssertTrue(scale.wait(for: \.label, toEqual: "130%", timeout: 8))
+        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let upper = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5))
+        thumb.press(forDuration: 0.15, thenDragTo: upper)
+        XCTAssertTrue(scale.wait(for: \.label, toEqual: "130%", timeout: 8),
+                      "滑动后为 \(scale.label)，滑杆区域 \(slider.frame)")
         XCTAssertGreaterThan(preview.frame.height, originalHeight)
         closeAppearance()
         let sample = labeledElement("打开离线双语样本")
