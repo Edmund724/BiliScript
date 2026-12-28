@@ -149,6 +149,7 @@ internal fun ChatState.Chat(
             title = title,
             onAsk = { ask(it, selected) },
             onJump = jumpToTime,
+            diagramSeekLimit = duration.takeIf { track.timestampsReliable && it > 0 },
             sampleLanguage = track.code.takeIf { reader.sample },
             autoQuestions = reader.chatSettings.autoGenerateQuestions,
             overviewQuestions = overview?.questions.orEmpty(),

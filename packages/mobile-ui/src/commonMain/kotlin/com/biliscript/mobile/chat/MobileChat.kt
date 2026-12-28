@@ -91,7 +91,8 @@ internal class VideoChatContext(
     val headerAction: (@Composable () -> Unit)? = null,
     val autoQuestions: Boolean = true,
     val initialQuestions: List<String> = emptyList(),
-    val overviewQuestions: List<String> = emptyList()
+    val overviewQuestions: List<String> = emptyList(),
+    val diagramSeekLimit: Double? = null
 )
 
 @Composable
@@ -313,7 +314,7 @@ internal fun MobileChat(
                         onExitSelection = { selection.exit(id) },
                         onSelectionBoundsChanged = { selection.update(id, it) },
                         isVideoContext = video != null,
-                        diagramSeekLimit = null,
+                        diagramSeekLimit = video?.diagramSeekLimit,
                         autoReadMenu = autoReadMenu,
                         bodyTag = id
                     )
