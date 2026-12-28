@@ -16,12 +16,32 @@ struct ModelProfile: Codable, Equatable {
     var requiresKey: Bool?
     var supportsTimestamps: Bool?
 
+    var available: Bool { enabled != false && (requiresKey == false || !key.isEmpty) }
+
     var model: ChatModel {
         ChatModel(baseUrl: endpoint, name: name, apiKey: key, enableCostGuard: enableCostGuard ?? false,
                   providerId: providerId ?? "ios-model", providerName: providerName ?? name,
                   presetId: presetId ?? "custom", protocol: wireProtocol ?? "openai",
-                  models: models ?? [name], enabled: enabled ?? true, requiresKey: requiresKey ?? true,
+                  models: models ?? [name], enabled: available, requiresKey: requiresKey ?? true,
                   supportsTimestamps: supportsTimestamps ?? true)
+    }
+
+    static func draft(_ input: ModelInput, original: ModelProfile?, account: ModelProfiles.Account) -> ModelProfile? {
+        let identifier = input.providerId
+        guard !identifier.isEmpty, original == nil || original?.providerId == identifier else { return nil }
+        let legacyProtocol = account == .transcription ? "openai-transcriptions" : "openai"
+        let oldProtocol = original?.wireProtocol ?? legacyProtocol
+        let sameProtocol = oldProtocol == input.wireProtocol ||
+            (account == .transcription && oldProtocol == "openai" && input.wireProtocol == legacyProtocol)
+        let reuseKey = input.replacementKey.isEmpty && original?.endpoint == input.endpoint && sameProtocol &&
+            (original?.presetId ?? "custom") == input.presetId
+        return ModelProfile(endpoint: input.endpoint, name: input.name,
+                            key: reuseKey ? original?.key ?? "" : input.replacementKey,
+                            enableCostGuard: input.enableCostGuard, providerId: identifier,
+                            providerName: input.providerName, presetId: input.presetId,
+                            wireProtocol: input.wireProtocol, models: input.models,
+                            enabled: input.enabled, requiresKey: input.requiresKey,
+                            supportsTimestamps: input.supportsTimestamps).normalized
     }
 
     var normalized: ModelProfile? {
@@ -30,7 +50,7 @@ struct ModelProfile: Codable, Equatable {
         guard let url = URLComponents(string: base), url.scheme == "https",
               url.host?.isEmpty == false, url.user == nil, url.password == nil,
               url.query == nil, url.fragment == nil, let address = url.url?.absoluteString,
-              requiresKey == false || !token.isEmpty,
+              enabled == false || requiresKey == false || !token.isEmpty,
               !token.contains(where: { $0.isWhitespace }), token.rangeOfCharacter(from: .controlCharacters) == nil
         else { return nil }
         var profile = self
@@ -47,18 +67,18 @@ struct ModelProfiles: Codable, Equatable {
     var selected: Int?
 
     var current: ModelProfile? {
-        guard let selected, items.indices.contains(selected), items[selected].enabled != false else { return nil }
+        guard let selected, items.indices.contains(selected), items[selected].available else { return nil }
         return items[selected]
     }
 
     mutating func save(_ profile: ModelProfile, at index: Int?) {
         if let index {
             items[index] = profile
-            if profile.enabled != false { selected = index }
+            if profile.available { selected = index }
             else if selected == index { selected = nil }
         } else {
             items.append(profile)
-            if profile.enabled != false { selected = items.count - 1 }
+            if profile.available { selected = items.count - 1 }
         }
     }
 

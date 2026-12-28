@@ -13,22 +13,28 @@ import javax.imageio.ImageIO
 import org.junit.Assert.*
 import org.junit.Test
 
+internal class EditorDevice(var saved: SavedModels) : ModelVault {
+    var deletions = 0
+    override fun readModels() = saved
+    override fun previewModel(input: ModelInput) = ChatModel(
+        input.endpoint, input.name, input.replacementKey, input.enableCostGuard, input.providerId,
+        input.providerName, input.presetId, input.wireProtocol, input.models, input.enabled, input.requiresKey, input.supportsTimestamps
+    )
+    override fun saveModel(input: ModelInput): Boolean {
+        saved = SavedModels(listOf(previewModel(input)), 0)
+        return true
+    }
+    override fun selectModel(position: Int) = error("未打开账户列表")
+    override fun removeModel(position: Int): Boolean {
+        require(position == saved.selected)
+        saved = SavedModels(emptyList(), -1)
+        deletions++
+        return true
+    }
+}
+
 @OptIn(ExperimentalTestApi::class)
 class AppleProviderFormTest {
-    private class Device(var saved: SavedModels) : ModelVault {
-        override fun readModels() = saved
-        override fun previewModel(input: ModelInput) = ChatModel(
-            input.endpoint, input.name, input.replacementKey, input.enableCostGuard, input.providerId,
-            input.providerName, input.presetId, input.wireProtocol, input.models, input.enabled, input.requiresKey
-        )
-        override fun saveModel(input: ModelInput): Boolean {
-            saved = SavedModels(listOf(previewModel(input)), 0)
-            return true
-        }
-        override fun selectModel(position: Int) = error("未打开账户列表")
-        override fun removeModel(position: Int) = error("没有删除操作")
-    }
-
     @Test fun workerCatalogDecodesRealPresetsDefaultsAndProviderValidation() = runBlocking {
         DesktopSession { yield() }.use { host ->
             val catalog = host.reader.readModelCatalog()
@@ -43,7 +49,7 @@ class AppleProviderFormTest {
             assertEquals("https://api.deepseek.com/anthropic", draft.baseUrl)
             assertEquals("https://api.deepseek.com/v1", draft.withProtocol("openai", preset).baseUrl)
             assertEquals(listOf("deepseek-flash"), draft.models)
-            val device = Device(SavedModels(emptyList(), -1))
+            val device = EditorDevice(SavedModels(emptyList(), -1))
             val model = device.previewModel(draft.input(-1, null, "local-only", true))
             val checked = host.reader.checkProvider(model)
             assertTrue(checked.chatAvailable && checked.hasSavedKey)
@@ -58,7 +64,7 @@ class AppleProviderFormTest {
     @Test fun narrowEditorSavesMultipleModelsAndDiscardsCredentialsWhenProtocolChanges() {
         DesktopSession { yield() }.use { host ->
             val catalog = runBlocking { host.reader.readModelCatalog() }
-            val vault = Device(SavedModels(emptyList(), -1))
+            val vault = EditorDevice(SavedModels(emptyList(), -1))
             var result: ChatModel? = null
             runDesktopComposeUiTest(width = 320, height = 580) {
                 setContent {
@@ -108,7 +114,7 @@ class AppleProviderFormTest {
         DesktopSession { yield() }.use { host ->
             val catalog = runBlocking { host.reader.readModelCatalog() }
             val initial = ChatModel("https://service.test/v1", "my-model", "previous", true)
-            val vault = Device(SavedModels(listOf(initial), 0))
+            val vault = EditorDevice(SavedModels(listOf(initial), 0))
             runDesktopComposeUiTest(width = 390, height = 730) {
                 setContent {
                     SampleTheme(ReaderThemeMode.DARK, ReaderPalette.FLYME) {

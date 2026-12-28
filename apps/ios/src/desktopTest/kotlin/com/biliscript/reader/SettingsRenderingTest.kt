@@ -2,7 +2,6 @@ package com.biliscript.reader
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,7 +18,6 @@ import com.biliscript.mobile.settings.AppearancePreferences
 import com.biliscript.mobile.settings.Choice
 import com.biliscript.mobile.settings.MobileSettings
 import com.biliscript.mobile.settings.ModelAccount
-import com.biliscript.mobile.settings.ModelAccountEditor
 import com.biliscript.mobile.settings.ModelAccounts
 import com.biliscript.mobile.settings.ProviderActions
 import com.biliscript.mobile.settings.ProviderEditor
@@ -56,6 +54,9 @@ import javax.imageio.ImageIO
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 
 @OptIn(ExperimentalTestApi::class)
 class SettingsRenderingTest {
@@ -501,101 +502,85 @@ class SettingsRenderingTest {
     }
 
     @Test fun chooseModelStopProbeAndConfirmDeletionFromOneDraft() {
-        runDesktopComposeUiTest(width = 390, height = 844) {
-            val savedEndpoint = "https://example.test/v1"
-            var endpoint by mutableStateOf(savedEndpoint)
-            var name by mutableStateOf("reader")
-            val key = TextFieldState()
-            var guard by mutableStateOf(false)
-            var busy by mutableStateOf(false)
-            var models by mutableStateOf(emptyList<String>())
-            var saved: ModelAccount? = null
-            var deletions = 0
-            setContent {
-                SampleTheme(ReaderThemeMode.LIGHT) {
-                    ModelAccountEditor(
-                        endpoint = endpoint,
-                        name = name,
-                        secret = key,
-                        costGuard = guard,
-                        savedEndpoint = savedEndpoint,
-                        onEndpointChange = { endpoint = it },
-                        onNameChange = { name = it },
-                        onCostGuardChange = { guard = it },
-                        busy = busy,
-                        status = null,
-                        models = models,
-                        onListModels = { models = listOf("reader", "translator") },
-                        onTest = { busy = true },
-                        onStop = { busy = false },
-                        onDismissModels = { models = emptyList() },
-                        onSave = { saved = ModelAccount(name, endpoint) },
-                        onDelete = { deletions++ },
-                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter)
-                    )
+        DesktopSession { yield() }.use { host ->
+            val catalog = runBlocking { host.reader.readModelCatalog() }
+            val records = SavedModels(listOf(ChatModel("https://example.test/v1", "reader", "original")), 0)
+            val vault = EditorDevice(records)
+            var saved: ChatModel? = null
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                setContent {
+                    SampleTheme(ReaderThemeMode.LIGHT) {
+                        AppleProviderForm(
+                            records, 0, catalog, vault, host.reader, false, {}, { saved = it }, { true },
+                            probe = { _, list, _ -> if (list) listOf("reader", "translator") else awaitCancellation() }
+                        )
+                    }
                 }
+                onNodeWithText("留空保留原密钥", useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithTag("provider_field_base_url").performScrollTo().performTextReplacement("https://example.org/v1")
+                onNodeWithText("留空保留原密钥", useUnmergedTree = true).assertDoesNotExist()
+                onNodeWithTag("provider_save_button").assertIsNotEnabled()
+                onNodeWithTag("model-key").performScrollTo().performTextInput("updated")
+                onNodeWithTag("model-cost-guard").performScrollTo().performClick().assertIsOn()
+                onNodeWithTag("provider_fetch_models_button").performScrollTo().performClick()
+                onNodeWithText("translator").performScrollTo().performClick()
+                onNodeWithContentDescription("移除 reader").performScrollTo().performClick()
+                onNodeWithContentDescription("移除 translator").assertExists()
+                onNodeWithTag("provider_test_button").performScrollTo().performClick()
+                onNodeWithTag("model-key").assertIsNotEnabled()
+                onNodeWithTag("provider_save_button").assertIsNotEnabled()
+                onNodeWithTag("model-stop").assertIsDisplayed().performClick()
+                onNodeWithTag("provider_save_button").assertIsEnabled().performClick()
+                waitUntil(timeoutMillis = 10_000) { saved != null }
+                onNodeWithTag("model-cost-guard").performScrollTo().assertIsOn()
+                runOnIdle {
+                    assertEquals("translator", saved?.name)
+                    assertEquals("https://example.org/v1", saved?.baseUrl)
+                    assertTrue(saved?.enableCostGuard == true)
+                }
+                captureSettings("model-390-flyme-light")
+                onNodeWithTag("model-delete").performScrollTo().performClick()
+                onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
+                runOnIdle { assertEquals(0, vault.deletions) }
+                onNodeWithTag("model-delete").performClick()
+                onNodeWithTag("confirm-model-delete").performClick()
+                runOnIdle { assertEquals(1, vault.deletions) }
             }
-            onNodeWithText("留空保留原密钥", useUnmergedTree = true).assertIsDisplayed()
-            onNodeWithTag("model-endpoint").performTextReplacement("https://example.org/v1")
-            onNodeWithText("留空保留原密钥", useUnmergedTree = true).assertDoesNotExist()
-            onNodeWithTag("model-cost-guard").performClick().assertIsOn()
-            onNodeWithTag("model-list").performClick()
-            onNodeWithText("translator").performClick()
-            onNodeWithTag("model-name").assertTextContains("translator")
-            onNodeWithTag("model-test").performClick()
-            onNodeWithTag("model-key").assertIsNotEnabled()
-            onNodeWithTag("model-save").assertIsNotEnabled()
-            onNodeWithTag("model-stop").performClick()
-            onNodeWithTag("model-save").assertIsEnabled().performClick()
-            onNodeWithTag("model-cost-guard").assertIsOn()
-            runOnIdle { assertEquals(ModelAccount("translator", "https://example.org/v1"), saved) }
-            captureSettings("model-390-flyme-light")
-            onNodeWithTag("model-delete").performClick()
-            onNodeWithText("取消").performClick()
-            runOnIdle { assertEquals(0, deletions) }
-            onNodeWithTag("model-delete").performClick()
-            onNodeWithTag("confirm-model-delete").performClick()
-            runOnIdle { assertEquals(1, deletions) }
         }
     }
 
     @Test fun transcriptionFormDoesNotExposeChatProbesOrChargeGuard() {
-        runDesktopComposeUiTest(width = 780, height = 360) {
-            var model by mutableStateOf("")
-            val key = TextFieldState()
-            var saved = ""
-            setContent {
-                SampleTheme(ReaderThemeMode.DARK) {
-                    ModelAccountEditor(
-                        endpoint = "https://example.test/v1",
-                        name = model,
-                        secret = key,
-                        costGuard = null,
-                        savedEndpoint = null,
-                        onEndpointChange = {},
-                        onNameChange = { model = it },
-                        onCostGuardChange = null,
-                        busy = false,
-                        status = null,
-                        models = emptyList(),
-                        onListModels = null,
-                        onTest = null,
-                        onStop = null,
-                        onDismissModels = null,
-                        onSave = { saved = model },
-                        onDelete = null,
-                        modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter),
-                        saveLabel = "保存转写模型"
-                    )
+        DesktopSession { yield() }.use { host ->
+            val catalog = runBlocking { host.reader.readModelCatalog(ProviderFamily.ASR) }
+            val records = SavedModels(emptyList(), -1)
+            val vault = EditorDevice(records)
+            var saved: ChatModel? = null
+            runDesktopComposeUiTest(width = 780, height = 360) {
+                setContent {
+                    SampleTheme(ReaderThemeMode.DARK) {
+                        AppleProviderForm(
+                            records, -1, catalog, vault, host.reader, false, {}, { saved = it }, { true },
+                            probe = { _, _, _ -> error("未确认上传") }, family = ProviderFamily.ASR
+                        )
+                    }
+                }
+                onNodeWithTag("provider_field_base_url").performScrollTo().performTextInput("https://example.test/v1")
+                onNodeWithTag("provider_field_asr_model").performScrollTo().performTextReplacement("transcriber")
+                onNodeWithTag("model-key").performScrollTo().performTextInput("speech")
+                onNodeWithTag("model-cost-guard").assertDoesNotExist()
+                onNodeWithTag("provider_ai_protocol_picker").assertDoesNotExist()
+                onNodeWithTag("provider_fetch_models_button").assertDoesNotExist()
+                onNodeWithTag("model-delete").assertDoesNotExist()
+                onNodeWithTag("provider_test_button").performScrollTo().performClick()
+                onNodeWithText("测试语音识别平台？").assertIsDisplayed()
+                onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
+                onNodeWithTag("provider_save_button").assertIsDisplayed().assertTextContains("保存平台").performClick()
+                waitUntil(timeoutMillis = 10_000) { saved != null }
+                runOnIdle {
+                    assertEquals("transcriber", saved?.name)
+                    assertEquals("openai-transcriptions", saved?.recognitionType)
                 }
             }
-            onNodeWithTag("model-name").performTextInput("transcriber")
-            onNodeWithTag("model-cost-guard").assertDoesNotExist()
-            onNodeWithTag("model-test").assertDoesNotExist()
-            onNodeWithTag("model-list").assertDoesNotExist()
-            onNodeWithTag("model-delete").assertDoesNotExist()
-            onNodeWithTag("model-save").performScrollTo().assertTextContains("保存转写模型").performClick()
-            runOnIdle { assertEquals("transcriber", saved) }
         }
     }
 
