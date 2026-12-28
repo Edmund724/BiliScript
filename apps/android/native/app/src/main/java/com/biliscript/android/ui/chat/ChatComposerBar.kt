@@ -1,6 +1,10 @@
 package com.biliscript.android.ui.chat
 
 import com.biliscript.mobile.chat.chatSendKeys
+import com.biliscript.mobile.chat.ChatAttachmentActions
+import com.biliscript.mobile.chat.ChatAttachmentPreview
+import com.biliscript.mobile.chat.ChatComposerAttachments
+import com.biliscript.mobile.chat.ChatToolsMenu
 import com.biliscript.mobile.chat.ChatComposerCard
 import com.biliscript.mobile.chat.ChatModelSelector
 import com.biliscript.mobile.chat.ChatEditor
@@ -13,7 +17,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,9 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.input.InputTransformation
@@ -66,7 +67,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
@@ -77,12 +77,10 @@ import com.biliscript.android.model.ThinkingEntry
 import com.biliscript.android.model.ThinkingView
 import com.biliscript.mobile.settings.ProviderLogo
 import com.biliscript.mobile.reader.LocalCompactVideoReader
-import com.biliscript.mobile.theme.biliHorizontalScroll
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
-import com.biliscript.mobile.theme.IconControl
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import kotlinx.coroutines.launch
 
@@ -177,8 +175,7 @@ internal fun ChatComposerBar(
     onSend: (steer: Boolean?) -> Unit,
     onCancelTask: (String) -> Unit,
     onAttachmentError: (String) -> Unit,
-    onPreviewImage: (ChatImageAttachment) -> Unit,
-    onPreviewTextAttachment: (ChatTextAttachment) -> Unit,
+    attachmentPreview: ChatAttachmentPreview,
     onRequestFullSheet: () -> Unit,
     compactionTarget: ChatCompactionTarget? = null,
     modifier: Modifier = Modifier,
@@ -252,6 +249,17 @@ internal fun ChatComposerBar(
         }
     }
 
+    val attachments = ChatAttachmentActions(
+        images = draft.images,
+        attachments = draft.attachments,
+        onImagesChange = { onDraftChange(draft.copy(images = it)) },
+        onAttachmentsChange = { onDraftChange(draft.copy(attachments = it)) },
+        onPickImages = {
+            imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        onPickFiles = { textFileLauncher.launch(arrayOf("text/*", "application/json", "application/xml", "*/*")) },
+        maxFiles = attachmentLoader?.maxCount ?: 0
+    )
     ChatComposerCard(modifier) {
         if (compactingWith != null) {
             Text(
@@ -271,87 +279,7 @@ internal fun ChatComposerBar(
             )
         }
 
-        if (draft.images.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .biliHorizontalScroll()
-                    .padding(horizontal = BiliScriptSpacing.detail)
-                    .testTag("chat_composer_images"),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-            ) {
-                draft.images.forEach { img ->
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(BiliScriptRadius.md))
-                            .background(colors.surface2)
-                            .padding(start = BiliScriptSpacing.detail, top = BiliScriptSpacing.detail, bottom = BiliScriptSpacing.detail)
-                            .testTag("chat_composer_image_${img.id}"),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        ChatImageThumbnail(
-                            image = img,
-                            onClick = { onPreviewImage(img) }
-                        )
-                        BiliTouchIconButton(
-                            onClick = {
-                                onDraftChange(draft.copy(images = draft.images.filterNot { it.id == img.id }))
-                            },
-                            contentDescription = "移除图片 ${img.name}",
-                            tint = colors.textSecondary,
-                            modifier = Modifier.testTag("chat_composer_image_remove_${img.id}")
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ms_close),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (draft.attachments.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .biliHorizontalScroll()
-                    .padding(horizontal = BiliScriptSpacing.detail)
-                    .testTag("chat_composer_files"),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-            ) {
-                draft.attachments.forEach { file ->
-                    Row(
-                        modifier = Modifier
-                            .heightIn(min = BiliScriptTouchMin)
-                            .clip(RoundedCornerShape(BiliScriptRadius.md))
-                            .background(colors.surface2)
-                            .testTag("chat_composer_file_${file.id}"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ChatTextAttachmentPill(
-                            attachment = file,
-                            onClick = { onPreviewTextAttachment(file) }
-                        )
-                        BiliTouchIconButton(
-                            onClick = {
-                                onDraftChange(draft.copy(attachments = draft.attachments.filterNot { it.id == file.id }))
-                            },
-                            contentDescription = "移除文件 ${file.name}",
-                            tint = colors.textSecondary,
-                            modifier = Modifier.testTag("chat_composer_file_remove_${file.id}")
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ms_close),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        ChatComposerAttachments(attachments, attachmentPreview)
 
         val empty = editor.text.isEmpty()
         val dictating = voice?.active == true
@@ -438,129 +366,32 @@ internal fun ChatComposerBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
-            // Left circular '+' tools menu anchor
-            Box {
-                val hasActiveTools = draft.images.isNotEmpty() || draft.attachments.isNotEmpty()
-                val toolsEnabled = !busy || compactReader
-                IconControl(
-                    label = "对话工具",
-                    interactive = toolsEnabled,
-                    modifier = Modifier
-                        .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
-                        .clip(CircleShape)
-                        .semantics {
-                            contentDescription = "对话工具"
-                            role = Role.Button
-                            if (!toolsEnabled) stateDescription = "处理中"
-                        }
-                        .clickable(enabled = toolsEnabled, role = Role.Button) {
-                            toolsMenuOpen = true
-                        }
-                        .testTag("chat_tools_button")
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(if (toolsMenuOpen) colors.hoverFill else Color.Transparent)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ms_add),
-                            contentDescription = null,
-                            tint = when {
-                                hasActiveTools -> colors.accent
-                                toolsMenuOpen -> colors.textPrimary
-                                else -> colors.textSecondary
-                            },
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
-
-                ChatFloatingMenu(
-                    expanded = toolsMenuOpen,
-                    onDismissRequest = { toolsMenuOpen = false },
-                    cornerRadius = if (colors.isEditorial) 16.dp else 20.dp,
-                    preferEndAligned = false,
-                    modifier = Modifier.widthIn(min = 196.dp)
-                ) {
+            ChatToolsMenu(
+                actions = attachments,
+                busy = busy,
+                expanded = toolsMenuOpen,
+                onExpandedChange = { toolsMenuOpen = it },
+                enabled = !busy || compactReader
+            ) {
+                if (compactReader) AutoReadMenuItem()
+                if (compactionTarget != null) {
+                    HorizontalDivider(color = colors.border)
                     DropdownMenuItem(
                         leadingIcon = {
                             Icon(
-                                painter = painterResource(R.drawable.ms_image),
+                                painterResource(R.drawable.ms_close_fullscreen),
                                 contentDescription = null,
-                                tint = if (draft.images.isNotEmpty()) colors.accent else colors.textSecondary,
                                 modifier = Modifier.size(18.dp)
                             )
                         },
-                        text = {
-                            Text(
-                                text = if (draft.images.isNotEmpty()) {
-                                    "添加图片 (${draft.images.size}/${ImageWebpCompressor.IMAGE_MAX_COUNT})"
-                                } else {
-                                    "添加图片"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textPrimary
-                            )
-                        },
-                        enabled = draft.images.size < ImageWebpCompressor.IMAGE_MAX_COUNT && !busy,
+                        text = { Text("压缩对话", style = MaterialTheme.typography.bodyMedium) },
+                        enabled = !busy && activeTaskRequestId == null && canCompact && activeModelChoice != null,
                         onClick = {
                             toolsMenuOpen = false
-                            imagePickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            compactingWith = activeModelChoice
                         },
-                        modifier = Modifier.testTag("chat_attach_image_button")
+                        modifier = Modifier.testTag("chat_compact_button")
                     )
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(R.drawable.ms_attach_file),
-                                contentDescription = null,
-                                tint = if (draft.attachments.isNotEmpty()) colors.accent else colors.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        text = {
-                            Text(
-                                text = if (attachmentLoader != null && draft.attachments.isNotEmpty()) {
-                                    "添加文件 (${draft.attachments.size}/${attachmentLoader.maxCount})"
-                                } else {
-                                    "添加文件"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textPrimary
-                            )
-                        },
-                        enabled = attachmentLoader != null && draft.attachments.size < attachmentLoader.maxCount && !busy,
-                        onClick = {
-                            toolsMenuOpen = false
-                            textFileLauncher.launch(arrayOf("text/*", "application/json", "application/xml", "*/*"))
-                        },
-                        modifier = Modifier.testTag("chat_attach_file_button")
-                    )
-                    if (compactReader) AutoReadMenuItem()
-                    if (compactionTarget != null) {
-                        HorizontalDivider(color = colors.border)
-                        DropdownMenuItem(
-                            leadingIcon = {
-                                Icon(
-                                    painterResource(R.drawable.ms_close_fullscreen),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            text = { Text("压缩对话", style = MaterialTheme.typography.bodyMedium) },
-                            enabled = !busy && activeTaskRequestId == null && canCompact && activeModelChoice != null,
-                            onClick = {
-                                toolsMenuOpen = false
-                                compactingWith = activeModelChoice
-                            },
-                            modifier = Modifier.testTag("chat_compact_button")
-                        )
-                    }
                 }
             }
 

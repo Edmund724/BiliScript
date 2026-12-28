@@ -56,9 +56,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
-import com.biliscript.android.model.ChatImageAttachment
+import androidx.compose.ui.graphics.asImageBitmap
+import com.biliscript.mobile.chat.ChatAttachmentPreview
 import com.biliscript.android.model.ChatMessageRecord
-import com.biliscript.android.model.ChatTextAttachment
+import com.biliscript.mobile.chat.ChatUserAttachments
 import com.biliscript.mobile.markdown.isSafeMarkdownUrl
 import com.biliscript.android.ui.navigation.CtrlShortcut
 import com.biliscript.mobile.reader.AsrProgressBar
@@ -144,8 +145,11 @@ internal fun ChatPanel(
     }
 
     var selectedSources by remember { mutableStateOf<ChatSourcesSelection?>(null) }
-    var previewImage by remember { mutableStateOf<ChatImageAttachment?>(null) }
-    var previewTextAttachment by remember { mutableStateOf<ChatTextAttachment?>(null) }
+    val attachmentPreview = remember(conversationKey) {
+        ChatAttachmentPreview { dataUrl, maxEdgePx ->
+            ImageWebpCompressor.decodeDataUrlToBitmap(dataUrl, maxEdgePx)?.asImageBitmap()
+        }
+    }
     var attachmentWarning by remember { mutableStateOf<String?>(null) }
     fun changeDraft(next: ChatComposerDraft) {
         voice?.clearNotices()
@@ -270,12 +274,7 @@ internal fun ChatPanel(
             onDismiss = { selectedSources = null }
         )
     }
-    previewImage?.let { img ->
-        ChatImagePreviewDialog(image = img, onDismiss = { previewImage = null })
-    }
-    previewTextAttachment?.let { file ->
-        ChatTextAttachmentPreviewDialog(attachment = file, onDismiss = { previewTextAttachment = null })
-    }
+    attachmentPreview.Dialogs()
     if (!input.costGuardMessage.isNullOrBlank()) {
         ChatCostGuardDialog(
             message = input.costGuardMessage,
@@ -365,7 +364,7 @@ internal fun ChatPanel(
                                 input.onEditAndResend(message, newText)
                             },
                             attachments = if (message.images.isEmpty() && message.attachments.isEmpty()) null else { maxWidth ->
-                                ChatUserAttachments(message, maxWidth, { previewImage = it }, { previewTextAttachment = it })
+                                ChatUserAttachments(message.id, message.images, message.attachments, maxWidth, attachmentPreview)
                             },
                             onRequestFullSheet = input.onRequestFullSheet
                         )
@@ -477,8 +476,7 @@ internal fun ChatPanel(
             onSend = { steer -> send(steer) },
             onCancelTask = input.onCancelTask,
             onAttachmentError = { msg -> attachmentWarning = msg },
-            onPreviewImage = { previewImage = it },
-            onPreviewTextAttachment = { previewTextAttachment = it },
+            attachmentPreview = attachmentPreview,
             onRequestFullSheet = input.onRequestFullSheet,
             autoFocus = input.autoFocusInput,
             isVideoContext = input.isVideoContext
