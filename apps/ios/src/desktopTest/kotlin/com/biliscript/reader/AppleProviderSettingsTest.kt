@@ -26,6 +26,10 @@ class AppleProviderSettingsTest {
     private val first = speech("a", "device-first")
     private val second = speech("b", "device-second")
     private val speechRecords = SavedModels(listOf(first, second), 1)
+    private val deepSeek = ChatModel(
+        DEEPSEEK_BASE, "chat", "device-reference", false, "deepseek", "DeepSeek", "deepseek", "openai",
+        listOf("chat"), true, true
+    )
 
     private class UploadPrompt(val original: SavedModels) {
         val vault = EditorDevice(original)
@@ -60,7 +64,8 @@ class AppleProviderSettingsTest {
                 AppleProviderForm(
                     state.saved, selection.position, catalog, vault, reader, false, { state.closeEditor(false) },
                     { state.closeEditor(true) }, { true }, { _, _, _ -> error("未获上传或试连授权") },
-                    family = state.family, initialPresetId = selection.presetId, preserveSelection = true
+                    family = state.family, references = state.saved.references, initialPresetId = selection.presetId,
+                    preserveSelection = true
                 )
             }
         }
@@ -193,6 +198,102 @@ class AppleProviderSettingsTest {
                 runOnIdle {
                     assertTrue(page.state.saved.items.isEmpty())
                     assertNull(page.state.saved.current)
+                }
+            }
+        }
+    }
+
+    @Test fun changingTheReservedDeepSeekTypeRequiresAnIndependentServiceAndKey() {
+        DesktopSession { yield() }.use { host ->
+            val original = ChatModel(DEEPSEEK_BASE, "", "", false, "deepseek-asr", "DeepSeek",
+                "deepseek-asr", "deepseek-asr", listOf(""), true, false, false)
+            val page = Page(host.reader, ProviderFamily.ASR, SavedModels(listOf(original), 0, listOf(deepSeek)))
+            runDesktopComposeUiTest(width = 320, height = 650) {
+                setContent { SampleTheme(ReaderThemeMode.LIGHT) { page.Content(host.reader) } }
+                onNodeWithTag("provider_row_asr_deepseek-asr").performScrollTo().performClick()
+                fun selectOpenAi() {
+                    onNodeWithTag("provider_asr_type_picker").performScrollTo().performClick()
+                    onNode(hasText("OpenAI Transcriptions") and hasAnyAncestor(isDialog())).performClick()
+                }
+                selectOpenAi()
+                onNodeWithTag("asr-save-copy").assertIsDisplayed()
+                onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
+                onNodeWithTag("provider_asr_type_picker").assertTextContains("DeepSeek ASR")
+                selectOpenAi()
+                onNodeWithTag("asr-save-copy").performClick()
+                onNodeWithTag("provider_field_id").performScrollTo().assertTextContains("asr-custom")
+                onNodeWithTag("provider_field_base_url").performScrollTo().performTextInput("https://voice.test/v1")
+                onNodeWithTag("provider_save_button").assertIsNotEnabled()
+                onNodeWithTag("model-key").performScrollTo().performTextInput("local-service")
+                onNodeWithTag("provider_save_button").assertIsEnabled().performClick()
+                waitUntil(timeoutMillis = 10_000) { page.updates == 1 }
+                runOnIdle {
+                    assertEquals(2, page.state.saved.items.size)
+                    assertTrue(original.sameService(page.state.saved.current))
+                    val copy = page.state.saved.items.last()
+                    assertEquals("asr-custom", copy.providerId)
+                    assertEquals("openai-transcriptions", copy.recognitionType)
+                    assertTrue(copy.apiKey == "local-service")
+                    assertTrue(copy.supportsTimestamps)
+                }
+            }
+        }
+    }
+
+    @Test fun replacingANewDeepSeekPresetGetsAnUnusedIdAndTheNewCredentialFields() {
+        DesktopSession { yield() }.use { host ->
+            val page = Page(host.reader, ProviderFamily.ASR, SavedModels(emptyList(), -1))
+            runDesktopComposeUiTest(width = 320, height = 650) {
+                setContent { SampleTheme(ReaderThemeMode.DARK) { page.Content(host.reader) } }
+                onNodeWithTag("provider_add_asr").performScrollTo().performClick()
+                onNodeWithText("DeepSeek（无时间戳）").performScrollTo().performClick()
+                onNodeWithTag("provider_asr_type_picker").performScrollTo().performClick()
+                onNode(hasText("腾讯云 ASR") and hasAnyAncestor(isDialog())).performClick()
+                onNodeWithTag("model-tencent-id").performScrollTo().performTextInput("DeviceId")
+                onNodeWithTag("model-key").performScrollTo().performTextInput("new-key")
+                onNodeWithTag("provider_advanced").performScrollTo().performClick()
+                val id = onNodeWithTag("provider_field_id")
+                id.performScrollTo().assertTextContains("tencent-asr").performTextReplacement("deepseek-asr")
+                onNodeWithTag("provider_save_button").assertIsNotEnabled()
+                id.performTextReplacement("tencent-asr")
+                onNodeWithTag("provider_save_button").assertIsEnabled().performClick()
+                waitUntil(timeoutMillis = 10_000) { page.updates == 1 }
+                runOnIdle {
+                    val saved = page.state.saved.items.single()
+                    assertEquals("tencent-asr", saved.providerId)
+                    assertEquals("tencent-asr", saved.recognitionType)
+                    assertEquals(TENCENT_STANDARD, saved.baseUrl)
+                }
+            }
+        }
+    }
+
+    @Test fun incompatibleSavedIdCanStartAnUncredentialedCopyOrRestoreOfficialDeepSeek() {
+        DesktopSession { yield() }.use { host ->
+            val legacy = ChatModel("https://voice.test/v1", "whisper-1", "private", false, "deepseek-asr",
+                "旧平台", "custom", "openai-transcriptions", listOf("whisper-1"), true, true)
+            val page = Page(host.reader, ProviderFamily.ASR, SavedModels(listOf(legacy), 0, listOf(deepSeek)))
+            runDesktopComposeUiTest(width = 320, height = 650) {
+                setContent { SampleTheme(ReaderThemeMode.LIGHT) { page.Content(host.reader) } }
+                val row = onNodeWithTag("provider_row_asr_deepseek-asr")
+                row.performScrollTo().performClick()
+                onNodeWithTag("provider_save_button").assertIsNotEnabled()
+                onNodeWithTag("provider_test_button").performScrollTo().assertIsNotEnabled()
+                onNodeWithTag("asr-resolve-copy").performScrollTo().performClick()
+                onNodeWithTag("provider_field_base_url").performScrollTo().assertTextContains(legacy.baseUrl)
+                onNodeWithTag("provider_save_button").assertIsNotEnabled()
+                onNodeWithTag("model-delete").assertDoesNotExist()
+                onNodeWithTag("provider_editor_back").performClick()
+                row.performScrollTo().performClick()
+                onNodeWithTag("asr-restore-deepseek").performScrollTo().performClick()
+                onNodeWithTag("provider_save_button").assertIsEnabled().performClick()
+                waitUntil(timeoutMillis = 10_000) { page.updates == 1 }
+                runOnIdle {
+                    val restored = page.state.saved.items.single()
+                    assertEquals("deepseek-asr", restored.providerId)
+                    assertEquals("deepseek-asr", restored.recognitionType)
+                    assertEquals(DEEPSEEK_BASE, restored.baseUrl)
+                    assertTrue(restored.apiKey.isEmpty())
                 }
             }
         }

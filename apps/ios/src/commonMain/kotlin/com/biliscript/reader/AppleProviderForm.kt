@@ -12,6 +12,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+private const val DEEPSEEK_ASR = "deepseek-asr"
+
 private fun String.host() = removePrefix("https://").substringBefore('/')
 
 private fun String.invalidAddress() =
@@ -31,7 +33,8 @@ internal fun AppleProviderForm(
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val current = saved.items.getOrNull(index)
+    var position by remember { mutableIntStateOf(index) }
+    val current = saved.items.getOrNull(position)
     val ids = remember(saved) { saved.items.mapTo(mutableSetOf()) { it.providerId } }
     val chat = family == ProviderFamily.AI
     val recognition = family == ProviderFamily.ASR
@@ -49,18 +52,24 @@ internal fun AppleProviderForm(
     var preferred by remember { mutableStateOf(current?.name) }
     val selected = preferred?.takeIf { it in form.models } ?: form.models.firstOrNull()
     val tencent = form.type == "tencent-asr"
-    val deepSeek = form.type == "deepseek-asr"
-    val credentials = remember(form.baseUrl, form.protocol, form.presetId, form.type) { ProviderCredentials(tencent) }
+    val deepSeek = form.type == DEEPSEEK_ASR
+    // 核心的时间戳与凭据迁移判断仍识别保留标识，不能把它沿用到其他接口。
+    val reserved = recognition && form.id.trim() == DEEPSEEK_ASR
+    val conflict = reserved && !deepSeek
+    var pendingCopy by remember { mutableStateOf<ProviderForm?>(null) }
+    val credentials = remember(position, form.baseUrl, form.protocol, form.presetId, form.type) { ProviderCredentials(tencent) }
     val hasKey = current?.apiKey?.isNotEmpty() == true
     val changedAddress = current != null && (seed.baseUrl != form.baseUrl.trim().trimEnd('/') ||
         seed.protocol != form.protocol || seed.type != form.type || seed.presetId != form.presetId)
-    val mayReuse = hasKey && !changedAddress
+    val mayReuse = hasKey && !changedAddress && !conflict
     val deepSeekAvailable = remember(references) { RecognitionSnapshot(null, references).deepSeek != null }
     val keyReady = if (deepSeek) deepSeekAvailable else !form.requiresKey || credentials.complete(mayReuse)
     val modelMissing = if (chat) selected == null else recognition && !deepSeek && form.model.isBlank()
     val idError = when {
         form.id.isBlank() -> "请填写平台标识。"
         form.id.any { it.isWhitespace() || it.isISOControl() } -> "平台标识不能包含空白或控制字符。"
+        conflict && current != null -> "此标识仅适用于 DeepSeek。请在下方另存为新平台，或恢复 DeepSeek。恢复后保存会清除原密钥。"
+        conflict -> "此标识仅适用于 DeepSeek，请填写其他标识。"
         current == null && form.id in ids -> "平台标识重复，请修改后重试。"
         else -> null
     }
@@ -104,11 +113,23 @@ internal fun AppleProviderForm(
     }
     LaunchedEffect(credentials.secret.text, credentials.id.text, credentials.app.text) { clearProbe() }
 
+    fun startNew(draft: ProviderForm) {
+        clearProbe()
+        position = -1
+        seed = draft
+        form = draft
+        preferred = null
+    }
+
+    fun presetFor(type: String) = presets.first {
+        if (type == "openai-transcriptions") it.id == "custom" else it.type == type
+    }
+
     fun launchProbe(list: Boolean, approved: String? = null) {
         finishEditing()
         if (busy) return
         clearProbe(list)
-        val input = form.input(index, selected, credentials.value(), guard, family)
+        val input = form.input(position, selected, credentials.value(), guard, family)
         val model = vault.previewModel(input)
         if (model == null || !model.enabled || !list && modelMissing) {
             val issue = ProviderFailure("无法检测", "请检查平台是否启用、HTTPS 地址、密钥和模型名称。")
@@ -146,7 +167,7 @@ internal fun AppleProviderForm(
         if (!ready) return
         finishEditing()
         val draft = form
-        val input = draft.input(index, selected, credentials.value(), guard, family)
+        val input = draft.input(position, selected, credentials.value(), guard, family)
         val model = vault.previewModel(input)
         if (model == null) {
             saveError = "请检查 HTTPS 地址和密钥，或重新打开设置。"
@@ -158,7 +179,8 @@ internal fun AppleProviderForm(
                 editor.checkProvider(model, family, references)
                 if (draft == form && input.replacementKey == credentials.value() && input.enableCostGuard == guard) {
                     val savedModel = vault.saveModel(
-                        input, updateCostGuard = guard != initialGuard, preserveSelection = preserveSelection
+                        input, updateCostGuard = guard != initialGuard,
+                        preserveSelection = preserveSelection || (index >= 0 && position == -1)
                     )
                     if (savedModel && recognition) onLanguageSaved(language)
                     commit(savedModel)
@@ -195,18 +217,20 @@ internal fun AppleProviderForm(
                     next.type == form.type -> next
                     family == ProviderFamily.SEARCH && form.presetId == "custom" -> next
                     else -> {
-                        val preset = presets.first { if (next.type == "openai-transcriptions") it.id == "custom" else it.type == next.type }
-                        preset.newDraft(ids, family).copy(id = next.id, enabled = next.enabled)
+                        val replacement = presetFor(next.type).newDraft(ids, family).copy(enabled = next.enabled)
+                        when {
+                            recognition && current == null -> replacement
+                            reserved && next.type != DEEPSEEK_ASR -> {
+                                pendingCopy = replacement
+                                form
+                            }
+                            else -> replacement.copy(id = next.id)
+                        }
                     }
                 }
             }
         },
-        onSelectPresetForCreate = {
-            clearProbe()
-            seed = it.newDraft(ids, family)
-            form = seed
-            preferred = null
-        },
+        onSelectPresetForCreate = { startNew(it.newDraft(ids, family)) },
         onTestConnection = { if (chat) launchProbe(false) else confirmProbe = true },
         onFetchRemoteModels = { launchProbe(true) },
         onSave = ::save,
@@ -223,6 +247,20 @@ internal fun AppleProviderForm(
             }
         },
         extraFields = {
+            if (conflict && current != null) {
+                SettingsGroupCard(title = "修复转写平台") {
+                    BiliPrimaryButton("另存为新平台", {
+                        val preset = presets.firstOrNull { it.id == form.presetId && it.type == form.type }
+                            ?: presetFor(form.type)
+                        val draft = preset.newDraft(ids, family)
+                        startNew(draft.copy(name = form.name, baseUrl = form.baseUrl, model = form.model,
+                            enabled = form.enabled, supportsTimestamps = form.supportsTimestamps))
+                    }, Modifier.testTag("asr-resolve-copy"))
+                    BiliSecondaryButton("恢复 DeepSeek", {
+                        form = presetFor(DEEPSEEK_ASR).newDraft(ids, family).copy(id = form.id, enabled = form.enabled)
+                    }, Modifier.testTag("asr-restore-deepseek"))
+                }
+            }
             if (chat && form.models.size > 1) {
                 SettingsGroupCard(title = "模型选择") {
                     SettingsPickerRow(
@@ -244,13 +282,25 @@ internal fun AppleProviderForm(
                 }
             }
             if (current != null) {
-                ModelDeleteButton(current.providerName, !busy) { commit(vault.removeModel(index)) }
+                ModelDeleteButton(current.providerName, !busy) { commit(vault.removeModel(position)) }
             }
         },
         credentials = {
             credentials.Fields(mayReuse, changedAddress && hasKey, !busy)
         }
     )
+    pendingCopy?.let { draft ->
+        BiliConfirmDialog(
+            title = "另存为新平台？",
+            message = "当前标识仅适用于 DeepSeek。将保留原平台和默认选择，请在新平台中填写凭据并保存。",
+            confirmLabel = "另存为新平台", confirmModifier = Modifier.testTag("asr-save-copy"),
+            onConfirm = {
+                pendingCopy = null
+                startNew(draft)
+            },
+            onDismiss = { pendingCopy = null }
+        )
+    }
     if (confirmProbe) {
         BiliConfirmDialog(
             title = if (recognition) "测试语音识别平台？" else "测试搜索平台？",
