@@ -95,6 +95,29 @@ class AppleProviderSettingsTest {
         }
     }
 
+    @Test fun globalGuardCanBeEnabledBeforeAddingAModelAndExplicitlyTurnedOff() {
+        DesktopSession { yield() }.use { host ->
+            val page = Page(host.reader, ProviderFamily.AI, SavedModels(emptyList(), -1))
+            runDesktopComposeUiTest(width = 320, height = 640) {
+                setContent {
+                    SampleTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) { page.Content(host.reader) }
+                }
+                val setting = onNodeWithTag("settings_cost_guard_toggle")
+                setting.performScrollTo().assertIsOff().assertIsEnabled().performClick().assertIsOn()
+                onNodeWithTag("provider_add_ai").performScrollTo().performClick()
+                onNodeWithText("添加 AI 平台").assertIsDisplayed()
+                onNodeWithTag("model-cost-guard").performScrollTo().assertIsOn()
+                onNodeWithTag("provider_editor_back").performClick()
+                setting.performScrollTo().assertIsOn().performClick().assertIsOff()
+                runOnIdle {
+                    assertNull(page.state.saved.current)
+                    assertTrue(page.state.saved.items.isEmpty())
+                    assertEquals(2, page.updates)
+                }
+            }
+        }
+    }
+
     @Test fun automaticRecognitionRequiresAnExplicitSelectionAndEditingDoesNotUploadAudio() {
         DesktopSession { yield() }.use { host ->
             val page = Page(host.reader, ProviderFamily.ASR, speechRecords)

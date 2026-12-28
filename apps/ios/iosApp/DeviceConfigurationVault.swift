@@ -9,7 +9,8 @@ extension AppleBridge: ConfigurationEntry {
 private extension ModelProfiles {
     var snapshot: SavedModels {
         SavedModels(items: items.map(\.model), selected: Int32(selected ?? -1), references: [], search: nil,
-                    chatThinkingLevel: chatThinkingLevel, automaticRecognition: automaticRecognition == true)
+                    chatThinkingLevel: chatThinkingLevel, automaticRecognition: automaticRecognition == true,
+                    enableCostGuard: enableCostGuard == true)
     }
 
     func merging(_ changes: [ModelInput], selecting identifier: String?, account: Account) -> ModelProfiles? {
@@ -105,6 +106,7 @@ private final class DeviceConfigurationVault: NSObject, ConfigurationVault {
               let preferences = snapshot.preferences.plan(update.preferences)
         else { return "部分配置无效，请检查配置来源后重试。" }
         if update.updateThinking { chat.chatThinkingLevel = update.thinkingLevel }
+        if update.enableCostGuard { chat.enableCostGuard = true }
 
         func write(_ account: ModelProfiles.Account, _ original: ModelProfiles, _ next: ModelProfiles) -> ConfigurationWrite {
             ConfigurationWrite(prior: Optional(original), next: Optional(next), read: { ModelProfiles.load(account) }) {

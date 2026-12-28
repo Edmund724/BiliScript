@@ -64,7 +64,7 @@ internal data class SubtitlePreferences(
         val row = saved?.items?.singleOrNull { it.providerId == providerId } ?: return null
         if (!row.enabled || model.isBlank() || model !in row.models || row.requiresKey && row.apiKey.isBlank() ||
             binding != row.translationProfile.binding) return null
-        return row.subtitleModel(model)
+        return row.subtitleModel(model, saved.enableCostGuard)
     }
 }
 

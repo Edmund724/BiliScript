@@ -28,9 +28,10 @@ class ChatModel(
         private set
 
     internal fun withPreferences(
-        snapshot: SearchSnapshot, level: String? = thinkingLevel, providers: JsonArray = menuProviders
+        snapshot: SearchSnapshot, level: String? = thinkingLevel, providers: JsonArray = menuProviders,
+        costGuard: Boolean = enableCostGuard
     ) = ChatModel(
-        baseUrl, name, apiKey, enableCostGuard, providerId, providerName, presetId, protocol,
+        baseUrl, name, apiKey, costGuard, providerId, providerName, presetId, protocol,
         models, enabled, requiresKey, supportsTimestamps
     ).also {
         it.search = snapshot
@@ -38,14 +39,14 @@ class ChatModel(
         it.menuProviders = providers
     }
 
-    internal fun subtitleModel(model: String) = ChatModel(
-        baseUrl, model, apiKey, enableCostGuard, providerId, providerName, presetId, protocol,
+    internal fun subtitleModel(model: String, costGuard: Boolean = enableCostGuard) = ChatModel(
+        baseUrl, model, apiKey, costGuard, providerId, providerName, presetId, protocol,
         listOf(model), enabled, requiresKey
     ).also { it.forSubtitles = true }
 
-    internal fun sameAuthority(current: ChatModel) =
+    internal fun sameAuthority(current: ChatModel, costGuard: Boolean = current.enableCostGuard) =
         baseUrl == current.baseUrl && apiKey == current.apiKey &&
-            enableCostGuard == current.enableCostGuard && providerId == current.providerId &&
+            enableCostGuard == costGuard && providerId == current.providerId &&
             presetId == current.presetId && protocol == current.protocol && enabled == current.enabled &&
             requiresKey == current.requiresKey && forSubtitles == current.forSubtitles
 
