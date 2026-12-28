@@ -29,7 +29,7 @@ internal fun GeneralConversations.ChatPanel(
     val setup: (@Composable () -> Unit)? = if (reader.configured) null else {
         { AiSetupPrompt(onOpenSettings = onModels, actionModifier = Modifier.testTag("setup-chat")) }
     }
-    CompositionLocalProvider(LocalWidgetHost provides remember(reader, sendAnki) { ReaderWidgets(reader, sendAnki) }) {
+    CompositionLocalProvider(LocalWidgetHost provides rememberReaderWidgets(reader, sendAnki)) {
         MobileChat(
             turns = chat.turns,
             busy = chat.busy,
