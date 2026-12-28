@@ -58,9 +58,12 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
-    private func capture(_ name: String, wide: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+    private func capture(
+        _ name: String, wide: Bool = false, snapshot: XCUIScreenshot? = nil,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
         // 横屏时按应用边界截取可能沿用旋转前的宽度，导致右侧栏变黑。
-        let screenshot = wide ? XCUIScreen.main.screenshot() : app.screenshot()
+        let screenshot = wide ? XCUIScreen.main.screenshot() : (snapshot ?? app.screenshot())
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -885,6 +888,143 @@ final class ReaderTests: XCTestCase {
         capture("全屏查看流程图")
         close.tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+    }
+
+    private func matchesAppearance(_ image: CGImage, dark: Bool, editorial: Bool) -> Bool {
+        // 去掉上下系统区域。用主体亮度判断明暗，跳过中性色，再看强调色偏蓝还是偏橙。
+        var pixels = [UInt8](repeating: 0, count: 128 * 192 * 4)
+        let drawn = pixels.withUnsafeMutableBytes { data -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB), let context = CGContext(
+                data: data.baseAddress, width: 128, height: 192, bitsPerComponent: 8, bytesPerRow: 128 * 4,
+                space: space, bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+            ) else { return false }
+            context.interpolationQuality = .none
+            context.draw(image, in: CGRect(x: 0, y: -24, width: 128, height: 240))
+            return true
+        }
+        guard drawn else { return false }
+        var green = 0
+        var accent = 0
+        for offset in stride(from: 0, to: pixels.count, by: 4) {
+            green += Int(pixels[offset + 1])
+            let delta = Int(pixels[offset]) - Int(pixels[offset + 2])
+            if abs(delta) > 48 { accent += delta }
+        }
+        return (green < 128 * 192 * 128) == dark && (editorial ? accent > 0 : accent < 0)
+    }
+
+    @MainActor
+    private func captureAppearance(_ name: String, dark: Bool, editorial: Bool) {
+        // UIKit 的选中态可能先于 Compose 画面更新。附件保留实际参与判定的那一帧。
+        var frame: XCUIScreenshot?
+        func rendered() -> Bool {
+            frame = app.screenshot()
+            guard let image = frame?.image.cgImage else { return false }
+            return matchesAppearance(image, dark: dark, editorial: editorial)
+        }
+        let check = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in rendered() }, object: app)
+        let result = XCTWaiter.wait(for: [check], timeout: 8)
+        capture(name, snapshot: frame)
+        XCTAssertEqual(result, .completed, "截图「\(name)」的明暗或强调色不符。")
+    }
+
+    @MainActor
+    private func launchAppearance() {
+        app.launch()
+        element("appearance-settings").tap()
+        element("settings_entry_appearance").tap()
+        _ = element("settings_font_scale_value")
+    }
+
+    @MainActor
+    private func labeledElement(_ label: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    @MainActor
+    private func selectedAppearance(_ labels: [String]) throws -> String {
+        let choices = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", labels as NSArray))
+        return try XCTUnwrap(choices.allElementsBoundByIndex.first { $0.isSelected }?.label)
+    }
+
+    @MainActor
+    private func chooseAppearance(_ label: String) {
+        let option = labeledElement(label)
+        XCTAssertTrue(option.wait(for: \.isHittable, toEqual: true, timeout: 8), label)
+        option.tap()
+        XCTAssertTrue(option.wait(for: \.isSelected, toEqual: true, timeout: 8), label)
+    }
+
+    @MainActor
+    private func closeAppearance() {
+        let entry = lookup("settings_entry_appearance")
+        let hasSidebar = entry.exists
+        let back = element("settings_back_button")
+        back.tap()
+        if !hasSidebar {
+            XCTAssertTrue(entry.waitForExistence(timeout: 8))
+            back.tap()
+        }
+        XCTAssertTrue(back.waitForNonExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func restoreAppearance(mode: String, palette: String) {
+        if !lookup("settings_font_scale_value").exists { launchAppearance() }
+        let reset = lookup("settings_font_scale_reset")
+        if reset.exists { reset.tap() }
+        XCTAssertTrue(element("settings_font_scale_value").wait(for: \.label, toEqual: "100%", timeout: 8))
+        chooseAppearance(palette)
+        chooseAppearance(mode)
+    }
+
+    @MainActor
+    func testAppearancePersistsAcrossPagesAndRelaunch() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("只在模拟器中更改外观偏好")
+        #else
+        app.launchEnvironment["BILISCRIPT_TEST_PROFILE"] = UUID().uuidString
+        app.launchArguments = ["-OfflineSample", "-GeneralChat"]
+        launchAppearance()
+        let scale = element("settings_font_scale_value")
+        try XCTSkipUnless(scale.label == "100%", "保留模拟器已设置的阅读字号")
+        let mode = try selectedAppearance(["跟随系统", "系统", "浅色", "深色"])
+        let palette = try selectedAppearance(["蓝雾玻璃", "数字刊物"])
+        addTeardownBlock { @MainActor in self.restoreAppearance(mode: mode, palette: palette) }
+
+        chooseAppearance("蓝雾玻璃")
+        chooseAppearance("深色")
+        captureAppearance("外观-蓝雾玻璃-深色", dark: true, editorial: false)
+        chooseAppearance("浅色")
+        captureAppearance("外观-蓝雾玻璃-浅色", dark: false, editorial: false)
+        chooseAppearance("数字刊物")
+        captureAppearance("外观-数字刊物-浅色", dark: false, editorial: true)
+        chooseAppearance("深色")
+        captureAppearance("外观-数字刊物-深色", dark: true, editorial: true)
+
+        let slider = reachableAction("settings_font_scale_slider")
+        let preview = element("settings_font_scale_preview")
+        let originalHeight = preview.frame.height
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+        XCTAssertTrue(scale.wait(for: \.label, toEqual: "130%", timeout: 8))
+        XCTAssertGreaterThan(preview.frame.height, originalHeight)
+        closeAppearance()
+        let sample = labeledElement("打开离线双语样本")
+        XCTAssertTrue(sample.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        sample.tap()
+        _ = element("subtitle_cue_body_1")
+        captureAppearance("离线字幕-数字刊物-深色-130%", dark: true, editorial: true)
+        element("reader-actions").tap()
+        element("font-menu").tap()
+        XCTAssertEqual(element("font-value").label, "130%")
+
+        app.terminate()
+        launchAppearance()
+        XCTAssertTrue(labeledElement("深色").isSelected)
+        XCTAssertTrue(labeledElement("数字刊物").isSelected)
+        XCTAssertEqual(element("settings_font_scale_value").label, "130%")
+        captureAppearance("重启外观-数字刊物-深色-130%", dark: true, editorial: true)
+        #endif
     }
 
     @MainActor
