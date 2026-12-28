@@ -53,9 +53,8 @@ private class QueuePage {
             if (!busy) queue.next()?.let { first -> sent.addAll(queue.takeNext(first).map { it.draft }) }
         }
         MobileChat(
-            turns, busy, draft.text, null, conversation,
-            onDraft = { draft = draft.copy(text = it) },
-            quote = draft.quote, onQuoteChange = { draft = draft.copy(quote = it) },
+            turns, busy, draft, null, conversation,
+            onDraft = { draft = it },
             onSubmit = { sent += draft.copy(text = it); draft = draft.cleared() },
             onEdit = { row, text -> edited = Triple(row, 0, text) },
             onStop = { queue.pause(); busy = false },

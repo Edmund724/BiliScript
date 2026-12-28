@@ -58,18 +58,24 @@ internal class GeneralConversations(
         private set
     private var lookup: Job? = null
 
-    fun refresh(query: String) {
+    suspend fun refresh(query: String) = coroutineScope {
         lookup?.cancel()
+        val search = coroutineContext.job
+        lookup = search
         listing = true
-        lookup = scope.launch {
-            try {
-                history = reader.generalConversations(query)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                error = "无法读取本机对话，请重新打开历史记录。"
-            } finally {
-                if (isActive) listing = false
+        try {
+            val rows = reader.generalConversations(query)
+            ensureActive()
+            history = rows
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ensureActive()
+            error = "无法读取本机对话，请重新打开历史记录。"
+        } finally {
+            if (lookup === search) {
+                lookup = null
+                listing = false
             }
         }
     }
@@ -124,6 +130,7 @@ internal class GeneralConversations(
 
     private fun forget(ids: Set<String>) {
         lookup?.cancel()
+        lookup = null
         listing = false
         history = history.filterNot { it.id in ids }
         for (id in ids) {

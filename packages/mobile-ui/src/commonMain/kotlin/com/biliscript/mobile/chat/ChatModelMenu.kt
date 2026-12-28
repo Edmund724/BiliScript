@@ -83,6 +83,11 @@ internal data class ChatModelChoice(
     val shortLabel: String get() = provider.modelLabel(model)
 }
 
+internal fun resolveModelChoices(providers: List<ProviderItem>): List<ChatModelChoice> =
+    providers.filter { it.chatAvailable }.flatMap { provider ->
+        provider.models.map { ChatModelChoice(provider, it) }
+    }
+
 internal val LocalChatFollowUpControls = staticCompositionLocalOf { false }
 
 @Composable

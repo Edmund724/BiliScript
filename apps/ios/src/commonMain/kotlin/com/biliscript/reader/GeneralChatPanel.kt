@@ -29,16 +29,15 @@ internal fun GeneralConversations.ChatPanel(
     val setup: (@Composable () -> Unit)? = if (reader.configured) null else {
         { AiSetupPrompt(onOpenSettings = onModels, actionModifier = Modifier.testTag("setup-chat")) }
     }
-    CompositionLocalProvider(LocalWidgetHost provides remember(reader, sendAnki) { ReaderWidgets(reader, sendAnki) }) {
+    CompositionLocalProvider(LocalWidgetHost provides rememberReaderWidgets(reader, sendAnki)) {
         MobileChat(
             turns = chat.turns,
+            libraryAvailable = !reader.sample,
             busy = chat.busy,
-            draft = chat.draft,
+            draft = chat.input,
             error = error ?: chat.attachmentError ?: chat.error,
             conversationKey = chat.id,
-            onDraft = { chat.draft = it },
-            quote = chat.quote,
-            onQuoteChange = { chat.quote = it },
+            onDraft = { chat.input = it },
             onSubmit = chat::ask,
             onEdit = { row, text -> chat.resend(row, text) },
             onStop = chat::stop,

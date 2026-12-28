@@ -80,7 +80,7 @@ internal fun ModelSettings(
     val stale = "平台设置已更改或钥匙串不可用，请解锁设备并重新打开设置。"
     val index = editing
     if (saved != null && index != null) {
-        AppleProviderDialog(saved, index, vault, family, onSaved = {
+        AppleProviderDialog(saved, index, vault, family, preserveSelection = false, onSaved = {
             if (!uploading) onSaved(it) else {
                 records = vault.readModels()
                 editing = null
@@ -130,7 +130,7 @@ internal fun ModelSettings(
 @Composable
 internal fun AppleProviderDialog(
     saved: SavedModels, index: Int, vault: ModelVault, family: ProviderFamily, initialPresetId: String = "custom",
-    onSaved: (ChatModel?) -> Unit, onClose: () -> Unit
+    preserveSelection: Boolean, onSaved: (ChatModel?) -> Unit, onClose: () -> Unit
 ) {
     var editor by remember { mutableStateOf<Pair<CoreReader, ModelCatalog>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -168,7 +168,8 @@ internal fun AppleProviderDialog(
         }
         return
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val exitRequested = remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = { exitRequested.value = true }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val uri = LocalUriHandler.current
         var editing by remember { mutableStateOf(false) }
         Box(
@@ -193,7 +194,7 @@ internal fun AppleProviderDialog(
                 references = saved.references,
                 recognitionLanguage = NSUserDefaults.standardUserDefaults.stringForKey(ASR_LANGUAGE) ?: "auto",
                 onLanguageSaved = { NSUserDefaults.standardUserDefaults.setObject(it, forKey = ASR_LANGUAGE) },
-                initialPresetId = initialPresetId
+                initialPresetId = initialPresetId, preserveSelection = preserveSelection, exitRequested = exitRequested
             )
         }
     }

@@ -31,7 +31,7 @@ internal abstract class ConversationState(
 ) {
     private val video get() = ordinaryId == null
     private val rows = mutableStateListOf<StoredTurn>().apply { addAll(initial.rows) }
-    val turns = TurnHistory(rows, initial.summaryAnchor)
+    val turns = TurnHistory(rows, initial.context)
     var input by mutableStateOf(ChatComposerDraft())
     var draft: String
         get() = input.text
@@ -54,7 +54,8 @@ internal abstract class ConversationState(
     var compacting by mutableStateOf(false)
         private set
     open val generating get() = busy || compacting
-    private var reply: Job? = null
+    var reply: Job? = null
+        private set
     private var stopping = false
     var queue = ConversationQueue()
         private set
@@ -84,7 +85,7 @@ internal abstract class ConversationState(
         } while (current !== reply)
     }
 
-    private fun snapshot() = TurnHistory(rows.toList(), turns.summaryAnchor)
+    private fun snapshot() = TurnHistory(rows.toList(), turns.context)
 
     fun compaction(notify: (String) -> Unit) = ChatCompactionActions(
         compacting = compacting,
@@ -113,8 +114,9 @@ internal abstract class ConversationState(
                 val anchor = reader.compact(ordinaryId, snapshot())
                 if (anchor != null) {
                     if (video) {
-                        save(TurnHistory(rows.toList(), anchor))
-                        turns.summaryAnchor = anchor
+                        val compressed = turns.context.copy(summaryAnchor = anchor)
+                        save(TurnHistory(rows.toList(), compressed))
+                        turns.context = compressed
                     }
                     notify("对话已压缩，原始记录已保留")
                 } else if (!stopping) notify("本次未压缩对话，原始记录已保留")
@@ -189,7 +191,7 @@ internal abstract class ConversationState(
         val replacing = row < turns.size
         if (replacing) rows.removeRange(row, rows.size)
         val previous = snapshot()
-        if (replacing) turns.summaryAnchor = null
+        if (replacing) turns.context = turns.context.copy(summaryAnchor = null)
         val target = reader.followUpTarget(turn.seconds)
         val additions = turn.followUpQuestions.map { followUpMessage(it) }
         rows.add(StoredTurn(turn, additions))
@@ -229,7 +231,7 @@ internal abstract class ConversationState(
             var completed = false
             try {
                 // 先保存裁剪后的提问，重发途中退出应用时可从这条记录重试。
-                if (replacing) save(TurnHistory(previous.rows + StoredTurn(turn.copy(stopped = true), additions)))
+                if (replacing) save(TurnHistory(previous.rows + StoredTurn(turn.copy(stopped = true), additions), turns.context))
                 if (!stopping) completed = send(previous, { tools.addAll(it) }, steers) { events.trySend(it) }
             } catch (e: CancellationException) {
                 throw e
@@ -255,7 +257,7 @@ internal abstract class ConversationState(
                     stream.replace(null)
                     var advance = false
                     try {
-                        if (completed) turns.summaryAnchor = previous.summaryAnchor
+                        if (completed) turns.context = previous.context
                         save(snapshot())
                         if (completed && !stopping && !result.stopped && result.answer.isNotBlank()) {
                             completedReplies.tryEmit(row to result)

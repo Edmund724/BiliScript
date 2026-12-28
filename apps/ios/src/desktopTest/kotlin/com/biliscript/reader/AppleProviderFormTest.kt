@@ -1,9 +1,11 @@
 package com.biliscript.reader
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.biliscript.mobile.sample.SampleTheme
+import com.biliscript.mobile.settings.ProviderFamily
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import kotlinx.coroutines.runBlocking
@@ -13,7 +15,7 @@ import javax.imageio.ImageIO
 import org.junit.Assert.*
 import org.junit.Test
 
-internal class EditorDevice(var saved: SavedModels) : ModelVault {
+internal class EditorDevice(var saved: SavedModels, private val transcription: Boolean = false) : ModelVault {
     var deletions = 0
     override fun readModels() = saved
     override fun previewModel(input: ModelInput): ChatModel {
@@ -22,17 +24,27 @@ internal class EditorDevice(var saved: SavedModels) : ModelVault {
                 it.protocol == input.wireProtocol && it.presetId == input.presetId
         }
         return ChatModel(
-            input.endpoint, input.name, input.replacementKey.ifEmpty { original?.apiKey.orEmpty() },
+            input.endpoint, input.name, if (input.clearSavedKey) "" else input.replacementKey.ifEmpty { original?.apiKey.orEmpty() },
             input.enableCostGuard, input.providerId, input.providerName, input.presetId, input.wireProtocol,
             input.models, input.enabled, input.requiresKey, input.supportsTimestamps
         )
     }
-    override fun saveModel(input: ModelInput, updateCostGuard: Boolean): Boolean {
+    override fun saveModel(input: ModelInput, updateCostGuard: Boolean, preserveSelection: Boolean): Boolean {
         val rows = saved.items.toMutableList()
+        if (input.clearSavedKey) {
+            val row = rows.getOrNull(input.position) ?: return false
+            if (!input.canClearKey(row, transcription)) return false
+        }
         val next = previewModel(input)
         val index = if (input.position == -1) rows.size else input.position
         if (index == rows.size) rows.add(next) else rows[index] = next
-        saved = SavedModels(rows, index, saved.references, saved.search, saved.chatThinkingLevel,
+        val selected = when {
+            preserveSelection && saved.current != null && index != saved.selected -> saved.selected
+            next.enabled -> index
+            index == saved.selected -> -1
+            else -> saved.selected
+        }
+        saved = SavedModels(rows, selected, saved.references, saved.search, saved.chatThinkingLevel,
             saved.automaticRecognition, if (updateCostGuard) input.enableCostGuard else saved.enableCostGuard)
         return true
     }
@@ -68,10 +80,10 @@ internal class EditorDevice(var saved: SavedModels) : ModelVault {
         return true
     }
     override fun removeModel(position: Int): Boolean {
-        require(position == saved.selected)
         val rows = saved.items.toMutableList()
         rows.removeAt(position)
-        saved = SavedModels(rows, -1, saved.references, saved.search, saved.chatThinkingLevel,
+        val selected = rows.indexOfFirst { it.providerId == saved.current?.providerId }
+        saved = SavedModels(rows, selected, saved.references, saved.search, saved.chatThinkingLevel,
             saved.automaticRecognition, saved.enableCostGuard)
         deletions++
         return true
@@ -80,6 +92,67 @@ internal class EditorDevice(var saved: SavedModels) : ModelVault {
 
 @OptIn(ExperimentalTestApi::class)
 class AppleProviderFormTest {
+    @Test fun backAndCancelAskBeforeDiscardAndContinueKeepsTheDraft() {
+        DesktopSession { yield() }.use { host ->
+            val catalog = runBlocking { host.reader.readModelCatalog() }
+            val original = ChatModel("https://provider.test/v1", "original", "local-key")
+            val vault = EditorDevice(SavedModels(listOf(original), 0))
+            val dismiss = mutableStateOf(false)
+            var closes = 0
+            runDesktopComposeUiTest(width = 320, height = 620) {
+                setContent {
+                    SampleTheme(ReaderThemeMode.LIGHT) {
+                        AppleProviderForm(vault.saved, 0, catalog, vault, host.reader, false, { closes++ },
+                            { error("放弃编辑不能保存") }, { true }, { _, _, _ -> error("没有发起试连") },
+                            exitRequested = dismiss)
+                    }
+                }
+                val name = onNodeWithTag("provider_field_name")
+                name.performScrollTo().performTextReplacement("未保存的名称")
+                onNodeWithTag("model-key").performScrollTo().performTextInput("replacement")
+                onNodeWithTag("provider_editor_back").performClick()
+                onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
+                onNodeWithText("继续编辑").performClick()
+                name.performScrollTo().assertTextContains("未保存的名称")
+                name.performTextReplacement(original.providerName)
+                runOnIdle { dismiss.value = true }
+                onNodeWithText("继续编辑").performClick()
+                onNodeWithText("取消").performClick()
+                onNodeWithText("放弃修改").assertIsDisplayed().performClick()
+                runOnIdle {
+                    assertEquals(1, closes)
+                    assertTrue(original.sameService(vault.saved.current))
+                }
+            }
+        }
+    }
+
+    @Test fun changingOnlyTheRecognitionLanguageIsAnUnsavedEdit() {
+        DesktopSession { yield() }.use { host ->
+            val catalog = runBlocking { host.reader.readModelCatalog(ProviderFamily.ASR) }
+            val vault = EditorDevice(SavedModels(emptyList(), -1))
+            var closes = 0
+            runDesktopComposeUiTest(width = 320, height = 620) {
+                setContent {
+                    SampleTheme(ReaderThemeMode.DARK) {
+                        AppleProviderForm(vault.saved, -1, catalog, vault, host.reader, false, { closes++ },
+                            {}, { true }, { _, _, _ -> error("没有发起试连") }, family = ProviderFamily.ASR)
+                    }
+                }
+                val languages = onNodeWithTag("settings_asr_language_segment")
+                languages.performScrollTo()
+                onNodeWithText("English").performClick()
+                onNodeWithTag("provider_editor_back").performClick()
+                onNodeWithText("继续编辑").performClick()
+                runOnIdle { assertEquals(0, closes) }
+                languages.performScrollTo()
+                onNodeWithText("自动").performClick()
+                onNodeWithTag("provider_editor_back").performClick()
+                runOnIdle { assertEquals(1, closes) }
+            }
+        }
+    }
+
     @Test fun workerCatalogDecodesRealPresetsDefaultsAndProviderValidation() = runBlocking {
         DesktopSession { yield() }.use { host ->
             val catalog = host.reader.readModelCatalog()

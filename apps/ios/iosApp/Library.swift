@@ -397,7 +397,8 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
                 guard messages > 0 else { return }
                 func text(_ column: Int32) -> String { String(cString: sqlite3_column_text(statement, column)) }
                 rows.append(VideoConversation(clip: text(0), track: text(1), preview: text(2),
-                                              updated: sqlite3_column_double(statement, 3), messageCount: messages))
+                                              updated: sqlite3_column_double(statement, 3), messageCount: messages,
+                                              matchedQuery: nil))
             }
             return rows
         } catch {
@@ -409,7 +410,7 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
         do {
             return try value("""
                 UPDATE notes SET preview='',
-                    body=json_set(json_remove(body,'$.summaryAnchor'),
+                    body=json_set(json_remove(body,'$.summaryAnchor','$.transcriptMode','$.danmakuDigest'),
                                   '$.turns',json('[]'),'$.conversationEpoch',?)\(invalidateMessageCount)
                 WHERE clip=? AND track=? AND json_type(body,'$.turns')='array'
                     AND json_array_length(body,'$.turns')>0 AND json_type(body,'$.marks')='array'

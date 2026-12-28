@@ -1,12 +1,67 @@
 package com.biliscript.reader
 
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.settings.*
 import com.biliscript.mobile.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliSecondaryButton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
-internal class ProviderEditorTarget(val position: Int, val presetId: String)
+internal class AppleProviderEdit(
+    val target: ProviderEditorTarget, val position: Int, val presetId: String,
+    val saved: SavedModels, val vault: ModelVault, val close: (Boolean) -> Unit
+)
+
+// 设置页会在单栏和双栏之间重建详情。编辑器与原账户快照只在本次设置会话中存活。
+@Stable
+internal class ProviderPages {
+    val ai = mutableStateOf<ProviderPanelState?>(null)
+    val recognition = mutableStateOf<ProviderPanelState?>(null)
+    val search = mutableStateOf<SearchPanelState?>(null)
+    val editor get() = ai.value?.editor ?: recognition.value?.editor ?: search.value?.editor
+}
+
+@Composable
+internal fun <T : ProviderPanelState> ProviderDirectory(
+    page: MutableState<T?>, load: suspend () -> T, content: @Composable (T) -> Unit
+) {
+    var attempt by remember(page) { mutableIntStateOf(0) }
+    var failed by remember(page) { mutableStateOf(false) }
+    DisposableEffect(page) {
+        onDispose {
+            if (page.value?.editor == null) page.value = null
+        }
+    }
+    LaunchedEffect(page, attempt) {
+        if (page.value != null) return@LaunchedEffect
+        failed = false
+        try {
+            val loaded = load()
+            currentCoroutineContext().ensureActive()
+            page.value = loaded
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    val state = page.value
+    if (state == null) {
+        if (failed) {
+            Text("无法读取平台配置，请解锁设备后重试。", color = BiliScriptTheme.colors.danger)
+            BiliSecondaryButton("重试", { attempt++ })
+        } else CircularProgressIndicator()
+        return
+    }
+    content(state)
+    state.error?.let { Text(it, color = BiliScriptTheme.colors.danger) }
+}
 
 @Stable
 internal open class ProviderPanelState(
@@ -17,35 +72,25 @@ internal open class ProviderPanelState(
     val options = catalog.options
     var saved by mutableStateOf(initial)
         private set
-    var editor by mutableStateOf<ProviderEditorTarget?>(null)
+    var editor by mutableStateOf<AppleProviderEdit?>(null)
         private set
     var error by mutableStateOf<String?>(null)
         private set
     val providers by derivedStateOf {
         saved.items.map { service ->
-            val type = when (family) {
-                ProviderFamily.AI -> null
-                ProviderFamily.SEARCH -> service.protocol
-                ProviderFamily.ASR -> service.recognitionType
-            }
-            val hasKey = if (type == "deepseek-asr") RecognitionSnapshot(service, saved.references).deepSeek != null
-                else service.apiKey.isNotEmpty()
-            ProviderItem(
-                id = service.providerId, name = service.providerName, baseUrl = service.baseUrl,
-                presetId = service.presetId, type = type, enabled = service.enabled,
-                requiresKey = service.requiresKey, hasSavedKey = hasKey, protocol = service.protocol,
-                model = service.name, models = service.models, supportsTimestamps = service.supportsTimestamps
-            )
+            if (family == ProviderFamily.ASR && service.recognitionType == "deepseek-asr") {
+                service.providerItem(family, hasKey = RecognitionSnapshot(service, saved.references).deepSeek != null)
+            } else service.providerItem(family)
         }
     }
     val actions = ProviderActions(
         providerHost = { it.removePrefix("https://").substringBefore('/') },
         onToggleEnabled = { _, item, enabled ->
-            if (enabled && (item.requiresKey || item.type == "deepseek-asr") && !item.hasSavedKey) edit(item.id)
-            else refresh(vault.setModelEnabled(item.id, enabled))
+            if (enabled && (item.requiresKey || item.type == "deepseek-asr") && !item.hasSavedKey) {
+                openEditor(ProviderEditorTarget.Existing(family, item.id))
+            } else refresh(vault.setModelEnabled(item.id, enabled))
         },
-        onEditProvider = { _, id -> edit(id) },
-        onAddFromPreset = { _, id -> editor = ProviderEditorTarget(-1, id) },
+        onOpenEditor = ::openEditor,
         onDeleteProvider = { _, item ->
             val index = position(item.id)
             refresh(index >= 0 && vault.removeModel(index))
@@ -54,13 +99,19 @@ internal open class ProviderPanelState(
 
     private fun position(id: String) = saved.items.indexOfFirst { it.providerId == id }
 
-    private fun edit(id: String) {
-        val index = position(id)
-        val row = saved.items.getOrNull(index) ?: return refresh(false)
-        editor = ProviderEditorTarget(index, row.presetId)
+    private fun openEditor(target: ProviderEditorTarget) {
+        check(target.family == family)
+        editor = when (target) {
+            is ProviderEditorTarget.Existing -> {
+                val index = position(target.providerId)
+                val row = saved.items.getOrNull(index) ?: return refresh(false)
+                AppleProviderEdit(target, index, row.presetId, saved, vault, ::closeEditor)
+            }
+            is ProviderEditorTarget.New -> AppleProviderEdit(target, -1, target.presetId, saved, vault, ::closeEditor)
+        }
     }
 
-    fun closeEditor(committed: Boolean) {
+    private fun closeEditor(committed: Boolean) {
         editor = null
         if (committed) refresh(true)
     }

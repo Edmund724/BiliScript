@@ -1,20 +1,18 @@
 package com.biliscript.reader
 
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import com.biliscript.mobile.settings.ProviderFamily
-import com.biliscript.mobile.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.BiliSecondaryButton
 import kotlinx.coroutines.*
 import platform.Foundation.NSUserDefaults
 
 @Composable
-internal fun AppleProviderSettings(entry: VideoEntry, family: ProviderFamily, onChanged: () -> Unit) {
+internal fun AppleProviderSettings(
+    entry: VideoEntry, family: ProviderFamily, page: MutableState<ProviderPanelState?>, onChanged: () -> Unit
+) {
     require(family != ProviderFamily.SEARCH)
     val vault = remember(entry, family) { entry.models(family == ProviderFamily.ASR) }
     val changed by rememberUpdatedState(onChanged)
-    AppleProviderDirectory(vault, family, load = { reader ->
+    AppleProviderDirectory(page, load = { reader ->
         val catalog = reader.readModelCatalog(family)
         ProviderPanelState(family, vault, checkNotNull(vault.readModels()), catalog) { changed() }
     }) { state ->
@@ -33,22 +31,14 @@ internal fun AppleProviderSettings(entry: VideoEntry, family: ProviderFamily, on
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 @Composable
 internal fun <T : ProviderPanelState> AppleProviderDirectory(
-    vault: ModelVault, family: ProviderFamily, load: suspend (CoreReader) -> T, content: @Composable (T) -> Unit
+    page: MutableState<T?>, load: suspend (CoreReader) -> T, content: @Composable (T) -> Unit
 ) {
-    var panel by remember(vault, family) { mutableStateOf<T?>(null) }
-    var attempt by remember { mutableIntStateOf(0) }
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(vault, family, attempt) {
-        failed = false
+    ProviderDirectory(page, load = {
         val thread = newSingleThreadContext("BiliScript-ProviderSettings")
         val source = PublicVideo()
         val reader = CoreReader(thread, source, ::installAppleBindings)
         try {
-            panel = load(reader)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            failed = true
+            load(reader)
         } finally {
             source.close()
             try {
@@ -57,19 +47,5 @@ internal fun <T : ProviderPanelState> AppleProviderDirectory(
                 thread.close()
             }
         }
-    }
-    val state = panel
-    if (state == null) {
-        if (failed) {
-            Text("无法读取平台配置，请解锁设备后重试。", color = BiliScriptTheme.colors.danger)
-            BiliSecondaryButton("重试", { attempt++ })
-        } else CircularProgressIndicator()
-        return
-    }
-    content(state)
-    state.error?.let { Text(it, color = BiliScriptTheme.colors.danger) }
-    state.editor?.let { selection ->
-        AppleProviderDialog(state.saved, selection.position, vault, family, selection.presetId,
-            onSaved = { state.closeEditor(true) }, onClose = { state.closeEditor(false) })
-    }
+    }, content = content)
 }

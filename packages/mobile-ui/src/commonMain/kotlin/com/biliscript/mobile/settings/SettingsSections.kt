@@ -101,17 +101,24 @@ internal data class SettingsSectionStatuses(
 internal fun formatCacheLimitMb(mb: Int): String =
     if (mb >= 1024 && mb % 1024 == 0) "${mb / 1024} GB" else "$mb MB"
 
-internal fun deriveSettingsSectionStatuses(
-    aiProviders: List<ProviderItem>,
-    asrProviders: List<ProviderItem>,
-    versionName: String = ""
+internal inline fun <T> deriveSettingsSectionStatuses(
+    aiProviders: List<T>?,
+    asrProviders: List<T>?,
+    versionName: String,
+    unavailable: String = "暂不可用",
+    enabled: (T) -> Boolean
 ): SettingsSectionStatuses {
     val aiStatus = when {
+        aiProviders == null -> unavailable
         aiProviders.isEmpty() -> "未配置"
-        aiProviders.none { it.enabled } -> "已停用"
+        aiProviders.none(enabled) -> "已停用"
         else -> "已配置"
     }
-    val subtitleRecognitionStatus = if (asrProviders.any { it.enabled }) "已开启" else "未开启"
+    val subtitleRecognitionStatus = when {
+        asrProviders == null -> unavailable
+        asrProviders.any(enabled) -> "已开启"
+        else -> "未开启"
+    }
     val aboutStatus = versionName.trim().takeIf { it.isNotEmpty() }?.let { "v$it" }.orEmpty()
 
     return SettingsSectionStatuses(

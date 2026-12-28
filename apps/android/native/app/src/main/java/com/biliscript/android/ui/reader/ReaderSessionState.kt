@@ -6,18 +6,14 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.biliscript.android.ui.navigation.ReaderRoute
-import com.biliscript.android.ui.navigation.taskKindToInitialTab
 import com.biliscript.mobile.reader.READER_TAB_CHAT
-import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
+import com.biliscript.mobile.reader.ReaderDestination
 import kotlinx.coroutines.sync.Mutex
 
-internal const val READER_TAB_OVERVIEW = "overview"
+internal val READER_TAB_OVERVIEW = ReaderDestination.OVERVIEW.route
 
-internal fun normalizeReaderTab(tab: String?): String = when (tab) {
-    READER_TAB_OVERVIEW, "notes" -> READER_TAB_CHAT
-    READER_TAB_CHAT -> READER_TAB_CHAT
-    else -> READER_TAB_SUBTITLES
-}
+internal fun normalizeReaderTab(tab: String?): String =
+    if (tab == "notes") READER_TAB_CHAT else ReaderDestination.fromRoute(tab).tab
 
 @Immutable
 internal data class ReaderSessionState(
@@ -47,7 +43,7 @@ internal data class ReaderSessionState(
         }
         val hasTaskConv = !taskConversationId.isNullOrBlank()
         return copy(
-            activeTab = normalizeReaderTab(taskKindToInitialTab(kind)),
+            activeTab = ReaderDestination.fromRoute(kind).tab,
             conversationId = if (hasTaskConv) taskConversationId else conversationId,
             isNewConversation = if (hasTaskConv) false else isNewConversation
         )

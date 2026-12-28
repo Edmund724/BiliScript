@@ -87,4 +87,29 @@ class AppleSubtitleExportTest {
             }
         }
     }
+
+    @Test fun failedTextShareReportsNoticeForSummaryAndSelection() {
+        DesktopSession { yield() }.use { host ->
+            val video = runBlocking { host.reader.open() }
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                val notices = mutableListOf<String>()
+                setContent {
+                    CompositionLocalProvider(LocalReaderNotice provides { notices.add(it) }) {
+                        ReaderApp(host.reader, prepared = video, copy = {}, share = { error("系统分享面板已被占用") })
+                    }
+                }
+                onNodeWithTag("reader-actions").performClick()
+                onNodeWithTag("share").performClick()
+                runOnIdle { assertEquals(listOf("无法调起系统分享，请稍后重试。"), notices) }
+                onNodeWithTag("subtitle_cue_body_0").performClick()
+                onNodeWithTag("subtitle_action_share").performClick()
+                runOnIdle {
+                    assertEquals(
+                        listOf("无法调起系统分享，请稍后重试。", "无法调起系统分享，请稍后重试。"),
+                        notices
+                    )
+                }
+            }
+        }
+    }
 }

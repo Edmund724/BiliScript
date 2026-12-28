@@ -60,10 +60,15 @@ private final class ModelStore: NSObject, SearchVault {
         guard let loaded, ModelProfiles.load(account) == loaded else { return nil }
         let index = Int(input.position)
         guard index == -1 || loaded.items.indices.contains(index) else { return nil }
-        let original = index >= 0 ? loaded.items[index] : nil
+        var original = index >= 0 ? loaded.items[index] : nil
         let identifier = input.providerId
         guard !loaded.items.indices.contains(where: { $0 != index && loaded.items[$0].providerId == identifier })
         else { return nil }
+        if input.clearSavedKey {
+            guard let current = original?.model,
+                  input.canClearKey(current: current, transcription: account == .transcription) else { return nil }
+            original?.key = ""
+        }
         return ModelProfile.draft(input, original: original, account: account)
     }
 
@@ -75,14 +80,16 @@ private final class ModelStore: NSObject, SearchVault {
         return true
     }
 
-    func saveModel(input: ModelInput, updateCostGuard: Bool) -> Bool {
+    func saveModel(input: ModelInput, updateCostGuard: Bool, preserveSelection: Bool) -> Bool {
         guard var next = loaded, let profile = draft(input) else { return false }
         if account != .search {
             guard !profile.name.isEmpty || (account == .transcription && input.wireProtocol == "deepseek-asr"),
                   profile.models?.contains(profile.name) == true else { return false }
         }
         let current = next.selected
+        let keepCurrent = preserveSelection && next.current != nil && current != Int(input.position)
         next.save(profile, at: input.position == -1 ? nil : Int(input.position))
+        if keepCurrent { next.selected = current }
         if account == .chat && updateCostGuard { next.enableCostGuard = input.enableCostGuard }
         if account == .transcription && next.automaticRecognition == true { next.selected = nil }
         if account == .search {

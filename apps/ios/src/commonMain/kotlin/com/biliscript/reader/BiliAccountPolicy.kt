@@ -6,10 +6,10 @@ import kotlinx.serialization.json.*
 
 private const val API = "https://api.bilibili.com"
 private const val NAV = "$API/x/web-interface/nav"
-private val videoReads = setOf(
-    "$API/x/player/wbi/v2", "$API/x/player/v2", "$API/x/player/playurl",
-    "$API/pgc/player/web/playurl", "$API/pugv/player/web/playurl"
+private val playbackReads = setOf(
+    "$API/x/player/playurl", "$API/pgc/player/web/playurl", "$API/pugv/player/web/playurl"
 )
+private val videoReads = playbackReads + setOf("$API/x/player/wbi/v2", "$API/x/player/v2")
 private val libraryReads = setOf(
     "$API/x/web-interface/history/cursor", "$API/x/v2/history/toview/web",
     "$API/x/v3/fav/folder/created/list-all", "$API/x/v3/fav/folder/collected/list",
@@ -65,6 +65,8 @@ internal class BiliCredentials private constructor(
         }
     }
 }
+
+internal fun isBiliPlaybackRequest(address: String) = address.substringBefore('?') in playbackReads
 
 internal enum class BiliAccess { LIBRARY, VIDEO }
 

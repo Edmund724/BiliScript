@@ -34,6 +34,45 @@ internal data class ProviderForm(
     fun isCustomStream(family: ProviderFamily): Boolean = family == ProviderFamily.ASR && type == "custom-streaming"
 }
 
+internal fun ProviderItem.toForm() = ProviderForm(
+    id = id,
+    presetId = presetId,
+    name = name,
+    baseUrl = baseUrl,
+    protocol = protocol ?: "openai",
+    type = type.orEmpty(),
+    model = model.orEmpty(),
+    models = models,
+    enabled = enabled,
+    requiresKey = requiresKey,
+    streamingUrl = streamingUrl,
+    streamingProtocol = streamingProtocol,
+    streamingLanguage = streamingLanguage,
+    streamingModel = streamingModel,
+    supportsTimestamps = supportsTimestamps ?: true
+)
+
+internal fun newProviderForm(
+    family: ProviderFamily, preset: ProviderItem?, existingIds: Set<String>
+): ProviderForm {
+    val presetId = preset?.id ?: "custom"
+    val base = if (presetId == "custom") family.wireValue + "-custom" else presetId.trim().ifEmpty { "custom" }
+    var id = base
+    var suffix = 2
+    while (id in existingIds) id = "$base-${suffix++}"
+    return (preset?.toForm() ?: ProviderForm()).copy(
+        id = id,
+        presetId = presetId,
+        name = if (presetId == "custom") "" else preset?.name.orEmpty(),
+        type = preset?.type ?: when (family) {
+            ProviderFamily.AI -> ""
+            ProviderFamily.ASR -> "openai-transcriptions"
+            ProviderFamily.SEARCH -> "tavily"
+        },
+        enabled = true
+    )
+}
+
 @Immutable
 internal data class ProviderFailure(val title: String, val message: String)
 

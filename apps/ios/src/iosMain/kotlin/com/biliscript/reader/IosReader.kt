@@ -73,21 +73,28 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         SideEffect {
             if (controller.overrideUserInterfaceStyle != interfaceStyle) controller.overrideUserInterfaceStyle = interfaceStyle
         }
+        val scope = rememberCoroutineScope()
+        val notices = remember { SnackbarHostState() }
+        fun showNotice(message: String) {
+            scope.launch { notices.showSnackbar(message) }
+        }
         var sharing by remember { mutableStateOf(false) }
         fun present(item: Any, cleanup: () -> Unit = {}) {
             check(!sharing && controller.presentedViewController == null && controller.view.window != null)
             val sheet = UIActivityViewController(listOf(item), applicationActivities = null)
             sheet.popoverPresentationController?.sourceView = controller.view
-            sheet.completionWithItemsHandler = { _, completed, _, _ ->
+            sheet.completionWithItemsHandler = { _, completed, _, error ->
                 cleanup()
                 sharing = false
                 if (completed && sharedLink != null) entry.finishShare()
+                else if (error != null) showNotice("无法完成系统分享，请稍后重试。")
             }
             sharing = true
             controller.presentViewController(sheet, animated = true, completion = null)
         }
         val share: (String) -> Unit = { text ->
-            if (!sharing && controller.presentedViewController == null && controller.view.window != null) present(text)
+            require(text.isNotBlank())
+            present(text)
         }
         fun deliver(url: NSURL, cleanup: () -> Unit, save: Boolean) {
             if (!save) return present(url, cleanup)
@@ -107,13 +114,11 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val sendAnki: suspend (ReaderFile, AnkiAction) -> Unit = { file, action ->
             writeDocument(file, action == AnkiAction.SAVE)
         }
-        val scope = rememberCoroutineScope()
         val account = remember(archive) { archive?.let { AppleBiliAccount() } }
-        val notices = remember { SnackbarHostState() }
         val flow = remember(account) {
             VideoFlow(entry, archive, scope, account, copySummary = { text ->
                 UIPasteboard.generalPasteboard.string = text
-                scope.launch { notices.showSnackbar("已复制字幕和总结要求") }
+                showNotice("已复制字幕和总结要求")
             }, share = share)
         }
         val offline = remember { "-OfflineSample" in NSProcessInfo.processInfo.arguments }
@@ -142,6 +147,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             mutableStateOf(archive != null && !offline && sharedLink == null && !onboardingCompleted())
         }
         var settings by remember { mutableStateOf(false) }
+        var login by remember { mutableStateOf(false) }
         var modelPurpose by remember { mutableStateOf<ModelPurpose?>(null) }
         var revision by remember { mutableIntStateOf(0) }
         DisposableEffect(flow) {
@@ -156,7 +162,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
             onDispose { notifications.removeObserver(observer) }
         }
-        val pageActive = !settings && modelPurpose == null && !sharing
+        val pageActive = !settings && !login && modelPurpose == null && !sharing && !flow.switch.confirming
         val navigation = rememberAppleNavigation(
             entry, archive, flow, general, sharedLink, ready = !onboarding && pageActive
         ) { notices.showSnackbar(it) }
@@ -164,9 +170,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val subtitles = remember(entry, archive, revision) {
             if (archive == null) SubtitlePreferences() else appleSubtitlePreferences(entry.models(false).readModels())
         }
-        AppleWindow(entry, mainApp = archive != null, choices, subtitles, ::writeCard, notice = { message ->
-            scope.launch { notices.showSnackbar(message) }
-        }) {
+        AppleWindow(entry, mainApp = archive != null, choices, subtitles, ::writeCard, notice = ::showNotice) {
             val session = flow.session
             val page = session?.page
             val readerState = key(session) { rememberSaveableStateHolder() }
@@ -183,24 +187,37 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     AppleBack(pageActive && (!offline || offlineChat), flow::back)
                     val uri = LocalUriHandler.current
                     val original = remember(page) { page.reading?.let { entry.normalizeLink(page.video.url) } }
-                    ReaderApp(
-                        reader = session.reader,
-                        mode = appearance.mode,
-                        palette = appearance.palette,
-                        scale = appearance.scale,
-                        readingFont = AppleReadingFont.activeFamily,
-                        speech = rememberAppleSpeech(allowAutoRead = archive != null),
-                        boundaries = ::appleStreamBoundaries,
-                        copy = { UIPasteboard.generalPasteboard.string = it },
-                        retained = page,
-                        onBack = if (offline && !offlineChat) null else flow::back,
-                        onOpenVideo = original?.let { url -> { seconds -> uri.openUri(url.playbackUrl(seconds)) } },
-                        onSelectPage = if (page.reading != null) flow::selectPage else null,
-                        onModels = { modelPurpose = ModelPurpose.CHAT },
-                        sendAnki = sendAnki,
-                        export = SubtitleExport(session.reader::subtitleFile, ::writeDocument),
-                        share = share
-                    )
+                    val readerPage: @Composable () -> Unit = {
+                        ReaderApp(
+                            reader = session.reader,
+                            mode = appearance.mode,
+                            palette = appearance.palette,
+                            scale = appearance.scale,
+                            readingFont = AppleReadingFont.activeFamily,
+                            speech = rememberAppleSpeech(allowAutoRead = archive != null),
+                            boundaries = ::appleStreamBoundaries,
+                            copy = { UIPasteboard.generalPasteboard.string = it },
+                            retained = page,
+                            onBack = if (offline && !offlineChat) null else flow::back,
+                            onOpenVideo = original?.let { url -> { seconds -> uri.openUri(url.playbackUrl(seconds)) } },
+                            onSelectPage = if (page.reading != null) flow::selectPage else null,
+                            onModels = { modelPurpose = ModelPurpose.CHAT },
+                            sendAnki = sendAnki,
+                            export = SubtitleExport(session.reader::subtitleFile, ::writeDocument),
+                            share = share
+                        )
+                    }
+                    if (archive == null || general == null || (offline && !offlineChat)) {
+                        readerPage()
+                    } else {
+                        BoxWithConstraints {
+                            MobileTheme(appearance.mode, appearance.palette, maxWidth, appearance.scale.percent) {
+                                CompositionLocalProvider(LocalApplePageActive provides pageActive) {
+                                    AppleConversations(archive, flow, general, navigation, page, content = readerPage)
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
                 homeState.SaveableStateProvider("home") {
@@ -217,12 +234,17 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                                 archive = archive, sharedLink = sharedLink, flow = flow, account = account,
                                 navigation = navigation, general = general, sendAnki = sendAnki,
                                 onPaste = { UIPasteboard.generalPasteboard.string?.let(entry::normalizeLink) },
-                                onSettings = { settings = true },
+                                onSettings = { settings = true }, onLogin = { login = true },
                                 onTranscribe = if (flow.canTranscribe) ({ modelPurpose = ModelPurpose.TRANSCRIBE }) else null,
                                 onFinish = entry::finishShare, onModels = { modelPurpose = ModelPurpose.CHAT }
                             )
                         }
                     }
+                }
+            }
+            if (login) {
+                SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
+                    AppleBiliLogin(checkNotNull(account)) { login = false }
                 }
             }
             if (settings) {
@@ -250,9 +272,10 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     })
                 }
             }
-            // 朗读授权位于所有页面上方，只提供主题，不能覆盖下面的窗口画布。
+            // 窗口级确认只提供主题，不覆盖下面的页面画布。
             BoxWithConstraints {
                 MobileTheme(appearance.mode, appearance.palette, maxWidth, appearance.scale.percent) {
+                    flow.switch.Dialog()
                     AppleSpeechDialogs()
                 }
             }

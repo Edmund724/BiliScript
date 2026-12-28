@@ -15,7 +15,9 @@ internal fun AppleBack(enabled: Boolean, action: () -> Unit) {
     BackHandler(enabled = enabled && LocalApplePageActive.current, onBack = action)
 }
 
-internal class AppleHomeNavigation(val tab: MutableState<MainTab>, val input: MutableState<String>) {
+internal class AppleHomeNavigation(
+    val tab: MutableState<MainTab>, val input: MutableState<String>, val normalizeLink: (String) -> String?
+) {
     var showHistory by mutableStateOf(false)
 }
 
@@ -31,7 +33,7 @@ internal fun rememberAppleNavigation(
 ): AppleHomeNavigation {
     val tab = rememberSaveable { mutableStateOf(MainTab.COMPANION) }
     val input = rememberSaveable { mutableStateOf(sharedLink.orEmpty()) }
-    val home = remember { AppleHomeNavigation(tab, input) }
+    val home = remember(entry) { AppleHomeNavigation(tab, input, entry::normalizeLink) }
     if (archive == null) return home
     var activation by remember { mutableStateOf<Activation?>(null) }
     DisposableEffect(flow) {
@@ -58,7 +60,8 @@ internal fun rememberAppleNavigation(
                 }
                 is Activation.Task -> {
                     val target = request.target
-                    if (target.kind == TaskKind.GENERAL_CHAT) {
+                    val visit = target.readerVisit()
+                    if (visit == null) {
                         val conversations = checkNotNull(general).value.conversations
                         conversations.open(target.id)
                         if (conversations.current.id != target.id) {
@@ -88,8 +91,8 @@ internal fun rememberAppleNavigation(
                             notice(archive.error ?: "此视频已不在本机书架。")
                             return@LaunchedEffect
                         }
-                        if (page?.video?.clipKey == target.id) flow.resume(target.track)
-                        else flow.open(item.url, VideoOpenMode.READER, target.track)
+                        if (page?.video?.clipKey == target.id) flow.resume(visit)
+                        else flow.open(item.url, VideoOpenMode.READER, visit)
                     }
                 }
             }

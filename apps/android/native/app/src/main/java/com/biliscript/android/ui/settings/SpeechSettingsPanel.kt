@@ -6,7 +6,6 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.widget.Toast
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +34,6 @@ import com.biliscript.mobile.settings.SpeechProvider
 import com.biliscript.mobile.settings.SPEECH_PREVIEW_TEXT
 import com.biliscript.mobile.settings.SpeechSettingsError
 import com.biliscript.mobile.settings.SystemVoicePicker
-import com.biliscript.mobile.theme.rememberBoundTextFieldState
 import java.net.URI
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -266,17 +264,14 @@ private fun SpeechEditor(
     val kind = row.getString("kind")
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    var form by remember {
-        mutableStateOf(
-            SpeechForm(
-                name = row.getString("name"),
-                baseUrl = row.getString("baseUrl"),
-                model = row.getString("model"),
-                voice = row.getString("voice")
-            )
+    val initial = remember(row) {
+        SpeechForm(
+            name = row.getString("name"),
+            baseUrl = row.getString("baseUrl"),
+            model = row.getString("model"),
+            voice = row.getString("voice")
         )
     }
-    var key by remember { mutableStateOf("") }
     var previewing by remember { mutableStateOf(false) }
     var previewError by remember { mutableStateOf("") }
     var previewJob by remember { mutableStateOf<Job?>(null) }
@@ -290,25 +285,21 @@ private fun SpeechEditor(
         previewError = ""
     }
 
-    fun buildDraftProvider(): JSONObject = with(form) {
-        val draftBaseUrl = if (kind == "gemini" || kind == "mimo") preset.optString("baseUrl") else baseUrl.trim()
-        val draftModel = if (kind == "openai") model.trim() else preset.optString("model")
+    fun provider(form: SpeechForm): JSONObject = with(form) {
         JSONObject()
             .put("id", id)
             .put("kind", kind)
-            .put("name", name.trim())
-            .put("baseUrl", draftBaseUrl)
-            .put("model", draftModel)
-            .put("voice", voice.trim())
+            .put("name", name)
+            .put("baseUrl", baseUrl)
+            .put("model", model)
+            .put("voice", voice)
     }
 
-    fun togglePreview() {
-        if (previewJob?.isActive == true) {
-            stopPreview()
-            return
-        }
-        val provider = buildDraftProvider()
-        val draftKey = key.trim()
+    fun preview(form: SpeechForm, key: String) {
+        if (previewJob?.isActive == true) return
+        val draft = provider(form)
+        if (kind == "gemini" || kind == "mimo") draft.put("baseUrl", preset.optString("baseUrl"))
+        if (kind != "openai") draft.put("model", preset.optString("model"))
         previewError = ""
         ChatSpeech.stopActive()
         previewGeneration += 1
@@ -316,7 +307,7 @@ private fun SpeechEditor(
         previewing = true
         previewJob = scope.launch {
             try {
-                val bytes = host.previewSpeechDraft(provider, draftKey, SPEECH_PREVIEW_TEXT)
+                val bytes = host.previewSpeechDraft(draft, key, SPEECH_PREVIEW_TEXT)
                 playAudio(bytes, rate.toFloat(), volume.toFloat())
             } catch (e: CancellationException) {
                 throw e
@@ -333,10 +324,6 @@ private fun SpeechEditor(
                 }
             }
         }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { stopPreview() }
     }
 
     val options = remember(row, preset) {
@@ -357,20 +344,16 @@ private fun SpeechEditor(
     }
     SpeechPlatformEditor(
         options = options,
-        form = form,
-        onFormChange = { form = it },
-        secret = rememberBoundTextFieldState(key) { key = it },
+        initial = initial,
         busy = busy,
         error = error,
         previewing = previewing,
         previewError = previewError,
         onOpenKeyPage = { uri.openUri(it) },
-        onTogglePreview = ::togglePreview,
+        onPreview = ::preview,
         onStopPreview = ::stopPreview,
-        onSave = {
-            val provider = JSONObject().put("id", id).put("kind", kind).put("name", form.name.trim())
-                .put("baseUrl", form.baseUrl.trim()).put("model", form.model.trim()).put("voice", form.voice.trim())
-            save(JSONObject().put("provider", provider).put("apiKey", key.trim()))
+        onSave = { form, key ->
+            save(JSONObject().put("provider", provider(form)).put("apiKey", key))
         },
         onDelete = { save(JSONObject().put("remove", id)) },
         onClose = close

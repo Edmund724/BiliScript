@@ -2,9 +2,11 @@ package com.biliscript.mobile.chat
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -30,7 +32,7 @@ private val origin = TimeSource.Monotonic.markNow()
 internal val LocalElapsedRealtime = staticCompositionLocalOf<() -> Long> { { origin.elapsedNow().inWholeMilliseconds } }
 
 @Stable
-internal class ChatFollowState {
+internal class ChatFollowState(private val openingOverview: MutableState<Boolean>) {
     var showJump by mutableStateOf(false)
         private set
     var hasNewContent by mutableStateOf(false)
@@ -41,6 +43,7 @@ internal class ChatFollowState {
     }
 
     fun jumpToBottom() {
+        openingOverview.value = false
         showJump = false
         hasNewContent = false
     }
@@ -58,10 +61,10 @@ internal class ChatFollowState {
     }
 
     companion object {
-        val Saver = listSaver<ChatFollowState, Boolean>(
+        fun saver(openingOverview: MutableState<Boolean>) = listSaver<ChatFollowState, Boolean>(
             save = { listOf(it.showJump, it.hasNewContent) },
             restore = { (paused, hasNewContent) ->
-                ChatFollowState().apply {
+                ChatFollowState(openingOverview).apply {
                     if (paused) pause()
                     if (hasNewContent) contentChanged()
                 }
@@ -76,10 +79,19 @@ internal fun rememberChatFollow(
     conversationKey: String?,
     stream: StateFlow<ChatProgress?>?,
     activeTask: ChatProgress?,
-    readingOverview: Boolean
-): ChatFollowState {
-    val follow = rememberSaveable(listState, conversationKey, saver = ChatFollowState.Saver) { ChatFollowState() }
-    var overviewPositioned by rememberSaveable(conversationKey, readingOverview) { mutableStateOf(false) }
+    hasOverview: Boolean,
+    empty: Boolean,
+    overviewRequest: Long
+): ChatFollowState = key(overviewRequest) {
+    // 恢复已离开的页面时，rememberSaveable 不会核对保存前的 inputs。只有同一次请求才复用定位状态。
+    val opening = rememberSaveable { mutableStateOf(overviewRequest != 0L) }
+    val readingOverview = hasOverview && (opening.value || empty)
+    val follow = rememberSaveable(listState, conversationKey, saver = ChatFollowState.saver(opening)) {
+        ChatFollowState(opening)
+    }
+    var overviewPositioned by rememberSaveable(conversationKey, readingOverview) {
+        mutableStateOf(false)
+    }
     val currentTask by rememberUpdatedState(activeTask)
 
     LaunchedEffect(follow, stream) {
@@ -132,7 +144,7 @@ internal fun rememberChatFollow(
             if (!listState.canScrollForward) follow.reachedBottom()
         }
     }
-    return follow
+    follow
 }
 
 private data class ChatFollowSignal(

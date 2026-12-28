@@ -8,8 +8,21 @@ class ModelInput(
     val position: Int, val endpoint: String, val name: String,
     val replacementKey: String, val enableCostGuard: Boolean,
     val providerId: String, val providerName: String, val presetId: String, val wireProtocol: String,
-    val models: List<String>, val enabled: Boolean, val requiresKey: Boolean, val supportsTimestamps: Boolean
-)
+    val models: List<String>, val enabled: Boolean, val requiresKey: Boolean, val supportsTimestamps: Boolean,
+    private val removal: ChatModel? = null
+) {
+    val clearSavedKey get() = removal != null
+
+    // 编辑期间其他入口可能重新读取过钥匙串。清除前还要核对用户最初看到的那条记录。
+    fun canClearKey(current: ChatModel, transcription: Boolean): Boolean {
+        val original = removal ?: return false
+        val protocol = if (transcription) current.recognitionType else current.protocol
+        return position >= 0 && replacementKey.isEmpty() && original.apiKey.isNotEmpty() &&
+            original.sameService(current) && original.providerName == current.providerName &&
+            providerId == current.providerId && endpoint == current.baseUrl && presetId == current.presetId &&
+            wireProtocol == protocol && requiresKey == current.requiresKey && (!requiresKey || !enabled)
+    }
+}
 
 class SavedModels(
     val items: List<ChatModel>, selected: Int, val references: List<ChatModel>, val search: SearchSnapshot?,
@@ -50,7 +63,7 @@ class SavedModels(
 interface ModelVault {
     fun readModels(): SavedModels?
     fun previewModel(input: ModelInput): ChatModel?
-    fun saveModel(input: ModelInput, updateCostGuard: Boolean): Boolean
+    fun saveModel(input: ModelInput, updateCostGuard: Boolean, preserveSelection: Boolean): Boolean
     fun setCostGuard(enabled: Boolean): Boolean
     fun setModelEnabled(providerId: String, enabled: Boolean): Boolean
     fun selectModel(position: Int): Boolean
@@ -89,8 +102,10 @@ internal suspend fun CoreReader.searchDefaults(): List<ModelInput> {
 
 // 编辑器独占临时 worker。saveProviders 会替换整个服务列表，不能在阅读或转写会话上执行。
 internal suspend fun CoreReader.checkProvider(
-    model: ChatModel, family: ProviderFamily = ProviderFamily.AI, references: List<ChatModel> = emptyList()
+    model: ChatModel, family: ProviderFamily = ProviderFamily.AI, references: List<ChatModel> = emptyList(),
+    clearSavedKey: Boolean = false
 ): ProviderItem {
+    val cleared = clearSavedKey && !model.enabled && model.apiKey.isEmpty()
     if (family == ProviderFamily.SEARCH) {
         val result = evaluateWorker(model.searchProvider(), """
             const [row] = await biliscriptCore.settings.saveProviders("search", [input]);
@@ -98,7 +113,7 @@ internal suspend fun CoreReader.checkProvider(
         """)
         val row = catalogJson.decodeFromString<ProviderItem>(result)
         require(row.id == model.providerId && row.baseUrl == model.baseUrl && row.type == model.protocol &&
-            row.enabled == model.enabled && row.requiresKey == model.requiresKey && (!row.requiresKey || row.hasSavedKey))
+            row.enabled == model.enabled && row.requiresKey == model.requiresKey && (!row.requiresKey || row.hasSavedKey || cleared))
         return row
     }
     if (family == ProviderFamily.ASR) {
@@ -112,7 +127,7 @@ internal suspend fun CoreReader.checkProvider(
         """)
         val row = catalogJson.decodeFromString<ProviderItem>(result)
         require(row.id == model.providerId && row.baseUrl == model.baseUrl && row.type == model.recognitionType &&
-            row.model == model.name && row.enabled == model.enabled && (row.hasSavedKey || row.type == "bcut-asr"))
+            row.model == model.name && row.enabled == model.enabled && (row.hasSavedKey || row.type == "bcut-asr" || cleared))
         return row
     }
     val result = evaluateWorker(model.workerProvider(), """
@@ -126,29 +141,32 @@ internal suspend fun CoreReader.checkProvider(
     return row
 }
 
-internal fun ChatModel.draft(family: ProviderFamily = ProviderFamily.AI) = ProviderForm(
-    id = providerId, name = providerName, presetId = presetId, baseUrl = baseUrl, protocol = protocol,
-    models = models, enabled = enabled, requiresKey = requiresKey, supportsTimestamps = supportsTimestamps,
-    model = name, type = when (family) {
+internal fun ChatModel.providerItem(family: ProviderFamily, hasKey: Boolean = apiKey.isNotEmpty()) = ProviderItem(
+    id = providerId, name = providerName, baseUrl = baseUrl, presetId = presetId,
+    type = when (family) {
+        ProviderFamily.AI -> null
         ProviderFamily.ASR -> recognitionType
         ProviderFamily.SEARCH -> protocol
-        ProviderFamily.AI -> ""
-    }
+    },
+    enabled = enabled, requiresKey = requiresKey, hasSavedKey = hasKey, protocol = protocol,
+    model = name, models = models, supportsTimestamps = supportsTimestamps
 )
 
+internal fun ChatModel.draft(family: ProviderFamily = ProviderFamily.AI) = providerItem(family).toForm()
+
 internal fun ProviderItem.newDraft(ids: Set<String>, family: ProviderFamily = ProviderFamily.AI): ProviderForm {
-    val base = if (id == "custom") family.wireValue + "-custom" else id
-    val identifier = generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in ids }
-    return ProviderForm(
-        id = identifier, name = if (id == "custom") "" else name, presetId = id, baseUrl = baseUrl,
-        protocol = protocol ?: "openai", models = models, requiresKey = requiresKey,
-        type = type.orEmpty(), supportsTimestamps = supportsTimestamps ?: true,
-        model = if (id == "custom" && family == ProviderFamily.ASR) "whisper-1" else model.orEmpty()
+    val draft = newProviderForm(family, this, ids)
+    if (family != ProviderFamily.ASR) return draft
+    // 预设同时包含 Android 实时字幕参数，Apple 宿主只消费批量转写配置。
+    return draft.copy(
+        model = if (id == "custom") "whisper-1" else draft.model,
+        streamingUrl = "", streamingProtocol = "", streamingModel = "", streamingLanguage = ""
     )
 }
 
 internal fun ProviderForm.input(
-    index: Int, preferred: String?, key: String, costGuard: Boolean, family: ProviderFamily = ProviderFamily.AI
+    index: Int, preferred: String?, key: String, costGuard: Boolean, family: ProviderFamily = ProviderFamily.AI,
+    removal: ChatModel? = null
 ): ModelInput {
     val chat = family == ProviderFamily.AI
     val selected = if (chat) preferred?.takeIf { it in models } ?: models.firstOrNull().orEmpty() else model.trim()
@@ -159,7 +177,7 @@ internal fun ProviderForm.input(
             ProviderFamily.AI -> models
             ProviderFamily.ASR -> listOf(selected)
             ProviderFamily.SEARCH -> emptyList()
-        }, enabled, requiresKey, supportsTimestamps
+        }, enabled && (removal == null || !requiresKey), requiresKey, supportsTimestamps, removal
     )
 }
 

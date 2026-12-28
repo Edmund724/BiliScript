@@ -229,13 +229,25 @@ internal class Replay(
 
     private fun jsonResponse(data: String) = Response(ArrayDeque(listOf(data.encodeToByteArray())), null)
 
+    private fun fixtureStream(data: String): Response {
+        val chunks = ArrayDeque<ByteArray>()
+        var start = 0
+        for (separator in Regex("\r\n\r\n|\n\n|\r\r").findAll(data)) {
+            val end = separator.range.last + 1
+            chunks.add(data.substring(start, end).encodeToByteArray())
+            start = end
+        }
+        if (start < data.length) chunks.add(data.substring(start).encodeToByteArray())
+        return Response(chunks, ++replyNumber)
+    }
+
     override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
         js.function("__httpReserve") { (++serial).toString() }
         js.asyncFunction("__httpOpen") { args ->
             val url = (args[1] as String).asObject().string("url")
             val replay = fixture?.invoke(url, (args[2] as? UByteArray)?.asByteArray())
             val reply = if (replay?.startsWith("data: ") == true) {
-                Response(ArrayDeque(listOf(replay.encodeToByteArray())), ++replyNumber)
+                fixtureStream(replay)
             } else if (replay != null) {
                 jsonResponse(replay)
             } else if (url.startsWith("https://service.test/") && url.endsWith("/models")) {

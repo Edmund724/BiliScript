@@ -28,7 +28,7 @@ import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.android.ui.chat.ChatSessionEngine
 import com.biliscript.android.ui.chat.ChatTarget
 import com.biliscript.android.ui.chat.ChatTurn
-import com.biliscript.android.ui.chat.resolveModelChoices
+import com.biliscript.mobile.chat.resolveModelChoices
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.mobile.reader.READER_TAB_CHAT
 import kotlinx.coroutines.CancellationException

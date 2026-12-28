@@ -33,7 +33,7 @@ internal fun AppleBackup(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                feedback = ((e as? UnsupportedSearchOnlyBackup)?.message ?: failure) to true
+                feedback = ((e as? UnsupportedServicesOnlyBackup)?.message ?: failure) to true
             } finally {
                 busy = false
             }

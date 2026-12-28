@@ -41,9 +41,7 @@ internal suspend fun CoreReader.chatModelPicker(active: ChatModel): ChatModelPic
         }
     """)
     val menu = menuJson.decodeFromString<ModelMenu>(encoded)
-    val choices = menu.providers.filter { it.chatAvailable }.flatMap { row ->
-        row.models.map { ChatModelChoice(row, it) }
-    }
+    val choices = resolveModelChoices(menu.providers)
     val selected = choices.firstOrNull { it.providerId == active.providerId && it.model == active.name }
     return ChatModelPicker(choices, selected, menu.thinking.takeIf { selected != null }, active.thinkingLevel != null)
 }

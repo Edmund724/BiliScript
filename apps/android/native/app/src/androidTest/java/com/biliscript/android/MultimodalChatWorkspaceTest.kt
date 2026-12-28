@@ -55,7 +55,10 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
-import androidx.test.espresso.Espresso
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.pressBack
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.model.ActiveTaskItem
@@ -780,7 +783,7 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("chat_user_select_u1").performClick()
         composeRule.onNodeWithTag("chat_user_selection_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_user_selection_field").assertIsDisplayed()
-        Espresso.pressBack()
+        onView(isRoot()).inRoot(isDialog()).perform(pressBack())
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_user_selection_dialog").assertDoesNotExist()
 

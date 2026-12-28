@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.chat.ConversationHistoryButton
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
@@ -73,6 +74,7 @@ import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSegmentOption
 import com.biliscript.mobile.theme.BiliSegmentedControl
 import com.biliscript.mobile.theme.BiliSurfaceCard
+import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.LocalBiliScriptColors
 import com.biliscript.mobile.theme.LocalPageGutter
 import com.biliscript.mobile.theme.ReaderIcons
@@ -257,7 +259,55 @@ internal fun ReaderWorkspace(
 }
 
 @Composable
-internal fun OpenVideoLink(enabled: Boolean, showLabel: Boolean = true, onClick: () -> Unit) {
+internal fun VideoReaderHeader(
+    wide: Boolean,
+    selected: String,
+    enabled: Boolean,
+    onSelectTab: (String) -> Unit,
+    onOpenHistory: (() -> Unit)?,
+    onOpenVideo: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    tabs: List<BiliSegmentOption<String>> = videoTabs,
+    onBack: (() -> Unit)? = null,
+    fallbackLeading: @Composable () -> Unit = {},
+    trackLabel: String = "字幕轨",
+    trackAction: @Composable () -> Unit = {},
+    wideToolbar: @Composable (leading: @Composable () -> Unit, source: @Composable () -> Unit) -> Unit
+) {
+    val leading: @Composable () -> Unit = {
+        if (onBack != null) {
+            BiliTouchIconButton(
+                onClick = onBack, contentDescription = "返回", modifier = Modifier.testTag("reader-back")
+            ) { Icon(ReaderIcons.arrowBack, contentDescription = null) }
+        } else if (!wide && onOpenHistory == null) {
+            Box(Modifier.padding(start = BiliScriptSpacing.related)) { fallbackLeading() }
+        }
+        if (onOpenHistory != null) ConversationHistoryButton(onOpenHistory)
+    }
+    val source: @Composable (Boolean) -> Unit = { showLabel ->
+        if (onOpenVideo != null) OpenVideoLink(enabled, showLabel, onOpenVideo) else trackAction()
+    }
+    if (wide) {
+        Box(modifier.fillMaxWidth().testTag("reader_top_bar")) {
+            wideToolbar(leading) { source(true) }
+        }
+        return
+    }
+    VideoReaderTopBar(
+        selected = selected,
+        enabled = enabled,
+        onSelectTab = onSelectTab,
+        tabs = tabs,
+        leading = { Row(verticalAlignment = Alignment.CenterVertically) { leading() } },
+        leadingWidth = if (onOpenHistory != null && onBack != null) BiliScriptTouchMin * 2 else BiliScriptTouchMin,
+        trailing = source,
+        trailingLabel = if (onOpenVideo != null) "去 B 站" else trackLabel,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun OpenVideoLink(enabled: Boolean, showLabel: Boolean, onClick: () -> Unit) {
     val colors = BiliScriptTheme.colors
     val tint = if (enabled) colors.textSecondary else colors.textFaint
     Row(
@@ -277,15 +327,16 @@ internal fun OpenVideoLink(enabled: Boolean, showLabel: Boolean = true, onClick:
 }
 
 @Composable
-internal fun VideoReaderTopBar(
+private fun VideoReaderTopBar(
     selected: String,
     enabled: Boolean,
     leading: @Composable () -> Unit,
     onSelectTab: (String) -> Unit,
     trailing: @Composable (showLabel: Boolean) -> Unit,
     trailingLabel: String,
-    modifier: Modifier = Modifier,
-    tabs: List<BiliSegmentOption<String>> = videoTabs
+    modifier: Modifier,
+    tabs: List<BiliSegmentOption<String>>,
+    leadingWidth: Dp
 ) {
     BoxWithConstraints(
         modifier.fillMaxWidth()
@@ -296,7 +347,7 @@ internal fun VideoReaderTopBar(
         val linkWidth = with(LocalDensity.current) { textWidth.toDp() } + 18.dp + BiliScriptSpacing.related
         val minTabsWidth = BiliScriptTouchMin * 2 + BiliScriptSpacing.item
         val showLabel = maxWidth >= linkWidth * 2 + minTabsWidth
-        val side = if (showLabel) linkWidth else BiliScriptTouchMin
+        val side = maxOf(leadingWidth, if (showLabel) linkWidth else BiliScriptTouchMin)
         val tabsWidth = (maxWidth - side * 2).coerceIn(0.dp, 168.dp)
         Row(
             Modifier.fillMaxWidth().padding(vertical = BiliScriptSpacing.detail),

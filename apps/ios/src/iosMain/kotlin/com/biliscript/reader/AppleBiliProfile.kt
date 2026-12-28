@@ -5,16 +5,9 @@ package com.biliscript.reader
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.platform.LocalUriHandler
 import com.biliscript.mobile.me.*
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import platform.Foundation.*
-
-private enum class LibraryPage(val official: String) {
-    HISTORY("https://www.bilibili.com/account/history"),
-    FAVORITES("https://space.bilibili.com/"),
-    LATER("https://www.bilibili.com/watchlater/")
-}
 
 private fun appleLibraryHost(): LibraryHost {
     val year = NSDateFormatter().apply { dateFormat = "yyyy" }
@@ -76,12 +69,14 @@ internal fun AppleBiliProfile(
 ) {
     val state = account.state
     var page by rememberSaveable { mutableStateOf<LibraryPage?>(null) }
+    var official by remember(page, state) { mutableStateOf(false) }
     var login by remember { mutableStateOf(false) }
-    var confirmLogout by remember((state as? AuthAccountState.Authenticated)?.mid) { mutableStateOf(false) }
+    val logout = rememberAccountLogout(state)
     LaunchedEffect(navigation.showHistory) {
         if (navigation.showHistory) {
             navigation.showHistory = false
             login = false
+            official = false
             page = LibraryPage.HISTORY
         }
     }
@@ -103,53 +98,47 @@ internal fun AppleBiliProfile(
             onOpenWatchLater = { page = LibraryPage.LATER },
             onOpenSettings = onSettings,
             onOpenModels = onModels,
-            onRequestLogout = { confirmLogout = true }
+            onRequestLogout = logout::request
+        )
+    } else if (official && state == AuthAccountState.Anonymous) {
+        AppleBiliLibrary(
+            selected, navigation.normalizeLink, onClose = { official = false },
+            onOpenVideo = { link ->
+                official = false
+                onOpenVideo(link)
+            }
         )
     } else {
         val host = remember { appleLibraryHost() }
-        val uri = LocalUriHandler.current
         val current = account.library
         val back = { page = null }
-        AppleBack(!confirmLogout && account.notice == null, back)
-        var officialError by remember(selected) { mutableStateOf<String?>(null) }
-        val openWeb = {
-            officialError = runCatching { uri.openUri(selected.official) }.exceptionOrNull()?.let {
-                "无法打开官方片单页面，请稍后重试。"
-            }
-        }
+        AppleBack(!logout.visible && account.notice == null, back)
+        val openWeb = { official = true }
         CompositionLocalProvider(LocalLibraryHost provides host) {
             key((state as? AuthAccountState.Authenticated)?.mid) {
                 when (selected) {
                     LibraryPage.FAVORITES -> FavoritesContent(
-                        accountState = state,
+                        accountState = state, officialError = null,
                         loadFolders = { checkNotNull(current).folders() },
                         loadPreview = { checkNotNull(current).preview(it) },
                         loadVideos = { folder, number, query -> checkNotNull(current).videos(folder, number, query) },
-                        officialError = officialError,
                         onBack = back, onOpenVideo = onOpenVideo, onOpenAuthLogin = openLogin, onOpenOfficialWeb = openWeb
                     )
                     LibraryPage.HISTORY -> WatchHistoryList(
-                        accountState = state,
+                        accountState = state, officialError = null,
                         loadPage = { cursor, size -> checkNotNull(current).history(cursor, size) },
-                        officialError = officialError,
                         onBack = back, onOpenVideo = onOpenVideo, onOpenAuthLogin = openLogin, onOpenOfficialWeb = openWeb
                     )
                     LibraryPage.LATER -> WatchLaterList(
-                        accountState = state,
+                        accountState = state, officialError = null,
                         loadPage = { number, size, query -> checkNotNull(current).watchLater(number, size, query) },
-                        officialError = officialError,
                         onBack = back, onOpenVideo = onOpenVideo, onOpenAuthLogin = openLogin, onOpenOfficialWeb = openWeb
                     )
                 }
             }
         }
     }
-    if (confirmLogout && state is AuthAccountState.Authenticated) {
-        AccountLogoutDialog(
-            onConfirm = { confirmLogout = false; account.logout() },
-            onDismiss = { confirmLogout = false }
-        )
-    }
+    logout.Dialog(current = { account.state }) { account.logout() }
     account.notice?.let { message ->
         val loggedIn = state is AuthAccountState.Authenticated
         BiliConfirmDialog(

@@ -2,6 +2,7 @@ package com.biliscript.reader
 
 import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.runtime.*
+import com.biliscript.mobile.reader.SubtitleAccess
 import com.biliscript.mobile.reader.VideoPageItem
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -34,10 +35,12 @@ internal class VideoSession(
 
     suspend fun prepare(transcript: suspend (String) -> String?): Video {
         video?.let { return it }
+        var unavailable: SubtitleUnavailable? = null
         val publicVideo = try {
             reader.open()
         } catch (e: SubtitleUnavailable) {
             if (!e.asrEligible) throw e
+            unavailable = e
             null
         }
         val cached = if (reader.sample) null else transcript(reader.clipKey)
@@ -48,15 +51,19 @@ internal class VideoSession(
         } catch (_: Exception) {
             null
         }
-        val result = restored ?: publicVideo ?: throw SubtitleUnavailable("当前分 P 暂无可用的公开字幕。", true)
+        authorization?.checkActive()
+        val result = restored ?: publicVideo ?: throw checkNotNull(unavailable)
         video = result
         return result
     }
 
     suspend fun transcribe(
-        snapshot: RecognitionSnapshot, audio: AudioSource, archive: VideoArchive, notify: (String) -> Unit
+        snapshot: RecognitionSnapshot, audio: AudioSource, archive: VideoArchive, notify: (TranscriptionFrame) -> Unit
     ): Video? = withRecognition(snapshot, audio) {
-        reader.transcribe(snapshot, archive, notify)?.also { video = it }
+        reader.transcribeWithPreview(snapshot, archive, notify)?.also {
+            authorization?.checkActive()
+            video = it
+        }
     }
 
     suspend fun <T> withRecognition(snapshot: RecognitionSnapshot, audio: AudioSource, block: suspend () -> T): T {
@@ -73,23 +80,20 @@ internal class VideoSession(
     fun matches(target: String?, permit: BiliRequestSession?) =
         authorization === permit && (link == target || link != null && target != null && video?.url == target)
 
-    fun enter(clip: Video, archive: VideoArchive?, track: String?) {
+    fun enter(clip: Video, archive: VideoArchive?, visit: ReaderVisit?) {
         val existing = page
         if (existing != null) {
             existing.reading?.recordVisit()
-            if (track != null) {
-                existing.pendingTrack = track
-                existing.showConversation = true
-            }
+            if (visit != null) existing.visit(visit)
             return
         }
         val reading = if (archive == null || reader.sample) null else {
-            ReadingState(archive, clip, track).also {
+            ReadingState(archive, clip, visit?.track).also {
                 reader.transcription?.let { data -> archive.cacheTranscription(clip.clipKey, data) }
             }
         }
         if (reading != null) reader.translations = TranslationStore(checkNotNull(archive), clip.clipKey, ::saveAppleTranslationLanguage)
-        page = ReaderSessionState(clip, reading, scope, if (reading != null) drafts else null)
+        page = ReaderSessionState(clip, reading, scope, if (reading != null) drafts else null, visit)
     }
 
     fun configure(models: SavedModels?, subtitles: SubtitlePreferences?) {
@@ -138,17 +142,24 @@ internal class VideoFlow(
     var deleting by mutableStateOf(false)
         private set
     val tasks = if (archive == null) null else (entry as? TaskEntry)?.taskHost()
+    val switch = VideoSwitch()
     private val drafts = ReaderDrafts()
-    private var requestedTrack: String? = null
+    private var requestedVisit: ReaderVisit? = null
     private var request: Job? = null
+    private class PendingSubtitle(val destination: VideoOpenMode, val cause: SubtitleUnavailable)
     private class LinkedTranscription(val key: String, val session: VideoSession) {
         val result = CompletableDeferred<String?>()
     }
     private var linked: LinkedTranscription? = null
-    private var pending by mutableStateOf<VideoOpenMode?>(null)
-    val canTranscribe get() = pending != null && archive != null
+    private var pending by mutableStateOf<PendingSubtitle?>(null)
+    val subtitleAccess: SubtitleAccess? get() = if (loading) null else
+        pending?.cause?.access(loggedIn = account?.videoSession() != null)
+    val canTranscribe get() = subtitleAccess?.offerRecognition == true
     var progress by mutableStateOf<String?>(null)
         private set
+    var preview by mutableStateOf<TranscriptionFrame?>(null)
+        private set
+    val transcriptionDestination: VideoOpenMode? get() = if (progress != null) pending?.destination else null
 
     private fun VideoSession.reloadServices() {
         if (archive != null) reader.chatSettings = appleChatSettings()
@@ -225,19 +236,33 @@ internal class VideoFlow(
         }
     }
 
-    private fun present(destination: VideoOpenMode, clip: Video) {
+    private fun present(destination: VideoOpenMode, clip: Video): Boolean {
         pending = null
-        when (destination) {
+        return when (destination) {
             VideoOpenMode.READER -> {
-                checkNotNull(session).enter(clip, archive, requestedTrack)
+                checkNotNull(session).enter(clip, archive, requestedVisit)
                 reading = true
+                true
             }
-            VideoOpenMode.COPY -> copySummary(clip.summaryText(clip.tracks.first()))
-            VideoOpenMode.SHARE -> share(clip.summaryText(clip.tracks.first()))
+            VideoOpenMode.COPY -> {
+                copySummary(clip.summaryText(clip.tracks.first()))
+                true
+            }
+            VideoOpenMode.SHARE -> {
+                try {
+                    share(clip.summaryText(clip.tracks.first()))
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    error = "无法调起系统分享，请稍后重试。"
+                    false
+                }
+            }
         }
     }
 
-    fun open(input: String?, destination: VideoOpenMode?, track: String? = null) {
+    fun open(input: String?, destination: VideoOpenMode?, visit: ReaderVisit? = null) {
         if (loading || deleting) return
         val link = input?.let(entry::normalizeLink)
         if (input != null && link == null) {
@@ -245,39 +270,67 @@ internal class VideoFlow(
             error = "请粘贴有效的 B 站视频链接或视频编号。"
             return
         }
+        load(link, destination, visit)
+    }
+
+    fun retrySubtitles() {
+        val retry = pending ?: return
+        if (loading || deleting) return
+        // 分 P 可能是 worker 已校验的内部单集标识，只复用当前请求，重新取得账号权限。
+        load(session?.link ?: return, retry.destination, requestedVisit)
+    }
+
+    private fun load(link: String?, destination: VideoOpenMode?, visit: ReaderVisit?) {
         val permit = link?.let { account?.videoSession() }
-        if (session?.matches(link, permit) == false) close()
-        val current = session ?: VideoSession(link, scope, drafts, permit).also { session = it }
-        refreshModel()
-        pending = null
-        requestedTrack = track
+        val previous = session?.takeUnless { it.matches(link, permit) }
+        if (previous != null && (previous.page == null || destination == null)) close()
         error = null
         loading = true
-        request = scope.launch {
+        request = scope.launch(start = CoroutineStart.LAZY) {
+            val operation = coroutineContext.job
+            var finished = false
             try {
-                val clip = current.prepare(::readingTranscript)
-                if (session === current && destination != null) present(destination, clip)
+                if (previous?.page != null && destination != null) {
+                    replace(previous, link, permit, destination, visit) { request === operation }
+                } else {
+                    val current = session ?: VideoSession(link, scope, drafts, permit).also { session = it }
+                    refreshModel()
+                    pending = null
+                    requestedVisit = visit
+                    val clip = current.prepare(::readingTranscript)
+                    if (request === operation && destination != null) present(destination, clip)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SubtitleUnavailable) {
-                if (e.asrEligible && archive != null) pending = destination
+                if (request !== operation) return@launch
+                if (session?.page == null && destination != null && archive != null) {
+                    pending = PendingSubtitle(destination, e)
+                }
                 error = e.message
             } catch (_: Exception) {
-                error = "无法读取视频，请检查链接和网络后重试。"
+                if (request === operation) error = "无法读取视频，请检查链接和网络后重试。"
             } finally {
-                if (session === current) loading = false
+                if (request === operation) {
+                    request = null
+                    loading = false
+                    finished = true
+                }
             }
-            if (session === current) autoTranscribe()
+            if (finished) autoTranscribe()
         }
+        request?.start()
     }
 
     private fun autoTranscribe() {
-        if (!canTranscribe) return
+        val access = subtitleAccess ?: return
+        if (!access.offerRecognition || access.showLoginAction) return
         val snapshot = entry.recognitionSnapshot()
         if (snapshot.service != null) startTranscription(snapshot)
     }
 
     fun transcribe(service: ChatModel) {
+        if (!canTranscribe || archive == null) return
         val confirmed = entry.recognitionSnapshot(service, paidConfirmed = true)
         if (!confirmed.matches(entry.recognitionSnapshot())) {
             error = "语音服务已变化，请重新确认转写。"
@@ -288,8 +341,8 @@ internal class VideoFlow(
 
     private fun startTranscription(confirmed: RecognitionSnapshot) {
         val current = session ?: return
-        val destination = pending ?: return
-        if (loading || archive == null) return
+        val destination = pending?.destination ?: return
+        if (!canTranscribe || loading || archive == null) return
         val lease = tasks?.beginTask(current.reader::stop)
         if (lease?.expired == true) {
             error = "请回到应用后重试转写。"
@@ -297,33 +350,43 @@ internal class VideoFlow(
         }
         loading = true
         progress = "正在获取音轨…"
+        preview = null
         error = null
         request = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val operation = coroutineContext.job
             var outcome = TaskOutcome.CANCELLED
-            val events = Channel<String>(Channel.CONFLATED)
-            val reporter = launch { for (message in events) progress = message }
+            val events = Channel<TranscriptionFrame>(Channel.CONFLATED)
+            val reporter = launch {
+                for (frame in events) {
+                    progress = frame.message
+                    preview = frame
+                }
+            }
             try {
                 val clip = current.transcribe(confirmed, entry.audioSource(), archive) { events.trySend(it) }
                 if (session !== current) return@launch
                 if (clip == null) error = "已停止转写。" else {
-                    present(destination, clip)
-                    outcome = TaskOutcome.DONE
+                    preview = null
+                    progress = null
+                    outcome = if (present(destination, clip)) TaskOutcome.DONE else TaskOutcome.FAILED
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SubtitleUnavailable) {
                 outcome = TaskOutcome.FAILED
-                error = e.message
+                if (session === current) error = e.message
             } catch (_: Exception) {
                 outcome = TaskOutcome.FAILED
-                error = "转写失败，请检查网络和语音模型后重试。"
+                if (session === current) error = "转写失败，请检查网络和语音模型后重试。"
             } finally {
                 events.close()
                 reporter.cancel()
                 lease?.finish(outcome, if (destination == VideoOpenMode.READER)
                     TaskTarget(TaskKind.TRANSCRIPTION, current.reader.clipKey) else null)
+                if (request === operation) request = null
                 if (session === current) {
                     progress = null
+                    preview = null
                     loading = false
                 }
             }
@@ -335,27 +398,48 @@ internal class VideoFlow(
         val video = checkNotNull(previous.video)
         // 选集参数来自 worker 的当前快照，包含番剧和课程的内部单集标识。
         require(page in video.pages && page.input.isNotBlank())
-        if (loading || !reading || page.pageIndex == video.pageIndex) return
-        val next = VideoSession(page.input, scope, drafts, account?.videoSession())
+        if (loading || deleting || !reading || page.pageIndex == video.pageIndex) return
+        replace(previous, page.input, account?.videoSession(), VideoOpenMode.READER, null) {
+            reading && !loading && !deleting
+        }
+        if (session !== previous && !loading) autoTranscribe()
+    }
+
+    private suspend fun replace(
+        previous: VideoSession, link: String?, permit: BiliRequestSession?, destination: VideoOpenMode,
+        visit: ReaderVisit?, current: () -> Boolean
+    ) {
+        val next = VideoSession(link, scope, drafts, permit)
         try {
-            val target = try {
-                next.prepare(::readingTranscript)
-            } catch (e: SubtitleUnavailable) {
-                if (!e.asrEligible || archive == null) throw e
-                null
-            }
-            currentCoroutineContext().ensureActive()
-            if (session !== previous || !reading) return
-            next.reloadServices()
-            if (target != null) next.enter(target, archive, track = null)
-            session = next
-            previous.close()
-            requestedTrack = null
-            if (target == null) {
-                pending = VideoOpenMode.READER
-                error = "所选分 P 暂无公开字幕。"
-                reading = false
-                autoTranscribe()
+            var retry: SubtitleUnavailable? = null
+            switch.open(
+                checkNotNull(previous.page), destination,
+                current = {
+                    session === previous && current() && (link == null || permit === account?.videoSession())
+                },
+                prepare = {
+                    try {
+                        next.prepare(::readingTranscript)
+                    } catch (e: SubtitleUnavailable) {
+                        val access = e.access(loggedIn = permit != null)
+                        if (archive == null || !(access.offerRecognition || access.showLoginAction || access.retryFetch)) throw e
+                        retry = e
+                        null
+                    }
+                }
+            ) { target ->
+                if (target != null && destination != VideoOpenMode.READER) {
+                    present(destination, target)
+                } else {
+                    next.reloadServices()
+                    if (target != null) next.enter(target, archive, visit)
+                    session = next
+                    previous.close()
+                    requestedVisit = visit
+                    pending = retry?.let { PendingSubtitle(destination, it) }
+                    error = retry?.message
+                    reading = target != null
+                }
             }
         } finally {
             if (session !== next) next.close()
@@ -364,7 +448,7 @@ internal class VideoFlow(
 
     fun deleteConversation(record: VideoConversation, onDeleted: () -> Unit) {
         val storage = archive as? VideoConversationArchive ?: return
-        if (loading || deleting || reading) return
+        if (loading || deleting) return
         val page = session?.page?.takeIf { it.video.clipKey == record.clip }
         val chat = page?.chats?.get(record.track)
         if (chat != null && (chat.summarizing || chat.translation.running)) {
@@ -377,6 +461,7 @@ internal class VideoFlow(
             try {
                 if (record.deleteFrom(storage, page, drafts)) {
                     tasks?.forgetVideoChat(record.clip, record.track)
+                    if (page != null && session?.page === page && page.tracks[page.active].code == record.track) back()
                     archive.refresh()
                     onDeleted()
                 } else {
@@ -395,11 +480,11 @@ internal class VideoFlow(
         tasks?.forgetTask(clip)
     }
 
-    fun resume(track: String? = null) {
+    fun resume(visit: ReaderVisit? = null) {
         if (loading || deleting) return
         val current = session ?: return
         val page = current.page ?: return
-        current.enter(page.video, archive, track)
+        current.enter(page.video, archive, visit)
         reading = true
     }
 
@@ -410,8 +495,13 @@ internal class VideoFlow(
     fun cancel() {
         when {
             progress != null -> session?.reader?.stop()
-            loading || session?.page == null -> close()
+            session?.page == null -> close()
             else -> {
+                if (loading) {
+                    request?.cancel()
+                    request = null
+                    loading = false
+                }
                 pending = null
                 error = null
             }
@@ -425,6 +515,7 @@ internal class VideoFlow(
         session = null
         pending = null
         progress = null
+        preview = null
         reading = false
         loading = false
         error = null

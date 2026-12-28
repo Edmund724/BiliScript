@@ -14,7 +14,7 @@ import org.junit.Test
 
 class TranscriptionTest {
     private val audioUrl = "https://upos-test.bilivideo.com/audio.m4s"
-    private val snapshot = RecognitionSnapshot(ChatModel("https://speech.test/v1", "whisper-1", "fixture"))
+    private val snapshot = RecognitionSnapshot(ChatModel("https://speech.test/v1", "whisper-1", "fixture"), paidConfirmed = true)
 
     private class Chunks : TranscriptionChunks {
         val stored = mutableMapOf<String, String>()
@@ -33,6 +33,8 @@ class TranscriptionTest {
         var opened = 0
         var closed = 0
         var uploads = 0
+        private var permitted: (String) -> Boolean = { false }
+        val authenticated = mutableListOf<String>()
         val chunks = Chunks()
         val firstRead = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
@@ -50,7 +52,10 @@ class TranscriptionTest {
             }
             else -> null
         }
-        val replay = Replay(::asset, ::respond) { yield() }
+        val replay = Replay(::asset, { url, body ->
+            if (permitted(url)) authenticated.add(url.substringBefore('?'))
+            respond(url, body)
+        }) { yield() }
         val transcripts = mutableMapOf<String, String>()
         fun chatTranscript(dispatcher: CoroutineDispatcher): ChatTranscript = { video ->
             if (!video.transcribe) transcripts[video.key] else {
@@ -63,7 +68,8 @@ class TranscriptionTest {
             }
         }
 
-        val source: ReaderSource = object : ReaderSource by replay {
+        val source: ReaderSource = object : ReaderSource by replay, AccountAwareSource {
+            override fun allowBiliSessionWhen(check: (String) -> Boolean) { permitted = check }
             override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
                 replay.bind(js, generationModel)
                 var consumed = false
@@ -125,6 +131,7 @@ class TranscriptionTest {
                         assertEquals(2, fixture.opened)
                         assertEquals(2, fixture.closed)
                         assertEquals(1, fixture.uploads)
+                        assertTrue(fixture.authenticated.isEmpty())
                     }
                 } finally {
                     reader.close()
@@ -179,28 +186,46 @@ class TranscriptionTest {
                     val missing = runCatching { reader.open() }.exceptionOrNull()
                     check(missing is SubtitleUnavailable && missing.asrEligible) { "缺少转写入口 $missing" }
                     assertEquals(0, fixture.opened)
+                    fixture.authenticated.clear()
                     val task = async { reader.transcribe(snapshot) {} }
                     fixture.firstRead.await()
                     reader.stop()
                     assertNull(task.await())
-                    val messages = mutableListOf<String>()
-                    val video = checkNotNull(reader.transcribe(snapshot, fixture.chunks) { messages.add(it) })
+                    val frames = mutableListOf<TranscriptionFrame>()
+                    val video = checkNotNull(reader.transcribeWithPreview(snapshot, fixture.chunks) { frames.add(it) })
                     assertEquals("https://i0.hdslb.com/bfs/archive/offline-sample.jpg", video.coverUrl)
                     val track = video.tracks.single()
                     assertEquals("语音转写", track.label)
                     assertTrue(track.timestampsReliable)
                     assertTrue(video.summaryText(track).contains("[00:00] 测试转写"))
-                    assertTrue(messages.any { it.contains("已转写") })
+                    val preview = frames.last()
+                    assertTrue(preview.message.contains("已转写"))
+                    assertEquals(video.clipKey, preview.attempt.clipKey)
+                    assertEquals(video.url, preview.attempt.videoUrl)
+                    assertEquals(1, preview.completed)
+                    assertEquals(1, preview.total)
+                    assertEquals(1.0, checkNotNull(preview.fraction), 0.0)
+                    assertTrue(preview.cues.any { it.content.contains("测试转写") })
                     assertEquals(2, fixture.opened)
                     assertEquals(2, fixture.closed)
                     assertEquals(1, fixture.uploads)
                     assertEquals(1, fixture.chunks.stored.size)
 
+                    val playback = "https://api.bilibili.com/x/player/playurl"
+                    assertEquals(listOf(playback, playback), fixture.authenticated)
+
                     // 模拟已写入分片但进程在保存完整字幕前退出。
                     val resumed = CoreReader(dispatcher, fixture.source, ::installPlatform)
                     try {
                         assertTrue(runCatching { resumed.open() }.exceptionOrNull() is SubtitleUnavailable)
-                        val recovered = checkNotNull(resumed.transcribe(snapshot, fixture.chunks) {})
+                        fixture.authenticated.clear()
+                        val unconfirmed = RecognitionSnapshot(snapshot.service)
+                        val retried = mutableListOf<TranscriptionFrame>()
+                        val recovered = checkNotNull(resumed.transcribeWithPreview(unconfirmed, fixture.chunks) { retried.add(it) })
+                        assertNotSame(preview.attempt, retried.last().attempt)
+                        assertEquals(preview.cues, retried.last().cues)
+                        assertTrue(retried.last().message.contains("已复用 1 片"))
+                        assertTrue(fixture.authenticated.isEmpty())
                         assertEquals(track.cues, recovered.tracks.single().cues)
                         assertTrue(recovered.tracks.single().timestampsReliable)
                         assertEquals(1, fixture.chunks.stored.size)

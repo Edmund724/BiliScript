@@ -8,6 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.ChatCompactionActions
 import com.biliscript.mobile.chat.ChatModelChoice
 import com.biliscript.mobile.chat.ChatModelMenu
@@ -53,7 +54,10 @@ private class ModelPage {
 
     @Composable
     fun Show(video: Boolean) {
-        val clip = if (video) VideoChatContext(5.0, "中文", "示例", { error("查看上下文") }, { error("跳转") }) else null
+        val clip = if (video) VideoChatContext(
+            5.0, "中文", "示例", { error("未请求提问") }, { error("跳转") },
+            onQuoteContext = { quote = ChatQuoteAttachment("示例字幕", startSec = 5.0) }
+        ) else null
         val thinking = ThinkingView(
             label = if (level != null) effort.string("label") else "默认",
             entries = listOf(
@@ -65,8 +69,11 @@ private class ModelPage {
         )
         val picker = ChatModelPicker(listOf(first, other), active, thinking, level != null)
         MobileChat(
-            turns = emptyList(), busy = busy, draft = draft, error = null, conversationKey = "model",
-            onDraft = { draft = it }, quote = quote, onQuoteChange = { quote = it },
+            turns = emptyList(), busy = busy, draft = ChatComposerDraft(draft, quote), error = null, conversationKey = "model",
+            onDraft = {
+                draft = it.text
+                quote = it.quote
+            },
             onSubmit = { error("不应发送草稿") }, onEdit = { _, _ -> error("尚无消息") },
             onStop = { busy = false }, onRetry = { error("尚无消息") },
             modifier = Modifier.testTag("model_page"), video = clip,
@@ -128,6 +135,7 @@ class ModelComposerTest {
             capture.parentFile.mkdirs()
             val bitmap = onNodeWithTag("model_page").captureToImage().toAwtImage()
             ImageIO.write(bitmap, "png", capture)
+            onNodeWithTag("context").assertIsDisplayed()
             val label = onNodeWithText(page.first.model, useUnmergedTree = true).getUnclippedBoundsInRoot()
             assertTrue("高字号和上下文按钮共存时至少留出几个模型字符，实际为 $label", label.width >= 32.dp)
             onNodeWithTag("chat_tools_button").performClick()

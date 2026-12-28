@@ -701,11 +701,15 @@ internal class BiliAuthManager(
     }
 
     fun logout(
+        expectedMid: Long? = null,
         launchClearAuthProcess: () -> Unit = {
             appContext.startActivity(clearAuthWebDataIntent(appContext).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     ): Result<Unit> {
         synchronized(stateLock) {
+            if (expectedMid != null && (_accountState.value as? AuthAccountState.Authenticated)?.mid != expectedMid) {
+                return Result.success(Unit)
+            }
             sessionEpoch.incrementAndGet()
             requests.invalidateSession()
             loaded.set(true)

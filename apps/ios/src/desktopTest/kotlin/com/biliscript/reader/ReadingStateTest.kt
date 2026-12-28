@@ -39,6 +39,45 @@ class ReadingStateTest {
     private val zh = en.copy(code = "zh")
     private val video = Video("part-1", "标题", "作者", "url", listOf(zh, en), 15.0)
 
+    @Test fun videoConversationKeepsItsSubtitleModeAndCommunityEvidenceOnTheOriginalTrack() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val reader = host.reader
+            val clip = reader.open()
+            val track = clip.tracks.first()
+            reader.chatSettings = reader.chatSettings.copy(summaryIncludeDanmaku = true)
+            val notes = ReadingState(archive, clip).notes(track)
+            val chat = ChatState(reader, this, track, notes) { 0L }
+            chat.ask("请总结整个视频", 0)
+            chat.awaitReply()
+            assertNull(chat.error)
+            val digest = checkNotNull(reader.danmaku(track))
+            notes.toggle(listOf(1))
+            val record = saved.getValue(clip.clipKey to track.code).asObject()
+            assertEquals(JsonPrimitive("full"), record["transcriptMode"])
+            assertEquals(digest, record["danmakuDigest"])
+        }
+        DesktopSession { yield() }.use { host ->
+            val reader = host.reader
+            val clip = reader.open()
+            val track = clip.tracks.first()
+            val reading = ReadingState(archive, clip)
+            val chat = ChatState(reader, this, track, reading.notes(track)) { 0L }
+            assertEquals(1, chat.turns.size)
+            assertEquals("full", chat.turns.context.transcriptMode)
+            assertEquals(2, chat.turns.context.danmakuDigest?.get("totalRawCount")?.jsonPrimitive?.int)
+            assertNull(reading.notes(clip.tracks.last()).history.context.danmakuDigest)
+            assertTrue(reading.notes(clip.tracks.last()).history.isEmpty())
+            reader.chatSettings = reader.chatSettings.copy(summaryIncludeDanmaku = false)
+            chat.ask("接着说说 AI", 1)
+            chat.awaitReply()
+            assertNull(chat.error)
+            assertFalse(host.replay.messages.toString().contains("这个样本提醒核对原始资料"))
+            val record = saved.getValue(clip.clipKey to track.code).asObject()
+            assertEquals(JsonPrimitive("full"), record["transcriptMode"])
+            assertNotNull(record["danmakuDigest"])
+        }
+    }
+
     @Test fun videoCompressionRestoresTheSummaryForOneTrackWithoutReplacingTheTranscriptOrRawMessages() = runBlocking {
         DesktopSession { yield() }.use { host ->
             val reader = host.reader
@@ -62,9 +101,9 @@ class ReadingStateTest {
             val reopened = ReadingState(archive, clip)
             val restored = reopened.notes(track)
             assertEquals(original, restored.history)
-            assertNotNull(restored.history.summaryAnchor)
+            assertNotNull(restored.history.context.summaryAnchor)
             assertEquals(1, restored.marks.size)
-            assertNull(reopened.notes(clip.tracks.last()).history.summaryAnchor)
+            assertNull(reopened.notes(clip.tracks.last()).history.context.summaryAnchor)
             val next = ChatState(reader, this, track, restored) { 0L }
             next.ask("AI", 1)
             next.awaitReply()
@@ -75,7 +114,7 @@ class ReadingStateTest {
             next.awaitReply()
             assertNull(next.error)
             val edited = ReadingState(archive, clip).notes(track)
-            assertNull(edited.history.summaryAnchor)
+            assertNull(edited.history.context.summaryAnchor)
             assertEquals("新的开头", edited.history.single().question)
         }
     }

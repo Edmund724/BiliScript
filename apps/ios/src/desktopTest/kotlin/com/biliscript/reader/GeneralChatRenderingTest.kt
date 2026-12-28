@@ -1,12 +1,15 @@
 package com.biliscript.reader
 
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.ChatModelSelector
@@ -15,12 +18,14 @@ import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.GeneralChatWorkspace
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.MobileChatTurn
+import com.biliscript.mobile.chat.VideoChatContext
 import com.biliscript.mobile.navigation.LocalBottomOverlayPadding
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.LocalVisualPreferences
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import com.biliscript.mobile.theme.VisualPreferences
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import javax.imageio.ImageIO
 import org.junit.Assert.*
@@ -30,6 +35,12 @@ private val firstChat = ConversationEntry("first", "如何理解数据", "关联
 private val secondChat = ConversationEntry("second", "自然笔记", "北方的鸟类迁徙", "12月25日 12:00")
 
 private val longConversation = List(80) { MobileChatTurn("第 ${it + 1} 问", answer = "回答 ${it + 1}，记录时间 01:15。") }
+
+@Composable
+private fun VideoSurface(visible: Boolean, content: @Composable () -> Unit) {
+    val pages = rememberSaveableStateHolder()
+    if (visible) pages.SaveableStateProvider("video", content)
+}
 
 private class ChatPage {
     var active by mutableStateOf<ConversationEntry?>(null)
@@ -64,12 +75,13 @@ private class ChatPage {
             MobileChat(
                 turns = turns[id].orEmpty(),
                 busy = busy,
-                draft = drafts[id].orEmpty(),
+                draft = ChatComposerDraft(drafts[id].orEmpty(), quotes[id]),
                 error = null,
                 conversationKey = id,
-                onDraft = { drafts[id] = it },
-                quote = quotes[id],
-                onQuoteChange = { quotes[id] = it },
+                onDraft = {
+                    drafts[id] = it.text
+                    quotes[id] = it.quote
+                },
                 onSubmit = { sent = it },
                 onEdit = { row, text -> edited = row to text },
                 onRetry = { retried = it },
@@ -133,6 +145,63 @@ class GeneralChatRenderingTest {
         }
     }
 
+    @Test fun videoDrawerFiltersTheCurrentClipAndResetsWhenReopenedWithoutLosingTheSelectedCue() {
+        DesktopSession {}.use { host ->
+            val clip = runBlocking { host.reader.open() }
+            val active = firstChat.copy(videoKey = clip.clipKey)
+            runDesktopComposeUiTest(width = 320, height = 700) {
+                var query by mutableStateOf("")
+                var chosen = ""
+                var created = false
+                setContent {
+                    SampleTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, 130) {
+                        GeneralChatWorkspace(
+                            title = "", items = listOf(active, secondChat), currentId = active.id,
+                            query = query, onQueryChange = { query = it }, onOpen = { chosen = it.id },
+                            videoKey = clip.clipKey, onNew = { created = true }, itemActions = {}
+                        ) {
+                            ReaderApp(host.reader, prepared = clip, copy = {}, onBack = {}, fontSizeScale = 130)
+                        }
+                    }
+                }
+                onNodeWithTag("reader-back").assertIsDisplayed()
+                onNodeWithTag("subtitle_cue_body_1").performClick()
+                onNodeWithTag("unified_chat_drawer_button").performClick()
+                onNodeWithTag("unified_chat_item_second").assertIsDisplayed()
+                onNodeWithText("当前视频").performClick()
+                onNodeWithTag("unified_chat_item_second").assertDoesNotExist()
+                onNodeWithTag("unified_chat_drawer_search").performTextInput("数据")
+                onNodeWithTag("unified_chat_item_first").performClick()
+                runOnIdle { assertEquals(firstChat.id, chosen) }
+                onNodeWithTag("unified_chat_drawer_button").performClick()
+                onNodeWithTag("unified_chat_item_second").assertIsDisplayed()
+                onNodeWithTag("unified_chat_drawer_close").performClick()
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("selected").assertTextContains("0:09", substring = true)
+                onNodeWithTag("unified_chat_drawer_button").performClick()
+                onNodeWithTag("drawer_new_conversation").performClick()
+                runOnIdle { assertTrue(created) }
+            }
+        }
+    }
+
+    @Test fun drawerKeepsANormalizedBodyMatchOnlyWhileItsSearchIsCurrent() {
+        runDesktopComposeUiTest(width = 320, height = 640) {
+            val keyword = "北方的   鸟类"
+            val page = ChatPage()
+            setContent { SampleTheme { page.Show() } }
+            onNodeWithTag("unified_chat_drawer_button").performClick()
+            onNodeWithTag("unified_chat_drawer_search").performTextInput(keyword)
+            runOnIdle { page.items = listOf(firstChat, secondChat.copy(matchedQuery = keyword)) }
+            onNodeWithTag("unified_chat_item_second").assertIsDisplayed()
+            onNodeWithTag("unified_chat_item_first").assertDoesNotExist()
+            onNodeWithTag("unified_chat_drawer_search").performTextReplacement("数据")
+            onNodeWithTag("unified_chat_item_second").assertDoesNotExist()
+            onNodeWithTag("unified_chat_item_first").performClick()
+            runOnIdle { assertEquals(firstChat.id, page.active?.id) }
+        }
+    }
+
     @Test fun openingHistorySearchesConversationTextWithoutCarryingDraftQuoteOrEditAcrossSessions() {
         runDesktopComposeUiTest(width = 390, height = 844) {
             val page = ChatPage().apply {
@@ -187,6 +256,57 @@ class GeneralChatRenderingTest {
                 assertEquals(3, page.refreshes)
                 assertEquals(listOf(firstChat), page.items)
             }
+        }
+    }
+
+    @Test fun repeatedOverviewRequestsLeaveScrollingAndPendingQuestionsIntact() {
+        runDesktopComposeUiTest(width = 390, height = 740) {
+            var request by mutableLongStateOf(0L)
+            var visible by mutableStateOf(true)
+            var turns by mutableStateOf(longConversation)
+            var draft by mutableStateOf(ChatComposerDraft())
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT) {
+                    VideoSurface(visible) {
+                        MobileChat(
+                            turns, false, draft, null, "video",
+                            onDraft = { draft = it },
+                            onSubmit = {
+                                turns = turns + MobileChatTurn(it, answer = "已续问")
+                                draft = draft.cleared()
+                            },
+                            onEdit = { _, _ -> }, onStop = {}, onRetry = {},
+                            video = VideoChatContext(
+                                9.0, "中文", "回看概览", onAsk = {}, onJump = {},
+                                overview = { Text("视频概览", Modifier.testTag("video_overview")) },
+                                overviewRequest = request
+                            )
+                        )
+                    }
+                }
+            }
+            onNodeWithTag("answer-79").assertIsDisplayed()
+            runOnIdle { request++ }
+            onNodeWithTag("video_overview").assertIsDisplayed()
+            onNodeWithTag("reader_chat_messages").performScrollToIndex(32)
+            onNodeWithTag("question").performTextInput("继续提问")
+            onNodeWithTag("answer-15").assertIsDisplayed()
+            onNodeWithTag("video_overview").assertDoesNotExist()
+            runOnIdle { visible = false }
+            onNodeWithTag("question").assertDoesNotExist()
+            runOnIdle { visible = true }
+            onNodeWithTag("answer-15").assertIsDisplayed()
+            runOnIdle { visible = false }
+            onNodeWithTag("question").assertDoesNotExist()
+            runOnIdle {
+                request++
+                visible = true
+            }
+            onNodeWithTag("video_overview").assertIsDisplayed()
+            onNodeWithTag("question").assertTextContains("继续提问")
+            onNodeWithTag("send").performClick()
+            onNodeWithTag("answer-80").assertTextContains("已续问").assertIsDisplayed()
+            runOnIdle { assertEquals("继续提问", turns.last().question) }
         }
     }
 

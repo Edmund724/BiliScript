@@ -89,7 +89,12 @@ internal class TrackNotes(
                 conversationEpoch = record["conversationEpoch"]?.jsonPrimitive?.contentOrNull
                 history = TurnHistory(
                     record.getValue("turns").jsonArray.map { it.jsonObject.turn() },
-                    record["summaryAnchor"] as? JsonObject
+                    VideoChatContext(
+                        summaryAnchor = record["summaryAnchor"] as? JsonObject,
+                        transcriptMode = (record["transcriptMode"] as? JsonPrimitive)?.contentOrNull
+                            ?.takeIf { it == "full" || it == "hybrid" },
+                        danmakuDigest = record["danmakuDigest"] as? JsonObject
+                    )
                 )
                 val times = record.getValue("marks").jsonArray
                 if (times.isNotEmpty()) {
@@ -132,7 +137,9 @@ internal class TrackNotes(
     private fun persist(conversationChanged: Boolean) {
         val data = buildJsonObject {
             conversationEpoch?.let { put("conversationEpoch", it) }
-            history.summaryAnchor?.let { put("summaryAnchor", it) }
+            history.context.summaryAnchor?.let { put("summaryAnchor", it) }
+            history.context.transcriptMode?.let { put("transcriptMode", it) }
+            history.context.danmakuDigest?.let { put("danmakuDigest", it) }
             putJsonArray("marks") { marks.forEach { add(it) } }
             putJsonArray("turns") { history.rows.forEach { add(it.record()) } }
         }

@@ -9,9 +9,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.ChatArchive
 import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.MobileChat
@@ -25,12 +28,35 @@ import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import java.io.File
 import javax.imageio.ImageIO
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalTestApi::class)
 class NavigationRenderingTest {
+    @Test fun splitAtSixHundredKeepsTheSelectedTimeReadableNextToTheContextButton() {
+        DesktopSession { yield() }.use { host ->
+            runDesktopComposeUiTest(width = 600, height = 740) {
+                setContent { DesktopContent(host.reader, ReaderThemeMode.LIGHT, ReaderPalette.FLYME, 130) }
+                waitUntil(timeoutMillis = 15_000) { onAllNodesWithTag("selected").fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithTag("subtitle_cue_body_1").performClick()
+                onNodeWithTag("question").performTextInput("未发送")
+                val picture = File("build/reports/reader-screenshots/chat-split-600-130.png")
+                picture.parentFile.mkdirs()
+                assertTrue(ImageIO.write(onNodeWithTag("workspace").captureToImage().toAwtImage(), "png", picture))
+                val layout = mutableListOf<TextLayoutResult>()
+                onNodeWithTag("selected").assertTextEquals("已选 0:09")
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layout)) }
+                assertFalse("选中时间被操作按钮挤掉", layout.single().hasVisualOverflow)
+                onNodeWithTag("context").assertIsDisplayed().assertHasClickAction()
+                onNodeWithTag("send").assertIsDisplayed().assertHasClickAction()
+                onNodeWithTag("question").assertTextContains("未发送")
+            }
+        }
+    }
+
     @Test fun resizingAndSwitchingTabsKeepsIndependentDrafts() {
         runDesktopComposeUiTest(width = 840, height = 780) {
             var width by mutableStateOf(320.dp)
@@ -49,9 +75,9 @@ class NavigationRenderingTest {
                                 MainTab.CHAT -> {
                                     var draft by rememberSaveable { mutableStateOf("") }
                                     MobileChat(
-                                        turns = emptyList(), busy = false, draft = draft, error = null,
-                                        conversationKey = "en", onDraft = { draft = it },
-                                        quote = null, onQuoteChange = {}, onSubmit = {}, onEdit = { _, _ -> },
+                                        turns = emptyList(), busy = false, draft = ChatComposerDraft(draft), error = null,
+                                        conversationKey = "en", onDraft = { draft = it.text },
+                                        onSubmit = {}, onEdit = { _, _ -> },
                                         onStop = {}, onRetry = {},
                                         video = VideoChatContext(9.0, "英文", "双语字幕", onAsk = {}, onJump = {})
                                     )

@@ -7,18 +7,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import com.biliscript.mobile.chat.ConversationDeleteButton
-import com.biliscript.mobile.chat.ConversationEntry
-import com.biliscript.mobile.chat.GeneralChatWorkspace
 import com.biliscript.mobile.home.*
+import com.biliscript.mobile.me.AuthAccountState
+import com.biliscript.mobile.reader.SubtitleAccessButton
+import com.biliscript.mobile.reader.RetrySubtitlesButton
 import com.biliscript.mobile.navigation.LocalBottomOverlayPadding
 import com.biliscript.mobile.navigation.MainTab
 import com.biliscript.mobile.navigation.MobileTabShell
 import com.biliscript.mobile.theme.*
 import com.biliscript.mobile.widgets.AnkiAction
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import platform.Foundation.*
 
 private val homeTags = HomeTags(input = "video-link", open = "chat", error = "video-error", search = "shelf-search")
@@ -36,43 +35,18 @@ private fun LibraryItem.shelfItem() = ShelfItem(
     favorite = favorite
 )
 
-private fun conversations(
-    videos: Map<String, LibraryItem>, threads: Map<String, VideoConversation>,
-    ordinary: Map<String, GeneralChatSummary>
-): List<ConversationEntry> {
-    val formatter = NSDateFormatter().apply { dateFormat = "M月d日 HH:mm" }
-    fun date(seconds: Double) = formatter.stringFromDate(NSDate.dateWithTimeIntervalSince1970(seconds))
-    val reading = threads.mapNotNull { (id, thread) ->
-        val item = videos[thread.clip] ?: return@mapNotNull null
-        thread.updated to ConversationEntry(
-            id = id, title = item.title, excerpt = thread.preview,
-            contextTitle = listOf(item.author, thread.track).filter(String::isNotBlank).joinToString(" · "),
-            updatedLabel = date(thread.updated), url = item.url, messageCount = thread.messageCount
-        )
-    }
-    val general = ordinary.map { (id, item) ->
-        val seconds = item.updatedAtMs / 1000.0
-        seconds to ConversationEntry(
-            id = id, title = item.title, excerpt = item.excerpt, updatedLabel = date(seconds),
-            messageCount = item.messageCount
-        )
-    }
-    return (reading + general).sortedByDescending { it.first }.map { it.second }
-}
-
 @Composable
 internal fun AppleHome(
     archive: VideoArchive?, sharedLink: String?, flow: VideoFlow, navigation: AppleHomeNavigation,
     general: Lazy<AppleChatSession>?, sendAnki: suspend (ReaderFile, AnkiAction) -> Unit,
     onPaste: () -> String?, onFinish: () -> Unit, onTranscribe: (() -> Unit)?,
-    onModels: () -> Unit, onSettings: () -> Unit, account: AppleBiliAccount?
+    onModels: () -> Unit, onSettings: () -> Unit, account: AppleBiliAccount?, onLogin: () -> Unit
 ) {
     val focus = LocalFocusManager.current
     var tab by navigation.tab
     var group by rememberSaveable { mutableStateOf(ShelfGroup.RECENT) }
     var input by navigation.input
     var keyword by rememberSaveable { mutableStateOf("") }
-    var conversationQuery by rememberSaveable { mutableStateOf("") }
     var pasteError by remember { mutableStateOf<String?>(null) }
     var videos by remember { mutableStateOf(emptyList<LibraryItem>()) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -85,17 +59,16 @@ internal fun AppleHome(
         videos = archive?.videos.orEmpty()
         failure = archive?.error
     }
-    LaunchedEffect(archive, generating) {
+    LaunchedEffect(archive, generating, tab) {
         archive?.refresh()
         syncShelf()
     }
 
-    fun open(link: String?, track: String? = null, mode: VideoOpenMode = flow.opening) {
+    fun open(link: String?, mode: VideoOpenMode = flow.opening) {
         if (flow.loading) return
         focus.clearFocus()
         pasteError = null
-        val destination = if (link == null || track != null) VideoOpenMode.READER else mode
-        flow.open(link, destination, track)
+        flow.open(link, if (link == null) VideoOpenMode.READER else mode)
     }
     val library = archive?.let {
         LibraryActions(
@@ -109,6 +82,39 @@ internal fun AppleHome(
         )
     }
     val shelf = remember(videos) { videos.map(LibraryItem::shelfItem) }
+    val access = flow.subtitleAccess
+    val subtitleActions: (@Composable () -> Unit)? = if (
+        account != null && account.state != AuthAccountState.Refreshing && access != null &&
+        (access.showLoginAction || access.retryFetch)
+    ) ({
+        val button = Modifier.fillMaxWidth().padding(top = BiliScriptSpacing.related)
+        if (access.showLoginAction) {
+            SubtitleAccessButton(
+                access, onOpenAuthLogin = { if (account.paused) account.restore() else onLogin() },
+                onRetrySubtitles = flow::retrySubtitles, modifier = button
+            )
+        } else {
+            RetrySubtitlesButton(flow::retrySubtitles, button)
+        }
+    }) else null
+    val preview = flow.preview
+    val previewDestination = flow.transcriptionDestination
+    val previewAction: (@Composable () -> Unit)? = if (preview != null && previewDestination != null) ({
+        val uri = LocalUriHandler.current
+        val target = remember(preview.attempt.videoUrl) {
+            preview.attempt.videoUrl?.let(navigation.normalizeLink)
+        }
+        TranscriptionPreview(
+            frame = preview,
+            destination = previewDestination,
+            onOpenVideo = { seconds -> uri.openUri(checkNotNull(target).playbackUrl(seconds)) },
+            onStop = flow::cancel
+        )
+    }) else null
+    val homeActions = previewAction ?: subtitleActions
+    val warning = if (access?.loginRequired == true && access.loggedIn && !access.offerRecognition) {
+        access.emptyMessage
+    } else flow.error
     val companionPage: @Composable () -> Unit = {
         val matches = rememberShelfOverviewMatches(archive, keyword, videos)
         CompanionTabContent(
@@ -120,7 +126,7 @@ internal fun AppleHome(
                 flow.cancel()
             },
             openingSource = if (flow.loading) OpeningSource.INPUT else null,
-            errorMessage = pasteError ?: flow.error,
+            errorMessage = pasteError ?: warning,
             onSubmitInput = { open(it) },
             onPasteClipboard = if (archive == null) null else ({
                 flow.cancel()
@@ -153,6 +159,7 @@ internal fun AppleHome(
             onCancel = flow::cancel,
             progress = flow.progress,
             onTranscribe = onTranscribe,
+            subtitleActions = homeActions,
             onOpenSample = if (archive == null) null else ({ open(null) }),
             headerActions = {
                 if (generating) {
@@ -184,71 +191,20 @@ internal fun AppleHome(
         when (page) {
             MainTab.COMPANION -> companionPage()
             MainTab.CHAT -> {
-                val session = checkNotNull(general).value
-                val chats = session.conversations
-                val clips = remember(videos) { videos.associateBy { it.clip } }
-                var byVideo by remember { mutableStateOf(emptyMap<String, VideoConversation>()) }
-                var historyRevision by remember { mutableIntStateOf(0) }
-                var loadingHistory by remember { mutableStateOf(false) }
-                LaunchedEffect(historyRevision) {
-                    if (historyRevision == 0) return@LaunchedEffect
-                    loadingHistory = true
-                    val rows = withContext(Dispatchers.Default) {
-                        (archive as? VideoConversationArchive)?.listVideoConversations()
-                    }
-                    if (rows == null) failure = "无法读取视频对话，请重新打开历史记录。"
-                    byVideo = rows.orEmpty().associateBy { it.id }
-                    loadingHistory = false
-                }
-                val byId = remember(chats.history) { chats.history.associateBy { "chat:" + it.id } }
-                val items = remember(clips, byVideo, byId) { conversations(clips, byVideo, byId) }
+                val chats = checkNotNull(general).value.conversations
                 val speech = rememberAppleSpeech(allowAutoRead = true)
                 Column(Modifier.fillMaxSize()) {
-                    val warning = failure ?: flow.error
-                    if (warning != null) Text(warning, Modifier.padding(BiliScriptTheme.pageGutter), color = BiliScriptTheme.colors.danger)
+                    (failure ?: warning)?.let {
+                        Text(it, Modifier.padding(BiliScriptTheme.pageGutter), color = BiliScriptTheme.colors.danger)
+                    }
+                    homeActions?.invoke()
                     if (flow.loading) {
                         TextButton(onClick = flow::cancel) { Text(if (flow.progress == null) "取消读取" else "停止转写") }
                     } else if (onTranscribe != null) {
                         BiliPrimaryButton("语音转写", onTranscribe, Modifier.fillMaxWidth())
                     }
-                    GeneralChatWorkspace(
-                        title = chats.current.turns.firstOrNull()?.question.orEmpty(),
-                        items = items,
-                        currentId = "chat:" + chats.current.id,
-                        query = conversationQuery,
-                        onQueryChange = {
-                            conversationQuery = it
-                            chats.refresh(it)
-                        },
-                        onOpenHistory = {
-                            archive.refresh()
-                            syncShelf()
-                            historyRevision++
-                            chats.refresh(conversationQuery)
-                        },
-                        onNew = {
-                            focus.clearFocus()
-                            chats.newConversation()
-                        },
-                        onOpen = { item ->
-                            focus.clearFocus()
-                            byVideo[item.id]?.let { thread -> clips[thread.clip]?.let { open(it.url, thread.track) } }
-                            byId[item.id]?.let { session.open(it.id) }
-                        },
-                        modifier = Modifier.weight(1f),
-                        handleBack = { enabled, close -> AppleBack(enabled, close) },
-                        historyBusy = chats.listing || chats.changing || loadingHistory || flow.deleting,
-                        itemActions = { item ->
-                            byVideo[item.id]?.let { record ->
-                                ConversationDeleteButton(item) {
-                                    flow.deleteConversation(record) {
-                                        syncShelf()
-                                        historyRevision++
-                                    }
-                                }
-                            }
-                            byId[item.id]?.let { record -> ConversationDeleteButton(item) { session.delete(record.id) } }
-                        }
+                    AppleConversations(
+                        archive, flow, general, navigation, page = null, modifier = Modifier.weight(1f)
                     ) {
                         CompositionLocalProvider(LocalSpeech provides speech) {
                             chats.ChatPanel(onModels, sendAnki)

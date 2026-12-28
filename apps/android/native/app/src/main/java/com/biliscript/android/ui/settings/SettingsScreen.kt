@@ -12,7 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -31,15 +30,16 @@ import com.biliscript.android.ui.navigation.SettingsRoute
 import com.biliscript.mobile.settings.AiProvidersSettingsPanel
 import com.biliscript.mobile.settings.OverviewChatSettingsPanel
 import com.biliscript.mobile.settings.ProviderActions
+import com.biliscript.mobile.settings.ProviderEditorTarget
+import com.biliscript.mobile.settings.SettingsDirectory
 import com.biliscript.mobile.settings.SettingsSearchPlatform
 import com.biliscript.mobile.settings.SettingsSection
-import com.biliscript.mobile.settings.SettingsWorkspace
 import com.biliscript.mobile.settings.StorageAccountSettingsPanel
 import com.biliscript.mobile.settings.SubtitleRecognitionSettingsPanel
 import com.biliscript.mobile.settings.SubtitleSettingsPanel
 import com.biliscript.mobile.settings.deriveSettingsSectionStatuses
+import com.biliscript.mobile.settings.rememberSettingsSelection
 import com.biliscript.mobile.settings.resolveSettingsSearchEntries
-import com.biliscript.mobile.settings.transferPaneLayout
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -69,19 +69,12 @@ internal fun SettingsScreen(
     val versionName = remember(context) { resolveAppVersionName(context) }
     val versionCode = remember(context) { resolveAppVersionCode(context) }
 
-    var activeSectionWire by rememberSaveable(route.initialGroup) {
-        mutableStateOf(SettingsSection.fromWireOrNull(route.initialGroup)?.wireKey)
-    }
-    val activeSection = SettingsSection.fromWireOrNull(activeSectionWire)
     val searchIndex = remember(context) { runCatching { loadSettingsSearchIndex(context) }.getOrNull() }
     val searchEntries = remember(searchIndex) {
         searchIndex?.let { resolveSettingsSearchEntries(SettingsSearchPlatform.ANDROID, emptyMap(), it) }.orEmpty()
     }
 
     val transfer = viewModel { TransferReceiver(store) }
-    LaunchedEffect(transfer, activeSection == SettingsSection.TRANSFER) {
-        if (activeSection != SettingsSection.TRANSFER) transfer.cancel()
-    }
 
     var aiProviders by remember { mutableStateOf<List<ProviderItem>>(emptyList()) }
     var asrProviders by remember { mutableStateOf<List<ProviderItem>>(emptyList()) }
@@ -102,11 +95,7 @@ internal fun SettingsScreen(
         asrProviders,
         versionName
     ) {
-        deriveSettingsSectionStatuses(
-            aiProviders = aiProviders,
-            asrProviders = asrProviders,
-            versionName = versionName
-        )
+        deriveSettingsSectionStatuses(aiProviders, asrProviders, versionName) { it.enabled }
     }
 
     suspend fun refreshAllState() {
@@ -270,35 +259,42 @@ internal fun SettingsScreen(
         }
     }
 
+    val selection = rememberSettingsSelection(route.initialGroup)
     val providerActions = ProviderActions(
         providerHost = ::providerHost,
         onToggleEnabled = ::toggleProviderEnabled,
-        onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
-        onAddFromPreset = { family, presetId ->
-            onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
+        onOpenEditor = { target ->
+            selection.value = target.section
+            val id = when (target) {
+                is ProviderEditorTarget.Existing -> target.providerId
+                is ProviderEditorTarget.New -> PRESET_ROUTE_PREFIX + target.presetId
+            }
+            onOpenProviderEditor(target.family.wireValue, id)
         },
         onDeleteProvider = ::deleteProvider
     )
 
-    SettingsWorkspace(
+    SettingsDirectory(
         statuses = statuses,
-        activeSection = activeSection,
-        onSectionChange = { activeSectionWire = it?.wireKey },
+        selection = selection,
         onBack = onBack,
         searchEntries = searchEntries,
         saveFeedback = saveFeedback,
         backHandler = { enabled, handle -> BackHandler(enabled, onBack = handle) },
-        paneLayout = { section -> transferPaneLayout(section, transfer.step) }
-    ) { section ->
-        when (section) {
-            SettingsSection.AI_PROVIDERS -> AiProvidersSettingsPanel(
+        transferStep = transfer.step,
+        onTransferInactive = { transfer.cancel() }
+    ) {
+        put(SettingsSection.AI_PROVIDERS) {
+            AiProvidersSettingsPanel(
                 settings = settings,
                 aiProviders = aiProviders,
                 aiPresets = aiPresets,
                 providerActions = providerActions,
                 onCostGuardChange = { updateSettingsPatch(JSONObject().put("enableCostGuard", it)) }
             )
-            SettingsSection.SUBTITLE_RECOGNITION -> SubtitleRecognitionSettingsPanel(
+        }
+        put(SettingsSection.SUBTITLE_RECOGNITION) {
+            SubtitleRecognitionSettingsPanel(
                 settings = settings,
                 uploadNotice = "无字幕时，在对话里发送视频链接、提问、请求总结、分享或复制字幕会按需上传音频到所选平台，可能产生费用。",
                 asrProviders = asrProviders,
@@ -308,12 +304,16 @@ internal fun SettingsScreen(
                 onLanguageChange = { updateSettingsPatch(JSONObject().put("asrLanguage", it)) },
                 liveCaption = { LiveCaptionSettings(settings, asrProviders, asrPresets, ::updateSettingsPatch) }
             )
-            SettingsSection.APPEARANCE -> AppearanceSettingsPanel(
+        }
+        put(SettingsSection.APPEARANCE) {
+            AppearanceSettingsPanel(
                 settings = settings,
                 onUpdateSettings = ::updateSettingsPatch,
                 speechHost = store.host
             )
-            SettingsSection.OVERVIEW_CHAT -> OverviewChatSettingsPanel(
+        }
+        put(SettingsSection.OVERVIEW_CHAT) {
+            OverviewChatSettingsPanel(
                 settings = settings,
                 searchProviders = searchProviders,
                 searchPresets = searchPresets,
@@ -330,7 +330,9 @@ internal fun SettingsScreen(
                 onPaidSearchChange = { updateSettingsPatch(JSONObject().put("allowPaidSearchProviders", it)) },
                 videoOpening = { VideoOpeningSettings(store) }
             )
-            SettingsSection.SUBTITLE -> SubtitleSettingsPanel(
+        }
+        put(SettingsSection.SUBTITLE) {
+            SubtitleSettingsPanel(
                 settings = settings,
                 aiProviders = aiProviders,
                 onTranslationProviderChange = { providerId, model ->
@@ -344,7 +346,9 @@ internal fun SettingsScreen(
                 onLanguageChange = { updateSettingsPatch(JSONObject().put("readerBilingualTargetLang", it)) },
                 onExportFormatChange = { updateSettingsPatch(JSONObject().put("defaultSubtitleExportFormat", it)) }
             )
-            SettingsSection.STORAGE -> StorageAccountSettingsPanel(
+        }
+        put(SettingsSection.STORAGE) {
+            StorageAccountSettingsPanel(
                 settings = settings,
                 cacheSize = formatByteCount(cacheBytes),
                 clearingCache = clearingCache,
@@ -370,10 +374,12 @@ internal fun SettingsScreen(
                     )
                 }
             )
-            SettingsSection.TRANSFER -> if (activeSection == section) {
-                TransferSettingsPanel(transfer)
-            }
-            SettingsSection.ABOUT -> AboutSettingsPanel(
+        }
+        put(SettingsSection.TRANSFER) {
+            TransferSettingsPanel(transfer)
+        }
+        put(SettingsSection.ABOUT) {
+            AboutSettingsPanel(
                 store = store,
                 versionName = versionName,
                 versionCode = versionCode

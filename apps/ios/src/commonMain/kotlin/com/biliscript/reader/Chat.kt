@@ -5,9 +5,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.mobile.chat.ChatModelSelector
+import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.VideoChatContext
+import com.biliscript.mobile.reader.OverviewChapter
+import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
 import com.biliscript.mobile.theme.BiliEmptyStateText
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -31,6 +34,8 @@ internal class ChatState(
         private set
     var summarizing by mutableStateOf(false)
         private set
+    var summaryJob: Job? = null
+        private set
     var summaryError by mutableStateOf<String?>(null)
         private set
     val translation = TranslationState(reader, scope, track)
@@ -47,7 +52,7 @@ internal class ChatState(
         }
         summarizing = true
         summaryError = null
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        summaryJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var outcome = TaskOutcome.CANCELLED
             val updates = Channel<OverviewFrame>(Channel.UNLIMITED)
             val receiver = launch { for (event in updates) stream.appendOverview(event) }
@@ -110,7 +115,8 @@ internal class ChatState(
 @Composable
 internal fun ChatState.Chat(
     selected: Int, title: String, duration: Double, onModels: (() -> Unit)?,
-    openVideo: ((Double) -> Unit)?, initialQuestions: List<String> = emptyList(), jump: (Int) -> Unit
+    openVideo: ((Double) -> Unit)?, initialQuestions: List<String> = emptyList(),
+    sourceChapters: List<OverviewChapter> = emptyList(), overviewRequest: Long = 0L, jump: (Int) -> Unit
 ) {
     val jumpToTime: (Double) -> Unit = openVideo ?: { jump(track.indexAt(it)) }
     val speech = LocalSpeech.current
@@ -121,21 +127,24 @@ internal fun ChatState.Chat(
             if (speech?.active != "quote") speech?.stop()
         }
     }
+    val display = translation.display
+    val currentCue = if (reader.sample) null else remember(reader.clipKey, display, selected) {
+        buildSubtitleQuoteDraft(reader.clipKey, listOf(selected), display.cues) { it.end }
+    }
+    val showOverview = reader.configured || overview != null || sourceChapters.isNotEmpty()
     val setup: (@Composable () -> Unit)? = if (reader.configured) null else {
         {
             if (onModels == null) BiliEmptyStateText("可在字幕页将原文发给 AI。")
-            else AiSetupPrompt(onOpenSettings = onModels, actionModifier = Modifier.testTag("setup-chat"))
+            else if (!showOverview) AiSetupPrompt(onOpenSettings = onModels, actionModifier = Modifier.testTag("setup-chat"))
         }
     }
     MobileChat(
         turns = turns,
         busy = busy,
-        draft = draft,
+        draft = input,
         error = attachmentError ?: error,
         conversationKey = track.code,
-        onDraft = { draft = it },
-        quote = quote,
-        onQuoteChange = { quote = it },
+        onDraft = { input = it },
         onSubmit = { ask(it, selected, fromComposer = true) },
         onEdit = { index, text -> resend(index, text) },
         onStop = ::stop,
@@ -151,11 +160,20 @@ internal fun ChatState.Chat(
             onJump = jumpToTime,
             diagramSeekLimit = duration.takeIf { track.timestampsReliable && it > 0 },
             sampleLanguage = track.code.takeIf { reader.sample },
+            onQuoteContext = currentCue?.let { cue -> { quote = ChatQuoteAttachment.fromSubtitleQuote(cue) } },
             autoQuestions = reader.chatSettings.autoGenerateQuestions,
             overviewQuestions = overview?.questions.orEmpty(),
+            overviewRequest = overviewRequest,
             initialQuestions = if (reader.sample) emptyList() else initialQuestions,
-            overview = if (setup == null || overview != null) {
-                { ChatOverview(duration, jumpToTime, jump) }
+            overview = if (showOverview) {
+                {
+                    ChatOverview(
+                        duration, sourceChapters, onModels, jumpToTime, overviewRequest,
+                        jumpToChapter = if (reader.sample || openVideo == null) {
+                            { chapter -> jump(track.chapterIndex(chapter)) }
+                        } else null
+                    )
+                }
             } else null,
             headerAction = { ReadingScaleMenu() }
         ),
