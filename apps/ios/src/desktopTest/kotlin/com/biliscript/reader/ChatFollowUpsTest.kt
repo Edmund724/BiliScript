@@ -298,6 +298,52 @@ class ChatFollowUpsTest {
         }
     }
 
+    @Test fun selectionSurvivesScrollingButClosesOnAnOutsideTap() = runDesktopComposeUiTest(
+        width = 390, height = 760
+    ) {
+        val page = QueuePage()
+        page.busy = false
+        page.turns = listOf(
+            MobileChatTurn("开头", answer = "很长的历史回答，保留前面的阅读位置。\n\n".repeat(40)),
+            MobileChatTurn("最后一问", answer = "## 核心结论\n\n保留这段话。")
+        )
+        page.draft = ChatComposerDraft("原草稿")
+        setContent { SampleTheme(ReaderThemeMode.LIGHT) { page.Show(video = true) } }
+        val messages = onNodeWithTag("reader_chat_messages")
+        messages.performScrollToIndex(3)
+        val reply = onNodeWithTag("answer-1")
+        val select = onNodeWithTag("chat_msg_menu_select_answer-1")
+        val toolbar = onNodeWithTag("chat_selection_toolbar")
+        reply.performTouchInput { longClick() }
+        select.performTouchInput { click() }
+        toolbar.assertIsDisplayed()
+        onNodeWithTag("chat_selection_copy").assertIsDisplayed()
+        val body = onNodeWithTag("chat_msg_body_answer-1")
+        val before = body.getUnclippedBoundsInRoot().top
+        val toolbarTop = toolbar.fetchSemanticsNode().boundsInWindow.top
+        messages.performTouchInput { swipeDown(startY = height * .20f, endY = height * .31f) }
+        assertTrue(body.getUnclippedBoundsInRoot().top > before)
+        val scrolledTop = toolbar.fetchSemanticsNode().boundsInWindow.top
+        assertTrue("选择工具栏应跟随正文滚动 $toolbarTop → $scrolledTop", scrolledTop > toolbarTop)
+        toolbar.assertIsDisplayed()
+        onNodeWithTag("state").performTouchInput { click() }
+        toolbar.assertDoesNotExist()
+        runOnIdle { assertEquals(ChatComposerDraft("原草稿"), page.draft) }
+        messages.performScrollToIndex(3)
+        reply.performTouchInput { longClick() }
+        select.performTouchInput { click() }
+        onNodeWithTag("chat_selection_quote").performTouchInput { click() }
+        toolbar.assertDoesNotExist()
+        onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
+        runOnIdle {
+            assertEquals("原草稿", page.draft.text)
+            val quote = checkNotNull(page.draft.quote)
+            assertEquals("assistant", quote.sourceRole)
+            assertTrue(quote.text.contains("核心结论"))
+            assertTrue(quote.text.contains("保留这段话"))
+        }
+    }
+
     @Test fun secondaryQuestionsRemainIndividuallyEditableAndShareOneReply() = runDesktopComposeUiTest(
         width = 390, height = 850
     ) {
