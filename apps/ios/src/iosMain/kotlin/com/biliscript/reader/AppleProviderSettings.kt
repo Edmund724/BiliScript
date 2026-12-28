@@ -69,7 +69,7 @@ internal fun <T : ProviderPanelState> AppleProviderDirectory(
     content(state)
     state.error?.let { Text(it, color = BiliScriptTheme.colors.danger) }
     state.editor?.let { selection ->
-        AppleProviderDialog(state.saved, selection.position, vault, family, selection.presetId,
+        AppleProviderDialog(state.saved, selection.position, vault, family, selection.presetId, preserveSelection = true,
             onSaved = { state.closeEditor(true) }, onClose = { state.closeEditor(false) })
     }
 }

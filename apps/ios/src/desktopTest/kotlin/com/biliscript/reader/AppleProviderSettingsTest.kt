@@ -60,7 +60,7 @@ class AppleProviderSettingsTest {
                 AppleProviderForm(
                     state.saved, selection.position, catalog, vault, reader, false, { state.closeEditor(false) },
                     { state.closeEditor(true) }, { true }, { _, _, _ -> error("未获上传或试连授权") },
-                    family = state.family, initialPresetId = selection.presetId
+                    family = state.family, initialPresetId = selection.presetId, preserveSelection = true
                 )
             }
         }
@@ -113,6 +113,86 @@ class AppleProviderSettingsTest {
                     assertNull(page.state.saved.current)
                     assertTrue(page.state.saved.items.isEmpty())
                     assertEquals(2, page.updates)
+                }
+            }
+        }
+    }
+
+    @Test fun editingOrDisablingAnotherAiProviderKeepsTheChosenModel() {
+        DesktopSession { yield() }.use { host ->
+            val selected = ChatModel("https://chosen.test/v1", "reader", "first-key", true)
+            val other = ChatModel(
+                "https://other.test/v1", "draft", "second-key", true, "other", "备用", "custom", "openai",
+                listOf("draft"), true, true
+            )
+            val page = Page(host.reader, ProviderFamily.AI, SavedModels(listOf(selected, other), 0))
+            runDesktopComposeUiTest(width = 320, height = 570) {
+                setContent { SampleTheme(ReaderThemeMode.LIGHT) { page.Content(host.reader) } }
+                val row = onNodeWithTag("provider_row_ai_other")
+                row.performScrollTo().performClick()
+                onNodeWithTag("provider_field_name").performScrollTo().performTextReplacement("备用 2")
+                onNodeWithTag("provider_save_button").performClick()
+                waitUntil(timeoutMillis = 10_000) { page.updates == 1 }
+                runOnIdle {
+                    assertEquals("备用 2", page.state.saved.items[1].providerName)
+                    assertEquals(selected.providerId, page.state.saved.current?.providerId)
+                    assertTrue(checkNotNull(page.state.saved.current).apiKey == selected.apiKey)
+                }
+                row.performScrollTo().performClick()
+                onNodeWithTag("provider_field_enabled").performScrollTo().performClick()
+                onNodeWithTag("provider_save_button").performClick()
+                waitUntil(timeoutMillis = 10_000) { page.updates == 2 }
+                runOnIdle {
+                    assertFalse(page.state.saved.items[1].enabled)
+                    assertEquals(selected.providerId, page.state.saved.current?.providerId)
+                    assertTrue(page.state.saved.enableCostGuard)
+                }
+                onNodeWithTag("provider_row_ai_ios-model").performScrollTo().performClick()
+                onNodeWithTag("provider_field_enabled").performScrollTo().performClick()
+                onNodeWithTag("provider_save_button").performClick()
+                waitUntil(timeoutMillis = 10_000) { page.updates == 3 }
+                runOnIdle { assertNull(page.state.saved.current) }
+            }
+        }
+    }
+
+    @Test fun initialRecognitionServiceIsUsedUntilAnExplicitChoiceAndRemovalKeepsTheChosenService() {
+        DesktopSession { yield() }.use { host ->
+            val page = Page(host.reader, ProviderFamily.ASR, SavedModels(emptyList(), -1))
+            runDesktopComposeUiTest(width = 320, height = 570) {
+                setContent { SampleTheme(ReaderThemeMode.DARK) { page.Content(host.reader) } }
+                fun add(name: String) {
+                    onNodeWithTag("provider_add_asr").performScrollTo().performClick()
+                    onNodeWithText("自定义 HTTPS 端点").performClick()
+                    onNodeWithTag("provider_field_name").performScrollTo().performTextInput(name)
+                    onNodeWithTag("provider_field_base_url").performScrollTo().performTextInput("https://$name.test/v1")
+                    onNodeWithTag("model-key").performScrollTo().performTextInput("local-$name")
+                    onNodeWithTag("provider_save_button").assertIsEnabled().performClick()
+                }
+                add("first")
+                waitUntil(timeoutMillis = 10_000) { page.updates == 1 }
+                val picker = onNodeWithTag("settings_active_asr_picker")
+                picker.performScrollTo().assertTextContains("first")
+                add("second")
+                waitUntil(timeoutMillis = 10_000) { page.updates == 2 }
+                picker.performScrollTo().assertTextContains("first").performClick()
+                onNode(hasText("second") and hasAnyAncestor(isDialog())).performClick()
+                picker.assertTextContains("second")
+                onNodeWithTag("provider_row_asr_asr-custom").performScrollTo().performClick()
+                onNodeWithTag("model-delete").performScrollTo().performClick()
+                onNodeWithTag("confirm-model-delete").performClick()
+                picker.performScrollTo().assertTextContains("second")
+                runOnIdle {
+                    assertEquals(0, page.state.saved.selected)
+                    assertEquals("second", page.state.saved.current?.providerName)
+                    assertFalse(page.state.saved.automaticRecognition)
+                }
+                onNodeWithTag("provider_row_asr_asr-custom-2").performScrollTo().performClick()
+                onNodeWithTag("model-delete").performScrollTo().performClick()
+                onNodeWithTag("confirm-model-delete").performClick()
+                runOnIdle {
+                    assertTrue(page.state.saved.items.isEmpty())
+                    assertNull(page.state.saved.current)
                 }
             }
         }
