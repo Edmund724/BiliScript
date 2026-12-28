@@ -14,7 +14,7 @@ private class PendingBackup(val vault: ConfigurationVault, val preview: BackupPr
 @Composable
 internal fun AppleBackup(
     entry: ConfigurationEntry, write: suspend (ReaderFile, Boolean) -> Unit,
-    onApplied: (String?, String?, Int?) -> Unit
+    onApplied: () -> Unit
 ) {
     val host = LocalUIViewController.current
     val picker = remember(host) { AppleAttachmentPicker(host) }
@@ -79,9 +79,8 @@ internal fun AppleBackup(
                 val error = review.vault.saveConfiguration(review.preview.update)
                 if (error != null) feedback = error to true
                 else {
-                    val appearance = review.preview.appearance
                     feedback = "已导入所确认的设置。" to false
-                    onApplied(appearance.theme, appearance.palette, appearance.scale)
+                    onApplied()
                 }
             }
         )

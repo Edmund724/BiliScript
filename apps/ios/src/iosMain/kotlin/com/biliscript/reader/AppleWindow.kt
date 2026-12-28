@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.uikit.LocalUIViewController
 import com.biliscript.mobile.richmedia.LocalRichMediaRenderer
 import com.biliscript.mobile.theme.LocalInputPauseEffect
+import com.biliscript.mobile.theme.LocalPillEffects
 import com.biliscript.mobile.theme.LocalVisualPreferences
 import com.biliscript.mobile.theme.VisualPreferences
 import platform.Foundation.NSNotificationCenter
@@ -72,6 +73,7 @@ internal fun AppleWindow(
         LocalAttachmentPicker provides picker,
         LocalDictation provides if (!mainApp) null else { chat, speech -> entry.rememberDictation(chat, speech) },
         LocalVisualPreferences provides rememberAppleVisualPreferences(),
+        LocalPillEffects provides ApplePillEffects,
         LocalRichMediaRenderer provides AppleRichMediaRenderer,
         LocalInputPauseEffect provides { publish -> PublishBeforeDeactivation(publish) }
     ) {

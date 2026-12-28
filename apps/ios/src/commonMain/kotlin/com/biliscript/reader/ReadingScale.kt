@@ -9,11 +9,17 @@ import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.theme.*
 
 internal class ReadingScale(initial: Int, private val save: (Int) -> Unit) {
-    var percent by mutableIntStateOf(initial.takeIf { it in ReaderFontScale.range } ?: ReaderFontScale.DEFAULT)
+    var percent by mutableIntStateOf(validScale(initial))
         private set
 
+    private fun validScale(value: Int) = value.takeIf { it in ReaderFontScale.range } ?: ReaderFontScale.DEFAULT
+
+    fun restore(value: Int) {
+        percent = validScale(value)
+    }
+
     fun change(value: Int) {
-        percent = value.coerceIn(ReaderFontScale.range)
+        restore(value.coerceIn(ReaderFontScale.range))
         save(percent)
     }
 }

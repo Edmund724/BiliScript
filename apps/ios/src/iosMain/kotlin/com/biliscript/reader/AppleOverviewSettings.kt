@@ -25,7 +25,9 @@ internal fun appleChatSettings(): MobileSettings {
 internal fun AppleOverviewSettings(panel: SearchPanelState, onChanged: () -> Unit) {
     var settings by remember { mutableStateOf(appleChatSettings()) }
     fun change(name: String, value: Any) {
-        NSUserDefaults.standardUserDefaults.setObject(value, forKey = name)
+        val preferences = NSUserDefaults.standardUserDefaults
+        if (value is Boolean) preferences.setBool(value, forKey = name)
+        else preferences.setObject(value, forKey = name)
         settings = appleChatSettings()
         onChanged()
     }

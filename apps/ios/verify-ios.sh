@@ -18,6 +18,9 @@ echo "测试报告目录 $report"
 xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 iosApp/TransferEnvelope.swift \
     src/iosTest/swift/TransferEnvelopeSmoke.swift -o "$report/transfer-smoke"
 "$report/transfer-smoke" | tee "$report/transfer-smoke.log"
+xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 iosApp/ConfigurationCommit.swift \
+    src/iosTest/swift/ConfigurationCommitSmoke.swift -o "$report/configuration-smoke"
+"$report/configuration-smoke" | tee "$report/configuration-smoke.log"
 xcrun simctl list -j > "$report/devices-before.json"
 read -r phone tablet runtime < <(python3 - "$report/devices-before.json" <<'PY'
 from pathlib import Path

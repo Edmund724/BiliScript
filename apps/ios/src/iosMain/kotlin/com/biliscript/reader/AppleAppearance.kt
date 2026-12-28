@@ -37,10 +37,10 @@ internal class AppleAppearance {
         preferences.setObject(value.wireValue, forKey = "readerPalette")
     }
 
-    fun apply(theme: String?, colors: String?, size: Int?) {
-        if (theme != null) setTheme(ReaderThemeMode.fromWire(theme))
-        if (colors != null) setColors(ReaderPalette.fromWire(colors))
-        size?.let(scale::change)
+    fun refresh() {
+        mode = ReaderThemeMode.fromWire(preferences.stringForKey("readerTheme"))
+        palette = ReaderPalette.fromWire(preferences.stringForKey("readerPalette"))
+        scale.restore(preferences.integerForKey("readerFontSizeScale").toInt())
     }
 
     @Composable
@@ -135,8 +135,8 @@ internal fun AppleSettings(
             SettingsSection.SUBTITLE -> AppleSubtitleSettings(entry, onChanged)
             SettingsSection.STORAGE -> {
                 if (archive is VideoCachePort) AppleVideoCache(archive, transcribing)
-                AppleBackup(checkNotNull(configuration), writeDocument) { theme, colors, size ->
-                    appearance.apply(theme, colors, size)
+                AppleBackup(checkNotNull(configuration), writeDocument) {
+                    appearance.refresh()
                     onChanged()
                 }
             }

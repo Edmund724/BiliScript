@@ -167,7 +167,7 @@ internal fun AppleHome(
         companionPage()
         return
     }
-    MobileTabShell(tab, onSelectTab = { focus.clearFocus(); tab = it }) { page ->
+    MobileTabShell(tab, onSelectTab = { focus.clearFocus(); tab = it }, liveBackdropSupported = true) { page ->
         when (page) {
             MainTab.COMPANION -> companionPage()
             MainTab.CHAT -> {
