@@ -10,12 +10,14 @@ import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.reader.DanmakuOriginals
 import kotlinx.serialization.json.JsonObject
 import com.biliscript.mobile.reader.ActiveTaskItem
+import com.biliscript.mobile.reader.OverviewChapter
 import com.biliscript.mobile.reader.OverviewPanel
 import com.biliscript.mobile.theme.BiliScriptSpacing
 
 @Composable
 internal fun ChatState.ChatOverview(
-    duration: Double, jumpToTime: (Double) -> Unit, jump: (Int) -> Unit
+    duration: Double, sourceChapters: List<OverviewChapter>, onModels: (() -> Unit)?,
+    jumpToTime: (Double) -> Unit, jumpToChapter: ((OverviewChapter) -> Unit)?
 ) {
     val current = overview
     var expanded by rememberSaveable(track.code, turns.isEmpty()) { mutableStateOf(turns.isEmpty()) }
@@ -23,7 +25,7 @@ internal fun ChatState.ChatOverview(
     val active = if (summarizing) remember { ActiveTaskItem("overview", "overview") } else null
     val canGenerate = reader.configured && !busy && !translation.running
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
-        if (current != null && turns.isNotEmpty() && active == null) {
+        if (current != null && turns.isNotEmpty() && active == null && reader.configured) {
             TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("toggle-overview")) {
                 Text(if (expanded) "收起概览" else "查看概览")
             }
@@ -38,9 +40,12 @@ internal fun ChatState.ChatOverview(
             onDeepGenerate = { expanded = true; summarize(deep = true) },
             onCancelTask = { stop() },
             onJumpToBilibili = jumpToTime,
-            onJumpToChapter = { jump(track.chapterIndex(it)) },
+            onJumpToChapter = jumpToChapter,
+            sourceChapters = sourceChapters,
+            aiProviderConfigured = reader.configured || onModels == null,
+            onOpenAiSettings = { onModels?.invoke() },
             videoDurationSec = duration,
-            waitingForChat = busy,
+            waitingForChat = busy || !reader.configured && onModels == null,
             hasSubtitles = canGenerate,
             summaryIncludeComments = reader.chatSettings.summaryIncludeComments,
             summaryIncludeDanmaku = reader.chatSettings.summaryIncludeDanmaku,
