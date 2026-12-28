@@ -150,4 +150,27 @@ class ConfigurationTest {
         assertFalse("search" in backup.getValue("providers").jsonObject)
         assertTrue(runCatching { worker { exportBackup(local, AppearancePatch(null, null, null)) } }.isFailure)
     }
+
+    @Test fun translationKeyNeverOverridesAnExplicitAiAccountWithTheSameIdentifier() {
+        val translation = UUID.randomUUID().toString()
+        val text = """{"app":"biliscript","schemaVersion":1,"includesSecrets":true,
+            "settings":{"readerPalette":"flyme","subtitleTranslateProviderId":"siliconflow-translate"},
+            "providers":{"subtitleTranslateSiliconFlowKey":"$translation","ai":[
+                {"id":"siliconflow-translate","name":"模型","baseUrl":"https://api.siliconflow.cn/v1",
+                 "models":["chat"],"protocol":"openai","enabled":true,"apiKey":"$key"}
+            ]}}"""
+        val preview = worker { previewBackup(fresh, text) }
+        assertTrue(preview.update.chat.none { it.replacementKey == translation })
+        assertTrue(preview.update.chat.isEmpty())
+        assertEquals("flyme", preview.appearance.palette)
+    }
+
+    @Test fun eligibilityChecksPreserveDisabledAccountsWithoutChangingTheChosenAsrService() {
+        val text = worker { exportBackup(saved, style) }.text.replace("\"enabled\": true", "\"enabled\": false")
+        val preview = worker { previewBackup(saved, text) }
+        assertFalse(preview.update.chat.single().enabled)
+        assertFalse(preview.update.transcription.single().enabled)
+        assertNull(preview.update.selectedChat)
+        assertNull(preview.update.selectedTranscription)
+    }
 }

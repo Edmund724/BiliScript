@@ -97,6 +97,16 @@ internal suspend fun CoreReader.exportBackup(saved: ConfigurationSnapshot, appea
     return ReaderFile("biliscript-config-$date.json", text)
 }
 
+// 让核心判断 id、预设与模型是否可用于对话。临时列表不含密钥，宿主仍使用原始启停状态。
+internal const val ELIGIBLE_CHAT_ROWS = """
+    async function chatIds(rows) {
+        const catalog = rows.map(({id, presetId, baseUrl, protocol, models}) =>
+            ({id, presetId, baseUrl, protocol, models, apiKey:""}));
+        const choices = await settings.saveProviders("ai", catalog);
+        return new Set(choices.filter(row => row.defaultAvailable).map(row => row.id));
+    }
+"""
+
 internal suspend fun CoreReader.previewBackup(saved: ConfigurationSnapshot, text: String): BackupPreview {
     require(text.encodeToByteArray().size <= BACKUP_BYTES)
     val config = evaluateWorker(buildJsonObject { put("text", text) }, """
@@ -107,7 +117,8 @@ internal suspend fun CoreReader.previewBackup(saved: ConfigurationSnapshot, text
         const source = JSON.parse(input.text);
         const explicit = Object.fromEntries(Object.entries(normalized).filter(([key, value]) =>
             value === source.settings?.[key]));
-        const ids = new Set(source.providers?.ai?.map?.(item => item?.id));
+        $ELIGIBLE_CHAT_ROWS
+        const ids = await chatIds(ai);
         return JSON.stringify({ai: ai.filter(item => ids.has(item.id)), asr, search, settings: explicit});
     """)
     return saved.preview(config.asObject())

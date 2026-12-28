@@ -44,8 +44,12 @@ internal suspend fun CoreReader.previewCredentials(
         put("baseline", saved.baseline(rows))
     }, """
         const {settings, storage} = biliscriptCore;
+        $ELIGIBLE_CHAT_ROWS
+        const incoming = JSON.parse(input.text).entries;
+        const ids = await chatIds(incoming.filter(row => row.kind === "ai"));
         await storage.set("local", "androidConfig", input.baseline);
-        return JSON.stringify(await settings.previewTransfer(input.token, input.text, input.expires));
+        const preview = await settings.previewTransfer(input.token, input.text, input.expires);
+        return JSON.stringify(preview.filter(row => row.kind !== "ai" || ids.has(incoming[row.index].id)));
     """)
     val targets = Json.parseToJsonElement(result).jsonArray.mapNotNull { item ->
         val row = item.jsonObject

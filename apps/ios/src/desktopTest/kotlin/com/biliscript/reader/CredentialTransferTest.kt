@@ -83,4 +83,11 @@ class CredentialTransferTest {
         assertTrue(runCatching { confirmCredentials(saved, preview, hidden) }.isFailure)
         cancelCredentials(preview)
     }
+
+    @Test fun translationOnlyPresetsCannotBeReclassifiedAsChatByTheSender() = worker {
+        val source = text.replaceFirst("\"presetId\":\"custom\"", "\"presetId\":\"chrome-builtin-translator\"")
+        val preview = previewCredentials(saved, source, expiry)
+        assertEquals(listOf("asr", "search"), preview.entries.map { it.kind })
+        cancelCredentials(preview)
+    }
 }
