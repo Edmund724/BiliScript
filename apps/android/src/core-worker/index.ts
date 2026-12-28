@@ -13,7 +13,7 @@ import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru"
 import { AsrNotice, clearAsrChunks, confirmDictation, prepareDictation, runAndroidAsr, transcribeDictation } from "./asr";
 import { createAboutService } from "./about";
 import { createBiliAuthService } from "./auth";
-import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
+import { conversationPrefix, GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { createHttpPort } from "./http";
 import { createSettings, generationConfig } from "./settings";
 import { createPublicReader, resolvePlayback, saveAsr, type PlaybackLookup } from "./public-reader";
@@ -32,6 +32,7 @@ let reader: ReturnType<typeof createPublicReader> | undefined;
 
 const biliscriptCore = {
   GENERAL_CHAT_CONTEXT_KEY,
+  conversationPrefix,
   parseBiliTargetInput,
   renderSubtitleBatch,
   subtitleFileName,

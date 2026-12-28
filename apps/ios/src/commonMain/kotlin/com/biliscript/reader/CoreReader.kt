@@ -55,6 +55,7 @@ internal class CoreReader(
     override val activeChatModel get() = source.model
     override val modelName get() = activeChatModel?.name
     override var chatSettings by mutableStateOf(defaultChatSettings)
+    var chatHistoryLimit = 0
     private val digests = mutableStateMapOf<String, JsonObject>()
     override fun danmaku(track: Transcript) = digests[track.code]
     override var translations: TranslationStore? = null

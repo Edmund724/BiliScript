@@ -280,6 +280,46 @@ class GeneralChatTest {
         }
     }
 
+    private suspend fun seedConversations(reader: CoreReader) {
+        repeat(21) { index ->
+            reader.saveGeneral("chat-$index", TurnHistory(Turn("历史 $index", 0.0, "回复")))
+        }
+        // 离线写入可能在同一毫秒内完成，构造有明确先后顺序的持久化记录。
+        saved.replaceAll { _, raw ->
+            val row = raw.asObject()
+            val index = row.string("id").substringAfterLast('-').toInt()
+            JsonObject(row + ("updatedAt" to JsonPrimitive(1_800_000_000_000L + index))).toString()
+        }
+    }
+
+    @Test fun nextSavedConversationAppliesTheLocalLimitAndRevokesOnlyPrunedHistory() = runBlocking {
+        withEngine(Replay(::asset, ::respond) { yield() }) { reader ->
+            seedConversations(reader)
+            val sessions = GeneralConversations(reader, this) { 100L }
+            sessions.refresh("")
+            coroutineContext.job.children.toList().joinAll()
+            assertEquals(21, sessions.history.size)
+            val device = TaskActivityTest.Device()
+            device.enable()
+            device.deliver(TaskTarget(TaskKind.GENERAL_CHAT, "chat-0"))
+            val keep = device.deliver(TaskTarget(TaskKind.GENERAL_CHAT, "chat-20"))
+            device.inBackground = false
+            reader.taskHost = device.host
+            reader.chatHistoryLimit = 20
+            assertEquals(21, reader.generalConversations().size)
+            sessions.current.ask("新问题")
+            sessions.current.awaitReply()
+            val ids = reader.generalConversations().map { it.id }.toSet()
+            assertEquals((2..20).map { "chat-$it" }.toSet() + sessions.current.id, ids)
+            assertEquals(ids - sessions.current.id, sessions.history.map { it.id }.toSet())
+            assertEquals(setOf(keep), device.notifications.keys)
+            reader.chatHistoryLimit = 0
+            reader.saveGeneral("again", TurnHistory(Turn("取消限制", 0.0, "回复")))
+            assertEquals(21, reader.generalConversations().size)
+            assertNull(reader.loadGeneral("chat-0"))
+        }
+    }
+
     @Test fun workerKeepsGeneralHistorySeparateAcrossRuntimesAndDeletesByConversation() = runBlocking {
         val turns = TurnHistory(
             Turn("为什么", 0.0, "第一条回复", thinking = "分析", processElapsedMs = 90),

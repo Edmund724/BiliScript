@@ -27,6 +27,7 @@ internal class AppleChatSession(
     fun refreshModel() {
         reader.chatSettings = appleChatSettings()
         if (source !is PublicVideo) return
+        reader.chatHistoryLimit = appleChatHistoryLimit()
         source.configure(entry.models(false).readModels())
         reader.stopIfRevoked()
     }
