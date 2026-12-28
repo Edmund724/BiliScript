@@ -2,6 +2,7 @@
 
 package com.biliscript.reader
 
+import com.biliscript.mobile.me.QrGenerateResult
 import platform.Foundation.*
 import kotlin.test.*
 
@@ -34,6 +35,17 @@ class BiliAccountTest {
         assertNull(webCredentials(login.drop(1) + cookie("SESSDATA", token, domain = "other.invalid")))
         assertNull(webCredentials(login.drop(1) + cookie("SESSDATA", token, path = "/another")))
         assertNull(webCredentials(login + cookie("DedeUserID", "43", domain = "api.bilibili.com")))
+    }
+
+    @Test
+    fun rendersOnlyTheIssuedQrWithoutAWebRequest() {
+        val key = NSUUID().UUIDString
+        val code = checkNotNull(QrGenerateResult.parse(
+            "https://account.bilibili.com/h5/account-h5/auth/scan-web?qrcode_key=$key", key
+        ))
+        val bitmap = loginQrBitmap(code)
+        assertEquals(bitmap.width, bitmap.height)
+        assertTrue(bitmap.width > 204)
     }
 
     private fun cookie(name: String, value: String, domain: String = ".bilibili.com", path: String = "/") =

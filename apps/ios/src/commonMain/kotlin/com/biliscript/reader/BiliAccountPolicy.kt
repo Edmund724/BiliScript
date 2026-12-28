@@ -24,6 +24,8 @@ private fun String.isCookieValue() = isNotEmpty() && length <= 4096 && all {
 internal class BiliCredentials private constructor(
     val mid: Long, private val session: String, private val device3: String?, private val device4: String?
 ) {
+    fun matches(other: BiliCredentials) = mid == other.mid && session == other.session
+
     fun header(): String = buildList {
         device3?.let { add("buvid3=$it") }
         device4?.let { add("buvid4=$it") }

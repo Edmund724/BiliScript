@@ -65,11 +65,6 @@ internal fun LogoutConfirmation(authManager: BiliAuthManager, visible: Boolean, 
 }
 
 @Composable
-internal fun AccountIdentity(account: AuthAccountState.Authenticated) {
-    com.biliscript.mobile.me.AccountIdentity(account, avatar = rememberBiliCoverBitmap(account.faceUrl.orEmpty()))
-}
-
-@Composable
 internal fun AccountStatusCardContent(
     accountState: AuthAccountState,
     compact: Boolean,

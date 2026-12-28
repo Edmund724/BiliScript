@@ -51,7 +51,7 @@ import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.AccountStatusCardContent
 import com.biliscript.android.ui.auth.BiliAuthLoginContent
-import com.biliscript.android.ui.auth.QrLoginUiState
+import com.biliscript.mobile.me.QrLoginUiState
 import com.biliscript.android.model.WatchHistoryItem
 import com.biliscript.android.ui.home.BiliCoverImageLoader
 import com.biliscript.mobile.me.FavoritesContent

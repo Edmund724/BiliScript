@@ -15,6 +15,7 @@ private class AppleBiliRead(private val permit: BiliPermit, private val access: 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 private class AccountWorker(credentials: BiliCredentials, onStop: (AccountWorker, BiliSuspension) -> Unit) {
     val permit = BiliPermit(credentials) { cause -> onStop(this, cause) }
+    val videoSession: BiliRequestSession = AppleBiliRead(permit, BiliAccess.VIDEO)
     private val source = PublicVideo(biliSession = AppleBiliRead(permit, BiliAccess.LIBRARY))
     private val thread = newSingleThreadContext("BiliScript-Account")
     private val reader = CoreReader(thread, source, ::installAppleBindings)
@@ -52,9 +53,7 @@ internal class AppleBiliAccount {
 
     init { restore() }
 
-    fun videoSession(): BiliRequestSession? = worker?.permit?.takeIf { it.suspension == null }?.let {
-        AppleBiliRead(it, BiliAccess.VIDEO)
-    }
+    fun videoSession(): BiliRequestSession? = worker?.takeIf { it.permit.suspension == null }?.videoSession
 
     private fun makeWorker(credentials: BiliCredentials) = AccountWorker(credentials) { client, cause ->
         if (cause != BiliSuspension.CLOSED) scope.launch {

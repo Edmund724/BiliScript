@@ -118,7 +118,7 @@ private class LoginPage : NSObject(), WKNavigationDelegateProtocol {
 }
 
 @Composable
-internal fun AppleBiliLogin(account: AppleBiliAccount, onBack: () -> Unit) {
+internal fun AppleBiliWebLogin(account: AppleBiliAccount, onBack: () -> Unit) {
     val page = remember { LoginPage() }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
