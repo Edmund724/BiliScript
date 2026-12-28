@@ -302,10 +302,17 @@ internal class ReaderStore(
         }
     }
 
-    suspend fun importSettingsJson(text: String): Result<MobileSettings> = safeCall {
-        host.dispatch("importSettings", JSONArray().put(text))
+    suspend fun importSettingsJson(
+        text: String,
+        onSkippedSearchProviders: (Int) -> Unit = {}
+    ): Result<MobileSettings> = safeCall {
+        val report = host.dispatch("importSettings", JSONArray().put(text))
+        val skipped = if (report == "null") 0 else JSONObject(report).optInt("skippedSearchProviders")
         val refreshed = settingsMutex.withLock { fetchSettingsLocked(refreshProviders = true) }
         refreshCacheBytes()
+        refreshed to skipped
+    }.map { (refreshed, skipped) ->
+        if (skipped > 0) onSkippedSearchProviders(skipped)
         refreshed
     }
 

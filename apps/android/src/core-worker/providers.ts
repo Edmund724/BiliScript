@@ -6,13 +6,14 @@ import { normalizeAsrProvider } from "@biliscript/core/asr/asr-provider-normaliz
 import { isLoopbackStreamingHost, resolveStreamingDefaults, validateStreamingUrl } from "@biliscript/core/asr/streaming";
 import { decodeTencentCredentials, encodeTencentCredentials, mergeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
+import { isRecord } from "@biliscript/core/shared/record";
 import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
 import { AI_PROTOCOLS, storedAiProtocol, type AiProtocol } from "@biliscript/core/settings/ai-protocol";
 import { AI_PRESET_API_KEY_URLS, ASR_PRESET_API_KEY_URLS } from "@biliscript/core/settings/preset-key-urls";
 import {
   ASR_PROVIDER_PRESETS, DEEPSEEK_API_KEY_URL, DEEPSEEK_ASR_PRESET_ID, PRESETS, SEARCH_PROVIDER_PRESETS,
   SILICONFLOW_API_KEY_URL, CUSTOM_STREAMING_ASR_PRESET_ID,
-  effectivePresetBaseUrl, normalizeBaseUrl, presetBaseUrlForProtocol, type AiProviderPreset
+  effectivePresetBaseUrl, normalizeBaseUrl, presetBaseUrlForProtocol, type AiProviderPreset, type SearchProviderType
 } from "@biliscript/core/settings/presets";
 import {
   buildModelChoices, displayModelName, isEnabledAiProvider, modelAvailability, normalizeProviderModels,
@@ -117,6 +118,26 @@ function streamingAddress(value: unknown) {
   return result.url;
 }
 
+function validateProviderUrl(baseUrl: string) {
+  const url = new URL(baseUrl);
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+    throw new Error("请设置平台标识和不带凭据或查询参数的 HTTPS 地址。");
+  }
+}
+
+const extensionSearchTypes = ["you", "contextdev", "keenable", "searxng", "volcengine"] satisfies SearchProviderType[];
+
+export function isExtensionSearchBackup(item: unknown): boolean {
+  if (!isRecord(item) || !clean(item.id)) return false;
+  if (item.type === "mcp") {
+    return item.presetId === "mcp" && item.baseUrl === "" && !!clean(item.mcpServerName) && !!clean(item.mcpToolName);
+  }
+  if (!extensionSearchTypes.some(type => type === item.type) ||
+      typeof item.baseUrl !== "string" || !item.baseUrl.startsWith("https://")) return false;
+  validateProviderUrl(normalizeBaseUrl(item.baseUrl));
+  return true;
+}
+
 export function normalize(kind: Family, input: ReaderProviderInput, saved: Provider[]): Provider {
   const id = clean(input.id);
   const presetId = clean(input.presetId) || "custom";
@@ -125,12 +146,7 @@ export function normalize(kind: Family, input: ReaderProviderInput, saved: Provi
   const baseUrl = customStream ? "" : normalizeBaseUrl(input.baseUrl || preset?.baseUrl);
   const streamingUrl = customStream ? streamingAddress(input.streamingUrl) : preset?.streamingUrl;
   if (!id) throw new Error("请填写平台标识。");
-  if (!customStream) {
-    const url = new URL(baseUrl);
-    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
-      throw new Error("请设置平台标识和不带凭据或查询参数的 HTTPS 地址。");
-    }
-  }
+  if (!customStream) validateProviderUrl(baseUrl);
   if (id === INDEX_TRANSLATE_PROVIDER_ID ||
       (id === SILICONFLOW_TRANSLATE_PROVIDER_ID && (kind !== "ai" || baseUrl !== SILICONFLOW_TRANSLATE_BASE_URL))) {
     throw new Error("内置翻译平台仅支持官方接口，请使用自定义平台。");

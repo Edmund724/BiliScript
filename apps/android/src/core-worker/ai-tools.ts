@@ -13,6 +13,19 @@ import { LocalNetworkFailure } from "./http";
 
 export type SearchConfig = SearchProvider & { apiKey?: string };
 
+const compatiblePresets = SEARCH_PROVIDER_PRESETS.filter(preset =>
+  preset.access === "keyless" || preset.access === "free-quota"
+);
+
+function searchChainRecord(item: SearchConfig): SearchConfig {
+  if (item.presetId !== "custom") {
+    const original = compatiblePresets.find(preset => preset.id === item.presetId);
+    if (!original || original.type === item.type) return item;
+  }
+  const current = compatiblePresets.find(preset => preset.type === item.type);
+  return current ? { ...item, presetId: current.id } : item;
+}
+
 function responseTransport(http: HttpStreamPort, signal: AbortSignal): HttpStreamPort {
   return {
     supportsStreaming: http.supportsStreaming,
@@ -58,7 +71,7 @@ export function webSearch(
   if (!settings.webSearchEnabled) return;
   const activeId = settings.activeSearchProviderId;
   const { chain } = resolveSearchChain({
-    providers: providers.map(item => item.presetId === "custom" ? { ...item, presetId: item.type } : item),
+    providers: providers.map(searchChainRecord),
     keys: Object.fromEntries(providers.map(item => [item.id, item.apiKey ?? ""])),
     presets: SEARCH_PROVIDER_PRESETS,
     mode: activeId ? "single" : "smart",

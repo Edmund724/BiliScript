@@ -50,7 +50,7 @@ export type AndroidSettingsCommands = Omit<
   getThinkingView(input: Omit<ResolveThinkingInput, "stream">): Promise<ThinkingView>;
   saveSettings(changes: AndroidSettingsPatch): Promise<void>;
   listPresets(kind: ReaderProviderKind): Promise<ReaderProvider[]>;
-  importSettings(jsonText: string): Promise<void>;
+  importSettings(jsonText: string): Promise<{ skippedSearchProviders: number }>;
   previewTransfer(token: string, text: string, expiresAtMillis: number): Promise<TransferPreviewEntry[]>;
   confirmTransfer(token: string, selected: number[], replacements: number[]): Promise<void>;
   cancelTransfer(token: string): Promise<void>;
