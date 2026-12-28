@@ -2102,7 +2102,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view#biliscript-readin
   transition: none;
 }
 
-body:has(ytd-watch-flexy:not([hidden])[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])) #biliscript-reading-view:not([data-biliscript-detached="1"]),
+body:has(ytd-watch-flexy[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])) #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body:has(#movie_player.ytp-fullscreen) #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body:has(.html5-video-player.ytp-fullscreen) #biliscript-reading-view:not([data-biliscript-detached="1"]) {
   display: none !important;

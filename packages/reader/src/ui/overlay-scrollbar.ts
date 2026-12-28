@@ -11,7 +11,11 @@ interface Rail {
   travel: number;
   length: number;
   rtl: boolean;
-  lastOffset?: number;
+  lastOffset?: number | undefined;
+  lastTranslate?: string | undefined;
+  anim?: Animation | undefined;
+  animTravel?: number | undefined;
+  pinAnim?: Animation | undefined;
 }
 
 interface Area {
@@ -32,12 +36,72 @@ function offset(rail: Rail): number {
   return rail.axis === "y" ? rail.owner.scrollTop : Math.abs(rail.owner.scrollLeft);
 }
 
+function disposeRail(rail: Rail | undefined): void {
+  if (!rail) return;
+  rail.anim?.cancel();
+  rail.pinAnim?.cancel();
+  rail.anim = undefined;
+  rail.pinAnim = undefined;
+  rail.element.remove();
+}
+
+function syncThumbAnim(rail: Rail): void {
+  if (typeof rail.element.animate !== "function") return;
+  const travel = Math.max(0, rail.travel);
+  if (rail.anim && rail.animTravel === travel) return;
+  rail.anim?.cancel();
+  rail.anim = undefined;
+  rail.animTravel = travel;
+  rail.lastOffset = undefined;
+  try {
+    const from = rail.axis === "y" ? "0 0px" : "0px 0";
+    const to = rail.axis === "y" ? `0 ${travel}px` : `${travel}px 0`;
+    const anim = rail.element.animate(
+      [{ translate: from }, { translate: to }],
+      { pseudoElement: "::before", duration: Math.max(1, travel), fill: "both", easing: "linear" }
+    );
+    anim.pause();
+    rail.anim = anim;
+  } catch {
+    rail.anim = undefined;
+  }
+}
+
+function setPinTranslate(rail: Rail, translate: string): void {
+  if (translate === rail.lastTranslate) return;
+  rail.lastTranslate = translate;
+  if (typeof rail.element.animate === "function") {
+    if (!translate) {
+      rail.pinAnim?.cancel();
+      rail.pinAnim = undefined;
+      return;
+    }
+    try {
+      const effect = rail.pinAnim?.effect;
+      if (effect && "setKeyframes" in effect && typeof effect.setKeyframes === "function") {
+        effect.setKeyframes([{ translate }, { translate }]);
+        return;
+      }
+      const anim = rail.element.animate([{ translate }, { translate }], { duration: 1, fill: "both" });
+      anim.pause();
+      anim.currentTime = 0;
+      rail.pinAnim = anim;
+      return;
+    } catch {}
+  }
+  rail.element.style.translate = translate;
+}
+
 function moveThumb(rail: Rail, position: number): void {
   const progress = Math.min(1, Math.max(0, position / rail.range));
   const next = Math.round((rail.rtl ? 1 - progress : progress) * rail.travel);
   if (next === rail.lastOffset) return;
   rail.lastOffset = next;
-  rail.element.style.setProperty("--bs-scroll-offset", `${next}px`);
+  if (rail.anim) {
+    rail.anim.currentTime = Math.min(next, Math.max(0, rail.travel));
+  } else {
+    rail.element.style.setProperty("--bs-scroll-offset", `${next}px`);
+  }
 }
 
 function horizontalTranslation(owner: HTMLElement): string {
@@ -196,7 +260,7 @@ function measureArea(owner: HTMLElement, area: Area, horizontal: Set<Rail>): () 
     let rail = area[axis];
     if (range <= 0 || track < 2 || !rail?.element.isConnected ||
         rail.element.parentElement !== owner.parentElement || floating !== !!rail.element.popover) {
-      rail?.element.remove();
+      disposeRail(rail);
       delete area[axis];
       if (range <= 0 || track < 2) return;
       rail = area[axis] = createRail(owner, axis, floating);
@@ -215,10 +279,11 @@ function measureArea(owner: HTMLElement, area: Area, horizontal: Set<Rail>): () 
     css.transform = transform;
     css.zIndex = zIndex;
     if (!vertical) {
-      css.translate = translate;
+      setPinTranslate(rail, translate);
       if (translate) horizontal.add(rail);
     }
     css.setProperty("--bs-scroll-length", `${length}px`);
+    syncThumbAnim(rail);
     moveThumb(rail, vertical ? scrollTop : scrollLeft);
   }
   return () => {
@@ -259,8 +324,8 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
 
   function clearRails(area: Area): void {
     if (area.x) horizontal.delete(area.x);
-    area.x?.element.remove();
-    area.y?.element.remove();
+    disposeRail(area.x);
+    disposeRail(area.y);
     delete area.x;
     delete area.y;
   }
@@ -326,16 +391,40 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
   root.querySelectorAll<HTMLElement>(selector).forEach(register);
   resize.observe(root);
   const releaseDetached = bindPointer(root, areas, signal);
+  const scrolled = new Set<HTMLElement>();
+  let scrollQueued = false;
+
+  function flushScroll(): void {
+    scrollQueued = false;
+    if (signal.aborted || !scrolled.size) {
+      scrolled.clear();
+      return;
+    }
+    const targets = [...scrolled];
+    scrolled.clear();
+    const moves: Array<[Rail, number]> = [];
+    const translations: Array<[Rail, string]> = [];
+    for (const target of targets) {
+      const area = areas.get(target);
+      if (area?.x) moves.push([area.x, offset(area.x)]);
+      if (area?.y) moves.push([area.y, offset(area.y)]);
+    }
+    for (const rail of horizontal) {
+      if (targets.some(target => target !== rail.owner && target.contains(rail.owner))) {
+        translations.push([rail, horizontalTranslation(rail.owner)]);
+      }
+    }
+    for (const [rail, position] of moves) moveThumb(rail, position);
+    for (const [rail, translate] of translations) setPinTranslate(rail, translate);
+  }
+
   const options = { capture: true, passive: true, signal };
   root.addEventListener("scroll", (event) => {
     if (!isHtmlElement(event.target)) return;
-    const area = areas.get(event.target);
-    if (area?.x) moveThumb(area.x, offset(area.x));
-    if (area?.y) moveThumb(area.y, offset(area.y));
-    for (const rail of horizontal) {
-      if (event.target !== rail.owner && event.target.contains(rail.owner)) {
-        rail.element.style.translate = horizontalTranslation(rail.owner);
-      }
+    scrolled.add(event.target);
+    if (!scrollQueued) {
+      scrollQueued = true;
+      queueMicrotask(flushScroll);
     }
   }, options);
   for (const type of ["input", "toggle", "load"]) {
@@ -352,6 +441,7 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
   }, options);
   win.addEventListener("resize", schedule, { signal });
   return () => {
+    scrolled.clear();
     controller.abort();
     mutations.disconnect();
     resize.disconnect();

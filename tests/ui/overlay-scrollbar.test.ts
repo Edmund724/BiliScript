@@ -39,15 +39,89 @@ async function mountArea() {
   return { root, area, rail: root.querySelector<HTMLElement>("[data-biliscript-rail]")! };
 }
 
-it("同一像素的滑块位置只写一次", async () => {
-  const { area, rail } = await mountArea();
-  const write = vi.spyOn(rail.style, "setProperty");
-  area.scrollTop = 100;
-  area.dispatchEvent(new Event("scroll"));
-  area.scrollTop = 101;
-  area.dispatchEvent(new Event("scroll"));
-  expect(write).toHaveBeenCalledTimes(1);
-  expect(write).toHaveBeenCalledWith("--bs-scroll-offset", "17px");
+it("同一像素的滑块位置只写一次（无 Web Animations 回退路径）", async () => {
+  Object.defineProperty(HTMLElement.prototype, "animate", { value: undefined, configurable: true, writable: true });
+  try {
+    const { area, rail } = await mountArea();
+    const write = vi.spyOn(rail.style, "setProperty");
+    area.scrollTop = 100;
+    area.dispatchEvent(new Event("scroll"));
+    await Promise.resolve();
+    area.scrollTop = 101;
+    area.dispatchEvent(new Event("scroll"));
+    await Promise.resolve();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith("--bs-scroll-offset", "17px");
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "animate");
+  }
+});
+
+it("scroll 捕获阶段延后到微任务写入，避免目标监听器读取 scrollTop 时触发同步重排", async () => {
+  Object.defineProperty(HTMLElement.prototype, "animate", { value: undefined, configurable: true, writable: true });
+  try {
+    const { area, rail } = await mountArea();
+    const order: string[] = [];
+    const write = vi.spyOn(rail.style, "setProperty").mockImplementation(function (this: CSSStyleDeclaration, prop, value) {
+      order.push(`write:${prop}=${value}`);
+      return CSSStyleDeclaration.prototype.setProperty.call(this, prop, value);
+    });
+    area.addEventListener("scroll", () => {
+      order.push(`read:${area.scrollTop}`);
+    });
+    area.scrollTop = 200;
+    area.dispatchEvent(new Event("scroll"));
+    expect(write).not.toHaveBeenCalled();
+    expect(order).toEqual(["read:200"]);
+    await Promise.resolve();
+    expect(order).toEqual(["read:200", "write:--bs-scroll-offset=34px"]);
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "animate");
+  }
+});
+
+it("支持 Web Animations 时通过暂停动画推进滑块且滚动期不改 style 属性，同像素去重且销毁时取消动画", async () => {
+  const animations: Array<{
+    timeWrites: number[];
+    currentTime: number | null;
+    pause: ReturnType<typeof vi.fn>;
+    cancel: ReturnType<typeof vi.fn>;
+  }> = [];
+  const nativeAnimate = HTMLElement.prototype.animate;
+  HTMLElement.prototype.animate = vi.fn(() => {
+    let time: number | null = 0;
+    const anim = {
+      timeWrites: [] as number[],
+      get currentTime() { return time; },
+      set currentTime(value: number | null) {
+        time = value;
+        if (typeof value === "number") anim.timeWrites.push(value);
+      },
+      pause: vi.fn(),
+      cancel: vi.fn()
+    };
+    animations.push(anim);
+    return anim as unknown as Animation;
+  });
+  try {
+    const { area, rail } = await mountArea();
+    expect(animations).toHaveLength(1);
+    expect(animations[0].pause).toHaveBeenCalledTimes(1);
+    animations[0].timeWrites.length = 0;
+    const write = vi.spyOn(rail.style, "setProperty");
+    area.scrollTop = 100;
+    area.dispatchEvent(new Event("scroll"));
+    await Promise.resolve();
+    area.scrollTop = 101;
+    area.dispatchEvent(new Event("scroll"));
+    await Promise.resolve();
+    expect(write).not.toHaveBeenCalled();
+    expect(animations[0].timeWrites).toEqual([17]);
+    dispose();
+    expect(animations[0].cancel).toHaveBeenCalledTimes(1);
+  } finally {
+    HTMLElement.prototype.animate = nativeAnimate;
+  }
 });
 
 it("指针在同一滚动区移动时复用轨道位置，滚动后重新测量", async () => {

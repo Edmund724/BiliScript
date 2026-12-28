@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { bindHostYieldController } from "../../apps/extension/src/reader/host-yield.js";
 import { createDisposableContext, type DisposableContext } from "../../apps/extension/src/shared/disposable-context.js";
@@ -227,4 +229,13 @@ it("原生顶栏悬停与焦点、工具栏及笔记按优先级切换，宽屏�
   expect(await currentYield()).toBeUndefined();
   document.querySelector<HTMLElement>(".note-pc")!.style.display = "";
   expect(await currentYield()).toBe("note");
+});
+
+it("reader-gate.css 的宿主根级 :has() 不引入 [hidden] 或 [style] 高频全页失效集", () => {
+  const css = readFileSync(resolve(process.cwd(), "packages/reader/src/styles/reader-gate.css"), "utf8");
+  const rootHas = css.match(/(?:html|body)[^,{;]*:has\([^)]*\)/g) ?? [];
+  expect(rootHas.length).toBeGreaterThan(0);
+  for (const selector of rootHas) {
+    expect(selector).not.toMatch(/\[hidden\b|\[style\b/);
+  }
 });
