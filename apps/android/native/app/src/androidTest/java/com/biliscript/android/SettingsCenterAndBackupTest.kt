@@ -1,8 +1,16 @@
 package com.biliscript.android
 
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.IntentCompat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,6 +19,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -1291,6 +1300,65 @@ class SettingsCenterAndBackupTest {
                 )
             } finally {
                 verifyRuntime.close()
+            }
+        }
+    }
+
+    @Test
+    fun importShowsOnlyTheSkippedSearchCountAndClearsItForTheNextFile() {
+        withIsolatedEnvironment { _, _, store ->
+            val file = File.createTempFile("settings-import-", ".json", context.cacheDir)
+            val picker = object : ActivityResultRegistryOwner {
+                override val activityResultRegistry = object : ActivityResultRegistry() {
+                    override fun <I, O> onLaunch(
+                        requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?
+                    ) {
+                        check(contract is ActivityResultContracts.OpenDocument)
+                        check(dispatchResult(requestCode, Activity.RESULT_OK, Intent().setData(Uri.fromFile(file))))
+                    }
+                }
+            }
+            fun importFile(json: String) {
+                file.writeText(json)
+                composeRule.onNodeWithTag("settings_import_button").performScrollTo().performClick()
+                composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("确认导入").fetchSemanticsNodes().isNotEmpty() }
+                composeRule.onNodeWithText("确认导入").performClick()
+                composeRule.waitUntil(5_000) {
+                    composeRule.onAllNodesWithTag("settings_backup_feedback").fetchSemanticsNodes().isNotEmpty()
+                }
+                composeRule.onNodeWithTag("settings_backup_feedback").performScrollTo().assertIsDisplayed()
+                composeRule.onNodeWithText("private-fixture", substring = true).assertDoesNotExist()
+            }
+            try {
+                composeRule.setContent {
+                    CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                        BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, fontSizeScale = 100) {
+                            SettingsScreen(SettingsRoute("storage"), store, {}, { _, _ -> }, {})
+                        }
+                    }
+                }
+                composeRule.waitUntil(5_000) { store.settingsLoaded.value }
+                importFile("""
+                    {"app":"biliscript","schemaVersion":1,"settings":{"readerPalette":"editorial"},
+                     "providers":{"search":[
+                        {"id":"private-fixture-1","name":"private-fixture","type":"you","baseUrl":"https://api.you.com"},
+                        {"id":"private-fixture-2","type":"volcengine","baseUrl":"https://open.feedcoopapi.com"},
+                        {"id":"web","type":"firecrawl","baseUrl":"https://search.test"}
+                     ]}}
+                """.trimIndent())
+                assertEquals(ReaderPalette.EDITORIAL, store.settings.value.readerPalette)
+                composeRule.onNodeWithText("已跳过本机不支持的 2 个搜索服务，其余兼容配置已导入。").assertIsDisplayed()
+                importFile("""{"app":"biliscript","schemaVersion":1,"settings":{"readerPalette":"flyme"}}""")
+                assertEquals(ReaderPalette.FLYME, store.settings.value.readerPalette)
+                composeRule.onNodeWithText("配置已导入并立即生效。").assertIsDisplayed()
+                importFile("""
+                    {"app":"biliscript","schemaVersion":1,"settings":{"readerPalette":"editorial"},
+                     "providers":{"search":[{"id":"private-fixture","type":"you","baseUrl":"https://bad.test/?invalid"}]}}
+                """.trimIndent())
+                composeRule.onNodeWithText("操作未完成").assertIsDisplayed()
+                assertEquals(ReaderPalette.FLYME, store.settings.value.readerPalette)
+            } finally {
+                file.delete()
             }
         }
     }
