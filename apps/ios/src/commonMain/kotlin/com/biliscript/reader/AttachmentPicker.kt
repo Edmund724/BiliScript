@@ -5,6 +5,7 @@ import com.biliscript.mobile.chat.*
 import com.biliscript.mobile.settings.TextAttachmentLimits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.coroutines.coroutineContext
 
@@ -14,9 +15,15 @@ internal interface AttachmentPicker {
     val decode: ChatImageDecoder
     suspend fun images(remaining: Int): List<Result<ChatImageAttachment>>
     suspend fun files(remaining: Int, maxBytes: Int): List<Result<PickedFile>>
+    suspend fun <T> withTextReader(block: suspend Reader.() -> T): T
 }
 
 internal val LocalAttachmentPicker = staticCompositionLocalOf<AttachmentPicker?> { null }
+
+// 生成独占会话的 QuickJS，流中读取附件改用不绑定网络和账号的临时实例。
+private suspend fun <T> ConversationState.readAttachment(
+    picker: AttachmentPicker, read: suspend Reader.() -> T
+): T = if (generating) picker.withTextReader(read) else reader.read()
 
 @Composable
 internal fun ConversationState.attachmentActions(): ChatAttachmentActions? {
@@ -26,7 +33,7 @@ internal fun ConversationState.attachmentActions(): ChatAttachmentActions? {
         var limits by remember { mutableStateOf<TextAttachmentLimits?>(null) }
         LaunchedEffect(reader) {
             try {
-                limits = reader.textAttachmentLimits()
+                limits = readAttachment(picker) { textAttachmentLimits() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -34,10 +41,11 @@ internal fun ConversationState.attachmentActions(): ChatAttachmentActions? {
             }
         }
         fun pick(load: suspend () -> Unit) {
-            if (selectingAttachments || generating) return
-            selectingAttachments = true
-            attachmentError = null
             scope.launch {
+                if (selectingAttachments || generating && !acceptsFollowUp) return@launch
+                val pending = queue.takeIf { busy }
+                selectingAttachments = true
+                attachmentError = null
                 try {
                     load()
                 } catch (e: CancellationException) {
@@ -46,6 +54,8 @@ internal fun ConversationState.attachmentActions(): ChatAttachmentActions? {
                     attachmentError = "无法读取所选附件，请检查文件后重试。"
                 } finally {
                     selectingAttachments = false
+                    // 选择器未关闭时回复可能已结束，离页取消则保留待用户确认的队列。
+                    if (isActive) pending?.drain(this@attachmentActions) else pending?.pause()
                 }
             }
         }
@@ -84,19 +94,22 @@ private suspend fun ConversationState.addImages(picker: AttachmentPicker) {
 private suspend fun ConversationState.addFiles(picker: AttachmentPicker, limits: TextAttachmentLimits) {
     val remaining = limits.maxCount - input.attachments.size
     val files = picker.files(remaining, limits.maxBytes)
-    for (item in files) {
-        coroutineContext.ensureActive()
-        val file = item.getOrNull()
-        if (file == null) {
-            attachmentError = (item.exceptionOrNull() as? AttachmentRejected)?.message ?: "无法打开所选文件，请重新选择。"
-            continue
-        }
-        try {
-            val value = reader.readTextAttachment(file.name, file.mime, file.bytes, input.attachments.size)
+    if (files.isEmpty()) return
+    readAttachment(picker) {
+        for (item in files) {
             coroutineContext.ensureActive()
-            input = input.copy(attachments = input.attachments + value)
-        } catch (e: AttachmentRejected) {
-            attachmentError = e.message
+            val file = item.getOrNull()
+            if (file == null) {
+                attachmentError = (item.exceptionOrNull() as? AttachmentRejected)?.message ?: "无法打开所选文件，请重新选择。"
+                continue
+            }
+            try {
+                val value = readTextAttachment(file.name, file.mime, file.bytes, input.attachments.size)
+                coroutineContext.ensureActive()
+                input = input.copy(attachments = input.attachments + value)
+            } catch (e: AttachmentRejected) {
+                attachmentError = e.message
+            }
         }
     }
 }
