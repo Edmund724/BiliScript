@@ -6,14 +6,13 @@ import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import java.security.MessageDigest
-import kotlin.io.encoding.Base64
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class TranscriptionTest {
     private val audioUrl = "https://upos-test.bilivideo.com/audio.m4s"
-    private val service = ChatModel("https://speech.test/v1", "whisper-1", "fixture")
+    private val snapshot = RecognitionSnapshot(ChatModel("https://speech.test/v1", "whisper-1", "fixture"))
 
     private class Chunks : TranscriptionChunks {
         val stored = mutableMapOf<String, String>()
@@ -79,7 +78,6 @@ class TranscriptionTest {
                 js.function("__winterSha256") {
                     MessageDigest.getInstance("SHA-256").digest((it.single() as UByteArray).asByteArray()).asUByteArray()
                 }
-                js.function("__winterBase64") { Base64.encode((it.single() as UByteArray).asByteArray()) }
             }
         }
     }
@@ -93,12 +91,12 @@ class TranscriptionTest {
                     val missing = runCatching { reader.open() }.exceptionOrNull()
                     check(missing is SubtitleUnavailable && missing.asrEligible) { "缺少转写入口 $missing" }
                     assertEquals(0, fixture.opened)
-                    val task = async { reader.transcribe(service) {} }
+                    val task = async { reader.transcribe(snapshot) {} }
                     fixture.firstRead.await()
                     reader.stop()
                     assertNull(task.await())
                     val messages = mutableListOf<String>()
-                    val video = checkNotNull(reader.transcribe(service, fixture.chunks) { messages.add(it) })
+                    val video = checkNotNull(reader.transcribe(snapshot, fixture.chunks) { messages.add(it) })
                     assertEquals("https://i0.hdslb.com/bfs/archive/offline-sample.jpg", video.coverUrl)
                     val track = video.tracks.single()
                     assertEquals("语音转写", track.label)
@@ -113,7 +111,7 @@ class TranscriptionTest {
                     val resumed = CoreReader(dispatcher, fixture.source, ::installPlatform)
                     try {
                         assertTrue(runCatching { resumed.open() }.exceptionOrNull() is SubtitleUnavailable)
-                        val recovered = checkNotNull(resumed.transcribe(service, fixture.chunks) {})
+                        val recovered = checkNotNull(resumed.transcribe(snapshot, fixture.chunks) {})
                         assertEquals(track.cues, recovered.tracks.single().cues)
                         assertEquals(1, fixture.chunks.stored.size)
                         assertEquals(1, fixture.uploads)
@@ -139,7 +137,7 @@ class TranscriptionTest {
                         assertEquals(publicVideo.tracks, combined.tracks.dropLast(1))
                         val old = combined.tracks.single { it.code == track.code }
                         val overview = checkNotNull(updated.summarize(old) {})
-                        assertTrue(updated.ask("附近的原文", old, 0, overview = overview) {})
+                        assertTrue(updated.ask(Turn("附近的原文"), old, 0, overview = overview) {})
                         assertEquals(1, fixture.uploads)
                     } finally {
                         updated.close()

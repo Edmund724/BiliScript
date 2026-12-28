@@ -2,6 +2,9 @@ package com.biliscript.reader
 
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
+import com.biliscript.mobile.chat.ChatTextAttachment
+import com.biliscript.mobile.settings.TextAttachmentLimits
+import com.biliscript.mobile.settings.MobileSettings
 import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.reader.OverviewChapter
@@ -29,12 +32,18 @@ internal data class Video(
     val duration: Double,
     val coverUrl: String = "",
     val pageIndex: Int = 1,
-    val pages: List<VideoPageItem> = emptyList()
+    val pages: List<VideoPageItem> = emptyList(),
+    val uploadDate: String = "",
+    val initialQuestions: List<String> = emptyList()
 )
 internal typealias Turn = MobileChatTurn
 
-// 由宿主保存一轮中的工具调用与结果，共享界面只读取可见问答。
-internal data class StoredTurn(val turn: Turn, val toolMessages: List<JsonObject> = emptyList())
+// 一轮内的工具和追加提问须保留原始顺序，下一次发送时才能还原工具上下文。
+internal data class StoredTurn(
+    val turn: Turn, val toolMessages: List<JsonObject> = emptyList()
+)
+
+internal typealias TakeSteers = suspend () -> List<JsonObject>
 
 internal class TurnHistory(val rows: List<StoredTurn>) : AbstractList<Turn>() {
     constructor(vararg turns: Turn) : this(turns.map { StoredTurn(it) })
@@ -80,6 +89,8 @@ internal fun Transcript.chapterIndex(seconds: Double, end: Double = Double.POSIT
     return if (seconds - cues[next - 1].end <= start - seconds) next - 1 else next
 }
 
+internal class AttachmentRejected(message: String) : Exception(message)
+
 internal class SubtitleUnavailable(message: String, val asrEligible: Boolean = false) : Exception(message)
 
 internal fun List<Cue>.matching(query: String): List<IndexedValue<Cue>> {
@@ -98,26 +109,33 @@ internal class CostPrompt(val message: String) {
     val decision = CompletableDeferred<Boolean>()
 }
 
-internal class TranslationProfile
-
 internal data class TranslationTargets(val default: String, val options: Map<String, String>)
 
+internal val defaultChatSettings = MobileSettings()
+
 internal interface Reader {
+    val chatSettings: MobileSettings get() = defaultChatSettings
+    fun danmaku(track: Transcript): JsonObject? = null
+    val translations: TranslationStore? get() = null
     val translationProfile: TranslationProfile?
     suspend fun translationTargets(track: Transcript): TranslationTargets
     suspend fun translate(track: Transcript, target: String, progress: (Int) -> Unit): List<String>?
     val costPrompt: StateFlow<CostPrompt?>
     val sample: Boolean
+    val activeChatModel: ChatModel?
     val modelName: String?
     val configured: Boolean get() = modelName != null
     suspend fun open(): Video
+    suspend fun textAttachmentLimits(): TextAttachmentLimits
+    suspend fun readTextAttachment(name: String, mime: String, bytes: ByteArray, existingCount: Int): ChatTextAttachment
     suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile
     suspend fun parseWidgetPayload(kind: String, source: String): String
     suspend fun loadTrack(id: String): List<Cue>
-    suspend fun summarize(track: Transcript, emit: (OverviewFrame) -> Unit): Overview?
+    suspend fun summarize(track: Transcript, forceRefresh: Boolean = true, emit: (OverviewFrame) -> Unit): Overview?
     suspend fun ask(
-        question: String, track: Transcript, index: Int, history: TurnHistory = TurnHistory(),
-        overview: Overview? = null, onTools: (List<JsonObject>) -> Unit = {}, emit: (ChatFrame) -> Unit
+        turn: Turn, track: Transcript, index: Int, history: TurnHistory = TurnHistory(),
+        overview: Overview? = null, onTools: (List<JsonObject>) -> Unit = {}, takeSteers: TakeSteers? = null,
+        emit: (ChatFrame) -> Unit
     ): Boolean
     fun stop()
 }

@@ -43,6 +43,16 @@ import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.biliHorizontalScroll
 
+internal fun videoQuestions(
+    ready: Boolean, empty: Boolean, automatic: Boolean, initial: List<String>, overview: List<String>,
+    reply: List<String>
+): List<String> = when {
+    !ready -> emptyList()
+    empty -> if (automatic && overview.isNotEmpty()) overview else initial
+    automatic -> reply
+    else -> emptyList()
+}
+
 @Composable
 internal fun ChatQuickPromptsColumn(prompts: List<String>, onSend: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().testTag("chat_quick_prompts_column")) {

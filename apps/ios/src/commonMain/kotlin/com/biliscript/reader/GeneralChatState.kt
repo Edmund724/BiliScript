@@ -10,21 +10,20 @@ internal class GeneralChatState(
     elapsed: () -> Long,
     val id: String,
     initial: TurnHistory
-) : ConversationState(runtime, scope, initial, elapsed) {
+) : ConversationState(runtime, scope, initial, elapsed, video = false) {
     var saved by mutableStateOf(initial.isNotEmpty())
         private set
 
     fun ask(raw: String) {
-        val question = raw.trim()
-        if (question.isEmpty() && quote == null) return
-        send(Turn(question.ifEmpty { "请解析这段引用内容。" }, quote = quote), turns.size, clearDraft = true)
+        val turn = submittedTurn(raw, 0.0) ?: return
+        send(turn, turns.size, clearDraft = true)
     }
 
     override fun retry(turn: Turn, row: Int) = send(turn, row, clearDraft = false)
 
     private fun send(turn: Turn, row: Int, clearDraft: Boolean) {
-        submit(turn, row, clearDraft) { previous, tools, emit ->
-            runtime.askGeneral(id, turn.prompt, previous, tools, emit)
+        submit(turn, row, clearDraft) { previous, tools, steers, emit ->
+            runtime.askGeneral(id, turn, previous, tools, steers, emit)
         }
     }
 

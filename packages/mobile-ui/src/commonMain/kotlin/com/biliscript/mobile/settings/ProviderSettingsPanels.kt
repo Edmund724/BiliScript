@@ -23,7 +23,9 @@ internal fun AiProvidersSettingsPanel(
     aiPresets: List<ProviderItem>,
     providerActions: ProviderActions,
     onCostGuardChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    costGuardEnabled: Boolean = true,
+    costGuardTitle: String = "分析长视频用量较大时先确认"
 ) {
     Column(
         modifier = modifier
@@ -43,7 +45,9 @@ internal fun AiProvidersSettingsPanel(
 
         CostGuardSettings(
             checked = settings.enableCostGuard,
-            onChange = onCostGuardChange
+            onChange = onCostGuardChange,
+            enabled = costGuardEnabled,
+            title = costGuardTitle
         )
     }
 }
@@ -57,6 +61,8 @@ internal fun SubtitleRecognitionSettingsPanel(
     onProviderChange: (String) -> Unit,
     onLanguageChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    selectedProviderId: String? = settings.activeAsrProviderId,
+    uploadNotice: String = "无字幕时，提问、请求总结、分享或复制字幕会自动上传音频到所选平台，可能产生费用。",
     liveCaption: @Composable () -> Unit = {}
 ) {
     val colors = BiliScriptTheme.colors
@@ -64,7 +70,7 @@ internal fun SubtitleRecognitionSettingsPanel(
         asrProviders.filter { it.enabled && it.type != "custom-streaming" }
     }
     val asrProviderOptions = remember(enabledAsrProviders) {
-        buildList {
+        buildList<SettingsOption<String?>> {
             add(SettingsOption("", "自动（首个已启用）"))
             enabledAsrProviders.forEach { provider ->
                 add(
@@ -103,12 +109,12 @@ internal fun SubtitleRecognitionSettingsPanel(
         SettingsGroupCard(title = "转写策略") {
             SettingsPickerRow(
                 title = "默认语音转写平台",
-                subtitle = "无字幕时，提问、请求总结、分享或复制字幕会自动上传音频到所选平台，可能产生费用。",
+                subtitle = uploadNotice,
                 options = asrProviderOptions,
-                selected = settings.activeAsrProviderId,
-                valueBelowTitle = asrProviderOptions.firstOrNull { it.value == settings.activeAsrProviderId }
+                selected = selectedProviderId,
+                valueBelowTitle = asrProviderOptions.firstOrNull { it.value == selectedProviderId }
                     ?.label ?: "请重新选择平台",
-                onSelect = onProviderChange,
+                onSelect = { it?.let(onProviderChange) },
                 testTag = "settings_active_asr_picker",
                 searchKey = "asr.defaultProvider"
             )

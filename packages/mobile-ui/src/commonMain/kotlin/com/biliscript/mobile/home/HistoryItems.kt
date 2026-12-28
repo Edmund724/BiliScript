@@ -34,9 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -54,6 +57,7 @@ import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.ReaderIcons
+import com.biliscript.mobile.theme.cardRadius
 import com.biliscript.mobile.theme.tabularMonospaceStyle
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -242,29 +246,44 @@ private fun BookshelfItemCell(
 private val historyCoverWidth = 76.dp
 
 @Composable
-internal fun GroupedHistoryListCard(
-    items: List<ShelfItem>,
-    row: @Composable (ShelfItem) -> Unit
+internal fun GroupedHistoryListCell(
+    first: Boolean, last: Boolean, content: @Composable () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
+    // 中间行只绘制卡片的直边，首尾保留圆角与阴影。被裁去的部分不计入滚动高度。
+    val inset = colors.cardRadius + BiliScriptSpacing.detail
+    val top = if (first) 0.dp else inset
+    val bottom = if (last) 0.dp else inset
     BiliSurfaceCard(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("home_history_grouped_list"),
-        contentPadding = PaddingValues(0.dp)
-    ) {
-        items.forEachIndexed { index, item ->
-            row(item)
-            if (index < items.lastIndex) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(
-                        start = BiliScriptSpacing.group + historyCoverWidth + BiliScriptSpacing.item,
-                        end = BiliScriptSpacing.group
-                    ),
-                    thickness = 0.5.dp,
-                    color = colors.divider
-                )
+            .then(if (first) Modifier.testTag("home_history_grouped_list") else Modifier)
+            .drawWithContent {
+                val margin = BiliScriptSpacing.group.toPx()
+                clipRect(-margin, if (first) -margin else 0f, size.width + margin,
+                    if (last) size.height + margin else size.height) {
+                    this@drawWithContent.drawContent()
+                }
             }
+            .layout { measurable, constraints ->
+                val surface = measurable.measure(constraints)
+                val offset = top.roundToPx()
+                layout(surface.width, surface.height - offset - bottom.roundToPx()) {
+                    surface.place(0, -offset)
+                }
+            },
+        contentPadding = PaddingValues(top = top, bottom = bottom)
+    ) {
+        content()
+        if (!last) {
+            HorizontalDivider(
+                modifier = Modifier.padding(
+                    start = BiliScriptSpacing.group + historyCoverWidth + BiliScriptSpacing.item,
+                    end = BiliScriptSpacing.group
+                ),
+                thickness = 0.5.dp,
+                color = colors.divider
+            )
         }
     }
 }

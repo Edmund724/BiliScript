@@ -39,7 +39,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
-import com.biliscript.android.model.AuthAccountState
+import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ReaderPalette
@@ -50,6 +50,7 @@ import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -181,7 +182,7 @@ class OnboardingHomeAndLibraryTest {
     }
 
     @Test
-    fun onboardingCompletesExistingProviderAndUsesManualSummaries() {
+    fun onboardingCompletesExistingProviderAndKeepsAutomaticSummariesByDefault() {
         withIsolatedStore { store, prefs ->
             showOnboarding(store)
             composeRule.onNodeWithText("配置 AI · API Key").performClick()
@@ -205,6 +206,25 @@ class OnboardingHomeAndLibraryTest {
             assertEquals("deepseek", store.aiProviders.value.single().presetId)
             assertFalse(prefs.read().onboarded)
             assertEquals(VideoOpenMode.SHARE, prefs.readVideoOpening()?.mode)
+            composeRule.onNodeWithText("在应用内开始").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("home_screen").fetchSemanticsNodes().isNotEmpty()
+            }
+            val saved = runBlocking { store.refreshSettings().getOrThrow() }
+            assertTrue(saved.onboarded)
+            assertTrue(saved.autoGenerateOverview)
+            assertEquals(VideoOpenMode.READER, prefs.readVideoOpening()?.mode)
+        }
+    }
+
+    @Test
+    fun onboardingKeepsAutomaticSummariesDisabledWhenAlreadyOff() {
+        withIsolatedStore { store, prefs ->
+            runBlocking {
+                store.host.configureAi()
+                store.updateSettings(JSONObject().put("autoGenerateOverview", false)).getOrThrow()
+            }
+            showOnboarding(store)
             composeRule.onNodeWithText("在应用内开始").performClick()
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodesWithTag("home_screen").fetchSemanticsNodes().isNotEmpty()

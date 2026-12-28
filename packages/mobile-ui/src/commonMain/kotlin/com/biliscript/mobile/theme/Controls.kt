@@ -263,6 +263,7 @@ internal fun BiliConfirmDialog(
         text = {
             Text(
                 text = message,
+                modifier = Modifier.biliVerticalScroll(compact = true),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary
             )

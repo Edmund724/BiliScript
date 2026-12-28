@@ -9,30 +9,23 @@ import com.biliscript.mobile.reader.toggleSubtitleHighlights
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Bitmap
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,9 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -63,7 +56,9 @@ import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.VideoOpening
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.export.QuoteCardRenderer
-import com.biliscript.android.export.QuoteCardSpec
+import com.biliscript.mobile.reader.QuoteCardPreviewDialog
+import com.biliscript.mobile.reader.SelectedQuoteCard
+import com.biliscript.mobile.reader.buildQuoteCard
 import com.biliscript.android.export.SubtitleExportFormat
 import com.biliscript.android.export.SubtitleExportPayload
 import com.biliscript.android.export.SubtitleExporter
@@ -93,7 +88,6 @@ import com.biliscript.mobile.reader.SubtitlePicker
 import com.biliscript.mobile.reader.SubtitleSearchBar
 import com.biliscript.mobile.reader.SubtitleSearchCounter
 import com.biliscript.mobile.reader.SubtitleSearchEmpty
-import com.biliscript.mobile.reader.formatTimestampSeconds
 import com.biliscript.mobile.reader.rememberSubtitleSearch
 import com.biliscript.mobile.reader.rememberSubtitleSelection
 import com.biliscript.mobile.reader.subtitleItems
@@ -195,8 +189,9 @@ internal fun SubtitlePanel(
         )
     }
     var showExportDialog by remember { mutableStateOf(false) }
-    var quoteCardSpec by remember { mutableStateOf<QuoteCardSpec?>(null) }
-    var quoteCardStartSec by remember { mutableStateOf<Double?>(null) }
+    var quoteCard by remember(clip.clipKey, clip.selectedSubtitleId, showingTranslation) {
+        mutableStateOf<SelectedQuoteCard?>(null)
+    }
 
     val search = rememberSubtitleSearch(
         searchQuery, displayCues, listState, clip.clipKey, clip.selectedSubtitleId, showingTranslation
@@ -223,17 +218,12 @@ internal fun SubtitlePanel(
         )
     }
 
-    val activeQuoteSpec = quoteCardSpec
-    if (activeQuoteSpec != null) {
-        QuoteCardPreviewDialog(
+    quoteCard?.let { card ->
+        AndroidQuoteCard(
             clip = clip,
-            spec = activeQuoteSpec,
-            startSec = quoteCardStartSec,
+            card = card,
             includeDateInFilename = includeDateInFilename,
-            onDismiss = {
-                quoteCardSpec = null
-                quoteCardStartSec = null
-            },
+            onDismiss = { quoteCard = null },
             onExportMessage = { msg -> actionNotice = msg }
         )
     }
@@ -572,6 +562,9 @@ internal fun SubtitlePanel(
                 val allSelectedHighlighted = remember(sortedSelection, highlighted) {
                     sortedSelection.all { it in highlighted }
                 }
+                val selectedCard = remember(clip.title, clip.author, palette, isDark, sortedSelection, currentCues) {
+                    buildQuoteCard(clip.title, clip.author, palette, isDark, sortedSelection, currentCues, SubtitleCue::to)
+                }
                 SubtitleSelectionCapsule(
                     selectedCount = sortedSelection.size,
                     read = {
@@ -621,32 +614,7 @@ internal fun SubtitlePanel(
                             copyAndNotify("BiliScript 时间戳链接", url, "已复制带时间戳 B 站链接")
                         }
                     },
-                    onOpenQuoteCard = {
-                        val lines = sortedSelection.mapNotNull { idx ->
-                            currentCues.getOrNull(idx)?.content?.trim()?.takeIf { it.isNotEmpty() }
-                        }
-                        if (lines.isNotEmpty()) {
-                            val firstSec = sortedSelection.first().let { currentCues[it].from }
-                            val lastCue = sortedSelection.last().let { currentCues[it] }
-                            val endSec = maxOf(lastCue.to, lastCue.from)
-                            val startLabel = formatTimestampSeconds(firstSec)
-                            val endLabel = formatTimestampSeconds(endSec)
-                            val label = if (sortedSelection.size > 1 && endLabel != startLabel) {
-                                "$startLabel - $endLabel"
-                            } else {
-                                startLabel
-                            }
-                            quoteCardStartSec = firstSec
-                            quoteCardSpec = QuoteCardSpec(
-                                videoTitle = clip.title,
-                                author = clip.author,
-                                timestampLabel = label,
-                                lines = lines,
-                                palette = palette,
-                                isDark = isDark
-                            )
-                        }
-                    },
+                    onOpenQuoteCard = selectedCard?.let { card -> { quoteCard = card } },
                     onClearSelection = {
                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         selection.clear()
@@ -765,213 +733,81 @@ private fun AndroidSubtitleExport(
 }
 
 @Composable
-private fun QuoteCardPreviewDialog(
+private fun AndroidQuoteCard(
     clip: VideoClip,
-    spec: QuoteCardSpec,
-    startSec: Double?,
+    card: SelectedQuoteCard,
     includeDateInFilename: Boolean,
     onDismiss: () -> Unit,
     onExportMessage: (String) -> Unit
 ) {
-    val colors = BiliScriptTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
-    var previewBitmap by remember(spec) { mutableStateOf<Bitmap?>(null) }
+    val spec = card.spec
+    var preview by remember(spec) { mutableStateOf<ImageBitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var dialogError by remember { mutableStateOf<String?>(null) }
-
-    val fileName = remember(clip, startSec, includeDateInFilename) {
-        QuoteCardRenderer.buildFileName(
-            clip = clip,
-            startSec = startSec,
-            includeDateInFilename = includeDateInFilename
-        )
+    var error by remember { mutableStateOf<String?>(null) }
+    val fileName = remember(clip, card.startSec, includeDateInFilename) {
+        QuoteCardRenderer.buildFileName(clip, card.startSec, includeDateInFilename)
     }
 
     LaunchedEffect(spec) {
-        val rendered = withContext(Dispatchers.Default) {
-            QuoteCardRenderer.renderBitmap(spec)
+        try {
+            preview = withContext(Dispatchers.Default) { QuoteCardRenderer.renderBitmap(spec).asImageBitmap() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            error = "无法生成金句卡，请缩短选段后重试。"
         }
-        previewBitmap = rendered
+    }
+
+    fun export(success: String?, failure: String, action: suspend () -> Result<*>) {
+        if (busy) return
+        scope.launch {
+            busy = true
+            try {
+                action().onSuccess {
+                    success?.let(onExportMessage)
+                    onDismiss()
+                }.onFailure { error = it.message?.takeIf(String::isNotBlank) ?: failure }
+            } finally {
+                busy = false
+            }
+        }
     }
 
     val safLauncher = rememberLauncherForActivityResult(ArtifactExporter.CreateDocumentWithMimeContract) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            busy = true
-            val result = ArtifactExporter.writeToSafUri(context, uri) {
-                QuoteCardRenderer.renderPngBytes(spec)
-            }
-            busy = false
-            result
-                .onSuccess {
-                    onExportMessage("已保存金句卡：$fileName")
-                    onDismiss()
-                }
-                .onFailure { error ->
-                    dialogError = error.message ?: "保存金句卡失败。"
-                }
+        export("已保存金句卡：$fileName", "保存金句卡失败。") {
+            ArtifactExporter.writeToSafUri(context, uri) { QuoteCardRenderer.renderPngBytes(spec) }
         }
     }
-
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        modifier = Modifier.testTag("quote_card_preview_dialog"),
-        shape = RoundedCornerShape(BiliScriptRadius.xl),
-        containerColor = colors.elevated,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textSecondary,
-        tonalElevation = 0.dp,
-        title = {
-            Text(
-                text = "字幕金句卡",
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary
-            )
+    QuoteCardPreviewDialog(
+        preview = preview,
+        busy = busy,
+        error = error,
+        onShare = {
+            export(null, "无法调起系统分享。") {
+                ArtifactExporter.shareTempFile(
+                    context = context,
+                    fileName = fileName,
+                    mimeType = "image/png",
+                    chooserTitle = "分享金句卡",
+                    bytesProvider = { QuoteCardRenderer.renderPngBytes(spec) }
+                )
+            }
         },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-            ) {
-                val bmp = previewBitmap
-                if (bmp == null || bmp.isRecycled) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .clip(RoundedCornerShape(BiliScriptRadius.md))
-                            .background(colors.surface2),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.accent
-                        )
-                    }
-                } else {
-                    val ratio = (bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()).coerceIn(0.45f, 2.2f)
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = "金句卡预览图",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 320.dp)
-                            .aspectRatio(ratio, matchHeightConstraintsFirst = false)
-                            .clip(RoundedCornerShape(BiliScriptRadius.md))
-                            .border(1.dp, colors.border, RoundedCornerShape(BiliScriptRadius.md))
-                            .testTag("quote_card_preview_image")
-                    )
-                }
-
-                if (!dialogError.isNullOrBlank()) {
-                    Text(
-                        text = dialogError.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.danger
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                ) {
-                    BiliPrimaryButton(
-                        text = "系统分享",
-                        enabled = previewBitmap != null,
-                        busy = busy,
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(R.drawable.ms_share),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                val result = ArtifactExporter.shareTempFile(
-                                    context = context,
-                                    fileName = fileName,
-                                    mimeType = "image/png",
-                                    chooserTitle = "分享金句卡",
-                                    bytesProvider = { QuoteCardRenderer.renderPngBytes(spec) }
-                                )
-                                busy = false
-                                result
-                                    .onSuccess { onDismiss() }
-                                    .onFailure { error ->
-                                        dialogError = error.message?.takeIf { it.isNotBlank() } ?: "无法调起系统分享。"
-                                    }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("quote_card_share_button")
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                    ) {
-                        BiliSecondaryButton(
-                            text = "存入相册",
-                            enabled = previewBitmap != null && !busy,
-                            onClick = {
-                                scope.launch {
-                                    busy = true
-                                    val result = ArtifactExporter.saveToPictures(
-                                        context = context,
-                                        fileName = fileName,
-                                        mimeType = "image/png",
-                                        bytesProvider = { QuoteCardRenderer.renderPngBytes(spec) }
-                                    )
-                                    busy = false
-                                    result
-                                        .onSuccess {
-                                            onExportMessage("已存入系统相册：Pictures/BiliScript")
-                                            onDismiss()
-                                        }
-                                        .onFailure { error ->
-                                            dialogError = error.message ?: "存入系统相册失败。"
-                                        }
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("quote_card_save_gallery_button")
-                        )
-
-                        BiliSecondaryButton(
-                            text = "另存为",
-                            enabled = previewBitmap != null && !busy,
-                            onClick = {
-                                ArtifactExporter.launchSafCreateDocument(
-                                    launcher = safLauncher,
-                                    fileName = fileName,
-                                    mimeType = "image/png"
-                                ).onFailure { error ->
-                                    dialogError = error.message?.takeIf { it.isNotBlank() }
-                                        ?: "当前环境无法打开系统文件选择器，请稍后重试。"
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("quote_card_save_as_button")
-                        )
-                    }
+        onSaveGallery = {
+            export("已存入系统相册：Pictures/BiliScript", "存入系统相册失败。") {
+                ArtifactExporter.saveToPictures(context, fileName, "image/png") {
+                    QuoteCardRenderer.renderPngBytes(spec)
                 }
             }
         },
-        confirmButton = {
-            BiliSecondaryButton(
-                text = "关闭",
-                enabled = !busy,
-                onClick = onDismiss
-            )
-        }
+        onSaveAs = {
+            ArtifactExporter.launchSafCreateDocument(safLauncher, fileName, "image/png").onFailure {
+                error = it.message?.takeIf(String::isNotBlank) ?: "当前环境无法打开系统文件选择器，请稍后重试。"
+            }
+        },
+        onDismiss = onDismiss
     )
 }

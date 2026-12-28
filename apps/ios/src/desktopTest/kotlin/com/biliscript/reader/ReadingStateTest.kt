@@ -4,6 +4,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.*
@@ -38,6 +39,44 @@ class ReadingStateTest {
     private val zh = en.copy(code = "zh")
     private val video = Video("part-1", "标题", "作者", "url", listOf(zh, en), 15.0)
 
+    @Test fun trackDraftAndEditedTurnKeepTheirOwnAttachmentsAcrossVideoChanges() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val reader = host.reader
+            val clip = reader.open()
+            val track = clip.tracks.first()
+            val file = reader.readTextAttachment("摘录.txt", "text/plain", "分轨附件".encodeToByteArray(), 0)
+            val state = ReadingState(archive, clip)
+            val first = ChatState(reader, this, track, state.notes(track)) { 0L }
+            first.input = first.input.copy(attachments = listOf(file))
+            val drafts = ReaderDrafts()
+            val page = ReaderSessionState(clip, state, this, drafts)
+            page.chats[track.code] = first
+            drafts.leave(page)
+            val other = ChatState(reader, this, clip.tracks.last(), null) { 0L }
+            drafts.restore(clip.clipKey, other)
+            assertTrue(other.input.attachments.isEmpty())
+            val chat = ChatState(reader, this, track, state.notes(track)) { 0L }
+            drafts.restore(clip.clipKey, chat)
+            assertEquals(listOf(file), chat.input.attachments)
+            chat.ask("AI", 1)
+            chat.awaitReply()
+            assertFalse(host.replay.messages.toString().contains("分轨附件"))
+            assertEquals(listOf(file), chat.input.attachments)
+            chat.ask("", 2, fromComposer = true)
+            chat.awaitReply()
+            assertNull(chat.error)
+            assertTrue(host.replay.messages.toString().contains("分轨附件"))
+            assertFalse(chat.input.hasPayload)
+            val retry = ChatState(reader, this, track, ReadingState(archive, clip).notes(track)) { 0L }
+            assertEquals(listOf(file), retry.turns.last().attachments)
+            retry.resend(1, "")
+            retry.awaitReply()
+            assertEquals("请结合视频内容分析我附加的文件或图片。", retry.turns.last().question)
+            assertEquals(track.cues[2].from, retry.turns.last().seconds, 0.0)
+            assertTrue(host.replay.messages.toString().contains("分轨附件"))
+        }
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test fun reopenConversationAfterRemovingTheModel() {
         ReadingState(archive, video).notes(en).save(TurnHistory(Turn("已有追问", 9.25, "已有回答")))
@@ -59,6 +98,41 @@ class ReadingStateTest {
                 onNodeWithTag("subtitle_cue_body_1").assertTextContains("Second", substring = true)
                 assertEquals(9.25, progress, 0.0)
             }
+        }
+    }
+
+    @Test fun automaticOverviewRunsOncePerClipOnlyWhenEnabledAndUncached() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val reader = host.reader
+            val clip = reader.open()
+            val track = clip.tracks.first()
+            val drafts = ReaderDrafts()
+            val initial = reader.chatSettings
+            assertTrue(initial.autoGenerateOverview)
+            assertFalse(initial.summaryIncludeDanmaku)
+            assertFalse(initial.summaryIncludeComments)
+            reader.chatSettings = initial.copy(autoGenerateOverview = false)
+            val disabled = ChatState(reader, this, track, null) { 0L }
+            drafts.startOverview(clip.clipKey, disabled)
+            assertFalse(disabled.summarizing)
+            assertNull(disabled.overview)
+
+            reader.chatSettings = initial
+            val first = coroutineScope {
+                ChatState(reader, this, track, ReadingState(archive, clip).notes(track)) { 0L }.also {
+                    drafts.startOverview(clip.clipKey, it)
+                }
+            }
+            assertNull(first.summaryError)
+            assertTrue(checkNotNull(first.overview).questions.isNotEmpty())
+            val otherTrack = ChatState(reader, this, clip.tracks.last(), null) { 0L }
+            drafts.startOverview(clip.clipKey, otherTrack)
+            assertFalse(otherTrack.summarizing)
+
+            val reopened = ChatState(reader, this, track, ReadingState(archive, clip).notes(track)) { 0L }
+            ReaderDrafts().startOverview(clip.clipKey, reopened)
+            assertFalse(reopened.summarizing)
+            assertEquals(first.overview?.summary, reopened.overview?.summary)
         }
     }
 
@@ -87,7 +161,7 @@ class ReadingStateTest {
 
             data: {"choices":[{"index":0,"delta":{"content":"依据原文"},"finish_reason":null}]}
 
-            data: {"choices":[{"index":0,"delta":{"content":"完整回答"},"finish_reason":"stop"}]}
+            data: {"choices":[{"index":0,"delta":{"content":"完整回答\n<bs-questions>[\"为什么？\",\"如何验证？\"]"},"finish_reason":"stop"}]}
 
             data: [DONE]
         """.trimIndent() + "\n\n"
@@ -115,7 +189,8 @@ class ReadingStateTest {
                 }
                 val turn = ReadingState(archive, clip).notes(clip.tracks.first()).history.single()
                 assertFalse(turn.stopped)
-                assertEquals("依据原文完整回答", turn.answer)
+                assertEquals("依据原文完整回答\n", turn.answer)
+                assertEquals(listOf("为什么？", "如何验证？"), turn.suggestions)
                 assertEquals("离线思考", turn.thinking)
                 assertEquals("read_transcript_range", turn.toolSteps.single().name)
                 assertEquals("done", turn.toolSteps.single().status)

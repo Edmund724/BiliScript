@@ -10,7 +10,11 @@ private extension CGRect {
 }
 
 final class ReaderTests: XCTestCase {
-    @MainActor private lazy var app = XCUIApplication()
+    @MainActor private lazy var app: XCUIApplication = {
+        let application = XCUIApplication()
+        application.launchArguments = ["-onboardingCompleted", "YES"]
+        return application
+    }()
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -39,12 +43,29 @@ final class ReaderTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "answer-1").firstMatch.exists)
     }
 
+    private func hasVisibleContent(_ image: CGImage) -> Bool {
+        // 只看中间一半宽度，排除横屏黑边、系统状态栏和底部手势条。
+        var pixels = [UInt8](repeating: 0, count: 96 * 128)
+        let rendered = pixels.withUnsafeMutableBytes { data -> Bool in
+            guard let context = CGContext(
+                data: data.baseAddress, width: 96, height: 128, bitsPerComponent: 8, bytesPerRow: 96,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: -48, y: -24, width: 192, height: 176))
+            return true
+        }
+        return rendered && pixels.min() != pixels.max()
+    }
+
     @MainActor
-    private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+    private func capture(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let screenshot = app.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        XCTAssertTrue(screenshot.image.cgImage.map(hasVisibleContent) == true,
+                      "截图「\(name)」主体为空，请检查窗口是否被遮挡。", file: file, line: line)
     }
 
     private func writeAudioFixture(to url: URL) throws {
@@ -130,10 +151,15 @@ final class ReaderTests: XCTestCase {
         let cover = "https://i0.hdslb.com/bfs/archive/offline-sample.jpg"
         _ = original.visit(clip: "part-1", title: "阅读样本", author: "测试", url: url, coverUrl: cover)
         original.select(clip: "part-1", track: "en", seconds: 9.25)
-        let overview = #"{"summary":"样本","chapters":[]}"#
+        let overview = #"{"summary":"英文轨 Searchable","chapters":[]}"#
         XCTAssertTrue(original.cacheOverview(clip: "part-1", track: "en", revision: "v1", data: overview))
+        let chinese = #"{"summary":"中文轨 searchable","chapters":[]}"#
+        XCTAssertTrue(original.cacheOverview(clip: "part-1", track: "zh", revision: "v2", data: chinese))
         let notes = #"{"turns":[{"question":"英文追问","at":9.25,"answer":"答复","stopped":false}],"marks":[]}"#
         XCTAssertTrue(original.save(clip: "part-1", track: "en", data: notes, preview: "英文追问", conversationChanged: true))
+        XCTAssertTrue(original.saveTranslation(clip: "part-1", track: "en", target: "zh", data: "译文初稿"))
+        XCTAssertTrue(original.saveTranslation(clip: "part-1", track: "en", target: "ja", data: "別の訳文"))
+        XCTAssertTrue(original.saveTranslation(clip: "part-1", track: "en", target: "zh", data: "译文更新"))
         original.toggleFavorite(clip: "part-1")
         original.hideRecent(clip: "part-1")
         let hidden = try XCTUnwrap(original.videos.first)
@@ -143,6 +169,12 @@ final class ReaderTests: XCTestCase {
 
         let library = Library(directory: folder)
         XCTAssertEqual(library.videos.first?.coverUrl, cover)
+        XCTAssertEqual(library.clipsMatchingOverview(keyword: "中文轨"), ["part-1"])
+        XCTAssertEqual(library.clipsMatchingOverview(keyword: "SEARCHABLE"), ["part-1"])
+        XCTAssertEqual(library.clipsMatchingOverview(keyword: "英文追问"), [])
+        XCTAssertEqual(library.readTranslation(clip: "part-1", track: "en", target: "zh"), "译文更新")
+        XCTAssertEqual(library.readTranslation(clip: "part-1", track: "en", target: "ja"), "別の訳文")
+        XCTAssertNil(library.readTranslation(clip: "part-1", track: "fr", target: "zh"))
         let data = try XCTUnwrap(library.visit(clip: "part-1", title: "阅读样本", author: "测试", url: url, coverUrl: cover))
         let positions = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(data.utf8)) as? [[String: Any]])
         XCTAssertEqual(positions.first?["seconds"] as? Double, 9.25)
@@ -159,7 +191,11 @@ final class ReaderTests: XCTestCase {
         original.refresh()
         XCTAssertTrue(original.videos.isEmpty)
         XCTAssertNil(original.read(clip: "part-1", track: "en"))
+        XCTAssertNil(original.readTranslation(clip: "part-1", track: "en", target: "zh"))
+        XCTAssertNil(original.readTranslation(clip: "part-1", track: "en", target: "ja"))
+        XCTAssertFalse(original.saveTranslation(clip: "part-1", track: "en", target: "zh", data: "后台旧任务"))
         XCTAssertNil(original.readOverview(clip: "part-1", track: "en", revision: "v1"))
+        XCTAssertEqual(original.clipsMatchingOverview(keyword: "SEARCHABLE"), [])
     }
 
     func testGeneralChatAssetsStaySeparateFromTheVideoLibrary() throws {
@@ -207,11 +243,57 @@ final class ReaderTests: XCTestCase {
     @MainActor
     private func reachableAction(_ identifier: String) -> XCUIElement {
         let button = lookup(identifier)
-        if !button.wait(for: \.isHittable, toEqual: true, timeout: 2) { app.swipeUp() }
-        let ready = button.wait(for: \.isHittable, toEqual: true, timeout: 30)
+        var previous = CGRect.null
+        // Compose 的滚动减速可能晚于 XCTest 判定应用空闲，提前点击只会停住滚动。
+        func aligned() -> Bool {
+            guard button.exists && button.isHittable else { return false }
+            let frame = button.frame
+            defer { previous = frame }
+            return frame == previous && !frame.isEmpty
+        }
+        for _ in 0..<4 {
+            if button.wait(for: \.isHittable, toEqual: true, timeout: 2) { break }
+            app.swipeUp(velocity: .slow)
+        }
+        let stable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in aligned() }, object: button)
+        let ready = XCTWaiter.wait(for: [stable], timeout: 15) == .completed
         if !ready { capture("操作不可见-\(identifier)") }
         XCTAssertTrue(ready, "操作无法点击：\(identifier)")
         return button
+    }
+
+    @MainActor
+    private func modelDeleteButton() -> XCUIElement {
+        let button = reachableAction("model-delete")
+        let save = element("provider_save_button")
+        // iOS 只露出部分控件时也可能返回可点击，中心仍在固定操作栏后面。
+        let visible = NSPredicate { _, _ in
+            button.isHittable && button.frame.maxY <= save.frame.minY
+        }
+        if !visible.evaluate(with: button) { app.swipeUp(velocity: .slow) }
+        let ready = XCTNSPredicateExpectation(predicate: visible, object: button)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        return button
+    }
+
+    @MainActor
+    private func fillProviderField(_ identifier: String, _ value: String) {
+        let field = reachableAction(identifier)
+        field.tap()
+        XCTAssertTrue(lookup("model-dismiss-keyboard").waitForExistence(timeout: 10))
+        field.typeText(value)
+        finishModelEditing()
+    }
+
+    @MainActor
+    private func saveProvider() {
+        let button = element("provider_save_button")
+        XCTAssertTrue(button.label.contains("保存平台"))
+        XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        button.tap()
+        let saved = button.waitForNonExistence(timeout: 10)
+        if !saved { capture("平台保存未完成") }
+        XCTAssertTrue(saved)
     }
 
     @MainActor
@@ -222,32 +304,19 @@ final class ReaderTests: XCTestCase {
         app.launchEnvironment["BILISCRIPT_TEST_PROFILE"] = UUID().uuidString
         app.launch()
         func fill(_ name: String) {
-            let endpoint = element("model-endpoint")
-            endpoint.tap()
-            endpoint.typeText("https://example.test/v1")
-            let model = element("model-name")
-            model.tap()
-            model.typeText(name)
-            let key = element("model-key")
-            key.tap()
-            key.typeText("fixture")
-            finishModelEditing()
+            fillProviderField("provider_field_base_url", "https://example.test/v1")
+            fillProviderField("model-key", "fixture")
+            fillProviderField("provider_custom_model_input", name)
+            reachableAction("provider_custom_model_add").tap()
         }
         func relaunch() {
             app.terminate()
             app.launch()
             element("model-settings").tap()
         }
-        func save() {
-            let button = reachableAction("model-save")
-            button.tap()
-            let saved = button.waitForNonExistence(timeout: 10)
-            if !saved { capture("模型保存未完成") }
-            XCTAssertTrue(saved)
-        }
         func remove() {
             element("edit-model-0").tap()
-            reachableAction("model-delete").tap()
+            modelDeleteButton().tap()
             let confirm = element("confirm-model-delete")
             confirm.tap()
             XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
@@ -256,12 +325,12 @@ final class ReaderTests: XCTestCase {
         element("model-settings").tap()
         fill("first")
         reachableAction("model-cost-guard").tap()
-        save()
+        saveProvider()
         relaunch()
         XCTAssertTrue(element("select-model-0").label.contains("使用中"))
         element("model-add").tap()
         fill("second")
-        save()
+        saveProvider()
         relaunch()
         XCTAssertTrue(element("select-model-1").label.contains("使用中"))
         let first = element("select-model-0")
@@ -271,17 +340,14 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(element("select-model-0").label.contains("使用中"))
         capture("模型切换")
         element("edit-model-0").tap()
-        XCTAssertEqual(element("model-cost-guard").value as? String, "1")
-        let name = element("model-name")
-        name.tap()
-        name.typeText("updated")
-        finishModelEditing()
-        save()
+        fillProviderField("provider_field_name", "updated")
+        XCTAssertEqual(reachableAction("model-cost-guard").value as? String, "1")
+        saveProvider()
         element("model-settings").tap()
         XCTAssertTrue(element("model-title-0").label.lowercased().contains("updated"))
         remove()
         remove()
-        _ = element("model-endpoint")
+        _ = reachableAction("provider_field_base_url")
         #endif
     }
 
@@ -295,30 +361,117 @@ final class ReaderTests: XCTestCase {
             app.launch()
             element("appearance-settings").tap()
             element("settings_entry_subtitle_recognition").tap()
-            element("edit-speech-model").tap()
+            _ = element("settings_panel_subtitle_recognition")
         }
 
         openSpeech()
-        let endpoint = element("model-endpoint")
-        endpoint.tap()
-        endpoint.typeText("https://speech.example.test/v1")
-        let key = element("model-key")
-        key.tap()
-        key.typeText("fixture")
-        finishModelEditing()
-        let save = reachableAction("model-save")
-        XCTAssertTrue(save.label.contains("保存语音模型"))
-        save.tap()
-        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
-        _ = element("edit-speech-model")
+        reachableAction("provider_add_asr").tap()
+        element("provider_preset_custom_asr").tap()
+        fillProviderField("provider_field_base_url", "https://speech.example.test/v1")
+        _ = reachableAction("provider_field_asr_model")
+        fillProviderField("model-key", "fixture")
+        saveProvider()
+        _ = element("provider_row_asr_asr-custom")
         app.terminate()
         openSpeech()
-        _ = element("model-delete")
+        capture("字幕识别平台")
+        element("provider_row_asr_asr-custom").tap()
+        let model = reachableAction("provider_field_asr_model")
+        XCTAssertTrue(model.label.contains("whisper-1") || model.value as? String == "whisper-1")
+        _ = modelDeleteButton()
         app.terminate()
         app.launch()
         element("model-settings").tap()
-        _ = element("model-endpoint")
+        _ = reachableAction("provider_field_base_url")
         #endif
+    }
+
+    @MainActor
+    func testBackupAndTransferKeepCameraOffUntilScanning() {
+        app.launch()
+        element("appearance-settings").tap()
+        reachableAction("settings_entry_storage").tap()
+        _ = element("settings_cache_bytes")
+        XCTAssertFalse(element("settings_clear_cache_button").isEnabled)
+        _ = reachableAction("settings_export_share_button")
+        _ = reachableAction("settings_export_saf_button")
+        _ = reachableAction("settings_import_button")
+        capture("配置备份")
+        element("settings_back_button").tap()
+        reachableAction("settings_entry_transfer").tap()
+        _ = element("transfer_receive_button")
+        capture("从电脑导入密钥")
+        element("transfer_receive_button").tap()
+        _ = element("transfer_code")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(lookup("transfer_code").waitForNonExistence(timeout: 10))
+        _ = element("transfer_receive_button")
+    }
+
+    @MainActor
+    func testAutomaticOverviewCanBeDisabledWithoutChangingCommunityConsent() {
+        func openOverview() -> XCUIElement {
+            app.launch()
+            element("appearance-settings").tap()
+            reachableAction("settings_entry_overview_chat").tap()
+            return element("settings_auto_overview_toggle")
+        }
+        let automatic = openOverview()
+        XCTAssertEqual(automatic.value as? String, "1")
+        XCTAssertEqual(element("settings_overview_comments_toggle").value as? String, "0")
+        XCTAssertEqual(element("settings_overview_danmaku_toggle").value as? String, "0")
+        automatic.tap()
+        XCTAssertEqual(automatic.value as? String, "0")
+        capture("自动总结已关闭")
+        app.terminate()
+        let restored = openOverview()
+        XCTAssertEqual(restored.value as? String, "0")
+        restored.tap()
+        XCTAssertEqual(restored.value as? String, "1")
+    }
+
+    @MainActor
+    func testSearchNeedsConsentAndRestoresItsDisabledState() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("使用模拟器专用钥匙串记录")
+        #else
+        app.launchEnvironment["BILISCRIPT_TEST_PROFILE"] = UUID().uuidString
+        func openSearch() -> XCUIElement {
+            app.launch()
+            element("appearance-settings").tap()
+            reachableAction("settings_entry_overview_chat").tap()
+            return reachableAction("settings_web_search_toggle")
+        }
+        let toggle = openSearch()
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.tap()
+        let consent = element("confirm-web-search")
+        capture("联网搜索确认")
+        consent.tap()
+        XCTAssertTrue(consent.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(toggle.value as? String, "1")
+        XCTAssertEqual(reachableAction("settings_allow_paid_search_toggle").value as? String, "0")
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        app.terminate()
+        XCTAssertEqual(openSearch().value as? String, "0")
+        #endif
+    }
+
+    @MainActor
+    func testOnboardingOnlyAppearsBeforeFirstStart() {
+        app.launchArguments = []
+        app.launch()
+        let finish = element("onboarding_finish_button")
+        capture("首次引导")
+        finish.tap()
+        _ = element("video-link")
+        app.terminate()
+        app.launch()
+        _ = element("video-link")
+        XCTAssertFalse(finish.exists)
     }
 
     @MainActor
@@ -339,7 +492,7 @@ final class ReaderTests: XCTestCase {
 
     @MainActor
     func testReturnToReaderThroughMainTabs() {
-        app.launchArguments = ["-PauseFirstReply"]
+        app.launchArguments.append("-PauseFirstReply")
         app.launch()
         let sample = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@", "打开离线双语样本")
@@ -363,6 +516,11 @@ final class ReaderTests: XCTestCase {
         _ = element("me_item_history")
         capture("个人中心")
         element("me_item_favorites").tap()
+        _ = element("favorites_login_button")
+        _ = element("favorites_official_web_button")
+        capture("未登录收藏夹")
+        element("favorites_back_button").tap()
+        element("main_tab_companion").tap()
         element("resume-reader").tap()
         XCTAssertTrue(element("selected").label.contains("0:09"))
         XCTAssertTrue(element("answer-0").label.contains("以下是"))
@@ -378,8 +536,8 @@ final class ReaderTests: XCTestCase {
         app.launch()
         element("main_tab_chat").tap()
         element("setup-chat").tap()
-        _ = element("model-endpoint")
-        _ = element("model-name")
+        _ = reachableAction("provider_field_base_url")
+        _ = reachableAction("provider_custom_model_input")
         #endif
     }
 
@@ -462,6 +620,62 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(element("selected").label.contains("0:00"))
         XCTAssertTrue(element("send").isEnabled)
         capture("引用提问草稿")
+    }
+
+    @MainActor
+    private func previewQuoteCard() {
+        app.launchArguments = ["-OfflineSample"]
+        app.launch()
+        element("subtitle_cue_body_1").press(forDuration: 1.0)
+        element("subtitle_cue_body_0").tap()
+        element("subtitle_action_quote_card").tap()
+        _ = element("quote_card_preview_image")
+        XCTAssertTrue(element("quote_card_save_as_button").isEnabled)
+    }
+
+    @MainActor
+    func testShareQuoteCardForSelectedBilingualCues() {
+        previewQuoteCard()
+        capture("金句卡预览")
+        element("quote_card_share_button").tap()
+        // 图片和文本的首屏操作列表不同，核对系统实际收到的文件与类型。
+        XCTAssertTrue(element("LP.CaptionBar.TopCaption").label.contains("quote-0-00"))
+        XCTAssertTrue(element("LP.CaptionBar.BottomCaption").label.localizedCaseInsensitiveContains("PNG"))
+        capture("系统分享金句卡")
+    }
+
+    @MainActor
+    func testSaveQuoteCardOpensDocumentPicker() {
+        previewQuoteCard()
+        element("quote_card_save_as_button").tap()
+        let save = app.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Save", "存储", "保存"])
+        ).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 15))
+        XCTAssertTrue(save.isHittable)
+        capture("另存为金句卡")
+    }
+
+    @MainActor
+    func testSubtitlePreferencesPersistAcrossRelaunch() {
+        func openOptions() -> XCUIElement {
+            app.launch()
+            element("appearance-settings").tap()
+            reachableAction("settings_entry_subtitle").tap()
+            _ = element("settings_panel_subtitle")
+            return reachableAction("settings_subtitle_include_timestamp")
+        }
+        let timestamps = openOptions()
+        XCTAssertEqual(timestamps.value as? String, "1")
+        timestamps.tap()
+        XCTAssertEqual(timestamps.value as? String, "0")
+        XCTAssertEqual(element("settings_subtitle_include_date").value as? String, "1")
+        capture("字幕与翻译")
+        app.terminate()
+        let restored = openOptions()
+        XCTAssertEqual(restored.value as? String, "0")
+        restored.tap()
+        XCTAssertEqual(restored.value as? String, "1")
     }
 
     @MainActor

@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.uikit.LocalUIViewController
 import com.biliscript.mobile.richmedia.LocalRichMediaRenderer
 import com.biliscript.mobile.theme.LocalInputPauseEffect
+import com.biliscript.mobile.theme.LocalPillEffects
 import com.biliscript.mobile.theme.LocalVisualPreferences
 import com.biliscript.mobile.theme.VisualPreferences
 import platform.Foundation.NSNotificationCenter
@@ -59,12 +60,23 @@ private fun PublishBeforeDeactivation(publish: () -> Unit) {
 }
 
 @Composable
-internal fun AppleWindow(content: @Composable BoxScope.() -> Unit) {
+internal fun AppleWindow(
+    entry: VideoEntry, mainApp: Boolean, choices: AppleChatChoices, subtitles: SubtitlePreferences,
+    exportCard: suspend (String, ByteArray, QuoteCardAction) -> Unit, content: @Composable BoxScope.() -> Unit
+) {
+    val host = LocalUIViewController.current
+    val picker = remember(host, mainApp) { if (mainApp) AppleAttachmentPicker(host) else null }
     CompositionLocalProvider(
+        LocalAppleChatChoices provides choices,
+        LocalQuoteCardExport provides exportCard,
+        LocalSubtitlePreferences provides subtitles,
+        LocalAttachmentPicker provides picker,
+        LocalDictation provides if (!mainApp) null else { chat, speech -> entry.rememberDictation(chat, speech) },
         LocalVisualPreferences provides rememberAppleVisualPreferences(),
+        LocalPillEffects provides ApplePillEffects,
         LocalRichMediaRenderer provides AppleRichMediaRenderer,
         LocalInputPauseEffect provides { publish -> PublishBeforeDeactivation(publish) }
     ) {
-        Box(content = content)
+        AppleSpeechProvider(entry, enabled = mainApp) { Box(content = content) }
     }
 }

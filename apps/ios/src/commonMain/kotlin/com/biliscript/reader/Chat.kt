@@ -14,6 +14,8 @@ import kotlinx.coroutines.channels.Channel
 
 internal fun Reader.modelAction(onModels: (() -> Unit)?, busy: Boolean): (@Composable () -> Unit)? {
     if (sample || onModels == null) return null
+    val model = activeChatModel
+    if (this is CoreReader && model != null) return { AppleChatModelMenu(this, model, busy, onModels) }
     val label = modelName ?: return null
     return { ChatModelSelector(label = label, busy = busy, onClick = onModels) }
 }
@@ -24,7 +26,7 @@ internal class ChatState(
     val track: Transcript,
     private val notes: TrackNotes?,
     elapsed: () -> Long
-) : ConversationState(reader, scope, notes?.history ?: TurnHistory(), elapsed) {
+) : ConversationState(reader, scope, notes?.history ?: TurnHistory(), elapsed, video = true) {
     var overview by mutableStateOf(notes?.overview)
         private set
     var summarizing by mutableStateOf(false)
@@ -34,7 +36,7 @@ internal class ChatState(
     val translation = TranslationState(reader, scope, track)
     override val generating get() = busy || summarizing || translation.running
 
-    fun summarize() {
+    fun summarize(forceRefresh: Boolean = true) {
         if (generating || !reader.configured) return
         summarizing = true
         summaryError = null
@@ -42,7 +44,7 @@ internal class ChatState(
             val updates = Channel<OverviewFrame>(Channel.UNLIMITED)
             val receiver = launch { for (event in updates) stream.appendOverview(event) }
             try {
-                val result = reader.summarize(track) { updates.trySend(it) }
+                val result = reader.summarize(track, forceRefresh) { updates.trySend(it) }
                 if (result == null) {
                     summaryError = "已停止生成。"
                 } else {
@@ -74,33 +76,35 @@ internal class ChatState(
     }
 
     fun ask(raw: String, at: Int, fromComposer: Boolean = false) {
-        val attachment = if (fromComposer) quote else null
-        val question = raw.trim()
-        if (question.isEmpty() && attachment == null) return
-        val body = question.ifEmpty { "请结合视频内容解析这段引用内容。" }
-        send(Turn(body, track.cues[at].from, quote = attachment), at, turns.size, clearDraft = fromComposer)
+        val time = track.cues[at].from
+        val turn = if (fromComposer) submittedTurn(raw, time) ?: return
+        else Turn(raw.trim().takeIf { it.isNotEmpty() } ?: return, time)
+        send(turn, at, turns.size, clearDraft = fromComposer)
     }
 
     override fun retry(turn: Turn, row: Int) = send(turn, track.indexAt(turn.seconds), row, clearDraft = false)
 
     private fun send(turn: Turn, at: Int, row: Int, clearDraft: Boolean) {
-        submit(turn, row, clearDraft) { previous, tools, emit ->
-            reader.ask(turn.prompt, track, at, previous, overview, tools, emit)
+        submit(turn, row, clearDraft) { previous, tools, steers, emit ->
+            reader.ask(turn, track, at, previous, overview, tools, steers, emit)
         }
     }
 
     override suspend fun save(history: TurnHistory) {
         notes?.save(history)
+        check(notes?.failed != true)
     }
 }
 
 @Composable
 internal fun ChatState.Chat(
     selected: Int, title: String, duration: Double, onModels: (() -> Unit)?,
-    openVideo: ((Double) -> Unit)?, jump: (Int) -> Unit
+    openVideo: ((Double) -> Unit)?, initialQuestions: List<String> = emptyList(), jump: (Int) -> Unit
 ) {
     val jumpToTime: (Double) -> Unit = openVideo ?: { jump(track.indexAt(it)) }
     val speech = LocalSpeech.current
+    val voice = dictation(speech)
+    AutoReadReplies(speech, completedReplies, voice)
     DisposableEffect(speech, track) {
         onDispose {
             if (speech?.active != "quote") speech?.stop()
@@ -116,7 +120,7 @@ internal fun ChatState.Chat(
         turns = turns,
         busy = busy,
         draft = draft,
-        error = error,
+        error = attachmentError ?: error,
         conversationKey = track.code,
         onDraft = { draft = it },
         quote = quote,
@@ -135,15 +139,25 @@ internal fun ChatState.Chat(
             onAsk = { ask(it, selected) },
             onJump = jumpToTime,
             sampleLanguage = track.code.takeIf { reader.sample },
+            autoQuestions = reader.chatSettings.autoGenerateQuestions,
+            overviewQuestions = overview?.questions.orEmpty(),
+            initialQuestions = if (reader.sample) emptyList() else initialQuestions,
             overview = if (setup == null || overview != null) {
-                { ChatOverview(selected, duration, jumpToTime, jump) }
+                { ChatOverview(duration, jumpToTime, jump) }
             } else null,
             headerAction = { ReadingScaleMenu() }
         ),
-        composerAction = reader.modelAction(onModels, generating),
-        blocked = summarizing || translation.running,
+        composerAction = reader.modelAction(onModels, generating || voice?.active == true),
+        sendOnEnter = reader.chatSettings.chatSendOnEnter,
+        followUps = followUps(track.cues[selected].from),
+        onEditFollowUp = ::editFollowUp,
+        blocked = summarizing || translation.running || selectingAttachments,
+        attachmentActions = attachmentActions(),
+        imageDecoder = LocalAttachmentPicker.current?.decode,
         listState = scroll,
         unconfigured = setup,
+        voice = voice,
+        autoReadMenu = speech?.autoReadMenu(),
         activeSpeechId = speech?.active,
         onRead = speech?.let { it::toggle }
     )

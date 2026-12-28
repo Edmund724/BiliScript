@@ -2,29 +2,41 @@ package com.biliscript.reader
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.ChatFrame
+import com.biliscript.mobile.chat.chatQuestion
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.mobile.reader.ActiveTaskItem
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.serialization.json.JsonObject
 
 internal data class ConversationDraft(
-    val text: String, val quote: ChatQuoteAttachment?, val index: Int, val offset: Int
+    val input: ChatComposerDraft, val index: Int, val offset: Int, val queue: ConversationQueue
 )
 
 internal abstract class ConversationState(
     val reader: Reader,
     protected val scope: CoroutineScope,
     initial: TurnHistory,
-    private val elapsed: () -> Long
+    private val elapsed: () -> Long,
+    private val video: Boolean
 ) {
     private val rows = mutableStateListOf<StoredTurn>().apply { addAll(initial.rows) }
     val turns = TurnHistory(rows)
-    var draft by mutableStateOf("")
-    var quote by mutableStateOf<ChatQuoteAttachment?>(null)
+    var input by mutableStateOf(ChatComposerDraft())
+    var draft: String
+        get() = input.text
+        set(value) { input = input.copy(text = value) }
+    var quote: ChatQuoteAttachment?
+        get() = input.quote
+        set(value) { input = input.copy(quote = value) }
+    var selectingAttachments by mutableStateOf(false)
+    var attachmentError by mutableStateOf<String?>(null)
     val scroll = LazyListState()
     var error by mutableStateOf<String?>(null)
         private set
@@ -32,68 +44,135 @@ internal abstract class ConversationState(
         private set
     protected val stream = GenerationStream(scope)
     val frames = stream.state
+    val completedReplies = MutableSharedFlow<Pair<Int, Turn>>(
+        extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
     open val generating get() = busy
     private var reply: Job? = null
     private var stopping = false
+    var queue = ConversationQueue()
+        private set
+    val acceptsFollowUp get() = busy && !stopping && !selectingAttachments && scope.isActive
+    fun followUps(seconds: Double = 0.0) = queue.actions(this, seconds)
 
     fun captureDraft() = ConversationDraft(
-        draft, quote, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset
+        input, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset, queue.also { it.pause() }
     )
 
     fun restoreDraft(previous: ConversationDraft) {
-        draft = previous.text
-        quote = previous.quote
+        input = previous.input
+        queue = previous.queue
         scroll.requestScrollToItem(previous.index, previous.offset)
     }
 
     fun stop() {
         if (busy) stopping = true
+        queue.pause()
         reader.stop()
     }
 
     suspend fun awaitReply() {
-        reply?.join()
+        do {
+            val current = reply
+            current?.join()
+        } while (current !== reply)
+    }
+
+    protected fun submittedTurn(raw: String, seconds: Double): Turn? = makeTurn(input.copy(text = raw), seconds)
+
+    private fun makeTurn(message: ChatComposerDraft, seconds: Double): Turn? {
+        if (!message.hasPayload) return null
+        return Turn(
+            question = chatQuestion(message.text, message.quote, video),
+            seconds = seconds,
+            quote = message.quote,
+            images = message.images,
+            attachments = message.attachments
+        )
+    }
+
+    fun sendQueued(draft: ChatComposerDraft, seconds: Double, additions: List<String>) {
+        val first = checkNotNull(makeTurn(draft, seconds))
+        retry(first.copy(followUpQuestions = additions), turns.size)
     }
 
     protected abstract fun retry(turn: Turn, row: Int)
     protected abstract suspend fun save(history: TurnHistory)
 
-    fun resend(row: Int, replacement: String? = null) {
+    fun editFollowUp(row: Int, question: Int, replacement: String) {
+        val previous = turns.getOrNull(row) ?: return
+        if (question !in 1..previous.followUpQuestions.size || replacement.isBlank()) return
+        val additions = previous.followUpQuestions.take(question - 1) + replacement.trim()
+        resend(row, additions = additions)
+    }
+
+    fun resend(row: Int, replacement: String? = null, additions: List<String>? = null) {
         val original = turns.getOrNull(row) ?: return
         val question = (replacement ?: original.question).trim()
-        if (question.isEmpty()) return
-        val edited = Turn(question, original.seconds, quote = original.quote)
+        if (question.isEmpty() && original.images.isEmpty() && original.attachments.isEmpty()) return
+        val edited = Turn(
+            question = chatQuestion(question, quote = null, video = video),
+            seconds = original.seconds,
+            quote = original.quote,
+            images = original.images,
+            attachments = original.attachments,
+            followUpQuestions = additions ?: if (replacement == null) original.followUpQuestions else emptyList()
+        )
         retry(edited, row)
     }
 
     protected fun submit(
         turn: Turn, row: Int, clearDraft: Boolean,
-        send: suspend (previous: TurnHistory, onTools: (List<JsonObject>) -> Unit, emit: (ChatFrame) -> Unit) -> Boolean
+        send: suspend (
+            previous: TurnHistory, onTools: (List<JsonObject>) -> Unit,
+            takeSteers: TakeSteers, emit: (ChatFrame) -> Unit
+        ) -> Boolean
     ) {
-        if (generating || !reader.configured) return
+        if (generating || selectingAttachments || !reader.configured) return
         val replacing = row < turns.size
         if (replacing) rows.removeRange(row, rows.size)
         val previous = TurnHistory(rows.toList())
-        rows.add(StoredTurn(turn))
+        val target = reader.followUpTarget(turn.seconds)
+        val additions = turn.followUpQuestions.map { followUpMessage(it) }
+        rows.add(StoredTurn(turn, additions))
         busy = true
         stopping = false
         error = null
-        if (clearDraft) {
-            draft = ""
-            quote = null
-        }
+        attachmentError = null
+        if (clearDraft) input = input.cleared()
         reply = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val tools = mutableListOf<JsonObject>()
+            val tools = additions.toMutableList()
+            val steers: TakeSteers = {
+                // QuickJS 主动拉取追加提问时回到持有队列和消息列表的协程上下文。
+                withContext(scope.coroutineContext.minusKey(Job)) {
+                    if (target == null || !acceptsFollowUp || target.activation !== reader.activeChatModel?.activation) {
+                        return@withContext emptyList()
+                    }
+                    queue.takeSteers(target).also { taken ->
+                        if (taken.isNotEmpty()) {
+                            val last = turns[row]
+                            rows[row] = StoredTurn(last.copy(
+                                followUpQuestions = last.followUpQuestions + taken.map { it.string("content") }
+                            ))
+                        }
+                    }
+                }
+            }
             val events = Channel<ChatFrame>(Channel.UNLIMITED)
-            val receiver = launch { for (frame in events) accept(frame) }
+            var suggestions = emptyList<String>()
+            val receiver = launch {
+                for (frame in events) {
+                    if (frame.eventType == "done") suggestions = frame.questions else accept(frame)
+                }
+            }
             val display = launch {
                 frames.filterNotNull().collect { task -> rows[row] = StoredTurn(turns[row].applyFrame(task)) }
             }
             var completed = false
             try {
                 // 先保存裁剪后的提问，重发途中退出应用时可从这条记录重试。
-                if (replacing) save(TurnHistory(previous.rows + StoredTurn(turn.copy(stopped = true))))
-                if (!stopping) completed = send(previous, { tools.addAll(it) }) { events.trySend(it) }
+                if (replacing) save(TurnHistory(previous.rows + StoredTurn(turn.copy(stopped = true), additions)))
+                if (!stopping) completed = send(previous, { tools.addAll(it) }, steers) { events.trySend(it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -107,6 +186,7 @@ internal abstract class ConversationState(
                     val last = frames.value?.let { turns[row].applyFrame(it) } ?: turns[row]
                     val result = last.copy(
                         stopped = !completed,
+                        suggestions = if (completed) suggestions else emptyList(),
                         toolSteps = if (!completed && error == null) last.toolSteps.map { step ->
                             if (step.status == "searching") step.copy(status = "cancelled") else step
                         } else last.toolSteps,
@@ -115,12 +195,18 @@ internal abstract class ConversationState(
                     )
                     rows[row] = StoredTurn(result, tools.toList())
                     stream.replace(null)
+                    var advance = false
                     try {
                         save(TurnHistory(rows.toList()))
+                        if (completed && !stopping && !result.stopped && result.answer.isNotBlank()) {
+                            completedReplies.tryEmit(row to result)
+                            advance = scope.isActive
+                        }
                     } catch (_: Exception) {
                         error = "对话保存失败，请检查本机存储空间。"
                     } finally {
                         busy = false
+                        if (advance) queue.drain(this@ConversationState) else queue.pause()
                     }
                 }
             }

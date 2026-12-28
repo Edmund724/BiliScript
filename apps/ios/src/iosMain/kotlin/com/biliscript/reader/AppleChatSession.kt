@@ -24,13 +24,10 @@ internal class AppleChatSession(
     }
 
     fun refreshModel() {
-        if (source is PublicVideo) configure(entry.models(false).readModels()?.current)
-    }
-
-    fun configure(model: ChatModel?) {
-        if (source !is PublicVideo || source.model === model || model?.matches(source.model) == true) return
-        conversations.current.stop()
-        source.model = model
+        reader.chatSettings = appleChatSettings()
+        if (source !is PublicVideo) return
+        source.configure(entry.models(false).readModels())
+        reader.stopIfRevoked()
     }
 
     fun open(id: String) = scope.launch { conversations.open(id) }

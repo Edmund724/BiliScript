@@ -41,25 +41,6 @@ internal fun OverviewChatSettingsPanel(
         BiliSegmentOption("fast", "快速"),
         BiliSegmentOption("deep", "深入")
     )
-    val enabledSearchProviders = remember(searchProviders) {
-        searchProviders.filter { it.enabled }
-    }
-    val searchProviderOptions = remember(enabledSearchProviders) {
-        buildList {
-            add(SettingsOption("", "智能调度（自动）", "按可用性与额度自动选择搜索平台"))
-            enabledSearchProviders.forEach { provider ->
-                add(
-                    SettingsOption(
-                        value = provider.id,
-                        label = provider.name.ifBlank { provider.id },
-                        description = provider.type,
-                        leadingIcon = { ProviderLogo(provider.presetId) }
-                    )
-                )
-            }
-        }
-    }
-
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -136,6 +117,46 @@ internal fun OverviewChatSettingsPanel(
             )
         }
 
+        SearchSettingsGroups(
+            settings, searchProviders, searchPresets, providerActions, onWebSearchChange,
+            onSearchProviderChange, onPaidSearchChange
+        )
+    }
+}
+
+@Composable
+internal fun SearchSettingsGroups(
+    settings: MobileSettings,
+    searchProviders: List<ProviderItem>,
+    searchPresets: List<ProviderItem>,
+    providerActions: ProviderActions,
+    onWebSearchChange: (Boolean) -> Unit,
+    onSearchProviderChange: (String) -> Unit,
+    onPaidSearchChange: (Boolean) -> Unit
+) {
+    val enabledSearchProviders = remember(searchProviders) {
+        searchProviders.filter { it.enabled }
+    }
+    val searchProviderOptions = remember(enabledSearchProviders) {
+        buildList {
+            add(SettingsOption("", "智能调度（自动）", "按可用性与额度自动选择搜索平台"))
+            enabledSearchProviders.forEach { provider ->
+                add(
+                    SettingsOption(
+                        value = provider.id,
+                        label = provider.name.ifBlank { provider.id },
+                        description = provider.type,
+                        leadingIcon = { ProviderLogo(provider.presetId) }
+                    )
+                )
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
+    ) {
         ProviderListSection(
             actions = providerActions,
             title = "搜索平台",

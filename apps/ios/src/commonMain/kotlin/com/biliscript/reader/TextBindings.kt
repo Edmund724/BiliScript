@@ -6,6 +6,7 @@ import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
+import kotlin.io.encoding.Base64
 import kotlin.uuid.Uuid
 
 // WorkerTextDecoder 会把本块末尾未完成的 UTF-8 序列拼到下一块，并自行处理 BOM。
@@ -31,6 +32,9 @@ private fun ByteArray.incompleteTail(): Int {
 }
 
 internal fun QuickJs.installText() {
+    val binary = Base64.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL)
+    function("__winterBase64") { binary.encode((it.single() as UByteArray).asByteArray()) }
+    function("__winterUnbase64") { binary.decode(it.single() as String).asUByteArray() }
     function("__winterUuid") { Uuid.random().toString() }
     function("__winterEncode") { (it[0] as String).encodeToByteArray().asUByteArray() }
     function("__winterDecode") { args ->

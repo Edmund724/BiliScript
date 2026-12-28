@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 private const val SAMPLE_RATE = 16_000
 private const val FRAME_SAMPLES = SAMPLE_RATE / 20
 
-internal data class RecordedSpeech(val pcm: ByteArray, val atLimit: Boolean)
+internal typealias RecordedSpeech = com.biliscript.mobile.chat.RecordedSpeech
 
 internal interface DictationMicrophone {
     fun hasPermission(context: Context): Boolean

@@ -6,6 +6,9 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.ReaderThemeMode
 import com.biliscript.mobile.chat.ChatFrame
+import com.biliscript.mobile.chat.ChatImageAttachment
+import java.io.File
+import kotlin.io.encoding.Base64
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -54,11 +57,73 @@ class GeneralChatTest {
         }
     }
 
+    @Test fun fileAndImageReachTheProviderAndSurviveRetryAndReopening() = runBlocking {
+        val source = Replay(::asset, ::respond) { yield() }
+        val bytes = File("sample/logo.png").readBytes()
+        val url = "data:image/png;base64," + Base64.encode(bytes)
+        val image = ChatImageAttachment("img", "图标.png", "image/png", url, bytes.size.toLong())
+        val text = "第一段📚\r\n第二段".encodeToByteArray()
+        val id = "files"
+        withEngine(source) { reader ->
+            val file = reader.readTextAttachment("笔记.md", "text/markdown", text, 0)
+            assertEquals("第一段📚\n第二段", file.text)
+            assertEquals(text.size.toLong(), file.sizeBytes)
+            val chat = GeneralChatState(reader, this, { 0L }, id, TurnHistory())
+            chat.input = chat.input.copy(attachments = listOf(file), images = listOf(image))
+            chat.ask("")
+            chat.awaitReply()
+            assertNull(chat.error)
+            assertFalse(chat.input.hasPayload)
+            val user = requests.single().getValue("messages").jsonArray.last().jsonObject.getValue("content").jsonArray
+            val prompt = user.single { it.jsonObject.string("type") == "text" }.jsonObject.string("text")
+            assertTrue(prompt.contains("请分析我附加的文件或图片。"))
+            assertTrue(prompt.contains(file.text))
+            val picture = user.single { it.jsonObject.string("type") == "image_url" }.jsonObject
+            assertTrue(url == picture.getValue("image_url").jsonObject.string("url"))
+            chat.draft = "下一个问题"
+            chat.resend(0, "重新分析")
+            chat.awaitReply()
+            assertEquals("下一个问题", chat.draft)
+            assertTrue(requests.last().toString().contains("重新分析"))
+            assertEquals(listOf(file), chat.turns.single().attachments)
+            assertTrue(chat.turns.single().images.single() == image)
+        }
+        withEngine(Replay(::asset, ::respond) { yield() }) { reader ->
+            val history = checkNotNull(reader.loadGeneral(id))
+            assertEquals("重新分析", history.single().question)
+            assertTrue(history.single().images.single() == image)
+            assertEquals("第一段📚\n第二段", history.single().attachments.single().text)
+            assertTrue(reader.askGeneral(id, Turn("补充"), history) {})
+            val messages = requests.last().getValue("messages").jsonArray
+            assertTrue(messages.toString().contains("第一段📚"))
+            reader.deleteGeneral(id)
+            assertNull(reader.loadGeneral(id))
+        }
+    }
+
+    @Test fun rejectedFilesUseCoreValidationBeforeAnyRequest() = runBlocking {
+        withEngine(Replay(::asset, ::respond) { yield() }) { reader ->
+            val limits = reader.textAttachmentLimits()
+            suspend fun reject(bytes: ByteArray, count: Int): String {
+                val failure = runCatching { reader.readTextAttachment("稿件.txt", "text/plain", bytes, count) }
+                    .exceptionOrNull()
+                return (failure as AttachmentRejected).message.orEmpty()
+            }
+            assertTrue(reject(byteArrayOf(), 0).contains("空文件"))
+            assertTrue(reject(byteArrayOf(0xc3.toByte()), 0).contains("UTF-8"))
+            assertTrue(reject(byteArrayOf(0, 1), 0).contains("二进制"))
+            assertTrue(reject(ByteArray(limits.maxBytes + 1), 0).contains("上限"))
+            assertTrue(reject("原文".encodeToByteArray(), limits.maxCount).contains("最多"))
+            assertTrue(requests.isEmpty())
+            assertTrue(saved.isEmpty())
+        }
+    }
+
     @Test fun startWithoutOpeningVideoUsesOnlyTheGeneralContext() = runBlocking {
         val source = Replay(::asset, ::respond) { yield() }
         withEngine(source) { reader ->
             val frames = mutableListOf<ChatFrame>()
-            assertTrue(reader.askGeneral("conversation-1", "你好") { frames.add(it) })
+            assertTrue(reader.askGeneral("conversation-1", Turn("你好")) { frames.add(it) })
             assertEquals("普通回答", frames.joinToString("") { it.data })
             assertTrue(frames.all { it.conversationId == "conversation-1" })
             val request = requests.single()
@@ -67,8 +132,48 @@ class GeneralChatTest {
             assertFalse(system.contains("暂无字幕"))
             assertFalse(system.contains("中文第1段"))
             val tools = request.getValue("tools").jsonArray.map { it.jsonObject.getValue("function").jsonObject.string("name") }
+            assertFalse("web_search" in tools)
             assertTrue("get_bilibili_video_info" in tools && "query_bilibili_personal_library" in tools)
             assertFalse(tools.any { it in setOf("read_transcript_range", "fetch_danmaku_summary", "fetch_hot_comments") })
+            assertTrue(source.idle)
+        }
+    }
+
+    @Test fun generalChatSearchUsesTheConfirmedProviderAndReturnsSourcesToTheConversation() = runBlocking {
+        val endpoint = "https://search.test"
+        val search = ChatModel(endpoint, "", "", false, "custom-search", "检索", "custom", "tavily",
+            emptyList(), true, false)
+        val route = SearchSnapshot(listOf(search), enabled = true, activeId = search.providerId, allowPaid = false)
+        val sent = mutableListOf<String>()
+        val arguments = JsonPrimitive("""{"query":"关键词"}""")
+        val stream = """data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"one","type":"function","function":{"name":"web_search","arguments":$arguments}}]},"finish_reason":"tool_calls"}]}""" +
+            "\n\ndata: [DONE]\n\n"
+        val source = Replay(::asset, fixture = { url, body ->
+            sent.add(url)
+            when {
+                url == "$endpoint/search" -> {
+                    check(checkNotNull(body).decodeToString().asObject().string("query") == "关键词")
+                    """{"results":[{"title":"搜索资料","content":"有据可查","url":"https://result.test/article"}]}"""
+                }
+                sent.size == 1 -> {
+                    val request = checkNotNull(body).decodeToString().asObject()
+                    check(request.getValue("tools").jsonArray.any { it.jsonObject.getValue("function").jsonObject.string("name") == "web_search" })
+                    stream
+                }
+                else -> respond(url, body)
+            }
+        }) { yield() }
+        source.model = SavedModels(listOf(checkNotNull(source.model)), 0, emptyList(), route).current
+        withEngine(source) { reader ->
+            val conversation = GeneralConversations(reader, this) { 150L }.current
+            conversation.ask("查找公开资料")
+            conversation.awaitReply()
+            assertEquals(listOf("https://service.test/v1/chat/completions", "$endpoint/search",
+                "https://service.test/v1/chat/completions"), sent)
+            val answer = conversation.turns.single()
+            assertEquals("普通回答", answer.answer)
+            assertEquals("https://result.test/article", answer.toolSteps.single().sources.single().url)
+            assertTrue(requests.single().getValue("messages").toString().contains("有据可查"))
             assertTrue(source.idle)
         }
     }
@@ -85,7 +190,7 @@ class GeneralChatTest {
         val text = piece.repeat(1024)
         withEngine(source) { reader ->
             val answer = StringBuilder()
-            assertTrue(reader.askGeneral("unicode", "读音📚") { answer.append(it.data) })
+            assertTrue(reader.askGeneral("unicode", Turn("读音📚")) { answer.append(it.data) })
             assertEquals(text, answer.toString())
             assertTrue(source.idle)
             reader.saveGeneral("unicode", TurnHistory(Turn("读音📚", 0.0, answer.toString())))
@@ -93,7 +198,7 @@ class GeneralChatTest {
         withEngine(Replay(::asset, ::respond) { yield() }) { reader ->
             val history = checkNotNull(reader.loadGeneral("unicode"))
             assertEquals(text, history.single().answer)
-            assertTrue(reader.askGeneral("unicode", "再来一个例子", history) {})
+            assertTrue(reader.askGeneral("unicode", Turn("再来一个例子"), history) {})
             val messages = requests.single().getValue("messages").jsonArray.map { it.jsonObject }
             assertEquals(text, messages.single { it.string("role") == "assistant" }.string("content"))
         }
@@ -145,7 +250,7 @@ class GeneralChatTest {
             withEngine(source) { reader ->
                 val question = "书".repeat(950_000)
                 suspend fun prompt() = reader.costPrompt.filterNotNull().first()
-                fun request() = async { reader.askGeneral("ordinary", question) {} }
+                fun request() = async { reader.askGeneral("ordinary", Turn(question)) {} }
                 val declined = request()
                 prompt().decision.complete(false)
                 assertFalse(declined.await())
@@ -184,6 +289,102 @@ class GeneralChatTest {
         }
     }
 
+    @Test fun queuedDraftWaitsForCompletionAndKeepsItsOwnQuote() = runBlocking {
+        withTimeout(30_000) {
+            val pause = Pause(1)
+            val source = Replay(::asset, nextFrame = pause::read)
+            withEngine(source) { reader ->
+                val chat = GeneralConversations(reader, this) { 10L }.current
+                chat.ask("第一问")
+                pause.ready.await()
+                val queue = chat.followUps()
+                chat.draft = "下一问"
+                chat.quote = ChatQuoteAttachment("引用内容", sourceLabel = "引用")
+                queue.submit(false)
+                assertFalse(chat.input.hasPayload)
+                assertEquals("下一问", queue.items.single().draft.text)
+                assertEquals(1, chat.turns.size)
+                chat.draft = "未发送的草稿"
+                pause.resume.complete(Unit)
+                chat.awaitReply()
+                assertNull(chat.error)
+                assertEquals(listOf("第一问", "下一问"), chat.turns.map { it.question })
+                assertEquals("引用内容", chat.turns.last().quote?.text)
+                assertEquals("未发送的草稿", chat.draft)
+                assertTrue(queue.items.isEmpty())
+                assertEquals(chat.turns, reader.loadGeneral(chat.id))
+            }
+        }
+    }
+
+    @Test fun stoppedReplyDoesNotSendQueuedTextAndRestoringAnotherConversationKeepsItPaused() = runBlocking {
+        withTimeout(30_000) {
+            val pause = Pause(2)
+            withEngine(Replay(::asset, nextFrame = pause::read)) { reader ->
+                val sessions = GeneralConversations(reader, this) { 10L }
+                val chat = sessions.current
+                chat.ask("先建立历史")
+                chat.awaitReply()
+                chat.ask("停止这一步")
+                pause.ready.await()
+                chat.draft = "等待我确认"
+                chat.followUps().submit(false)
+                chat.stop()
+                chat.awaitReply()
+                assertTrue(chat.turns.last().stopped)
+                assertTrue(chat.followUps().items.single().paused)
+                sessions.newConversation()
+                assertTrue(sessions.current.followUps().items.isEmpty())
+                sessions.open(chat.id)
+                val restored = sessions.current
+                assertTrue(restored.followUps().items.single().paused)
+                assertEquals(2, restored.turns.size)
+                restored.followUps().resume()
+                restored.awaitReply()
+                assertFalse(restored.turns.last().stopped)
+                assertEquals("等待我确认", restored.turns.last().question)
+            }
+        }
+    }
+
+    @Test fun immediateQuestionsAreGroupedAndEditingOneTruncatesOnlyLaterQuestions() = runBlocking {
+        withTimeout(30_000) {
+            val pause = Pause(1)
+            withEngine(Replay(::asset, nextFrame = pause::read)) { reader ->
+                val chat = GeneralConversations(reader, this) { 10L }.current
+                chat.ask("第一问")
+                pause.ready.await()
+                val queue = chat.followUps()
+                chat.draft = "整理要点"
+                queue.submit(true)
+                chat.draft = "列出三条"
+                queue.submit(true)
+                chat.draft = "说明原因"
+                queue.submit(true)
+                pause.resume.complete(Unit)
+                chat.awaitReply()
+                assertNull(chat.error)
+                assertEquals(2, chat.turns.size)
+                assertEquals(listOf("列出三条", "说明原因"), chat.turns.last().followUpQuestions)
+                val history = checkNotNull(reader.loadGeneral(chat.id))
+                assertEquals(chat.turns, history)
+                val reopened = GeneralChatState(reader, this, { 20L }, chat.id, history)
+                reopened.resend(1)
+                reopened.awaitReply()
+                assertEquals(history.last().followUpQuestions, reopened.turns.last().followUpQuestions)
+                reopened.editFollowUp(1, 1, "只给一条")
+                reopened.awaitReply()
+                assertEquals("整理要点", reopened.turns.last().question)
+                assertEquals(listOf("只给一条"), reopened.turns.last().followUpQuestions)
+                assertEquals(reopened.turns, reader.loadGeneral(chat.id))
+                reopened.resend(1, "改掉首问")
+                reopened.awaitReply()
+                assertTrue(reopened.turns.last().followUpQuestions.isEmpty())
+                assertEquals(reopened.turns, reader.loadGeneral(chat.id))
+            }
+        }
+    }
+
     @Test fun generalSessionKeepsDraftAndReferencesOnRetryThenRestoresEachConversation() = runBlocking {
         withTimeout(30_000) {
             val pause = Pause(1)
@@ -193,6 +394,7 @@ class GeneralChatTest {
                 val first = sessions.current
                 sessions.newConversation()
                 assertSame(first, sessions.current)
+                val forReading = async(start = CoroutineStart.UNDISPATCHED) { first.completedReplies.first() }
                 first.draft = "第一条"
                 first.ask(first.draft)
                 pause.ready.await()
@@ -208,6 +410,7 @@ class GeneralChatTest {
                 assertEquals("未发出的追问", first.draft)
                 assertEquals("修改提问", first.turns.single().question)
                 assertEquals("这是离线普通对话的回答。", first.turns.single().answer)
+                assertEquals(0 to first.turns.single(), forReading.await())
                 assertFalse(first.turns.single().stopped)
                 assertFalse(source.messages.toString().contains("第一条"))
                 val quote = ChatQuoteAttachment(first.turns.single().answer, sourceRole = "assistant")
@@ -342,6 +545,36 @@ class GeneralChatTest {
 
             data: [DONE]
         """.trimIndent() + "\n\n"
+    }
+
+    @Test fun steerAtToolBoundaryJoinsTheCurrentTurnAndStaysBehindItsToolResultInHistory() = runBlocking {
+        withTimeout(30_000) {
+            val entered = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            val replay = Replay(::asset, ::toolReply) {
+                entered.complete(Unit)
+                resume.await()
+            }
+            withEngine(replay) { reader ->
+                val chat = GeneralConversations(reader, this) { 20L }.current
+                chat.ask("查询公开视频信息")
+                entered.await()
+                chat.draft = "再核对标题"
+                chat.followUps().submit(true)
+                resume.complete(Unit)
+                chat.awaitReply()
+                assertNull(chat.error)
+                assertTrue(chat.followUps().items.isEmpty())
+                assertEquals(listOf("再核对标题"), chat.turns.single().followUpQuestions)
+                assertEquals("普通回答", chat.turns.single().answer)
+                assertEquals(2, requests.size)
+                val sent = requests.last().getValue("messages").jsonArray.map { it.jsonObject }
+                assertEquals("再核对标题", sent.last().string("content"))
+                val saved = checkNotNull(reader.loadGeneral(chat.id))
+                assertEquals(listOf("assistant", "tool", "user"), saved.rows.single().toolMessages.map { it.string("role") })
+                assertEquals(chat.turns, saved)
+            }
+        }
     }
 
     @Test fun generalFollowUpRestoresOnlyTheToolExchangeFromThisConversation() = runBlocking {

@@ -1,6 +1,10 @@
 package com.biliscript.android.ui.chat
 
+import com.biliscript.mobile.chat.ChatFollowUp
+import com.biliscript.mobile.chat.ChatFollowUpActions
+import com.biliscript.mobile.chat.ChatFollowUps
 import com.biliscript.mobile.chat.GenerationStream
+import com.biliscript.mobile.chat.chatQuestion
 import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord
@@ -39,7 +43,7 @@ internal data class ChatTurn(
 internal class ChatSessionEngine(
     private val store: ReaderStore,
     private val scope: CoroutineScope,
-    private val followUps: ChatFollowUps,
+    private val followUps: ChatFollowUps<AndroidFollowUp>,
     private val isCurrent: (String, String) -> Boolean,
     private val onStarted: (String, ActiveTaskItem) -> Unit,
     private val publish: () -> Unit,
@@ -163,13 +167,14 @@ internal class ChatSessionEngine(
         target: ChatTarget,
         currentDraft: () -> ChatComposerDraft,
         consume: (ChatComposerDraft) -> Unit
-    ): ChatFollowUpActions? {
+    ): ChatFollowUpActions<AndroidFollowUp>? {
         if (target.conversationId.isBlank()) return null
         val queue = followUps.forConversation(target.key, target.conversationId)
         return ChatFollowUpActions(queue, store.settings.value.chatFollowUpMode == "steer", { steer ->
             val draft = currentDraft()
             if (draft.hasPayload && isCurrent(target.key, target.conversationId)) {
-                queue.enqueue(ChatFollowUp(target, draft, ChatTurnSettings(store.settings.value, draft), steer))
+                val context = AndroidFollowUp(target, ChatTurnSettings(store.settings.value, draft))
+                queue.enqueue(ChatFollowUp(context, draft, steer))
                 consume(draft.cleared())
                 drain()
             }
@@ -182,17 +187,18 @@ internal class ChatSessionEngine(
         if (!isCurrent(record.contextKey, record.id)) return
         val queue = followUps.forConversation(record.contextKey, record.id)
         val next = queue.next() ?: return
-        val draft = next.draft.copy(overrideProviderId = next.settings.providerId, overrideModel = next.settings.model)
+        val context = next.context
+        val draft = next.draft.copy(overrideProviderId = context.settings.providerId, overrideModel = context.settings.model)
         blockedProviderId = providerMissingKey(draft)?.id
         if (blockedProviderId != null) {
             queue.pause()
             publish()
             return
         }
-        val additions = queue.takeNext(next).map { userMessage(it.target, it.draft) }
+        val additions = queue.takeNext(next).map { userMessage(it.context.target, it.draft) }
         val turn = ChatTurn(
-            next.target, draft, messages + additions, truncate = false,
-            clearDraft = false, settings = next.settings, queued = true
+            context.target, draft, messages + additions, truncate = false,
+            clearDraft = false, settings = context.settings, queued = true
         )
         submitReady(turn) {}
     }
@@ -201,9 +207,9 @@ internal class ChatSessionEngine(
         val record = conversation ?: return JSONArray()
         if (requestId != id || request.record.id != record.id || !isCurrent(record.contextKey, record.id)) return JSONArray()
         val queue = followUps.forConversation(record.contextKey, record.id)
-        val batch = queue.takeSteers(request.settings, request.target)
+        val batch = queue.takeSteers(AndroidFollowUp(request.target, request.settings))
         if (batch.isEmpty()) return JSONArray()
-        val additions = batch.map { userMessage(it.target, it.draft) }
+        val additions = batch.map { userMessage(it.context.target, it.draft) }
         conversation = record.copy(messages = record.messages + additions)
         publish()
         return JSONArray().apply { additions.forEach { put(it.toJson()) } }
@@ -230,11 +236,7 @@ internal class ChatSessionEngine(
     private fun userMessage(target: ChatTarget, input: ChatComposerDraft): ChatMessageRecord {
         val text = input.text.trim()
         val quote = input.quote
-        val body = when {
-            text.isNotEmpty() -> text
-            quote != null -> if (target.key == GENERAL_CHAT_CONTEXT_KEY) "请解析这段引用内容。" else "请结合视频内容解析这段引用内容。"
-            else -> attachmentPrompt(target)
-        }
+        val body = chatQuestion(text, quote, video = target.key != GENERAL_CHAT_CONTEXT_KEY)
         return ChatMessageRecord(
             id = ChatMessageRecord.newId("user"),
             role = "user",
@@ -256,7 +258,7 @@ internal class ChatSessionEngine(
         if (index < 0) return
         val text = newText.trim()
         if (text.isEmpty() && message.images.isEmpty() && message.attachments.isEmpty()) return
-        val body = text.ifEmpty { attachmentPrompt(target) }
+        val body = chatQuestion(text, quote = null, video = target.key != GENERAL_CHAT_CONTEXT_KEY)
         val edited = message.copy(
             content = message.quote?.toPromptPrefix().orEmpty() + body,
             userInput = text.takeIf { it.isNotEmpty() }
@@ -268,12 +270,6 @@ internal class ChatSessionEngine(
         val end = messages.indexOfFirst { it.id == message.id }.takeIf { it >= 0 } ?: messages.size
         val index = (end - 1 downTo 0).firstOrNull { messages[it].role == "user" } ?: return
         submit(target, draft, messages.take(index + 1), truncate = true, consume = null)
-    }
-
-    private fun attachmentPrompt(target: ChatTarget) = if (target.key == GENERAL_CHAT_CONTEXT_KEY) {
-        "请分析我附加的文件或图片。"
-    } else {
-        "请结合视频内容分析我附加的文件或图片。"
     }
 
     private fun submit(

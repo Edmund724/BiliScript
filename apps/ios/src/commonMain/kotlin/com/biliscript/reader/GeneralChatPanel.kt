@@ -15,6 +15,8 @@ internal fun GeneralConversations.ChatPanel(
 ) {
     val chat = current
     val speech = LocalSpeech.current
+    val voice = chat.dictation(speech)
+    AutoReadReplies(speech, chat.completedReplies, voice)
     DisposableEffect(speech, chat) { onDispose { speech?.stop() } }
     val prompt by reader.costPrompt.collectAsState()
     prompt?.let { cost ->
@@ -32,7 +34,7 @@ internal fun GeneralConversations.ChatPanel(
             turns = chat.turns,
             busy = chat.busy,
             draft = chat.draft,
-            error = error ?: chat.error,
+            error = error ?: chat.attachmentError ?: chat.error,
             conversationKey = chat.id,
             onDraft = { chat.draft = it },
             quote = chat.quote,
@@ -44,12 +46,19 @@ internal fun GeneralConversations.ChatPanel(
                 speech?.stop()
                 chat.resend(row)
             },
-            blocked = changing,
+            sendOnEnter = reader.chatSettings.chatSendOnEnter,
+            followUps = chat.followUps(),
+            onEditFollowUp = chat::editFollowUp,
+            blocked = changing || chat.selectingAttachments,
+            attachmentActions = chat.attachmentActions(),
+            imageDecoder = LocalAttachmentPicker.current?.decode,
             listState = chat.scroll,
             unconfigured = setup,
+            voice = voice,
+            autoReadMenu = speech?.autoReadMenu(),
             activeSpeechId = speech?.active,
             onRead = speech?.let { it::toggle },
-            composerAction = reader.modelAction(onModels, chat.busy || changing)
+            composerAction = reader.modelAction(onModels, chat.busy || changing || voice?.active == true)
         )
     }
 }

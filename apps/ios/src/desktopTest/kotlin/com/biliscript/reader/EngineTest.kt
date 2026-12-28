@@ -26,7 +26,7 @@ class EngineTest {
             try {
                 val track = reader.open().tracks.first()
                 val frames = mutableListOf<ChatFrame>()
-                assertTrue(reader.ask("查找 AI", track, 0) { frames.add(it) })
+                assertTrue(reader.ask(Turn("查找 AI"), track, 0) { frames.add(it) })
                 val answer = frames.filter { it.eventType == "token" }.joinToString("") { it.data }
                 val blocks = splitRichMediaSegments(answer, isStreaming = false)
                     .filterIsInstance<RichMediaSegment.Block>()
@@ -52,7 +52,7 @@ class EngineTest {
                 assertTrue(english.cues.first().content, english.cues.first().content.contains(phrase))
                 assertTrue(reader.subtitleFile(english, "vtt").text.contains(phrase))
                 val frames = mutableListOf<ChatFrame>()
-                assertTrue(reader.ask(phrase, english, 0) { frames.add(it) })
+                assertTrue(reader.ask(Turn(phrase), english, 0) { frames.add(it) })
                 assertTrue(source.messages.last().jsonObject.string("content").contains(phrase))
                 val answer = frames.filter { it.eventType == "token" }.joinToString("") { it.data }
                 assertTrue(answer, answer.contains("EN-1 $phrase"))
@@ -103,6 +103,20 @@ class EngineTest {
             val tracks = host.reader.open().tracks
             checkTrack(tracks.first())
             checkTrack(tracks.last())
+        }
+    }
+
+    @Test fun plainTextExportCanOmitDatesAndTimesWithoutChangingSrtTiming() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val track = host.reader.open().tracks.first()
+            val settings = SubtitlePreferences(includeDateInFilename = false, includeTimestampInBody = false)
+            val regular = host.reader.subtitleFile(track, "txt")
+            val plain = host.reader.subtitleFile(track, "txt", settings)
+            assertNotEquals(regular.name, plain.name)
+            assertTrue(regular.name.endsWith(plain.name))
+            assertEquals(track.cues.joinToString("\n") { it.content.trim() }, plain.text)
+            assertNotEquals(regular.text, plain.text)
+            assertEquals(host.reader.subtitleFile(track, "srt").text, host.reader.subtitleFile(track, "srt", settings).text)
         }
     }
 
@@ -192,7 +206,7 @@ class EngineTest {
                     assertEquals("离线样本讨论了 AI 幻觉与核实信息的方法。", result.summary)
                     assertEquals(listOf(0.0, 60.0), result.chapters.map { it.timeSec })
                     assertEquals(listOf("如何识别幻觉？", "如何核实来源？"), result.questions)
-                    assertTrue(host.reader.ask(result.questions.first(), track, 0, overview = result) {})
+                    assertTrue(host.reader.ask(Turn(result.questions.first()), track, 0, overview = result) {})
                     assertTrue(host.replay.messages.toString().contains("核实信息"))
                     assertTrue(host.replay.idle)
                 }
@@ -212,11 +226,11 @@ class EngineTest {
                 val track = reader.open().tracks.first()
                 val question = "AI " + "书".repeat(950_000)
                 suspend fun prompt() = reader.costPrompt.filterNotNull().first()
-                val declined = async { reader.ask(question, track, 0) {} }
+                val declined = async { reader.ask(Turn(question), track, 0) {} }
                 prompt().decision.complete(false)
                 assertFalse(declined.await())
                 suspend fun changeAccount(model: ChatModel?) {
-                    val stale = async { reader.ask(question, track, 0) {} }
+                    val stale = async { reader.ask(Turn(question), track, 0) {} }
                     val pending = prompt()
                     host.replay.model = model
                     pending.decision.complete(true)
@@ -227,12 +241,12 @@ class EngineTest {
                 changeAccount(ChatModel(original.baseUrl, original.name, "replacement", true))
                 changeAccount(null)
                 assertTrue(host.replay.messages.isEmpty())
-                val cancelled = async { reader.ask(question, track, 0) {} }
+                val cancelled = async { reader.ask(Turn(question), track, 0) {} }
                 prompt()
                 reader.stop()
                 assertFalse(cancelled.await())
                 assertNull(reader.costPrompt.value)
-                val accepted = async { reader.ask(question, track, 0) {} }
+                val accepted = async { reader.ask(Turn(question), track, 0) {} }
                 prompt().decision.complete(true)
                 assertTrue(accepted.await())
                 assertTrue(host.replay.idle)
@@ -306,10 +320,10 @@ class EngineTest {
         withTimeout(30_000) {
             DesktopSession(pauseAfterFirstEvent()).use { host ->
                 val track = host.reader.open().tracks.first()
-                assertFalse(host.reader.ask("AI", track, 0) { host.reader.stop() })
+                assertFalse(host.reader.ask(Turn("AI"), track, 0) { host.reader.stop() })
                 assertEquals(1, host.replay.interrupted)
                 val answer = StringBuilder()
-                assertTrue(host.reader.ask("AI", track, 0) { answer.append(it.data) })
+                assertTrue(host.reader.ask(Turn("AI"), track, 0) { answer.append(it.data) })
                 assertTrue(track.cues.first().content in answer)
                 assertTrue(host.replay.idle)
             }
@@ -360,7 +374,7 @@ class EngineTest {
                 println("ZH " + zh.size + " -> " + main.cues.size + ", EN " + en.size + " -> " + english.cues.size + ", AI hits " + hits.size)
                 val parts = mutableListOf<String>()
                 val mid = mutableListOf<Boolean>()
-                assertTrue(host.reader.ask("AI",main,0) {
+                assertTrue(host.reader.ask(Turn("AI"),main,0) {
                     parts += it.data
                     mid += host.replay.streaming
                 })
@@ -372,7 +386,7 @@ class EngineTest {
                 assertTrue(host.replay.idle)
                 println("QuickJS SSE deltas " + parts.size + ", early token, terminal done")
                 val prior = TurnHistory(Turn("AI", 0.0, answer))
-                assertTrue(host.reader.ask("幻觉",main,1,prior) {})
+                assertTrue(host.reader.ask(Turn("幻觉"),main,1,prior) {})
                 val assistant = host.replay.messages.map { it.jsonObject }.last { it.string("role") == "assistant" }
                 assertEquals(answer,assistant.string("content"))
                 println("Next chat request contains the complete assistant turn")
@@ -390,7 +404,7 @@ class EngineTest {
             }.use { host ->
                 val video = host.reader.open()
                 val parts = mutableListOf<String>()
-                val pending = async { host.reader.ask("AI",video.tracks.first(),0) { parts.add(it.data) } }
+                val pending = async { host.reader.ask(Turn("AI"),video.tracks.first(),0) { parts.add(it.data) } }
                 entered.await()
                 host.reader.stop()
                 assertFalse(pending.await())
@@ -399,7 +413,7 @@ class EngineTest {
                 assertTrue(host.replay.idle)
                 gate.complete(Unit)
                 val english = video.tracks.last()
-                assertTrue(host.reader.ask("查看上下文",english,2) { parts.add(it.data) })
+                assertTrue(host.reader.ask(Turn("查看上下文"),english,2) { parts.add(it.data) })
                 assertTrue(host.replay.messages.toString().contains("EN-1"))
                 assertTrue(parts.joinToString("").contains(english.cues[2].content))
                 assertTrue(host.replay.idle)

@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +78,7 @@ internal fun CompanionTabContent(
     headerActions: (@Composable () -> Unit)? = null,
     tags: HomeTags = HomeTags(),
     libraryError: String? = null,
+    matchingOverviewKeys: Set<String> = emptySet(),
     group: ShelfGroup = ShelfGroup.RECENT,
     onGroupChange: ((ShelfGroup) -> Unit)? = null,
     availableGroups: List<ShelfGroup> = emptyList(),
@@ -88,9 +91,11 @@ internal fun CompanionTabContent(
     val colors = BiliScriptTheme.colors
     val keyboard = LocalSoftwareKeyboardController.current
     val filteredByHost = libraryActions == null
-    val records = remember(history, group, filteredByHost, historyKeyword) {
-        if (filteredByHost) history.orEmpty() else history.orEmpty().shelfEntries(group, historyKeyword)
+    val records = remember(history, group, filteredByHost, historyKeyword, matchingOverviewKeys) {
+        if (filteredByHost) history.orEmpty() else history.orEmpty().shelfEntries(group, historyKeyword, matchingOverviewKeys)
     }
+    val grouped = !isBookshelfView && records.isNotEmpty()
+    val sectionGap = if (grouped) BiliScriptSpacing.item else 0.dp
     val enabled = filteredByHost || openingSource == null
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var pendingDeleteItem by remember { mutableStateOf<ShelfItem?>(null) }
@@ -197,7 +202,8 @@ internal fun CompanionTabContent(
                     }
 
                     BiliLazyVerticalGrid(
-                        minCellWidth = 140.dp,
+                        columns = if (grouped) GridCells.Fixed(1) else GridCells.Adaptive(140.dp),
+                        rowSpacing = if (grouped) 0.dp else BiliScriptSpacing.item,
                         state = historyState,
                         modifier = Modifier
                             .weight(1f)
@@ -213,7 +219,7 @@ internal fun CompanionTabContent(
                     ) {
                         if (!isWide) {
                             fullWidthItem(key = "home_header_and_omni") {
-                                Column(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(bottom = sectionGap)) {
                                     HomeTitleHeader(headerActions)
                                     Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     input()
@@ -225,7 +231,8 @@ internal fun CompanionTabContent(
                             fullWidthItem(key = "history_header") {
                                 HomeHistorySectionBar(
                                     modifier = Modifier.padding(
-                                        top = if (isWide) 0.dp else BiliScriptSpacing.section - BiliScriptSpacing.item
+                                        top = if (isWide) 0.dp else BiliScriptSpacing.section - BiliScriptSpacing.item,
+                                        bottom = sectionGap
                                     ),
                                     searchExpanded = showSearchBar,
                                     onOpenSearch = {
@@ -249,7 +256,7 @@ internal fun CompanionTabContent(
                         }
                         if (libraryError != null) {
                             fullWidthItem(key = "history_error") {
-                                Text(libraryError, color = colors.danger)
+                                Text(libraryError, modifier = Modifier.padding(bottom = sectionGap), color = colors.danger)
                             }
                         }
                         if (history != null) {
@@ -260,14 +267,16 @@ internal fun CompanionTabContent(
                             } else if (isBookshelfView) {
                                 items(records, key = { it.clipKey }) { item -> record(item) }
                             } else {
-                                fullWidthItem(key = "history_grouped_list") {
-                                    GroupedHistoryListCard(items = records, row = record)
+                                itemsIndexed(records, key = { _, item -> item.clipKey }) { index, item ->
+                                    GroupedHistoryListCell(first = index == 0, last = index == records.lastIndex) {
+                                        record(item)
+                                    }
                                 }
                             }
                         }
                         if (onOpenSample != null) {
                             fullWidthItem(key = "offline_sample") {
-                                TextButton(onClick = onOpenSample, enabled = openingSource == null) {
+                                TextButton(onClick = onOpenSample, enabled = openingSource == null, modifier = Modifier.padding(top = sectionGap)) {
                                     Text("打开离线双语样本")
                                 }
                             }

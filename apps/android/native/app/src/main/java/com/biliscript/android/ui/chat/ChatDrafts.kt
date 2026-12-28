@@ -1,13 +1,14 @@
 package com.biliscript.android.ui.chat
 
 import android.os.Bundle
+import com.biliscript.mobile.chat.ChatFollowUps
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.biliscript.android.ui.reader.PendingTranscription
 import com.biliscript.android.ui.reader.ReaderSessionState
 
 internal class ReaderDrafts {
-    val followUps = ChatFollowUps()
+    val followUps = ChatFollowUps(AndroidFollowUp::compatibleWith)
     val chatByClip = mutableMapOf<String, ChatComposerDraft>()
     val subtitleQueries = mutableMapOf<String, String>()
     val attemptedOverviews = mutableSetOf<String>()
@@ -17,7 +18,7 @@ internal class ReaderDrafts {
 
 internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
     val reader = ReaderDrafts()
-    val generalFollowUps = ChatFollowUps()
+    val generalFollowUps = ChatFollowUps(AndroidFollowUp::compatibleWith)
     var general = ChatComposerDraft()
     var generalConversationId: String? = null
     var conversationSearchQuery = ""
