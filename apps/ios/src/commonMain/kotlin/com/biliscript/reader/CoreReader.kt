@@ -84,7 +84,8 @@ internal class CoreReader(
         private set
     var transcription: String? = null
         private set
-    private var progress: ((String) -> Unit)? = null
+    private var previewLink: String? = null
+    private var progress: ((JsonObject) -> Unit)? = null
     private var receive: ((JsonObject) -> Unit)? = null
     private var translationProgress: (() -> Unit)? = null
     private var runtime: QuickJs? = null
@@ -152,7 +153,7 @@ internal class CoreReader(
             Unit
         }
         js.function("__subtitleProgress") { args ->
-            progress?.invoke((args.single() as String).asObject().string("message"))
+            progress?.invoke((args.single() as String).asObject())
             Unit
         }
         js.function("__subtitleBeginSave") {
@@ -222,6 +223,7 @@ internal class CoreReader(
     override suspend fun open(): Video = mutex.withLock {
         withContext(dispatcher) {
             transcription = null
+            previewLink = null
             val result = evaluate(buildJsonObject {
                 check(generalArchive == null)
                 put("link", checkNotNull(source.link))
@@ -249,6 +251,7 @@ internal class CoreReader(
             clipKey = result.string("clipKey")
             val body = result.getValue("body").cues()
             if (body.isEmpty()) {
+                previewLink = result["url"]?.jsonPrimitive?.contentOrNull
                 val reason = result["reason"]?.jsonPrimitive?.contentOrNull
                 val state = result.string("state")
                 throw SubtitleUnavailable(
@@ -310,12 +313,17 @@ internal class CoreReader(
 
     suspend fun transcribe(
         snapshot: RecognitionSnapshot, chunks: TranscriptionChunks? = null, notify: (String) -> Unit
+    ): Video? = transcribeWithPreview(snapshot, chunks) { notify(it.message) }
+
+    suspend fun transcribeWithPreview(
+        snapshot: RecognitionSnapshot, chunks: TranscriptionChunks?, notify: (TranscriptionFrame) -> Unit
     ): Video? = mutex.withLock {
         val generation = Generation(checkNotNull(snapshot.service), playbackConfirmed = snapshot.paidConfirmed)
         check(active.compareAndSet(null, generation))
         try {
             withContext(dispatcher) {
-                progress = notify
+                val attempt = TranscriptionAttempt(clipKey, previewLink)
+                progress = { data -> attempt.frame(data)?.let(notify) }
                 storage.resumeChunks(clipKey, chunks)
                 val result = evaluate(buildJsonObject {
                     put("recognition", snapshot.workerConfig())
