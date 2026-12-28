@@ -13,7 +13,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -117,7 +117,7 @@ jobs:
             echo "- 文件：\`$IPA_NAME\`"
             echo "- 大小：\`$BYTES\` bytes"
             echo "- SHA-256：\`$SHA256\`"
-            echo "- 说明：实验版未签名 IPA（iOS 18.5+），需通过 Sideloadly / AltStore / 轻松签 / Xcode 等工具自行签名安装。本工作流仅上传 artifact，不自动创建或修改 Release。"
+            echo "- 说明：实验版未签名 IPA（iOS 18.5+），需通过 Sideloadly / AltStore / 轻松签 / Xcode 等工具自行签名安装。同时上传 workflow artifact；推送 v* 标签且对应 GitHub Release 已创建时自动挂载。"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload unsigned IPA artifact
@@ -129,3 +129,21 @@ jobs:
             release/${{ steps.version.outputs.ipa_name }}.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload unsigned IPA to GitHub Release
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          IPA_NAME: ${{ steps.version.outputs.ipa_name }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 12); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "release/$IPA_NAME" "release/$IPA_NAME.sha256" --clobber
+              echo "Uploaded $IPA_NAME and checksum to GitHub Release $TAG"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::warning::GitHub Release $TAG not found after waiting; IPA remains in workflow artifacts."
