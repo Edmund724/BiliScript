@@ -295,7 +295,7 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
-    private func reachableAction(_ identifier: String) -> XCUIElement {
+    private func reachableAction(_ identifier: String, above footer: XCUIElement? = nil) -> XCUIElement {
         let button = lookup(identifier)
         let viewport = app.frame
         var previous = CGRect.null
@@ -308,6 +308,7 @@ final class ReaderTests: XCTestCase {
             defer { previous = frame }
             // Compose 还在滚动时，辅助功能树中可能已有控件但尚无有效点击位置。
             guard !frame.isEmpty, viewport.contains(frame), frame == previous else { return false }
+            if let footer, frame.maxY > footer.frame.minY { return false }
             return button.isHittable
         }
         func waitForAlignment(_ timeout: TimeInterval) -> Bool {
@@ -317,11 +318,12 @@ final class ReaderTests: XCTestCase {
         }
         for _ in 0..<4 {
             if waitForAlignment(4) { return button }
-            if !previous.isEmpty && previous.midY < viewport.midY {
-                app.swipeDown(velocity: .slow)
-            } else {
-                app.swipeUp(velocity: .slow)
-            }
+            // 整屏滑动可能让同一个输入框在顶部和底部之间反复越过可视区。
+            let distance = previous.isEmpty ? 0.45 : (previous.midY - viewport.midY) / viewport.height
+            let half = min(0.45, max(-0.45, distance)) / 2
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5 + half))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5 - half))
+            start.press(forDuration: 0, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
         }
         let ready = waitForAlignment(15)
         if !ready { capture("操作不可见-\(identifier)") }
@@ -331,16 +333,7 @@ final class ReaderTests: XCTestCase {
 
     @MainActor
     private func modelDeleteButton() -> XCUIElement {
-        let button = reachableAction("model-delete")
-        let save = element("provider_save_button")
-        // iOS 只露出部分控件时也可能返回可点击，中心仍在固定操作栏后面。
-        let visible = NSPredicate { _, _ in
-            button.isHittable && button.frame.maxY <= save.frame.minY
-        }
-        if !visible.evaluate(with: button) { app.swipeUp(velocity: .slow) }
-        let ready = XCTNSPredicateExpectation(predicate: visible, object: button)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
-        return button
+        reachableAction("model-delete", above: element("provider_save_button"))
     }
 
     @MainActor
