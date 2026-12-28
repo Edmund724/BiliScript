@@ -4,6 +4,10 @@ import SwiftUI
 
 @main
 struct BiliScriptApp: App {
+    init() {
+        DeviceTaskActivity.shared.install()
+    }
+
     var body: some Scene {
         WindowGroup {
             ReaderController()
