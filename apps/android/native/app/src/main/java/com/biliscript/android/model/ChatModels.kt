@@ -27,138 +27,95 @@ private fun JSONObject.extraFields(known: Set<String>): JSONObject? {
     return extra.takeIf { it.length() > 0 }
 }
 
-@Immutable
-internal data class ChatImageAttachment(
-    val id: String,
-    val name: String,
-    val mime: String,
-    val dataUrl: String,
-    val sizeBytes: Long
-) {
-    fun rawBase64(): String {
-        val commaIndex = dataUrl.indexOf(',')
-        return if (dataUrl.startsWith("data:", ignoreCase = true) && commaIndex >= 0) {
-            dataUrl.substring(commaIndex + 1).trim()
-        } else {
-            dataUrl.trim()
-        }
-    }
+internal typealias ChatImageAttachment = com.biliscript.mobile.chat.ChatImageAttachment
+internal typealias ChatTextAttachment = com.biliscript.mobile.chat.ChatTextAttachment
 
-    fun toJson(): JSONObject {
-        val base64 = rawBase64()
-        return JSONObject().apply {
-            put("id", id)
-            put("name", name)
-            put("mime", mime)
-            put("data", base64)
-            put("sizeBytes", sizeBytes)
-        }
-    }
-
-    companion object {
-        fun fromJson(json: JSONObject, fallbackIndex: Int = 0): ChatImageAttachment? {
-            val rawDataUrl = json.optNullableString("dataUrl").orEmpty().trim()
-            val rawData = json.optNullableString("data").orEmpty().trim()
-            val parsedMime: String
-            val resolvedDataUrl: String
-            val rawBase64: String
-            when {
-                rawDataUrl.startsWith("data:", ignoreCase = true) && rawDataUrl.contains(",") -> {
-                    val comma = rawDataUrl.indexOf(',')
-                    val header = rawDataUrl.substring(5, comma)
-                    parsedMime = json.optNullableString("mime")
-                        ?: header.substringBefore(';').ifBlank { "image/webp" }
-                    rawBase64 = rawDataUrl.substring(comma + 1).trim()
-                    resolvedDataUrl = "data:$parsedMime;base64,$rawBase64"
-                }
-                rawData.isNotEmpty() -> {
-                    parsedMime = json.optNullableString("mime") ?: "image/webp"
-                    rawBase64 = if (rawData.startsWith("data:", ignoreCase = true) && rawData.contains(",")) {
-                        rawData.substringAfter(',').trim()
-                    } else {
-                        rawData
-                    }
-                    resolvedDataUrl = "data:$parsedMime;base64,$rawBase64"
-                }
-                else -> return null
-            }
-            if (rawBase64.isEmpty()) return null
-            val estimatedBytes = ((rawBase64.length * 3L) / 4L).coerceAtLeast(1L)
-            val sizeBytes = json.optLongFlexible("sizeBytes", json.optLongFlexible("byteLength", estimatedBytes))
-                .coerceAtLeast(1L)
-            val id = json.optNullableString("id") ?: "img_${fallbackIndex}_${rawBase64.hashCode()}"
-            val name = json.optNullableString("name") ?: "图片 ${fallbackIndex + 1}"
-            return ChatImageAttachment(
-                id = id,
-                name = name,
-                mime = parsedMime,
-                dataUrl = resolvedDataUrl,
-                sizeBytes = sizeBytes
-            )
-        }
-
-        fun listFromJsonArray(array: JSONArray?): List<ChatImageAttachment> {
-            if (array == null) return emptyList()
-            return buildList(array.length()) {
-                for (index in 0 until array.length()) {
-                    array.optJSONObject(index)?.let { json ->
-                        fromJson(json, fallbackIndex = index)?.let(::add)
-                    }
-                }
-            }
-        }
-    }
+private fun ChatImageAttachment.toJson(): JSONObject = JSONObject().apply {
+    put("id", id)
+    put("name", name)
+    put("mime", mime)
+    put("data", rawBase64())
+    put("sizeBytes", sizeBytes)
 }
 
-@Immutable
-internal data class ChatTextAttachment(
-    val id: String,
-    val name: String,
-    val mime: String,
-    val sizeBytes: Long,
-    val text: String
-) {
-    fun toJson(): JSONObject = JSONObject().apply {
-        put("id", id)
-        put("name", name)
-        put("mime", mime)
-        put("byteLength", sizeBytes)
-        put("sizeBytes", sizeBytes)
-        put("content", text)
-    }
-
-    companion object {
-        fun fromJson(json: JSONObject, fallbackIndex: Int = 0): ChatTextAttachment? {
-            val name = json.optNullableString("name")?.trim().orEmpty()
-            if (name.isEmpty()) return null
-            val text = when {
-                json.has("content") && !json.isNull("content") -> json.optString("content", "")
-                json.has("text") && !json.isNull("text") -> json.optString("text", "")
-                else -> return null
-            }
-            val mime = json.optNullableString("mime") ?: "text/plain"
-            val fallbackBytes = text.toByteArray(Charsets.UTF_8).size.toLong().coerceAtLeast(1L)
-            val sizeBytes = json.optLongFlexible("byteLength", json.optLongFlexible("sizeBytes", fallbackBytes))
-                .coerceAtLeast(1L)
-            val id = json.optNullableString("id") ?: "txt_${fallbackIndex}_${name.hashCode()}"
-            return ChatTextAttachment(
-                id = id,
-                name = name,
-                mime = mime,
-                sizeBytes = sizeBytes,
-                text = text
-            )
+private fun readChatImage(json: JSONObject, fallbackIndex: Int): ChatImageAttachment? {
+    val rawDataUrl = json.optNullableString("dataUrl").orEmpty().trim()
+    val rawData = json.optNullableString("data").orEmpty().trim()
+    val parsedMime: String
+    val resolvedDataUrl: String
+    val rawBase64: String
+    when {
+        rawDataUrl.startsWith("data:", ignoreCase = true) && rawDataUrl.contains(",") -> {
+            val comma = rawDataUrl.indexOf(',')
+            val header = rawDataUrl.substring(5, comma)
+            parsedMime = json.optNullableString("mime")
+                ?: header.substringBefore(';').ifBlank { "image/webp" }
+            rawBase64 = rawDataUrl.substring(comma + 1).trim()
+            resolvedDataUrl = "data:$parsedMime;base64,$rawBase64"
         }
-
-        fun listFromJsonArray(array: JSONArray?): List<ChatTextAttachment> {
-            if (array == null) return emptyList()
-            return buildList(array.length()) {
-                for (index in 0 until array.length()) {
-                    array.optJSONObject(index)?.let { json ->
-                        fromJson(json, fallbackIndex = index)?.let(::add)
-                    }
-                }
+        rawData.isNotEmpty() -> {
+            parsedMime = json.optNullableString("mime") ?: "image/webp"
+            rawBase64 = if (rawData.startsWith("data:", ignoreCase = true) && rawData.contains(",")) {
+                rawData.substringAfter(',').trim()
+            } else {
+                rawData
             }
+            resolvedDataUrl = "data:$parsedMime;base64,$rawBase64"
+        }
+        else -> return null
+    }
+    if (rawBase64.isEmpty()) return null
+    val estimatedBytes = ((rawBase64.length * 3L) / 4L).coerceAtLeast(1L)
+    val sizeBytes = json.optLongFlexible("sizeBytes", json.optLongFlexible("byteLength", estimatedBytes))
+        .coerceAtLeast(1L)
+    val id = json.optNullableString("id") ?: "img_${fallbackIndex}_${rawBase64.hashCode()}"
+    val name = json.optNullableString("name") ?: "图片 ${fallbackIndex + 1}"
+    return ChatImageAttachment(
+        id = id,
+        name = name,
+        mime = parsedMime,
+        dataUrl = resolvedDataUrl,
+        sizeBytes = sizeBytes
+    )
+}
+
+private fun ChatTextAttachment.toJson(): JSONObject = JSONObject().apply {
+    put("id", id)
+    put("name", name)
+    put("mime", mime)
+    put("byteLength", sizeBytes)
+    put("sizeBytes", sizeBytes)
+    put("content", text)
+}
+
+internal fun readChatTextAttachment(json: JSONObject, fallbackIndex: Int = 0): ChatTextAttachment? {
+    val name = json.optNullableString("name")?.trim().orEmpty()
+    if (name.isEmpty()) return null
+    val text = when {
+        json.has("content") && !json.isNull("content") -> json.optString("content", "")
+        json.has("text") && !json.isNull("text") -> json.optString("text", "")
+        else -> return null
+    }
+    val mime = json.optNullableString("mime") ?: "text/plain"
+    val fallbackBytes = text.toByteArray(Charsets.UTF_8).size.toLong().coerceAtLeast(1L)
+    val sizeBytes = json.optLongFlexible("byteLength", json.optLongFlexible("sizeBytes", fallbackBytes))
+        .coerceAtLeast(1L)
+    val id = json.optNullableString("id") ?: "txt_${fallbackIndex}_${name.hashCode()}"
+    return ChatTextAttachment(
+        id = id,
+        name = name,
+        mime = mime,
+        sizeBytes = sizeBytes,
+        text = text
+    )
+}
+
+private inline fun <T : Any> JSONArray?.readAttachments(read: (JSONObject, Int) -> T?): List<T> {
+    val array = this ?: return emptyList()
+    return buildList(array.length()) {
+        for (index in 0 until array.length()) {
+            val json = array.optJSONObject(index) ?: continue
+            read(json, index)?.let(::add)
         }
     }
 }
@@ -371,8 +328,8 @@ internal data class ChatMessageRecord(
                 userInput = json.optNullableString("userInput"),
                 thinking = json.optNullableString("thinking"),
                 toolSteps = readToolSteps(json.optJSONArray("toolSteps")),
-                images = ChatImageAttachment.listFromJsonArray(json.optJSONArray("images")),
-                attachments = ChatTextAttachment.listFromJsonArray(json.optJSONArray("attachments")),
+                images = json.optJSONArray("images").readAttachments(::readChatImage),
+                attachments = json.optJSONArray("attachments").readAttachments(::readChatTextAttachment),
                 questions = json.suggestedQuestions(),
                 quote = readChatQuote(json.optJSONObject("quote")),
                 processElapsedMs = json.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
