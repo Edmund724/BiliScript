@@ -15,7 +15,9 @@ internal fun AppleBack(enabled: Boolean, action: () -> Unit) {
     BackHandler(enabled = enabled && LocalApplePageActive.current, onBack = action)
 }
 
-internal class AppleHomeNavigation(val tab: MutableState<MainTab>, val input: MutableState<String>) {
+internal class AppleHomeNavigation(
+    val tab: MutableState<MainTab>, val input: MutableState<String>, val normalizeLink: (String) -> String?
+) {
     var showHistory by mutableStateOf(false)
 }
 
@@ -31,7 +33,7 @@ internal fun rememberAppleNavigation(
 ): AppleHomeNavigation {
     val tab = rememberSaveable { mutableStateOf(MainTab.COMPANION) }
     val input = rememberSaveable { mutableStateOf(sharedLink.orEmpty()) }
-    val home = remember { AppleHomeNavigation(tab, input) }
+    val home = remember(entry) { AppleHomeNavigation(tab, input, entry::normalizeLink) }
     if (archive == null) return home
     var activation by remember { mutableStateOf<Activation?>(null) }
     DisposableEffect(flow) {
