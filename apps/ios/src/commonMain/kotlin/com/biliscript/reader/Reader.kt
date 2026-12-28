@@ -114,6 +114,8 @@ internal data class TranslationTargets(val default: String, val options: Map<Str
 internal val defaultChatSettings = MobileSettings()
 
 internal interface Reader {
+    val taskHost: TaskHost? get() = null
+    val clipKey: String
     val chatSettings: MobileSettings get() = defaultChatSettings
     fun danmaku(track: Transcript): JsonObject? = null
     val translations: TranslationStore? get() = null

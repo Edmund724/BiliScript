@@ -36,11 +36,19 @@ internal class ChatState(
     val translation = TranslationState(reader, scope, track)
     override val generating get() = busy || summarizing || translation.running
 
+    override val replyTarget get() = notes?.let { TaskTarget(TaskKind.VIDEO_CHAT, reader.clipKey, track.code) }
+
     fun summarize(forceRefresh: Boolean = true, deep: Boolean = false) {
         if (generating || !reader.configured) return
+        val lease = reader.taskHost?.beginTask(reader::stop)
+        if (lease?.expired == true) {
+            summaryError = "请回到应用后再生成总结。"
+            return
+        }
         summarizing = true
         summaryError = null
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var outcome = TaskOutcome.CANCELLED
             val updates = Channel<OverviewFrame>(Channel.UNLIMITED)
             val receiver = launch { for (event in updates) stream.appendOverview(event) }
             try {
@@ -49,10 +57,12 @@ internal class ChatState(
                     summaryError = "已停止生成。"
                 } else {
                     updateOverview(result)
+                    outcome = if (result.incomplete || notes?.failed == true) TaskOutcome.FAILED else TaskOutcome.DONE
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                outcome = TaskOutcome.FAILED
                 summaryError = "总结失败，请检查网络和模型设置后重试。"
             } finally {
                 updates.close()
@@ -61,6 +71,7 @@ internal class ChatState(
                     stream.flush()
                     stream.replace(null)
                     summarizing = false
+                    lease?.finish(outcome, notes?.let { TaskTarget(TaskKind.OVERVIEW, reader.clipKey, track.code) })
                 }
             }
         }

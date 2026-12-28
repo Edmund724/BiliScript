@@ -96,6 +96,7 @@ internal abstract class ConversationState(
         retry(first.copy(followUpQuestions = additions), turns.size)
     }
 
+    protected abstract val replyTarget: TaskTarget?
     protected abstract fun retry(turn: Turn, row: Int)
     protected abstract suspend fun save(history: TurnHistory)
 
@@ -129,6 +130,11 @@ internal abstract class ConversationState(
         ) -> Boolean
     ) {
         if (generating || selectingAttachments || !reader.configured) return
+        val lease = reader.taskHost?.beginTask(::stop)
+        if (lease?.expired == true) {
+            error = "请回到应用后再发送。"
+            return
+        }
         val replacing = row < turns.size
         if (replacing) rows.removeRange(row, rows.size)
         val previous = TurnHistory(rows.toList())
@@ -206,6 +212,13 @@ internal abstract class ConversationState(
                         error = "对话保存失败，请检查本机存储空间。"
                     } finally {
                         busy = false
+                        val outcome = when {
+                            stopping || !scope.isActive -> TaskOutcome.CANCELLED
+                            error != null -> TaskOutcome.FAILED
+                            completed -> TaskOutcome.DONE
+                            else -> TaskOutcome.CANCELLED
+                        }
+                        lease?.finish(outcome, replyTarget)
                         if (advance) queue.drain(this@ConversationState) else queue.pause()
                     }
                 }

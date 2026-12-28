@@ -69,7 +69,8 @@ internal class CoreReader(
     }
     private val active = MutableStateFlow<Generation?>(null)
     private var request = 0
-    var clipKey = ""
+    override var taskHost: TaskHost? = null
+    override var clipKey = ""
         private set
     var transcription: String? = null
         private set

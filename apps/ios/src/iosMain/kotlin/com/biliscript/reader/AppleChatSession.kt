@@ -20,6 +20,7 @@ internal class AppleChatSession(
     val conversations = GeneralConversations(reader, scope, elapsed)
 
     init {
+        if (!offline) reader.taskHost = (entry as? TaskEntry)?.taskHost()
         refreshModel()
     }
 

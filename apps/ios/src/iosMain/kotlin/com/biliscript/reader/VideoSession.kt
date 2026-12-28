@@ -133,6 +133,7 @@ internal class VideoFlow(
         private set
     var deleting by mutableStateOf(false)
         private set
+    val tasks = if (archive == null) null else (entry as? TaskEntry)?.taskHost()
     private val drafts = ReaderDrafts()
     private var requestedTrack: String? = null
     private var request: Job? = null
@@ -144,6 +145,7 @@ internal class VideoFlow(
     private fun VideoSession.reloadServices() {
         if (archive != null) reader.chatSettings = appleChatSettings()
         if (reader.sample) return
+        reader.taskHost = tasks
         val saved = entry.models(false).readModels()
         configure(saved, archive?.let { appleSubtitlePreferences(saved) })
     }
@@ -210,25 +212,38 @@ internal class VideoFlow(
             error = "语音服务已变化，请重新确认转写。"
             return
         }
+        val lease = tasks?.beginTask(current.reader::stop)
+        if (lease?.expired == true) {
+            error = "请回到应用后重试转写。"
+            return
+        }
         loading = true
         progress = "正在获取音轨…"
         error = null
         request = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var outcome = TaskOutcome.CANCELLED
             val events = Channel<String>(Channel.CONFLATED)
             val reporter = launch { for (message in events) progress = message }
             try {
                 val clip = current.transcribe(confirmed, entry.audioSource(), archive) { events.trySend(it) }
                 if (session !== current) return@launch
-                if (clip == null) error = "已停止转写。" else present(destination, clip)
+                if (clip == null) error = "已停止转写。" else {
+                    present(destination, clip)
+                    outcome = TaskOutcome.DONE
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SubtitleUnavailable) {
+                outcome = TaskOutcome.FAILED
                 error = e.message
             } catch (_: Exception) {
+                outcome = TaskOutcome.FAILED
                 error = "转写失败，请检查网络和语音模型后重试。"
             } finally {
                 events.close()
                 reporter.cancel()
+                lease?.finish(outcome, if (destination == VideoOpenMode.READER)
+                    TaskTarget(TaskKind.TRANSCRIPTION, current.reader.clipKey) else null)
                 if (session === current) {
                     progress = null
                     loading = false
@@ -282,6 +297,7 @@ internal class VideoFlow(
         scope.launch {
             try {
                 if (record.deleteFrom(storage, page, drafts)) {
+                    tasks?.forgetVideoChat(record.clip, record.track)
                     archive.refresh()
                     onDeleted()
                 } else {
@@ -296,6 +312,7 @@ internal class VideoFlow(
     fun forgetVideo(clip: String) {
         if (session?.video?.clipKey == clip) close()
         drafts.forget(clip)
+        tasks?.forgetTask(clip)
     }
 
     fun resume() {

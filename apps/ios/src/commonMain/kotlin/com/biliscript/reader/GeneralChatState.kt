@@ -14,6 +14,8 @@ internal class GeneralChatState(
     var saved by mutableStateOf(initial.isNotEmpty())
         private set
 
+    override val replyTarget get() = if (saved) TaskTarget(TaskKind.GENERAL_CHAT, id) else null
+
     fun ask(raw: String) {
         val turn = submittedTurn(raw, 0.0) ?: return
         send(turn, turns.size, clearDraft = true)
@@ -129,6 +131,7 @@ internal class GeneralConversations(
                 current.awaitReply()
             }
             reader.deleteGeneral(id)
+            reader.taskHost?.forgetTask(id)
             lookup?.cancel()
             listing = false
             history = history.filterNot { it.id == id }

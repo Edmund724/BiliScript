@@ -40,7 +40,7 @@ internal class ConversationQueue {
         if (chat.generating || chat.selectingAttachments) return
         val next = pending.next() ?: return
         val target = chat.reader.followUpTarget(next.context.seconds)
-        if (target == null || !explicit && !next.context.compatible(target)) {
+        if (chat.reader.taskHost?.canStart == false || target == null || !explicit && !next.context.compatible(target)) {
             pause()
             return
         }

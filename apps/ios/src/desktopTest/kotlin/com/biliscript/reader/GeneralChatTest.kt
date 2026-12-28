@@ -289,6 +289,78 @@ class GeneralChatTest {
         }
     }
 
+    @Test fun aBackgroundAnswerPersistsBeforeNotificationAndLeavesTheQueueForForegroundConfirmation() = runBlocking {
+        withTimeout(30_000) {
+            val pause = Pause(1)
+            withEngine(Replay(::asset, nextFrame = pause::read)) { reader ->
+                val device = TaskActivityTest.Device()
+                device.enable()
+                reader.taskHost = device.host
+                val sessions = GeneralConversations(reader, this) { 10L }
+                val chat = sessions.current
+                chat.ask("第一问")
+                pause.ready.await()
+                chat.draft = "等到前台"
+                chat.followUps().submit(false)
+                chat.draft = "保留草稿"
+                device.inBackground = true
+                pause.resume.complete(Unit)
+                chat.awaitReply()
+                assertEquals(chat.turns, reader.loadGeneral(chat.id))
+                assertEquals(1, chat.turns.size)
+                assertTrue(chat.followUps().items.single().paused)
+                assertEquals("保留草稿", chat.draft)
+                device.authorizations.removeFirst()(true)
+                device.posts.removeFirst()(true)
+                assertEquals(1, device.grants.single().ends)
+                val token = device.notifications.keys.single()
+                assertEquals(true, device.notifications[token])
+                device.inBackground = false
+                var restored: TaskTarget? = null
+                device.host.observeTap { restored = it }
+                device.host.handleTap(token)
+                device.authorizations.removeFirst()(true)
+                assertEquals(TaskTarget(TaskKind.GENERAL_CHAT, chat.id), restored)
+                chat.followUps().resume()
+                chat.awaitReply()
+                assertEquals("等到前台", chat.turns.last().question)
+                assertEquals("保留草稿", chat.draft)
+                assertEquals(listOf(1, 1), device.grants.map { it.ends })
+                assertTrue(device.notifications.isEmpty())
+            }
+        }
+    }
+
+    @Test fun anExpiredReplyStopsTheWorkerAndCannotConsumeAnotherDraftInTheBackground() = runBlocking {
+        withTimeout(30_000) {
+            val pause = Pause(1)
+            withEngine(Replay(::asset, nextFrame = pause::read)) { reader ->
+                val device = TaskActivityTest.Device()
+                device.enable()
+                reader.taskHost = device.host
+                val chat = GeneralConversations(reader, this) { 0L }.current
+                chat.ask("中断的回答")
+                pause.ready.await()
+                device.inBackground = true
+                device.grants.single().expire()
+                chat.awaitReply()
+                assertTrue(chat.turns.single().stopped)
+                chat.draft = "新的输入"
+                chat.ask(chat.draft)
+                assertEquals("新的输入", chat.draft)
+                assertEquals(1, chat.turns.size)
+                assertTrue(device.notifications.isEmpty())
+                assertTrue(device.authorizations.isEmpty())
+                assertEquals(1, device.grants.single().ends)
+                device.inBackground = false
+                chat.resend(0)
+                chat.awaitReply()
+                assertFalse(chat.turns.single().stopped)
+                assertEquals("新的输入", chat.draft)
+            }
+        }
+    }
+
     @Test fun queuedDraftWaitsForCompletionAndKeepsItsOwnQuote() = runBlocking {
         withTimeout(30_000) {
             val pause = Pause(1)
