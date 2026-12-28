@@ -66,6 +66,10 @@ internal class ReaderDrafts {
         saved.remove(clip to chat.track.code)?.let(chat::restoreDraft)
     }
 
+    fun forgetConversation(clip: String, track: String) {
+        saved.remove(clip to track)
+    }
+
     fun forget(clip: String) {
         queries.remove(clip)
         attemptedOverviews.remove(clip)

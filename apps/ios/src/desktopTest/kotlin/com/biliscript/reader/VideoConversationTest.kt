@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -9,7 +10,15 @@ class VideoConversationTest {
     private val video = Video("clip", "样本", "作者", "url", listOf(track, other), 5.0)
     private val legacy = """{"marks":[1.5],"turns":[{"at":1.5,"question":"旧问题","answer":"答复"}]}"""
     private val rows = mutableMapOf(track.code to legacy, other.code to legacy)
-    private val archive = object : ReadingArchive {
+    private val archive = object : ReadingArchive, VideoConversationArchive {
+        override fun listVideoConversations(): List<VideoConversation> = rows.map { (code, _) ->
+            VideoConversation(video.clipKey, code, "旧问题", 1.0, 2)
+        }
+        override fun deleteVideoConversation(clip: String, track: String): Boolean {
+            if (clip != video.clipKey || track !in rows) return false
+            rows[track] = """{"marks":[1.5],"turns":[],"conversationEpoch":"after-delete"}"""
+            return true
+        }
         override fun visit(clip: String, title: String, author: String, url: String, coverUrl: String) =
             """[{"track":"en","seconds":3.0}]"""
         override fun select(clip: String, track: String, seconds: Double) = Unit
@@ -20,6 +29,38 @@ class VideoConversationTest {
         override fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean): Boolean {
             rows[track] = data
             return true
+        }
+    }
+
+    @Test fun deletionDropsOnlyTheMatchingLiveConversationAndPausedDraft() = runBlocking {
+        DesktopSession {}.use { host ->
+            val drafts = ReaderDrafts()
+            val reading = ReadingState(archive, video)
+            val page = ReaderSessionState(video, reading, this, drafts)
+            fun open(t: Transcript) = ChatState(host.reader, this, t, reading.notes(t)) { 0L }
+            val english = open(track).also { it.draft = "英文草稿" }
+            val chinese = open(other).also { it.draft = "中文草稿" }
+            page.chats[track.code] = english
+            page.chats[other.code] = chinese
+            page.query.value = "检索"
+            drafts.leave(page)
+            val missing = VideoConversation("missing", track.code, "", 0.0, 0)
+            assertFalse(missing.deleteFrom(archive, page, drafts))
+            assertSame(english, page.chats[track.code])
+            val selected = archive.listVideoConversations().single { it.track == track.code }
+            assertTrue(selected.deleteFrom(archive, page, drafts))
+            assertNull(page.chats[track.code])
+            assertSame(chinese, page.chats[other.code])
+            val reopened = open(track)
+            drafts.restore(video.clipKey, reopened)
+            assertEquals("", reopened.draft)
+            assertTrue(reopened.turns.isEmpty())
+            assertEquals(listOf(1.5), reading.notes(track).marks)
+            assertEquals("检索", drafts.takeSearch(video.clipKey))
+            val retained = open(other)
+            drafts.restore(video.clipKey, retained)
+            assertEquals("中文草稿", retained.draft)
+            assertEquals("旧问题", retained.turns.single().question)
         }
     }
 
