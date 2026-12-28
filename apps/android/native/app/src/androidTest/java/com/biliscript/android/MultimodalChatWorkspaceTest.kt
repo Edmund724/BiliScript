@@ -90,7 +90,7 @@ import com.biliscript.android.ui.chat.ChatSpeechEngine
 import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.android.ui.chat.ImageWebpCompressor
 import com.biliscript.android.ui.chat.TextAttachmentLoader
-import com.biliscript.android.ui.chat.speechTextFromMarkdown
+import com.biliscript.mobile.chat.speechTextFromMarkdown
 import com.biliscript.android.ui.chat.splitSpeechText
 import com.biliscript.mobile.reader.OverviewPanel
 import com.biliscript.mobile.reader.READER_TAB_CHAT

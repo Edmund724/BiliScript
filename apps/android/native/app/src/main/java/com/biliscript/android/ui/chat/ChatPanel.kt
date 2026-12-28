@@ -58,6 +58,7 @@ import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
 import androidx.compose.ui.graphics.asImageBitmap
 import com.biliscript.mobile.chat.ChatAttachmentPreview
+import com.biliscript.mobile.chat.speechTextFromMarkdown
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.mobile.chat.ChatUserAttachments
 import com.biliscript.mobile.markdown.isSafeMarkdownUrl
