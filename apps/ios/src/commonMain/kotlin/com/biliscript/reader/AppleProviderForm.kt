@@ -91,8 +91,9 @@ internal fun AppleProviderForm(
     var saveError by remember { mutableStateOf<String?>(null) }
     var listConsent by remember { mutableStateOf<String?>(null) }
     var confirmProbe by remember { mutableStateOf(false) }
+    var confirmRemoval by remember(credentials) { mutableStateOf(false) }
     val busy = testing || fetching || saving
-    val dirty = form != seed || !credentials.empty || guard != initialGuard ||
+    val dirty = form != seed || !credentials.empty || credentials.clearing || guard != initialGuard ||
         (chat && preferred != current?.name) || (recognition && language != recognitionLanguage)
     val ready = !busy && endpointError == null && idError == null && !modelMissing && keyReady
     val vaultError = "模型设置已更改或钥匙串不可用，请解锁设备并重新打开设置。"
@@ -114,7 +115,7 @@ internal fun AppleProviderForm(
             fetchFailure = null
         }
     }
-    LaunchedEffect(credentials.secret.text, credentials.id.text, credentials.app.text) { clearProbe() }
+    LaunchedEffect(credentials.secret.text, credentials.id.text, credentials.app.text, credentials.clearing) { clearProbe() }
 
     fun startNew(draft: ProviderForm) {
         clearProbe()
@@ -131,6 +132,10 @@ internal fun AppleProviderForm(
     fun launchProbe(list: Boolean, approved: String? = null) {
         finishEditing()
         if (busy) return
+        if (credentials.clearing) {
+            if (list) fetchFailure = ProviderFailure("无法拉取模型", "请先取消清除已保存密钥。")
+            return
+        }
         clearProbe(list)
         val input = form.input(position, selected, credentials.value(), guard, family)
         val model = vault.previewModel(input)
@@ -170,17 +175,19 @@ internal fun AppleProviderForm(
         if (!ready) return
         finishEditing()
         val draft = form
-        val input = draft.input(position, selected, credentials.value(), guard, family)
+        val removal = if (credentials.clearing) current?.takeIf { mayReuse } ?: return else null
+        val input = draft.input(position, selected, credentials.value(), guard, family, removal)
         val model = vault.previewModel(input)
         if (model == null) {
-            saveError = "请检查 HTTPS 地址和密钥，或重新打开设置。"
+            saveError = if (removal != null) vaultError else "请检查 HTTPS 地址和密钥，或重新打开设置。"
             return
         }
         saving = true
         scope.launch {
             try {
-                editor.checkProvider(model, family, references)
-                if (draft == form && input.replacementKey == credentials.value() && input.enableCostGuard == guard) {
+                editor.checkProvider(model, family, references, input.clearSavedKey)
+                if (draft == form && input.replacementKey == credentials.value() &&
+                    input.clearSavedKey == credentials.clearing && input.enableCostGuard == guard) {
                     val savedModel = vault.saveModel(
                         input, updateCostGuard = guard != initialGuard,
                         preserveSelection = preserveSelection || (index >= 0 && position == -1)
@@ -208,7 +215,7 @@ internal fun AppleProviderForm(
             baseUrlError = endpointError.takeIf { form.baseUrl.isNotBlank() },
             baseUrlChangedWithSavedKey = changedAddress && hasKey,
             idError = idError, modelMissing = modelMissing, testing = testing, testPassed = passed,
-            testFailure = failure, canTest = ready && form.enabled,
+            testFailure = failure, canTest = ready && form.enabled && !credentials.clearing,
             fetchingModels = fetching, remoteModelsFailure = fetchFailure, saving = saving,
             saveError = saveError, canSave = ready
         ),
@@ -236,7 +243,12 @@ internal fun AppleProviderForm(
         onSelectPresetForCreate = { startNew(it.newDraft(ids, family)) },
         onTestConnection = { if (chat) launchProbe(false) else confirmProbe = true },
         onFetchRemoteModels = { launchProbe(true) },
-        onSave = ::save,
+        onSave = {
+            if (credentials.clearing) {
+                finishEditing()
+                confirmRemoval = true
+            } else save()
+        },
         onBack = { exitRequested.value = true },
         onOpenKeyPage = { if (!onOpenKeyPage(it)) saveError = "无法打开密钥页面，请检查系统浏览器。" },
         trailing = {
@@ -289,9 +301,24 @@ internal fun AppleProviderForm(
             }
         },
         credentials = {
-            credentials.Fields(mayReuse, changedAddress && hasKey, !busy)
+            credentials.Fields(mayReuse, changedAddress && hasKey, !busy, form.requiresKey)
         }
     )
+    if (confirmRemoval && current != null) {
+        BiliConfirmDialog(
+            title = "清除已保存密钥？", message = saved.removalNotice(family, current, form.enabled),
+            confirmLabel = "清除并保存", destructive = true,
+            confirmModifier = Modifier.testTag("provider_confirm_clear_key"),
+            onConfirm = {
+                confirmRemoval = false
+                save()
+            },
+            onDismiss = {
+                confirmRemoval = false
+                credentials.markForRemoval(false)
+            }
+        )
+    }
     if (exitRequested.value) {
         LaunchedEffect(Unit) {
             if (saving || !dirty) {
