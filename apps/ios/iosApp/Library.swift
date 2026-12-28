@@ -384,7 +384,8 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
                 guard messages > 0 else { return }
                 func text(_ column: Int32) -> String { String(cString: sqlite3_column_text(statement, column)) }
                 rows.append(VideoConversation(clip: text(0), track: text(1), preview: text(2),
-                                              updated: sqlite3_column_double(statement, 3), messageCount: messages))
+                                              updated: sqlite3_column_double(statement, 3), messageCount: messages,
+                                              matchedQuery: nil))
             }
             return rows
         } catch {
