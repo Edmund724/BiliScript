@@ -9,7 +9,7 @@ import {
 import { animateFlip, captureFlipSnapshot } from "./flip-motion.js";
 
 const DRAG_HANDLE_SELECTOR = ".provider-row-drag-handle";
-const ROW_SELECTOR = ".search-provider-row";
+const ROW_SELECTOR = ".search-provider-row, .biliscript-fallback-model";
 const DRAG_THRESHOLD_PX = 4;
 const DRAGGING_CLASS = "search-provider-row-dragging";
 
@@ -45,7 +45,7 @@ function ensureLiveStatusNode(listNode: HTMLElement): HTMLElement | null {
   return node;
 }
 
-export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: ProviderRowDragOptions): void {
+export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: ProviderRowDragOptions): () => void {
   let session: DragSession | null = null;
   let boundDragDoc: Document | null = null;
   let boundDragWin: Window | null = null;
@@ -244,7 +244,7 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
     handle.focus({ preventScroll: true });
     const liveNode = ensureLiveStatusNode(listNode);
     if (liveNode) {
-      const name = row.querySelector(".provider-row-name")?.textContent?.trim() || "当前平台";
+      const name = row.querySelector(".provider-row-name, label")?.textContent?.trim() || "当前平台";
       liveNode.textContent = `${name}已移至第 ${nextIndex + 1} 位，共 ${rows.length} 位`;
     }
     commitOrder(recordIds());
@@ -252,4 +252,9 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
 
   listNode.addEventListener("pointerdown", onPointerDown);
   listNode.addEventListener("keydown", onHandleKeyDown);
+  return () => {
+    end(false);
+    listNode.removeEventListener("pointerdown", onPointerDown);
+    listNode.removeEventListener("keydown", onHandleKeyDown);
+  };
 }

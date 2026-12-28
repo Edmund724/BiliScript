@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { installSettingsPanelBus, type BusMessage, type BusResponder } from "../helpers/settings-panel-bus.js";
 import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
+import { SEARCH_HEALTH_KEY } from "../../apps/extension/src/search/search-health.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 type SentMessage = BusMessage;
@@ -198,6 +199,22 @@ describe("设置页搜索节：悬空链首提示行（spec §6.8）", () => {
 });
 
 describe("设置页搜索节：「智能」虚拟条目（spec §6.10 / §10 第 80 行）", () => {
+  it("智能模式显示冷却原因和恢复时间，手选平台时解除冷却提示", async () => {
+    const until = Date.now() + 60_000;
+    await chrome.storage.local.set({
+      [SEARCH_HEALTH_KEY]: { tavily: { failure: "rate-limit", cooldownUntil: until } }
+    });
+    const { host } = await mountPanel({
+      "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
+    });
+    await waitForSearchRows(host, 3);
+    const row = searchList(host).querySelector<HTMLElement>('[data-provider-id="search_tavily"]')!;
+    expect(row.textContent).toContain("已达限速");
+    expect(row.textContent).toContain(new Date(until).toLocaleTimeString());
+    row.querySelector<HTMLInputElement>(".search-provider-active-radio")!.click();
+    await waitForFast(() => expect(row.textContent).not.toContain("冷却至"));
+  });
+
   it("恒为列表首个子元素：记录行的行类 / 哨兵 id / 名字「智能」/ 副行说明 / 无把手 / 无编辑删除", async () => {
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
