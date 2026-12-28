@@ -79,6 +79,39 @@ class VideoCacheRenderingTest {
         }
     }
 
+    @Test fun ordinaryHistoryOnlyChangesOnConfirmationAndCanReturnToUnlimited() {
+        val options = options()
+        runDesktopComposeUiTest(width = 360, height = 780) {
+            val cache = Parts(128).apply { limit.set(50L * 1024 * 1024) }
+            val changes = mutableListOf<Int>()
+            var limit by mutableIntStateOf(0)
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, 130) {
+                    VideoCacheSettings(cache, false, options, historyLimit = { choices ->
+                        OrdinaryHistoryLimit(choices, limit) { changes += it; limit = it }
+                    }) { "$it B" }
+                }
+            }
+            val picker = onNodeWithTag("settings_chat_history")
+            picker.assertTextContains("普通对话保留上限").assertTextContains("不限").performClick()
+            onNodeWithText("20 条").performClick()
+            onNodeWithText("最多保留 20 条普通对话？").assertIsDisplayed()
+            onNodeWithText("下次保存普通对话时开始清理，保留当前和最近的普通对话。视频对话和书架内容不受影响。").assertIsDisplayed()
+            onNodeWithText("取消").performClick()
+            runOnIdle { assertTrue(changes.isEmpty()) }
+            picker.assertTextContains("不限").performClick()
+            onNodeWithText("50 条").performClick()
+            onNodeWithText("确认设置").performClick()
+            picker.assertTextContains("50 条").performClick()
+            onNodeWithText("不限").performClick()
+            onNodeWithText("确认设置").assertDoesNotExist()
+            picker.assertTextContains("不限")
+            runOnIdle { assertEquals(listOf(50, 0), changes) }
+            assertEquals(50L * 1024 * 1024, cache.limit.get())
+            assertFalse(cache.clearing.isCompleted)
+        }
+    }
+
     @Test fun failedLimitChangeRereadsThePreviousChoiceWithoutClearingData() {
         val options = options()
         runDesktopComposeUiTest(width = 390, height = 844) {

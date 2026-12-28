@@ -77,15 +77,11 @@ internal fun StorageAccountSettingsPanel(
 
             SettingsDivider()
 
-            SettingsPickerRow(
+            ChatHistoryLimitRow(
                 title = "历史会话保留上限",
-                options = settings.options.chatHistoryMaxCount.map { count ->
-                    SettingsOption(count, if (count == 0) "不限" else "$count 条")
-                },
+                options = settings.options.chatHistoryMaxCount,
                 selected = settings.chatHistoryMaxCount,
-                onSelect = onHistoryLimitChange,
-                testTag = "settings_chat_history",
-                searchKey = "storage.chatHistoryMax"
+                onSelect = onHistoryLimitChange
             )
 
             SettingsDivider()
@@ -110,6 +106,20 @@ internal fun VideoCacheLimitRow(
         enabled = enabled,
         testTag = "settings_video_cache_limit",
         searchKey = "storage.cacheMax"
+    )
+}
+
+@Composable
+internal fun ChatHistoryLimitRow(
+    title: String, options: List<Int>, selected: Int, onSelect: (Int) -> Unit
+) {
+    SettingsPickerRow(
+        title = title,
+        options = options.map { count -> SettingsOption(count, if (count == 0) "不限" else "$count 条") },
+        selected = selected,
+        onSelect = onSelect,
+        testTag = "settings_chat_history",
+        searchKey = "storage.chatHistoryMax"
     )
 }
 
