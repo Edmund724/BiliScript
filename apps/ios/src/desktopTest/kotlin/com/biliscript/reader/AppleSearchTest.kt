@@ -29,6 +29,7 @@ class AppleSearchTest {
         override fun readModels() = SavedModels(rows.saved.items, -1, emptyList(), search)
         override fun previewModel(input: ModelInput) = rows.previewModel(input)
         override fun saveModel(input: ModelInput) = rows.saveModel(input)
+        override fun setModelEnabled(providerId: String, enabled: Boolean) = rows.setModelEnabled(providerId, enabled)
         override fun selectModel(position: Int) = error("没有切换聊天模型")
         override fun selectChatChoice(providerId: String, model: String, thinkingLevel: String?) = error("不能切换聊天模型")
         override fun removeModel(position: Int) = error("没有删除操作")

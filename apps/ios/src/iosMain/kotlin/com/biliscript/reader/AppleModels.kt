@@ -118,26 +118,9 @@ internal fun ModelSettings(
         error?.let { Text(it, color = colors.danger) }
 
         pending?.let { position ->
-            val service = saved.items[position]
-            val cost = if (service.baseUrl.trimEnd('/') == "https://api.siliconflow.cn/v1" ||
-                service.presetId == SILICONFLOW_ASR_PRESET_ID) SILICONFLOW_ASR_PRESET_NOTE else "可能产生费用。"
-            BiliConfirmDialog(
-                title = "上传当前分 P 的音频？",
-                message = "音频将分段上传至 " + service.providerName + "（" + service.baseUrl + "）进行转写。" + cost,
-                confirmLabel = "确认上传并转写",
-                confirmModifier = Modifier.testTag("confirm-transcription"),
-                onDismiss = { pending = null },
-                onConfirm = {
-                    pending = null
-                    val fresh = vault.readModels()
-                    val requested = RecognitionSnapshot(service, saved.references)
-                    if (fresh == null || !requested.matches(RecognitionSnapshot(fresh.items.getOrNull(position), fresh.references)) ||
-                        (position != fresh.selected && !vault.selectModel(position))) {
-                        error = stale
-                    } else {
-                        onSaved(service)
-                    }
-                }
+            TranscriptionConsent(
+                saved, position, vault, onClose = { pending = null },
+                onConfirmed = onSaved, onStale = { error = stale }
             )
         }
     }

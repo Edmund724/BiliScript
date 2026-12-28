@@ -68,6 +68,7 @@ struct ModelProfiles: Codable, Equatable {
     var webSearchEnabled: Bool?
     var allowPaidSearchProviders: Bool?
     var chatThinkingLevel: String?
+    var automaticRecognition: Bool?
 
     var searchSnapshot: SearchSnapshot? {
         guard let webSearchEnabled else { return nil }
@@ -153,7 +154,7 @@ struct ModelProfiles: Codable, Equatable {
 
     func store(_ account: Account = .chat) -> Bool {
         let query = Self.query(account)
-        if items.isEmpty && account != .search {
+        if items.isEmpty && account != .search && chatThinkingLevel == nil && automaticRecognition != true {
             let status = SecItemDelete(query as CFDictionary)
             return status == errSecSuccess || status == errSecItemNotFound
         }

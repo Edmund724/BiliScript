@@ -51,7 +51,8 @@ private final class ModelStore: NSObject, SearchVault {
             search = nil
         }
         return SavedModels(items: loaded.items.map(\.model), selected: Int32(loaded.selected ?? -1),
-                           references: references, search: search, chatThinkingLevel: loaded.chatThinkingLevel)
+                           references: references, search: search, chatThinkingLevel: loaded.chatThinkingLevel,
+                           automaticRecognition: account == .transcription && loaded.automaticRecognition == true)
     }
 
     private func draft(_ input: ModelInput) -> ModelProfile? {
@@ -81,6 +82,7 @@ private final class ModelStore: NSObject, SearchVault {
         }
         let current = next.selected
         next.save(profile, at: input.position == -1 ? nil : Int(input.position))
+        if account == .transcription && next.automaticRecognition == true { next.selected = nil }
         if account == .search {
             next.selected = current
             if current == Int(input.position) && !profile.available {
@@ -94,8 +96,32 @@ private final class ModelStore: NSObject, SearchVault {
 
     func selectModel(position: Int32) -> Bool {
         let index = Int(position)
-        guard var next = loaded, next.items.indices.contains(index), next.items[index].available else { return false }
+        guard var next = loaded else { return false }
+        if account == .transcription && index == -1 {
+            next.automaticRecognition = true
+            next.selected = nil
+            return commit(next)
+        }
+        guard next.items.indices.contains(index), next.items[index].available else { return false }
+        next.automaticRecognition = nil
         next.selected = index
+        return commit(next)
+    }
+
+    func setModelEnabled(providerId: String, enabled: Bool) -> Bool {
+        guard var next = loaded,
+              let index = next.items.firstIndex(where: { $0.providerId == providerId }) else { return false }
+        next.items[index].enabled = enabled
+        guard !enabled || next.items[index].available else { return false }
+        if !enabled && next.selected == index {
+            next.selected = nil
+            if account == .search {
+                next.webSearchEnabled = false
+                next.allowPaidSearchProviders = false
+            }
+        } else if enabled && next.selected == nil && account == .chat {
+            next.selected = index
+        }
         return commit(next)
     }
 
