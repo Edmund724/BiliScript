@@ -14,6 +14,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -151,13 +155,33 @@ internal fun AccountStatusCardContent(
 }
 
 @Composable
-internal fun AccountLogoutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    BiliConfirmDialog(
-        title = "退出 B 站账号？",
-        message = "将清除本机加密存储中的 B 站登录凭据及隔离网页缓存，不影响伴读记录与设置。",
-        confirmLabel = "退出登录",
-        onConfirm = onConfirm,
-        onDismiss = onDismiss,
-        destructive = true
-    )
+internal fun rememberAccountLogout(account: AuthAccountState): AccountLogoutRequest {
+    val mid = (account as? AuthAccountState.Authenticated)?.mid
+    return remember(mid) { AccountLogoutRequest(mid) }
+}
+
+internal class AccountLogoutRequest(private val mid: Long?) {
+    var visible by mutableStateOf(false)
+        private set
+
+    fun request() {
+        if (mid != null) visible = true
+    }
+
+    @Composable
+    fun Dialog(current: () -> AuthAccountState, onConfirm: (Long) -> Unit) {
+        if (!visible || mid == null) return
+        BiliConfirmDialog(
+            title = "退出 B 站账号？",
+            message = "将清除本机加密存储中的 B 站登录凭据及隔离网页缓存，不影响伴读记录与设置。",
+            confirmLabel = "退出登录",
+            onConfirm = {
+                val confirmed = visible && (current() as? AuthAccountState.Authenticated)?.mid == mid
+                visible = false
+                if (confirmed) onConfirm(mid)
+            },
+            onDismiss = { visible = false },
+            destructive = true
+        )
+    }
 }

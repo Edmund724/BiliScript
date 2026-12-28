@@ -71,7 +71,7 @@ internal fun AppleBiliProfile(
     var page by rememberSaveable { mutableStateOf<LibraryPage?>(null) }
     var official by remember(page, state) { mutableStateOf(false) }
     var login by remember { mutableStateOf(false) }
-    var confirmLogout by remember((state as? AuthAccountState.Authenticated)?.mid) { mutableStateOf(false) }
+    val logout = rememberAccountLogout(state)
     LaunchedEffect(navigation.showHistory) {
         if (navigation.showHistory) {
             navigation.showHistory = false
@@ -98,7 +98,7 @@ internal fun AppleBiliProfile(
             onOpenWatchLater = { page = LibraryPage.LATER },
             onOpenSettings = onSettings,
             onOpenModels = onModels,
-            onRequestLogout = { confirmLogout = true }
+            onRequestLogout = logout::request
         )
     } else if (official && state == AuthAccountState.Anonymous) {
         AppleBiliLibrary(
@@ -112,7 +112,7 @@ internal fun AppleBiliProfile(
         val host = remember { appleLibraryHost() }
         val current = account.library
         val back = { page = null }
-        AppleBack(!confirmLogout && account.notice == null, back)
+        AppleBack(!logout.visible && account.notice == null, back)
         val openWeb = { official = true }
         CompositionLocalProvider(LocalLibraryHost provides host) {
             key((state as? AuthAccountState.Authenticated)?.mid) {
@@ -138,12 +138,7 @@ internal fun AppleBiliProfile(
             }
         }
     }
-    if (confirmLogout && state is AuthAccountState.Authenticated) {
-        AccountLogoutDialog(
-            onConfirm = { confirmLogout = false; account.logout() },
-            onDismiss = { confirmLogout = false }
-        )
-    }
+    logout.Dialog(current = { account.state }) { account.logout() }
     account.notice?.let { message ->
         val loggedIn = state is AuthAccountState.Authenticated
         BiliConfirmDialog(

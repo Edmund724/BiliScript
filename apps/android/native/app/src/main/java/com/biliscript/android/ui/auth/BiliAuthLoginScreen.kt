@@ -59,6 +59,7 @@ import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.mobile.me.BiliLoginPage
 import com.biliscript.mobile.me.ManualCookieDialog
 import com.biliscript.mobile.me.QrLoginUiState
+import com.biliscript.mobile.me.rememberAccountLogout
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliSecondaryButton
@@ -98,7 +99,7 @@ internal fun BiliAuthLoginScreen(
     var manualRefreshToken by remember { mutableStateOf("") }
     var manualSubmitting by remember { mutableStateOf(false) }
     var manualError by remember { mutableStateOf<String?>(null) }
-    var showLogoutConfirm by remember { mutableStateOf(false) }
+    val logout = rememberAccountLogout(accountState)
     var qrReloadToken by remember { mutableIntStateOf(0) }
     val resumePoll = remember { Channel<Unit>(Channel.CONFLATED) }
     var launchedSession by remember { mutableStateOf<QrGenerateResult?>(null) }
@@ -286,7 +287,7 @@ internal fun BiliAuthLoginScreen(
             manualError = null
             showManualDialog = true
         },
-        onRequestLogout = { showLogoutConfirm = true }
+        onRequestLogout = logout::request
     )
 
     if (showManualDialog) {
@@ -331,7 +332,7 @@ internal fun BiliAuthLoginScreen(
         )
     }
 
-    LogoutConfirmation(authManager, showLogoutConfirm) { showLogoutConfirm = false }
+    LogoutConfirmation(authManager, logout)
 }
 
 @Composable

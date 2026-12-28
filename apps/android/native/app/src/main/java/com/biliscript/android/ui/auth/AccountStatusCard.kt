@@ -8,16 +8,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.clearAuthWebDataIntent
-import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.home.rememberBiliCoverBitmap
-import com.biliscript.mobile.me.AccountLogoutDialog
+import com.biliscript.mobile.me.AccountLogoutRequest
+import com.biliscript.mobile.me.AuthAccountState
+import com.biliscript.mobile.me.rememberAccountLogout
 
 @Composable
 internal fun AccountStatusCard(
@@ -27,7 +25,7 @@ internal fun AccountStatusCard(
     authManager: BiliAuthManager = store.authManager
 ) {
     val accountState by store.accountState.collectAsState()
-    var showLogoutConfirm by remember { mutableStateOf(false) }
+    val logout = rememberAccountLogout(accountState)
 
     LaunchedEffect(authManager) {
         authManager.initialize()
@@ -37,14 +35,14 @@ internal fun AccountStatusCard(
         accountState = accountState,
         compact = compact,
         onOpenAuthLogin = onOpenAuthLogin,
-        onRequestLogout = { showLogoutConfirm = true }
+        onRequestLogout = logout::request
     )
 
-    LogoutConfirmation(authManager, showLogoutConfirm) { showLogoutConfirm = false }
+    LogoutConfirmation(authManager, logout)
 }
 
 @Composable
-internal fun LogoutConfirmation(authManager: BiliAuthManager, visible: Boolean, onDismiss: () -> Unit) {
+internal fun LogoutConfirmation(authManager: BiliAuthManager, logout: AccountLogoutRequest) {
     val context = LocalContext.current
     fun reportIncompleteCleanup() {
         Toast.makeText(context, "已退出账号，网页数据未确认清除。请在官方网页登录页选择“退出并清除”。", Toast.LENGTH_LONG).show()
@@ -52,15 +50,9 @@ internal fun LogoutConfirmation(authManager: BiliAuthManager, visible: Boolean, 
     val clearWebLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode != Activity.RESULT_OK) reportIncompleteCleanup()
     }
-    if (visible) {
-        AccountLogoutDialog(
-            onConfirm = {
-                onDismiss()
-                authManager.logout { clearWebLauncher.launch(clearAuthWebDataIntent(context)) }
-                    .onFailure { reportIncompleteCleanup() }
-            },
-            onDismiss = onDismiss
-        )
+    logout.Dialog(current = { authManager.accountState.value }) { mid ->
+        authManager.logout(expectedMid = mid) { clearWebLauncher.launch(clearAuthWebDataIntent(context)) }
+            .onFailure { reportIncompleteCleanup() }
     }
 }
 

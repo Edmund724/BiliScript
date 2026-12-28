@@ -15,6 +15,7 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.LogoutConfirmation
 import com.biliscript.android.ui.home.rememberBiliCoverBitmap
 import com.biliscript.mobile.me.MeTabContent
+import com.biliscript.mobile.me.rememberAccountLogout
 import kotlinx.coroutines.launch
 
 @Composable
@@ -30,7 +31,7 @@ internal fun MeTabScreen(
 ) {
     val scope = rememberCoroutineScope()
     val accountState by store.accountState.collectAsState()
-    var showLogoutConfirm by remember { mutableStateOf(false) }
+    val logout = rememberAccountLogout(accountState)
     var refreshingAccount by remember { mutableStateOf(false) }
 
     LaunchedEffect(authManager) {
@@ -57,9 +58,9 @@ internal fun MeTabScreen(
         onOpenFavorites = onOpenFavorites,
         onOpenWatchLater = onOpenWatchLater,
         onOpenSettings = onOpenSettings,
-        onRequestLogout = { showLogoutConfirm = true },
+        onRequestLogout = logout::request,
         modifier = modifier
     )
 
-    LogoutConfirmation(authManager, showLogoutConfirm) { showLogoutConfirm = false }
+    LogoutConfirmation(authManager, logout)
 }
