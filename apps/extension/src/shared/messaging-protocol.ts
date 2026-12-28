@@ -1423,6 +1423,7 @@ export type OffscreenChatMessage = Pick<
 > & {
   action: "chat";
   supportsSteering?: boolean;
+  biliVideos?: string[];
   browserScope?: BrowserScope;
   providerId?: string;
   model?: string;

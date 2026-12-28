@@ -144,7 +144,7 @@ function parseAsrRuntimeConfigResponse(
   };
 }
 
-async function requestAsrRuntimeConfig(timeoutMs = 5000): Promise<AsrRuntimeConfig> {
+export async function requestAsrRuntimeConfig(timeoutMs = 5000): Promise<AsrRuntimeConfig> {
   const rawResponse: unknown = await withTimeout(
     chrome.runtime.sendMessage({ type: "get-asr-runtime-config" }),
     timeoutMs,
@@ -225,10 +225,10 @@ export function createAsrProbeHandler(deps: CreateAsrDecodeHandlerDeps) {
   });
 }
 
-export function createAsrDecodeHandler(deps: CreateAsrDecodeHandlerDeps) {
+export function createAsrDecodeHandler(deps: CreateAsrDecodeHandlerDeps, config?: AsrRuntimeConfig) {
   return createAsrDecodeSession({
     ...deps,
-    loadRuntimeConfig: requestAsrRuntimeConfig,
+    loadRuntimeConfig: config ? async () => config : requestAsrRuntimeConfig,
     checkPermissions: checkAsrProviderPermissions,
     resolveAdapter: getAsrAdapter,
     openAudioSource,

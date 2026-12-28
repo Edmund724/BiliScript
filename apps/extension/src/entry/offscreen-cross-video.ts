@@ -1,6 +1,8 @@
 import { createRuntimeAgentBridgeHostClient } from "../agent-bridge/host-client.js";
 import { createReadBiliCollectionsToolDescriptor } from "../ai/bili-collections-tool.js";
-import { createCrossVideoToolRuntime, type CrossVideoToolRuntime } from "../ai/cross-video-tools.js";
+import { createCrossVideoToolRuntime } from "../ai/cross-video-tools.js";
+import type { OffscreenCrossVideoTools } from "./offscreen-chat-port.js";
+import { prepareLinkedBiliVideos, type LinkedVideoTranscriber } from "./offscreen-linked-video.js";
 import { createOpenVideoToolDescriptor } from "../ai/open-video-tool.js";
 import type { AiProvider } from "@biliscript/core/ai/types";
 import { bgFetchJson } from "../bilibili/bg-transport.js";
@@ -12,12 +14,26 @@ import { defaultSubtitleIdbStore } from "../subtitle/idb-store.js";
 
 let tempTabReqSeq = 0;
 
-export function buildOffscreenCrossVideoRuntime(input: {
+export async function buildOffscreenCrossVideoRuntime(input: {
   msg: OffscreenChatMessage;
   provider: AiProvider;
-  signal?: AbortSignal;
-}): CrossVideoToolRuntime {
+  signal: AbortSignal;
+  onNotice: (text: string) => void;
+  transcribe: LinkedVideoTranscriber;
+}): Promise<OffscreenCrossVideoTools> {
   const ctx = input.msg.context;
+  const inputs = input.msg.biliVideos ?? [];
+  const linked = {
+    inputs,
+    context: ctx,
+    onNotice: input.onNotice,
+    signal: input.signal,
+    transport: bgFetchJson,
+    transcribe: input.transcribe
+  };
+  if (ctx?.isVideoContext === false) {
+    return { descriptors: [], ...await prepareLinkedBiliVideos(linked) };
+  }
   const site = normalizeSiteId(ctx?.site ?? (ctx?.url ? detectSiteFromUrl(ctx.url) : undefined));
   const rawPage = (ctx as { pageIndex?: unknown; page?: unknown } | undefined)?.pageIndex
     ?? (ctx as { page?: unknown } | undefined)?.page;
@@ -43,7 +59,7 @@ export function buildOffscreenCrossVideoRuntime(input: {
     hostClient,
     provider: input.provider,
     subtitleSegmentationStrategy: readSegmentationStrategy,
-    ...(input.signal ? { signal: input.signal } : {}),
+    signal: input.signal,
     currentSite: site,
     ...(ctx?.bvid ? { currentBvid: ctx.bvid } : {}),
     ...(ctx?.cid ? { currentCid: ctx.cid } : {}),
@@ -120,6 +136,7 @@ export function buildOffscreenCrossVideoRuntime(input: {
         }
       })
     ],
-    readTranscriptRange: crossVideo.readTranscriptRange
+    readTranscriptRange: crossVideo.readTranscriptRange,
+    ...(inputs.length ? await prepareLinkedBiliVideos({ ...linked, fallback: crossVideo.readTranscriptRange }) : {})
   };
 }
