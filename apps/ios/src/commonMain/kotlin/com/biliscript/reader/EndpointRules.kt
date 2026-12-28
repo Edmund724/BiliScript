@@ -69,6 +69,13 @@ internal fun ChatModel.requestHeaders(
         ModelRequest.GENERATE -> method == "POST" && isGenerationUrl(url)
         ModelRequest.LIST -> method == "GET" && isModelsUrl(url, approvedListUrl)
     })
+    if (presetId == INDEX_TRANSLATE_ID || providerId == INDEX_TRANSLATE_ID) {
+        require(forSubtitles && operation == ModelRequest.GENERATE && protocol == "openai")
+        require(url == "$INDEX_TRANSLATE_ORIGIN/v1/chat/completions" && apiKey.isEmpty() && !requiresKey)
+        val fields = incoming.forward(setOf("accept", "content-type", "origin", "user-agent"))
+        require(fields["origin"] == INDEX_TRANSLATE_ORIGIN && fields["user-agent"] == "Index-Translate-Client/1.0")
+        return fields
+    }
     val result = incoming.forward(serviceHeaders)
     val header = when {
         protocol == "gemini" -> "x-goog-api-key"

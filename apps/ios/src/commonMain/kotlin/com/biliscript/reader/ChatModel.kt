@@ -13,7 +13,9 @@ class ChatModel(
         this(baseUrl, name, apiKey, enableCostGuard, "ios-model", name, "custom", "openai",
             listOfNotNull(name.takeIf { it.isNotBlank() }), true, true)
 
-    internal val translationProfile = TranslationProfile()
+    internal val translationProfile by lazy { TranslationProfile(this) }
+    internal var forSubtitles = false
+        private set
     internal val modelsUrl get() = modelListUrl()
     internal val credentialRef = if (apiKey.isEmpty()) "" else Uuid.random().toString()
     internal var search = SearchSnapshot.off
@@ -34,11 +36,16 @@ class ChatModel(
         it.menuProviders = providers
     }
 
+    internal fun subtitleModel(model: String) = ChatModel(
+        baseUrl, model, apiKey, enableCostGuard, providerId, providerName, presetId, protocol,
+        listOf(model), enabled, requiresKey
+    ).also { it.forSubtitles = true }
+
     internal fun sameAuthority(current: ChatModel) =
         baseUrl == current.baseUrl && apiKey == current.apiKey &&
             enableCostGuard == current.enableCostGuard && providerId == current.providerId &&
             presetId == current.presetId && protocol == current.protocol && enabled == current.enabled &&
-            requiresKey == current.requiresKey
+            requiresKey == current.requiresKey && forSubtitles == current.forSubtitles
 
     internal fun sameService(current: ChatModel?) = current != null && sameAuthority(current) &&
         name == current.name && models == current.models && supportsTimestamps == current.supportsTimestamps

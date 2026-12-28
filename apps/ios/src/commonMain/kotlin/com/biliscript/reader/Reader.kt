@@ -103,11 +103,10 @@ internal class CostPrompt(val message: String) {
     val decision = CompletableDeferred<Boolean>()
 }
 
-internal class TranslationProfile
-
 internal data class TranslationTargets(val default: String, val options: Map<String, String>)
 
 internal interface Reader {
+    val translations: TranslationStore? get() = null
     val translationProfile: TranslationProfile?
     suspend fun translationTargets(track: Transcript): TranslationTargets
     suspend fun translate(track: Transcript, target: String, progress: (Int) -> Unit): List<String>?
