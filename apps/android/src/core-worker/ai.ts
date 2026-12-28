@@ -140,6 +140,7 @@ export async function generate(
   if (active) throw new Error("当前生成任务尚未结束，请等待或停止后重试。");
   const { clipKey, requestId } = task;
   const { provider, searchProviders } = config;
+  diagnostic("stage", "model");
   describeProvider(provider);
   const settings = { ...DEFAULT_SETTINGS, ...config.settings };
   const overview = resolveOverviewConfigFromSettings(settings);

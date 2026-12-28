@@ -45,6 +45,7 @@ private const val ANONYMOUS_PATH = "/bfs/ai_subtitle/prod/461041234567890abcdef1
 
 internal class PublicVideoServer {
     var anonymousResponse = """{"code":0,"data":{}}"""
+    var rejectChinese = false
     val chineseReads = AtomicInteger()
     val translationReads = AtomicInteger()
     val unexpectedReads = AtomicInteger()
@@ -72,7 +73,7 @@ internal class PublicVideoServer {
             }
             "/zh" -> {
                 chineseReads.incrementAndGet()
-                json("""{"body":[{"from":0,"to":50,"content":"公开字幕"}]}""")
+                if (rejectChinese) reply(503) else json("""{"body":[{"from":0,"to":50,"content":"公开字幕"}]}""")
             }
             "/en" -> json("""{"body":[{"from":0,"to":50,"content":"Public captions"}]}""")
             else -> reply(404)
@@ -527,6 +528,19 @@ class ReaderHostTest {
         open("cheese:ss3")
         assertTrue(server.referrers["/pugv/view/web/season"] == "$root/cheese/play/ss3")
         assertTrue(server.referrers["/x/player/wbi/v2"] == "$root/cheese/play/ep7")
+    }
+
+    @Test
+    fun subtitleTrackFallbackRecordsOneRecoveryWithoutVideoDetails() = exercise {
+        server.rejectChinese = true
+        val clip = open(VIDEO).clip()
+        assertEquals("ready", clip.getString("subtitleFetchState"))
+        assertEquals("12", clip.getString("selectedSubtitleId"))
+        val entry = storage.feedback.snapshot().records.single()
+        assertTrue(entry.contains("字幕获取 · 已恢复"))
+        assertTrue(entry.contains("字幕正文 · HTTP 503 · 重试 1 次"))
+        assertFalse(entry.contains("private"))
+        assertFalse(entry.contains(VIDEO))
     }
 
     @Test

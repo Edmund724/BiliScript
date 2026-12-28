@@ -212,6 +212,7 @@ export interface PreferredNativeSubtitleRequestCore<
   fetchBodyForUrl: (url: string, track: TTrack) => Promise<TBody[]>;
   checkActive?: () => void;
   onCacheSaveFailed?: () => void;
+  onRetry?: (error: unknown) => void;
   log?: SubtitleBodyLog;
 }
 
@@ -241,6 +242,7 @@ export async function loadPreferredNativeSubtitleCore<
   fetchBodyForUrl,
   checkActive,
   onCacheSaveFailed,
+  onRetry,
   log
 }: PreferredNativeSubtitleRequestCore<TBody, TTrack>): Promise<
   LoadedNativeSubtitle<TBody, TTrack> | null
@@ -257,6 +259,7 @@ export async function loadPreferredNativeSubtitleCore<
 
   let lastError: unknown = null;
   for (const track of candidates) {
+    if (lastError) onRetry?.(lastError);
     try {
       const target = resolveTrackTarget(track);
       const trackSite = track.site ?? site;

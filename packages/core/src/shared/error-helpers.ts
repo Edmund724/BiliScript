@@ -111,7 +111,7 @@ export function isRetryableNetworkError(error: unknown): boolean {
   );
 }
 
-export async function retryAsync<T>(task: () => Promise<T>, retries = 1, delayMs = 180): Promise<T> {
+export async function retryAsync<T>(task: () => Promise<T>, retries = 1, delayMs = 180, onRetry?: (error: unknown) => void): Promise<T> {
   let lastError: unknown = null;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
@@ -133,6 +133,7 @@ export async function retryAsync<T>(task: () => Promise<T>, retries = 1, delayMs
         code: err?.code
       });
       await sleep(backoffDelay);
+      onRetry?.(error);
     }
   }
   throw lastError || new Error("Unknown retry error");

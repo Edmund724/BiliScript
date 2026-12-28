@@ -25,6 +25,7 @@ export type { AsrChunkQueuedMeta, AsrChunkRecord, AsrChunkStreamEvent };
 
 export interface AsrPortSessionResult extends AsrFailureFields {
   retries?: number;
+  retryCode?: AsrFailureKind | number;
   results: AsrChunkRecord[];
   totalChunks: number;
   skippedSegments: number;
@@ -182,6 +183,7 @@ export function runAsrPortSession(
             finish(resolve, {
               results,
               ...(msg.retries && { retries: msg.retries }),
+              ...(msg.retryCode && { retryCode: msg.retryCode }),
               totalChunks: msg.totalChunks || results.length,
               skippedSegments: msg.skippedSegments,
               failedChunks: msg.failedChunks,

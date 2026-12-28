@@ -154,7 +154,7 @@ describe("fetcher 多形态 B 站路由支持（av / bangumi / cheese / medialis
       cid: "60002",
       aid: "50002",
       epId: "30002"
-    });
+    }, expect.any(Function));
   });
 
   it("/cheese/play/ep<id> 试看课时：透传 epId，不把试看字幕写入 (cheese~epId, cid) 缓存槽", async () => {

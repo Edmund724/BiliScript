@@ -360,12 +360,12 @@ export function bindAboutSettings(
       const response = await sendRuntimeMessage({ type: "check-update" });
       if (disposed) return;
       const evaluated = resolveCheckUpdateResponse(response, resolveExtensionVersion());
-      if (!evaluated.ok) trackDiagnostic("update").finish("failed", evaluated.statusCode ?? evaluated.reason);
+      if (!evaluated.ok) trackDiagnostic("update", "release").finish("failed", evaluated.statusCode ?? evaluated.reason);
       renderUpdateResult(elements.aboutUpdateFeedback, evaluated);
       setCheckBusy(false, evaluated.ok ? "检查更新" : "重新检查");
     } catch {
       if (disposed) return;
-      trackDiagnostic("update").finish("failed", "network");
+      trackDiagnostic("update", "release").finish("failed", "network");
       renderUpdateResult(elements.aboutUpdateFeedback, {
         ok: false,
         reason: "network",

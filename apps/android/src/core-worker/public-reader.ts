@@ -1,6 +1,7 @@
 import { prepareAsrTrack } from "@biliscript/core/asr/spacing";
 import { createTranslationStore } from "./translation";
 import { createHistory } from "./history";
+import { diagnostic, taskFailure } from "./diagnostics";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { buildBiliJsonRequest, type JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
@@ -174,7 +175,7 @@ function videoTransport(http: AndroidHttpPort, referrer: string): JsonTransport 
     const response = await http.request({ ...buildBiliJsonRequest(url), ...options, referrer });
     if (response.ok) return response.json();
     await response.cancel();
-    throw new Error(`B 站请求失败，HTTP ${response.status}`);
+    throw Object.assign(new Error(`B 站请求失败，HTTP ${response.status}`), { status: response.status });
   };
 }
 
@@ -225,10 +226,15 @@ export function createPublicReader(
     if (!tracks) throw new Error("未能获取字幕列表，请重新打开视频。");
     const candidates = trackId === undefined ? tracks : tracks.filter(track => track.id === trackId);
     if (trackId !== undefined && !candidates.length) throw new Error("字幕轨道不存在，请重新选择。");
-    return loadNativeSubtitles(storage, source, candidates);
+    diagnostic("stage", "body");
+    return loadNativeSubtitles(storage, source, candidates).catch(error => {
+      taskFailure(error);
+      throw error;
+    });
   }
 
   async function readVideo(input: string) {
+    diagnostic("stage", "metadata");
     const parsed = await resolveInput(http, input.trim());
     if (!parsed.ok) throw new Error("无法识别视频，请检查 B 站链接或视频编号。");
     const { target } = parsed;
@@ -244,6 +250,7 @@ export function createPublicReader(
     const url = buildCanonicalVideoUrl(storageBvid, pageIndex, "bilibili");
     const transport = videoTransport(http, url);
     const clipKey = buildBilingualVideoKey("bilibili", storageBvid, cid);
+    diagnostic("stage", "tracks");
     const { bundle, failed, blocker, asrEligible } = await inspectSubtitles({ clipKey, unit, transport }, signWbiUrl);
     const tracks = bundle?.tracks ?? null;
     const clip: AiContext = {

@@ -374,6 +374,8 @@ export type AsrChunkResultMessage = {
 };
 export interface AsrDoneMessage extends AsrFailureFields {
   type: typeof ASR_MSG_DONE;
+  retryCode?: AsrFailureKind | number;
+  retries?: number;
   totalChunks: number;
   skippedSegments: number;
   failedChunks: number;
@@ -381,6 +383,7 @@ export interface AsrDoneMessage extends AsrFailureFields {
 }
 export type AsrErrorMessage = {
   type: typeof ASR_MSG_ERROR;
+  retries?: number;
   error: string;
   code?: string;
   reason?: string;
@@ -447,6 +450,10 @@ export function parseAsrPortMessage(raw: unknown): AsrPortMessage | null {
       const retryChunks = raw.skippedSegments === 0 ? parseAsrRetryChunks(raw.retryChunks) : null;
       return {
         type: ASR_MSG_DONE,
+        ...(isAsrFailureKind(raw.retryCode) ||
+          (typeof raw.retryCode === "number" && Number.isInteger(raw.retryCode) && raw.retryCode >= 100 && raw.retryCode < 600)
+          ? { retryCode: raw.retryCode } : {}),
+        ...(typeof raw.retries === "number" && Number.isSafeInteger(raw.retries) && raw.retries > 0 ? { retries: raw.retries } : {}),
         totalChunks: Number(raw.totalChunks) || 0,
         skippedSegments: Number(raw.skippedSegments) || 0,
         failedChunks: Number(raw.failedChunks) || 0,
@@ -457,6 +464,7 @@ export function parseAsrPortMessage(raw: unknown): AsrPortMessage | null {
     case ASR_MSG_ERROR:
       return {
         type: ASR_MSG_ERROR,
+        ...(typeof raw.retries === "number" && Number.isSafeInteger(raw.retries) && raw.retries > 0 ? { retries: raw.retries } : {}),
         error: typeof raw.error === "string" && raw.error ? raw.error : "音频转写失败",
         ...(typeof raw.code === "string" && raw.code ? { code: raw.code } : {}),
         ...(typeof raw.reason === "string" && raw.reason ? { reason: raw.reason } : {}),

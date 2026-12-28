@@ -19,7 +19,7 @@ import type { OverviewAiSections } from "@biliscript/core/shared/overview-sectio
 import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { offscreenProviderHttp } from "../core/provider-http-offscreen.js";
 import { createAiArtifactFamily } from "../subtitle/ai-artifact-cache.js";
-import { createTurnCompletion } from "./rate-limit-fallback.js";
+import { createTurnCompletion, type TurnDiagnostics } from "./rate-limit-fallback.js";
 import {
   buildAnalysisFinalCacheKey,
   isOverviewShape,
@@ -106,12 +106,12 @@ export function loadCachedOverviewAnalysis(
 
 export function runOverviewAnalysis(
   args: RunOverviewAnalysisArgs,
-  deps?: RunOverviewAnalysisDeps
+  deps?: RunOverviewAnalysisDeps & TurnDiagnostics
 ): Promise<OverviewAnalysis> {
   const baseCache = deps?.cache ?? extensionOverviewArtifactCache;
   return coreRunOverviewAnalysis(args, {
     ...deps,
-    chatCompletion: deps?.chatCompletion ?? createTurnCompletion(args.provider, deps?.onProgress, undefined, deps?.onRetry),
+    chatCompletion: deps?.chatCompletion ?? createTurnCompletion(args.provider, deps?.onProgress, undefined, deps?.onRetry, deps?.onProvider),
     http: deps?.http ?? offscreenProviderHttp,
     cache: createOverviewCachePort(args.deep === true, baseCache)
   });

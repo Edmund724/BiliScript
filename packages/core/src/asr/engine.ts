@@ -68,6 +68,7 @@ export type TranscribeFn = (
 ) => Promise<AsrTranscribeResult>;
 
 export interface TranscribeChunkOptions {
+  onRetry?: (error: unknown) => void;
   chunk: TranscribeChunk;
   transcribe: TranscribeFn;
   onProgress?: (text: string) => void;
@@ -89,6 +90,7 @@ export interface RateLimitDowngradeEvent {
 }
 
 export interface TranscriptionEngineOptions {
+  onRetry?: (error: unknown) => void;
   transcribe: TranscribeFn;
   isAborted?: () => boolean;
   onChunkResult?: (chunk: TranscribeChunk, result: AsrTranscribeResult & { durationSec: number }) => void;
@@ -158,6 +160,7 @@ export async function transcribeChunk({
   chunk,
   transcribe,
   onProgress,
+  onRetry,
   retries = DEFAULT_RETRIES,
   retryDelayMs = DEFAULT_RETRY_DELAY_MS
 }: TranscribeChunkOptions): Promise<AsrTranscribeResult & { durationSec: number }> {
@@ -168,7 +171,7 @@ export async function transcribeChunk({
     transcribe(chunk, {
       onProgress: () => onProgress?.(`语音识别中 ${chunk.index + 1} 片…`)
     });
-  const result = await retryAsync(task, retries, retryDelayMs);
+  const result = await retryAsync(task, retries, retryDelayMs, onRetry);
   return { ...result, durationSec: chunk.durationSec };
 }
 
@@ -177,6 +180,7 @@ export function createTranscriptionEngine({
   isAborted,
   onChunkResult,
   onChunkError,
+  onRetry,
   onProgress,
   concurrency = ASR_CONCURRENCY,
   maxPendingChunks = ASR_MAX_PENDING_CHUNKS,
@@ -332,6 +336,7 @@ export function createTranscriptionEngine({
           }
         }
       }
+      if (attempt > 0) onRetry?.(lastError);
       try {
         const result = await transcribe(chunk, {
           onProgress: () => onProgress?.(`语音识别中 ${chunk.index + 1} 片…`)
@@ -386,7 +391,7 @@ export function createTranscriptionEngine({
     try {
       const result = activeAdaptiveRateLimit
         ? await executeWithAdaptiveBackoff(chunk)
-        : await transcribeChunk({ chunk, transcribe, retries: activeRetries, retryDelayMs });
+        : await transcribeChunk({ chunk, transcribe, retries: activeRetries, retryDelayMs, ...(onRetry ? { onRetry } : {}) });
       completedChunks += 1;
       onProgress?.(`语音识别已完成 ${completedChunks} 片…`);
       deliver(chunk, result);

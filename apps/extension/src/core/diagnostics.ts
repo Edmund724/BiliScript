@@ -58,8 +58,8 @@ async function updateLog(change: Change): Promise<DiagnosticSnapshot & { expires
           if (change !== "enable") {
             store.clear();
             state.bytes = 0;
-            state.clearedAt = now;
           }
+          if (change !== "enable" || !state.enabled) state.clearedAt = now;
           if (change !== "clear") state.enabled = change === "enable";
           store.put(state, "state");
           changed = true;

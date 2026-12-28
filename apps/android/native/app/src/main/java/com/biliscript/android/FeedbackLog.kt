@@ -109,6 +109,8 @@ internal class FeedbackLog(private val assets: AssetManager, open: () -> SQLiteD
                         add(Instant.ofEpochMilli(event.getLong("at")).toString())
                         add(features.getString(event.getString("feature")))
                         add(outcomes.getString(event.getString("outcome")))
+                        policy.getJSONObject("stages").optString(event.optString("stage"))
+                            .takeIf(String::isNotEmpty)?.let { add(it) }
                         add(description(event.getString("code")))
                         val retries = event.getInt("retries")
                         if (retries > 0) add("重试 ${retries} 次")
@@ -142,22 +144,31 @@ internal class FeedbackLog(private val assets: AssetManager, open: () -> SQLiteD
     }
 
     inner class Task internal constructor(private val feature: String) {
+        private var stage: String? = null
+        private var retryStage: String? = null
         private var code = "unknown"
         private var retries = 0
         private var provider: String? = null
         private var model: String? = null
         private var partial = false
         private var ignored = false
+        private var finished = false
+
+        fun nextConnection() = Task(feature).also {
+            it.stage = stage
+            it.provider = provider
+            it.model = model
+        }
 
         fun identify(preset: String, url: String, selected: String) {
             val item = catalog.optJSONObject(preset)
             val alternatives = item?.optJSONArray("alternateUrls")
             val base = url.trimEnd('/')
-            val known = item != null && (base.isNotBlank() || preset == "tts-sambert" && url.isEmpty()) && (
+            val known = item != null && (base.isNotBlank() || url.isEmpty()) && (
                 item.optString("baseUrl") == base ||
                     alternatives != null && (0 until alternatives.length()).any { alternatives.optString(it) == base }
                 )
-            provider = if (known) item?.getString("name") else "自定义"
+            provider = if (known) item.getString("name") else "自定义"
             val models = item?.optJSONArray("models")
             model = when {
                 !known || selected.isBlank() -> null
@@ -173,6 +184,7 @@ internal class FeedbackLog(private val assets: AssetManager, open: () -> SQLiteD
         }
 
         fun retry(value: String) {
+            retryStage = stage
             retries++
             reason(value)
         }
@@ -182,7 +194,8 @@ internal class FeedbackLog(private val assets: AssetManager, open: () -> SQLiteD
         }
 
         suspend fun finish(failed: Boolean) {
-            if (ignored || (!failed && !partial && retries == 0)) return
+            if (finished || ignored || (!failed && !partial && retries == 0)) return
+            finished = true
             val outcome = when {
                 failed -> "failed"
                 partial -> "partial"
@@ -195,6 +208,7 @@ internal class FeedbackLog(private val assets: AssetManager, open: () -> SQLiteD
                         if (!enabled()) return@transaction
                         val now = System.currentTimeMillis()
                         val value = JSONObject().put("at", now).put("feature", feature)
+                            .put("stage", if (outcome == "recovered") retryStage else stage)
                             .put("outcome", outcome).put("code", code).put("retries", retries)
                             .put("provider", provider).put("model", model).toString().toByteArray()
                         execSQL("INSERT INTO diagnostics (at, value) VALUES (?, ?)", arrayOf(now, value))
@@ -211,6 +225,7 @@ internal class FeedbackLog(private val assets: AssetManager, open: () -> SQLiteD
 
         fun signal(type: String, value: String) {
             when (type) {
+                "stage" -> stage = value.takeIf { policy.getJSONObject("stages").has(it) }
                 "retry" -> retry(value)
                 "failure" -> reason(value)
                 "partial" -> partial = true
@@ -220,11 +235,11 @@ internal class FeedbackLog(private val assets: AssetManager, open: () -> SQLiteD
     }
 }
 
-internal fun QuickJs.bindDiagnostics(current: () -> FeedbackLog.Task) {
+internal fun QuickJs.bindDiagnostics(current: () -> FeedbackLog.Task?) {
     function("__diagnostic") { args ->
-        current().signal(args[0] as String, args[1] as String)
+        current()?.signal(args[0] as String, args[1] as String)
     }
     function("__diagnosticProvider") { args ->
-        current().identify(args[0] as String, args[1] as String, args[2] as String)
+        current()?.identify(args[0] as String, args[1] as String, args[2] as String)
     }
 }

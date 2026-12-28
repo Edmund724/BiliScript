@@ -11,6 +11,7 @@ import { loadPreferredNativeSubtitleCore, type SubtitleBodyCacheAdapter } from "
 import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
+import { taskRetry } from "./diagnostics";
 
 export interface NativeSubtitleSource {
   clipKey: string;
@@ -26,7 +27,7 @@ export function inspectSubtitles(
     const target = signWbiUrl && request.includes("/x/player/wbi/")
       ? await signWbiUrl(request).catch(() => request) : request;
     return transport(target, options);
-  });
+  }, taskRetry);
 }
 
 export function createSubtitleCacheAdapter(
@@ -60,6 +61,7 @@ export function loadNativeSubtitles(
       videoDuration: unit.duration,
       isPreview: unit.isPreview,
       tracks,
+      onRetry: taskRetry,
       cache: createSubtitleCacheAdapter(storage, clipKey),
       fetchBodyForUrl: async url => normalizeSubtitleItems(await fetchSubtitleBodyJson(transport, url))
     })

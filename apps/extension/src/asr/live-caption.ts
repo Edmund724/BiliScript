@@ -253,7 +253,7 @@ async function runStreamingLiveCaption(
   let wake: (() => void) | undefined;
   let audioFailed = false;
   const startDiagnostic = () => {
-    const diagnostic = trackDiagnostic("live");
+    const diagnostic = trackDiagnostic("live", "connect");
     diagnostic.useProvider({ presetId: target.presetId, baseUrl: target.streamingUrl, model: target.streamingModel });
     return diagnostic;
   };

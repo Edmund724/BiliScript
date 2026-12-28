@@ -39,6 +39,7 @@ export const TRUNCATED_NOTICE = "回答被截断（达到模型输出上限）";
 export { THINKING_DOWNGRADE_EMPTY_BODY_NOTICE };
 
 export interface StreamChatInput extends ConversationSession {
+  onRetry?: (error: unknown) => void;
   provider: AiProvider;
   context?: AiContext | null;
   nativeVideo?: NativeVideoContextPayload | null;
@@ -75,7 +76,7 @@ export interface StreamChatInput extends ConversationSession {
   runToolLoopFn?: typeof runToolLoop;
 }
 
-export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchDanmakuSummary, readTranscriptRange, extraTools, requestApproval, steering, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port: output, signal, onActivity, thinkingLevel, webSearch, http, chatCompletionFn = chatCompletion, runToolLoopFn = runToolLoop, ...session }: StreamChatInput): Promise<{ done: true } | undefined> {
+export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchDanmakuSummary, readTranscriptRange, extraTools, requestApproval, steering, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port: output, signal, onRetry, onActivity, thinkingLevel, webSearch, http, chatCompletionFn = chatCompletion, runToolLoopFn = runToolLoop, ...session }: StreamChatInput): Promise<{ done: true } | undefined> {
   if (!output) return;
   const port = context?.suggestQuestions ? filterVideoAnswer(output) : output;
 
@@ -195,6 +196,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
         port.postMessage(event);
       },
       onStreamReset: emitStreamReset,
+      ...(onRetry ? { onParameterRetry: onRetry } : {}),
       onNotice: (text: string) => {
         onActivity?.();
         flushTokens();
@@ -202,6 +204,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
         port.postMessage({ type: "notice", data: text } satisfies ChatPortMessage);
       },
       onRetry: ({ attempt, maxRetries, kind, error }: { attempt: number; maxRetries: number; kind: string; error: Error }) => {
+        onRetry?.(error);
         if (kind === "empty") {
           port.postMessage({
             type: "notice",
@@ -324,6 +327,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       } catch (err) {
         const fallbackPayload = activeNativeVideo?.fallbackToStaticOnError(err) ?? null;
         if (fallbackPayload) {
+          onRetry?.(err);
           currentNativePayload = fallbackPayload;
           if (emittedAnyStreamEvent) {
             emitStreamReset();
@@ -342,7 +346,10 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       stream: true,
       runAttempt: (options) => runTurnWithAgenticFallback(options),
       hasBody: () => !emittedNoText,
-      onReset: emitStreamReset,
+      onReset: () => {
+        onRetry?.(undefined);
+        emitStreamReset();
+      },
       onNotice: streamCallbacks.onNotice
     }));
   } catch (e) {

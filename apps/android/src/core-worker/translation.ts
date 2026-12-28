@@ -77,6 +77,7 @@ export async function translate(
   }
 ) {
   const index = provider.presetId === INDEX_TRANSLATE_PROVIDER_ID;
+  diagnostic("stage", "model");
   describeProvider(provider);
   const transport = diagnosticHttp(http);
   const { translations } = await translateSubtitleTrack({

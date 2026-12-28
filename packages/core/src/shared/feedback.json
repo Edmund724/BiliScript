@@ -1,0 +1,46 @@
+{
+  "email": "biliscript@163.com",
+  "maxBytes": 2097152,
+  "maxDays": 7,
+  "guideUrl": "https://edmund724.github.io/BiliScript/docs/guide.html",
+  "androidGuideUrl": "https://edmund724.github.io/BiliScript/docs/android.html",
+  "issuesUrl": "https://github.com/Edmund724/BiliScript/issues",
+  "features": {
+    "subtitle": "字幕获取",
+    "asr": "语音转写",
+    "translation": "字幕翻译",
+    "overview": "概览",
+    "chat": "对话",
+    "live": "实时字幕",
+    "speech": "朗读",
+    "update": "检查更新"
+  },
+  "stages": {
+    "metadata": "视频信息",
+    "tracks": "字幕列表",
+    "body": "字幕正文",
+    "audio": "音轨获取",
+    "transcription": "音频转写",
+    "model": "模型调用",
+    "connect": "实时连接",
+    "synthesis": "语音合成",
+    "playback": "音频播放",
+    "release": "版本查询"
+  },
+  "outcomes": {
+    "failed": "失败",
+    "partial": "部分失败",
+    "recovered": "已恢复"
+  },
+  "codes": {
+    "network": "网络异常",
+    "auth": "鉴权失败",
+    "quota": "额度不足",
+    "rate-limit": "请求受限",
+    "server": "服务异常",
+    "media": "媒体处理失败",
+    "config": "配置异常",
+    "timeout": "请求超时",
+    "unknown": "原因未分类"
+  }
+}

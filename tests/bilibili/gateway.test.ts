@@ -95,8 +95,10 @@ describe("fetchSubtitleBundle：主备源回退三形态", () => {
       [v2Match, subtitlePayload([track(8, "//i0.hdslb.com/bfs/b.json")], viewPoints)]
     ]);
 
-    const result = await fetchSubtitleBundle(transport, withAid);
+    const retries: unknown[] = [];
+    const result = await fetchSubtitleBundle(transport, withAid, error => retries.push(error));
 
+    expect(retries).toEqual([expect.objectContaining({ message: "HTTP 412" })]);
     expect(transport).toHaveBeenCalledTimes(2);
     expect(transport.calls[0]).toContain(wbiMatch);
     expect(transport.calls[1]).toContain(v2Match);

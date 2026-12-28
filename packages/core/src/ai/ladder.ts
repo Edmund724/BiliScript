@@ -110,6 +110,7 @@ export interface RunLadderChatArgs {
 }
 
 export interface RunLadderChatDeps {
+  onRetry?: (error: unknown) => void;
   streamChat?: typeof _streamChat;
   orchestrateMapReduce?: typeof _orchestrateMapReduce;
   resolveFollowupContext?: typeof _resolveFollowupContext;
@@ -353,6 +354,7 @@ export async function runLadderChat(
     }
   };
   const sharedAgentToolOpts = {
+    ...(deps.onRetry ? { onRetry: deps.onRetry } : {}),
     ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
     ...(msg.budgetState ? { budgetState: msg.budgetState } : {}),
     ...(deps.onSummaryAnchor ? { onSummaryAnchor: deps.onSummaryAnchor } : {}),

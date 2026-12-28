@@ -349,6 +349,7 @@ export interface ChatCompletionInput {
   onToolProgress?: () => void;
   onEvent?: (event: StreamChatEvent) => void;
   onRetry?: (payload: RetryPayload) => void;
+  onParameterRetry?: (error: { status: number }) => void;
   onStreamReset?: () => void;
   onNotice?: (notice: string) => void;
   omitThinkingFields?: boolean;
@@ -374,6 +375,21 @@ export function validateProviderBasics(
   };
 }
 
+export function observeCompletionRetries(
+  complete: typeof chatCompletion,
+  observe: ((error: unknown) => void) | undefined
+): typeof chatCompletion {
+  if (!observe) return complete;
+  return input => complete({
+    ...input,
+    onParameterRetry: observe,
+    onRetry(retry) {
+      observe(retry.error);
+      input.onRetry?.(retry);
+    }
+  });
+}
+
 export async function chatCompletion({
   provider,
   messages,
@@ -395,6 +411,7 @@ export async function chatCompletion({
   onContextUsage,
   onEvent,
   onRetry,
+  onParameterRetry,
   onStreamReset,
   onNotice,
   omitThinkingFields = false,
@@ -521,6 +538,7 @@ export async function chatCompletion({
           effectiveMaxTokens > CONSERVATIVE_MAX_TOKENS &&
           classifyBudgetError(detail) === "output-budget-too-large"
         ) {
+          onParameterRetry?.({ status: response.status });
           retreated = true;
           effectiveMaxTokens = CONSERVATIVE_MAX_TOKENS;
           body = buildBody();
@@ -532,6 +550,7 @@ export async function chatCompletion({
           fieldKeys.length > 0 &&
           isThinkingParamUnsupportedError(detail, fieldKeys)
         ) {
+          onParameterRetry?.({ status: response.status });
           unsupportedThinkingModels.set(thinkingScope, true);
           thinkingWire = { fields: {}, tokenParam: thinkingWire.tokenParam };
           body = buildBody();

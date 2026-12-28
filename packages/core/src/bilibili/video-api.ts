@@ -876,7 +876,8 @@ export interface FetchSubtitleBundleParams {
 
 export async function fetchSubtitleBundle(
   transport: BiliJsonTransport,
-  params: FetchSubtitleBundleParams
+  params: FetchSubtitleBundleParams,
+  onRetry?: (error: unknown) => void
 ): Promise<SubtitleBundleResult> {
   const fetchJson = resolveJsonTransport(transport);
   const rawBvid = String(params.bvid ?? "").trim();
@@ -891,7 +892,7 @@ export async function fetchSubtitleBundle(
     ...(params.skipAnonymous ? { skipAnonymous: true } : {})
   };
   try {
-    return await fetchSubtitleBundleInner(fetchJson, sanitizedParams);
+    return await fetchSubtitleBundleInner(fetchJson, sanitizedParams, onRetry);
   } catch (error) {
     logWarn("[BILISCRIPT] subtitles API request failed", {
       bvid: realBvid,
@@ -906,7 +907,8 @@ export async function fetchSubtitleBundle(
 
 async function fetchSubtitleBundleInner(
   transport: JsonTransport,
-  params: FetchSubtitleBundleParams
+  params: FetchSubtitleBundleParams,
+  onRetry?: (error: unknown) => void
 ): Promise<SubtitleBundleResult> {
   const { bvid, cid, aid, epId } = params;
   logInfo("[BILISCRIPT] fetch subtitles list", {
@@ -935,6 +937,7 @@ async function fetchSubtitleBundleInner(
   const { data, source } = await fetchByRequest(primaryRequest).catch(primaryError => {
     const fallbackRequest = requests[1];
     if (!fallbackRequest) throw primaryError;
+    onRetry?.(primaryError);
     return fetchByRequest(fallbackRequest);
   });
   const chapters = mapChaptersFromPlayerData(data);

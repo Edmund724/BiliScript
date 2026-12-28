@@ -111,6 +111,7 @@ internal fun FeedbackSettingsPanel(log: FeedbackLog, versionName: String, versio
     var confirm by remember { mutableStateOf<LogAction?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var readFailed by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<List<String>?>(null) }
     var exporting by remember { mutableStateOf(false) }
 
     LaunchedEffect(log) {
@@ -131,6 +132,7 @@ internal fun FeedbackSettingsPanel(log: FeedbackLog, versionName: String, versio
         scope.launch {
             message = null
             try {
+                pendingExport = null
                 operation()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -141,8 +143,13 @@ internal fun FeedbackSettingsPanel(log: FeedbackLog, versionName: String, versio
     }
 
     val saveFile = rememberLauncherForActivityResult(ArtifactExporter.CreateDocumentWithMimeContract) { uri ->
+        val records = pendingExport
+        pendingExport = null
         if (uri == null) return@rememberLauncherForActivityResult
-        val records = snapshot?.records.orEmpty()
+        if (records == null) {
+            message = "预览已失效，请重新查看并导出诊断日志。"
+            return@rememberLauncherForActivityResult
+        }
         exporting = true
         scope.launch {
             val result = ArtifactExporter.writeToSafUri(context, uri) {
@@ -164,8 +171,9 @@ internal fun FeedbackSettingsPanel(log: FeedbackLog, versionName: String, versio
         if (readFailed) {
             Text("无法读取诊断日志，请检查设备存储后重新打开帮助与反馈。", color = colors.warn)
         }
-        val state = snapshot ?: return@Column
-        val records = state.records
+        val state = snapshot
+        if (state == null && !readFailed) return@Column
+        val records = state?.records.orEmpty()
         val summary = if (include) listOfNotNull(environment, records.firstOrNull()).joinToString("\n") else ""
         SettingsGroupCard("邮件反馈") {
             SelectionContainer {
@@ -232,6 +240,7 @@ internal fun FeedbackSettingsPanel(log: FeedbackLog, versionName: String, versio
             ) { Icon(ReaderIcons.openInNew, null, Modifier.size(20.dp)) }
         }
 
+        if (state == null) return@Column
         SettingsGroupCard("诊断日志") {
             SettingsToggleRow(
                 title = "在本机记录故障",
@@ -254,9 +263,13 @@ internal fun FeedbackSettingsPanel(log: FeedbackLog, versionName: String, versio
                 BiliSecondaryButton(
                     "导出", {
                         message = null
+                        pendingExport = records
                         ArtifactExporter.launchSafCreateDocument(
                             saveFile, "BiliScript-Android-日志.txt", "text/plain"
-                        ).onFailure { message = "无法打开文件选择器，请检查系统文件应用后重试。" }
+                        ).onFailure {
+                            pendingExport = null
+                            message = "无法打开文件选择器，请检查系统文件应用后重试。"
+                        }
                     },
                     Modifier.weight(1f).testTag("settings_feedback_export"), enabled = records.isNotEmpty(), busy = exporting
                 )

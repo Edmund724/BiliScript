@@ -64,7 +64,7 @@ function markSecondaryTranslationFailed(trackId: string): void {
 export async function ensureAsrSecondarySubtitle(
   args: AsrTranslationArgs
 ): Promise<AsrTranslationResult> {
-  const diagnostic = trackDiagnostic("translation");
+  const diagnostic = trackDiagnostic("translation", "model");
   try {
     return await translate(args, diagnostic);
   } catch (error) {

@@ -681,8 +681,10 @@ describe("输出上限过大 → 退回保守值重发一次", () => {
         : textResponse(TOO_LARGE, false, 400);
     });
     const retries: RetryInfo[] = [];
+    const diagnosticStatuses: number[] = [];
 
     const result = await chatCompletion({
+      onParameterRetry: ({ status }) => diagnosticStatuses.push(status),
       provider: ANTHROPIC,
       messages: [],
       http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
@@ -693,6 +695,7 @@ describe("输出上限过大 → 退回保守值重发一次", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(JSON.parse((fetchMock.mock.calls[0][1] as InitLike).body).max_tokens).toBe(32768);
     expect(JSON.parse((fetchMock.mock.calls[1][1] as InitLike).body).max_tokens).toBe(8192);
+    expect(diagnosticStatuses).toEqual([400]);
     expect(retries).toEqual([]);
   });
 

@@ -466,7 +466,7 @@ async function loadClipMetadata<T>(
 
 async function refreshYoutubeClip({
   runId,
-  onRetry,
+  diagnostic,
   prevRef,
   prevBvid,
   prevCid,
@@ -474,7 +474,7 @@ async function refreshYoutubeClip({
   manualAsr = false,
   signal
 }: {
-  onRetry: (error: unknown) => void;
+  diagnostic: ReturnType<typeof trackDiagnostic>;
   runId: number;
   prevRef: VideoRef | null;
   prevBvid: string;
@@ -597,8 +597,9 @@ async function refreshYoutubeClip({
     return;
   }
 
+  diagnostic.setStage("body");
   try {
-    const selected = await tryLoadSubtitleCandidates(nativeCandidates, runId, forceRefresh, onRetry);
+    const selected = await tryLoadSubtitleCandidates(nativeCandidates, runId, forceRefresh, diagnostic.onRetry);
     ensureRunActive(runId, state.clip.fetchRunId);
     if (selected) {
       logInfo("[BILISCRIPT] selected subtitle track", {
@@ -608,11 +609,12 @@ async function refreshYoutubeClip({
       });
     }
   } catch (error) {
-    if (isStaleRunError(error)) {
+    if (signal?.aborted || isStaleRunError(error)) {
       throw error;
     }
     const fallback = localTracks[0];
     if (fallback) {
+      diagnostic.onRetry(error);
       await loadLocalTrack(fallback, runId);
       return;
     }
@@ -622,6 +624,7 @@ async function refreshYoutubeClip({
       code === "SUBTITLE_DURATION_MISMATCH" ||
       getErrorMessage(error, "").includes("字幕文件为空")
     ) {
+      diagnostic.finish("failed", error);
       clipState.setNoSubtitleDetail("");
       await commitNoSubtitle({ noSubtitleReason: "youtube-captions-unavailable", runId });
       return;
@@ -639,7 +642,7 @@ export async function refreshClip(options?: {
   if (signal?.aborted) {
     return;
   }
-  const diagnostic = trackDiagnostic("subtitle");
+  const diagnostic = trackDiagnostic("subtitle", "metadata");
   const runId = state.clip.fetchRunId + 1;
   clipState.setFetchRunId(runId);
   const prevFetchState = state.clip.subtitleFetchState;
@@ -679,7 +682,7 @@ export async function refreshClip(options?: {
       case "youtube":
         await refreshYoutubeClip({
           runId,
-          onRetry: diagnostic.onRetry,
+          diagnostic,
           prevRef,
           prevBvid,
           prevCid,
@@ -706,8 +709,9 @@ export async function refreshClip(options?: {
     }
 
     setStatus("正在获取可用字幕...");
+    diagnostic.setStage("tracks");
     const subtitleBundle = await retryAsync(
-      () => gatewayFetchSubtitleBundle(contentFetchJson, unit.subtitleBundleParams),
+      () => gatewayFetchSubtitleBundle(contentFetchJson, unit.subtitleBundleParams, diagnostic.onRetry),
       3,
       500,
       diagnostic.onRetry
@@ -798,6 +802,7 @@ export async function refreshClip(options?: {
       state.clip.subtitles.filter(isLoadableNativeTrack),
       preferred
     );
+    diagnostic.setStage("body");
     const selected = await loadNativeCandidatesWithRetry({
       candidates: nativeCandidates,
       onRetry: diagnostic.onRetry,
@@ -807,6 +812,7 @@ export async function refreshClip(options?: {
     }).catch(async (error: unknown) => {
       const fallback = localTracks[0];
       if (!fallback || signal?.aborted || isStaleRunError(error)) throw error;
+      diagnostic.onRetry(error);
       await loadLocalTrack(fallback, runId);
       return fallback;
     });
@@ -1183,7 +1189,7 @@ async function retryWithFreshBundle({
         cid: state.clip.cid,
         aid: state.clip.aid,
         ...(state.clip.epId ? { epId: state.clip.epId } : {})
-      }),
+      }, onRetry),
     2,
     500,
     onRetry

@@ -424,6 +424,27 @@ async function checkTableViewer(client) {
   return { name: "table-viewer-segmented-control", ok: mode === "scroll" && height === 32, detail: { mode, height } };
 }
 
+async function checkFeedbackPage(client, expectedVersion) {
+  const url = await client.executeSync('return browser.runtime.getURL("entry/feedback.html");');
+  await client.send("WebDriver:Navigate", { url });
+  const detail = await waitFor("Firefox 反馈页与本地日志", () => client.executeSync(`
+    const include = document.querySelector("#include");
+    const rect = include?.getBoundingClientRect();
+    const summary = document.querySelector("#summary")?.textContent ?? "";
+    const ready = document.querySelector("#enabled")?.disabled === false &&
+      rect?.width > 0 && rect.height > 0 && include.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    return ready && {
+      version: summary.includes(arguments[0]), browser: summary.includes("Firefox"),
+      mail: document.querySelector("#address").textContent === "biliscript@163.com",
+      publicLink: document.querySelector("#issues").href === "https://github.com/Edmund724/BiliScript/issues",
+      include: include.checked
+    };
+  `, [expectedVersion]));
+  await findAndClick(client, "#include", "feedback-include");
+  const excluded = await client.executeSync('return !document.querySelector("#include").checked;');
+  return { name: "feedback-page", ok: excluded && Object.values(detail).every(Boolean), detail: { ...detail, excluded } };
+}
+
 async function runExtensionChecksInContent(client, expectedVersion) {
   await client.setContext("content");
 
@@ -754,6 +775,7 @@ async function runExtensionChecksInContent(client, expectedVersion) {
   });
 
   coreSuite.results.push(await checkTableViewer(client));
+  coreSuite.results.push(await checkFeedbackPage(client, expectedVersion));
   return coreSuite;
 }
 

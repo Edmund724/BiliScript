@@ -878,7 +878,7 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
     }
     const token = generation;
     const controller = new (button.ownerDocument.defaultView?.AbortController ?? AbortController)();
-    const diagnostic = trackDiagnostic("speech");
+    const diagnostic = trackDiagnostic("speech", "playback");
     active = { generation: token, messageId, button, controller, diagnostic, played: false };
     button.ownerDocument.defaultView?.addEventListener("pagehide", stop, { signal: controller.signal });
     setButtonSpeaking(button, "loading");
@@ -888,6 +888,7 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
       if (!isActive(token)) return;
       if (tts && playback?.cloud) {
         const { kind, baseUrl, model } = playback.provider;
+        diagnostic.setStage("synthesis");
         diagnostic.useProvider({ presetId: "tts-" + kind, baseUrl, model });
         const volume = options.volume ?? deps.getVolume?.();
         try {
@@ -897,6 +898,7 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
             ...(volume !== undefined ? { volume } : {}),
             onStart: () => {
               if (isActive(token) && active) {
+                diagnostic.setStage("playback");
                 active.played = true;
                 setButtonSpeaking(button, "speaking");
               }

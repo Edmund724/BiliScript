@@ -48,7 +48,7 @@ import {
 import type { SubtitleTrackOrigin } from "../shared/video-dto.js";
 import type { AiProtocol } from "./protocol-vocab.js";
 import type { ChatMessage, SubtitleBodyItem } from "./types.js";
-import { chatCompletion, type ChatCompletionInput } from "./completion.js";
+import { chatCompletion, observeCompletionRetries, type ChatCompletionInput } from "./completion.js";
 import {
   toAtomicSubtitleEvents,
   type AtomicSubtitleEvent,
@@ -317,6 +317,7 @@ export function buildSubtitleTranslateMessages(
 }
 
 export interface TranslateSubtitleItemsInput extends SubtitleTranslatePromptContext {
+  onRetry?: (error: unknown) => void;
   items: SubtitleBodyItem[];
   events?: readonly AtomicSubtitleEvent[];
   targetLang: string;
@@ -484,6 +485,7 @@ async function invokeSingleTranslationAttempt(args: {
 }
 
 interface TranslationExecutionContext {
+  onRetry?: (error: unknown) => void;
   resolved: SubtitleTranslateProviderResolution;
   stream?: boolean;
   signal?: AbortSignal | null;
@@ -493,6 +495,7 @@ interface TranslationExecutionContext {
 }
 
 interface TranslationChannelAdapter {
+  onRetry?: (error: unknown) => void;
   executeAttempt: <T>(attempt: () => Promise<T>) => Promise<T>;
   nonStreamRetries?: number;
   shouldSkipStreamFallback?: (err: unknown) => boolean;
@@ -540,6 +543,7 @@ async function runStreamWithFallback(
 
     args.onStreamReset?.();
     throwIfAborted(args.signal);
+    channel.onRetry?.(err);
     return invoke(false);
   }
 }
@@ -568,7 +572,8 @@ async function invokeTranslationLlm(
       ...(exec.indexTranslateOptions ?? {}),
       limiter: exec.indexTranslateOptions?.limiter ?? defaultIndexTranslateLimiter,
       ...(exec.signal !== undefined ? { signal: exec.signal } : {}),
-      onRetry: () => {
+      onRetry: ({ error }) => {
+        exec.onRetry?.(error);
         args.onStreamReset?.();
       }
     };
@@ -585,6 +590,7 @@ async function invokeTranslationLlm(
     };
   }
 
+  if (exec.onRetry) channel.onRetry = exec.onRetry;
   return runStreamWithFallback(
     {
       providerConfig,
@@ -701,6 +707,7 @@ async function translateCcBatchWithRetry(args: {
           ...(effectivePreviousLines !== undefined ? { previousLines: effectivePreviousLines } : {})
         });
         const retryMessages = buildCcTranslateMessages(missingItems, targetLang, retryContext);
+        exec.onRetry?.(undefined);
         const retryRaw = await invokeTranslationLlm(exec, { messages: retryMessages });
         const retryMap = parseCcTranslationMap(retryRaw, missingIndices.length);
         for (const [retryIdx, translatedText] of retryMap.entries()) {
@@ -816,6 +823,7 @@ async function translateBoundaryChunkWithRecovery(args: {
       const retryMessages = buildBoundaryTranslateMessages(tailEvents, targetLang, tailContext, {
         omitTextField
       });
+      exec.onRetry?.(undefined);
       const retryRaw = await invokeWithOptionalStreamingParser(exec, retryMessages, {
         events: tailEvents,
         ...(sourceLang !== undefined ? { sourceLang } : {}),
@@ -1119,11 +1127,12 @@ export async function translateSubtitleTrack(
 
   const contextSetup = await resolveTrackContextSetup(input);
   const exec: TranslationExecutionContext = {
+    ...(input.onRetry ? { onRetry: input.onRetry } : {}),
     resolved: resolvedProvider,
     ...(stream !== undefined ? { stream } : {}),
     ...(signal !== undefined ? { signal } : {}),
     ...(http !== undefined ? { http } : {}),
-    chatCompletionFn,
+    chatCompletionFn: observeCompletionRetries(chatCompletionFn, input.onRetry),
     ...(indexTranslateOptions !== undefined ? { indexTranslateOptions } : {})
   };
   const emittedKeys = new Set<string>();

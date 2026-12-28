@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   ABOUT_ATTRIBUTIONS,
@@ -20,18 +21,16 @@ import {
 } from "@biliscript/core/shared/release-check";
 
 describe("about 共享元数据", () => {
-  it("提供固定 5 个外链与 MITNC-1.0 许可信息", () => {
+  it("扩展关于页保留项目链接，许可全文与发行源码一致", () => {
     expect(ABOUT_EXTERNAL_LINKS.map((item) => item.id)).toEqual([
       "website",
       "github",
       "releases",
-      "issues",
       "privacy"
     ]);
     expect(ABOUT_EXTERNAL_LINKS[0]?.url).toBe("https://edmund724.github.io/BiliScript/");
     expect(BILISCRIPT_LICENSE_NAME).toBe("MIT + NO CLAUDE License (MITNC-1.0)");
-    expect(BILISCRIPT_LICENSE_TEXT).toContain("SPDX-License-Identifier: LicenseRef-MITNC-1.0");
-    expect(BILISCRIPT_LICENSE_TEXT).toContain("NO CLAUDE EXCLUSION");
+    expect(BILISCRIPT_LICENSE_TEXT).toBe(readFileSync("LICENSE", "utf8").trim().replaceAll("\r\n", "\n"));
     expect(ABOUT_ATTRIBUTIONS.length).toBeGreaterThanOrEqual(5);
   });
 
@@ -41,7 +40,7 @@ describe("about 共享元数据", () => {
     expect(payload.disclaimers[0]?.body).toContain("钥匙串");
     expect(payload.disclaimers[0]?.body).toContain("分享扩展");
     expect(payload.disclaimers.slice(1)).toEqual(getAboutDisclaimers("android").slice(1));
-    expect(payload.links).toEqual(ABOUT_EXTERNAL_LINKS);
+    expect(payload.links).toContainEqual(expect.objectContaining({ id: "issues" }));
     expect(getAboutPayload("android").links[0]?.id).toBe("cnb");
   });
 

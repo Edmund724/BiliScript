@@ -167,6 +167,7 @@ export interface TranslatedTrackTranslateInputCore<
   previousLines?: TPreviousLine[];
   signal?: AbortSignal | null;
   fallbackToOriginal?: boolean;
+  onRetry?: (error: unknown) => void;
   onCueReady?: (cue: StreamingSubtitleCue) => void;
 }
 
@@ -282,6 +283,7 @@ export interface TranslatedTrackSessionDepsCore<
   TPreviousLine = unknown,
   TResult extends TranslatedTrackTranslateResultLike = TranslatedTrackTranslateResultLike
 > {
+  onRetry?: (error: unknown) => void;
   resolveProtocolMode?: ResolveTranslationProtocolFn;
   translateTrack?: TranslateTrackFnCore<
     TProviderResolution,
@@ -1302,6 +1304,7 @@ export function createTranslatedTrackSessionCore<
       const segmentationStrategy = runtime.getSegmentationStrategy?.();
       try {
         const translated = await translateTrackFn({
+          ...(deps.onRetry ? { onRetry: deps.onRetry } : {}),
           items,
           targetLang,
           ...(explicitProtocolMode !== undefined ? { mode: explicitProtocolMode } : {}),

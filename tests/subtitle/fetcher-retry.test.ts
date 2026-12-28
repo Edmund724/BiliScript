@@ -75,7 +75,8 @@ describe("retryWithFreshBundle：签名 URL 失效重试链（经 refreshClip �
     expect(gateway.contentFetchJson).toHaveBeenCalledTimes(2);
     expect(gateway.fetchSubtitleBundle).toHaveBeenLastCalledWith(
       gateway.contentFetchJson,
-      expect.objectContaining({ bvid: "BV1test000000", cid: "101", aid: "123" })
+      expect.objectContaining({ bvid: "BV1test000000", cid: "101", aid: "123" }),
+      expect.any(Function)
     );
     expect(gateway.contentFetchJson.mock.calls[0][0]).toBe(oldTrack.subtitleUrl);
     expect(gateway.contentFetchJson.mock.calls[1][0]).toBe(freshTrack.subtitleUrl);

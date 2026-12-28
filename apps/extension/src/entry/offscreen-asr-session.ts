@@ -442,6 +442,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
   return async function handleAsrDecodeTask(rawTask: unknown, port: AsrDecodePort): Promise<void> {
     let aborted = false;
     let retries = 0;
+    let retryCode: AsrFailureSummary["kind"] | number | undefined;
     const abortController = new AbortController();
     const abortState: { fatal: boolean; failure: AsrFailureSummary | null } = {
       fatal: false,
@@ -550,7 +551,11 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       const vadScheduling = resolveVadCloudScheduling(provider);
 
       const engine = createTranscriptionEngine({
-        onRetry: () => { retries += 1; },
+        onRetry: error => {
+          retries += 1;
+          const { status, kind } = summarizeFailure(error, provider);
+          retryCode = typeof status === "number" ? status : kind;
+        },
         transcribe: async (chunk, { onProgress }) => {
           try {
             if (offlineEngine) {
@@ -784,7 +789,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
         : null;
       port.postMessage({
         type: ASR_MSG_DONE,
-        ...(retries && { retries }),
+        ...(retries && { retries, retryCode }),
         totalChunks: summary.acceptedChunks,
         skippedSegments,
         failedChunks: summary.failedChunks,

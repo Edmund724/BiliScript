@@ -1057,9 +1057,9 @@ class SettingsCenterAndBackupTest {
             }
             try {
                 runBlocking {
-                    store.checkForUpdates("1.0.0").getOrThrow()
+                    val _ = store.checkForUpdates("1.0.0").getOrThrow()
                     available = false
-                    store.checkForUpdates("1.0.0").getOrThrow()
+                    val _ = store.checkForUpdates("1.0.0").getOrThrow()
                     log.task("chat").apply {
                         identify("deepseek", "https://private.invalid", "private-model")
                         reason("private-error")
@@ -1110,7 +1110,7 @@ class SettingsCenterAndBackupTest {
                 composeRule.onNodeWithTag("settings_feedback_confirm").performClick()
                 composeRule.waitUntil(5_000) { runBlocking { !log.snapshot().enabled } }
                 runBlocking {
-                    store.checkForUpdates("1.0.0").getOrThrow()
+                    val _ = store.checkForUpdates("1.0.0").getOrThrow()
                     assertEquals(0L, log.snapshot().usedBytes)
                 }
                 composeRule.onNodeWithTag("settings_feedback_record").assertIsOff()

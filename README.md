@@ -146,6 +146,12 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 | [Agent 接入指南](docs/agent-bridge.md) | 只用 Skill 免登录读取 B 站公开字幕、免安装用法，以及通过 DSH、Skill + CLI 或 MCP 连接扩展 |
 | [隐私政策](PRIVACY.md) | 扩展权限逐项说明、数据流向与本地存储隔离策略 |
 
+## 帮助与反馈
+
+浏览器扩展和 Android 客户端均可从「设置 → 帮助与反馈」打开邮件草稿，或直接联系 [biliscript@163.com](mailto:biliscript@163.com)。请在邮件中写明操作步骤、预期结果和实际现象。打开邮件前可预览或取消附带诊断摘要，也可以单独导出、清空或关闭故障记录。详见[隐私政策](PRIVACY.md)。
+
+通用问题和功能建议也可以提交到 [GitHub Issues](https://github.com/Edmund724/BiliScript/issues)。涉及账号、密钥或隐私的问题请用邮件反馈，勿发送密钥原文。
+
 ## 致谢与许可
 
 基于 [haixiong1997/Bilibili-Obsidian-Clipper](https://github.com/haixiong1997/Bilibili-Obsidian-Clipper) 二次修改，UI 参考 [YouTube Digest](https://github.com/zarazhangrui/youtube-digest)，YouTube 播放器字幕叠层与无字幕音频采集（SABR/UMP）方案参考 [kiss-translator](https://github.com/fishjar/kiss-translator)，思考档位词表参考 [hana-model-catalog](https://github.com/liliMozi/hana-model-catalog) 与 models.dev。
@@ -154,7 +160,7 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 
 感谢 [Kubai Icons](https://github.com/kubai087/kubai-icons) 为扩展界面提供 Line 系列图标（[MIT 许可](apps/extension/public/icons/kubai-icons.LICENSE.txt)、[Lucide 与 Feather 第三方声明](apps/extension/public/icons/kubai-icons.THIRD-PARTY-NOTICES.txt)）。
 
-遵循 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)。
+本项目源码公开，使用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)，其中包含针对特定主体的限制。上游项目和第三方组件各自适用原许可。在扩展和 Android 的「设置 → 关于 BiliScript → 项目许可与第三方声明」可离线查看随包声明。
 
 ## 免责声明
 

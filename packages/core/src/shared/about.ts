@@ -1,3 +1,4 @@
+import feedback from "./feedback.json";
 import { GITHUB_RELEASES_PAGE_URL } from "./release-check.js";
 
 export const BILISCRIPT_ABOUT_URLS = {
@@ -5,7 +6,7 @@ export const BILISCRIPT_ABOUT_URLS = {
   github: "https://github.com/Edmund724/BiliScript",
   cnb: "https://cnb.cool/Edmund724/BiliScript/-/releases",
   releases: GITHUB_RELEASES_PAGE_URL,
-  issues: "https://github.com/Edmund724/BiliScript/issues",
+  issues: feedback.issuesUrl,
   privacy: "https://edmund724.github.io/BiliScript/privacy.html",
   license: "https://github.com/Edmund724/BiliScript/blob/main/LICENSE",
   chromeWebStore: "https://chromewebstore.google.com/detail/phffdhelmfigcncecodfdjhlocbeommh",
@@ -66,12 +67,6 @@ export const ABOUT_EXTERNAL_LINKS: readonly AboutLinkItem[] = Object.freeze([
     url: BILISCRIPT_ABOUT_URLS.releases
   },
   {
-    id: "issues",
-    label: "问题反馈",
-    subtitle: "GitHub Issues",
-    url: BILISCRIPT_ABOUT_URLS.issues
-  },
-  {
     id: "privacy",
     label: "隐私政策",
     subtitle: "权限说明与数据去向",
@@ -99,6 +94,11 @@ export const ABOUT_ATTRIBUTIONS: readonly AboutAttributionItem[] = Object.freeze
     name: "hana-model-catalog",
     role: "思考档位词表参考",
     url: "https://github.com/liliMozi/hana-model-catalog"
+  },
+  {
+    name: "Pakku",
+    role: "弹幕合并思路参考",
+    url: "https://github.com/xmcp/pakku.js"
   },
   {
     name: "models.dev",
@@ -243,7 +243,7 @@ const IOS_DISCLAIMERS: readonly AboutDisclaimerItem[] = Object.freeze([
 const TAGLINES: Readonly<Record<AboutPlatform, string>> = {
   android: "Android 原生视频伴读工作台",
   ios: "iOS 视频伴读工作台",
-  extension: "开源的 B 站与 YouTube 视频伴读浏览器扩展"
+  extension: "B 站与 YouTube 视频伴读扩展 · 源码公开"
 };
 
 export function getAboutDisclaimers(platform: AboutPlatform): readonly AboutDisclaimerItem[] {
@@ -261,6 +261,9 @@ export function getAboutPayload(platform: AboutPlatform): AboutPayload {
     links: platform === "android" ? [
       { id: "cnb", label: "下载安装包（中国大陆）", subtitle: "CNB Releases", url: BILISCRIPT_ABOUT_URLS.cnb },
       ...ABOUT_EXTERNAL_LINKS
+    ] : platform === "ios" ? [
+      ...ABOUT_EXTERNAL_LINKS,
+      { id: "issues", label: "问题反馈", subtitle: "GitHub Issues", url: BILISCRIPT_ABOUT_URLS.issues }
     ] : ABOUT_EXTERNAL_LINKS,
     attributions: ABOUT_ATTRIBUTIONS,
     disclaimers: getAboutDisclaimers(platform)

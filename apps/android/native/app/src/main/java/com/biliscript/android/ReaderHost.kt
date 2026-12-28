@@ -131,7 +131,11 @@ internal class ReaderHost(
     private val runtimeAccess = Mutex()
     private val commands = ConcurrentHashMap<String, ReaderCommand>()
     private val current = MutableStateFlow<ReaderEvent?>(null)
-    private val runtime = CoreRuntime(application, storage, session = CoreRuntime.Session(http) { current.value = null })
+    // 主阅读器复用同一个引擎，runtimeAccess 保证同一时刻只有一个字幕请求持有诊断上下文。
+    private var subtitleDiagnostic: FeedbackLog.Task? = null
+    private val runtime = CoreRuntime(application, storage, session = CoreRuntime.Session(http) { current.value = null }) {
+        bindDiagnostics { subtitleDiagnostic }
+    }
     private val updates = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 1)
 
     private val translations = ReaderTranslations(
@@ -303,9 +307,19 @@ internal class ReaderHost(
         updates.emit(event)
     }
 
-    private suspend fun readVideo(expression: String, message: String) = storage.feedback.observe("subtitle") {
+    private suspend fun <T> observeSubtitle(operation: suspend FeedbackLog.Task.() -> T) =
+        storage.feedback.observe("subtitle") {
+            subtitleDiagnostic = this
+            try {
+                operation()
+            } finally {
+                subtitleDiagnostic = null
+            }
+        }
+
+    private suspend fun readVideo(expression: String, message: String) = observeSubtitle {
         val result = JSONObject(evaluate(expression, message))
-        if (result.getJSONObject("clip").optString("subtitleFetchState") == "error") finish(failed = true)
+        finish(failed = result.getJSONObject("clip").optString("subtitleFetchState") == "error")
         result
     }
 
@@ -488,11 +502,11 @@ internal class ReaderHost(
         require(clipKey == current.value?.clipKey) { "当前视频已切换，请重新打开视频。" }
         val args = JSONArray().put(clipKey)
         if (trackId != null) args.put(trackId)
-        storage.feedback.observe("subtitle") {
+        observeSubtitle {
             evaluate(
                 "biliscriptCore.reader.loadSubtitles(...$args).then(JSON.stringify)",
                 "无法读取指定字幕，请检查轨道和网络连接后重试。"
-            )
+            ).also { finish(failed = false) }
         }.also { json ->
             val track = JSONObject(json)
             current.updateSnapshot(clipKey) { snapshot ->

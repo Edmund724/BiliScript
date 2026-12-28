@@ -15,6 +15,7 @@ import {
 import {
   projectAsrFailureSummary,
   readAsrFailureSummary,
+  type AsrFailureSummary,
   type AsrAttemptOutcome,
   type AsrChunkRecord,
   type AsrTriggerMode,
@@ -77,6 +78,7 @@ export async function resolveSiteAsrAudioStreamSource(
 
 export interface AsrPipelineOutcome extends AsrAttemptOutcome {
   retries?: number;
+  retryCode?: AsrFailureSummary["kind"] | number;
   skippedSegments?: number;
   retry?: AsrRetryData;
 }
@@ -271,6 +273,7 @@ export async function runAsrPipeline({
   if (typeof onAttemptOutcome === "function") {
     onAttemptOutcome({
       ...(hostResult.retries && { retries: hostResult.retries }),
+      ...(hostResult.retryCode && { retryCode: hostResult.retryCode }),
       totalChunks: Number(totalChunks) > 0 ? Number(totalChunks) + (retry?.records.length ?? 0) : results.length,
       failedChunks: Number(failedChunks) || 0,
       skippedSegments,

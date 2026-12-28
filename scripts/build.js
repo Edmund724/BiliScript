@@ -44,6 +44,7 @@ const jsEntries = [
   "entry/background.ts",
   "entry/permission-grant.ts",
   "entry/credential-transfer.ts",
+  "entry/feedback.ts",
 ];
 
 const cssEntries = [path.join(extensionRoot, "entry/styles"), path.join(root, "packages/reader/src/styles")]
@@ -58,6 +59,7 @@ const copyFiles = [
   "entry/offscreen.html",
   "entry/permission-grant.html",
   "entry/credential-transfer.html",
+  "entry/feedback.html",
   "side-panel.html",
   "table-viewer.html",
   ...(targetPlatform === "firefox" ? [] : ["entry/widget-sandbox.html"]),
@@ -66,7 +68,7 @@ const copyFiles = [
 
 const copyDirs = ["icons", "assets", "_locales"];
 
-const BACKGROUND_JS_MAX_KB = 417;
+const BACKGROUND_JS_MAX_KB = 421;
 const ORT_DIST_DIR = path.join(extensionDir, "node_modules", "onnxruntime-web", "dist");
 const ORT_ASSETS = new Map([
   ["ort.wasm.bundle.min.mjs", ORT_DIST_DIR],
@@ -74,6 +76,7 @@ const ORT_ASSETS = new Map([
   ["ort-wasm-simd-threaded.mjs", ORT_DIST_DIR],
   ["silero_vad.onnx", path.join(root, "vendor")],
   ["silero_vad.LICENSE.md", path.join(root, "vendor")],
+  ["onnxruntime-web.THIRD_PARTY_NOTICES.txt", path.join(root, "vendor")],
 ]);
 const ORT_WASM_MAX_BYTES = 18000000;
 
@@ -1079,7 +1082,7 @@ function printOffscreenSplitReport(result) {
   return { entryRaw, entryMin, chunkRaw, chunkMin, chunkCount };
 }
 
-const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 7067500 : 7390000;
+const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 7140000 : 7462000;
 
 function printDistSummary() {
   const files = [];
@@ -1134,6 +1137,10 @@ async function main() {
   const sandboxTokensMod = await import("./build-widget-sandbox-tokens.mjs");
   const contentContexts = await buildContent({ cleanDist });
   copyStaticAssets(sandboxTokensMod);
+  const { buildFeedback } = await import("./build-feedback.mjs");
+  const { buildNotices } = await import("./build-notices.mjs");
+  await buildFeedback("extension", distDir);
+  await buildNotices("extension", path.join(distDir, "third-party-notices.txt"));
 
   const jobOptions = [
     restJsOptions(),

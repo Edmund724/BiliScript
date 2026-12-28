@@ -1,7 +1,7 @@
 import { FEEDBACK, feedbackMailto, formatFeedbackRecord } from "@biliscript/core/shared/feedback";
 import { changeDiagnosticLog, DIAGNOSTIC_CHANNEL, readDiagnosticLog, type DiagnosticSnapshot } from "../core/diagnostics.js";
 import { formatExtensionDiagnosticInfo } from "../shared/extension-info.js";
-import { SUPPORT_PATHS } from "../shared/messaging-protocol.js";
+import { SUPPORT_PATHS } from "../shared/support-paths.js";
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 import { syncPageAppearance } from "./page-appearance.js";
 

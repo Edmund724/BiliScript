@@ -79,7 +79,7 @@ internal suspend fun runCaptionPlayback(
     }
     fun connect() = launch(start = CoroutineStart.UNDISPATCHED) {
         var retries = 0
-        var diagnostic = feedback.task("live")
+        var diagnostic = feedback.task("live").apply { signal("stage", "connect") }
         while (isActive) {
             val queue = Channel<ByteArray>(FRAMES_PER_SECOND)
             outgoing = queue
@@ -91,7 +91,7 @@ internal suspend fun runCaptionPlayback(
                 coroutineScope {
                     stream(diagnostic, queue.receiveAsFlow(), {
                         val connected = diagnostic
-                        diagnostic = feedback.task("live")
+                        diagnostic = connected.nextConnection()
                         launch {
                             onStatus("识别中")
                             connected.finish(failed = false)

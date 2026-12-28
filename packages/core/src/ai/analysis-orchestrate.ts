@@ -13,6 +13,7 @@ import { makeAbortedError, isAbortedMarkerError } from "../shared/error-helpers.
 import { runCostGuard } from "./cost-guard.js";
 import {
   chatCompletion as _chatCompletion,
+  observeCompletionRetries,
   runWithEmptyBodyRecovery
 } from "./completion.js";
 import { parseLooseJson } from "./json-repair.js";
@@ -234,6 +235,7 @@ export interface RunOverviewAnalysisArgs {
 }
 
 export interface RunOverviewAnalysisDeps {
+  onRetry?: (error: unknown) => void;
   chatCompletion?: ChatCompletionFn;
   askCostGuard?: (message: string) => Promise<unknown>;
   onProgress?: (notice: string) => void;
@@ -359,6 +361,7 @@ async function requestStreamedAnalysisText({
   signal,
   retries,
   chatCompletionImpl,
+  onRetry,
   http,
   onTokenProgress,
   reading,
@@ -374,6 +377,7 @@ async function requestStreamedAnalysisText({
   signal?: AbortSignal | null;
   retries?: number;
   chatCompletionImpl: ChatCompletionFn;
+  onRetry?: (error: unknown) => void;
   http?: HttpStreamPort;
   onTokenProgress?: (state: TokenProgressState) => void;
   reading?: ReadingSections;
@@ -434,13 +438,16 @@ async function requestStreamedAnalysisText({
     stream: true,
     trigger: "empty-or-truncated",
     runAttempt: ({ maxTokens, thinkingLevel: attemptThinkingLevel }) =>
-      chatCompletionImpl({
+      observeCompletionRetries(chatCompletionImpl, onRetry)({
         ...requestBase,
         maxTokens: maxTokens ?? baseMaxTokens,
         ...(attemptThinkingLevel !== undefined ? { thinkingLevel: attemptThinkingLevel } : {})
       }),
     hasBody: () => Boolean(text.trim()),
-    onReset: resetStream,
+    onReset: () => {
+      onRetry?.(undefined);
+      resetStream();
+    },
     ...(onNotice !== undefined ? { onNotice } : {})
   });
   if (!text.trim()) {
@@ -737,6 +744,7 @@ export function runOverviewAnalysis(
     forceRefresh,
     preserveComplete,
     chatCompletionImpl: deps.chatCompletion ?? _chatCompletion,
+    ...(deps.onRetry ? { onRetry: deps.onRetry } : {}),
     ...(deps.http !== undefined ? { http: deps.http } : {}),
     cache,
     ...(deps.askCostGuard !== undefined ? { askCostGuard: deps.askCostGuard } : {}),
@@ -769,6 +777,7 @@ interface ExecuteOverviewRunArgs {
   forceRefresh: boolean;
   preserveComplete: boolean;
   chatCompletionImpl: ChatCompletionFn;
+  onRetry?: (error: unknown) => void;
   http?: HttpStreamPort;
   cache: OverviewArtifactCachePort;
   askCostGuard?: (message: string) => Promise<unknown>;
@@ -800,6 +809,7 @@ async function executeOverviewRun({
   forceRefresh,
   preserveComplete,
   chatCompletionImpl,
+  onRetry,
   http,
   cache,
   askCostGuard,
@@ -933,6 +943,7 @@ async function executeOverviewRun({
       ...(signal !== undefined ? { signal } : {}),
       retries: native ? 0 : 2,
       chatCompletionImpl,
+      ...(onRetry ? { onRetry } : {}),
       ...(http !== undefined ? { http } : {}),
       ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {}),
       ...(onSummaryDelta ? { onSummaryDelta } : {}),
@@ -1055,6 +1066,7 @@ async function executeOverviewRun({
         ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
         ...(signal !== undefined ? { signal } : {}),
         chatCompletionImpl,
+        ...(onRetry ? { onRetry } : {}),
         ...(http !== undefined ? { http } : {}),
         ...(onProgress !== undefined ? { onNotice: onProgress } : {})
       });
@@ -1155,6 +1167,7 @@ async function executeOverviewRun({
         ...(signal !== undefined ? { signal } : {}),
         retries: 2,
         chatCompletionImpl,
+        ...(onRetry ? { onRetry } : {}),
         ...(http !== undefined ? { http } : {}),
         ...(onProgress !== undefined ? { onNotice: onProgress } : {})
       });

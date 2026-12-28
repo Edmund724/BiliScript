@@ -430,7 +430,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
 
     let emptyDiag = "";
     const clipKey = buildAsrPreviewClipKey({ site, bvid, cid });
-    const diagnostic = trackDiagnostic("asr");
+    const diagnostic = trackDiagnostic("asr", "transcription");
     diagnostic.useProvider(provider);
     const initialPlan = provider.type ? buildChunkPlan(provider.type) : undefined;
     const transcribeAbortController = new AbortController();
@@ -560,7 +560,10 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           const attempt = await runAttempt();
           body = attempt.body;
           outcome = attempt.outcome;
-          if (outcome.retries) diagnostic.onRetry(readAsrFailureSummary(outcome), outcome.retries);
+          if (outcome.retries) {
+            const code = outcome.retryCode;
+            diagnostic.onRetry(typeof code === "string" ? { kind: code } : code ?? readAsrFailureSummary(outcome), outcome.retries);
+          }
           const failedKind = readAsrFailureSummary(outcome)?.kind;
           const canRetry =
             !retry &&

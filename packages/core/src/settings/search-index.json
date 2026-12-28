@@ -1152,6 +1152,16 @@
       }
     },
     {
+      "id": "feedback.open",
+      "title": "帮助与反馈",
+      "aliases": ["问题反馈", "邮件", "排障", "诊断", "故障记录", "日志", "导出日志", "清空日志", "Issues", "反馈邮箱"],
+      "path": ["通用", "帮助与反馈"],
+      "platforms": {
+        "extension": { "view": "root" },
+        "android": { "section": "feedback" }
+      }
+    },
+    {
       "id": "about.checkUpdate",
       "title": "检查更新",
       "aliases": ["更新", "版本更新", "升级", "新版本", "检查更新"],
@@ -1173,7 +1183,7 @@
     },
     {
       "id": "about.license",
-      "title": "开源协议与致谢",
+      "title": "项目许可与第三方声明",
       "aliases": ["MIT", "MITNC", "MITNC-1.0", "许可证", "致谢", "开源协议", "license"],
       "path": ["通用", "关于 BiliScript"],
       "platforms": {

@@ -65,7 +65,7 @@ const PAGES = [
     out: "index.html",
     topLabel: "首页",
     navTitle: "概览与快速开始",
-    description: "BiliScript 提供开源浏览器扩展和安卓客户端。在电脑上精读 B 站与 YouTube 字幕，在安卓上把 B 站字幕分享给 AI，或在应用内看总结、继续追问。"
+    description: "BiliScript 提供浏览器扩展和安卓客户端，源码公开。在电脑上精读 B 站与 YouTube 字幕，在安卓上把 B 站字幕分享给 AI，或在应用内看总结、继续追问。"
   },
   {
     src: "docs/android.md",

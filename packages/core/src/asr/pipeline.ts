@@ -1394,7 +1394,7 @@ export interface HeadlessAsrPipelineArgs {
   readonly createVadScorer?: () => Promise<VadFrameScorer> | VadFrameScorer;
   readonly concurrency?: number;
   readonly engineOptions?: Pick<TranscriptionEngineOptions,
-    "maxPendingChunks" | "requestIntervalMs" | "retries" | "adaptiveRateLimit" | "onChunkError" | "sleepFor"
+    "maxPendingChunks" | "requestIntervalMs" | "retries" | "adaptiveRateLimit" | "onChunkError" | "onRetry" | "sleepFor"
   >;
   readonly decodeRetries?: number;
   readonly skipFailedSegments?: boolean;

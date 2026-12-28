@@ -95,19 +95,24 @@ internal class ProviderSpeechEngine(
                     return@launch
                 }
                 val parts = config.getJSONArray("chunks")
+                var played = false
                 try {
                     for (i in 0 until parts.length()) {
                         ensureActive()
+                        diagnostic.signal("stage", "synthesis")
                         val bytes = host.synthesizeSpeech(id, parts.getString(i), diagnostic)
                         ensureActive()
+                        diagnostic.signal("stage", "playback")
                         playAudio(bytes, rate, volume)
+                        played = true
                     }
                     onDone()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
                     ensureActive()
-                    diagnostic.finish(failed = true)
+                    if (played) diagnostic.signal("partial", "unknown")
+                    diagnostic.finish(failed = !played)
                     val message = (e as? SpeechFailure)?.notice ?: "合成或播放失败，请检查网络和平台设置。"
                     fallback = Retry(message, ::useSystem)
                 }

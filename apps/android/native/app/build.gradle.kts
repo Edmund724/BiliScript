@@ -1,6 +1,7 @@
 import groovy.json.JsonSlurper
 import java.io.File
 import java.util.Properties
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 
 plugins {
     id("com.android.application")
@@ -141,6 +142,14 @@ android {
 }
 
 val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
+    val modules = providers.provider {
+        configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult.allComponents
+            .mapNotNull { it.id as? ModuleComponentIdentifier }
+            .map { "${it.group}:${it.module}:${it.version}" }
+            .toSortedSet().joinToString("\n")
+    }
+    inputs.property("releaseModules", modules)
+    doFirst { environment("BILISCRIPT_ANDROID_MODULES", modules.get()) }
     workingDir(rootDir.parentFile)
     if (System.getProperty("os.name").startsWith("Windows")) {
         commandLine("cmd", "/d", "/c", "pnpm", "build")
@@ -176,6 +185,11 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
     })
     inputs.files(
         workspace.resolve("scripts/build-guards.js"),
+        workspace.resolve("scripts/build-feedback.mjs"),
+        workspace.resolve("scripts/build-notices.mjs"),
+        workspace.resolve("vendor/notices"),
+        workspace.resolve("vendor/material-symbols.LICENSE.txt"),
+        file("src/main/resources/META-INF"),
         workspace.resolve("pnpm-lock.yaml"),
         workspace.resolve("tsconfig.json")
     )

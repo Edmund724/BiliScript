@@ -138,7 +138,7 @@ describe("ASR 转写中并发调用（共享转写、成果落缓存）", () => 
 
     clipState.setFetchRunId(2);
     const second = fallback.maybeRunAsrFallback({ runId: 2 });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.waitFor(() => expect(deps.broadcastSubtitleStatus).toHaveBeenCalledTimes(2));
     expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
 
     pending[0].resolve(TRANSCRIBED_BODY);
@@ -189,12 +189,13 @@ describe("ASR 转写中并发调用（共享转写、成果落缓存）", () => 
 
     clipState.setFetchRunId(2);
     const waiter = fallback.awaitActiveAsrTranscribe({ runId: 2, bvid: BVID, cid: CID });
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
 
     pending[0].resolve(TRANSCRIBED_BODY);
-    await expect(waiter).resolves.toBeUndefined();
-    await first.catch(() => {});
+    await Promise.all([
+      expect(first).rejects.toMatchObject({ code: "STALE_RUN" }),
+      expect(waiter).resolves.toBeUndefined()
+    ]);
 
     expect(state.clip.subtitleFetchState).toBe("ready");
     expect(state.clip.subtitleBody).toEqual(TRANSCRIBED_BODY);
@@ -281,13 +282,15 @@ describe("转写与视频切换解耦（Map<cacheKey> 共享单元）", () => {
     clipState.setCid(CID);
     clipState.setFetchRunId(3);
     const third = fallback.maybeRunAsrFallback({ runId: 3 });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.waitFor(() => expect(deps.broadcastSubtitleStatus).toHaveBeenCalledTimes(2));
     expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
 
     pending[0].resolve(TRANSCRIBED_BODY);
 
-    await expect(third).resolves.toBe("done");
-    await expect(first).rejects.toMatchObject({ code: "STALE_RUN" });
+    await Promise.all([
+      expect(first).rejects.toMatchObject({ code: "STALE_RUN" }),
+      expect(third).resolves.toBe("done")
+    ]);
 
     expect(state.clip.subtitleFetchState).toBe("ready");
     expect(state.clip.subtitleBody).toEqual(TRANSCRIBED_BODY);

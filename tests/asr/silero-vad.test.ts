@@ -268,6 +268,7 @@ describe("Chromium Silero VAD v5 ONNX 推理封装（asr/silero-vad）", () => {
         "entry/background.js",
         "entry\\ort\\silero_vad.onnx",
         "entry/ort/silero_vad.LICENSE.md",
+        "entry/ort/onnxruntime-web.THIRD_PARTY_NOTICES.txt",
         "entry/ort/model_quant.onnx",
         "assets/custom.onnx"
       ])

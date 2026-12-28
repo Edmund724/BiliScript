@@ -164,6 +164,7 @@ internal fun ReaderHost.registerMobileCommands(
     register("checkUpdate") { args ->
         val version = JSONObject.quote(args.optString(0))
         storage.feedback.observe("update") {
+            signal("stage", "release")
             val raw = evaluate("biliscriptCore.about.checkUpdate($version).then(JSON.stringify)", "检查更新失败，请稍后重试。")
             val result = JSONObject(raw)
             if (result.has("retryCode")) retry(result.getString("retryCode"))

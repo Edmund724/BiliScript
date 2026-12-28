@@ -113,9 +113,11 @@ describe("createTranscriptionEngine 活队列调度", () => {
     const transcribe = vi.fn()
       .mockRejectedValueOnce(Object.assign(new Error("HTTP 429"), { status: 429, retryAfterMs: 2300 }))
       .mockResolvedValue({ text: "成功" });
+    const failures: unknown[] = [];
     const engine = createTranscriptionEngine({
       ...SILICONFLOW_SENSEVOICE_SCHEDULING,
       transcribe,
+      onRetry: error => failures.push(error),
       sleepFor: ms => {
         waiting.resolve(ms);
         return retry.promise;
@@ -127,8 +129,10 @@ describe("createTranscriptionEngine 活队列调度", () => {
     engine.push(makeChunk(2));
     expect(transcribe).toHaveBeenCalledTimes(3);
     expect(engine.getActiveConcurrency()).toBe(8);
+    expect(failures).toEqual([]);
     retry.resolve();
     expect(await engine.close()).toMatchObject({ completedChunks: 3, failedChunks: 0 });
+    expect(failures).toMatchObject([{ status: 429 }]);
     expect(transcribe).toHaveBeenCalledTimes(4);
   });
 

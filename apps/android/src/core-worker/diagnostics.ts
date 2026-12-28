@@ -31,7 +31,7 @@ function errorCode(error: unknown): string {
   }
 }
 
-export function diagnostic(type: "retry" | "failure" | "partial" | "ignore", code = "unknown") {
+export function diagnostic(type: "stage" | "retry" | "failure" | "partial" | "ignore", code = "unknown") {
   if (typeof __diagnostic === "function") __diagnostic(type, code);
 }
 

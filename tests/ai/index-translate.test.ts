@@ -472,8 +472,10 @@ describe("并发节流、429 与网络抖动退避重试", () => {
       );
     });
 
+    const failures: unknown[] = [];
     const result = await translateSubtitleTrack({
       items: [{ from: 0, to: 2, content: "Retry after 429" }],
+      onRetry: error => failures.push(error),
       targetLang: "zh",
       providerResolution: createIndexTranslateResolution(),
       stream: false,
@@ -493,6 +495,7 @@ describe("并发节流、429 与网络抖动退避重试", () => {
 
     expect(callCount).toBe(3);
     expect(backoffDelays).toEqual([500, 1000]);
+    expect(failures).toMatchObject([{ status: 429 }, { status: 429 }]);
     expect(limiter.getSnapshot().cooldownUntil).toBeGreaterThanOrEqual(1000);
     expect(result.translations).toEqual([{ from: 0, to: 2, content: "限流后成功" }]);
   });

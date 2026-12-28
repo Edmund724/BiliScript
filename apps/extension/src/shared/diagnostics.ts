@@ -40,12 +40,17 @@ function diagnosticCode(error: unknown): string | number {
 
 type DiagnosticProvider = { presetId?: string | undefined; baseUrl?: string | undefined; model?: string | undefined };
 
-export function trackDiagnostic(feature: FeedbackEvent["feature"]) {
+export function trackDiagnostic(feature: FeedbackEvent["feature"], stage?: FeedbackEvent["stage"]) {
   let retries = 0;
   let retryCode: string | number = "unknown";
   let settled = false;
   let provider: FeedbackEvent["provider"];
+  let retryProvider: FeedbackEvent["provider"];
+  let retryStage: FeedbackEvent["stage"];
   return {
+    setStage(value: NonNullable<FeedbackEvent["stage"]>) {
+      stage = value;
+    },
     useProvider(source: DiagnosticProvider) {
       const { presetId, baseUrl, model } = source;
       provider = { ...(presetId && { presetId }), ...(baseUrl !== undefined && { baseUrl }), ...(model && { model }) };
@@ -53,6 +58,8 @@ export function trackDiagnostic(feature: FeedbackEvent["feature"]) {
     onRetry(error: unknown, count = 1) {
       retries += count;
       retryCode = diagnosticCode(error);
+      retryProvider = provider;
+      retryStage = stage;
     },
     finish(result: "done" | "failed" | "partial", error?: unknown) {
       if (settled) return;
@@ -61,7 +68,11 @@ export function trackDiagnostic(feature: FeedbackEvent["feature"]) {
       if (isCancelledError(error) || isAbortedMarkerError(error) || isAbortNamedError(error) || isStaleRunError(error)) return;
       const outcome = result === "done" ? "recovered" : result;
       const code = error === undefined ? retryCode : diagnosticCode(error);
-      void submit({ feature, outcome, retries, code, ...(provider && { provider }) }).catch(() => {});
+      const source = result === "done" ? retryProvider : provider;
+      const failedAt = result === "done" ? retryStage : stage;
+      void submit({
+        feature, outcome, retries, code, ...(failedAt && { stage: failedAt }), ...(source && { provider: source })
+      }).catch(() => {});
     }
   };
 }

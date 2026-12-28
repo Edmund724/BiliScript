@@ -1257,6 +1257,7 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
       }
 
       const { provider } = resolved;
+      diagnostic.setStage("model");
       diagnostic.useProvider(provider);
       const searchResolution = webSearchRequested
         ? await resolveWebSearchRuntime({ signal: turn.signal, provider })
@@ -1465,6 +1466,7 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
         },
         {
           askCostGuard: (costPort, message) => turn.askCostGuard(costPort, message),
+          onProvider: diagnostic.useProvider,
           onRetry: diagnostic.onRetry,
           onSummaryAnchor: async anchor => {
             if (!turn.isCurrent() || !msg.conversationId || !msg.history) return;

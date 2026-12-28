@@ -134,15 +134,21 @@ async function tryModel(input: ChatCompletionInput, expanded: boolean, onActivit
   }
 }
 
+export interface TurnDiagnostics {
+  onProvider?: (provider: AiProvider) => void;
+}
+
 export function createTurnCompletion(
   primary: AiProvider,
   notify: ((message: string) => void) | undefined,
   onActivity?: () => void,
-  onRetry?: (error: unknown) => void
+  onRetry?: (error: unknown) => void,
+  onProvider?: TurnDiagnostics["onProvider"]
 ): typeof chatCompletion {
   const attempted = new Set<string>();
   let active: ResolvedAiProvider | undefined;
   return async input => {
+    onProvider?.(primary);
     if (input.probe || input.messages.some(message => message.role === "user" && message.parts?.some(part => "fileData" in part))) {
       return chatCompletion(input);
     }
@@ -170,6 +176,7 @@ export function createTurnCompletion(
         reason = `模型冷却中（${failureLabel(cooldown.failure)}）`;
         cause = new Error(`${reason}，暂无可用备用模型，请稍后重试`);
       } else {
+        onProvider?.(current ?? primary);
         const outcome = await tryModel(current ? switchProvider(input, current) : input, expanded, onActivity)
           .catch(async error => {
             if (cooldown?.failure === "first-response" && !input.signal?.aborted) await recordHealth(target, null);

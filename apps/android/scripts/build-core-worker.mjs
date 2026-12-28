@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
 import { build } from "esbuild";
+import { buildFeedback } from "../../../scripts/build-feedback.mjs";
+import { buildNotices } from "../../../scripts/build-notices.mjs";
 
 await build({
   absWorkingDir: resolve(import.meta.dirname, ".."),
@@ -11,3 +13,7 @@ await build({
   target: "es2022",
   logLevel: "info"
 });
+
+const assets = resolve(import.meta.dirname, "../native/app/src/main/assets");
+await buildFeedback("android", assets);
+await buildNotices("android", resolve(assets, "third-party-notices.txt"));

@@ -1047,6 +1047,7 @@ export function createOverviewCoordinator(
       const provider = await deps.resolveProvider();
       if (!isCurrent()) return;
       resolvedPermissionOrigin = toPermissionMatchPattern(provider?.baseUrl);
+      diagnostic.setStage("model");
       diagnostic.useProvider(provider);
       const thinkingLevel = deep
         ? resolveOverviewDeepThinkingLevel({
@@ -1067,6 +1068,7 @@ export function createOverviewCoordinator(
         },
         {
           ...(generation.analysis ? {} : { onSummaryDelta }),
+          onProvider: diagnostic.useProvider,
           onRetry: diagnostic.onRetry,
           onProgress: (notice) => {
             if (!isCurrent()) return;

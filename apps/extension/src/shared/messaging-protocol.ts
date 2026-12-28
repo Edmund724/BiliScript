@@ -44,6 +44,7 @@ import type {
 } from "../subtitle/idb-store.js";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { ReadingFontState } from "@biliscript/core/shared/reading-font";
+import { SUPPORT_PATHS } from "./support-paths.js";
 import type { FeedbackCatalog, FeedbackRecord } from "@biliscript/core/shared/feedback";
 import type { DanmakuDigest, DanmakuStatus, HotComment, HotCommentsStatus } from "@biliscript/core/shared/video-dto";
 import type {
@@ -1129,10 +1130,12 @@ export type OpenCredentialTransferResponse = OpenSettingsPageResponse;
 export type OpenOnboardingMessage = { type: "open-onboarding" };
 export type OpenOnboardingResponse = OpenSettingsPageResponse;
 
-export const SUPPORT_PATHS = { feedback: "entry/feedback.html", notices: "third-party-notices.txt" } as const;
-type OpenSupportMessage = { type: "open-support-page"; page: keyof typeof SUPPORT_PATHS };
-type FeedbackCatalogMessage = { type: "feedback-catalog" };
-type FeedbackRecordMessage = { type: "record-diagnostic"; record: FeedbackRecord };
+export type OpenSupportMessage = { type: "open-support-page"; page: keyof typeof SUPPORT_PATHS };
+export type OpenSupportResponse = OpenSettingsPageResponse;
+export type FeedbackCatalogMessage = { type: "feedback-catalog" };
+export type FeedbackCatalogResponse = { ok: true; catalog: FeedbackCatalog } | { ok: false };
+export type FeedbackRecordMessage = { type: "record-diagnostic"; record: FeedbackRecord };
+export type FeedbackRecordResponse = { ok: boolean };
 
 export type CheckUpdateMessage = { type: "check-update" };
 export type CheckUpdateResponse =
@@ -2086,14 +2089,14 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   >({
     reply: "async"
   }),
-  "open-support-page": registerBackgroundMessage<OpenSupportMessage, OpenSettingsPageResponse>({
+  "open-support-page": registerBackgroundMessage<OpenSupportMessage, OpenSupportResponse>({
     reply: "async",
     shape: message => typeof message.page === "string" && Object.hasOwn(SUPPORT_PATHS, message.page)
   }),
-  "feedback-catalog": registerBackgroundMessage<FeedbackCatalogMessage, { ok: true; catalog: FeedbackCatalog } | { ok: false }>({
+  "feedback-catalog": registerBackgroundMessage<FeedbackCatalogMessage, FeedbackCatalogResponse>({
     reply: "async"
   }),
-  "record-diagnostic": registerBackgroundMessage<FeedbackRecordMessage, { ok: boolean }>({
+  "record-diagnostic": registerBackgroundMessage<FeedbackRecordMessage, FeedbackRecordResponse>({
     reply: "async",
     shape: message => isPlainObject(message.record)
   }),

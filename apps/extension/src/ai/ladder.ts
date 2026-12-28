@@ -21,7 +21,7 @@ import {
 import type { WebSearchRuntime } from "../search/search-runtime.js";
 import { streamChat } from "./client.js";
 import { chatCompletion } from "./completion.js";
-import { createTurnCompletion } from "./rate-limit-fallback.js";
+import { createTurnCompletion, type TurnDiagnostics } from "./rate-limit-fallback.js";
 import { resolveFollowupContext } from "./followup-context.js";
 import { orchestrateMapReduce } from "./map-reduce.js";
 import { loadL1IndexViaProxy, segmentCacheProxy } from "./segment-cache-proxy.js";
@@ -55,9 +55,9 @@ export function runConversationCompaction(input: Parameters<typeof coreRunConver
 
 export function runLadderChat(
   args: RunLadderChatArgs,
-  deps: RunLadderChatDeps
+  deps: RunLadderChatDeps & TurnDiagnostics
 ): Promise<RunLadderChatResult> {
-  const complete = createTurnCompletion(args.provider, text => args.port.postMessage({ type: "notice", data: text }), deps.onActivity, deps.onRetry);
+  const complete = createTurnCompletion(args.provider, text => args.port.postMessage({ type: "notice", data: text }), deps.onActivity, deps.onRetry, deps.onProvider);
   return coreRunLadderChat(args, {
     ...deps,
     streamChat: deps.streamChat ?? (input => streamChat({ ...input, chatCompletionFn: complete })),
