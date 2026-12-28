@@ -95,6 +95,33 @@ class AppleRecognitionTest {
         }
     }
 
+    @Test fun dictationRequiresConsentForTheCurrentRecipientAndReturnsEditableText() = runBlocking {
+        val custom = account("openai-transcriptions", "https://speech.test/v1", "whisper-1", "device-secret", "custom")
+        val snapshot = RecognitionSnapshot(custom)
+        val network = Network(RecognitionRoutes(snapshot, null, hmac), listOf("""{"text":"今天的笔记"}"""))
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { thread ->
+            val reader = CoreReader(thread, network, ::installPlatform)
+            try {
+                val commands = DictationCommands(reader, snapshot)
+                val target = commands.prepare(null)
+                assertFalse(target.confirmed)
+                assertTrue(target.notice.contains("speech.test"))
+                assertTrue(runCatching { commands.confirm("another") }.exceptionOrNull() is com.biliscript.mobile.chat.DictationNotice)
+                commands.confirm(target.key)
+                assertTrue(commands.prepare(target.key).confirmed)
+                val pcm = ByteArray(32_000)
+                assertTrue(runCatching { commands.transcribe(target.key, null, pcm) }.isFailure)
+                assertTrue(runCatching { commands.transcribe("another", "another", pcm) }.isFailure)
+                assertTrue(network.sent.isEmpty())
+                assertTrue(commands.transcribe(target.key, target.key, pcm).contains("今天的笔记"))
+                assertEquals("https://speech.test/v1/audio/transcriptions", network.sent.single().url)
+                assertTrue(network.idle)
+            } finally {
+                reader.close()
+            }
+        }
+    }
+
     @Test fun customWhisperAndOfficialDeepSeekSendIndependentCredentials() = runBlocking {
         val custom = account("openai-transcriptions", "https://speech.test/v1", "whisper-1", "device-secret", "custom")
         val request = probe(RecognitionSnapshot(custom), """{"text":"转写"}""").single()

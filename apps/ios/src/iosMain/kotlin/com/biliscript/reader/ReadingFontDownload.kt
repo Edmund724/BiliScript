@@ -7,7 +7,6 @@ import kotlinx.cinterop.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import platform.CoreCrypto.CC_SHA256
 import platform.Foundation.*
 import platform.darwin.NSObject
 import platform.posix.memcpy
@@ -136,11 +135,5 @@ private fun ReadingFontManifest.unpack(compressed: ByteArray): ByteArray = memSc
 
 internal fun ReadingFontManifest.verify(data: ByteArray) {
     check(data.size.toLong() == bytes)
-    val digest = ByteArray(32)
-    data.usePinned { input ->
-        digest.usePinned { out ->
-            CC_SHA256(input.addressOf(0), data.size.toUInt(), out.addressOf(0).reinterpret())
-        }
-    }
-    check(digest.toHexString() == sha256)
+    check(data.appleSha256().toHexString() == sha256)
 }

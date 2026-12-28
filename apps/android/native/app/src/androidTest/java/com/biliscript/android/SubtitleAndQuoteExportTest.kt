@@ -39,9 +39,10 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.export.ArtifactExporter
-import com.biliscript.android.export.QUOTE_CARD_EXPORT_WIDTH_PX
+import com.biliscript.mobile.reader.QUOTE_CARD_EXPORT_WIDTH_PX
 import com.biliscript.android.export.QuoteCardRenderer
-import com.biliscript.android.export.QuoteCardSpec
+import com.biliscript.mobile.reader.QuoteCardSpec
+import com.biliscript.mobile.reader.sanitizeExportFileName
 import com.biliscript.android.export.SubtitleExportFormat
 import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.export.SubtitleExportPayload
@@ -291,7 +292,7 @@ class SubtitleAndQuoteExportTest {
         assertTrue("Expected .zh-CN.srt preserved, got ${longSrtPayload.fileName}", longSrtPayload.fileName.endsWith(".zh-CN.srt"))
 
         val rawLongExportName = "$longTitle.srt"
-        val sanitizedRawSrt = ArtifactExporter.sanitizeExportFileName(rawLongExportName, fallback = "subtitle.srt")
+        val sanitizedRawSrt = sanitizeExportFileName(rawLongExportName, fallback = "subtitle.srt")
         assertTrue(sanitizedRawSrt.length <= 120)
         assertTrue(sanitizedRawSrt.toByteArray(Charsets.UTF_8).size <= 240)
         assertTrue("Expected .srt preserved, got $sanitizedRawSrt", sanitizedRawSrt.endsWith(".srt"))

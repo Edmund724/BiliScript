@@ -118,7 +118,7 @@ private class Call : NSObject(), NSURLSessionDataDelegateProtocol {
 internal class PublicVideo(
     override val link: String? = null, private val listingModels: Boolean = false,
     private val biliSession: BiliRequestSession? = null, private val approvedListUrl: String? = null,
-    private val searchProbe: ChatModel? = null
+    private val searchProbe: ChatModel? = null, probe: ChatModel? = null
 ) : AccountAwareSource {
     private var allowAccount: () -> Boolean = { false }
     override fun allowBiliSessionWhen(check: () -> Boolean) { allowAccount = check }
@@ -143,7 +143,18 @@ internal class PublicVideo(
     }
 
     var transcription: Transcription? = null
-    override var model by mutableStateOf<ChatModel?>(null)
+    private var models by mutableStateOf<SavedModels?>(null)
+    override var model by mutableStateOf(probe)
+        private set
+
+    fun configure(saved: SavedModels?) {
+        models = saved
+        val selected = saved?.current
+        if (selected?.matches(model) != true) model = selected
+    }
+
+    override fun permits(previous: ChatModel): Boolean = models?.permits(previous) ?: previous.matches(model)
+
     private val session = NSURLSession.sessionWithConfiguration(
         NSURLSessionConfiguration.ephemeralSessionConfiguration().apply {
             HTTPCookieStorage = null
@@ -300,8 +311,8 @@ internal class ModelProbe(
 ) {
     private val scope = MainScope()
     private val source = PublicVideo(
-        listingModels = listModels, approvedListUrl = approvedListUrl, searchProbe = model.takeIf { search }
-    ).also { it.model = model }
+        listingModels = listModels, approvedListUrl = approvedListUrl, searchProbe = model.takeIf { search }, probe = model
+    )
 
     init {
         scope.launch {

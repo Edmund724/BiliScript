@@ -132,8 +132,48 @@ class GeneralChatTest {
             assertFalse(system.contains("暂无字幕"))
             assertFalse(system.contains("中文第1段"))
             val tools = request.getValue("tools").jsonArray.map { it.jsonObject.getValue("function").jsonObject.string("name") }
+            assertFalse("web_search" in tools)
             assertTrue("get_bilibili_video_info" in tools && "query_bilibili_personal_library" in tools)
             assertFalse(tools.any { it in setOf("read_transcript_range", "fetch_danmaku_summary", "fetch_hot_comments") })
+            assertTrue(source.idle)
+        }
+    }
+
+    @Test fun generalChatSearchUsesTheConfirmedProviderAndReturnsSourcesToTheConversation() = runBlocking {
+        val endpoint = "https://search.test"
+        val search = ChatModel(endpoint, "", "", false, "custom-search", "检索", "custom", "tavily",
+            emptyList(), true, false)
+        val route = SearchSnapshot(listOf(search), enabled = true, activeId = search.providerId, allowPaid = false)
+        val sent = mutableListOf<String>()
+        val arguments = JsonPrimitive("""{"query":"关键词"}""")
+        val stream = """data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"one","type":"function","function":{"name":"web_search","arguments":$arguments}}]},"finish_reason":"tool_calls"}]}""" +
+            "\n\ndata: [DONE]\n\n"
+        val source = Replay(::asset, fixture = { url, body ->
+            sent.add(url)
+            when {
+                url == "$endpoint/search" -> {
+                    check(checkNotNull(body).decodeToString().asObject().string("query") == "关键词")
+                    """{"results":[{"title":"搜索资料","content":"有据可查","url":"https://result.test/article"}]}"""
+                }
+                sent.size == 1 -> {
+                    val request = checkNotNull(body).decodeToString().asObject()
+                    check(request.getValue("tools").jsonArray.any { it.jsonObject.getValue("function").jsonObject.string("name") == "web_search" })
+                    stream
+                }
+                else -> respond(url, body)
+            }
+        }) { yield() }
+        source.model = SavedModels(listOf(checkNotNull(source.model)), 0, emptyList(), route).current
+        withEngine(source) { reader ->
+            val conversation = GeneralConversations(reader, this) { 150L }.current
+            conversation.ask("查找公开资料")
+            conversation.awaitReply()
+            assertEquals(listOf("https://service.test/v1/chat/completions", "$endpoint/search",
+                "https://service.test/v1/chat/completions"), sent)
+            val answer = conversation.turns.single()
+            assertEquals("普通回答", answer.answer)
+            assertEquals("https://result.test/article", answer.toolSteps.single().sources.single().url)
+            assertTrue(requests.single().getValue("messages").toString().contains("有据可查"))
             assertTrue(source.idle)
         }
     }
@@ -258,6 +298,7 @@ class GeneralChatTest {
                 val first = sessions.current
                 sessions.newConversation()
                 assertSame(first, sessions.current)
+                val forReading = async(start = CoroutineStart.UNDISPATCHED) { first.completedReplies.first() }
                 first.draft = "第一条"
                 first.ask(first.draft)
                 pause.ready.await()
@@ -273,6 +314,7 @@ class GeneralChatTest {
                 assertEquals("未发出的追问", first.draft)
                 assertEquals("修改提问", first.turns.single().question)
                 assertEquals("这是离线普通对话的回答。", first.turns.single().answer)
+                assertEquals(0 to first.turns.single(), forReading.await())
                 assertFalse(first.turns.single().stopped)
                 assertFalse(source.messages.toString().contains("第一条"))
                 val quote = ChatQuoteAttachment(first.turns.single().answer, sourceRole = "assistant")

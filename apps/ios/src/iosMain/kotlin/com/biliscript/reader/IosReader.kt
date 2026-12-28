@@ -45,7 +45,7 @@ class LibraryItem(
     val conversationTrack: String?, val updated: Double, val hasOverview: Boolean, val coverUrl: String
 )
 
-interface VideoArchive : ReadingArchive, TranscriptionChunks, GeneralChatArchive {
+interface VideoArchive : ReadingArchive, TranslationArchive, TranscriptionChunks, GeneralChatArchive {
     fun readTranscription(clip: String): String?
     fun cacheTranscription(clip: String, data: String)
     val videos: List<LibraryItem>
@@ -81,20 +81,27 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val share: (String) -> Unit = { text ->
             if (!sharing && controller.presentedViewController == null && controller.view.window != null) present(text)
         }
-        val sendAnki: suspend (ReaderFile, AnkiAction) -> Unit = { file, action ->
-            shareFile(file) { url, cleanup ->
-                if (action == AnkiAction.SHARE) present(url, cleanup) else {
-                    check(!sharing && controller.presentedViewController == null && controller.view.window != null)
-                    documents.save(controller, url) {
-                        cleanup()
-                        sharing = false
-                    }
-                    sharing = true
-                }
+        fun deliver(url: NSURL, cleanup: () -> Unit, save: Boolean) {
+            if (!save) return present(url, cleanup)
+            check(!sharing && controller.presentedViewController == null && controller.view.window != null)
+            documents.save(controller, url) {
+                cleanup()
+                sharing = false
             }
+            sharing = true
+        }
+        suspend fun writeDocument(file: ReaderFile, save: Boolean) {
+            shareFile(file) { url, cleanup -> deliver(url, cleanup, save) }
+        }
+        suspend fun writeCard(name: String, bytes: ByteArray, action: QuoteCardAction) {
+            shareFile(name, { bytes }) { url, cleanup -> deliver(url, cleanup, action == QuoteCardAction.SAVE_AS) }
+        }
+        val sendAnki: suspend (ReaderFile, AnkiAction) -> Unit = { file, action ->
+            writeDocument(file, action == AnkiAction.SAVE)
         }
         val scope = rememberCoroutineScope()
-        val flow = remember { VideoFlow(entry, archive, scope, share) }
+        val account = remember(archive) { archive?.let { AppleBiliAccount() } }
+        val flow = remember(account) { VideoFlow(entry, archive, scope, account, share) }
         val offline = remember { "-OfflineSample" in NSProcessInfo.processInfo.arguments }
         val offlineChat = remember { offline && "-GeneralChat" in NSProcessInfo.processInfo.arguments }
         val elapsed = LocalElapsedRealtime.current
@@ -110,11 +117,15 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             onDispose {
                 flow.close()
                 activeChat()?.close()
+                account?.close()
             }
         }
         LaunchedEffect(flow) {
             if (offline && !offlineChat) flow.open(null, Destination.READER)
             else if (sharedLink != null) flow.open(sharedLink, destination = null)
+        }
+        var onboarding by remember {
+            mutableStateOf(archive != null && !offline && sharedLink == null && !onboardingCompleted())
         }
         var settings by remember { mutableStateOf(false) }
         var modelPurpose by remember { mutableStateOf<ModelPurpose?>(null) }
@@ -131,12 +142,19 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
             onDispose { notifications.removeObserver(observer) }
         }
-        AppleWindow(canPickFiles = archive != null) {
+        val choices = remember(entry, flow, general) { AppleChatChoices(entry.models(false), ::refreshModels) }
+        AppleWindow(entry, mainApp = archive != null, choices, ::writeCard) {
             val session = flow.session
             val page = session?.page
             val readerState = key(session) { rememberSaveableStateHolder() }
             val homeState = rememberSaveableStateHolder()
-            if (flow.reading && session != null && page != null) {
+            if (onboarding) {
+                SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
+                    AppleOnboarding(entry, checkNotNull(account), revision, onModels = { modelPurpose = ModelPurpose.CHAT }) {
+                        onboarding = false
+                    }
+                }
+            } else if (flow.reading && session != null && page != null) {
                 readerState.SaveableStateProvider("reader") {
                     val uri = LocalUriHandler.current
                     val original = remember(page) { page.reading?.let { entry.normalizeLink(page.video.url) } }
@@ -146,7 +164,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         palette = appearance.palette,
                         scale = appearance.scale,
                         readingFont = AppleReadingFont.activeFamily,
-                        speech = remember(session) { AppleSpeech() },
+                        speech = rememberAppleSpeech(allowAutoRead = archive != null),
                         boundaries = ::appleStreamBoundaries,
                         copy = { UIPasteboard.generalPasteboard.string = it },
                         retained = page,
@@ -172,7 +190,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                             LocalReadingFont provides { AppleReadingFont.activeFamily }
                         ) {
                             AppleHome(
-                                archive = archive, sharedLink = sharedLink, flow = flow,
+                                archive = archive, sharedLink = sharedLink, flow = flow, account = account,
                                 general = general, sendAnki = sendAnki,
                                 onPaste = { UIPasteboard.generalPasteboard.string?.let(entry::normalizeLink) },
                                 onSettings = { settings = true },
@@ -186,8 +204,9 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             if (settings) {
                 SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
                     AppleSettings(
-                        entry, appearance, canTranscribe = archive != null, revision = revision,
-                        onModels = { modelPurpose = it }, onClose = { settings = false }
+                        entry, appearance, archive, revision, transcribing = flow.loading || flow.progress != null,
+                        onChanged = { refreshModels(); revision++ }, writeDocument = ::writeDocument,
+                        onClose = { settings = false }
                     )
                 }
             }
@@ -197,11 +216,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         modelPurpose = null
                         revision++
                         when (purpose) {
-                            ModelPurpose.CHAT -> {
-                                session?.configure(service)
-                                activeChat()?.configure(service)
-                            }
-                            ModelPurpose.SPEECH -> refreshModels()
+                            ModelPurpose.CHAT -> refreshModels()
                             ModelPurpose.TRANSCRIBE -> if (service != null) flow.transcribe(service)
                         }
                     }, onClose = {
@@ -211,6 +226,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     })
                 }
             }
+            SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) { AppleSpeechDialogs() }
             // 拦截分享面板关闭时透传到阅读器的点击。
             if (sharing) {
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.15f))
@@ -239,15 +255,21 @@ private class DocumentExporter : NSObject(), UIDocumentPickerDelegateProtocol {
 }
 
 private suspend fun shareFile(file: ReaderFile, present: (NSURL, () -> Unit) -> Unit) {
-    require(file.text.isNotBlank() && file.name.isNotBlank() && '/' !in file.name && '\\' !in file.name)
+    require(file.text.isNotBlank())
+    shareFile(file.name, { file.text.encodeToByteArray() }, present)
+}
+
+private suspend fun shareFile(name: String, content: () -> ByteArray, present: (NSURL, () -> Unit) -> Unit) {
+    require(name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name)
     val manager = NSFileManager.defaultManager
     val directory = checkNotNull(manager.temporaryDirectory.URLByAppendingPathComponent(NSUUID().UUIDString))
-    val url = checkNotNull(directory.URLByAppendingPathComponent(file.name))
+    val url = checkNotNull(directory.URLByAppendingPathComponent(name))
     fun remove() { manager.removeItemAtURL(directory, error = null) }
     try {
         withContext(Dispatchers.Default) {
             check(manager.createDirectoryAtURL(directory, false, null, null))
-            val bytes = file.text.encodeToByteArray()
+            val bytes = content()
+            require(bytes.isNotEmpty())
             val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
             check(data.writeToURL(url, atomically = true))
         }

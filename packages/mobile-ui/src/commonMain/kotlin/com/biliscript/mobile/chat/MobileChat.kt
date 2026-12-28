@@ -106,7 +106,8 @@ internal fun MobileChat(
     attachmentActions: ChatAttachmentActions? = null,
     imageDecoder: ChatImageDecoder? = null,
     compaction: ChatCompactionActions? = null,
-    voice: ChatDictation? = null
+    voice: ChatDictation? = null,
+    autoReadMenu: (@Composable () -> Unit)? = null
 ) = key(conversationKey) {
     val colors = BiliScriptTheme.colors
     val messages = listState ?: rememberLazyListState()
@@ -229,7 +230,7 @@ internal fun MobileChat(
                         onRegenerate = { retry(i) },
                         onQuoteSelection = onQuoteChange,
                         isReading = activeSpeechId == id,
-                        onToggleRead = onRead?.let { read -> { read(id, stripMarkdownToPlainText(turn.answer)) } },
+                        onToggleRead = onRead?.let { read -> { read(id, speechTextFromMarkdown(turn.answer)) } },
                         onReadSelection = onRead?.let { read -> { text -> read(id, text) } },
                         selectionActive = selecting == i,
                         onEnterSelection = { selecting = i },
@@ -237,6 +238,7 @@ internal fun MobileChat(
                         onSelectionBoundsChanged = {},
                         isVideoContext = video != null,
                         diagramSeekLimit = null,
+                        autoReadMenu = autoReadMenu,
                         bodyTag = id
                     )
                     if (turn.stopped) {
@@ -277,8 +279,8 @@ internal fun MobileChat(
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (attachmentActions?.canPick == true || compaction != null) {
-                    ChatToolsMenu(attachmentActions, disabled, compaction)
+                if (attachmentActions?.canPick == true || compaction != null || autoReadMenu != null) {
+                    ChatToolsMenu(attachmentActions, disabled, compaction, extraItems = autoReadMenu)
                 }
                 if (video != null && composerAction == null) {
                     video.SelectedTime(Modifier.weight(1f))

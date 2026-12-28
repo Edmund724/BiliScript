@@ -8,7 +8,6 @@ import com.dokar.quickjs.binding.function
 import kotlinx.cinterop.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.*
-import platform.CoreCrypto.CC_SHA256
 import platform.Foundation.NSData
 import platform.posix.memcpy
 import kotlin.math.abs
@@ -20,7 +19,6 @@ interface AudioSource {
 }
 
 internal class Transcription(val snapshot: RecognitionSnapshot, val audio: AudioSource) {
-    val service get() = checkNotNull(snapshot.service)
     private var pending: ByteArray? = null
     var peak = 0.0
         private set
@@ -55,13 +53,6 @@ internal fun QuickJs.installAudio(current: () -> Transcription) {
     function("__audioClose") { current().audio.close() }
     // Android 的分片缓存对配置和 WAV 内容分别求摘要。
     function("__winterSha256") { args ->
-        val input = (args.single() as UByteArray).asByteArray()
-        UByteArray(32).also { digest ->
-            input.usePinned { bytes ->
-                digest.usePinned { out ->
-                    CC_SHA256(if (input.isEmpty()) null else bytes.addressOf(0), input.size.toUInt(), out.addressOf(0))
-                }
-            }
-        }
+        (args.single() as UByteArray).asByteArray().appleSha256().asUByteArray()
     }
 }

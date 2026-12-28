@@ -295,6 +295,7 @@ private fun PresetPickerDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .testTag("provider_preset_custom_${family.wireValue}")
                         .clickable(role = Role.Button) { onSelectPreset("custom") }
                         .padding(BiliScriptSpacing.group),
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related, Alignment.CenterHorizontally),
