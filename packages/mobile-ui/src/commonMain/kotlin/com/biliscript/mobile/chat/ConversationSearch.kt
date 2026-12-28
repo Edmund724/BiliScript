@@ -5,6 +5,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -13,6 +16,43 @@ import com.biliscript.mobile.theme.BiliInputField
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.ReaderIcons
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+
+internal class ConversationMatches<T>(
+    val items: List<T>,
+    val loading: Boolean,
+    val failed: Boolean = false
+)
+
+@Composable
+internal fun <T> rememberConversationSearch(
+    source: Any,
+    revision: Any,
+    query: String,
+    videoKey: String?,
+    read: suspend CoroutineScope.(keyword: String, videoKey: String?) -> List<T>?
+): ConversationMatches<T> {
+    val keyword = query.trim()
+    val result = remember(source, revision, keyword, videoKey) {
+        mutableStateOf(ConversationMatches<T>(emptyList(), loading = true))
+    }
+    LaunchedEffect(result) {
+        if (keyword.isNotEmpty()) delay(200)
+        val rows = try {
+            read(keyword, videoKey)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        ensureActive()
+        result.value = ConversationMatches(rows.orEmpty(), loading = false, failed = rows == null)
+    }
+    return result.value
+}
 
 @Composable
 internal fun ConversationSearchField(

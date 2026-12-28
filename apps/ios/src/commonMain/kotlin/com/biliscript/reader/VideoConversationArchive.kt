@@ -50,11 +50,16 @@ private fun searchMessages(data: String) = buildJsonArray {
     }
 }
 
+internal fun VideoConversationArchive.conversationRows(videoKey: String?): List<VideoConversation>? {
+    val rows = listVideoConversations() ?: return null
+    return if (videoKey == null) rows else rows.filter { it.clip == videoKey }
+}
+
 internal suspend fun CoreReader.videoConversations(
-    archive: VideoConversationArchive, query: String
+    archive: VideoConversationArchive, query: String, videoKey: String? = null
 ): List<VideoConversation>? = withContext(Dispatchers.Default) {
     try {
-        val rows = archive.listVideoConversations() ?: return@withContext null
+        val rows = archive.conversationRows(videoKey) ?: return@withContext null
         val keyword = query.trim()
         if (keyword.isEmpty()) return@withContext rows
         val results = mutableListOf<VideoConversation>()

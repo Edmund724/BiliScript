@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,25 @@ import com.biliscript.mobile.theme.safeTopPadding
 
 internal val LocalVideoHistory = compositionLocalOf<(() -> Unit)?> { null }
 
+internal class ConversationDrawerState(
+    private val videoKey: String?,
+    expanded: MutableState<Boolean>,
+    filter: MutableState<Boolean>
+) {
+    var open by expanded
+        internal set
+    var currentVideoOnly by filter
+        internal set
+    val videoScope get() = videoKey?.takeIf { currentVideoOnly && it.isNotBlank() }
+}
+
+@Composable
+internal fun rememberConversationDrawerState(videoKey: String?): ConversationDrawerState {
+    val expanded = rememberSaveable { mutableStateOf(false) }
+    val filter = rememberSaveable(videoKey) { mutableStateOf(false) }
+    return remember(videoKey, expanded, filter) { ConversationDrawerState(videoKey, expanded, filter) }
+}
+
 @Composable
 internal fun GeneralChatWorkspace(
     title: String,
@@ -65,86 +85,48 @@ internal fun GeneralChatWorkspace(
     onOpenHistory: (() -> Unit)? = null,
     onCloseHistory: (() -> Unit)? = null,
     handleBack: (@Composable (Boolean, () -> Unit) -> Unit)? = null,
+    drawer: ConversationDrawerState = rememberConversationDrawerState(videoKey),
+    blurSupported: Boolean = true,
+    showCloseButton: Boolean = true,
+    historyEmptyMessage: String? = null,
+    headerFeedback: (@Composable () -> Unit)? = null,
     headerAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
-) {
-    var currentVideoOnly by rememberSaveable(videoKey) { mutableStateOf(false) }
-    ChatWorkspaceDrawer(
-        modifier = modifier,
-        onOpenHistory = onOpenHistory,
-        handleBack = handleBack,
-        onCloseHistory = {
-            currentVideoOnly = false
-            if (query.isNotEmpty()) onQueryChange("")
-            onCloseHistory?.invoke()
-        },
-        drawerContent = { _, close ->
-            ChatArchive(
-                items = items,
-                query = query,
-                onQueryChange = onQueryChange,
-                onOpen = {
-                    close()
-                    onOpen(it)
-                },
-                itemActions = itemActions,
-                currentId = currentId,
-                loading = historyBusy,
-                error = historyError,
-                videoKey = videoKey,
-                currentVideoOnly = currentVideoOnly,
-                onFilter = videoKey?.let { { enabled -> currentVideoOnly = enabled } },
-                onNewConversation = videoKey?.let { { close(); onNew() } },
-                onClose = close
-            )
-        }
-    ) { openHistory ->
-        if (videoKey != null) {
-            CompositionLocalProvider(LocalVideoHistory provides openHistory) { content() }
-        } else GeneralChatPage(title, openHistory, onNew, headerAction) { panel ->
-            Box(panel) { content() }
-        }
-    }
-}
-
-@Composable
-internal fun ChatWorkspaceDrawer(
-    modifier: Modifier,
-    onOpenHistory: (() -> Unit)?,
-    onCloseHistory: () -> Unit,
-    blurSupported: Boolean = true,
-    handleBack: (@Composable (Boolean, () -> Unit) -> Unit)? = null,
-    drawerContent: @Composable (open: Boolean, close: () -> Unit) -> Unit,
-    content: @Composable (openHistory: () -> Unit) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val keyboard = LocalSoftwareKeyboardController.current
     val preferences = LocalVisualPreferences.current
     val blurBackground = blurSupported && !colors.isEditorial && !preferences.opaque && !preferences.reducedMotion
-    var drawerOpen by rememberSaveable { mutableStateOf(false) }
-    var wasDrawerOpen by remember { mutableStateOf(false) }
     val opened by rememberUpdatedState(onOpenHistory)
-    val closed by rememberUpdatedState(onCloseHistory)
-    LaunchedEffect(drawerOpen) {
-        if (drawerOpen) {
-            wasDrawerOpen = true
+    LaunchedEffect(drawer.open) {
+        if (drawer.open) {
             keyboard?.hide()
             opened?.invoke()
-        } else if (wasDrawerOpen) {
-            wasDrawerOpen = false
-            keyboard?.hide()
-            closed()
         }
     }
 
+    fun finishClose() {
+        if (!drawer.open) return
+        drawer.open = false
+        drawer.currentVideoOnly = false
+        if (query.isNotEmpty()) onQueryChange("")
+        keyboard?.hide()
+        onCloseHistory?.invoke()
+    }
+
     ChatHistoryDrawer(
-        open = drawerOpen,
-        onSettled = { drawerOpen = it },
+        open = drawer.open,
+        onSettled = { if (it) drawer.open = true else finishClose() },
         reducedMotion = preferences.reducedMotion,
         blurBackground = blurBackground,
         modifier = modifier,
         handleBack = handleBack,
         drawerContent = { close ->
+            // 导航可能在关合动画前移除本页，必须在保存页面状态前提交关闭。
+            fun leave() {
+                finishClose()
+                close()
+            }
             ModalDrawerSheet(
                 drawerContainerColor = if (blurBackground) colors.canvas.copy(alpha = 0.76f) else colors.canvas,
                 drawerContentColor = colors.textPrimary,
@@ -160,7 +142,22 @@ internal fun ChatWorkspaceDrawer(
                     .widthIn(max = 360.dp)
                     .testTag("unified_chat_history_drawer")
             ) {
-                drawerContent(drawerOpen, close)
+                ChatArchive(
+                    items = items,
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onOpen = { leave(); onOpen(it) },
+                    itemActions = itemActions,
+                    currentId = currentId,
+                    loading = historyBusy,
+                    error = historyError,
+                    emptyMessage = historyEmptyMessage,
+                    videoKey = videoKey,
+                    currentVideoOnly = drawer.currentVideoOnly,
+                    onFilter = if (videoKey.isNullOrBlank()) null else ({ drawer.currentVideoOnly = it }),
+                    onNewConversation = videoKey?.let { { leave(); onNew() } },
+                    onClose = if (showCloseButton) close else null
+                )
             }
         }
     ) { open ->
@@ -170,16 +167,24 @@ internal fun ChatWorkspaceDrawer(
                 .testTag("unified_chat_screen"),
             color = colors.canvas
         ) {
-            content {
+            val openHistory = {
                 keyboard?.hide()
                 open()
+            }
+            if (videoKey != null) {
+                CompositionLocalProvider(LocalVideoHistory provides openHistory) { content() }
+            } else {
+                GeneralChatPage(title, openHistory, onNew, headerAction) { panel ->
+                    Box(panel) { content() }
+                }
+                headerFeedback?.invoke()
             }
         }
     }
 }
 
 @Composable
-internal fun GeneralChatPage(
+private fun GeneralChatPage(
     title: String,
     onOpenHistory: () -> Unit,
     onNew: () -> Unit,

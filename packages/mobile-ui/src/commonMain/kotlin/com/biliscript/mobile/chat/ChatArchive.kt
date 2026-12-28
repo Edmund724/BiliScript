@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.navigation.LocalBottomOverlayPadding
@@ -56,7 +58,10 @@ internal data class ConversationEntry(
     val videoKey: String? = null,
     // 核心会折叠空白并截短预览，命中的正文可能没有完整显示在摘录中。
     val matchedQuery: String? = null
-)
+) {
+    // 不同视频与普通对话允许使用相同 id，列表键还要能由 Android Bundle 保存。
+    val listKey: String get() = if (videoKey == null) "chat:$id" else "video:${videoKey.length}:$videoKey:$id"
+}
 
 @Composable
 internal fun ChatArchive(
@@ -69,6 +74,7 @@ internal fun ChatArchive(
     currentId: String? = null,
     loading: Boolean = false,
     error: String? = null,
+    emptyMessage: String? = null,
     videoKey: String? = null,
     currentVideoOnly: Boolean = false,
     onFilter: ((Boolean) -> Unit)? = null,
@@ -86,10 +92,9 @@ internal fun ChatArchive(
     val keyboard = LocalSoftwareKeyboardController.current
     ConversationList(
         entries = matches,
-        key = { it.id },
         query = query,
         onQueryChange = onQueryChange,
-        emptyMessage = when {
+        emptyMessage = emptyMessage ?: when {
             keyword.isNotEmpty() -> "没有找到匹配的对话。"
             currentVideoOnly -> "当前视频暂无历史对话。"
             else -> "暂无历史对话。"
@@ -104,7 +109,7 @@ internal fun ChatArchive(
     ) { item ->
         ConversationRow(
             item = item,
-            selected = item.id == currentId,
+            selected = item.id == currentId && item.videoKey == videoKey,
             onSelect = {
                 keyboard?.hide()
                 onOpen(item)
@@ -115,9 +120,8 @@ internal fun ChatArchive(
 }
 
 @Composable
-internal fun <T> ConversationList(
-    entries: List<T>,
-    key: (T) -> String,
+private fun ConversationList(
+    entries: List<ConversationEntry>,
     query: String,
     onQueryChange: (String) -> Unit,
     emptyMessage: String,
@@ -128,8 +132,7 @@ internal fun <T> ConversationList(
     onFilter: ((Boolean) -> Unit)? = null,
     onNewConversation: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
-    searchPlaceholder: String = "搜索标题、链接或消息正文",
-    row: @Composable (T) -> Unit
+    row: @Composable (ConversationEntry) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
@@ -188,8 +191,7 @@ internal fun <T> ConversationList(
             ConversationSearchField(
                 query = query,
                 onQueryChange = onQueryChange,
-                tag = "unified_chat_drawer_search",
-                placeholder = searchPlaceholder
+                tag = "unified_chat_drawer_search"
             )
         }
 
@@ -235,14 +237,14 @@ internal fun <T> ConversationList(
                     }
                 }
             } else {
-                items(entries, key = key) { row(it) }
+                items(entries, key = { it.listKey }) { row(it) }
             }
         }
     }
 }
 
 @Composable
-internal fun ConversationRow(
+private fun ConversationRow(
     item: ConversationEntry,
     selected: Boolean,
     onSelect: () -> Unit,
@@ -257,6 +259,7 @@ internal fun ConversationRow(
                 .clip(RoundedCornerShape(14.dp))
                 .background(if (selected) colors.accentSoft else Color.Transparent)
                 .clickable(role = Role.Button, onClick = onSelect)
+                .semantics { this.selected = selected }
                 .padding(
                     start = BiliScriptSpacing.item,
                     end = BiliScriptSpacing.detail,
