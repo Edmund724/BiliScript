@@ -34,7 +34,7 @@ internal interface AccountAwareSource : ReaderSource {
 
 // 公开字幕和转写完成后都从当前 worker 会话读取同一份视频信息。
 private const val VIDEO_METADATA = """
-    title:clip.title, author:clip.author || "", url:clip.url, cover:clip.coverUrl || "",
+    title:clip.title, author:clip.author || "", url:clip.url, cover:clip.coverUrl || "", uploadDate:clip.uploadDate || "",
     duration:clip.videoDuration || 0, page:clip.pageIndex, pageCount:clip.pageCount, pages:session.pages
 """
 
@@ -237,6 +237,7 @@ internal class CoreReader(
             duration = getValue("duration").jsonPrimitive.double,
             coverUrl = string("cover").substringBefore('?').substringBefore('#'),
             pageIndex = current,
+            uploadDate = string("uploadDate"),
             pages = getValue("pages").jsonArray.mapIndexed { index, value ->
                 val item = value.jsonObject
                 VideoPageItem(item.string("title"), item.string("input"), pageIndex = index + 1)

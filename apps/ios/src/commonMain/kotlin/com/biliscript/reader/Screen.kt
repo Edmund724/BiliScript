@@ -288,6 +288,7 @@ private fun Workspace(
                         onCopySubtitle = { copy(quote.text) },
                         onCopyTimestampUrl = { copy(quote.timestampUrl(video)) },
                         onShare = share?.let { action -> { action(quote.share(video)) } },
+                        onOpenQuoteCard = rememberQuoteCardAction(video, display, quote, video.uploadDate),
                         onClearSelection = selection::clear,
                         modifier = Modifier.padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
                     )

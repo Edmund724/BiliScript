@@ -81,17 +81,20 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val share: (String) -> Unit = { text ->
             if (!sharing && controller.presentedViewController == null && controller.view.window != null) present(text)
         }
-        suspend fun writeDocument(file: ReaderFile, save: Boolean) {
-            shareFile(file) { url, cleanup ->
-                if (!save) present(url, cleanup) else {
-                    check(!sharing && controller.presentedViewController == null && controller.view.window != null)
-                    documents.save(controller, url) {
-                        cleanup()
-                        sharing = false
-                    }
-                    sharing = true
-                }
+        fun deliver(url: NSURL, cleanup: () -> Unit, save: Boolean) {
+            if (!save) return present(url, cleanup)
+            check(!sharing && controller.presentedViewController == null && controller.view.window != null)
+            documents.save(controller, url) {
+                cleanup()
+                sharing = false
             }
+            sharing = true
+        }
+        suspend fun writeDocument(file: ReaderFile, save: Boolean) {
+            shareFile(file) { url, cleanup -> deliver(url, cleanup, save) }
+        }
+        suspend fun writeCard(name: String, bytes: ByteArray, action: QuoteCardAction) {
+            shareFile(name, { bytes }) { url, cleanup -> deliver(url, cleanup, action == QuoteCardAction.SAVE_AS) }
         }
         val sendAnki: suspend (ReaderFile, AnkiAction) -> Unit = { file, action ->
             writeDocument(file, action == AnkiAction.SAVE)
@@ -137,7 +140,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             onDispose { notifications.removeObserver(observer) }
         }
         val choices = remember(entry, flow, general) { AppleChatChoices(entry.models(false), ::refreshModels) }
-        AppleWindow(entry, mainApp = archive != null, choices) {
+        AppleWindow(entry, mainApp = archive != null, choices, ::writeCard) {
             val session = flow.session
             val page = session?.page
             val readerState = key(session) { rememberSaveableStateHolder() }
@@ -243,15 +246,21 @@ private class DocumentExporter : NSObject(), UIDocumentPickerDelegateProtocol {
 }
 
 private suspend fun shareFile(file: ReaderFile, present: (NSURL, () -> Unit) -> Unit) {
-    require(file.text.isNotBlank() && file.name.isNotBlank() && '/' !in file.name && '\\' !in file.name)
+    require(file.text.isNotBlank())
+    shareFile(file.name, { file.text.encodeToByteArray() }, present)
+}
+
+private suspend fun shareFile(name: String, content: () -> ByteArray, present: (NSURL, () -> Unit) -> Unit) {
+    require(name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name)
     val manager = NSFileManager.defaultManager
     val directory = checkNotNull(manager.temporaryDirectory.URLByAppendingPathComponent(NSUUID().UUIDString))
-    val url = checkNotNull(directory.URLByAppendingPathComponent(file.name))
+    val url = checkNotNull(directory.URLByAppendingPathComponent(name))
     fun remove() { manager.removeItemAtURL(directory, error = null) }
     try {
         withContext(Dispatchers.Default) {
             check(manager.createDirectoryAtURL(directory, false, null, null))
-            val bytes = file.text.encodeToByteArray()
+            val bytes = content()
+            require(bytes.isNotEmpty())
             val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
             check(data.writeToURL(url, atomically = true))
         }

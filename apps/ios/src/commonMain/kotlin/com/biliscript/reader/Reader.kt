@@ -31,7 +31,8 @@ internal data class Video(
     val duration: Double,
     val coverUrl: String = "",
     val pageIndex: Int = 1,
-    val pages: List<VideoPageItem> = emptyList()
+    val pages: List<VideoPageItem> = emptyList(),
+    val uploadDate: String = ""
 )
 internal typealias Turn = MobileChatTurn
 

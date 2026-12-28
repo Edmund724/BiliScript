@@ -558,6 +558,24 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testShareQuoteCardForSelectedBilingualCues() {
+        app.launchArguments = ["-OfflineSample"]
+        app.launch()
+        element("subtitle_cue_body_1").press(forDuration: 1.0)
+        element("subtitle_cue_body_0").tap()
+        element("subtitle_action_quote_card").tap()
+        _ = element("quote_card_preview_image")
+        XCTAssertTrue(element("quote_card_save_as_button").isEnabled)
+        capture("金句卡预览")
+        element("quote_card_share_button").tap()
+        let save = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ OR label == %@", "Save to Files", "存储到“文件”")
+        ).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 15))
+        capture("系统分享金句卡")
+    }
+
+    @MainActor
     func testSubtitleExport() {
         app.launchArguments = ["-OfflineSample"]
         app.launch()
