@@ -1,0 +1,24 @@
+QuickJS Javascript Engine
+https://github.com/bellard/quickjs/tree/f1139494d18a2053630c5ed3384a42bb70db3c53
+
+LICENSE
+Copyright (c) 2017-2021 Fabrice Bellard
+Copyright (c) 2017-2021 Charlie Gordon
+
+quickjs.c
+Copyright (c) 2017-2025 Fabrice Bellard
+Copyright (c) 2017-2025 Charlie Gordon
+
+libunicode.c, libregexp.c
+Copyright (c) 2017-2018 Fabrice Bellard
+
+dtoa.c
+Copyright (c) 2024 Fabrice Bellard
+
+c-vector
+https://github.com/eteran/c-vector/tree/774773d4cb1e66dd736e90e7f482d4f22af464c6
+Copyright (c) 2015 Evan Teran
+
+Checker Framework qualifiers
+https://checkerframework.org/
+Copyright 2004-present by the Checker Framework developers

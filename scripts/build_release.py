@@ -35,10 +35,14 @@ SOURCE_INCLUDED_FILES = {
     "scripts/b2-shared-closure.js",
     "scripts/build.js",
     "scripts/build-content.js",
+    "scripts/build-feedback.mjs",
     "scripts/build-guards.js",
+    "scripts/build-notices.mjs",
     "scripts/build-widget-sandbox-tokens.mjs",
     "scripts/check-version-sync.mjs",
     "scripts/firefox-manifest.js",
+    "vendor/notices/Bilibili-Obsidian-Clipper.LICENSE.txt",
+    "vendor/onnxruntime-web.THIRD_PARTY_NOTICES.txt",
     "vendor/silero_vad.onnx",
     "vendor/silero_vad.LICENSE.md",
 }
@@ -116,8 +120,9 @@ def build_dist_zip(dist_dir: Path, zip_name: str, expected_version: str, target:
 
     with zipfile.ZipFile(zip_path, "r") as archive:
         names = archive.namelist()
-        if "manifest.json" not in names:
-            raise SystemExit(f"{zip_path.name} is missing manifest.json at archive root")
+        for required in ("manifest.json", "third-party-notices.txt", "entry/ort/onnxruntime-web.THIRD_PARTY_NOTICES.txt"):
+            if required not in names or not archive.getinfo(required).file_size:
+                raise SystemExit(f"{zip_path.name} is missing a non-empty {required}")
         if any(name.endswith(".map") for name in names):
             raise SystemExit(f"{zip_path.name} unexpectedly contains .map files")
 
