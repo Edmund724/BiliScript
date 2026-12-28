@@ -178,6 +178,7 @@ internal fun StorageCachePanel(
                 )
             },
             modifier = Modifier
+                .align(Alignment.End)
                 .testTag("settings_clear_cache_button")
                 .settingsSearchAnchor("storage.clearCache")
         )
