@@ -36,7 +36,8 @@ internal data class Video(
     val pageIndex: Int = 1,
     val pages: List<VideoPageItem> = emptyList(),
     val uploadDate: String = "",
-    val initialQuestions: List<String> = emptyList()
+    val initialQuestions: List<String> = emptyList(),
+    val sourceChapters: List<OverviewChapter> = emptyList()
 )
 internal typealias Turn = MobileChatTurn
 

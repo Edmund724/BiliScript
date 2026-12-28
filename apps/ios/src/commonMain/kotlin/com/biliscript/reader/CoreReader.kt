@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.biliscript.mobile.reader.OverviewChapter
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.ChatTextAttachment
@@ -43,7 +44,8 @@ internal interface AccountAwareSource : ReaderSource {
 private const val VIDEO_METADATA = """
     title:clip.title, author:clip.author || "", url:clip.url, cover:clip.coverUrl || "", uploadDate:clip.uploadDate || "",
     questions:(await biliscriptCore.settings.getSettingsOptions()).initialQuickPrompts,
-    duration:clip.videoDuration || 0, page:clip.pageIndex, pageCount:clip.pageCount, pages:session.pages
+    duration:clip.videoDuration || 0, chapters:clip.chapters || [],
+    page:clip.pageIndex, pageCount:clip.pageCount, pages:session.pages
 """
 
 internal class CoreReader(
@@ -291,6 +293,14 @@ internal class CoreReader(
             pageIndex = current,
             uploadDate = string("uploadDate"),
             initialQuestions = getValue("questions").jsonArray.map { it.jsonPrimitive.content },
+            sourceChapters = getValue("chapters").jsonArray.map { value ->
+                val chapter = value.jsonObject
+                val start = chapter.getValue("from").jsonPrimitive.double
+                OverviewChapter(
+                    title = chapter.string("title"), timeSec = start,
+                    toSec = chapter["to"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > start }
+                )
+            },
             pages = getValue("pages").jsonArray.mapIndexed { index, value ->
                 val item = value.jsonObject
                 VideoPageItem(item.string("title"), item.string("input"), pageIndex = index + 1)

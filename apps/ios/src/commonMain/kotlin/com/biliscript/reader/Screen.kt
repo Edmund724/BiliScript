@@ -336,7 +336,8 @@ private fun Workspace(
             },
             companionContent = { index ->
                 key(track.code) {
-                    chat.Chat(index, video.title, video.duration, onModels, openVideo, video.initialQuestions) { jump = ReaderJump(it) }
+                    chat.Chat(index, video.title, video.duration, onModels, openVideo,
+                        video.initialQuestions, video.sourceChapters) { jump = ReaderJump(it) }
                 }
             }
         )
