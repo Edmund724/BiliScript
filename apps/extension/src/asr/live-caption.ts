@@ -6,6 +6,8 @@ import {
   VAD_FRAME_SAMPLES, VAD_SAMPLE_RATE, findLowestProbabilityValleyFrame
 } from "@biliscript/core/asr/vad-segmenter";
 import { normalizeLiveCaptionPlatformId } from "@biliscript/core/settings/validators";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID, BUILTIN_OFFLINE_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
+import { trackDiagnostic } from "../shared/diagnostics.js";
 import { resolveAsrPermissionOrigins } from "./asr-origins.js";
 import { checkHostPermissionFromOffscreen } from "../core/host-permissions.js";
 import { getProviderStore, getSettingsSnapshot } from "../core/settings-snapshot.js";
@@ -250,6 +252,12 @@ async function runStreamingLiveCaption(
   const queue: AudioPacket[] = [];
   let wake: (() => void) | undefined;
   let audioFailed = false;
+  const startDiagnostic = () => {
+    const diagnostic = trackDiagnostic("live");
+    diagnostic.useProvider({ presetId: target.presetId, baseUrl: target.streamingUrl, model: target.streamingModel });
+    return diagnostic;
+  };
+  let diagnostic = startDiagnostic();
   const connectionRef: { current: StreamingConnection | null } = { current: null };
   let ruleInstalled = false;
   const lifetime = new AbortController();
@@ -294,6 +302,7 @@ async function runStreamingLiveCaption(
     } catch {
       if (!lifetime.signal.aborted) {
         lifetime.abort();
+        diagnostic.finish("failed", "media");
         port.postMessage({ kind: "failed", message: "直播音频流中断", retryable: true, canSwitch: true });
       }
     }
@@ -317,6 +326,7 @@ async function runStreamingLiveCaption(
         const delayIndex = Math.min(retries - 1, STREAMING_RECONNECT_DELAYS_MS.length - 1);
         await delayWithAbort(STREAMING_RECONNECT_DELAYS_MS[delayIndex] ?? 1000, lifetime.signal);
         if (lifetime.signal.aborted) break;
+        diagnostic.onRetry("network");
       }
       try {
         const driver = await createDriverForStreamingTarget(target);
@@ -342,6 +352,10 @@ async function runStreamingLiveCaption(
         connectionRef.current = attempt.connection;
         const isReady = await waitReadyOrAbort(attempt.ready, lifetime.signal);
         if (!isReady || lifetime.signal.aborted) break;
+        if (retries > 0) {
+          diagnostic.finish("done");
+          diagnostic = startDiagnostic();
+        }
         if (!sentReady) {
           sentReady = true;
           port.postMessage({
@@ -357,6 +371,7 @@ async function runStreamingLiveCaption(
         attempt.connection.close();
         attempt = null;
         await clearRule();
+        if (!failure.retryable || retries >= MAX_STREAMING_RECONNECTS) diagnostic.finish("failed", failure.message);
         if (!failure.retryable) {
           port.postMessage({ kind: "failed", message: failure.message, retryable: false, canSwitch: true });
           return;
@@ -380,6 +395,7 @@ async function runStreamingLiveCaption(
         }
         connectionRef.current = null;
         await clearRule();
+        if (!failure.retryable || retries >= MAX_STREAMING_RECONNECTS) diagnostic.finish("failed", error);
         if (!failure.retryable) {
           port.postMessage({ kind: "failed", message: failure.message, retryable: false, canSwitch: true });
           return;
@@ -446,9 +462,20 @@ export async function runLiveCaption(
   }
   const settings = await getSettingsSnapshot();
   const platformId = normalizeLiveCaptionPlatformId(settings.liveCaptionPlatformId);
+  const runLocal = async () => {
+    try {
+      await runLocalLiveCaption(port, signal, loadRuntime, loadVad);
+    } catch (error) {
+      if (!signal.aborted) {
+        const diagnostic = trackDiagnostic("live");
+        diagnostic.useProvider({ presetId: BUILTIN_OFFLINE_ASR_PRESET_ID, baseUrl: "", model: BUILTIN_OFFLINE_ASR_MODEL_ID });
+        diagnostic.finish("failed", "media");
+      }
+      throw error;
+    }
+  };
   if (platformId === "local-sensevoice") {
-    await runLocalLiveCaption(port, signal, loadRuntime, loadVad);
-    return;
+    return runLocal();
   }
   const { providers, keys } = await getProviderStore("asr");
   const resolved = resolveLiveCaptionTarget({
@@ -458,11 +485,11 @@ export async function runLiveCaption(
     cloudConfirmedProviderId: settings.liveCaptionCloudConfirmedProviderId
   });
   if (resolved.kind === "local") {
-    await runLocalLiveCaption(port, signal, loadRuntime, loadVad);
-    return;
+    return runLocal();
   }
   if (resolved.kind === "failed") {
     if (!signal.aborted) {
+      trackDiagnostic("live").finish("failed", "config");
       port.postMessage({
         kind: "failed",
         message: resolved.message,
@@ -480,6 +507,7 @@ export async function runLiveCaption(
     const permission = await checkHostPermissionFromOffscreen(origin);
     if (signal.aborted) return;
     if (!permission.granted) {
+      trackDiagnostic("live").finish("failed", "config");
       port.postMessage({
         kind: "failed",
         message: "缺少访问实时识别服务的域名权限，请在语音识别设置中重新选择该平台以授权。",

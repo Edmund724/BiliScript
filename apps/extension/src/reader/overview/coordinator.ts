@@ -58,6 +58,7 @@ import {
   type HostPermissionResult,
   type ProviderOriginsProxyResult
 } from "../../core/host-permissions.js";
+import { trackDiagnostic } from "../../shared/diagnostics.js";
 import { createHostPermissionRecovery } from "../host-permission-recovery.js";
 import { onReaderSettingsClosed } from "../settings-mode.js";
 import {
@@ -1040,11 +1041,13 @@ export function createOverviewCoordinator(
       });
     };
     let resolvedPermissionOrigin: string | null = null;
+    const diagnostic = trackDiagnostic("overview");
     try {
       const { runOverviewAnalysis } = await deps.loadAnalysis();
       const provider = await deps.resolveProvider();
       if (!isCurrent()) return;
       resolvedPermissionOrigin = toPermissionMatchPattern(provider?.baseUrl);
+      diagnostic.useProvider(provider);
       const thinkingLevel = deep
         ? resolveOverviewDeepThinkingLevel({
             chatThinkingLevel: deps.getChatThinkingLevel?.(),
@@ -1064,6 +1067,7 @@ export function createOverviewCoordinator(
         },
         {
           ...(generation.analysis ? {} : { onSummaryDelta }),
+          onRetry: diagnostic.onRetry,
           onProgress: (notice) => {
             if (!isCurrent()) return;
             generation.progressText = String(notice || "");
@@ -1077,6 +1081,7 @@ export function createOverviewCoordinator(
       if (!isCurrent()) return;
       stopGeneratingUpdates();
       permissionRecovery.invalidate();
+      diagnostic.finish(isIncompleteOverview(analysis) ? "partial" : "done");
       overview = preserveComplete && isIncompleteOverview(analysis)
         ? {
             phase: "error",
@@ -1108,6 +1113,7 @@ export function createOverviewCoordinator(
       stopGeneratingUpdates();
       const rawErrorText = getErrorMessage(error, "概览生成失败");
       const isSetupError = classifyOverviewSetupError(rawErrorText) !== null;
+      diagnostic.finish("failed", isSetupError ? "config" : error);
       const permissionDenied =
         !isSetupError &&
         Boolean(resolvedPermissionOrigin) &&

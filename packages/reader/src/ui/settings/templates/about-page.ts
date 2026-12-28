@@ -117,7 +117,7 @@ ${linksHtml}
             aria-expanded="false"
             aria-controls="${ids.aboutLicenseBody}"
           >
-            <span class="biliscript-set-label">开源协议与致谢</span>
+            <span class="biliscript-set-label">项目许可与第三方声明</span>
             <span class="biliscript-entry-summary">
               <span id="${ids.aboutLicenseStatus}" class="biliscript-entry-summary-text biliscript-collapsible-status" data-modified="false">MITNC-1.0</span>
               ${CHEVRON_DOWN_SVG}
@@ -135,6 +135,7 @@ ${linksHtml}
           >
             <div class="biliscript-collapsible-inner">
               <div class="biliscript-collapsible-content biliscript-about-license-content" data-search-ignore="true">
+                <button id="${ids.openThirdPartyNoticesBtn}" class="biliscript-about-inline-link" type="button" data-search-ignore="true">查看第三方许可与声明 ${EXTERNAL_LINK_SVG}</button>
                 <div class="biliscript-about-subheading">开源致谢</div>
                 <ul class="biliscript-about-attributions">
 ${attributionsHtml}
@@ -147,7 +148,7 @@ ${attributionsHtml}
                     href="${escapeHtml(about.licenseUrl)}"
                     target="_blank"
                     rel="noopener noreferrer"
-                  >查看 GitHub LICENSE 原文</a>
+                  >查看 GitHub 仓库当前许可（可能与此版本不同）</a>
                 </div>
               </div>
             </div>

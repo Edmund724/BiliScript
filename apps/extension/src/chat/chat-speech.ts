@@ -2,6 +2,7 @@ import { isHtmlElement, resolveNodeDocument } from "@biliscript/reader/shared/cr
 import type { ChatStreamRendererDeps } from "@biliscript/reader/chat/chat-stream-render";
 import { supportsTtsSpeech } from "../shared/runtime-capabilities.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
+import { trackDiagnostic } from "../shared/diagnostics.js";
 import { READING_SPEAKER_ICON, READING_STOP_ICON } from "@biliscript/reader/ui/reading-icons";
 import {
   CHAT_SPEECH_PORT_NAME,
@@ -734,7 +735,14 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
   const getBrowserLanguage = deps.getBrowserLanguage || (() => navigator.language || "zh-CN");
   const onError = deps.onError || (() => {});
   let generation = 0;
-  let active: { generation: number; messageId: string | HTMLButtonElement; button: HTMLButtonElement; controller: AbortController } | null = null;
+  let active: {
+    generation: number;
+    messageId: string | HTMLButtonElement;
+    button: HTMLButtonElement;
+    controller: AbortController;
+    diagnostic: ReturnType<typeof trackDiagnostic>;
+    played: boolean;
+  } | null = null;
 
   function isActive(token: number): boolean {
     return active?.generation === token;
@@ -772,6 +780,7 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
     if (!isActive(token)) {
       return;
     }
+    active?.diagnostic.finish(active.played ? "partial" : "failed", message);
     stop();
     onError(message);
   }
@@ -793,6 +802,7 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
         return;
       }
       if (fallbackVoice && fallbackVoice !== voice) {
+        active?.diagnostic.onRetry("media");
         speakChunk(token, chunks, index, fallbackVoice, lang, undefined, options);
         return;
       }
@@ -821,6 +831,7 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
           }
           if (event.type === "start" || event.type === "word" || event.type === "sentence") {
             if (active) {
+              active.played = true;
               setButtonSpeaking(active.button, "speaking");
             }
           } else if (event.type === "error") {
@@ -831,6 +842,7 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
             if (index + 1 < chunks.length) {
               speakChunk(token, chunks, index + 1, voice, lang, fallbackVoice, options);
             } else {
+              active?.diagnostic.finish("done");
               finish(token);
             }
           }
@@ -866,7 +878,8 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
     }
     const token = generation;
     const controller = new (button.ownerDocument.defaultView?.AbortController ?? AbortController)();
-    active = { generation: token, messageId, button, controller };
+    const diagnostic = trackDiagnostic("speech");
+    active = { generation: token, messageId, button, controller, diagnostic, played: false };
     button.ownerDocument.defaultView?.addEventListener("pagehide", stop, { signal: controller.signal });
     setButtonSpeaking(button, "loading");
     try {
@@ -874,6 +887,8 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
       const playback = tts ? await tts.getTtsPlayback() : null;
       if (!isActive(token)) return;
       if (tts && playback?.cloud) {
+        const { kind, baseUrl, model } = playback.provider;
+        diagnostic.useProvider({ presetId: "tts-" + kind, baseUrl, model });
         const volume = options.volume ?? deps.getVolume?.();
         try {
           await tts.speakCloud(cleanText, {
@@ -881,7 +896,10 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
             signal: controller.signal,
             ...(volume !== undefined ? { volume } : {}),
             onStart: () => {
-              if (isActive(token)) setButtonSpeaking(button, "speaking");
+              if (isActive(token) && active) {
+                active.played = true;
+                setButtonSpeaking(button, "speaking");
+              }
             }
           });
           finish(token);

@@ -45,7 +45,7 @@ async function mountAboutPage(overrides: Record<string, BusResponder> = {}): Pro
 }
 
 describe("扩展设置页「关于 BiliScript」子页与更新检查", () => {
-  it("渲染 5 个固定外链、默认收起的开源协议折叠块与最底部常驻免责声明", async () => {
+  it("渲染项目外链、默认收起的项目许可与第三方声明、常驻免责声明", async () => {
     const host = await mountAboutPage();
     const aboutView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAbout")!;
     expect(aboutView.hidden).toBe(false);
@@ -66,6 +66,7 @@ describe("扩展设置页「关于 BiliScript」子页与更新检查", () => {
     expect(licenseToggle.getAttribute("aria-expanded")).toBe("true");
     expect(licenseBody.textContent).toContain("MITNC-1.0");
     expect(licenseBody.textContent).toContain("Bilibili-Obsidian-Clipper");
+    expect(licenseBody.querySelector("#openThirdPartyNoticesBtn")?.textContent).toContain("第三方许可与声明");
 
     const sections = Array.from(aboutView.querySelectorAll<HTMLElement>("[data-settings-section]"));
     const lastSection = sections[sections.length - 1];

@@ -441,6 +441,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
   const { onTaskTerminal, loadOfflineRuntime, loadSileroVadRunner } = ports;
   return async function handleAsrDecodeTask(rawTask: unknown, port: AsrDecodePort): Promise<void> {
     let aborted = false;
+    let retries = 0;
     const abortController = new AbortController();
     const abortState: { fatal: boolean; failure: AsrFailureSummary | null } = {
       fatal: false,
@@ -549,6 +550,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       const vadScheduling = resolveVadCloudScheduling(provider);
 
       const engine = createTranscriptionEngine({
+        onRetry: () => { retries += 1; },
         transcribe: async (chunk, { onProgress }) => {
           try {
             if (offlineEngine) {
@@ -782,6 +784,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
         : null;
       port.postMessage({
         type: ASR_MSG_DONE,
+        ...(retries && { retries }),
         totalChunks: summary.acceptedChunks,
         skippedSegments,
         failedChunks: summary.failedChunks,
@@ -805,6 +808,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       if (abortState.fatal) {
         safePostMessage(port, {
           type: ASR_MSG_DONE,
+          ...(retries && { retries }),
           totalChunks: 0,
           skippedSegments,
           failedChunks: 1,
@@ -825,6 +829,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
         errObj && typeof errObj.reason === "string" && errObj.reason ? errObj.reason : undefined;
       const payload: AsrErrorMessage = {
         type: ASR_MSG_ERROR,
+        ...(retries && { retries }),
         error: errorMessage,
         ...(code ? { code } : {}),
         ...(reason ? { reason } : {}),

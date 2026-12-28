@@ -15,6 +15,7 @@ const FIREFOX_GECKO_SETTINGS = Object.freeze({
   strict_min_version: "153.0",
   data_collection_permissions: Object.freeze({
     required: Object.freeze(["websiteContent", "searchTerms", "authenticationInfo"]),
+    optional: Object.freeze(["technicalAndInteraction"]),
   }),
 });
 
@@ -160,6 +161,7 @@ function deriveFirefoxManifest(chromiumManifest, { presets, asrPresets } = {}) {
       strict_min_version: FIREFOX_GECKO_SETTINGS.strict_min_version,
       data_collection_permissions: {
         required: [...FIREFOX_GECKO_SETTINGS.data_collection_permissions.required],
+        optional: [...FIREFOX_GECKO_SETTINGS.data_collection_permissions.optional],
       },
     },
   };

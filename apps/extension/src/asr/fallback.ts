@@ -43,6 +43,7 @@ import {
 } from "@biliscript/core/settings/validators";
 import { sleep } from "@biliscript/core/shared/utils";
 import { sendRuntimeMessage } from "../shared/messaging.js";
+import { trackDiagnostic } from "../shared/diagnostics.js";
 import { isBuiltinOfflineAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import {
   isOfflineModelStatusSnapshot,
@@ -308,7 +309,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     identity,
     sourceLabel,
     configuredLanguage,
-    providerType,
+    provider,
     isStale,
     statusMessage,
     recordNoSubtitleReason,
@@ -332,7 +333,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     identity: TrackIdentity;
     sourceLabel: string;
     configuredLanguage?: string;
-    providerType?: string;
+    provider: AsrProviderMeta;
     isStale: () => boolean;
     statusMessage: string;
     recordNoSubtitleReason: boolean;
@@ -429,7 +430,9 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
 
     let emptyDiag = "";
     const clipKey = buildAsrPreviewClipKey({ site, bvid, cid });
-    const initialPlan = providerType ? buildChunkPlan(providerType) : undefined;
+    const diagnostic = trackDiagnostic("asr");
+    diagnostic.useProvider(provider);
+    const initialPlan = provider.type ? buildChunkPlan(provider.type) : undefined;
     const transcribeAbortController = new AbortController();
     const isRunCurrent = (): boolean =>
       !transcribeAbortController.signal.aborted && !isStale() && state.clip.fetchRunId === runId;
@@ -553,9 +556,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           if (transcribeAbortController.signal.aborted) {
             throw makeStaleRunError();
           }
+          if (attemptNo > 0) diagnostic.onRetry(readAsrFailureSummary(outcome));
           const attempt = await runAttempt();
           body = attempt.body;
           outcome = attempt.outcome;
+          if (outcome.retries) diagnostic.onRetry(readAsrFailureSummary(outcome), outcome.retries);
           const failedKind = readAsrFailureSummary(outcome)?.kind;
           const canRetry =
             !retry &&
@@ -574,9 +579,20 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           setStatus("语音识别失败，正在自动重试…");
           await sleepFor(ASR_RETRY_DELAY_MS);
         }
+        if (!transcribeAbortController.signal.aborted) {
+          const gaps = outcome.failedChunks || outcome.skippedSegments;
+          if (gaps) diagnostic.finish(body.length ? "partial" : "failed", readAsrFailureSummary(outcome) ?? "media");
+          else if (body.length) diagnostic.finish("done");
+        }
         return { body, outcome };
       } catch (error) {
         settledWithError = !isStaleRunError(error) && !isAsrSkipError(error);
+        if (settledWithError && !transcribeAbortController.signal.aborted) {
+          if (error instanceof Error && "retries" in error && typeof error.retries === "number") {
+            diagnostic.onRetry(error, error.retries);
+          }
+          diagnostic.finish("failed", error);
+        }
         throw error;
       } finally {
         if (activeAsrTranscribes.get(cacheKey) === activeEntry) {
@@ -1014,7 +1030,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         identity,
         sourceLabel,
         configuredLanguage: target.runtime.asrLanguage,
-        ...(target.runtime.activeProvider.type ? { providerType: target.runtime.activeProvider.type } : {}),
+        provider: target.runtime.activeProvider,
         isStale,
         statusMessage:
           effectiveTrigger === "auto"
@@ -1186,7 +1202,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         identity: preferredIdentity,
         sourceLabel: defaultLabel,
         configuredLanguage: language,
-        ...(activeProvider.type ? { providerType: activeProvider.type } : {}),
+        provider: activeProvider,
         isStale,
         statusMessage: retry ? `正在重试失败的 ${retry.chunks.length} 片…` : "正在使用语音转写生成字幕…",
         recordNoSubtitleReason: shouldCommitNoSubtitle,

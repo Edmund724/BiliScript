@@ -5,6 +5,10 @@ declare namespace browser.sidebarAction {
   function close(): Promise<void>;
 }
 
+declare namespace browser.permissions {
+  function request(permissions: { data_collection: string[] }): Promise<boolean>;
+}
+
 declare namespace chrome {
   namespace runtime {
     interface LastError {
@@ -251,7 +255,7 @@ declare namespace chrome {
       addListener(listener: (alarm: Alarm) => void): void;
     }
 
-    function create(name: string, alarmInfo: { periodInMinutes: number }): Promise<void>;
+    function create(name: string, alarmInfo: { periodInMinutes: number } | { when: number }): Promise<void>;
     function clear(name: string): Promise<boolean>;
     const onAlarm: OnAlarm;
   }

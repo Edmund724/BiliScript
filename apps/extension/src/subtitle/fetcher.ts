@@ -1,5 +1,6 @@
 export { resegmentCurrentSubtitles } from "./commit.js";
 import { setStatus } from "../core/ui-status.js";
+import { trackDiagnostic } from "../shared/diagnostics.js";
 import {
   state,
   isReaderViewOpen,
@@ -123,10 +124,12 @@ function isYoutubeCaptionsUnavailableError(error: unknown): boolean {
 export async function tryLoadSubtitleCandidates(
   candidates: SubtitleTrack[],
   runId: number,
-  forceRefresh: boolean
+  forceRefresh: boolean,
+  onRetry?: (error: unknown) => void
 ): Promise<SubtitleTrack> {
   let lastError: unknown = null;
   for (const item of candidates || []) {
+    if (lastError) onRetry?.(lastError);
     try {
       logInfo("[BILISCRIPT] try subtitle track", {
         id: item.id,
@@ -380,15 +383,17 @@ async function loadNativeCandidatesWithRetry({
   candidates,
   preferred,
   runId,
+  onRetry,
   forceRefresh
 }: {
+  onRetry: (error: unknown) => void;
   candidates: SubtitleTrack[];
   preferred: SubtitleTrack;
   runId: number;
   forceRefresh: boolean;
 }): Promise<SubtitleTrack | null> {
   try {
-    return await tryLoadSubtitleCandidates(candidates, runId, forceRefresh);
+    return await tryLoadSubtitleCandidates(candidates, runId, forceRefresh, onRetry);
   } catch (error) {
     if (isYoutubeCaptionsUnavailableError(error)) {
       throw error;
@@ -397,7 +402,8 @@ async function loadNativeCandidatesWithRetry({
     if (!message.includes("HTTP") && getErrorCode(error) !== "SUBTITLE_DURATION_MISMATCH") {
       throw error;
     }
-    return retryWithFreshBundle({ retryReason: error, preferred, runId, forceRefresh });
+    onRetry(error);
+    return retryWithFreshBundle({ retryReason: error, preferred, runId, forceRefresh, onRetry });
   }
 }
 
@@ -460,6 +466,7 @@ async function loadClipMetadata<T>(
 
 async function refreshYoutubeClip({
   runId,
+  onRetry,
   prevRef,
   prevBvid,
   prevCid,
@@ -467,6 +474,7 @@ async function refreshYoutubeClip({
   manualAsr = false,
   signal
 }: {
+  onRetry: (error: unknown) => void;
   runId: number;
   prevRef: VideoRef | null;
   prevBvid: string;
@@ -590,7 +598,7 @@ async function refreshYoutubeClip({
   }
 
   try {
-    const selected = await tryLoadSubtitleCandidates(nativeCandidates, runId, forceRefresh);
+    const selected = await tryLoadSubtitleCandidates(nativeCandidates, runId, forceRefresh, onRetry);
     ensureRunActive(runId, state.clip.fetchRunId);
     if (selected) {
       logInfo("[BILISCRIPT] selected subtitle track", {
@@ -631,6 +639,7 @@ export async function refreshClip(options?: {
   if (signal?.aborted) {
     return;
   }
+  const diagnostic = trackDiagnostic("subtitle");
   const runId = state.clip.fetchRunId + 1;
   clipState.setFetchRunId(runId);
   const prevFetchState = state.clip.subtitleFetchState;
@@ -670,6 +679,7 @@ export async function refreshClip(options?: {
       case "youtube":
         await refreshYoutubeClip({
           runId,
+          onRetry: diagnostic.onRetry,
           prevRef,
           prevBvid,
           prevCid,
@@ -686,7 +696,7 @@ export async function refreshClip(options?: {
       }
     }
 
-    const unit = await resolveClipMeta(runId, prevRef, signal);
+    const unit = await resolveClipMeta(runId, prevRef, diagnostic.onRetry, signal);
     if (signal?.aborted) {
       throw makeStaleRunError();
     }
@@ -699,7 +709,8 @@ export async function refreshClip(options?: {
     const subtitleBundle = await retryAsync(
       () => gatewayFetchSubtitleBundle(contentFetchJson, unit.subtitleBundleParams),
       3,
-      500
+      500,
+      diagnostic.onRetry
     );
     ensureRunActive(runId, state.clip.fetchRunId);
     if (signal?.aborted) {
@@ -789,6 +800,7 @@ export async function refreshClip(options?: {
     );
     const selected = await loadNativeCandidatesWithRetry({
       candidates: nativeCandidates,
+      onRetry: diagnostic.onRetry,
       preferred,
       runId,
       forceRefresh
@@ -832,7 +844,14 @@ export async function refreshClip(options?: {
       }
       return;
     }
+    if (runId === state.clip.fetchRunId && !signal?.aborted && getErrorCode(error) !== "YOUTUBE_LIVE_UNSUPPORTED") {
+      diagnostic.finish("failed", error);
+    }
     await handleClipFetchError(error, runId);
+  } finally {
+    if (runId === state.clip.fetchRunId && !signal?.aborted && state.clip.subtitleFetchState === "ready") {
+      diagnostic.finish("done");
+    }
   }
 }
 
@@ -906,6 +925,7 @@ function readActiveEpisodeHintFromHost(): { activeEpId?: string; activeCid?: str
 async function resolveClipMeta(
   runId: number,
   prevRef: VideoRef | null,
+  onRetry: (error: unknown) => void,
   signal?: AbortSignal
 ): Promise<ResolvedBiliTargetUnit> {
   const prevBvid = state.clip.bvid;
@@ -926,7 +946,7 @@ async function resolveClipMeta(
       clipState.setEpId("");
       clipState.setSeasonId("");
       clipState.setIsPreview(false);
-      request = retryAsync(() => gatewayFetchVideoMeta(contentFetchJson, target.bvid), 2, 250);
+      request = retryAsync(() => gatewayFetchVideoMeta(contentFetchJson, target.bvid), 2, 250, onRetry);
       break;
     }
     case "ugc-av": {
@@ -934,7 +954,7 @@ async function resolveClipMeta(
       clipState.setEpId("");
       clipState.setSeasonId("");
       clipState.setIsPreview(false);
-      request = retryAsync(() => gatewayFetchBiliTargetMeta(contentFetchJson, target), 2, 250);
+      request = retryAsync(() => gatewayFetchBiliTargetMeta(contentFetchJson, target), 2, 250, onRetry);
       break;
     }
     case "bangumi":
@@ -943,7 +963,8 @@ async function resolveClipMeta(
       request = retryAsync(
         () => gatewayFetchBiliTargetMeta(contentFetchJson, target, hint),
         2,
-        250
+        250,
+        onRetry
       );
       break;
     }
@@ -1143,11 +1164,13 @@ async function finishNoSubtitle(
 
 async function retryWithFreshBundle({
   retryReason,
+  onRetry,
   preferred,
   runId,
   forceRefresh
 }: {
   retryReason: unknown;
+  onRetry: (error: unknown) => void;
   preferred: SubtitleTrack;
   runId: number;
   forceRefresh: boolean;
@@ -1162,7 +1185,8 @@ async function retryWithFreshBundle({
         ...(state.clip.epId ? { epId: state.clip.epId } : {})
       }),
     2,
-    500
+    500,
+    onRetry
   );
   ensureRunActive(runId, state.clip.fetchRunId);
   const localTracks = state.clip.subtitles.filter((track) => isAsrSubtitleTrack(track) || isLocalSubtitleOrigin(track.origin));
@@ -1178,7 +1202,7 @@ async function retryWithFreshBundle({
     throw retryReason;
   }
   const retryCandidates = buildSubtitleCandidates(freshNative, retryPreferred);
-  return tryLoadSubtitleCandidates(retryCandidates, runId, forceRefresh);
+  return tryLoadSubtitleCandidates(retryCandidates, runId, forceRefresh, onRetry);
 }
 
 function applyClipChapters(nativeChapters: unknown[] | null | undefined): void {

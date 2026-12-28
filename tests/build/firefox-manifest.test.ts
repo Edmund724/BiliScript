@@ -200,6 +200,7 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
         strict_min_version: "153.0",
         data_collection_permissions: {
           required: ["websiteContent", "searchTerms", "authenticationInfo"],
+          optional: ["technicalAndInteraction"],
         },
       },
     });
