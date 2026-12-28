@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
@@ -51,6 +52,7 @@ import com.biliscript.mobile.theme.BiliStatusTone
 import com.biliscript.mobile.theme.BiliSubpageScaffold
 import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.biliVerticalScroll
+import kotlin.time.TimeSource
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -70,12 +72,25 @@ internal fun ProviderEditor(
     onSave: () -> Unit,
     onBack: () -> Unit,
     onOpenKeyPage: (String) -> Unit,
+    backHandler: @Composable (Boolean, () -> Unit) -> Unit = { _, _ -> },
+    beforeDiscard: () -> Unit = {},
+    discardDismissGuardMillis: Long = 0,
     trailing: (@Composable () -> Unit)? = null,
     extraFields: (@Composable () -> Unit)? = null,
     credentials: @Composable () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     var customModelInput by rememberSaveable(draft.presetId) { mutableStateOf("") }
+    val hasChanges = status.isDirty || customModelInput.isNotBlank()
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    fun requestBack() {
+        if (status.saving) return
+        if (!hasChanges) return onBack()
+        beforeDiscard()
+        confirmDiscard = true
+    }
+    backHandler(hasChanges && !status.saving, ::requestBack)
+
     val addingAiPreset = !status.isEditing && family == ProviderFamily.AI && draft.presetId != "custom"
     val customStream = draft.isCustomStream(family)
     val isDeepSeekAsr = remember(draft, family) { draft.isDeepSeekAsr(family) }
@@ -105,7 +120,7 @@ internal fun ProviderEditor(
         title = pageTitle,
         isScrolled = isScrolled,
         modifier = Modifier.testTag("provider_editor_screen").imePadding(),
-        onBack = onBack,
+        onBack = ::requestBack,
         backButtonTestTag = "provider_editor_back",
         trailing = trailing,
         bottomBar = if (!status.loading && status.loadError == null) {
@@ -123,7 +138,7 @@ internal fun ProviderEditor(
                     ) {
                         BiliSecondaryButton(
                             text = "取消",
-                            onClick = onBack,
+                            onClick = ::requestBack,
                             enabled = !status.saving,
                             modifier = Modifier.weight(1f)
                         )
@@ -198,7 +213,7 @@ internal fun ProviderEditor(
                             presets = presets,
                             selectedId = draft.presetId,
                             enabled = !status.saving && !status.testing && !status.fetchingModels,
-                            hasChanges = status.isDirty || customModelInput.isNotBlank(),
+                            hasChanges = hasChanges,
                             onSelect = onSelectPresetForCreate
                         )
                     } else if (!status.isEditing && presets.isNotEmpty()) {
@@ -359,5 +374,23 @@ internal fun ProviderEditor(
                 }
             }
         }
+    }
+    if (confirmDiscard) {
+        val opened = remember { TimeSource.Monotonic.markNow() }
+        BiliConfirmDialog(
+            title = "放弃未保存的修改？",
+            message = "当前平台配置尚未保存，离开后修改内容将丢失。",
+            confirmLabel = "放弃修改",
+            dismissLabel = "继续编辑",
+            destructive = true,
+            onDismissRequest = {
+                if (opened.elapsedNow().inWholeMilliseconds >= discardDismissGuardMillis) confirmDiscard = false
+            },
+            onConfirm = {
+                confirmDiscard = false
+                onBack()
+            },
+            onDismiss = { confirmDiscard = false }
+        )
     }
 }

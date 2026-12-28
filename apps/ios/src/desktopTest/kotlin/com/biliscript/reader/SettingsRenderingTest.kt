@@ -20,6 +20,7 @@ import com.biliscript.mobile.settings.MobileSettings
 import com.biliscript.mobile.settings.ModelAccount
 import com.biliscript.mobile.settings.ModelAccounts
 import com.biliscript.mobile.settings.ProviderActions
+import com.biliscript.mobile.settings.ProviderEditorTarget
 import com.biliscript.mobile.settings.ProviderEditor
 import com.biliscript.mobile.settings.ProviderEditorStatus
 import com.biliscript.mobile.settings.ProviderFamily
@@ -440,8 +441,10 @@ class SettingsRenderingTest {
                                     this[indexOf(item)] = item.copy(enabled = enabled)
                                 }
                             },
-                            onEditProvider = { _, id -> edited = id },
-                            onAddFromPreset = { _, _ -> },
+                            onOpenEditor = { target ->
+                                check(target is ProviderEditorTarget.Existing && target.family == ProviderFamily.AI)
+                                edited = target.providerId
+                            },
                             onDeleteProvider = { _, item -> deleted = item.id }
                         ),
                         modifier = Modifier.padding(BiliScriptTheme.pageGutter)

@@ -249,7 +249,14 @@ internal fun AppleProviderForm(
                 confirmRemoval = true
             } else save()
         },
-        onBack = { exitRequested.value = true },
+        onBack = onClose,
+        beforeDiscard = ::finishEditing,
+        backHandler = { _, requestBack ->
+            if (exitRequested.value) LaunchedEffect(Unit) {
+                exitRequested.value = false
+                requestBack()
+            }
+        },
         onOpenKeyPage = { if (!onOpenKeyPage(it)) saveError = "无法打开密钥页面，请检查系统浏览器。" },
         trailing = {
             if (editing) {
@@ -317,24 +324,6 @@ internal fun AppleProviderForm(
                 confirmRemoval = false
                 credentials.markForRemoval(false)
             }
-        )
-    }
-    if (exitRequested.value) {
-        LaunchedEffect(Unit) {
-            if (saving || !dirty) {
-                exitRequested.value = false
-                if (!saving) onClose()
-            } else finishEditing()
-        }
-        if (!saving && dirty) BiliConfirmDialog(
-            title = "放弃未保存的修改？",
-            message = "当前平台配置尚未保存，离开后修改内容将丢失。",
-            confirmLabel = "放弃修改", dismissLabel = "继续编辑", destructive = true,
-            onConfirm = {
-                exitRequested.value = false
-                onClose()
-            },
-            onDismiss = { exitRequested.value = false }
         )
     }
     pendingCopy?.let { draft ->

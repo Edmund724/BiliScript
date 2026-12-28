@@ -439,6 +439,38 @@ class SettingsCenterAndBackupTest {
     }
 
     @Test
+    fun pendingModelIdSurvivesRecreationAndProtectsSystemBack() {
+        withIsolatedEnvironment { _, _, store ->
+            var closed = false
+            val restoration = StateRestorationTester(composeRule)
+            restoration.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    ProviderEditorScreen(ProviderEditorRoute(ProviderFamily.AI.wireValue), store) { closed = true }
+                }
+            }
+            fun pendingModel() = composeRule.onNodeWithTag("provider_custom_model_input").also {
+                composeRule.waitUntil(5_000) {
+                    composeRule.onAllNodesWithTag("provider_custom_model_input").fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            pendingModel().performScrollTo().performTextInput("pending-model")
+            Espresso.closeSoftKeyboard()
+            restoration.emulateSavedInstanceStateRestore()
+            pendingModel().performScrollTo().assertTextContains("pending-model")
+            Espresso.pressBack()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("继续编辑").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("继续编辑").assertIsDisplayed().performClick()
+            assertFalse(closed)
+            pendingModel().assertTextContains("pending-model")
+            composeRule.onNodeWithTag("provider_editor_back").performClick()
+            composeRule.onNodeWithText("放弃修改").performClick()
+            assertTrue(closed)
+        }
+    }
+
+    @Test
     fun providerDirtyEditorRepeatedBackKeepsDiscardDialogAndButtonsRemainUsable() {
         withIsolatedEnvironment { _, _, store ->
             var backCalled = false

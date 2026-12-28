@@ -25,10 +25,12 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +49,60 @@ import kotlinx.coroutines.delay
 private val MASTER_DETAIL_BREAKPOINT = 600.dp
 
 internal enum class SettingsPaneLayout { SCROLL, CENTERED, FIXED }
+
+private val settingsSelectionSaver = Saver<MutableState<SettingsSection?>, String>(
+    save = { it.value?.wireKey.orEmpty() },
+    restore = { mutableStateOf(SettingsSection.fromWireOrNull(it)) }
+)
+
+@Composable
+internal fun rememberSettingsSelection(initialGroup: String? = null): MutableState<SettingsSection?> =
+    rememberSaveable(initialGroup, saver = settingsSelectionSaver) {
+        mutableStateOf(SettingsSection.fromWireOrNull(initialGroup))
+    }
+
+// 详情、目录和搜索共用宿主提供的入口。保存分组标识即可，平台配置留在宿主。
+@Composable
+internal fun SettingsDirectory(
+    statuses: SettingsSectionStatuses,
+    onBack: () -> Unit,
+    searchEntries: List<ResolvedSettingsSearchEntry>,
+    backHandler: @Composable (Boolean, () -> Unit) -> Unit,
+    modifier: Modifier = Modifier,
+    selection: MutableState<SettingsSection?> = rememberSettingsSelection(),
+    providerEditor: ProviderEditorTarget? = null,
+    sectionSubtitles: Map<SettingsSection, String> = emptyMap(),
+    saveFeedback: SnackbarHostState? = null,
+    transferStep: TransferStep? = null,
+    onTransferInactive: () -> Unit = {},
+    pages: MutableMap<SettingsSection, @Composable () -> Unit>.() -> Unit
+) {
+    val details = buildMap(pages)
+    val available = details.keys
+    // 宽屏默认展示首项。进入嵌套编辑后，即使切回窄屏也应返回该平台列表。
+    val selected = (providerEditor?.section ?: selection.value)?.takeIf { it in available }
+    LaunchedEffect(selection.value, selected) {
+        selection.value = selected
+    }
+    LaunchedEffect(selected == SettingsSection.TRANSFER) {
+        if (selected != SettingsSection.TRANSFER) onTransferInactive()
+    }
+    SettingsWorkspace(
+        statuses = statuses,
+        activeSection = selected,
+        onSectionChange = { selection.value = it },
+        onBack = onBack,
+        modifier = modifier,
+        availableSections = available,
+        sectionSubtitles = sectionSubtitles,
+        searchEntries = searchEntries,
+        saveFeedback = saveFeedback,
+        backHandler = backHandler,
+        paneLayout = { section -> transferPaneLayout(section, transferStep) }
+    ) { section ->
+        if (section != SettingsSection.TRANSFER || section == selected) details[section]?.invoke()
+    }
+}
 
 @Composable
 internal fun SettingsWorkspace(
@@ -69,7 +125,6 @@ internal fun SettingsWorkspace(
     var searching by rememberSaveable(canSearch) { mutableStateOf(false) }
     val searchOpen = canSearch && searching
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var searchReturnWire by rememberSaveable { mutableStateOf<String?>(null) }
     val searchAnchorState = remember { SettingsSearchAnchorState() }
     val entries = remember(searchEntries, availableSections) {
         searchEntries.orEmpty().filter { entry ->
@@ -82,7 +137,6 @@ internal fun SettingsWorkspace(
 
     fun openSearch() {
         if (searchOpen) return
-        searchReturnWire = selected?.wireKey
         searchQuery = ""
         searchAnchorState.clear()
         searching = true
@@ -91,7 +145,6 @@ internal fun SettingsWorkspace(
     fun closeSearch() {
         if (!searchOpen) return
         searchQuery = ""
-        onSectionChange(SettingsSection.fromWireOrNull(searchReturnWire))
         searching = false
         searchAnchorState.clear()
     }
