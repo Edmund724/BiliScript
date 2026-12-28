@@ -81,7 +81,7 @@ class VideoConversationTest {
         )
         val history = TurnHistory(
             listOf(StoredTurn(question, messages), StoredTurn(Turn("最后一问", answer = "最后一答"))),
-            """{"text":"内部摘要"}""".asObject()
+            VideoChatContext(summaryAnchor = """{"text":"内部摘要"}""".asObject())
         )
         TrackNotes(archive, video.clipKey, track).save(history)
         val earlier = checkNotNull(videoConversations(archive, "第一轮")).first()
