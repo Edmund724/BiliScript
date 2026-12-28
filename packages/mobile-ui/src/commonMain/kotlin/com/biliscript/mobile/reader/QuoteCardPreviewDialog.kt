@@ -54,12 +54,13 @@ internal fun QuoteCardPreviewDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().biliVerticalScroll(),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
             ) {
                 if (preview == null && error == null) {
                     Box(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .fillMaxWidth()
                             .height(180.dp)
                             .clip(RoundedCornerShape(BiliScriptRadius.md))
@@ -79,9 +80,10 @@ internal fun QuoteCardPreviewDialog(
                         contentDescription = "金句卡预览图",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .align(Alignment.CenterHorizontally)
                             .heightIn(max = 320.dp)
-                            .aspectRatio(ratio, matchHeightConstraintsFirst = false)
+                            .aspectRatio(ratio)
                             .clip(RoundedCornerShape(BiliScriptRadius.md))
                             .border(1.dp, colors.border, RoundedCornerShape(BiliScriptRadius.md))
                             .testTag("quote_card_preview_image")
@@ -97,7 +99,7 @@ internal fun QuoteCardPreviewDialog(
                 }
 
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().biliVerticalScroll(),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     BiliPrimaryButton(
