@@ -40,7 +40,15 @@ describe("about 共享元数据", () => {
     expect(payload.disclaimers[0]?.body).toContain("钥匙串");
     expect(payload.disclaimers[0]?.body).toContain("分享扩展");
     expect(payload.disclaimers.slice(1)).toEqual(getAboutDisclaimers("android").slice(1));
-    expect(payload.links).toContainEqual(expect.objectContaining({ id: "issues" }));
+    expect(payload.links.slice(-3).map((item) => item.id)).toEqual([
+      "videoComments",
+      "issues",
+      "email"
+    ]);
+    expect(payload.links.find((item) => item.id === "videoComments")?.url).toBe(
+      "https://www.bilibili.com/video/BV1zwWh61E8D"
+    );
+    expect(payload.links.find((item) => item.id === "email")?.url).toMatch(/^mailto:biliscript@163\.com\?/);
     expect(getAboutPayload("android").links[0]?.id).toBe("cnb");
   });
 

@@ -175,6 +175,21 @@ internal fun FeedbackSettingsPanel(log: FeedbackLog, versionName: String, versio
         if (state == null && !readFailed) return@Column
         val records = state?.records.orEmpty()
         val summary = if (include) listOfNotNull(environment, records.firstOrNull()).joinToString("\n") else ""
+        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            BiliSegmentedListItem(
+                index = 0, count = 2, title = "B 站视频评论区",
+                subtitle = "优先反馈常规问题与建议。公开讨论，请勿发布个人信息或密钥。",
+                onClick = { open(log.videoCommentsUrl) },
+                modifier = Modifier.testTag("settings_feedback_video_comments")
+            ) { Icon(ReaderIcons.openInNew, null, Modifier.size(20.dp)) }
+            BiliSegmentedListItem(
+                index = 1, count = 2, title = "GitHub Issues",
+                subtitle = "公开讨论，请勿发布个人信息或密钥。",
+                onClick = { open(log.issuesUrl) },
+                modifier = Modifier.testTag("settings_feedback_issues")
+            ) { Icon(ReaderIcons.openInNew, null, Modifier.size(20.dp)) }
+        }
+
         SettingsGroupCard("邮件反馈") {
             SelectionContainer {
                 Text(log.email, color = colors.textPrimary, style = BiliScriptTheme.typography.emphasizedBody)
@@ -228,15 +243,9 @@ internal fun FeedbackSettingsPanel(log: FeedbackLog, versionName: String, versio
 
         Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             BiliSegmentedListItem(
-                index = 0, count = 2, title = "排障指南",
+                index = 0, count = 1, title = "排障指南",
                 onClick = { open(log.guideUrl) },
                 modifier = Modifier.testTag("settings_feedback_guide")
-            ) { Icon(ReaderIcons.openInNew, null, Modifier.size(20.dp)) }
-            BiliSegmentedListItem(
-                index = 1, count = 2, title = "GitHub Issues",
-                subtitle = "公开讨论，请勿发布个人信息或密钥。",
-                onClick = { open(log.issuesUrl) },
-                modifier = Modifier.testTag("settings_feedback_issues")
             ) { Icon(ReaderIcons.openInNew, null, Modifier.size(20.dp)) }
         }
 

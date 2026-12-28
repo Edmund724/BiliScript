@@ -1,4 +1,5 @@
 import feedback from "./feedback.json";
+import { feedbackMailto } from "./feedback.js";
 import { GITHUB_RELEASES_PAGE_URL } from "./release-check.js";
 
 export const BILISCRIPT_ABOUT_URLS = {
@@ -6,6 +7,7 @@ export const BILISCRIPT_ABOUT_URLS = {
   github: "https://github.com/Edmund724/BiliScript",
   cnb: "https://cnb.cool/Edmund724/BiliScript/-/releases",
   releases: GITHUB_RELEASES_PAGE_URL,
+  videoComments: feedback.videoCommentsUrl,
   issues: feedback.issuesUrl,
   privacy: "https://edmund724.github.io/BiliScript/privacy.html",
   license: "https://github.com/Edmund724/BiliScript/blob/main/LICENSE",
@@ -16,7 +18,7 @@ export const BILISCRIPT_ABOUT_URLS = {
 
 export type AboutPlatform = "extension" | "android" | "ios";
 
-export type AboutLinkId = "website" | "github" | "releases" | "issues" | "privacy" | "cnb";
+export type AboutLinkId = "website" | "github" | "releases" | "videoComments" | "issues" | "email" | "privacy" | "cnb";
 
 export interface AboutLinkItem {
   readonly id: AboutLinkId;
@@ -263,7 +265,9 @@ export function getAboutPayload(platform: AboutPlatform): AboutPayload {
       ...ABOUT_EXTERNAL_LINKS
     ] : platform === "ios" ? [
       ...ABOUT_EXTERNAL_LINKS,
-      { id: "issues", label: "问题反馈", subtitle: "GitHub Issues", url: BILISCRIPT_ABOUT_URLS.issues }
+      { id: "videoComments", label: "问题反馈（视频评论区）", subtitle: "B 站宣传视频评论区", url: BILISCRIPT_ABOUT_URLS.videoComments },
+      { id: "issues", label: "GitHub Issues", subtitle: "Bug 追踪与建议", url: BILISCRIPT_ABOUT_URLS.issues },
+      { id: "email", label: "邮件反馈", subtitle: feedback.email, url: feedbackMailto("") }
     ] : ABOUT_EXTERNAL_LINKS,
     attributions: ABOUT_ATTRIBUTIONS,
     disclaimers: getAboutDisclaimers(platform)

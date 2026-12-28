@@ -88,7 +88,10 @@ await withBrowser({}, async ctx => {
   await waitFor("本地故障", () => page.evaluate('document.querySelector("#summary").textContent.includes("检查更新")'));
   assert.equal(await page.evaluate('document.querySelector("#include").checked && document.querySelector("#enabled").checked'), true);
   assert.equal(await page.evaluate('document.querySelector("#address").textContent'), "biliscript@163.com");
+  assert.equal(await page.evaluate('document.querySelector("#video-comments").href'), "https://www.bilibili.com/video/BV1zwWh61E8D");
   assert.equal(await page.evaluate('document.querySelector("#issues").href'), "https://github.com/Edmund724/BiliScript/issues");
+  assert.ok(await page.evaluate('Boolean(document.querySelector("#video-comments").compareDocumentPosition(document.querySelector("#issues")) & Node.DOCUMENT_POSITION_FOLLOWING)'));
+  assert.ok(await page.evaluate('Boolean(document.querySelector("#issues").compareDocumentPosition(document.querySelector("#email-title")) & Node.DOCUMENT_POSITION_FOLLOWING)'));
   await click(page, "#include");
   assert.equal(await page.evaluate('document.querySelector("#include").checked'), false);
   await click(page, "#include");

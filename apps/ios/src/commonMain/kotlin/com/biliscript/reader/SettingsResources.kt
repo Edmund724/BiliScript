@@ -39,7 +39,10 @@ internal fun AppleAboutContent(
         info = remember(about) { about.details() },
         onCopyVersion = onCopyVersion,
         onOpenUrl = { url ->
-            linkError = runCatching { handler.openUri(url) }.exceptionOrNull()?.let { "无法打开此链接，请检查系统浏览器。" }
+            linkError = runCatching { handler.openUri(url) }.exceptionOrNull()?.let {
+                if (url.startsWith("mailto:")) "无法打开邮件应用，请手动发送至 ${url.substringAfter("mailto:").substringBefore('?')}。"
+                else "无法打开此链接，请检查系统浏览器。"
+            }
         },
         appIcon = {
             Image(

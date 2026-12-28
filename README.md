@@ -148,9 +148,11 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 
 ## 帮助与反馈
 
-浏览器扩展和 Android 客户端均可从「设置 → 帮助与反馈」打开邮件草稿，或直接联系 [biliscript@163.com](mailto:biliscript@163.com)。请在邮件中写明操作步骤、预期结果和实际现象。打开邮件前可预览或取消附带诊断摘要，也可以单独导出、清空或关闭故障记录。详见[隐私政策](PRIVACY.md)。
+反馈渠道按优先级排列：
 
-通用问题和功能建议也可以提交到 [GitHub Issues](https://github.com/Edmund724/BiliScript/issues)。涉及账号、密钥或隐私的问题请用邮件反馈，勿发送密钥原文。
+1. [B 站宣传视频评论区](https://www.bilibili.com/video/BV1zwWh61E8D)：适合常规问题与功能建议，门槛最低。
+2. [GitHub Issues](https://github.com/Edmund724/BiliScript/issues)：适合 Bug 排查与进度追踪。公开渠道请勿粘贴密钥或个人信息。
+3. 邮件反馈：[biliscript@163.com](mailto:biliscript@163.com)。浏览器扩展和 Android 客户端可在「设置 → 帮助与反馈」生成带可选诊断摘要的邮件草稿，也可以单独导出、清空或关闭故障记录。涉及账号、密钥或隐私的问题请用邮件反馈，勿发送密钥原文。详见[隐私政策](PRIVACY.md)。
 
 ## 致谢与许可
 

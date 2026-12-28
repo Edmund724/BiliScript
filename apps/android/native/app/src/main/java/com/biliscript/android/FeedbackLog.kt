@@ -37,6 +37,7 @@ internal class FeedbackLog(private val assets: AssetManager, open: () -> SQLiteD
     }
     val email get() = policy.getString("email")
     val guideUrl get() = policy.getString("androidGuideUrl")
+    val videoCommentsUrl get() = policy.getString("videoCommentsUrl")
     val issuesUrl get() = policy.getString("issuesUrl")
     val maxBytes get() = policy.getLong("maxBytes")
     val maxDays get() = policy.getLong("maxDays")

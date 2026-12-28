@@ -436,6 +436,7 @@ async function checkFeedbackPage(client, expectedVersion) {
     return ready && {
       version: summary.includes(arguments[0]), browser: summary.includes("Firefox"),
       mail: document.querySelector("#address").textContent === "biliscript@163.com",
+      videoCommentsLink: document.querySelector("#video-comments").href === "https://www.bilibili.com/video/BV1zwWh61E8D",
       publicLink: document.querySelector("#issues").href === "https://github.com/Edmund724/BiliScript/issues",
       include: include.checked
     };

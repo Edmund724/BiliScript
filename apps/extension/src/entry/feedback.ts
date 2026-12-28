@@ -52,6 +52,7 @@ function mount() {
   let revision = 0;
   element("address").textContent = FEEDBACK.email;
   element<HTMLAnchorElement>("guide").href = FEEDBACK.guideUrl;
+  element<HTMLAnchorElement>("video-comments").href = FEEDBACK.videoCommentsUrl;
   element<HTMLAnchorElement>("issues").href = FEEDBACK.issuesUrl;
   element("policy").textContent = `只在本机记录失败、部分失败与重试恢复，最多保留 ${FEEDBACK.maxDays} 天，不自动上传。`;
   summary.textContent = environment;

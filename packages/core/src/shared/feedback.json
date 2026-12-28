@@ -4,6 +4,7 @@
   "maxDays": 7,
   "guideUrl": "https://edmund724.github.io/BiliScript/docs/guide.html",
   "androidGuideUrl": "https://edmund724.github.io/BiliScript/docs/android.html",
+  "videoCommentsUrl": "https://www.bilibili.com/video/BV1zwWh61E8D",
   "issuesUrl": "https://github.com/Edmund724/BiliScript/issues",
   "features": {
     "subtitle": "字幕获取",

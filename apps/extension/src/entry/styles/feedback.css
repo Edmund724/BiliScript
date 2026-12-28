@@ -14,11 +14,15 @@ main {
   overflow-wrap: anywhere;
 }
 
-header, .row, footer, label {
+header, .row, .feedback-links, label {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--bs-gap-related);
+}
+
+.feedback-links {
+  gap: var(--bs-gap-item);
 }
 
 header a {

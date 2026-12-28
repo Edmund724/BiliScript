@@ -1092,6 +1092,8 @@ class SettingsCenterAndBackupTest {
                 composeRule.onNodeWithTag("settings_feedback_email").performScrollTo().performClick()
                 assertNull(dispatched.last().getStringExtra(Intent.EXTRA_TEXT))
                 assertFalse(dispatched.last().dataString.orEmpty().contains("body="))
+                composeRule.onNodeWithTag("settings_feedback_video_comments").performScrollTo().performClick()
+                assertEquals(log.videoCommentsUrl, dispatched.last().dataString)
                 composeRule.onNodeWithTag("settings_feedback_issues").performScrollTo().performClick()
                 assertEquals(log.issuesUrl, dispatched.last().dataString)
                 composeRule.onNodeWithTag("settings_feedback_preview").performScrollTo().performClick()
