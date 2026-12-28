@@ -11,8 +11,15 @@ class ModelInput(
     val models: List<String>, val enabled: Boolean, val requiresKey: Boolean, val supportsTimestamps: Boolean
 )
 
-class SavedModels(val items: List<ChatModel>, val selected: Int, val references: List<ChatModel> = emptyList()) {
-    internal val current get() = items.getOrNull(selected)?.takeIf { it.enabled && it.name in it.models }
+class SavedModels(
+    val items: List<ChatModel>, val selected: Int, val references: List<ChatModel>, val search: SearchSnapshot?
+) {
+    constructor(items: List<ChatModel>, selected: Int, references: List<ChatModel> = emptyList()) :
+        this(items, selected, references, null)
+
+    internal val current = items.getOrNull(selected)?.takeIf {
+        it.enabled && it.name in it.models && (!it.requiresKey || it.apiKey.isNotBlank())
+    }?.let { if (search == null) it else it.withSearch(search) }
 }
 
 interface ModelVault {
@@ -37,10 +44,31 @@ internal suspend fun CoreReader.readModelCatalog(family: ProviderFamily = Provid
     """)
 )
 
+internal suspend fun CoreReader.searchDefaults(): List<ModelInput> {
+    val result = evaluateWorker(buildJsonObject {}, """
+        return JSON.stringify(await biliscriptCore.settings.listProviders("search"));
+    """)
+    return catalogJson.decodeFromString<List<ProviderItem>>(result).map {
+        require(!it.requiresKey && !it.hasSavedKey)
+        it.newDraft(emptySet(), ProviderFamily.SEARCH).copy(presetId = it.presetId)
+            .input(-1, null, "", false, ProviderFamily.SEARCH)
+    }
+}
+
 // 编辑器独占临时 worker。saveProviders 会替换整个服务列表，不能在阅读或转写会话上执行。
 internal suspend fun CoreReader.checkProvider(
     model: ChatModel, family: ProviderFamily = ProviderFamily.AI, references: List<ChatModel> = emptyList()
 ): ProviderItem {
+    if (family == ProviderFamily.SEARCH) {
+        val result = evaluateWorker(model.searchProvider(), """
+            const [row] = await biliscriptCore.settings.saveProviders("search", [input]);
+            return JSON.stringify(row);
+        """)
+        val row = catalogJson.decodeFromString<ProviderItem>(result)
+        require(row.id == model.providerId && row.baseUrl == model.baseUrl && row.type == model.protocol &&
+            row.enabled == model.enabled && row.requiresKey == model.requiresKey && (!row.requiresKey || row.hasSavedKey))
+        return row
+    }
     if (family == ProviderFamily.ASR) {
         val result = evaluateWorker(buildJsonObject {
             put("recognition", RecognitionSnapshot(model, references).workerConfig())
@@ -69,7 +97,11 @@ internal suspend fun CoreReader.checkProvider(
 internal fun ChatModel.draft(family: ProviderFamily = ProviderFamily.AI) = ProviderForm(
     id = providerId, name = providerName, presetId = presetId, baseUrl = baseUrl, protocol = protocol,
     models = models, enabled = enabled, requiresKey = requiresKey, supportsTimestamps = supportsTimestamps,
-    model = name, type = if (family == ProviderFamily.ASR) recognitionType else ""
+    model = name, type = when (family) {
+        ProviderFamily.ASR -> recognitionType
+        ProviderFamily.SEARCH -> protocol
+        ProviderFamily.AI -> ""
+    }
 )
 
 internal fun ProviderItem.newDraft(ids: Set<String>, family: ProviderFamily = ProviderFamily.AI): ProviderForm {
@@ -90,8 +122,12 @@ internal fun ProviderForm.input(
     val selected = if (chat) preferred?.takeIf { it in models } ?: models.firstOrNull().orEmpty() else model.trim()
     return ModelInput(
         index, baseUrl.trim().trimEnd('/'), selected, key, costGuard,
-        id.trim(), name.trim().ifEmpty { selected }, presetId, if (chat) protocol else type,
-        if (chat) models else listOf(selected), enabled, requiresKey, supportsTimestamps
+        id.trim(), name.trim().ifEmpty { selected.ifEmpty { type } }, presetId, if (chat) protocol else type,
+        when (family) {
+            ProviderFamily.AI -> models
+            ProviderFamily.ASR -> listOf(selected)
+            ProviderFamily.SEARCH -> emptyList()
+        }, enabled, requiresKey, supportsTimestamps
     )
 }
 

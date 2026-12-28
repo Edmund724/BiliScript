@@ -243,29 +243,24 @@ internal class CoreReader(
     }
 
     suspend fun transcribe(
-        service: ChatModel, chunks: TranscriptionChunks? = null, notify: (String) -> Unit
+        snapshot: RecognitionSnapshot, chunks: TranscriptionChunks? = null, notify: (String) -> Unit
     ): Video? = mutex.withLock {
-        val generation = Generation(service)
+        val generation = Generation(checkNotNull(snapshot.service))
         check(active.compareAndSet(null, generation))
         try {
             withContext(dispatcher) {
                 progress = notify
                 storage.resumeChunks(clipKey, chunks)
                 val result = evaluate(buildJsonObject {
-                    put("baseUrl", service.baseUrl)
-                    put("model", service.name)
+                    put("recognition", snapshot.workerConfig())
                 }, """
                     const {clipKey, clip, asrEligible} = session;
                     if (!asrEligible || clip.subtitleFetchState !== "empty" || clip.subtitleBody.length)
                         throw new Error("当前视频不能转写");
+                    $INSTALL_RECOGNITION
                     const controller = new AbortController();
                     __aiWaitStop().then(stop => { if (stop) controller.abort(); });
                     try {
-                        const providerId = "ios-transcription";
-                        await biliscriptCore.settings.saveProviders("asr", [{
-                            id:providerId, type:"openai-transcriptions", model:input.model,
-                            baseUrl:input.baseUrl, apiKey:"native", supportsTimestamps:true
-                        }]);
                         const fields = await biliscriptCore.runSubtitleTask({
                             kind:"asr", clipKey, providerId, requestId:__winterUuid(),
                             previewKey:"asr-preview:" + clipKey
@@ -276,7 +271,7 @@ internal class CoreReader(
                         if (controller.signal.aborted) return "null";
                         throw e;
                     } finally {
-                        __aiComplete();
+                        try { await restoreRecognition(); } finally { __aiComplete(); }
                     }
                 """)
                 if (result == "null") return@withContext null

@@ -15,9 +15,7 @@ internal class RecognitionSnapshot(
     val language: String = "auto", val paidConfirmed: Boolean = false
 ) {
     internal val deepSeek = ai.firstOrNull {
-        it.enabled && it.presetId == "deepseek" &&
-            it.baseUrl.startsWith("https://") && it.baseUrl.removePrefix("https://").substringBefore('/').lowercase() in
-            setOf("api.deepseek.com", "api.deepseek.com:443")
+        it.enabled && it.presetId == "deepseek" && it.officialDeepSeek()
     }?.takeIf { it.apiKey.isNotBlank() && (service == null || service.recognitionType == "deepseek-asr") }
 
     fun matches(other: RecognitionSnapshot) = language == other.language &&

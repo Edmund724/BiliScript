@@ -16,12 +16,21 @@ class ChatModel(
     internal val translationProfile = TranslationProfile()
     internal val modelsUrl get() = modelListUrl()
     internal val credentialRef = if (apiKey.isEmpty()) "" else Uuid.random().toString()
+    internal var search = SearchSnapshot.off
+        private set
 
-    internal fun matches(current: ChatModel?) =
+    internal fun withSearch(snapshot: SearchSnapshot) = ChatModel(
+        baseUrl, name, apiKey, enableCostGuard, providerId, providerName, presetId, protocol,
+        models, enabled, requiresKey, supportsTimestamps
+    ).also { it.search = snapshot }
+
+    internal fun sameService(current: ChatModel?) =
         current != null && baseUrl == current.baseUrl && name == current.name && apiKey == current.apiKey &&
             enableCostGuard == current.enableCostGuard && providerId == current.providerId &&
             presetId == current.presetId && protocol == current.protocol && enabled == current.enabled &&
             requiresKey == current.requiresKey && models == current.models && supportsTimestamps == current.supportsTimestamps
+
+    internal fun matches(current: ChatModel?) = current != null && sameService(current) && search.matches(current.search)
 }
 
 // 仅将当前账户的凭据引用交给 worker。原生请求在核对任务、终点和请求头后换成真实密钥。
