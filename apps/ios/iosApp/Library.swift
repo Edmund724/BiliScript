@@ -71,6 +71,13 @@ final class Library: NSObject, VideoArchive {
                     revision TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(clip, track)
                 )
                 """)
+            try execute("""
+                CREATE TABLE IF NOT EXISTS translations (
+                    clip TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+                    track TEXT NOT NULL, target TEXT NOT NULL, body TEXT NOT NULL,
+                    PRIMARY KEY(clip, track, target)
+                )
+                """)
             refresh()
         } catch {
             self.error = "无法打开本机书架。"
@@ -210,6 +217,22 @@ final class Library: NSObject, VideoArchive {
         } catch {
             // 非法记录会让阅读器只读，避免查询失败后覆盖已有笔记。
             return ""
+        }
+    }
+
+    func readTranslation(clip: String, track: String, target: String) -> String? {
+        try? value("SELECT body FROM translations WHERE clip=? AND track=? AND target=?", [clip, track, target])
+    }
+
+    func saveTranslation(clip: String, track: String, target: String, data: String) -> Bool {
+        do {
+            try execute("""
+                INSERT INTO translations(clip, track, target, body) VALUES(?, ?, ?, ?)
+                ON CONFLICT(clip, track, target) DO UPDATE SET body=excluded.body
+                """, [clip, track, target, data])
+            return true
+        } catch {
+            return false
         }
     }
 

@@ -32,6 +32,7 @@ private extension ModelProfiles {
                   let index = updated.items.firstIndex(where: { $0.providerId == identifier && $0.available })
             else { return nil }
             updated.selected = index
+            if account == .transcription { updated.automaticRecognition = nil }
         }
         if account == .search && !changes.isEmpty && (webSearchEnabled == nil || updated.selected != selected) {
             updated.webSearchEnabled = false
