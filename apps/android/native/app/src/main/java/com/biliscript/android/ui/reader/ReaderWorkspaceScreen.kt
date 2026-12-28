@@ -71,7 +71,7 @@ import com.biliscript.android.ui.chat.VideoChatHistory
 import com.biliscript.android.ui.chat.rememberChatModelPicker
 import com.biliscript.android.ui.chat.rememberChatSpeech
 import com.biliscript.android.ui.chat.rememberTextAttachmentLoader
-import com.biliscript.android.ui.chat.speechTextFromMarkdown
+import com.biliscript.mobile.chat.speechTextFromMarkdown
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.ReaderRoute

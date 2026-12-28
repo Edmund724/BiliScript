@@ -1,6 +1,7 @@
 package com.biliscript.reader
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.uikit.LocalUIViewController
 import com.biliscript.mobile.settings.SPEECH_PREVIEW_TEXT
 import com.biliscript.mobile.settings.SettingsOption
 import com.biliscript.mobile.settings.SpeechPlaybackSettings
@@ -15,9 +16,53 @@ import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSUserDefaults
 import platform.NaturalLanguage.NLLanguageRecognizer
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
+import platform.UIKit.UIApplicationWillResignActiveNotification
+import platform.UIKit.UISceneActivationStateForegroundActive
+import platform.UIKit.UISceneDidActivateNotification
+import platform.UIKit.UISceneWillDeactivateNotification
 import platform.darwin.NSObject
 
-internal class AppleSpeech : ReaderSpeech {
+private val autoReadEnabled = mutableStateOf(false)
+
+@Composable
+private fun rememberSpeechForeground(): State<Boolean> {
+    val controller = LocalUIViewController.current
+    val foreground = remember(controller) { mutableStateOf(false) }
+    DisposableEffect(controller) {
+        val center = NSNotificationCenter.defaultCenter
+        fun refresh() {
+            foreground.value = controller.view.window?.windowScene?.activationState ==
+                UISceneActivationStateForegroundActive
+        }
+        val appActive = center.addObserverForName(
+            UIApplicationDidBecomeActiveNotification, null, NSOperationQueue.mainQueue
+        ) { refresh() }
+        val appInactive = center.addObserverForName(
+            UIApplicationWillResignActiveNotification, null, NSOperationQueue.mainQueue
+        ) { foreground.value = false }
+        val sceneActive = center.addObserverForName(
+            UISceneDidActivateNotification, null, NSOperationQueue.mainQueue
+        ) { refresh() }
+        val sceneInactive = center.addObserverForName(
+            UISceneWillDeactivateNotification, null, NSOperationQueue.mainQueue
+        ) { if (it?.`object` == controller.view.window?.windowScene) foreground.value = false }
+        refresh()
+        onDispose {
+            foreground.value = false
+            center.removeObserver(appActive)
+            center.removeObserver(appInactive)
+            center.removeObserver(sceneActive)
+            center.removeObserver(sceneInactive)
+        }
+    }
+    return foreground
+}
+
+internal class AppleSpeech(allowAutoRead: Boolean = false) : ReaderSpeech {
+    override val automatic = if (allowAutoRead) {
+        AutomaticSpeech(this, autoReadEnabled) { rememberSpeechForeground() }
+    } else null
     private val playback = Playback()
     private val engine by lazy {
         AVSpeechSynthesizer().apply {
