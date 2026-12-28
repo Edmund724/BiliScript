@@ -40,8 +40,12 @@ internal data class AppearancePatch(val theme: String?, val palette: String?, va
     }
 }
 
+internal class UnsupportedSearchOnlyBackup(count: Int) :
+    IllegalArgumentException("本机不支持备份中的 $count 个搜索服务，没有可导入的配置。")
+
 internal class BackupPreview(
-    val update: ConfigurationUpdate, val appearance: AppearancePatch, notes: List<String> = emptyList()
+    val update: ConfigurationUpdate, val appearance: AppearancePatch, notes: List<String> = emptyList(),
+    skippedSearchProviders: Int = 0
 ) {
     val description: String = buildList {
         val providers = update.chat + update.transcription + update.search
@@ -54,10 +58,15 @@ internal class BackupPreview(
         if (update.updateThinking) add(if (update.thinkingLevel == null) "思考强度恢复自动。" else "更新思考强度。")
         addAll(notes)
         require(isNotEmpty())
+        if (skippedSearchProviders > 0) add("本机不支持 $skippedSearchProviders 个搜索服务，将跳过这些服务。")
         if (providers.any { it.position >= 0 }) add("同标识平台的设置将更新，变更接口地址或协议会清除旧密钥。")
         if (providers.any { it.replacementKey.isNotEmpty() }) add("文件包含密钥，将写入本机钥匙串。请确认文件来源可信。")
         if (providers.any { !it.enabled }) add("已停用、缺少密钥或新导入的搜索平台，请在对应设置中检查并启用。")
     }.joinToString("\n")
+
+    val successMessage = if (skippedSearchProviders > 0) {
+        "已跳过本机不支持的 $skippedSearchProviders 个搜索服务，其余兼容配置已导入。"
+    } else "已导入所确认的设置。"
 }
 
 internal fun supportsConfiguration(family: ProviderFamily, protocol: String, endpoint: String): Boolean {
@@ -145,9 +154,13 @@ internal fun ConfigurationSnapshot.preview(config: JsonObject): BackupPreview {
     }
     val preferences = importPreferences(settings, ai, notes)
     val thinking = settings["chatThinkingLevel"]
+    val skipped = config.getValue("skippedSearchProviders").jsonPrimitive.int
+    if (skipped > 0 && ai.isEmpty() && asr.isEmpty() && services.isEmpty() &&
+        preferences.isEmpty() && thinking == null && guard != true
+    ) throw UnsupportedSearchOnlyBackup(skipped)
     return BackupPreview(ConfigurationUpdate(ai, asr, services,
         selectedChat?.takeIf { id -> ai.any { it.providerId == id && it.enabled } },
         selectedAsr?.takeIf { id -> asr.any { it.providerId == id && it.enabled } },
         preferences.toString(), thinking != null, thinking?.jsonPrimitive?.contentOrNull, chat.enableCostGuard || guard == true),
-        settings.appearance(), notes)
+        settings.appearance(), notes, skipped)
 }

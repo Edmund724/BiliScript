@@ -114,7 +114,7 @@ internal suspend fun CoreReader.previewBackup(saved: ConfigurationSnapshot, text
     val config = evaluateWorker(buildJsonObject { put("text", text) }, """
         const {settings, storage} = biliscriptCore;
         await storage.set("local", "androidConfig", {settings: {searchPresetsAutoActivated: true}});
-        await settings.importSettings(input.text);
+        const {skippedSearchProviders} = await settings.importSettings(input.text);
         const {ai, asr, search, settings: normalized} = await storage.get("local", "androidConfig");
         const source = JSON.parse(input.text);
         const explicit = Object.fromEntries(Object.entries(normalized).filter(([key, value]) =>
@@ -125,7 +125,7 @@ internal suspend fun CoreReader.previewBackup(saved: ConfigurationSnapshot, text
         }
         $ELIGIBLE_CHAT_ROWS
         const ids = await chatIds(ai);
-        return JSON.stringify({ai: ai.filter(item => ids.has(item.id)), asr, search, settings: explicit});
+        return JSON.stringify({ai: ai.filter(item => ids.has(item.id)), asr, search, settings: explicit, skippedSearchProviders});
     """)
     return saved.preview(config.asObject())
 }
