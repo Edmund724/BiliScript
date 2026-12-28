@@ -41,7 +41,7 @@ import com.biliscript.android.auth.generateQrBitmap
 import com.biliscript.android.auth.isSafeOfficialHttpsUrl
 import com.biliscript.android.auth.parseEncodedQueryParams
 import com.biliscript.android.auth.parseManualCookieInput
-import com.biliscript.android.model.AuthAccountState
+import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.PersonalFolderItem
 import com.biliscript.android.model.PersonalLibraryItem
@@ -54,9 +54,9 @@ import com.biliscript.android.ui.auth.BiliAuthLoginContent
 import com.biliscript.android.ui.auth.QrLoginUiState
 import com.biliscript.android.model.WatchHistoryItem
 import com.biliscript.android.ui.home.BiliCoverImageLoader
-import com.biliscript.android.ui.me.FavoritesContent
-import com.biliscript.android.ui.me.WatchHistoryContent
-import com.biliscript.android.ui.me.WatchLaterContent
+import com.biliscript.mobile.me.FavoritesContent
+import com.biliscript.mobile.me.WatchHistoryContent
+import com.biliscript.mobile.me.WatchLaterContent
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers

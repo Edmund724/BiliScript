@@ -74,7 +74,7 @@ import com.biliscript.android.authLoginIntent
 import com.biliscript.android.biliClientPackages
 import com.biliscript.android.isTrustedBiliClient
 import com.biliscript.android.RESULT_BILI_RISK
-import com.biliscript.android.model.AuthAccountState
+import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.findActivity
 import com.biliscript.mobile.theme.biliVerticalScroll

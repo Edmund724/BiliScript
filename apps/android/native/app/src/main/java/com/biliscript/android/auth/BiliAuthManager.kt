@@ -20,7 +20,7 @@ import com.biliscript.android.EXTRA_RESULT_SESSDATA
 import com.biliscript.android.biliClientPackages
 import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.isTrustedBiliClient
-import com.biliscript.android.model.AuthAccountState
+import com.biliscript.mobile.me.AuthAccountState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
