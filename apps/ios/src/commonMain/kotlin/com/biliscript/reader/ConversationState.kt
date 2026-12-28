@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.serialization.json.JsonObject
 
 internal data class ConversationDraft(
-    val input: ChatComposerDraft, val index: Int, val offset: Int
+    val input: ChatComposerDraft, val index: Int, val offset: Int, val queue: ConversationQueue
 )
 
 internal abstract class ConversationState(
@@ -50,30 +50,40 @@ internal abstract class ConversationState(
     open val generating get() = busy
     private var reply: Job? = null
     private var stopping = false
+    var queue = ConversationQueue()
+        private set
+    val acceptsFollowUp get() = busy && !stopping && !selectingAttachments && scope.isActive
+    fun followUps(seconds: Double = 0.0) = queue.actions(this, seconds)
 
     fun captureDraft() = ConversationDraft(
-        input, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset
+        input, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset, queue.also { it.pause() }
     )
 
     fun restoreDraft(previous: ConversationDraft) {
         input = previous.input
+        queue = previous.queue
         scroll.requestScrollToItem(previous.index, previous.offset)
     }
 
     fun stop() {
         if (busy) stopping = true
+        queue.pause()
         reader.stop()
     }
 
     suspend fun awaitReply() {
-        reply?.join()
+        do {
+            val current = reply
+            current?.join()
+        } while (current !== reply)
     }
 
-    protected fun submittedTurn(raw: String, seconds: Double): Turn? {
-        val message = input.copy(text = raw)
+    protected fun submittedTurn(raw: String, seconds: Double): Turn? = makeTurn(input.copy(text = raw), seconds)
+
+    private fun makeTurn(message: ChatComposerDraft, seconds: Double): Turn? {
         if (!message.hasPayload) return null
         return Turn(
-            question = chatQuestion(raw, message.quote, video),
+            question = chatQuestion(message.text, message.quote, video),
             seconds = seconds,
             quote = message.quote,
             images = message.images,
@@ -81,10 +91,22 @@ internal abstract class ConversationState(
         )
     }
 
+    fun sendQueued(draft: ChatComposerDraft, seconds: Double, additions: List<String>) {
+        val first = checkNotNull(makeTurn(draft, seconds))
+        retry(first.copy(followUpQuestions = additions), turns.size)
+    }
+
     protected abstract fun retry(turn: Turn, row: Int)
     protected abstract suspend fun save(history: TurnHistory)
 
-    fun resend(row: Int, replacement: String? = null) {
+    fun editFollowUp(row: Int, question: Int, replacement: String) {
+        val previous = turns.getOrNull(row) ?: return
+        if (question !in 1..previous.followUpQuestions.size || replacement.isBlank()) return
+        val additions = previous.followUpQuestions.take(question - 1) + replacement.trim()
+        resend(row, additions = additions)
+    }
+
+    fun resend(row: Int, replacement: String? = null, additions: List<String>? = null) {
         val original = turns.getOrNull(row) ?: return
         val question = (replacement ?: original.question).trim()
         if (question.isEmpty() && original.images.isEmpty() && original.attachments.isEmpty()) return
@@ -93,27 +115,49 @@ internal abstract class ConversationState(
             seconds = original.seconds,
             quote = original.quote,
             images = original.images,
-            attachments = original.attachments
+            attachments = original.attachments,
+            followUpQuestions = additions ?: if (replacement == null) original.followUpQuestions else emptyList()
         )
         retry(edited, row)
     }
 
     protected fun submit(
         turn: Turn, row: Int, clearDraft: Boolean,
-        send: suspend (previous: TurnHistory, onTools: (List<JsonObject>) -> Unit, emit: (ChatFrame) -> Unit) -> Boolean
+        send: suspend (
+            previous: TurnHistory, onTools: (List<JsonObject>) -> Unit,
+            takeSteers: TakeSteers, emit: (ChatFrame) -> Unit
+        ) -> Boolean
     ) {
         if (generating || selectingAttachments || !reader.configured) return
         val replacing = row < turns.size
         if (replacing) rows.removeRange(row, rows.size)
         val previous = TurnHistory(rows.toList())
-        rows.add(StoredTurn(turn))
+        val target = reader.followUpTarget(turn.seconds)
+        val additions = turn.followUpQuestions.map { followUpMessage(it) }
+        rows.add(StoredTurn(turn, additions))
         busy = true
         stopping = false
         error = null
         attachmentError = null
         if (clearDraft) input = input.cleared()
         reply = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val tools = mutableListOf<JsonObject>()
+            val tools = additions.toMutableList()
+            val steers: TakeSteers = {
+                // QuickJS 主动拉取追加提问时回到持有队列和消息列表的协程上下文。
+                withContext(scope.coroutineContext.minusKey(Job)) {
+                    if (target == null || !acceptsFollowUp || target.activation !== reader.activeChatModel?.activation) {
+                        return@withContext emptyList()
+                    }
+                    queue.takeSteers(target).also { taken ->
+                        if (taken.isNotEmpty()) {
+                            val last = turns[row]
+                            rows[row] = StoredTurn(last.copy(
+                                followUpQuestions = last.followUpQuestions + taken.map { it.string("content") }
+                            ))
+                        }
+                    }
+                }
+            }
             val events = Channel<ChatFrame>(Channel.UNLIMITED)
             var suggestions = emptyList<String>()
             val receiver = launch {
@@ -127,8 +171,8 @@ internal abstract class ConversationState(
             var completed = false
             try {
                 // 先保存裁剪后的提问，重发途中退出应用时可从这条记录重试。
-                if (replacing) save(TurnHistory(previous.rows + StoredTurn(turn.copy(stopped = true))))
-                if (!stopping) completed = send(previous, { tools.addAll(it) }) { events.trySend(it) }
+                if (replacing) save(TurnHistory(previous.rows + StoredTurn(turn.copy(stopped = true), additions)))
+                if (!stopping) completed = send(previous, { tools.addAll(it) }, steers) { events.trySend(it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -151,15 +195,18 @@ internal abstract class ConversationState(
                     )
                     rows[row] = StoredTurn(result, tools.toList())
                     stream.replace(null)
+                    var advance = false
                     try {
                         save(TurnHistory(rows.toList()))
                         if (completed && !stopping && !result.stopped && result.answer.isNotBlank()) {
                             completedReplies.tryEmit(row to result)
+                            advance = scope.isActive
                         }
                     } catch (_: Exception) {
                         error = "对话保存失败，请检查本机存储空间。"
                     } finally {
                         busy = false
+                        if (advance) queue.drain(this@ConversationState) else queue.pause()
                     }
                 }
             }

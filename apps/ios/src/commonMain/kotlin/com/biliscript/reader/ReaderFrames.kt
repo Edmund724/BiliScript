@@ -65,10 +65,19 @@ private fun JsonObject.attachment(): ChatQuoteAttachment? {
     )
 }
 
-internal fun JsonObject.turn() = StoredTurn(
-    reply(this, string("question"), getValue("at").jsonPrimitive.double, string("answer")),
-    get("toolMessages")?.jsonArray?.toolMessages().orEmpty()
-)
+internal fun followUpMessage(text: String, id: String = kotlin.uuid.Uuid.random().toString()) = buildJsonObject {
+    put("id", id)
+    put("role", "user")
+    put("content", text)
+}
+
+private fun Turn.withMessages(messages: List<JsonObject>): StoredTurn {
+    val questions = messages.filter { it.string("role") == "user" }.map { it.string("content") }
+    return StoredTurn(copy(followUpQuestions = questions), messages)
+}
+
+internal fun JsonObject.turn() = reply(this, string("question"), getValue("at").jsonPrimitive.double, string("answer"))
+    .withMessages(get("toolMessages")?.jsonArray?.toolMessages().orEmpty())
 
 private fun JsonObject.reply(user: JsonObject, question: String, seconds: Double, answer: String) = Turn(
     question = question,
@@ -171,7 +180,7 @@ private fun JsonObjectBuilder.writeReply(turn: Turn) = with(turn) {
     }
 }
 
-// 只保留 worker 的 tool-turn 消息字段，按调用 ID 校验工具结果，不存 HTTP 请求或供应商响应。
+// 仅保留工具轮与连续提问字段，按调用 ID 校验结果，不存 HTTP 请求或供应商响应。
 internal fun List<JsonElement>.toolMessages(): List<JsonObject> {
     val pending = mutableSetOf<String>()
     val messages = map { item ->
@@ -181,6 +190,11 @@ internal fun List<JsonElement>.toolMessages(): List<JsonObject> {
             put("role", role)
             put("content", message.string("content"))
             when (role) {
+                "user" -> {
+                    require(pending.isEmpty() && message.string("content").isNotBlank())
+                    require("quote" !in message && "images" !in message && "attachments" !in message)
+                    put("id", message.string("id"))
+                }
                 "assistant" -> {
                     require(pending.isEmpty())
                     message.label("thinking")?.let { put("thinking", it) }
@@ -257,7 +271,7 @@ internal fun JsonArray.generalTurns(): TurnHistory {
         val turn = assistant.reply(
             user, user.label("userInput") ?: user.string("content"), 0.0, assistant.string("content")
         )
-        rows += StoredTurn(turn, tools)
+        rows += turn.withMessages(tools)
     }
     return TurnHistory(rows)
 }

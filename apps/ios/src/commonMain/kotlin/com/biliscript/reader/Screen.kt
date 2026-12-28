@@ -54,7 +54,7 @@ internal class ReaderDrafts {
         val query = page.query.value
         if (query.isNotEmpty()) queries[page.video.clipKey] = query
         page.chats.forEach { (track, chat) ->
-            if (chat.input.hasPayload || chat.draft.isNotEmpty()) {
+            if (chat.input.hasPayload || chat.draft.isNotEmpty() || chat.queue.hasItems) {
                 saved[page.video.clipKey to track] = chat.captureDraft()
             }
         }

@@ -38,8 +38,12 @@ internal data class Video(
 )
 internal typealias Turn = MobileChatTurn
 
-// 由宿主保存一轮中的工具调用与结果，共享界面只读取可见问答。
-internal data class StoredTurn(val turn: Turn, val toolMessages: List<JsonObject> = emptyList())
+// 一轮内的工具和追加提问须保留原始顺序，下一次发送时才能还原工具上下文。
+internal data class StoredTurn(
+    val turn: Turn, val toolMessages: List<JsonObject> = emptyList()
+)
+
+internal typealias TakeSteers = suspend () -> List<JsonObject>
 
 internal class TurnHistory(val rows: List<StoredTurn>) : AbstractList<Turn>() {
     constructor(vararg turns: Turn) : this(turns.map { StoredTurn(it) })
@@ -118,6 +122,7 @@ internal interface Reader {
     suspend fun translate(track: Transcript, target: String, progress: (Int) -> Unit): List<String>?
     val costPrompt: StateFlow<CostPrompt?>
     val sample: Boolean
+    val activeChatModel: ChatModel?
     val modelName: String?
     val configured: Boolean get() = modelName != null
     suspend fun open(): Video
@@ -129,7 +134,8 @@ internal interface Reader {
     suspend fun summarize(track: Transcript, forceRefresh: Boolean = true, emit: (OverviewFrame) -> Unit): Overview?
     suspend fun ask(
         turn: Turn, track: Transcript, index: Int, history: TurnHistory = TurnHistory(),
-        overview: Overview? = null, onTools: (List<JsonObject>) -> Unit = {}, emit: (ChatFrame) -> Unit
+        overview: Overview? = null, onTools: (List<JsonObject>) -> Unit = {}, takeSteers: TakeSteers? = null,
+        emit: (ChatFrame) -> Unit
     ): Boolean
     fun stop()
 }

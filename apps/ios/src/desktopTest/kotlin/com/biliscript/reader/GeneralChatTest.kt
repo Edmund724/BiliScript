@@ -289,6 +289,102 @@ class GeneralChatTest {
         }
     }
 
+    @Test fun queuedDraftWaitsForCompletionAndKeepsItsOwnQuote() = runBlocking {
+        withTimeout(30_000) {
+            val pause = Pause(1)
+            val source = Replay(::asset, nextFrame = pause::read)
+            withEngine(source) { reader ->
+                val chat = GeneralConversations(reader, this) { 10L }.current
+                chat.ask("第一问")
+                pause.ready.await()
+                val queue = chat.followUps()
+                chat.draft = "下一问"
+                chat.quote = ChatQuoteAttachment("引用内容", sourceLabel = "引用")
+                queue.submit(false)
+                assertFalse(chat.input.hasPayload)
+                assertEquals("下一问", queue.items.single().draft.text)
+                assertEquals(1, chat.turns.size)
+                chat.draft = "未发送的草稿"
+                pause.resume.complete(Unit)
+                chat.awaitReply()
+                assertNull(chat.error)
+                assertEquals(listOf("第一问", "下一问"), chat.turns.map { it.question })
+                assertEquals("引用内容", chat.turns.last().quote?.text)
+                assertEquals("未发送的草稿", chat.draft)
+                assertTrue(queue.items.isEmpty())
+                assertEquals(chat.turns, reader.loadGeneral(chat.id))
+            }
+        }
+    }
+
+    @Test fun stoppedReplyDoesNotSendQueuedTextAndRestoringAnotherConversationKeepsItPaused() = runBlocking {
+        withTimeout(30_000) {
+            val pause = Pause(2)
+            withEngine(Replay(::asset, nextFrame = pause::read)) { reader ->
+                val sessions = GeneralConversations(reader, this) { 10L }
+                val chat = sessions.current
+                chat.ask("先建立历史")
+                chat.awaitReply()
+                chat.ask("停止这一步")
+                pause.ready.await()
+                chat.draft = "等待我确认"
+                chat.followUps().submit(false)
+                chat.stop()
+                chat.awaitReply()
+                assertTrue(chat.turns.last().stopped)
+                assertTrue(chat.followUps().items.single().paused)
+                sessions.newConversation()
+                assertTrue(sessions.current.followUps().items.isEmpty())
+                sessions.open(chat.id)
+                val restored = sessions.current
+                assertTrue(restored.followUps().items.single().paused)
+                assertEquals(2, restored.turns.size)
+                restored.followUps().resume()
+                restored.awaitReply()
+                assertFalse(restored.turns.last().stopped)
+                assertEquals("等待我确认", restored.turns.last().question)
+            }
+        }
+    }
+
+    @Test fun immediateQuestionsAreGroupedAndEditingOneTruncatesOnlyLaterQuestions() = runBlocking {
+        withTimeout(30_000) {
+            val pause = Pause(1)
+            withEngine(Replay(::asset, nextFrame = pause::read)) { reader ->
+                val chat = GeneralConversations(reader, this) { 10L }.current
+                chat.ask("第一问")
+                pause.ready.await()
+                val queue = chat.followUps()
+                chat.draft = "整理要点"
+                queue.submit(true)
+                chat.draft = "列出三条"
+                queue.submit(true)
+                chat.draft = "说明原因"
+                queue.submit(true)
+                pause.resume.complete(Unit)
+                chat.awaitReply()
+                assertNull(chat.error)
+                assertEquals(2, chat.turns.size)
+                assertEquals(listOf("列出三条", "说明原因"), chat.turns.last().followUpQuestions)
+                val history = checkNotNull(reader.loadGeneral(chat.id))
+                assertEquals(chat.turns, history)
+                val reopened = GeneralChatState(reader, this, { 20L }, chat.id, history)
+                reopened.resend(1)
+                reopened.awaitReply()
+                assertEquals(history.last().followUpQuestions, reopened.turns.last().followUpQuestions)
+                reopened.editFollowUp(1, 1, "只给一条")
+                reopened.awaitReply()
+                assertEquals("整理要点", reopened.turns.last().question)
+                assertEquals(listOf("只给一条"), reopened.turns.last().followUpQuestions)
+                assertEquals(reopened.turns, reader.loadGeneral(chat.id))
+                reopened.resend(1, "改掉首问")
+                reopened.awaitReply()
+                assertTrue(reopened.turns.last().followUpQuestions.isEmpty())
+                assertEquals(reopened.turns, reader.loadGeneral(chat.id))
+            }
+        }
+    }
+
     @Test fun generalSessionKeepsDraftAndReferencesOnRetryThenRestoresEachConversation() = runBlocking {
         withTimeout(30_000) {
             val pause = Pause(1)
@@ -449,6 +545,36 @@ class GeneralChatTest {
 
             data: [DONE]
         """.trimIndent() + "\n\n"
+    }
+
+    @Test fun steerAtToolBoundaryJoinsTheCurrentTurnAndStaysBehindItsToolResultInHistory() = runBlocking {
+        withTimeout(30_000) {
+            val entered = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            val replay = Replay(::asset, ::toolReply) {
+                entered.complete(Unit)
+                resume.await()
+            }
+            withEngine(replay) { reader ->
+                val chat = GeneralConversations(reader, this) { 20L }.current
+                chat.ask("查询公开视频信息")
+                entered.await()
+                chat.draft = "再核对标题"
+                chat.followUps().submit(true)
+                resume.complete(Unit)
+                chat.awaitReply()
+                assertNull(chat.error)
+                assertTrue(chat.followUps().items.isEmpty())
+                assertEquals(listOf("再核对标题"), chat.turns.single().followUpQuestions)
+                assertEquals("普通回答", chat.turns.single().answer)
+                assertEquals(2, requests.size)
+                val sent = requests.last().getValue("messages").jsonArray.map { it.jsonObject }
+                assertEquals("再核对标题", sent.last().string("content"))
+                val saved = checkNotNull(reader.loadGeneral(chat.id))
+                assertEquals(listOf("assistant", "tool", "user"), saved.rows.single().toolMessages.map { it.string("role") })
+                assertEquals(chat.turns, saved)
+            }
+        }
     }
 
     @Test fun generalFollowUpRestoresOnlyTheToolExchangeFromThisConversation() = runBlocking {

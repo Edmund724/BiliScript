@@ -47,6 +47,8 @@ internal fun GeneralConversations.ChatPanel(
                 chat.resend(row)
             },
             sendOnEnter = reader.chatSettings.chatSendOnEnter,
+            followUps = chat.followUps(),
+            onEditFollowUp = chat::editFollowUp,
             blocked = changing || chat.selectingAttachments,
             attachmentActions = chat.attachmentActions(),
             imageDecoder = LocalAttachmentPicker.current?.decode,

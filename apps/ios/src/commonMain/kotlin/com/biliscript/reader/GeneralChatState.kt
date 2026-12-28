@@ -22,8 +22,8 @@ internal class GeneralChatState(
     override fun retry(turn: Turn, row: Int) = send(turn, row, clearDraft = false)
 
     private fun send(turn: Turn, row: Int, clearDraft: Boolean) {
-        submit(turn, row, clearDraft) { previous, tools, emit ->
-            runtime.askGeneral(id, turn, previous, tools, emit)
+        submit(turn, row, clearDraft) { previous, tools, steers, emit ->
+            runtime.askGeneral(id, turn, previous, tools, steers, emit)
         }
     }
 
