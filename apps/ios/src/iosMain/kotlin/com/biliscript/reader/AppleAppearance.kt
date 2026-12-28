@@ -82,6 +82,8 @@ internal fun AppleSettings(
     val mainApp = archive != null
     var selected by remember { mutableStateOf<SettingsSection?>(null) }
     val configuration = (entry as? ConfigurationEntry)?.takeIf { mainApp }
+    val scope = rememberCoroutineScope()
+    val transfer = remember(configuration, scope) { configuration?.let { TransferState(it, scope) } }
     val search = (entry as? SearchEntry)?.takeIf { mainApp }
     val entries = remember(mainApp) {
         if (mainApp) settingsResources.entries
@@ -119,6 +121,7 @@ internal fun AppleSettings(
         backHandler = { nested, close -> AppleBack(true, if (nested) close else onClose) },
         availableSections = sections,
         searchEntries = entries,
+        paneLayout = { section -> transferPaneLayout(section, transfer?.step) },
         sectionSubtitles = mapOf(
             SettingsSection.SUBTITLE_RECOGNITION to "语音转写",
             SettingsSection.APPEARANCE to "主题 · 字体 · 朗读",
@@ -145,7 +148,7 @@ internal fun AppleSettings(
                     onChanged()
                 }
             }
-            SettingsSection.TRANSFER -> AppleTransfer(checkNotNull(configuration), onChanged)
+            SettingsSection.TRANSFER -> AppleTransfer(checkNotNull(transfer), onChanged)
             SettingsSection.ABOUT -> AppleAbout()
         }
     }
