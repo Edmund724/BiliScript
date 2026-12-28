@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteException
 import android.util.Log
 import com.dokar.quickjs.binding.function
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,7 @@ internal class SubtitleTask(
     val kind = request.getString("kind")
     val clipKey = request.getString("clipKey")
     val requestId = request.getString("requestId")
+    val completion = CompletableDeferred<ReaderEvent>()
 
     private enum class Phase { RUNNING, CANCELLED, SAVING, FAILED }
 

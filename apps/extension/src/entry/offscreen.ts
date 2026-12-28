@@ -294,13 +294,15 @@ async function withRecognitionActivity<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+const asrHandlerDeps = {
+  onTaskTerminal: lifetime.noteAsrTerminal,
+  loadOfflineRuntime: () => offlineAsrRuntimeLoader.load(),
+  loadSileroVadRunner: () => sileroVadRunnerLoader.load()
+};
+
 const asrHandlerLoader = createLazyLoader(async () => {
   const { createAsrDecodeHandler, createAsrProbeHandler, handleDictation } = await import("./offscreen-asr.js");
-  const deps = {
-    onTaskTerminal: lifetime.noteAsrTerminal,
-    loadOfflineRuntime: () => offlineAsrRuntimeLoader.load(),
-    loadSileroVadRunner: () => sileroVadRunnerLoader.load()
-  };
+  const deps = asrHandlerDeps;
   return {
     decode: createAsrDecodeHandler(deps),
     async dictate(task: unknown, port: chrome.runtime.Port) {
@@ -619,9 +621,15 @@ function chatPortDeps(): AttachOffscreenChatPortDeps {
       });
       return [...descriptors, ...resolved.descriptors];
     },
-    resolveCrossVideoTools: async ({ msg, provider, signal }) => {
+    resolveCrossVideoTools: async (input) => {
       const build = await crossVideoLoader.load();
-      return build({ msg, provider, signal });
+      return build({
+        ...input,
+        async transcribe(video) {
+          const { transcribeLinkedBiliVideo } = await import("./offscreen-linked-asr.js");
+          return withRecognitionActivity(() => transcribeLinkedBiliVideo(video, asrHandlerDeps));
+        }
+      });
     }
   };
 }

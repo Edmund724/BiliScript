@@ -296,6 +296,7 @@ internal fun SettingsScreen(
         put(SettingsSection.SUBTITLE_RECOGNITION) {
             SubtitleRecognitionSettingsPanel(
                 settings = settings,
+                uploadNotice = "无字幕时，在对话里发送视频链接、提问、请求总结、分享或复制字幕会按需上传音频到所选平台，可能产生费用。",
                 asrProviders = asrProviders,
                 asrPresets = asrPresets,
                 providerActions = providerActions,

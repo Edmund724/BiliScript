@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { registerDebugGate } from "@biliscript/core/shared/logging";
 import type { ChatSteerRequestEvent } from "@biliscript/core/ai/chat-protocol";
 import type { ChatEventSink, RunLadderChatArgs, RunLadderChatDeps } from "../../apps/extension/src/ai/ladder.js";
@@ -1315,6 +1317,203 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
 
   beforeEach(() => {
     runLadderChatMock.mockReset();
+  });
+
+  async function linkedTurn(options: {
+    mode?: "manual" | "on-demand";
+    subtitle?: unknown;
+    permission?: boolean;
+    shortLinkGranted?: boolean;
+    paid?: boolean;
+    anonymous?: "empty" | "failed";
+    waitForAudio?: boolean;
+  } = {}) {
+    const bvid = "BV1tQCjz9EE8";
+    const short = "https://b23.tv/i1OMcn7";
+    const page = "https://www.bilibili.com/video/" + bvid + "/?p=2";
+    const prompt = "【视频分享 -哔哩哔哩】 " + short + " 具体计划是什么？";
+    const message = {
+      action: "chat", turnKind: "user", providerId: "p1",
+      context: { isVideoContext: false }, prompt, biliVideos: [short]
+    };
+    const asr = {
+      ok: true, activeKey: "test", asrAutoFallback: options.mode ?? "on-demand",
+      providers: [{
+        id: "voice1", type: "openai-transcriptions", name: "语音", supportsTimestamps: true, enabled: true,
+        ...(options.paid
+          ? { baseUrl: "https://api.siliconflow.cn/v1", model: "XingChenAGI/XingChenASR-V3.2" }
+          : { baseUrl: "https://asr.example.com/v1", model: "whisper-1" })
+      }]
+    };
+    const { host, fetchMock } = await importRealOffscreen({
+      ...PRESET_REPLIES,
+      "get-asr-runtime-config": asr,
+      "offload-task": { ok: true, ruleId: 12 },
+      "offscreen-request-close": { ok: true },
+      "request-provider-origins": { ok: false },
+      "check-provider-origin": (message: {origin?: string}) => ({
+        granted: (!message.origin?.includes("asr.example.com") || options.permission !== false)
+          && (!message.origin?.includes("b23.tv") || options.shortLinkGranted !== false)
+      })
+    });
+    const pcm = Float32Array.from({ length: 80000 }, (_, i) => Math.sin(i / 50) * 0.4);
+    vi.stubGlobal("AudioContext", class {
+      async decodeAudioData() { return { duration: 5, getChannelData: () => pcm }; }
+      close() {}
+    });
+    vi.stubGlobal("OfflineAudioContext", class {
+      destination = {};
+      createBufferSource() { return { buffer: null, connect() {}, start() {} }; }
+      async startRendering() { return { getChannelData: () => pcm }; }
+    });
+    const modelRequests: string[] = [];
+    const audioFixture = readFileSync(fileURLToPath(new URL("../fixtures/asr/fmp4-audio-sample.bin", import.meta.url).href));
+    const urls: string[] = [];
+    let resolveAudio!: () => void;
+    let finishAudio!: () => void;
+    const audioReady = new Promise<void>(resolve => { finishAudio = resolve; });
+    const audioRequested = new Promise<void>(resolve => { resolveAudio = resolve; });
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      urls.push(url);
+      if (url === short) return { ok: true, url: page };
+      if (url.includes("/x/tag/")) return Response.json({ code: 0, data: [] });
+      if (url.includes("/x/web-interface/view")) return Response.json({ code: 0, data: {
+        bvid, title: "测试视频", cid: 100, aid: 999,
+        pages: [{ cid: 100, page: 1, duration: 30 }, { cid: 200, page: 2, duration: 5 }]
+      } });
+      if (url.includes("/playurl")) return Response.json({ code: 0, data: {
+        dash: { audio: [{ baseUrl: "https://audio.bilivideo.com/sample.m4s", bandwidth: 10000 }] }
+      } });
+      if (url.includes("/player/")) return Response.json({
+        code: 0, data: { login_mid: options.anonymous ? 0 : 1, subtitle: options.subtitle ?? { subtitles: [] } }
+      });
+      if (url.includes("/dm/view")) return Response.json({
+        code: options.anonymous === "failed" ? -1 : 0, data: { subtitle: { subtitles: [] } }
+      });
+      if (url.startsWith("https://audio.bilivideo.com")) {
+        resolveAudio();
+        if (options.waitForAudio) await audioReady;
+        return new Response(Uint8Array.from(audioFixture), { headers: { "content-length": String(audioFixture.length) } });
+      }
+      if (url.startsWith("https://aisubtitle.hdslb.com/")) {
+        return Response.json({ body: [{ from: 0, to: 4, content: "原生字幕正文" }] });
+      }
+      if (url.startsWith("https://asr.example.com/")) {
+        return Response.json({ text: "先积累技能", segments: [{ start: 0, end: 4, text: "先积累技能" }] });
+      }
+      if (url.startsWith(PROXY_BASE_URL)) {
+        modelRequests.push(String(init?.body));
+        return sseResponse([sseData({ content: "先积累技能" }), "data: [DONE]\n\n"]);
+      }
+      throw new Error("未登记请求 " + url);
+    });
+    const session = connectOffscreenPort(host);
+    return { session, message, modelRequests, urls, page, host, audioRequested, finishAudio };
+  }
+
+  it("通用对话通过短链按需转写指定分 P，首次请求已含原问题和转写，视频问答复用缓存", async () => {
+    const { session, message, modelRequests, urls, page, host } = await linkedTurn();
+    await session.send(message);
+    expect(modelRequests[0]).toContain("先积累技能");
+    expect(modelRequests[0]).toContain("具体计划是什么？");
+    expect(modelRequests[0]).not.toContain("【视频分享 -哔哩哔哩】");
+    expect(modelRequests[0]).toContain("read_transcript_range");
+    expect(modelRequests[0]).not.toContain("search_watched_library");
+    expect(modelRequests[0]).not.toContain("fetch_video_context");
+    expect(postedTypes(session).at(-1)).toBe("done");
+    expect(urls.find(url => url.includes("/playurl"))).toContain("cid=200");
+    expect(host.sendMessage).toHaveBeenCalledWith({ type: "offload-task", taskType: "asr-decode-cleanup", ruleId: 12 });
+    await session.send({
+      ...message, context: { isVideoContext: true, title: "另一视频" },
+      prompt: "重新概括 " + page, biliVideos: [page]
+    });
+    expect(modelRequests[1]).toContain("先积累技能");
+    expect(modelRequests[1]).toContain("本地缓存");
+    expect(urls.filter(url => url.includes("/playurl"))).toHaveLength(1);
+    expect(urls.filter(url => url.includes("/player/") && !url.includes("/playurl"))).toHaveLength(1);
+  });
+
+  it("从不自动时不请求音频", async () => {
+    const { session, message, urls, host } = await linkedTurn({ mode: "manual" });
+    await session.send(message);
+    expect(host.sendMessage).toHaveBeenCalledWith({ type: "get-asr-runtime-config" });
+    expect(urls.some(url => url.includes("/playurl"))).toBe(false);
+    expect(postedNotices(session).join("")).toContain("从不自动");
+  });
+
+  it("未确认硅基流动按量计费时不请求音频", async () => {
+    vi.setSystemTime(new Date("2026-12-30T00:00:00Z"));
+    const { session, message, urls } = await linkedTurn({ paid: true });
+    await session.send(message);
+    expect(urls.some(url => url.includes("/playurl"))).toBe(false);
+    expect(postedNotices(session).join("")).toContain("按量计费");
+  });
+
+  it("短链域名未授权时仅申请该域名并提示复制完整链接", async () => {
+    const { session, message, host, urls } = await linkedTurn({ shortLinkGranted: false });
+    await session.send(message);
+    expect(host.sendMessage).toHaveBeenCalledWith({ type: "request-provider-origins", baseUrls: ["https://b23.tv"] });
+    expect(urls.some(url => url.includes("b23.tv"))).toBe(false);
+    expect(postedNotices(session).join("")).toContain("完整视频链接");
+  });
+
+  it("存在原生字幕时直接使用正文，不请求语音识别配置", async () => {
+    const { session, message, modelRequests, host } = await linkedTurn({
+      subtitle: { subtitles: [{ id: 1, lan: "zh-CN", subtitle_url: "https://aisubtitle.hdslb.com/bfs/test.json" }] }
+    });
+    await session.send(message);
+    expect(modelRequests[0]).toContain("原生字幕正文");
+    expect(host.sendMessage).not.toHaveBeenCalledWith({ type: "get-asr-runtime-config" });
+  });
+
+  it("分 P 不存在时不转写默认分 P", async () => {
+    const { session, message, page, urls } = await linkedTurn();
+    const prompt = page.replace("p=2", "p=7");
+    await session.send({ ...message, prompt, biliVideos: [prompt] });
+    expect(urls.some(url => url.includes("/player/"))).toBe(false);
+    expect(postedNotices(session).join("")).toContain("分 P");
+  });
+
+  it("字幕列表结构异常时不触发语音转写", async () => {
+    const { session, message, urls, host } = await linkedTurn({ subtitle: {} });
+    await session.send(message);
+    expect(host.sendMessage).not.toHaveBeenCalledWith({ type: "get-asr-runtime-config" });
+    expect(urls.some(url => url.includes("/playurl"))).toBe(false);
+    expect(postedNotices(session).join("")).toContain("未启动语音转写");
+  });
+
+  it("匿名接口明确返回空数组时按需转写", async () => {
+    const { session, message, urls, modelRequests } = await linkedTurn({ anonymous: "empty" });
+    await session.send(message);
+    expect(urls.some(url => url.includes("/dm/view"))).toBe(true);
+    expect(modelRequests[0]).toContain("先积累技能");
+  });
+
+  it("匿名接口失败时不使用上一次的空字幕列表启动转写", async () => {
+    const { session, message, urls, host } = await linkedTurn({ anonymous: "failed" });
+    await session.send(message);
+    expect(urls.some(url => url.includes("/dm/view"))).toBe(true);
+    expect(host.sendMessage).not.toHaveBeenCalledWith({ type: "get-asr-runtime-config" });
+  });
+
+  it("转写平台域名未授权时不上传", async () => {
+    const { session, message, urls } = await linkedTurn({ permission: false });
+    await session.send(message);
+    expect(urls.some(url => url.startsWith("https://asr.example.com/"))).toBe(false);
+    expect(postedNotices(session).join("")).toContain("语音识别");
+  });
+
+  it("停止待处理的转写后清理媒体规则且不发起模型请求", async () => {
+    const { session, message, audioRequested, finishAudio, host, modelRequests } = await linkedTurn({ waitForAudio: true });
+    const pending = session.send(message);
+    await audioRequested;
+    await session.send({ action: "stop" });
+    finishAudio();
+    await pending;
+    expect(host.sendMessage).toHaveBeenCalledWith({ type: "offload-task", taskType: "asr-decode-cleanup", ruleId: 12 });
+    expect(modelRequests).toHaveLength(0);
+    expect(postedTypes(session).at(-1)).toBe("stopped");
   });
 
   async function startSteeringTurn() {

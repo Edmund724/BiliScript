@@ -233,7 +233,7 @@ internal fun JsonObjectBuilder.writeQuestion(turn: Turn, current: Boolean) {
     put("role", "user")
     // 核心会给历史消息补上结构化引用，当前这一问才需要显式前缀。
     put("content", if (current) turn.prompt else turn.question)
-    if (turn.quote != null) put("userInput", turn.question)
+    if (current || turn.quote != null) put("userInput", turn.question)
     writeAttachments(turn)
 }
 

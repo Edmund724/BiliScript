@@ -100,6 +100,13 @@ describe("发送闸 createSendGate", () => {
     chatSessionStateForTests.contextData = snapshotFromClip(readyClip());
   });
 
+  it("明确提问链接视频时，不因当前页没有字幕而拦截或转写当前视频", async () => {
+    chatSessionStateForTests.contextData = snapshotFromClip(clip());
+    const h = makeHarness();
+    await expect(h.gate.ensureContextForSend(true)).resolves.toEqual({ pass: true });
+    expect(h.mocks.startSubtitleFetch).not.toHaveBeenCalled();
+  });
+
   describe("G1 pinned 分流", () => {
     it("pinned 会话走静默补水 + hydratePinned，放行且保留输入", async () => {
       Object.assign(chatSessionStateForTests, {

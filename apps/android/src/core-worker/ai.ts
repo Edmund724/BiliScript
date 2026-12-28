@@ -5,6 +5,7 @@ import { runConversationCompaction, runLadderChat } from "@biliscript/core/ai/la
 import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
 import { formatDanmakuCoverageNotice } from "@biliscript/core/shared/community-notice";
 import type { AiContext, DanmakuDigest, ResolvedAiProvider } from "@biliscript/core/ai/types";
+import { formatBiliChatPrompt } from "@biliscript/core/bilibili/chat-input";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { resolveOverviewDeepThinkingLevel } from "@biliscript/core/ai/overview-thinking";
@@ -16,6 +17,8 @@ import {
   createDanmakuDigestCache
 } from "@biliscript/core/shared/danmaku-digest";
 import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
+import { isRecord } from "@biliscript/core/shared/record";
+import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import type { ReaderStreamChatEvent, ReaderTask, ReaderTaskEvent } from "./host-contracts";
 import { createAiCache } from "./ai-cache";
 import { communityTools, webSearch, type SearchConfig } from "./ai-tools";
@@ -25,10 +28,13 @@ import {
   type BiliChatToolsHttpPort
 } from "./bili-chat-tools";
 import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "./history";
+import { readGenerated } from "./public-reader";
 import { formatDisplayedOverview } from "./video-questions";
 
 declare function __aiEvent(json: string): void;
 declare function __aiTakeSteers(): Promise<string>;
+declare function __aiTranscribe(request: string): Promise<string>;
+declare function __aiVideoTranscript(request: string): Promise<string>;
 
 type GenerationTask = Extract<ReaderTask, { kind: "overview" | "chat" }>;
 
@@ -245,14 +251,38 @@ export async function generate(
     }
     let searchNotice: string | undefined;
     const search = webSearch(this.http, signal, settings, provider, searchProviders, data => { searchNotice = data; });
-    const biliTools = createBiliChatTools({
+    const sendEvent = (event: ReaderStreamChatEvent) =>
+      emit({ clipKey, requestId, type: "chat", conversationId, event });
+    const { tools: biliTools, readUserVideos } = createBiliChatTools({
       http: this.http,
       storage: this.storage,
       ...(this.auth ? { auth: this.auth } : {}),
+      transcript: async (video, mode) => {
+        const { unit, url, clipKey } = video;
+        const clip = {
+          bvid: unit.storageBvid, cid: unit.cid, aid: unit.aid, url, pageIndex: unit.pageIndex,
+          title: unit.meta.title || unit.storageBvid, description: unit.meta.description, videoDuration: unit.duration,
+          author: unit.meta.author, coverUrl: unit.meta.coverUrl
+        };
+        if (mode === "transcribe") sendEvent({ type: "notice", data: `正在转写「${clip.title}」P${clip.pageIndex}…` });
+        if (typeof __aiVideoTranscript === "function") {
+          const result: unknown = JSON.parse(await __aiVideoTranscript(JSON.stringify({ clipKey, clip, mode })));
+          if (!isRecord(result)) return null;
+          if (typeof result.error === "string") throw new Error(result.error);
+          const body = normalizeSubtitleItems(result.body);
+          return body.length ? { body, language: typeof result.language === "string" ? result.language : "auto" } : null;
+        }
+        if (mode === "transcribe") {
+          const error = await __aiTranscribe(JSON.stringify({ clipKey, clip }));
+          if (error) throw new Error(error);
+        }
+        return readGenerated(this.storage, video);
+      },
       signal
     });
-    const sendEvent = (event: ReaderStreamChatEvent) =>
-      emit({ clipKey, requestId, type: "chat", conversationId, event });
+    const input = user.userInput ?? (user.quote || user.slashSkill ? "" : user.content);
+    const linkedVideos = await readUserVideos(input, clip.subtitleBody?.length ? clipKey : undefined);
+    const prompt = user.content.trim() || "请分析附加内容。";
     const coverage = formatDanmakuCoverageNotice(chatDanmakuDigest);
     if (coverage) sendEvent({ type: "notice", data: coverage });
     const chatContext: AiContext = isGeneral
@@ -278,7 +308,7 @@ export async function generate(
     await runLadderChat({
       msg: {
         context: { ...chatContext, supportsHtmlWidgets: false },
-        prompt: user.content.trim() || "请分析附加内容。",
+        prompt: formatBiliChatPrompt(prompt, linkedVideos),
         images: user.images,
         attachments: user.attachments,
         history,

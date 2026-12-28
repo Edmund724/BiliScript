@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -139,6 +141,7 @@ internal class ReaderHost(
     private val steerSources = mutableMapOf<String, () -> JSONArray>()
     private val generations = ReaderGenerations(
         application, storage, http, keepAlive, runtimeAccess, current, ::evaluate, ::publish,
+        transcribe = ::transcribeForChat,
         takeSteers = { id -> steerSources[id]?.invoke() }
     )
 
@@ -404,12 +407,60 @@ internal class ReaderHost(
         }
     }
 
-    private suspend fun runSubtitleTask(running: SubtitleTask, lease: KeepAliveLease?): ReaderEvent {
+    private suspend fun transcribeForChat(
+        chat: Generation,
+        input: JSONObject,
+        progress: (String) -> Unit
+    ): String {
+        if (chat.finished.isCompleted) return "已停止回答。"
+        val clipKey = input.getString("clipKey")
+        val request = JSONObject().put("kind", "asr").put("clipKey", clipKey)
+            .put("requestId", "asr-${chat.id}").put("reuseTranscript", true)
+        val (running, owned) = synchronized(subtitleTasks) {
+            subtitleTasks[clipKey]?.let { return@synchronized it to false }
+            val clip = input.getJSONObject("clip")
+            SubtitleTask(application, storage, http.fork(), subtitleRuntimes, scope, request, clip).also {
+                subtitleTasks[clipKey] = it
+                refresh(clipKey)
+            } to true
+        }
+        val terminal = if (owned) {
+            // 对话持有前台服务，停止回答时只取消它启动的转写。
+            coroutineScope {
+                val stop = launch(Dispatchers.IO) {
+                    chat.finished.await()
+                    running.cancel()
+                }
+                try {
+                    runSubtitleTask(running, null, progress).also { publish(it) }
+                } finally {
+                    stop.cancel()
+                }
+            }
+        } else {
+            select<ReaderEvent?> {
+                chat.finished.onAwait { null }
+                running.completion.onAwait { it }
+            }
+        }
+        return when (terminal?.type) {
+            "asr-ready" -> ""
+            "failed" -> terminal.payload.getString("error")
+            else -> "语音转写已取消，未读取视频正文。"
+        }
+    }
+
+    private suspend fun runSubtitleTask(
+        running: SubtitleTask,
+        lease: KeepAliveLease?,
+        onProgress: (String) -> Unit = {}
+    ): ReaderEvent {
         val clipKey = running.clipKey
         var fields: JSONObject? = null
         try {
             fields = running.run(lease) { event ->
                 refresh(clipKey)
+                onProgress(event.payload.getString("message"))
                 publish(event)
             }
         } finally {
@@ -421,7 +472,7 @@ internal class ReaderHost(
                 runtimeAccess.withLock { finish() }
             }
         }
-        return running.terminal(fields)
+        return running.terminal(fields).also { running.completion.complete(it) }
     }
 
     suspend fun loadSubtitles(clipKey: String, trackId: String? = null): String = runtimeAccess.withLock {

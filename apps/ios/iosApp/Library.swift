@@ -258,6 +258,19 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
         try? execute("DELETE FROM transcription_chunks WHERE id=?", [key])
     }
 
+    // 成稿依赖视频外键。对话读取链接不会更新最近伴读，也不覆盖用户已有的书架信息。
+    func prepareChatTranscription(clip: String, title: String, author: String, url: String, coverUrl: String) -> Bool {
+        do {
+            try execute("""
+                INSERT INTO videos(id, title, author, url, cover, visited, recent) VALUES(?, ?, ?, ?, ?, 0, 0)
+                ON CONFLICT(id) DO NOTHING
+                """, [clip, title, author, url, coverUrl])
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func readTranscription(clip: String) -> String? {
         try? value("SELECT body FROM transcriptions WHERE clip=?", [clip])
     }

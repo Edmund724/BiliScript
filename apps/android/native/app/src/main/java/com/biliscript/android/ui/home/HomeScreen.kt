@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.biliscript.android.VideoOpenMode
+import com.biliscript.android.sharedVideoTarget
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.CtrlShortcut
@@ -109,7 +110,7 @@ internal fun CompanionTabScreen(
         },
         openingSource = openingSource,
         errorMessage = errorMessage,
-        onSubmitInput = { openVideo(it, OpeningSource.INPUT) },
+        onSubmitInput = { openVideo(sharedVideoTarget(it) ?: it, OpeningSource.INPUT) },
         onPasteClipboard = ::pasteFromClipboard,
         history = history,
         historyKeyword = historyKeyword,

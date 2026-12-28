@@ -1,0 +1,21 @@
+import { isRecord } from "../shared/record.js";
+import { BILI_DM_VIEW_URL, type JsonTransport } from "./gateway-core.js";
+import { fetchSubtitleBundle, resolveBiliSubtitleAccessBlocker, type ResolvedBiliTargetUnit } from "./video-api.js";
+
+export async function inspectBiliSubtitles(unit: ResolvedBiliTargetUnit, transport: JsonTransport) {
+  let anonymousLookup = false;
+  let lastResponse: unknown;
+  const bundle = await fetchSubtitleBundle(async (url, options) => {
+    anonymousLookup = url.startsWith(`${BILI_DM_VIEW_URL}?`);
+    lastResponse = undefined;
+    lastResponse = await transport(url, options);
+    return lastResponse;
+  }, unit.subtitleBundleParams).catch(() => null);
+  const failed = !bundle || !isRecord(lastResponse) || lastResponse.code !== 0;
+  const blocker = resolveBiliSubtitleAccessBlocker(unit.meta, bundle);
+  const canTranscribe = !blocker || (anonymousLookup && blocker === "bili-login-required");
+  const data = isRecord(lastResponse) ? lastResponse.data : null;
+  const tracks = isRecord(data) && isRecord(data.subtitle) ? data.subtitle.subtitles : null;
+  const asrEligible = !unit.isPreview && canTranscribe && !failed && Array.isArray(tracks) && tracks.length === 0;
+  return { bundle, failed, blocker, asrEligible };
+}

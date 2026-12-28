@@ -40,6 +40,10 @@ internal interface AccountAwareSource : ReaderSource {
     fun allowBiliSessionWhen(check: (String) -> Boolean)
 }
 
+internal class ChatVideoRequest(val key: String, val clip: JsonObject, val transcribe: Boolean, val stop: Deferred<Boolean>)
+
+internal typealias ChatTranscript = suspend (ChatVideoRequest) -> String?
+
 // 公开字幕和转写完成后都从当前 worker 会话读取同一份视频信息。
 private const val VIDEO_METADATA = """
     title:clip.title, author:clip.author || "", url:clip.url, cover:clip.coverUrl || "", uploadDate:clip.uploadDate || "",
@@ -60,6 +64,7 @@ internal class CoreReader(
     override var chatSettings by mutableStateOf(defaultChatSettings)
     var chatHistoryLimit = 0
     var accountLibrary: (() -> BiliAccountLibrary?)? = null
+    var chatTranscript: ChatTranscript? = null
     private val digests = mutableStateMapOf<String, JsonObject>()
     override fun danmaku(track: Transcript) = digests[track.code]
     override var translations: TranslationStore? = null
@@ -122,6 +127,37 @@ internal class CoreReader(
             val result = library.queryFromChat((args.single() as String).asObject())
             check(!task.stop.isCompleted && source.permits(task.model)) { "查询已停止。" }
             result
+        }
+        js.asyncFunction("__aiVideoTranscript") { args ->
+            val task = checkNotNull(active.value)
+            val request = (args.single() as String).asObject()
+            val transcribe = when (request.string("mode")) {
+                "cached" -> false
+                "transcribe" -> true
+                else -> error("未知的字幕读取方式。")
+            }
+            val video = ChatVideoRequest(request.string("clipKey"), request.getValue("clip").jsonObject, transcribe, task.stop)
+            try {
+                check(!task.stop.isCompleted && source.permits(task.model))
+                val data = chatTranscript?.invoke(video)
+                check(!task.stop.isCompleted && source.permits(task.model))
+                if (data == null) "null" else {
+                    val fields = data.asObject()
+                    transcriptionTrack(fields)
+                    buildJsonObject {
+                        put("body", fields.getValue("subtitleBody"))
+                        fields["selectedSubtitleLang"]?.let { put("language", it) }
+                    }.toString()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SubtitleUnavailable) {
+                buildJsonObject { put("error", e.message) }.toString()
+            } catch (_: Exception) {
+                if (!transcribe) "null" else buildJsonObject {
+                    put("error", "转写失败，请检查网络和语音模型后重试。")
+                }.toString()
+            }
         }
         js.asyncFunction("__aiTakeSteers") {
             val task = active.value
@@ -331,19 +367,47 @@ internal class CoreReader(
 
     suspend fun transcribeWithPreview(
         snapshot: RecognitionSnapshot, chunks: TranscriptionChunks?, notify: (TranscriptionFrame) -> Unit
-    ): Video? {
-        val generation = Generation(checkNotNull(snapshot.service), playbackConfirmed = snapshot.paidConfirmed)
+    ): Video? = recognize(snapshot, chunks, null, {
+        val attempt = TranscriptionAttempt(clipKey, previewLink)
+        { data -> attempt.frame(data)?.let(notify) }
+    }) { result, fields ->
+        applyTranscription(fields).also { transcription = result }
+    }
+
+    suspend fun transcribeLink(
+        video: ChatVideoRequest, snapshot: RecognitionSnapshot, chunks: TranscriptionChunks
+    ): String? {
+        check(video.transcribe && runtime == null)
+        return recognize(snapshot, chunks, video, { {} }) { result, fields ->
+            transcriptionTrack(fields)
+            result
+        }
+    }
+
+    private suspend fun <T> recognize(
+        snapshot: RecognitionSnapshot, chunks: TranscriptionChunks?, video: ChatVideoRequest?,
+        listener: () -> ((JsonObject) -> Unit), consume: suspend (String, JsonObject) -> T
+    ): T? {
+        if (video?.stop?.isCompleted == true) return null
+        val generation = Generation(
+            checkNotNull(snapshot.service),
+            playbackConfirmed = video == null && snapshot.paidConfirmed
+        )
         check(active.compareAndSet(null, generation))
-        try {
-            return onWorker {
-                val attempt = TranscriptionAttempt(clipKey, previewLink)
-                progress = { data -> attempt.frame(data)?.let(notify) }
-                storage.resumeChunks(clipKey, chunks)
+        val cancellation = video?.let { timers.launch { if (it.stop.await()) generation.stop.complete(true) } }
+        return try {
+            onWorker {
+                progress = listener()
+                storage.resumeChunks(video?.key ?: clipKey, chunks)
                 val result = evaluate(buildJsonObject {
                     put("recognition", snapshot.workerConfig())
+                    if (video != null) putJsonObject("linked") {
+                        put("clipKey", video.key)
+                        put("clip", video.clip)
+                    }
                 }, """
-                    const {clipKey, clip, asrEligible} = session;
-                    if (!asrEligible || clip.subtitleFetchState !== "empty" || clip.subtitleBody.length)
+                    const {clipKey, clip, asrEligible} = input.linked ?? session;
+                    if (!input.linked && (!asrEligible || clip.subtitleFetchState !== "empty" || clip.subtitleBody.length))
                         throw new Error("当前视频不能转写");
                     $INSTALL_RECOGNITION
                     const controller = new AbortController();
@@ -365,9 +429,10 @@ internal class CoreReader(
                 if (result == "null") return@onWorker null
                 val fields = result.asObject()
                 fields["error"]?.let { throw SubtitleUnavailable(it.jsonPrimitive.content, true) }
-                applyTranscription(fields).also { transcription = result }
+                consume(result, fields)
             }
         } finally {
+            cancellation?.cancel()
             active.value = null
         }
     }

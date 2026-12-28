@@ -2,19 +2,16 @@ import { prepareAsrTrack } from "@biliscript/core/asr/spacing";
 import { createTranslationStore } from "./translation";
 import { createHistory } from "./history";
 import type { AiContext } from "@biliscript/core/ai/types";
-import { BILI_DM_VIEW_URL, buildBiliJsonRequest, type JsonTransport } from "@biliscript/core/bilibili/gateway-core";
+import { buildBiliJsonRequest, type JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
   fetchBiliTargetUnit,
-  fetchSubtitleBundle,
   fetchVideoMetaByAid,
-  resolveBiliSubtitleAccessBlocker,
   type SubtitleTrack
 } from "@biliscript/core/bilibili/video-api";
 import { avToBvid, buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { isCid } from "@biliscript/core/shared/brand";
-import { isRecord } from "@biliscript/core/shared/record";
 import { hasReliableSubtitleTimestamps } from "@biliscript/core/shared/provenance";
 import { createDanmakuDigestCache } from "@biliscript/core/shared/danmaku-digest";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
@@ -40,7 +37,7 @@ import {
 } from "@biliscript/core/subtitle/source-key";
 import type { ReaderLoadedSubtitles, ReaderSubtitles } from "./host-contracts";
 import type { AndroidHttpPort } from "./http";
-import { createSubtitleCacheAdapter, loadNativeSubtitles, type NativeSubtitleSource } from "./native-subtitles";
+import { createSubtitleCacheAdapter, inspectSubtitles, loadNativeSubtitles, type NativeSubtitleSource } from "./native-subtitles";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 
 interface ActiveClip extends NativeSubtitleSource {
@@ -57,13 +54,6 @@ async function resolveInput(http: AndroidHttpPort, input: string) {
     throw new Error("无法识别视频地址，请使用 B 站官方 HTTPS 链接。");
   }
   return parseBiliTargetInput(target.href);
-}
-
-function subtitleListState(payload: unknown) {
-  if (!isRecord(payload) || payload.code !== 0) return "error";
-  const subtitle = isRecord(payload.data) ? payload.data.subtitle : null;
-  const tracks = isRecord(subtitle) ? subtitle.subtitles : null;
-  return Array.isArray(tracks) && tracks.length === 0 ? "empty" : "unconfirmed";
 }
 
 function isReaderSubtitles(value: unknown): value is ReaderSubtitles {
@@ -152,8 +142,17 @@ export async function saveAsr(
   return asrFields(asrReadingTrack(body, result.language));
 }
 
-async function readGenerated(storage: StoragePort, { clipKey, unit }: ActiveClip) {
+export async function readGenerated(storage: StoragePort, { clipKey, unit }: NativeSubtitleSource) {
   if (unit.isPreview) return null;
+  return readAsrCache(storage, clipKey);
+}
+
+export async function restoreChatTranscription(storage: StoragePort, clipKey: string) {
+  const cached = await readAsrCache(storage, clipKey);
+  return cached && asrFields(cached);
+}
+
+async function readAsrCache(storage: StoragePort, clipKey: string) {
   const entries = await storage.listCacheEntries(SUBTITLE_CACHE_KEY_PREFIX);
   const latest = entries.filter(item => item.clipKey === clipKey)
     .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
@@ -245,20 +244,8 @@ export function createPublicReader(
     const url = buildCanonicalVideoUrl(storageBvid, pageIndex, "bilibili");
     const transport = videoTransport(http, url);
     const clipKey = buildBilingualVideoKey("bilibili", storageBvid, cid);
-    let anonymousLookup = false;
-    let lastResponse: unknown;
-    const bundle = await fetchSubtitleBundle(async request => {
-      const targetUrl =
-        signWbiUrl && request.includes("/x/player/wbi/")
-          ? await signWbiUrl(request).catch(() => request)
-          : request;
-      anonymousLookup = request.startsWith(`${BILI_DM_VIEW_URL}?`);
-      lastResponse = undefined;
-      lastResponse = await transport(targetUrl);
-      return lastResponse;
-    }, unit.subtitleBundleParams).catch(() => null);
+    const { bundle, failed, blocker, asrEligible } = await inspectSubtitles({ clipKey, unit, transport }, signWbiUrl);
     const tracks = bundle?.tracks ?? null;
-    const listState = subtitleListState(lastResponse);
     const clip: AiContext = {
       site: "bilibili",
       bvid: storageBvid,
@@ -287,9 +274,9 @@ export function createPublicReader(
       }),
       subtitleOptions: (tracks ?? []).map(track => ({ ...track, subtitleUrl: "" })),
       subtitleBody: [],
-      subtitleFetchState: bundle && listState !== "error" ? "empty" : "error",
+      subtitleFetchState: failed ? "error" : "empty",
       noSubtitleReason: unit.isPreview && !tracks?.length ? "bili-preview-only" :
-        tracks?.length === 0 ? resolveBiliSubtitleAccessBlocker(meta, bundle) : null
+        tracks?.length === 0 ? blocker : null
     };
     const source = { clipKey, unit, tracks, transport };
     if (tracks?.length) {
@@ -305,9 +292,7 @@ export function createPublicReader(
       const cached = await readGenerated(storage, source);
       if (cached) Object.assign(clip, asrFields(cached));
     }
-    const canTranscribe = !clip.noSubtitleReason || (anonymousLookup && clip.noSubtitleReason === "bili-login-required");
-    const asrEligible = !unit.isPreview && canTranscribe && listState === "empty" && clip.subtitleFetchState === "empty";
-    return { source, clip, asrEligible };
+    return { source, clip, asrEligible: asrEligible && clip.subtitleFetchState === "empty" };
   }
 
   async function readForShare(input: string) {

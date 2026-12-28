@@ -308,7 +308,7 @@ class AppleProviderSettingsTest {
                 }
                 val picker = onNodeWithTag("settings_active_asr_picker")
                 picker.performScrollTo().assertTextContains("语音 B")
-                onNodeWithText("转写无字幕视频时，确认后才会上传音频到所选平台，可能产生费用。").assertIsDisplayed()
+                onNodeWithText("伴读和对话按需自动转写无字幕视频。音频会上传到所选平台，可能产生费用。").assertIsDisplayed()
                 picker.performClick()
                 onNode(hasText("自动（首个已启用）") and hasAnyAncestor(isDialog())).performClick()
                 picker.assertTextContains("自动（首个已启用）")

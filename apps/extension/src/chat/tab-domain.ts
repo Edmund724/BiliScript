@@ -653,7 +653,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
       showSetupBlockedState
     },
     onAutoScrollReset: () => deps.view.resetScrollFollow(),
-    ensureCurrentContextForSend: () => sendGate.ensureContextForSend(),
+    ensureCurrentContextForSend: sendGate.ensureContextForSend,
     getProviderId: deps.getProviderId,
     getSelectedModel: deps.getSelectedModel,
     ...(deps.getInputImages !== undefined ? { getInputImages: deps.getInputImages } : {}),

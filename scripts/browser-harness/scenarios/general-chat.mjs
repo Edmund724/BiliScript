@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { checkBrowserOperations } from "../browser-operations.mjs";
 import {
   CDP, artifactDir, attachPage, createWorkerSession, log, screenshot, waitFor, watchPage, withBrowser, writeEvidence
@@ -281,6 +282,52 @@ async function checkRegeneration(panel, page) {
     messages.length === 2 && messages[0].content === question + "请分点说明。" && messages[1].content === "已收到问题 " + (first + 2));
 }
 
+function linkedVideoFixture(offscreen) {
+  const audio = readFileSync(new URL("../../../tests/fixtures/asr/fmp4-audio-sample.bin", import.meta.url));
+  const calls = [];
+  function respond({ requestId, request }) {
+    const { hostname, pathname } = new URL(request.url);
+    const reply = (type, body) => offscreen.send("Fetch.fulfillRequest", {
+      requestId, responseCode: 200, responseHeaders: [
+        { name: "Content-Type", value: type }, { name: "Content-Length", value: String(body.length) }
+      ], body: body.toString("base64")
+    });
+    const json = data => reply("application/json", Buffer.from(JSON.stringify(data)));
+    calls.push(pathname);
+    if (hostname === "audio.bilivideo.com") return reply("audio/mp4", audio);
+    if (pathname.endsWith("/audio/transcriptions")) {
+      return json({ text: "测试成稿先积累技能", segments: [{start: 0, end: 4, text: "测试成稿先积累技能"}] });
+    }
+    if (pathname === "/x/web-interface/view") return json({ code: 0, data: {
+      bvid: "BV1tQCjz9EE8", title: "测试分集", aid: 999, cid: 100,
+      pages: [{ cid: 100, page: 1, duration: 30 }, { cid: 200, page: 2, duration: 5 }]
+    }});
+    if (pathname.endsWith("/playurl")) return json({ code: 0, data: {
+      dash: {audio: [{baseUrl: "https://audio.bilivideo.com/sample.m4s", bandwidth: 10000}]}
+    }});
+    if (pathname.startsWith("/x/player/")) return json({ code: 0, data: {
+      login_mid: 1, subtitle: { subtitles: [] }
+    }});
+    return json({code: 0, data: []});
+  }
+  return { calls, respond };
+}
+
+async function checkLinkedVideo(panel, worker, fixture) {
+  await worker.evaluate("chrome.storage.local.set({asrProviderKeys:{speech:'fixture'}})");
+  await worker.evaluate('chrome.storage.sync.set({activeAsrProviderId:"speech",asrProviders:[{' +
+    'id:"speech",name:"测试转写",type:"openai-transcriptions",presetId:"custom",baseUrl:"https://api.openai.com/v1",' +
+    'model:"whisper-1",supportsTimestamps:true,enabled:true}]})');
+  const first = requests.length + 1;
+  await send(panel, "【视频分享 -哔哩哔哩】 https://www.bilibili.com/video/BV1tQCjz9EE8?p=2 具体计划是什么？", first);
+  check("首个请求同时包含原问题与无字幕分 P 的转写", requests.at(-1).includes("测试成稿先积累技能") &&
+    requests.at(-1).includes("具体计划是什么？") && !requests.at(-1).includes("【视频分享 -哔哩哔哩】"));
+  await click(panel, ".chat-msg-assistant:not(:has(~ .chat-msg-assistant)) .chat-msg-regenerate-btn");
+  await waitForAnswer(panel, first + 1);
+  check("重新生成复用该分 P 的转写", requests.at(-1).includes("测试成稿先积累技能") &&
+    fixture.calls.filter(path => path.endsWith("/audio/transcriptions")).length === 1);
+}
+
 async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   const { calls, summaries } = fixture;
   const id = await panel.evaluate("window.biliscriptGeneralPanel.id");
@@ -437,12 +484,19 @@ try {
       await checkMicrophone(ctx, panel);
       await checkCrop(panel, cdp);
       const offscreen = await attach(ctx, "/entry/offscreen.html");
-      await offscreen.send("Fetch.enable", { patterns: [{ urlPattern: "https://api.openai.com/*" }] });
+      const video = linkedVideoFixture(offscreen);
+      await offscreen.send("Fetch.enable", { patterns: [
+        { urlPattern: "https://api.openai.com/*" }, { urlPattern: "https://api.bilibili.com/*" },
+        { urlPattern: "https://audio.bilivideo.com/*" }
+      ] });
       const followUp = Promise.withResolvers();
       const release = Promise.withResolvers();
       let compaction;
       let browse;
       offscreen.on("Fetch.requestPaused", ({ requestId, request }) => {
+        if (!request.url.startsWith("https://api.openai.com/") || request.url.endsWith("/audio/transcriptions")) {
+          return video.respond({requestId, request});
+        }
         if (browse) {
           browserRequests++;
           return browse({ requestId, request });
@@ -544,6 +598,7 @@ try {
       check("未选网页时不占用输入框上方空间", await panel.evaluate(child('d.querySelector(".general-page-bar").offsetHeight === 0')));
       await screenshot(panel, path.join(out, "new-chat.png"));
       await checkRegeneration(panel, cdp);
+      await checkLinkedVideo(panel, worker, video);
       const deletedId = await panel.evaluate("window.biliscriptGeneralPanel.id");
       await click(panel, "#biliscript-reading-chat-more-btn");
       await click(panel, "#biliscript-reading-chat-history-btn");

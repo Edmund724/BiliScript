@@ -3,6 +3,7 @@ import type {
 } from "@biliscript/reader/chat/send-options";
 import type { AiContext, ImagePart } from "@biliscript/core/ai/types";
 import { detectInteractionAnchorPlan } from "@biliscript/core/ai/chat-hybrid-retrieval";
+import { biliChatVideoInputs } from "@biliscript/core/bilibili/chat-input";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
 import type { resolveChatThinkingLevel } from "@biliscript/core/settings/thinking-levels";
@@ -41,6 +42,7 @@ interface QueueHost {
 
 function canAppend(item: PendingMessage, target: RequestSelection): boolean {
   const { selection, options } = item;
+  if (biliChatVideoInputs(item.text).length) return false;
   if (item.context && item.context.isVideoContext !== false && detectInteractionAnchorPlan({
     userPrompt: item.prompt,
     ...(item.cursor !== undefined ? { playbackCursorSeconds: item.cursor } : {})

@@ -30,6 +30,7 @@ internal class ReaderGenerations(
     private val current: MutableStateFlow<ReaderEvent?>,
     private val evaluate: suspend (String, String, String) -> String,
     private val publish: suspend (ReaderEvent) -> Unit,
+    private val transcribe: suspend (Generation, JSONObject, (String) -> Unit) -> String,
     private val takeSteers: (String) -> JSONArray?
 ) {
     private val lifetime = SupervisorJob()
@@ -52,6 +53,16 @@ internal class ReaderGenerations(
             }
         }
         asyncFunction("__aiWaitStop") { current().task.finished.await() }
+        asyncFunction("__aiTranscribe") { args ->
+            val session = current()
+            val task = session.task
+            check(task.kind == "chat")
+            transcribe(task, JSONObject(args.single() as String)) { message ->
+                val event = task.event("chat").put("conversationId", task.conversationId)
+                    .put("event", JSONObject().put("type", "notice").put("data", message))
+                session.events.trySend(event.toString())
+            }
+        }
         function("__aiTranscriptMode") { args ->
             current().task.input.put("transcriptMode", args.single() as String)
             Unit
@@ -132,7 +143,9 @@ internal class ReaderGenerations(
             if (kind == "chat") input.remove("chatClip") as? JSONObject ?: currentClip else currentClip
         }
         if (kind == "chat" && !isGeneralChat) {
-            require((clip.optJSONArray("subtitleBody")?.length() ?: 0) > 0) {
+            val messages = input.getJSONArray("messages")
+            val text = messages.getJSONObject(messages.length() - 1).optString("userInput")
+            require((clip.optJSONArray("subtitleBody")?.length() ?: 0) > 0 || sharedVideoTarget(text) != null) {
                 "未获取到视频字幕，请先获取字幕或完成转写再提问。"
             }
         }

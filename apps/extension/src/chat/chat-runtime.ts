@@ -3,6 +3,7 @@ import type { ChatFollowUpMode, SendTurnOptions, SendVerdict, TurnContextOverrid
 export type { SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
 import { DEFAULT_SETTINGS, type NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { normalizeVideoQuestions } from "@biliscript/core/ai/video-questions";
+import { biliChatVideoInputs } from "@biliscript/core/bilibili/chat-input";
 import type { TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
 import { isTagElement } from "@biliscript/reader/shared/cross-doc";
 import {
@@ -169,7 +170,7 @@ export interface CreateChatRuntimeDeps {
   input: HTMLTextAreaElement;
   store: ChatRuntimeStore;
   ui: ChatRuntimeUi;
-  ensureCurrentContextForSend: () => Promise<GateOutcome>;
+  ensureCurrentContextForSend: (hasLinkedVideo: boolean) => Promise<GateOutcome>;
   getProviderId: () => string;
   getSelectedModel: () => string;
   getInputImages?: () => ImagePart[];
@@ -277,6 +278,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     userNode: HTMLDivElement | null;
     userPrompt: string;
     outgoingPrompt: string;
+    biliVideos: string[];
     webSources?: { title: string; url: string }[];
     slashSkill: SlashSkillMeta | undefined;
     userInput: string;
@@ -307,7 +309,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     toolCalls: Set<string>;
   }
 
-  type TurnSubmission = { options: SendTurnOptions } & (
+  type TurnSubmission = { options: SendTurnOptions; biliVideos?: string[] } & (
     | { batch?: PendingMessage[]; retryDraft?: never }
     | { batch?: never; retryDraft: Pick<ActiveTurnState, "images" | "attachments"> }
   );
@@ -447,7 +449,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     send: batch => {
       const last = batch.at(-1);
       if (!last) return Promise.resolve("ignored");
-      return sendTurn(last.prompt, { ...last.options, preserveInputDraft: true }, batch);
+      return sendTurn(last.prompt, { ...last.options, preserveInputDraft: true }, { text: last.text, batch });
     }
   });
 
@@ -465,7 +467,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   async function sendManualTurn(text: string, options: SendTurnOptions = {}, reverse = false): Promise<SendVerdict> {
-    if (!isTurnActive()) return sendTurn(text, options);
+    const input = options.followUpEdit?.text ?? (options.slashSkill ? options.userInput ?? "" : text);
+    if (!isTurnActive()) return sendTurn(text, options, { text: input });
     if (isGeneralChat()) {
       deps.ui.inputNotice.show("当前回复尚未完成，草稿已保留。请等回复完成或停止生成后再发送。", 4000);
       return "blocked";
@@ -1243,10 +1246,14 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
   }
 
-  async function sendTurn(text: string, options?: SendTurnOptions, batch?: PendingMessage[]): Promise<SendVerdict> {
+  async function sendTurn(text: string, options?: SendTurnOptions, manual?: { text: string; batch?: PendingMessage[] }): Promise<SendVerdict> {
     messageArea.setRegenerationDisabled(true);
     try {
-      return await sendTurnInternal(text, { options: options ?? {}, ...(batch ? { batch } : {}) });
+      return await sendTurnInternal(text, {
+        options: options ?? {},
+        ...(manual?.batch ? { batch: manual.batch } : {}),
+        ...(manual && (options?.turnKind ?? "user") === "user" ? { biliVideos: biliChatVideoInputs(manual.text) } : {})
+      });
     } finally {
       if (!isTurnActive()) {
         messageArea.setRegenerationDisabled(false);
@@ -1343,6 +1350,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const sendPrompt = kind === "continue-append" ? "继续" : userPrompt;
     const branchUser = originalHistory[userIndex];
     let options: SendTurnOptions = {};
+    let biliVideos: string[] = [];
     if (
       (kind === "regenerate" || kind === "continue-empty") &&
       branchUser?.role === "user"
@@ -1359,8 +1367,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           outgoingPrompt: buildQuoteInjectedOutgoingPrompt(userPrompt, branchUser.quote)
         };
       }
+      if ((options.turnKind ?? "user") === "user") {
+        biliVideos = biliChatVideoInputs(branchUser.slashSkill ? branchUser.userInput ?? "" : userPrompt);
+      }
     }
-    void sendTurnInternal(sendPrompt, { options }).then((verdict) => {
+    void sendTurnInternal(sendPrompt, { options, biliVideos }).then((verdict) => {
       if (verdict === "accepted" || activeBranch !== branch) {
         return;
       }
@@ -1502,7 +1513,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
     messageArea.removeMessagesFrom?.(payload.node);
 
-    const verdict = await sendTurn(historyContent, sendOpts);
+    const verdict = await sendTurn(historyContent, sendOpts, { text: payload.text });
     if (verdict !== "accepted") {
       if (!isStillSameConversation()) {
         return false;
@@ -1530,7 +1541,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   async function runAcceptance(
     text: string,
-    { options: sendOptions, batch = [], retryDraft }: TurnSubmission
+    { options: sendOptions, batch = [], retryDraft, biliVideos = [] }: TurnSubmission
   ): Promise<SendVerdict> {
     const queued = batch.at(-1);
     const epoch = acceptanceEpoch;
@@ -1587,7 +1598,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
       const outcome = effectiveContextOverride?.contextMismatched
         ? { pass: true as const }
-        : await deps.ensureCurrentContextForSend();
+        : await deps.ensureCurrentContextForSend(biliVideos.length > 0);
       if (epoch !== acceptanceEpoch) {
         return "blocked";
       }
@@ -1736,6 +1747,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         userNode,
         userPrompt: text,
         outgoingPrompt: effectiveOutgoingPrompt,
+        biliVideos,
         ...(page?.sources.length ? { webSources: page.sources } : {}),
         slashSkill: effectiveSlashSkill,
         userInput: effectiveUserInput,
@@ -1982,6 +1994,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         conversationId: chatSessionState.currentConversationId,
         thinkingLevel: snapshot.thinkingLevel,
         turnKind: current.kind,
+        ...(biliVideos.length ? { biliVideos } : {}),
         ...(requestedTranscriptMode ? { transcriptMode: requestedTranscriptMode } : {}),
         ...(effectiveSummaryAnchor ? { summaryAnchor: effectiveSummaryAnchor } : {}),
         webSearchEnabled,
@@ -2319,7 +2332,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         attachments: failedAttachments.map(att => ({ ...att }))
       };
       messageArea.setRegenerationDisabled(true);
-      void sendTurnInternal(failedPrompt, { options, retryDraft }).finally(() => {
+      void sendTurnInternal(failedPrompt, { options, retryDraft, biliVideos: current.biliVideos }).finally(() => {
         if (!isTurnActive()) messageArea.setRegenerationDisabled(false);
       });
     };

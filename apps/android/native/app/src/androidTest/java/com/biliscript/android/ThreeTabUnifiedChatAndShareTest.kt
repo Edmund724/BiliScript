@@ -93,6 +93,7 @@ import com.biliscript.android.ui.share.DraggableCompanionSheet
 import com.biliscript.android.ui.share.SummaryDelivery
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okio.Pipe
 import okio.buffer
@@ -248,6 +249,93 @@ class ThreeTabUnifiedChatAndShareTest {
                 if (containsAlias(database)) deleteEntry(database)
             }
         }
+    }
+
+    private fun withTranscriptionChat(block: (AsrServer, List<String>, ReaderHost) -> Unit) {
+        val server = AsrServer()
+        val requests = CopyOnWriteArrayList<String>()
+        val client = server.client.newBuilder().apply {
+            interceptors().add(0) { chain ->
+                val request = chain.request()
+                if (request.url.host != "service.test") return@add chain.proceed(request)
+                requests.add(okio.Buffer().also { request.body!!.writeTo(it) }.readUtf8())
+                val data = sse("回答第${requests.size}问") + CHAT_DONE
+                request.reply(200, data.toByteArray(), "Content-Type", "text/event-stream")
+            }
+        }.build()
+        withIsolatedStore(client) { store, host ->
+            runBlocking {
+                host.configureAi()
+                host.configureAsr()
+                assertTrue(store.refreshSettings().isSuccess)
+                store.setVideoOpening(VideoOpening(VideoOpenMode.READER))
+            }
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            composeRule.onNodeWithTag("main_tab_chat").performClick()
+            block(server, requests, host)
+        }
+    }
+
+    @Test
+    fun generalChatResumesWithTranscriptAndReusesItInANewConversation() = withTranscriptionChat { server, requests, host ->
+        ask("【长音轨-哔哩哔哩】 https://www.bilibili.com/video/BV1mAam6tEL8 具体计划是什么？")
+        awaitReply("回答第1问")
+        assertTrue(requests.single().contains("具体计划是什么？"))
+        assertTrue(requests.single().contains("语音片段 1"))
+        assertNull(host.state.value)
+        composeRule.onNodeWithTag("unified_chat_new_button").performClick()
+        ask("请再总结 BV1mAam6tEL8")
+        awaitReply("回答第2问")
+        assertTrue(requests[1].contains("语音片段 1"))
+        assertEquals(1, server.playRequests.get())
+        assertEquals(1, server.uploads.size)
+    }
+
+    @Test
+    fun videoChatTranscribesTheLinkedVideoWithoutUploadingTheCurrentOne() = withTranscriptionChat { server, requests, host ->
+        server.resumeOpen.countDown()
+        composeRule.onNodeWithTag("main_tab_companion").performClick()
+        composeRule.onNodeWithTag("home_video_input")
+            .performTextInput("【下一段-哔哩哔哩】 https://www.bilibili.com/video/BV1mAam6tEL9")
+        composeRule.onNodeWithTag("home_open_button").performClick()
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithTag("reader_chat_input").fetchSemanticsNodes().isNotEmpty()
+        }
+        ask("请总结 BV1mAam6tEL8")
+        awaitReply("回答第1问")
+        assertTrue(requests.single().contains("长音轨"))
+        assertTrue(requests.single().contains("语音片段 1"))
+        assertEquals(1, server.playRequests.get())
+        assertEquals(1, server.uploads.size)
+        assertEquals("bilibili|BV1mAam6tEL9|102", host.state.value?.clipKey)
+        assertTrue(checkNotNull(host.state.value?.snapshotModel).clip.subtitleBody.isEmpty())
+    }
+
+    @Test
+    fun generalChatReadsNativeSubtitlesWithoutDownloadingAudio() = withTranscriptionChat { server, requests, _ ->
+        server.subtitleData = """{"subtitle":{"subtitles":[{"id_str":"11","lan":"zh-CN","lan_doc":"中文","subtitle_url":"//aisubtitle.hdslb.com/zh"}]}}"""
+        ask("请总结 BV1mAam6tEL8")
+        awaitReply("回答第1问")
+        assertTrue(requests.single().contains("原生字幕（轨道"))
+        assertEquals(0, server.playRequests.get())
+        assertTrue(server.uploads.isEmpty())
+    }
+
+    @Test
+    fun stoppingChatCancelsItsAudioDownload() = withTranscriptionChat { server, requests, host ->
+        server.pauseHost = "upos-b.bilivideo.com"
+        ask("请总结 BV1mAam6tEL8")
+        val download = runBlocking { withTimeout(15_000) { server.paused.await() } }
+        composeRule.onNodeWithContentDescription("停止生成").performClick()
+        composeRule.waitUntil(15_000) {
+            download.isCanceled() && host.activeTask(GENERAL_CHAT_CONTEXT_KEY) == null
+        }
+        assertTrue(requests.isEmpty())
+        assertTrue(server.uploads.isEmpty())
     }
 
     private fun withSpeakingChat(block: (Pipe, List<String>) -> Unit) {
