@@ -83,12 +83,13 @@ internal class VideoSession(
                 reader.transcription?.let { data -> archive.cacheTranscription(clip.clipKey, data) }
             }
         }
+        if (reading != null) reader.translations = TranslationStore(checkNotNull(archive), clip.clipKey, ::saveAppleTranslationLanguage)
         page = ReaderSessionState(clip, reading, scope, if (reading != null) drafts else null)
     }
 
-    fun configure(models: SavedModels?) {
+    fun configure(models: SavedModels?, subtitles: SubtitlePreferences?) {
         if (source !is PublicVideo) return
-        source.configure(models)
+        source.configure(models, subtitles)
         if (source.transcription == null) reader.stopIfRevoked()
     }
 
@@ -136,9 +137,14 @@ internal class VideoFlow(
     var progress by mutableStateOf<String?>(null)
         private set
 
+    private fun VideoSession.reloadServices() {
+        val saved = entry.models(false).readModels()
+        configure(saved, archive?.let { appleSubtitlePreferences(saved) })
+    }
+
     fun refreshModel() {
         val current = session?.takeUnless { it.reader.sample } ?: return
-        current.configure(entry.models(false).readModels())
+        current.reloadServices()
         val snapshot = (current.source as? PublicVideo)?.transcription?.snapshot ?: return
         if (!snapshot.matches(entry.recognitionSnapshot())) current.reader.stop()
     }
@@ -239,7 +245,7 @@ internal class VideoFlow(
             }
             currentCoroutineContext().ensureActive()
             if (session !== previous || !reading) return
-            next.configure(entry.models(false).readModels())
+            next.reloadServices()
             if (target != null) next.enter(target, archive, track = null)
             session = next
             previous.close()

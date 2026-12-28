@@ -22,7 +22,9 @@ internal data class ReaderFile(val name: String, val text: String)
 internal interface ReaderSource {
     val link: String?
     val model: ChatModel?
-    fun permits(previous: ChatModel) = previous.matches(model)
+    val translator: ChatModel? get() = model
+    val subtitlePreferences: SubtitlePreferences get() = SubtitlePreferences()
+    fun permits(previous: ChatModel) = previous.matches(if (previous.forSubtitles) translator else model)
     val idle: Boolean
     fun loadSource(): String
     fun bind(js: QuickJs, generationModel: () -> ChatModel)
@@ -47,7 +49,8 @@ internal class CoreReader(
     override val sample get() = source is Replay
     internal val activeChatModel get() = source.model
     override val modelName get() = activeChatModel?.name
-    override val translationProfile get() = source.model?.translationProfile
+    override var translations: TranslationStore? = null
+    override val translationProfile get() = source.translator?.translationProfile
     override val costPrompt = MutableStateFlow<CostPrompt?>(null)
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
@@ -99,7 +102,8 @@ internal class CoreReader(
                     generation.stop.onAwait { false }
                     prompt.decision.onAwait { it }
                 }
-                approved && generation.model.matches(source.model)
+                approved && if (generation.model.forSubtitles) source.permits(generation.model)
+                else generation.model.matches(source.model)
             } finally {
                 costPrompt.value = null
             }
@@ -390,12 +394,16 @@ internal class CoreReader(
             return JSON.stringify(biliscriptCore.parseNativeWidgetBlock(input.kind, input.source));
         """)
 
-    suspend fun subtitleFile(track: Transcript, extension: String): ReaderFile = mutex.withLock {
+    suspend fun subtitleFile(
+        track: Transcript, extension: String, options: SubtitlePreferences = source.subtitlePreferences
+    ): ReaderFile = mutex.withLock {
         require(extension in listOf("srt", "vtt", "txt"))
         withContext(dispatcher) {
             val input = buildJsonObject {
                 put("track", track.code)
                 put("extension", extension)
+                put("includeDateInFilename", options.includeDateInFilename)
+                put("includeTimestampInBody", options.includeTimestampInBody)
                 if (track.translatedTo != null) {
                     put("language", track.translatedTo)
                     putJsonArray("translation") { track.cues.forEach { add(it.content) } }
@@ -410,10 +418,10 @@ internal class CoreReader(
                 const language = input.language || track?.language || clip.selectedSubtitleLang || input.track;
                 const name = biliscriptCore.subtitleFileName({
                     site:clip.site, title:clip.title, bvid:clip.bvid, uploadDate:clip.uploadDate || "",
-                    extension:input.extension, language, includeDateInFilename:true
+                    extension:input.extension, language, includeDateInFilename:input.includeDateInFilename
                 });
                 const text = biliscriptCore.renderSubtitleBatch({
-                    extension:input.extension, body, offset:0, includeTimestampInBody:true
+                    extension:input.extension, body, offset:0, includeTimestampInBody:input.includeTimestampInBody
                 });
                 return JSON.stringify({name, text});
             """).asObject()
@@ -602,9 +610,12 @@ internal class CoreReader(
 
     override suspend fun translationTargets(track: Transcript): TranslationTargets = mutex.withLock {
         withContext(dispatcher) {
-            val result = evaluate(buildJsonObject { put("track", track.code) }, """
+            val result = evaluate(buildJsonObject {
+                put("track", track.code)
+                put("preferred", translations?.preferredLanguage ?: source.subtitlePreferences.targetLanguage)
+            }, """
                 const source = loadedTracks.get(input.track)?.language || session.clip.selectedSubtitleLang;
-                return JSON.stringify(await biliscriptCore.settings.getTranslationLanguageView(source));
+                return JSON.stringify(await biliscriptCore.settings.getTranslationLanguageView(source, input.preferred));
             """).asObject()
             TranslationTargets(result.string("effectiveTarget"), result.getValue("options").jsonArray.associate {
                 it.jsonObject.string("value") to it.jsonObject.string("label")
@@ -613,7 +624,7 @@ internal class CoreReader(
     }
 
     override suspend fun translate(track: Transcript, target: String, progress: (Int) -> Unit): List<String>? {
-        val model = checkNotNull(source.model)
+        val model = checkNotNull(source.translator)
         val generation = Generation(model)
         check(active.compareAndSet(null, generation))
         try {

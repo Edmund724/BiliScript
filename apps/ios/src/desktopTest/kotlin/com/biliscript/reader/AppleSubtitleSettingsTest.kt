@@ -121,7 +121,9 @@ class AppleSubtitleSettingsTest {
 
     private class IndexService : ReaderSource {
         override val link: String? = null
-        override val model = checkNotNull(SubtitlePreferences().translator(SavedModels(emptyList(), -1)))
+        override val model: ChatModel? = null
+        override val subtitlePreferences = SubtitlePreferences(targetLanguage = "ja")
+        override val translator = checkNotNull(subtitlePreferences.translator(SavedModels(emptyList(), -1)))
         override val idle get() = !inUse
         override fun loadSource() = asset("biliscript-core.js")
         var headers = emptyMap<String, String>()
@@ -139,7 +141,7 @@ class AppleSubtitleSettingsTest {
                     ModelRequest.GENERATE, endpoint, options.string("method"), options.getValue("headers").jsonObject
                 )
                 val request = (args[2] as UByteArray).asByteArray().decodeToString().asObject()
-                check(request.string("model") == model.name)
+                check(request.string("model") == translator.name)
                 val data = """data: {"choices":[{"delta":{"content":"[{\"id\":\"0\",\"translation\":\"公開字幕\"}]"}}]}"""
                 body = "$data\n\ndata: [DONE]\n\n".encodeToByteArray()
                 buildJsonObject {
@@ -168,6 +170,8 @@ class AppleSubtitleSettingsTest {
                         return "ready";
                     """)
                     val track = Transcript("zh", listOf(Cue(0.0, 4.0, "公开字幕")))
+                    assertNull(reader.modelName)
+                    assertEquals("ja", reader.translationTargets(track).default)
                     assertEquals(listOf("公開字幕"), reader.translate(track, "ja") {})
                     assertEquals("https://index-translate.bilibili.com/v1/chat/completions", source.endpoint)
                     assertEquals("Index-Translate-Client/1.0", source.headers["user-agent"])
@@ -175,7 +179,7 @@ class AppleSubtitleSettingsTest {
                     assertTrue(source.headers.keys.none { it.equals("cookie", true) || it.equals("authorization", true) })
                     assertTrue(source.idle)
                     assertTrue(runCatching {
-                        source.model.requestHeaders(ModelRequest.GENERATE, source.endpoint + "?redirect=1", "POST", buildJsonObject {})
+                        source.translator.requestHeaders(ModelRequest.GENERATE, source.endpoint + "?redirect=1", "POST", buildJsonObject {})
                     }.isFailure)
                 } finally {
                     reader.close()

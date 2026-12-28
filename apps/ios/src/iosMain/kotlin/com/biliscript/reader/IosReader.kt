@@ -143,7 +143,10 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             onDispose { notifications.removeObserver(observer) }
         }
         val choices = remember(entry, flow, general) { AppleChatChoices(entry.models(false), ::refreshModels) }
-        AppleWindow(entry, mainApp = archive != null, choices, ::writeCard) {
+        val subtitles = remember(entry, archive, revision) {
+            if (archive == null) SubtitlePreferences() else appleSubtitlePreferences(entry.models(false).readModels())
+        }
+        AppleWindow(entry, mainApp = archive != null, choices, subtitles, ::writeCard) {
             val session = flow.session
             val page = session?.page
             val readerState = key(session) { rememberSaveableStateHolder() }
@@ -174,7 +177,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         onModels = { modelPurpose = ModelPurpose.CHAT },
                         sendAnki = sendAnki,
                         export = { track, format ->
-                            shareFile(session.reader.subtitleFile(track, format), ::present)
+                            shareFile(session.reader.subtitleFile(track, format, subtitles), ::present)
                         },
                         share = share
                     )

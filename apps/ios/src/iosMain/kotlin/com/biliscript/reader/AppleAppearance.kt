@@ -85,7 +85,9 @@ internal fun AppleSettings(
     val search = (entry as? SearchEntry)?.takeIf { mainApp }
     val entries = remember(mainApp) {
         if (mainApp) settingsResources.entries
-        else settingsResources.entries.filterNot { it.item.id in setOf("tts.platform", "tts.addProvider", "storage.clearCache") }
+        else settingsResources.entries.filterNot {
+            it.item.id.startsWith("subtitle.") || it.item.id in setOf("tts.platform", "tts.addProvider", "storage.clearCache")
+        }
     }
     val sections = remember(mainApp, configuration, search) {
         buildList {
@@ -93,6 +95,7 @@ internal fun AppleSettings(
             if (mainApp) add(SettingsSection.SUBTITLE_RECOGNITION)
             add(SettingsSection.APPEARANCE)
             if (search != null) add(SettingsSection.OVERVIEW_CHAT)
+            if (mainApp) add(SettingsSection.SUBTITLE)
             if (configuration != null) {
                 add(SettingsSection.STORAGE)
                 add(SettingsSection.TRANSFER)
@@ -132,6 +135,7 @@ internal fun AppleSettings(
                     panel::setActive, panel::setPaid
                 )
             }
+            SettingsSection.SUBTITLE -> AppleSubtitleSettings(entry, onChanged)
             SettingsSection.STORAGE -> {
                 if (archive is VideoCachePort) AppleVideoCache(archive, transcribing)
                 AppleBackup(checkNotNull(configuration), writeDocument) { theme, colors, size ->
@@ -141,7 +145,6 @@ internal fun AppleSettings(
             }
             SettingsSection.TRANSFER -> AppleTransfer(checkNotNull(configuration), onChanged)
             SettingsSection.ABOUT -> AppleAbout()
-            else -> error("未接入的设置项：$section")
         }
     }
 }

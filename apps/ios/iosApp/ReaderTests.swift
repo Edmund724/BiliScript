@@ -596,6 +596,28 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testSubtitlePreferencesPersistAcrossRelaunch() {
+        func openOptions() -> XCUIElement {
+            app.launch()
+            element("appearance-settings").tap()
+            reachableAction("settings_entry_subtitle").tap()
+            _ = element("settings_panel_subtitle")
+            return reachableAction("settings_subtitle_include_timestamp")
+        }
+        let timestamps = openOptions()
+        XCTAssertEqual(timestamps.value as? String, "1")
+        timestamps.tap()
+        XCTAssertEqual(timestamps.value as? String, "0")
+        XCTAssertEqual(element("settings_subtitle_include_date").value as? String, "1")
+        capture("字幕与翻译")
+        app.terminate()
+        let restored = openOptions()
+        XCTAssertEqual(restored.value as? String, "0")
+        restored.tap()
+        XCTAssertEqual(restored.value as? String, "1")
+    }
+
+    @MainActor
     func testSubtitleExport() {
         app.launchArguments = ["-OfflineSample"]
         app.launch()
