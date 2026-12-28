@@ -1417,6 +1417,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     await session.send(message);
     expect(modelRequests[0]).toContain("先积累技能");
     expect(modelRequests[0]).toContain("具体计划是什么？");
+    expect(modelRequests[0]).not.toContain("【视频分享 -哔哩哔哩】");
     expect(modelRequests[0]).toContain("read_transcript_range");
     expect(modelRequests[0]).not.toContain("search_watched_library");
     expect(modelRequests[0]).not.toContain("fetch_video_context");

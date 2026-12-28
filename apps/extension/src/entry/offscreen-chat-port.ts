@@ -1,4 +1,5 @@
 import { bgFetchJson } from "../bilibili/bg-transport.js";
+import { formatBiliChatPrompt } from "@biliscript/core/bilibili/chat-input";
 import { fetchHotCommentsResultJson } from "@biliscript/core/bilibili/hot-comments";
 import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { logInfo, shouldDebugLog } from "@biliscript/core/shared/logging";
@@ -81,7 +82,7 @@ interface PostMessagePort {
 export interface OffscreenCrossVideoTools {
   descriptors: readonly ToolDescriptor<ToolStatusPayload>[];
   readTranscriptRange?: ReadTranscriptRangeFn;
-  linkedVideoPrompt?: string;
+  linkedVideoSections?: readonly string[];
 }
 
 export interface AttachOffscreenChatPortDeps {
@@ -1398,8 +1399,8 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
 
       await runLadderChat(
         {
-          msg: crossVideoBundle?.linkedVideoPrompt
-            ? { ...msg, prompt: crossVideoBundle.linkedVideoPrompt + "\n\n" + (msg.prompt ?? "") }
+          msg: crossVideoBundle?.linkedVideoSections
+            ? { ...msg, prompt: formatBiliChatPrompt(msg.prompt ?? "", crossVideoBundle.linkedVideoSections) }
             : msg,
           provider,
           port: ackedPort,
