@@ -1,7 +1,7 @@
 import BiliScriptKit
 import Foundation
 
-final class AppleBridge: NSObject, VideoEntry, SpeechEntry {
+final class AppleBridge: NSObject, VideoEntry, SpeechEntry, SearchEntry {
     private let finish: () -> Void
 
     init(finish: @escaping () -> Void = {}) {
@@ -16,13 +16,15 @@ final class AppleBridge: NSObject, VideoEntry, SpeechEntry {
     private let chat = ModelStore(.chat)
     private let speech = ModelStore(.transcription)
     private let synthesis = DeviceSpeechVault()
+    private let search = ModelStore(.search)
 
     func speechVault() -> SpeechVault { synthesis }
+    func searchServices() -> SearchVault { search }
     func models(transcription: Bool) -> ModelVault { transcription ? speech : chat }
     func audioSource() -> AudioSource { VideoAudio() }
 }
 
-private final class ModelStore: NSObject, ModelVault {
+private final class ModelStore: NSObject, SearchVault {
     private let account: ModelProfiles.Account
 
     init(_ account: ModelProfiles.Account) {
@@ -33,9 +35,24 @@ private final class ModelStore: NSObject, ModelVault {
     private var loaded: ModelProfiles?
 
     func readModels() -> SavedModels? {
+        let share = Bundle.main.bundleURL.pathExtension == "appex"
+        guard !share || account != .search else { return nil }
         loaded = ModelProfiles.load(account)
         guard let loaded else { return nil }
-        return SavedModels(items: loaded.items.map(\.model), selected: Int32(loaded.selected ?? -1))
+        let references: [ChatModel] = account == .transcription
+            ? ModelProfiles.load(.chat)?.items.filter { $0.presetId == "deepseek" }.map(\.model) ?? []
+            : []
+        let search: SearchSnapshot?
+        if account == .search {
+            search = loaded.searchSnapshot
+        } else if account == .chat && !share {
+            search = ModelProfiles.load(.search)?.searchSnapshot
+        } else {
+            search = nil
+        }
+        return SavedModels(items: loaded.items.map(\.model), selected: Int32(loaded.selected ?? -1),
+                           references: references, search: search, chatThinkingLevel: loaded.chatThinkingLevel,
+                           automaticRecognition: account == .transcription && loaded.automaticRecognition == true)
     }
 
     private func draft(_ input: ModelInput) -> ModelProfile? {
@@ -43,20 +60,10 @@ private final class ModelStore: NSObject, ModelVault {
         let index = Int(input.position)
         guard index == -1 || loaded.items.indices.contains(index) else { return nil }
         let original = index >= 0 ? loaded.items[index] : nil
-        let identifier = account == .transcription ? original?.providerId ?? input.providerId : input.providerId
-        guard !identifier.isEmpty,
-              original == nil || original?.providerId == identifier,
-              !loaded.items.indices.contains(where: { $0 != index && loaded.items[$0].providerId == identifier })
+        let identifier = input.providerId
+        guard !loaded.items.indices.contains(where: { $0 != index && loaded.items[$0].providerId == identifier })
         else { return nil }
-        let reuseKey = input.replacementKey.isEmpty && original?.endpoint == input.endpoint &&
-            (original?.wireProtocol ?? "openai") == input.wireProtocol &&
-            (original?.presetId ?? "custom") == input.presetId
-        return ModelProfile(endpoint: input.endpoint, name: input.name,
-                            key: reuseKey ? original?.key ?? "" : input.replacementKey,
-                            enableCostGuard: input.enableCostGuard, providerId: identifier,
-                            providerName: input.providerName, presetId: input.presetId,
-                            wireProtocol: input.wireProtocol, models: input.models,
-                            enabled: input.enabled, requiresKey: input.requiresKey).normalized
+        return ModelProfile.draft(input, original: original, account: account)
     }
 
     func previewModel(input: ModelInput) -> ChatModel? { draft(input)?.model }
@@ -68,23 +75,92 @@ private final class ModelStore: NSObject, ModelVault {
     }
 
     func saveModel(input: ModelInput) -> Bool {
-        guard var next = loaded, let profile = draft(input), !profile.name.isEmpty,
-              profile.models?.contains(profile.name) == true else { return false }
+        guard var next = loaded, let profile = draft(input) else { return false }
+        if account != .search {
+            guard !profile.name.isEmpty || (account == .transcription && input.wireProtocol == "deepseek-asr"),
+                  profile.models?.contains(profile.name) == true else { return false }
+        }
+        let current = next.selected
         next.save(profile, at: input.position == -1 ? nil : Int(input.position))
+        if account == .transcription && next.automaticRecognition == true { next.selected = nil }
+        if account == .search {
+            next.selected = current
+            if current == Int(input.position) && !profile.available {
+                next.selected = nil
+                next.webSearchEnabled = false
+                next.allowPaidSearchProviders = false
+            }
+        }
         return commit(next)
     }
 
     func selectModel(position: Int32) -> Bool {
         let index = Int(position)
-        guard var next = loaded, next.items.indices.contains(index), next.items[index].enabled != false else { return false }
+        guard var next = loaded else { return false }
+        if account == .transcription && index == -1 {
+            next.automaticRecognition = true
+            next.selected = nil
+            return commit(next)
+        }
+        guard next.items.indices.contains(index), next.items[index].available else { return false }
+        next.automaticRecognition = nil
         next.selected = index
+        return commit(next)
+    }
+
+    func setModelEnabled(providerId: String, enabled: Bool) -> Bool {
+        guard var next = loaded,
+              let index = next.items.firstIndex(where: { $0.providerId == providerId }) else { return false }
+        next.items[index].enabled = enabled
+        guard !enabled || next.items[index].available else { return false }
+        if !enabled && next.selected == index {
+            next.selected = nil
+            if account == .search {
+                next.webSearchEnabled = false
+                next.allowPaidSearchProviders = false
+            }
+        } else if enabled && next.selected == nil && account == .chat {
+            next.selected = index
+        }
+        return commit(next)
+    }
+
+    func selectChatChoice(providerId: String, model: String, thinkingLevel: String?) -> Bool {
+        guard account == .chat, var next = loaded, !model.isEmpty,
+              let index = next.items.firstIndex(where: { $0.providerId == providerId }),
+              next.items[index].available,
+              (next.items[index].models ?? [next.items[index].name]).contains(model) else { return false }
+        next.selected = index
+        next.items[index].name = model
+        next.chatThinkingLevel = thinkingLevel
         return commit(next)
     }
 
     func removeModel(position: Int32) -> Bool {
         let index = Int(position)
         guard var next = loaded, next.items.indices.contains(index) else { return false }
+        if account == .search && next.selected == index {
+            next.webSearchEnabled = false
+            next.allowPaidSearchProviders = false
+        }
         next.remove(at: index)
+        return commit(next)
+    }
+
+    func updateSearch(enabled: Bool, activeId: String, allowPaid: Bool, defaults: [ModelInput]) -> Bool {
+        guard account == .search, var next = loaded else { return false }
+        if next.webSearchEnabled == nil && next.items.isEmpty {
+            for item in defaults {
+                guard !item.requiresKey && item.replacementKey.isEmpty,
+                      let profile = ModelProfile.draft(item, original: nil, account: .search) else { return false }
+                next.items.append(profile)
+            }
+        }
+        let active = next.items.firstIndex { $0.providerId == activeId && $0.available }
+        guard activeId.isEmpty || active != nil else { return false }
+        next.selected = active
+        next.webSearchEnabled = enabled
+        next.allowPaidSearchProviders = enabled && allowPaid
         return commit(next)
     }
 }

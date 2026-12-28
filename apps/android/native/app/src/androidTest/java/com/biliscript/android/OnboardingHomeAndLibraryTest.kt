@@ -39,7 +39,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
-import com.biliscript.android.model.AuthAccountState
+import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ReaderPalette

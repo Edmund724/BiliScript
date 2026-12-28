@@ -288,6 +288,7 @@ private fun Workspace(
                         onCopySubtitle = { copy(quote.text) },
                         onCopyTimestampUrl = { copy(quote.timestampUrl(video)) },
                         onShare = share?.let { action -> { action(quote.share(video)) } },
+                        onOpenQuoteCard = rememberQuoteCardAction(video, display, quote, video.uploadDate),
                         onClearSelection = selection::clear,
                         modifier = Modifier.padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
                     )
@@ -307,7 +308,7 @@ private fun Workspace(
                     tracks = if (onOpenVideo == null || choices.size < 2) null else SubtitlePicker(
                         choices.map { SettingsOption(it.value, it.label) }, track.code, idle, selectTrack
                     ),
-                    canTranslate = idle && reader.configured,
+                    canTranslate = idle && reader.translationProfile != null,
                     onCopy = { copy(video.summaryText(display)) },
                     onModels = onModels,
                     enabled = !switching && !exporting,
@@ -396,10 +397,11 @@ private fun SubtitleActions(
     onExport: ((String) -> Unit)?
 ) {
     val focus = LocalFocusManager.current
+    val preferred = LocalSubtitlePreferences.current.exportFormat
     var format by remember { mutableStateOf<String?>(null) }
     SubtitleOptionsMenu(
         enabled = enabled,
-        onExport = if (onExport == null) null else ({ format = exportFormats.first().value }),
+        onExport = if (onExport == null) null else ({ format = exportFormats.firstOrNull { it.value == preferred }?.value ?: exportFormats.first().value }),
         onCopy = onCopy,
         onShare = onShare,
         tracks = tracks,

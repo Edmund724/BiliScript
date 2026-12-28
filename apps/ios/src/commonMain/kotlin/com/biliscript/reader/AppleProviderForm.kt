@@ -1,6 +1,5 @@
 package com.biliscript.reader
 
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -24,32 +23,52 @@ internal fun AppleProviderForm(
     saved: SavedModels, index: Int, catalog: ModelCatalog, vault: ModelVault,
     editor: CoreReader, editing: Boolean, onClose: () -> Unit, onSaved: (ChatModel?) -> Unit,
     onOpenKeyPage: (String) -> Boolean,
-    probe: suspend (ChatModel, Boolean, String?) -> List<String>?
+    probe: suspend (ChatModel, Boolean, String?) -> List<String>?,
+    family: ProviderFamily = ProviderFamily.AI, references: List<ChatModel> = emptyList(),
+    recognitionLanguage: String = "auto", onLanguageSaved: (String) -> Unit = {},
+    initialPresetId: String = "custom"
 ) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val current = saved.items.getOrNull(index)
     val ids = remember(saved) { saved.items.mapTo(mutableSetOf()) { it.providerId } }
-    // 翻译专用服务不能设为对话模型。
-    val presets = remember(catalog) { catalog.presets.filterNot { it.id == "siliconflow-translate" } }
-    var seed by remember { mutableStateOf(current?.draft() ?: presets.first { it.id == "custom" }.newDraft(ids)) }
+    val chat = family == ProviderFamily.AI
+    val recognition = family == ProviderFamily.ASR
+    val presets = remember(catalog) { catalog.editablePresets }
+    val options = remember(catalog, family) {
+        if (recognition) catalog.options.copy(
+            asrTypes = catalog.options.asrTypes.filter { option -> presets.any { it.type == option.value } }
+        ) else catalog.options
+    }
+    var seed by remember { mutableStateOf(current?.draft(family) ?: presets.first { it.id == initialPresetId }.newDraft(ids, family)) }
     var form by remember { mutableStateOf(seed) }
+    var language by remember { mutableStateOf(recognitionLanguage) }
     var guard by remember { mutableStateOf(current?.enableCostGuard == true) }
     var preferred by remember { mutableStateOf(current?.name) }
     val selected = preferred?.takeIf { it in form.models } ?: form.models.firstOrNull()
-    val secret = remember(form.baseUrl, form.protocol, form.presetId) { TextFieldState() }
+    val tencent = form.type == "tencent-asr"
+    val deepSeek = form.type == "deepseek-asr"
+    val credentials = remember(form.baseUrl, form.protocol, form.presetId, form.type) { ProviderCredentials(tencent) }
     val hasKey = current?.apiKey?.isNotEmpty() == true
-    val changedAddress = seed.baseUrl != form.baseUrl.trim().trimEnd('/') || seed.protocol != form.protocol
+    val changedAddress = current != null && (seed.baseUrl != form.baseUrl.trim().trimEnd('/') ||
+        seed.protocol != form.protocol || seed.type != form.type || seed.presetId != form.presetId)
     val mayReuse = hasKey && !changedAddress
-    val keyReady = !form.requiresKey || secret.text.isNotBlank() || mayReuse
+    val deepSeekAvailable = remember(references) { RecognitionSnapshot(null, references).deepSeek != null }
+    val keyReady = if (deepSeek) deepSeekAvailable else !form.requiresKey || credentials.complete(mayReuse)
+    val modelMissing = if (chat) selected == null else recognition && !deepSeek && form.model.isBlank()
     val idError = when {
         form.id.isBlank() -> "请填写平台标识。"
         form.id.any { it.isWhitespace() || it.isISOControl() } -> "平台标识不能包含空白或控制字符。"
         current == null && form.id in ids -> "平台标识重复，请修改后重试。"
         else -> null
     }
-    val invalid = form.baseUrl.trim().invalidAddress()
+    val endpointError = when {
+        form.baseUrl.trim().invalidAddress() -> "请输入不含凭据和查询参数的 HTTPS 地址。"
+        tencent && form.baseUrl.trimEnd('/') != TENCENT_STANDARD -> "腾讯云签名仅支持官方语音识别地址。"
+        deepSeek && form.baseUrl.trimEnd('/') != DEEPSEEK_BASE -> "仅支持官方 DeepSeek 语音识别地址。"
+        else -> null
+    }
     var testing by remember { mutableStateOf(false) }
     var fetching by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf<Job?>(null) }
@@ -60,8 +79,9 @@ internal fun AppleProviderForm(
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
     var listConsent by remember { mutableStateOf<String?>(null) }
+    var confirmProbe by remember { mutableStateOf(false) }
     val busy = testing || fetching || saving
-    val ready = !busy && !invalid && idError == null && selected != null && keyReady
+    val ready = !busy && endpointError == null && idError == null && !modelMissing && keyReady
     val vaultError = "模型设置已更改或钥匙串不可用，请解锁设备并重新打开设置。"
     fun finishEditing() {
         focus.clearFocus()
@@ -81,15 +101,15 @@ internal fun AppleProviderForm(
             fetchFailure = null
         }
     }
-    LaunchedEffect(secret.text) { clearProbe() }
+    LaunchedEffect(credentials.secret.text, credentials.id.text, credentials.app.text) { clearProbe() }
 
     fun launchProbe(list: Boolean, approved: String? = null) {
         finishEditing()
         if (busy) return
         clearProbe(list)
-        val input = form.input(index, selected, secret.text.toString(), guard)
+        val input = form.input(index, selected, credentials.value(), guard, family)
         val model = vault.previewModel(input)
-        if (model == null || !model.enabled || !list && model.name.isEmpty()) {
+        if (model == null || !model.enabled || !list && modelMissing) {
             val issue = ProviderFailure("无法检测", "请检查平台是否启用、HTTPS 地址、密钥和模型名称。")
             if (list) fetchFailure = issue else failure = issue
             return
@@ -125,7 +145,7 @@ internal fun AppleProviderForm(
         if (!ready) return
         finishEditing()
         val draft = form
-        val input = draft.input(index, selected, secret.text.toString(), guard)
+        val input = draft.input(index, selected, credentials.value(), guard, family)
         val model = vault.previewModel(input)
         if (model == null) {
             saveError = "请检查 HTTPS 地址和密钥，或重新打开设置。"
@@ -134,9 +154,11 @@ internal fun AppleProviderForm(
         saving = true
         scope.launch {
             try {
-                editor.checkProvider(model)
-                if (draft == form && input.replacementKey == secret.text.toString() && input.enableCostGuard == guard) {
-                    commit(vault.saveModel(input))
+                editor.checkProvider(model, family, references)
+                if (draft == form && input.replacementKey == credentials.value() && input.enableCostGuard == guard) {
+                    val savedModel = vault.saveModel(input)
+                    if (savedModel && recognition) onLanguageSaved(language)
+                    commit(savedModel)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -149,15 +171,15 @@ internal fun AppleProviderForm(
     }
 
     ProviderEditor(
-        options = catalog.options, family = ProviderFamily.AI, presets = presets,
+        options = options, family = family, presets = presets,
         draft = form, initialDraft = seed,
         status = ProviderEditorStatus(
             loading = false, loadError = null, isEditing = current != null,
-            isDirty = form != seed || secret.text.isNotEmpty() || guard != (current?.enableCostGuard == true),
-            hasSavedKey = mayReuse, isTencent = false,
-            baseUrlError = "请输入不含凭据和查询参数的 HTTPS 地址。".takeIf { invalid && form.baseUrl.isNotBlank() },
+            isDirty = form != seed || !credentials.empty || guard != (current?.enableCostGuard == true),
+            hasSavedKey = if (deepSeek) deepSeekAvailable else mayReuse, isTencent = tencent,
+            baseUrlError = endpointError.takeIf { form.baseUrl.isNotBlank() },
             baseUrlChangedWithSavedKey = changedAddress && hasKey,
-            idError = idError, modelMissing = selected == null, testing = testing, testPassed = passed,
+            idError = idError, modelMissing = modelMissing, testing = testing, testPassed = passed,
             testFailure = failure, canTest = ready && form.enabled,
             fetchingModels = fetching, remoteModelsFailure = fetchFailure, saving = saving,
             saveError = saveError, canSave = ready
@@ -166,16 +188,23 @@ internal fun AppleProviderForm(
         onDraftChange = { next ->
             if (!saving) {
                 clearProbe(next.baseUrl != form.baseUrl || next.protocol != form.protocol)
-                form = next
+                form = when {
+                    next.type == form.type -> next
+                    family == ProviderFamily.SEARCH && form.presetId == "custom" -> next
+                    else -> {
+                        val preset = presets.first { if (next.type == "openai-transcriptions") it.id == "custom" else it.type == next.type }
+                        preset.newDraft(ids, family).copy(id = next.id, enabled = next.enabled)
+                    }
+                }
             }
         },
         onSelectPresetForCreate = {
             clearProbe()
-            seed = it.newDraft(ids)
+            seed = it.newDraft(ids, family)
             form = seed
             preferred = null
         },
-        onTestConnection = { launchProbe(false) },
+        onTestConnection = { if (chat) launchProbe(false) else confirmProbe = true },
         onFetchRemoteModels = { launchProbe(true) },
         onSave = ::save,
         onBack = { if (!saving) onClose() },
@@ -191,7 +220,7 @@ internal fun AppleProviderForm(
             }
         },
         extraFields = {
-            if (form.models.size > 1) {
+            if (chat && form.models.size > 1) {
                 SettingsGroupCard(title = "模型选择") {
                     SettingsPickerRow(
                         title = "使用模型", options = form.models.map { SettingsOption(it, it) },
@@ -201,20 +230,33 @@ internal fun AppleProviderForm(
                     )
                 }
             }
-            CostGuardSettings(guard, { guard = it }, !busy, "高费用任务开始前确认", "model-cost-guard")
+            if (chat) CostGuardSettings(guard, { guard = it }, !busy, "高费用任务开始前确认", "model-cost-guard")
+            if (recognition) {
+                SettingsGroupCard(title = "转写策略") {
+                    SettingsSegmentedField(
+                        title = "语音识别语种", selected = language, onSelect = { language = it },
+                        options = catalog.options.asrLanguages.map { BiliSegmentOption(it.value, it.label) },
+                        enabled = !busy, testTag = "settings_asr_language_segment"
+                    )
+                }
+            }
             if (current != null) {
                 ModelDeleteButton(current.providerName, !busy) { commit(vault.removeModel(index)) }
             }
         },
         credentials = {
-            SettingsSecretField(
-                label = "API Key", state = secret, enabled = !busy, monospace = true,
-                placeholder = if (mayReuse) "留空保留原密钥" else "输入 API Key",
-                supportingText = "接口地址或协议已修改，请重新填写密钥。".takeIf { changedAddress && hasKey },
-                fieldTestTag = "model-key"
-            )
+            credentials.Fields(mayReuse, changedAddress && hasKey, !busy)
         }
     )
+    if (confirmProbe) {
+        BiliConfirmDialog(
+            title = if (recognition) "测试语音识别平台？" else "测试搜索平台？",
+            message = "将向 " + form.baseUrl.host() + if (recognition) " 上传一秒静音进行识别，可能产生费用。"
+                else " 发送一次「联网搜索测试」查询，可能消耗额度。",
+            confirmLabel = "继续测试", onConfirm = { confirmProbe = false; launchProbe(false) },
+            onDismiss = { confirmProbe = false }
+        )
+    }
     listConsent?.let { target ->
         BiliConfirmDialog(
             title = "使用预设的模型目录？",

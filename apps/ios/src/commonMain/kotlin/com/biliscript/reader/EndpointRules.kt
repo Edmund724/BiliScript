@@ -4,7 +4,7 @@ import kotlinx.serialization.json.*
 
 internal class NativeRequest(val url: String, val headers: Map<String, String>)
 
-internal enum class ModelRequest { GENERATE, LIST, TRANSCRIBE }
+internal enum class ModelRequest { GENERATE, LIST }
 
 private val publicHeaders = setOf("accept", "accept-language", "cache-control", "pragma", "range")
 private val serviceHeaders = setOf("accept", "content-type", "anthropic-version", "x-opencode-session")
@@ -68,20 +68,24 @@ internal fun ChatModel.requestHeaders(
     require(when (operation) {
         ModelRequest.GENERATE -> method == "POST" && isGenerationUrl(url)
         ModelRequest.LIST -> method == "GET" && isModelsUrl(url, approvedListUrl)
-        ModelRequest.TRANSCRIBE -> method == "POST" && url == baseUrl + "/audio/transcriptions"
     })
+    if (presetId == INDEX_TRANSLATE_ID || providerId == INDEX_TRANSLATE_ID) {
+        require(forSubtitles && operation == ModelRequest.GENERATE && protocol == "openai")
+        require(url == "$INDEX_TRANSLATE_ORIGIN/v1/chat/completions" && apiKey.isEmpty() && !requiresKey)
+        val fields = incoming.forward(setOf("accept", "content-type", "origin", "user-agent"))
+        require(fields["origin"] == INDEX_TRANSLATE_ORIGIN && fields["user-agent"] == "Index-Translate-Client/1.0")
+        return fields
+    }
     val result = incoming.forward(serviceHeaders)
     val header = when {
-        operation == ModelRequest.TRANSCRIBE -> "Authorization"
         protocol == "gemini" -> "x-goog-api-key"
         protocol == "anthropic" && operation == ModelRequest.GENERATE -> "x-api-key"
         else -> "Authorization"
     }
     if (apiKey.isNotEmpty()) {
-        val marker = if (operation == ModelRequest.TRANSCRIBE) "native" else credentialRef
         val prefix = if (header == "Authorization") "Bearer " else ""
         val supplied = incoming.entries.singleOrNull { it.key.equals(header, ignoreCase = true) }
-        require(supplied?.value?.jsonPrimitive?.content == prefix + marker)
+        require(supplied?.value?.jsonPrimitive?.content == prefix + credentialRef)
         require(apiKey.validHeader())
         result[header] = prefix + apiKey
     }

@@ -117,7 +117,8 @@ private class Call : NSObject(), NSURLSessionDataDelegateProtocol {
 
 internal class PublicVideo(
     override val link: String? = null, private val listingModels: Boolean = false,
-    private val biliSession: BiliRequestSession? = null, private val approvedListUrl: String? = null
+    private val biliSession: BiliRequestSession? = null, private val approvedListUrl: String? = null,
+    private val searchProbe: ChatModel? = null, probe: ChatModel? = null
 ) : AccountAwareSource {
     private var allowAccount: () -> Boolean = { false }
     override fun allowBiliSessionWhen(check: () -> Boolean) { allowAccount = check }
@@ -136,13 +137,39 @@ internal class PublicVideo(
         authorize: (url: String, method: String, headers: JsonObject) -> NativeRequest, block: suspend () -> T
     ): T {
         check(link == null && biliSession == null && transcription == null && model == null &&
-            recognition == null && speech == null && !listingModels)
+            recognition == null && speech == null && !listingModels && searchProbe == null)
         speech = authorize
         return try { block() } finally { speech = null }
     }
 
     var transcription: Transcription? = null
-    override var model by mutableStateOf<ChatModel?>(null)
+    private var models by mutableStateOf<SavedModels?>(null)
+    override var model by mutableStateOf(probe)
+        private set
+
+    override var translator by mutableStateOf<ChatModel?>(null)
+        private set
+    override var subtitlePreferences = SubtitlePreferences()
+        private set
+
+    fun configure(saved: SavedModels?, subtitles: SubtitlePreferences? = null) {
+        models = saved
+        val selected = saved?.current
+        if (selected?.matches(model) != true) model = selected
+        if (subtitles == null) {
+            translator = model
+            return
+        }
+        val next = subtitles.translator(saved)
+        if (next?.matches(translator) != true || subtitles.targetLanguage != subtitlePreferences.targetLanguage) {
+            translator = next
+        }
+        subtitlePreferences = subtitles
+    }
+
+    override fun permits(previous: ChatModel): Boolean =
+        if (previous.forSubtitles) previous === translator else models?.permits(previous) ?: previous.matches(model)
+
     private val session = NSURLSession.sessionWithConfiguration(
         NSURLSessionConfiguration.ephemeralSessionConfiguration().apply {
             HTTPCookieStorage = null
@@ -188,9 +215,15 @@ internal class PublicVideo(
         require(url.fragment == null && url.absoluteString == address)
         val method = options["method"]?.jsonPrimitive?.content ?: "GET"
         val incoming = options["headers"]?.jsonObject ?: JsonObject(emptyMap())
+        searchProbe?.let { probe ->
+            require(link == null && biliSession == null && !listingModels)
+            return serviceRequest(requireNotNull(probe.searchRequest(address, method, incoming)), method, body)
+        }
         speech?.let { authorize ->
             require(method == "POST")
-            return serviceRequest(authorize(address, method, incoming), method, body)
+            val target = authorize(address, method, incoming)
+            require(target.url == address)
+            return serviceRequest(target, method, body)
         }
         recognition?.let { route ->
             val media = method == "GET" && transcription != null &&
@@ -201,20 +234,18 @@ internal class PublicVideo(
                 return serviceRequest(target, method, body)
             }
         }
+        if (method == "POST") {
+            require(!listingModels && transcription == null)
+            val service = generationModel()
+            service.search.request(service, address, method, incoming)?.let { return serviceRequest(it, method, body) }
+            val headers = service.requestHeaders(ModelRequest.GENERATE, address, method, incoming)
+            return serviceRequest(NativeRequest(address, headers), method, body)
+        }
         val request = NSMutableURLRequest.requestWithURL(url)
         val headers = if (listingModels) {
             require(body == null)
             request.setTimeoutInterval(20.0)
             generationModel().requestHeaders(ModelRequest.LIST, address, method, incoming, approvedListUrl)
-        } else if (method == "POST") {
-            val task = transcription
-            val service = task?.service ?: generationModel()
-            require(body != null && body.isNotEmpty())
-            request.setHTTPMethod("POST")
-            request.setHTTPBody(body.usePinned { NSData.create(bytes = it.addressOf(0), length = body.size.toULong()) })
-            request.setTimeoutInterval(90.0)
-            val operation = if (task == null) ModelRequest.GENERATE else ModelRequest.TRANSCRIBE
-            service.requestHeaders(operation, address, method, incoming)
         } else {
             require(method == "GET" && body == null && url.port == null)
             if (options["shortLinksOnly"]?.jsonPrimitive?.booleanOrNull == true) {
@@ -290,10 +321,13 @@ internal class PublicVideo(
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 internal class ModelProbe(
     model: ChatModel, listModels: Boolean, approvedListUrl: String? = null,
+    recognition: RecognitionSnapshot? = null, search: Boolean = false,
     completion: (List<String>?) -> Unit
 ) {
     private val scope = MainScope()
-    private val source = PublicVideo(listingModels = listModels, approvedListUrl = approvedListUrl).also { it.model = model }
+    private val source = PublicVideo(
+        listingModels = listModels, approvedListUrl = approvedListUrl, searchProbe = model.takeIf { search }, probe = model
+    )
 
     init {
         scope.launch {
@@ -301,7 +335,21 @@ internal class ModelProbe(
             val reader = CoreReader(thread, source, ::installAppleBindings)
             try {
                 val result = try {
-                    reader.probe(listModels)
+                    if (search) {
+                        val result = reader.evaluateWorker(model.searchProvider(), """
+                            return JSON.stringify(await biliscriptCore.settings.testProvider("search", input));
+                        """).asObject()
+                        if (result.getValue("ok").jsonPrimitive.boolean) emptyList() else null
+                    } else if (recognition == null) reader.probe(listModels) else source.withRecognition(recognition) {
+                        val data = buildJsonObject { put("recognition", recognition.workerConfig()) }
+                        val result = reader.evaluateWorker(data, """
+                            $INSTALL_RECOGNITION
+                            try {
+                                return JSON.stringify(await biliscriptCore.settings.testProvider("asr", recognition.service));
+                            } finally { await restoreRecognition(); }
+                        """).asObject()
+                        if (result.getValue("ok").jsonPrimitive.boolean) emptyList() else null
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

@@ -3,7 +3,7 @@ import SQLite3
 import Foundation
 
 // 只有主应用记录本机历史。直接分享和扩展内的临时对话不创建历史。
-final class Library: NSObject, VideoArchive {
+final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex {
     private(set) var videos: [LibraryItem] = []
     var error: String?
     private var database: OpaquePointer?
@@ -69,6 +69,13 @@ final class Library: NSObject, VideoArchive {
                 CREATE TABLE IF NOT EXISTS overviews (
                     clip TEXT REFERENCES videos(id) ON DELETE CASCADE, track TEXT NOT NULL,
                     revision TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(clip, track)
+                )
+                """)
+            try execute("""
+                CREATE TABLE IF NOT EXISTS translations (
+                    clip TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+                    track TEXT NOT NULL, target TEXT NOT NULL, body TEXT NOT NULL,
+                    PRIMARY KEY(clip, track, target)
                 )
                 """)
             refresh()
@@ -158,6 +165,22 @@ final class Library: NSObject, VideoArchive {
         }
     }
 
+    // 未完成的转写分片按实际 UTF-8 内容计量。阅读记录和已完成的转写不参与缓存清理。
+    func videoCacheBytes() -> Int64 {
+        guard let count = try? value("SELECT COALESCE(SUM(length(CAST(body AS BLOB))), 0) FROM transcription_chunks", []),
+              let bytes = Int64(count) else { return -1 }
+        return bytes
+    }
+
+    func clearVideoCache() -> Bool {
+        do {
+            try execute("DELETE FROM transcription_chunks")
+            return true
+        } catch {
+            return false
+        }
+    }
+
     // 直接分享时不创建书架记录，未入库的分片按七天期限清理。
     func readChunks(clip: String) -> [String] {
         var rows: [String] = []
@@ -213,6 +236,22 @@ final class Library: NSObject, VideoArchive {
         }
     }
 
+    func readTranslation(clip: String, track: String, target: String) -> String? {
+        try? value("SELECT body FROM translations WHERE clip=? AND track=? AND target=?", [clip, track, target])
+    }
+
+    func saveTranslation(clip: String, track: String, target: String, data: String) -> Bool {
+        do {
+            try execute("""
+                INSERT INTO translations(clip, track, target, body) VALUES(?, ?, ?, ?)
+                ON CONFLICT(clip, track, target) DO UPDATE SET body=excluded.body
+                """, [clip, track, target, data])
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func readOverview(clip: String, track: String, revision: String) -> String? {
         try? value("SELECT body FROM overviews WHERE clip=? AND track=? AND revision=?", [clip, track, revision])
     }
@@ -239,6 +278,30 @@ final class Library: NSObject, VideoArchive {
             return true
         } catch {
             return false
+        }
+    }
+
+    func clipsMatchingOverview(keyword: String) -> [String]? {
+        guard !keyword.isEmpty else { return [] }
+        do {
+            var matches = Set<String>()
+            // SQLite 内置 lower 只覆盖 ASCII。逐条匹配各字幕轨，避免将长总结常驻书架。
+            try execute("""
+                SELECT clip, CASE
+                    WHEN NOT json_valid(body) THEN NULL
+                    WHEN json_type(body, '$.summary') = 'text' THEN json_extract(body, '$.summary')
+                END FROM overviews
+                """) { statement in
+                guard sqlite3_column_type(statement, 1) == SQLITE_TEXT,
+                      let clip = sqlite3_column_text(statement, 0),
+                      let summary = sqlite3_column_text(statement, 1) else { return }
+                if String(cString: summary).range(of: keyword, options: [.caseInsensitive, .literal]) != nil {
+                    matches.insert(String(cString: clip))
+                }
+            }
+            return Array(matches)
+        } catch {
+            return nil
         }
     }
 

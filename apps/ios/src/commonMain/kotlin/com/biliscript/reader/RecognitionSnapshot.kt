@@ -15,14 +15,12 @@ internal class RecognitionSnapshot(
     val language: String = "auto", val paidConfirmed: Boolean = false
 ) {
     internal val deepSeek = ai.firstOrNull {
-        it.enabled && it.presetId == "deepseek" &&
-            it.baseUrl.startsWith("https://") && it.baseUrl.removePrefix("https://").substringBefore('/').lowercase() in
-            setOf("api.deepseek.com", "api.deepseek.com:443")
+        it.enabled && it.presetId == "deepseek" && it.officialDeepSeek()
     }?.takeIf { it.apiKey.isNotBlank() && (service == null || service.recognitionType == "deepseek-asr") }
 
     fun matches(other: RecognitionSnapshot) = language == other.language &&
-        (service?.matches(other.service) ?: (other.service == null)) &&
-        (deepSeek?.matches(other.deepSeek) ?: (other.deepSeek == null))
+        (service?.sameService(other.service) ?: (other.service == null)) &&
+        (deepSeek?.sameService(other.deepSeek) ?: (other.deepSeek == null))
 
     fun workerConfig() = buildJsonObject {
         put("language", language)

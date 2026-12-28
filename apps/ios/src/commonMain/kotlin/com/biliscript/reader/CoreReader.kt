@@ -22,6 +22,9 @@ internal data class ReaderFile(val name: String, val text: String)
 internal interface ReaderSource {
     val link: String?
     val model: ChatModel?
+    val translator: ChatModel? get() = model
+    val subtitlePreferences: SubtitlePreferences get() = SubtitlePreferences()
+    fun permits(previous: ChatModel) = previous.matches(if (previous.forSubtitles) translator else model)
     val idle: Boolean
     fun loadSource(): String
     fun bind(js: QuickJs, generationModel: () -> ChatModel)
@@ -33,7 +36,7 @@ internal interface AccountAwareSource : ReaderSource {
 
 // 公开字幕和转写完成后都从当前 worker 会话读取同一份视频信息。
 private const val VIDEO_METADATA = """
-    title:clip.title, author:clip.author || "", url:clip.url, cover:clip.coverUrl || "",
+    title:clip.title, author:clip.author || "", url:clip.url, cover:clip.coverUrl || "", uploadDate:clip.uploadDate || "",
     duration:clip.videoDuration || 0, page:clip.pageIndex, pageCount:clip.pageCount, pages:session.pages
 """
 
@@ -44,8 +47,10 @@ internal class CoreReader(
     private val generalArchive: GeneralChatArchive? = null
 ) : Reader {
     override val sample get() = source is Replay
-    override val modelName get() = source.model?.name
-    override val translationProfile get() = source.model?.translationProfile
+    internal val activeChatModel get() = source.model
+    override val modelName get() = activeChatModel?.name
+    override var translations: TranslationStore? = null
+    override val translationProfile get() = source.translator?.translationProfile
     override val costPrompt = MutableStateFlow<CostPrompt?>(null)
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
@@ -97,7 +102,8 @@ internal class CoreReader(
                     generation.stop.onAwait { false }
                     prompt.decision.onAwait { it }
                 }
-                approved && generation.model.matches(source.model)
+                approved && if (generation.model.forSubtitles) source.permits(generation.model)
+                else generation.model.matches(source.model)
             } finally {
                 costPrompt.value = null
             }
@@ -126,7 +132,7 @@ internal class CoreReader(
         source.bind(js) {
             // 长任务每次请求都校验原配置，避免切换模型后用另一个账户续费。
             val original = checkNotNull(active.value).model
-            check(original.matches(source.model))
+            check(source.permits(original))
             original
         }
         js.installText()
@@ -235,6 +241,7 @@ internal class CoreReader(
             duration = getValue("duration").jsonPrimitive.double,
             coverUrl = string("cover").substringBefore('?').substringBefore('#'),
             pageIndex = current,
+            uploadDate = string("uploadDate"),
             pages = getValue("pages").jsonArray.mapIndexed { index, value ->
                 val item = value.jsonObject
                 VideoPageItem(item.string("title"), item.string("input"), pageIndex = index + 1)
@@ -243,29 +250,24 @@ internal class CoreReader(
     }
 
     suspend fun transcribe(
-        service: ChatModel, chunks: TranscriptionChunks? = null, notify: (String) -> Unit
+        snapshot: RecognitionSnapshot, chunks: TranscriptionChunks? = null, notify: (String) -> Unit
     ): Video? = mutex.withLock {
-        val generation = Generation(service)
+        val generation = Generation(checkNotNull(snapshot.service))
         check(active.compareAndSet(null, generation))
         try {
             withContext(dispatcher) {
                 progress = notify
                 storage.resumeChunks(clipKey, chunks)
                 val result = evaluate(buildJsonObject {
-                    put("baseUrl", service.baseUrl)
-                    put("model", service.name)
+                    put("recognition", snapshot.workerConfig())
                 }, """
                     const {clipKey, clip, asrEligible} = session;
                     if (!asrEligible || clip.subtitleFetchState !== "empty" || clip.subtitleBody.length)
                         throw new Error("当前视频不能转写");
+                    $INSTALL_RECOGNITION
                     const controller = new AbortController();
                     __aiWaitStop().then(stop => { if (stop) controller.abort(); });
                     try {
-                        const providerId = "ios-transcription";
-                        await biliscriptCore.settings.saveProviders("asr", [{
-                            id:providerId, type:"openai-transcriptions", model:input.model,
-                            baseUrl:input.baseUrl, apiKey:"native", supportsTimestamps:true
-                        }]);
                         const fields = await biliscriptCore.runSubtitleTask({
                             kind:"asr", clipKey, providerId, requestId:__winterUuid(),
                             previewKey:"asr-preview:" + clipKey
@@ -276,7 +278,7 @@ internal class CoreReader(
                         if (controller.signal.aborted) return "null";
                         throw e;
                     } finally {
-                        __aiComplete();
+                        try { await restoreRecognition(); } finally { __aiComplete(); }
                     }
                 """)
                 if (result == "null") return@withContext null
@@ -392,12 +394,16 @@ internal class CoreReader(
             return JSON.stringify(biliscriptCore.parseNativeWidgetBlock(input.kind, input.source));
         """)
 
-    suspend fun subtitleFile(track: Transcript, extension: String): ReaderFile = mutex.withLock {
+    suspend fun subtitleFile(
+        track: Transcript, extension: String, options: SubtitlePreferences = source.subtitlePreferences
+    ): ReaderFile = mutex.withLock {
         require(extension in listOf("srt", "vtt", "txt"))
         withContext(dispatcher) {
             val input = buildJsonObject {
                 put("track", track.code)
                 put("extension", extension)
+                put("includeDateInFilename", options.includeDateInFilename)
+                put("includeTimestampInBody", options.includeTimestampInBody)
                 if (track.translatedTo != null) {
                     put("language", track.translatedTo)
                     putJsonArray("translation") { track.cues.forEach { add(it.content) } }
@@ -412,10 +418,10 @@ internal class CoreReader(
                 const language = input.language || track?.language || clip.selectedSubtitleLang || input.track;
                 const name = biliscriptCore.subtitleFileName({
                     site:clip.site, title:clip.title, bvid:clip.bvid, uploadDate:clip.uploadDate || "",
-                    extension:input.extension, language, includeDateInFilename:true
+                    extension:input.extension, language, includeDateInFilename:input.includeDateInFilename
                 });
                 const text = biliscriptCore.renderSubtitleBatch({
-                    extension:input.extension, body, offset:0, includeTimestampInBody:true
+                    extension:input.extension, body, offset:0, includeTimestampInBody:input.includeTimestampInBody
                 });
                 return JSON.stringify({name, text});
             """).asObject()
@@ -483,9 +489,10 @@ internal class CoreReader(
         context: JsonObjectBuilder.() -> Unit
     ): Boolean {
         var finished = false
-        val done = generate(track, {
+        val done = generate(track, { model ->
             context()
             put("kind", "chat")
+            put("search", model.search.workerConfig())
             putJsonArray("messages") {
                 history.rows.filterNot { it.turn.stopped }.forEach { (prior, tools) ->
                     addJsonObject { writeQuestion(prior, current = false) }
@@ -511,7 +518,7 @@ internal class CoreReader(
     }
 
     private suspend fun generate(
-        track: Transcript?, task: JsonObjectBuilder.() -> Unit, onEvent: (JsonObject) -> Unit
+        track: Transcript?, task: JsonObjectBuilder.(ChatModel) -> Unit, onEvent: (JsonObject) -> Unit
     ): Boolean {
         val model = checkNotNull(source.model)
         check(active.compareAndSet(null, Generation(model))) { "正在生成回答" }
@@ -525,10 +532,11 @@ internal class CoreReader(
                     request++
                     val inputData = buildJsonObject {
                         put("enableCostGuard", model.enableCostGuard)
+                        model.thinkingLevel?.let { put("thinkingLevel", it) }
                         put("provider", model.workerProvider())
                         put("requestId", "ask-" + request)
                         track?.let { put("track", it.code) }
-                        task()
+                        task(model)
                     }
                     receive = { message ->
                         if (track == null) check(message.string("conversationId") == inputData.string("conversationId"))
@@ -545,13 +553,20 @@ internal class CoreReader(
                         } : {
                             kind:"chat", requestId:input.requestId, clipKey,
                             conversationId:general ? input.conversationId : conversations.get(input.track),
-                            displayedOverview:input.overview,
+                            displayedOverview:input.overview, thinkingLevel:input.thinkingLevel,
                             messages:input.messages
                         };
+                        const search = input.search?.settings;
                         const config = {
                             provider:input.provider,
-                            settings:{enableCostGuard:input.enableCostGuard,summaryIncludeDanmaku:false,summaryIncludeComments:false,
-                                autoGenerateQuestions:input.kind === "overview"}, searchProviders:[]
+                            settings:{enableCostGuard:input.enableCostGuard,chatThinkingLevel:input.thinkingLevel,
+                                summaryIncludeDanmaku:false,summaryIncludeComments:false,
+                                autoGenerateQuestions:input.kind === "overview",
+                                ...search,
+                                webSearchEnabled:search?.webSearchEnabled === true,
+                                webSearchMaxToolCalls:search?.webSearchEnabled
+                                    ? (await biliscriptCore.settings.getSettings()).webSearchMaxToolCalls : 0},
+                            searchProviders:input.search?.providers ?? []
                         };
                         let stopped = false;
                         __aiWaitStop().then(cancel => {
@@ -595,9 +610,12 @@ internal class CoreReader(
 
     override suspend fun translationTargets(track: Transcript): TranslationTargets = mutex.withLock {
         withContext(dispatcher) {
-            val result = evaluate(buildJsonObject { put("track", track.code) }, """
+            val result = evaluate(buildJsonObject {
+                put("track", track.code)
+                put("preferred", translations?.preferredLanguage ?: source.subtitlePreferences.targetLanguage)
+            }, """
                 const source = loadedTracks.get(input.track)?.language || session.clip.selectedSubtitleLang;
-                return JSON.stringify(await biliscriptCore.settings.getTranslationLanguageView(source));
+                return JSON.stringify(await biliscriptCore.settings.getTranslationLanguageView(source, input.preferred));
             """).asObject()
             TranslationTargets(result.string("effectiveTarget"), result.getValue("options").jsonArray.associate {
                 it.jsonObject.string("value") to it.jsonObject.string("label")
@@ -606,7 +624,7 @@ internal class CoreReader(
     }
 
     override suspend fun translate(track: Transcript, target: String, progress: (Int) -> Unit): List<String>? {
-        val model = checkNotNull(source.model)
+        val model = checkNotNull(source.translator)
         val generation = Generation(model)
         check(active.compareAndSet(null, generation))
         try {
@@ -653,7 +671,7 @@ internal class CoreReader(
                             __aiComplete();
                         }
                     """)
-                    if (result == "stopped" || generation.stop.await() || !model.matches(source.model)) {
+                    if (result == "stopped" || generation.stop.await() || !source.permits(model)) {
                         return@withContext null
                     }
                     val translated = Json.parseToJsonElement(result).cues()
@@ -671,6 +689,11 @@ internal class CoreReader(
             output = null
             active.value = null
         }
+    }
+
+    fun stopIfRevoked() {
+        val generation = active.value ?: return
+        if (!source.permits(generation.model)) generation.stop.complete(true)
     }
 
     override fun stop() { active.value?.stop?.complete(true) }

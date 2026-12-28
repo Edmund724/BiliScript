@@ -13,15 +13,45 @@ class ChatModel(
         this(baseUrl, name, apiKey, enableCostGuard, "ios-model", name, "custom", "openai",
             listOfNotNull(name.takeIf { it.isNotBlank() }), true, true)
 
-    internal val translationProfile = TranslationProfile()
+    internal val translationProfile by lazy { TranslationProfile(this) }
+    internal var forSubtitles = false
+        private set
     internal val modelsUrl get() = modelListUrl()
     internal val credentialRef = if (apiKey.isEmpty()) "" else Uuid.random().toString()
+    internal var search = SearchSnapshot.off
+        private set
+    internal var thinkingLevel: String? = null
+        private set
+    internal var menuProviders = JsonArray(emptyList())
+        private set
 
-    internal fun matches(current: ChatModel?) =
-        current != null && baseUrl == current.baseUrl && name == current.name && apiKey == current.apiKey &&
+    internal fun withPreferences(
+        snapshot: SearchSnapshot, level: String? = thinkingLevel, providers: JsonArray = menuProviders
+    ) = ChatModel(
+        baseUrl, name, apiKey, enableCostGuard, providerId, providerName, presetId, protocol,
+        models, enabled, requiresKey, supportsTimestamps
+    ).also {
+        it.search = snapshot
+        it.thinkingLevel = level
+        it.menuProviders = providers
+    }
+
+    internal fun subtitleModel(model: String) = ChatModel(
+        baseUrl, model, apiKey, enableCostGuard, providerId, providerName, presetId, protocol,
+        listOf(model), enabled, requiresKey
+    ).also { it.forSubtitles = true }
+
+    internal fun sameAuthority(current: ChatModel) =
+        baseUrl == current.baseUrl && apiKey == current.apiKey &&
             enableCostGuard == current.enableCostGuard && providerId == current.providerId &&
             presetId == current.presetId && protocol == current.protocol && enabled == current.enabled &&
-            requiresKey == current.requiresKey && models == current.models && supportsTimestamps == current.supportsTimestamps
+            requiresKey == current.requiresKey && forSubtitles == current.forSubtitles
+
+    internal fun sameService(current: ChatModel?) = current != null && sameAuthority(current) &&
+        name == current.name && models == current.models && supportsTimestamps == current.supportsTimestamps
+
+    internal fun matches(current: ChatModel?) = current != null && sameService(current) &&
+        thinkingLevel == current.thinkingLevel && menuProviders == current.menuProviders && search.matches(current.search)
 }
 
 // 仅将当前账户的凭据引用交给 worker。原生请求在核对任务、终点和请求头后换成真实密钥。

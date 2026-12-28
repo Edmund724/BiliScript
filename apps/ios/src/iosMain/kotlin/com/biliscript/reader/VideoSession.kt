@@ -7,12 +7,15 @@ import kotlinx.coroutines.channels.Channel
 import platform.Foundation.NSProcessInfo
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
-internal class VideoSession(val link: String?, parent: CoroutineScope, private val drafts: ReaderDrafts) {
+internal class VideoSession(
+    val link: String?, parent: CoroutineScope, private val drafts: ReaderDrafts,
+    private val authorization: BiliRequestSession?
+) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     var page: ReaderSessionState? = null
         private set
 
-    val source = if (link != null) PublicVideo(link) else Replay(
+    val source = if (link != null) PublicVideo(link, biliSession = authorization) else Replay(
         asset = { sampleBytes(it).decodeToString(throwOnInvalidSequence = true) },
         richMedia = NSProcessInfo.processInfo.arguments.let { "-OfflineSample" in it && "-RichMediaReply" in it },
         nextFrame = if ("-PauseFirstReply" in NSProcessInfo.processInfo.arguments) {
@@ -48,19 +51,22 @@ internal class VideoSession(val link: String?, parent: CoroutineScope, private v
     }
 
     suspend fun transcribe(
-        service: ChatModel, audio: AudioSource, archive: VideoArchive, notify: (String) -> Unit
+        snapshot: RecognitionSnapshot, audio: AudioSource, archive: VideoArchive, notify: (String) -> Unit
     ): Video? {
         check(source is PublicVideo && source.transcription == null)
-        source.transcription = Transcription(service, audio)
+        source.transcription = Transcription(snapshot, audio)
         try {
-            return reader.transcribe(service, archive, notify)?.also { video = it }
+            return source.withRecognition(snapshot) {
+                reader.transcribe(snapshot, archive, notify)?.also { video = it }
+            }
         } finally {
             audio.close()
             source.transcription = null
         }
     }
 
-    fun matches(target: String?) = link == target || link != null && target != null && video?.url == target
+    fun matches(target: String?, permit: BiliRequestSession?) =
+        authorization === permit && (link == target || link != null && target != null && video?.url == target)
 
     fun enter(clip: Video, archive: VideoArchive?, track: String?) {
         val existing = page
@@ -77,13 +83,14 @@ internal class VideoSession(val link: String?, parent: CoroutineScope, private v
                 reader.transcription?.let { data -> archive.cacheTranscription(clip.clipKey, data) }
             }
         }
+        if (reading != null) reader.translations = TranslationStore(checkNotNull(archive), clip.clipKey, ::saveAppleTranslationLanguage)
         page = ReaderSessionState(clip, reading, scope, if (reading != null) drafts else null)
     }
 
-    fun configure(model: ChatModel?) {
-        if (source !is PublicVideo || source.model === model || model?.matches(source.model) == true) return
-        if (source.transcription == null) reader.stop()
-        source.model = model
+    fun configure(models: SavedModels?, subtitles: SubtitlePreferences?) {
+        if (source !is PublicVideo) return
+        source.configure(models, subtitles)
+        if (source.transcription == null) reader.stopIfRevoked()
     }
 
     fun close() {
@@ -111,6 +118,7 @@ internal class VideoFlow(
     private val entry: VideoEntry,
     private val archive: VideoArchive?,
     private val scope: CoroutineScope,
+    private val account: AppleBiliAccount?,
     private val share: (String) -> Unit
 ) {
     var session by mutableStateOf<VideoSession?>(null)
@@ -129,11 +137,16 @@ internal class VideoFlow(
     var progress by mutableStateOf<String?>(null)
         private set
 
+    private fun VideoSession.reloadServices() {
+        val saved = entry.models(false).readModels()
+        configure(saved, archive?.let { appleSubtitlePreferences(saved) })
+    }
+
     fun refreshModel() {
         val current = session?.takeUnless { it.reader.sample } ?: return
-        current.configure(entry.models(false).readModels()?.current)
-        val service = (current.source as? PublicVideo)?.transcription?.service ?: return
-        if (!service.matches(entry.models(true).readModels()?.current)) current.reader.stop()
+        current.reloadServices()
+        val snapshot = (current.source as? PublicVideo)?.transcription?.snapshot ?: return
+        if (!snapshot.matches(entry.recognitionSnapshot())) current.reader.stop()
     }
 
     private fun present(destination: Destination, clip: Video) {
@@ -155,8 +168,9 @@ internal class VideoFlow(
             error = "请粘贴有效的 B 站视频链接或视频编号。"
             return
         }
-        if (session?.matches(link) == false) close()
-        val current = session ?: VideoSession(link, scope, drafts).also { session = it }
+        val permit = link?.let { account?.videoSession() }
+        if (session?.matches(link, permit) == false) close()
+        val current = session ?: VideoSession(link, scope, drafts, permit).also { session = it }
         refreshModel()
         pending = null
         requestedTrack = track
@@ -183,6 +197,11 @@ internal class VideoFlow(
         val current = session ?: return
         val destination = pending ?: return
         if (loading || archive == null) return
+        val confirmed = entry.recognitionSnapshot(service, paidConfirmed = true)
+        if (!confirmed.matches(entry.recognitionSnapshot())) {
+            error = "语音服务已变化，请重新确认转写。"
+            return
+        }
         loading = true
         progress = "正在获取音轨…"
         error = null
@@ -190,7 +209,7 @@ internal class VideoFlow(
             val events = Channel<String>(Channel.CONFLATED)
             val reporter = launch { for (message in events) progress = message }
             try {
-                val clip = current.transcribe(service, entry.audioSource(), archive) { events.trySend(it) }
+                val clip = current.transcribe(confirmed, entry.audioSource(), archive) { events.trySend(it) }
                 if (session !== current) return@launch
                 if (clip == null) error = "已停止转写。" else present(destination, clip)
             } catch (e: CancellationException) {
@@ -216,7 +235,7 @@ internal class VideoFlow(
         // 选集参数来自 worker 的当前快照，包含番剧和课程的内部单集标识。
         require(page in video.pages && page.input.isNotBlank())
         if (loading || !reading || page.pageIndex == video.pageIndex) return
-        val next = VideoSession(page.input, scope, drafts)
+        val next = VideoSession(page.input, scope, drafts, account?.videoSession())
         try {
             val target = try {
                 next.prepare(archive)
@@ -226,7 +245,7 @@ internal class VideoFlow(
             }
             currentCoroutineContext().ensureActive()
             if (session !== previous || !reading) return
-            next.configure(entry.models(false).readModels()?.current)
+            next.reloadServices()
             if (target != null) next.enter(target, archive, track = null)
             session = next
             previous.close()

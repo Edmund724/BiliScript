@@ -9,7 +9,9 @@ import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.mobile.reader.ActiveTaskItem
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.serialization.json.JsonObject
 
@@ -42,6 +44,9 @@ internal abstract class ConversationState(
         private set
     protected val stream = GenerationStream(scope)
     val frames = stream.state
+    val completedReplies = MutableSharedFlow<Pair<Int, Turn>>(
+        extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
     open val generating get() = busy
     private var reply: Job? = null
     private var stopping = false
@@ -142,6 +147,9 @@ internal abstract class ConversationState(
                     stream.replace(null)
                     try {
                         save(TurnHistory(rows.toList()))
+                        if (completed && !stopping && !result.stopped && result.answer.isNotBlank()) {
+                            completedReplies.tryEmit(row to result)
+                        }
                     } catch (_: Exception) {
                         error = "对话保存失败，请检查本机存储空间。"
                     } finally {

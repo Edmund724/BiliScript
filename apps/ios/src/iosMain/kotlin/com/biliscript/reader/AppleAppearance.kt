@@ -3,7 +3,6 @@ package com.biliscript.reader
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.biliscript.mobile.settings.*
-import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import org.jetbrains.skia.Image as SkiaImage
@@ -28,15 +27,25 @@ internal class AppleAppearance {
         ReaderThemeMode.DARK -> UIUserInterfaceStyle.UIUserInterfaceStyleDark
     }
 
+    private fun setTheme(value: ReaderThemeMode) {
+        mode = value
+        preferences.setObject(value.wireValue, forKey = "readerTheme")
+    }
+
+    private fun setColors(value: ReaderPalette) {
+        palette = value
+        preferences.setObject(value.wireValue, forKey = "readerPalette")
+    }
+
+    fun apply(theme: String?, colors: String?, size: Int?) {
+        if (theme != null) setTheme(ReaderThemeMode.fromWire(theme))
+        if (colors != null) setColors(ReaderPalette.fromWire(colors))
+        size?.let(scale::change)
+    }
+
     @Composable
     fun Controls() {
-        ThemeSettings(mode, palette, onModeChange = {
-            mode = it
-            preferences.setObject(it.wireValue, forKey = "readerTheme")
-        }, onPaletteChange = {
-            palette = it
-            preferences.setObject(it.wireValue, forKey = "readerPalette")
-        })
+        ThemeSettings(mode, palette, onModeChange = ::setTheme, onPaletteChange = ::setColors)
         AppleReadingFont.Settings()
         ReadingScaleSettings(scale.percent, scale::change)
         AppleSpeechSettings()
@@ -50,36 +59,54 @@ private val appVersion by lazy {
 }
 
 @Composable
+internal fun appleAppIcon() = remember { SkiaImage.makeFromEncoded(sampleBytes("logo.png")).toComposeImageBitmap() }
+
+@Composable
 private fun AppleAbout() {
     val about = settingsResources.about
-    val icon = remember { SkiaImage.makeFromEncoded(sampleBytes("logo.png")).toComposeImageBitmap() }
-    AppleAboutContent(about, appVersion, icon) {
+    AppleAboutContent(about, appVersion, appleAppIcon()) {
         val device = UIDevice.currentDevice
         UIPasteboard.generalPasteboard.string = "${about.appName} v$appVersion · ${device.systemName} ${device.systemVersion}"
         true
     }
 }
 
-private fun ModelVault.status() = readModels()?.let { it.current?.name ?: "未设置" } ?: "钥匙串不可用"
+private fun ModelVault.status() = readModels()?.let { it.current?.let { model -> model.name.ifBlank { model.providerName } } ?: "未设置" } ?: "钥匙串不可用"
 
 @Composable
 internal fun AppleSettings(
-    entry: VideoEntry, appearance: AppleAppearance, canTranscribe: Boolean, revision: Int,
-    onModels: (ModelPurpose) -> Unit, onClose: () -> Unit
+    entry: VideoEntry, appearance: AppleAppearance, archive: VideoArchive?, revision: Int, transcribing: Boolean,
+    onChanged: () -> Unit, writeDocument: suspend (ReaderFile, Boolean) -> Unit,
+    onClose: () -> Unit
 ) {
+    val mainApp = archive != null
     var selected by remember { mutableStateOf<SettingsSection?>(null) }
-    val sections = remember(canTranscribe) {
+    val configuration = (entry as? ConfigurationEntry)?.takeIf { mainApp }
+    val search = (entry as? SearchEntry)?.takeIf { mainApp }
+    val entries = remember(mainApp) {
+        if (mainApp) settingsResources.entries
+        else settingsResources.entries.filterNot {
+            it.item.id.startsWith("subtitle.") || it.item.id in setOf("tts.platform", "tts.addProvider", "storage.clearCache")
+        }
+    }
+    val sections = remember(mainApp, configuration, search) {
         buildList {
             add(SettingsSection.AI_PROVIDERS)
-            if (canTranscribe) add(SettingsSection.SUBTITLE_RECOGNITION)
+            if (mainApp) add(SettingsSection.SUBTITLE_RECOGNITION)
             add(SettingsSection.APPEARANCE)
+            if (search != null) add(SettingsSection.OVERVIEW_CHAT)
+            if (mainApp) add(SettingsSection.SUBTITLE)
+            if (configuration != null) {
+                add(SettingsSection.STORAGE)
+                add(SettingsSection.TRANSFER)
+            }
             add(SettingsSection.ABOUT)
         }
     }
-    val statuses = remember(entry, revision, canTranscribe) {
+    val statuses = remember(entry, revision, mainApp) {
         SettingsSectionStatuses(
             aiProviders = entry.models(false).status(),
-            subtitleRecognition = if (canTranscribe) entry.models(true).status() else "",
+            subtitleRecognition = if (mainApp) entry.models(true).status() else "",
             aboutVersion = "v$appVersion"
         )
     }
@@ -89,31 +116,35 @@ internal fun AppleSettings(
         onSectionChange = { selected = it },
         onBack = onClose,
         availableSections = sections,
-        searchEntries = settingsResources.entries,
+        searchEntries = entries,
         sectionSubtitles = mapOf(
             SettingsSection.SUBTITLE_RECOGNITION to "语音转写",
             SettingsSection.APPEARANCE to "主题 · 字体 · 朗读",
+            SettingsSection.OVERVIEW_CHAT to "联网搜索",
+            SettingsSection.STORAGE to "缓存 · 导入与备份",
             SettingsSection.ABOUT to "版本 · 开源协议"
         )
     ) { section ->
         when (section) {
-            SettingsSection.AI_PROVIDERS -> SettingsGroupCard("AI 服务") {
-                SettingsEntryRow(
-                    icon = ReaderIcons.autoAwesome, title = "模型设置", subtitle = "管理模型、密钥和用量提醒",
-                    statusText = statuses.aiProviders, testTag = "edit-chat-models", searchKey = "ai.addProvider",
-                    onClick = { onModels(ModelPurpose.CHAT) }
-                )
-            }
-            SettingsSection.SUBTITLE_RECOGNITION -> SettingsGroupCard("语音转写") {
-                SettingsEntryRow(
-                    icon = ReaderIcons.graphicEq, title = "语音模型", subtitle = "配置转写服务和密钥",
-                    statusText = statuses.subtitleRecognition, testTag = "edit-speech-model", searchKey = "asr.addProvider",
-                    onClick = { onModels(ModelPurpose.SPEECH) }
-                )
-            }
+            SettingsSection.AI_PROVIDERS -> AppleProviderSettings(entry, ProviderFamily.AI, onChanged)
+            SettingsSection.SUBTITLE_RECOGNITION -> AppleProviderSettings(entry, ProviderFamily.ASR, onChanged)
             SettingsSection.APPEARANCE -> appearance.Controls()
+            SettingsSection.OVERVIEW_CHAT -> AppleSearchSettings(checkNotNull(search), onChanged) { panel ->
+                SearchSettingsGroups(
+                    panel.settings, panel.providers, panel.presets, panel.actions, panel::setEnabled,
+                    panel::setActive, panel::setPaid
+                )
+            }
+            SettingsSection.SUBTITLE -> AppleSubtitleSettings(entry, onChanged)
+            SettingsSection.STORAGE -> {
+                if (archive is VideoCachePort) AppleVideoCache(archive, transcribing)
+                AppleBackup(checkNotNull(configuration), writeDocument) { theme, colors, size ->
+                    appearance.apply(theme, colors, size)
+                    onChanged()
+                }
+            }
+            SettingsSection.TRANSFER -> AppleTransfer(checkNotNull(configuration), onChanged)
             SettingsSection.ABOUT -> AppleAbout()
-            else -> error("未接入的设置项：$section")
         }
     }
 }
