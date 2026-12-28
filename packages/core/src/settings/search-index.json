@@ -40,8 +40,8 @@
     },
     {
       "id": "ai.rateLimitFallback",
-      "title": "限流时自动切换模型",
-      "aliases": ["429", "备用模型", "自动重试", "模型切换", "限额"],
+      "title": "自动切换备用模型",
+      "aliases": ["429", "限流", "超时", "连接中断", "冷却", "自动重试", "模型切换", "限额"],
       "path": ["AI 模型平台", "备用模型"],
       "platforms": {
         "extension": { "view": "ai-providers" }

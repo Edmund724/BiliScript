@@ -1742,10 +1742,10 @@ async function verifyProviderFallback() {
     await openSettingsSection(cdp, "llm");
     check("备用模型默认关闭", await cdp.evaluate('document.getElementById("aiRateLimitFallback").checked === false'));
     await clickCenter(cdp, "#aiRateLimitFallback + .biliscript-toggle-track");
-    await clickCenter(cdp, ".biliscript-fallback-models > div:nth-child(2) label");
+    await clickCenter(cdp, ".biliscript-fallback-available > div:nth-child(2) label");
     const selection = await waitFor("保存备用模型", async () => {
       const { aiRateLimitFallback: saved } = await readStorage("local", ["aiRateLimitFallback"]);
-      return saved?.enabled && saved.targets.length === 1 ? saved.targets[0] : null;
+      return saved?.enabled && saved.expanded && saved.targets.length === 1 ? saved.targets[0] : null;
     });
     check("只勾选备用平台", selection.providerId === second.id && selection.model === second.models[0]);
     await shot(cdp, "fallback-settings.png");

@@ -72,8 +72,10 @@ describe("设置抽屉 DOM 词汇表：声明表 ↔ 模板", () => {
     const hint = `${SETTINGS_PANEL_DOM_IDS.summaryIncludeDanmaku}Hint`;
     const sendHint = `${SETTINGS_PANEL_DOM_IDS.chatSendOnEnter}Hint`;
     const followUpHint = `${SETTINGS_PANEL_DOM_IDS.chatFollowUpMode}Hint`;
+    const fallbackHint = `${SETTINGS_PANEL_DOM_IDS.aiRateLimitFallback}Hint`;
 
-    expect(new Set(settings)).toEqual(new Set([...declared, hint, sendHint, followUpHint]));
+    expect(new Set(settings)).toEqual(new Set([...declared, hint, sendHint, followUpHint, fallbackHint]));
+    expect(host.querySelector("#aiRateLimitFallback")?.getAttribute("aria-describedby")).toBe(fallbackHint);
     expect(host.querySelector("#chatFollowUpMode")?.getAttribute("aria-describedby")).toBe(followUpHint);
     expect(host.querySelector("#summaryIncludeDanmaku")?.getAttribute("aria-describedby")).toBe(hint);
     expect(host.querySelector("#chatSendOnEnter")?.getAttribute("aria-describedby")).toBe(sendHint);

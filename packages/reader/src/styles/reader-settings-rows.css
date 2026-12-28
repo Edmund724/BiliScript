@@ -792,8 +792,9 @@
     min-width: 0;
   }
 
-  .biliscript-fallback-models > div {
+  .biliscript-fallback-model {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--bs-gap-related);
     padding: var(--bs-gap-detail);
@@ -812,12 +813,8 @@
     margin: 0;
   }
 
-  .biliscript-fallback-models .biliscript-slider-reset-btn {
-    margin: 0;
-  }
-
-  .biliscript-fallback-models button:last-of-type svg {
-    transform: rotate(180deg);
+  .biliscript-fallback-model .biliscript-set-hint {
+    flex-basis: 100%;
   }
 
   .provider-row-line {
