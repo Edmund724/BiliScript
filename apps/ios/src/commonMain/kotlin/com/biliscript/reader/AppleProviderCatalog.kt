@@ -8,14 +8,10 @@ class ModelInput(
     val position: Int, val endpoint: String, val name: String,
     val replacementKey: String, val enableCostGuard: Boolean,
     val providerId: String, val providerName: String, val presetId: String, val wireProtocol: String,
-    val models: List<String>, val enabled: Boolean, val requiresKey: Boolean
-) {
-    constructor(position: Int, endpoint: String, name: String, replacementKey: String, enableCostGuard: Boolean) :
-        this(position, endpoint.trim().trimEnd('/'), name.trim(), replacementKey, enableCostGuard, "ios-transcription", name.trim(),
-            "custom", "openai", listOf(name.trim()), true, true)
-}
+    val models: List<String>, val enabled: Boolean, val requiresKey: Boolean, val supportsTimestamps: Boolean
+)
 
-class SavedModels(val items: List<ChatModel>, val selected: Int) {
+class SavedModels(val items: List<ChatModel>, val selected: Int, val references: List<ChatModel> = emptyList()) {
     internal val current get() = items.getOrNull(selected)?.takeIf { it.enabled && it.name in it.models }
 }
 
@@ -32,17 +28,33 @@ internal data class ModelCatalog(val options: SettingsOptions, val presets: List
 
 private val catalogJson = Json { ignoreUnknownKeys = true }
 
-internal suspend fun CoreReader.readModelCatalog(): ModelCatalog = catalogJson.decodeFromString(
-    evaluateWorker(buildJsonObject {}, """
+internal suspend fun CoreReader.readModelCatalog(family: ProviderFamily = ProviderFamily.AI): ModelCatalog = catalogJson.decodeFromString(
+    evaluateWorker(buildJsonObject { put("family", family.wireValue) }, """
         const {settings} = biliscriptCore;
         const options = await settings.getSettingsOptions();
-        const presets = await settings.listPresets("ai");
+        const presets = await settings.listPresets(input.family);
         return JSON.stringify({options, presets});
     """)
 )
 
 // 编辑器独占临时 worker。saveProviders 会替换整个服务列表，不能在阅读或转写会话上执行。
-internal suspend fun CoreReader.checkProvider(model: ChatModel): ProviderItem {
+internal suspend fun CoreReader.checkProvider(
+    model: ChatModel, family: ProviderFamily = ProviderFamily.AI, references: List<ChatModel> = emptyList()
+): ProviderItem {
+    if (family == ProviderFamily.ASR) {
+        val result = evaluateWorker(buildJsonObject {
+            put("recognition", RecognitionSnapshot(model, references).workerConfig())
+        }, """
+            $INSTALL_RECOGNITION
+            try {
+                return JSON.stringify((await biliscriptCore.settings.listProviders("asr"))[0]);
+            } finally { await restoreRecognition(); }
+        """)
+        val row = catalogJson.decodeFromString<ProviderItem>(result)
+        require(row.id == model.providerId && row.baseUrl == model.baseUrl && row.type == model.recognitionType &&
+            row.model == model.name && row.enabled == model.enabled && (row.hasSavedKey || row.type == "bcut-asr"))
+        return row
+    }
     val result = evaluateWorker(model.workerProvider(), """
         const [row] = await biliscriptCore.settings.saveProviders("ai", [input]);
         return JSON.stringify(row);
@@ -54,27 +66,32 @@ internal suspend fun CoreReader.checkProvider(model: ChatModel): ProviderItem {
     return row
 }
 
-internal fun ChatModel.draft() = ProviderForm(
+internal fun ChatModel.draft(family: ProviderFamily = ProviderFamily.AI) = ProviderForm(
     id = providerId, name = providerName, presetId = presetId, baseUrl = baseUrl, protocol = protocol,
-    models = models, enabled = enabled, requiresKey = requiresKey
+    models = models, enabled = enabled, requiresKey = requiresKey, supportsTimestamps = supportsTimestamps,
+    model = name, type = if (family == ProviderFamily.ASR) recognitionType else ""
 )
 
-internal fun ProviderItem.newDraft(ids: Set<String>): ProviderForm {
-    val base = if (id == "custom") "ai-custom" else id
+internal fun ProviderItem.newDraft(ids: Set<String>, family: ProviderFamily = ProviderFamily.AI): ProviderForm {
+    val base = if (id == "custom") family.wireValue + "-custom" else id
     val identifier = generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in ids }
     return ProviderForm(
         id = identifier, name = if (id == "custom") "" else name, presetId = id, baseUrl = baseUrl,
-        protocol = protocol ?: "openai", models = models, requiresKey = requiresKey
+        protocol = protocol ?: "openai", models = models, requiresKey = requiresKey,
+        type = type.orEmpty(), supportsTimestamps = supportsTimestamps ?: true,
+        model = if (id == "custom" && family == ProviderFamily.ASR) "whisper-1" else model.orEmpty()
     )
 }
 
 internal fun ProviderForm.input(
-    index: Int, preferred: String?, key: String, costGuard: Boolean
+    index: Int, preferred: String?, key: String, costGuard: Boolean, family: ProviderFamily = ProviderFamily.AI
 ): ModelInput {
-    val selected = preferred?.takeIf { it in models } ?: models.firstOrNull().orEmpty()
+    val chat = family == ProviderFamily.AI
+    val selected = if (chat) preferred?.takeIf { it in models } ?: models.firstOrNull().orEmpty() else model.trim()
     return ModelInput(
         index, baseUrl.trim().trimEnd('/'), selected, key, costGuard,
-        id.trim(), name.trim().ifEmpty { selected }, presetId, protocol, models, enabled, requiresKey
+        id.trim(), name.trim().ifEmpty { selected }, presetId, if (chat) protocol else type,
+        if (chat) models else listOf(selected), enabled, requiresKey, supportsTimestamps
     )
 }
 

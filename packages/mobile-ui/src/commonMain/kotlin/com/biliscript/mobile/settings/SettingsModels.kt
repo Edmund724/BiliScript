@@ -31,7 +31,8 @@ internal data class SettingsOptions(
     val chatHistoryMaxCount: List<Int> = emptyList(),
     val indexTranslateProviderId: String = "",
     val indexTranslateLabel: String = "",
-    val indexTranslateDefaultModel: String = ""
+    val indexTranslateDefaultModel: String = "",
+    val siliconFlowTranslateProviderId: String = ""
 )
 
 internal enum class ProviderFamily(val wireValue: String) {

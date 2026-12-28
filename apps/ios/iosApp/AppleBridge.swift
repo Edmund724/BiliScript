@@ -35,7 +35,10 @@ private final class ModelStore: NSObject, ModelVault {
     func readModels() -> SavedModels? {
         loaded = ModelProfiles.load(account)
         guard let loaded else { return nil }
-        return SavedModels(items: loaded.items.map(\.model), selected: Int32(loaded.selected ?? -1))
+        let references: [ChatModel] = account == .transcription
+            ? ModelProfiles.load(.chat)?.items.filter { $0.presetId == "deepseek" }.map(\.model) ?? []
+            : []
+        return SavedModels(items: loaded.items.map(\.model), selected: Int32(loaded.selected ?? -1), references: references)
     }
 
     private func draft(_ input: ModelInput) -> ModelProfile? {
@@ -43,20 +46,10 @@ private final class ModelStore: NSObject, ModelVault {
         let index = Int(input.position)
         guard index == -1 || loaded.items.indices.contains(index) else { return nil }
         let original = index >= 0 ? loaded.items[index] : nil
-        let identifier = account == .transcription ? original?.providerId ?? input.providerId : input.providerId
-        guard !identifier.isEmpty,
-              original == nil || original?.providerId == identifier,
-              !loaded.items.indices.contains(where: { $0 != index && loaded.items[$0].providerId == identifier })
+        let identifier = input.providerId
+        guard !loaded.items.indices.contains(where: { $0 != index && loaded.items[$0].providerId == identifier })
         else { return nil }
-        let reuseKey = input.replacementKey.isEmpty && original?.endpoint == input.endpoint &&
-            (original?.wireProtocol ?? "openai") == input.wireProtocol &&
-            (original?.presetId ?? "custom") == input.presetId
-        return ModelProfile(endpoint: input.endpoint, name: input.name,
-                            key: reuseKey ? original?.key ?? "" : input.replacementKey,
-                            enableCostGuard: input.enableCostGuard, providerId: identifier,
-                            providerName: input.providerName, presetId: input.presetId,
-                            wireProtocol: input.wireProtocol, models: input.models,
-                            enabled: input.enabled, requiresKey: input.requiresKey).normalized
+        return ModelProfile.draft(input, original: original, account: account)
     }
 
     func previewModel(input: ModelInput) -> ChatModel? { draft(input)?.model }
@@ -68,7 +61,8 @@ private final class ModelStore: NSObject, ModelVault {
     }
 
     func saveModel(input: ModelInput) -> Bool {
-        guard var next = loaded, let profile = draft(input), !profile.name.isEmpty,
+        guard var next = loaded, let profile = draft(input),
+              !profile.name.isEmpty || (account == .transcription && input.wireProtocol == "deepseek-asr"),
               profile.models?.contains(profile.name) == true else { return false }
         next.save(profile, at: input.position == -1 ? nil : Int(input.position))
         return commit(next)
@@ -76,7 +70,7 @@ private final class ModelStore: NSObject, ModelVault {
 
     func selectModel(position: Int32) -> Bool {
         let index = Int(position)
-        guard var next = loaded, next.items.indices.contains(index), next.items[index].enabled != false else { return false }
+        guard var next = loaded, next.items.indices.contains(index), next.items[index].available else { return false }
         next.selected = index
         return commit(next)
     }
