@@ -80,7 +80,8 @@ internal class ReaderWidgets(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    notice = "导出 Anki 卡片失败，请检查本机存储后重试。"
+                    notice = if (action == AnkiAction.SHARE) "无法调起系统分享，请稍后重试。"
+                        else "导出 Anki 卡片失败，请检查本机存储后重试。"
                 } finally {
                     busy = null
                 }

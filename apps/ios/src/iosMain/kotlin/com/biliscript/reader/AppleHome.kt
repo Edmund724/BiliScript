@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.home.*
 import com.biliscript.mobile.me.AuthAccountState
@@ -96,6 +97,21 @@ internal fun AppleHome(
             RetrySubtitlesButton(flow::retrySubtitles, button)
         }
     }) else null
+    val preview = flow.preview
+    val previewDestination = flow.transcriptionDestination
+    val previewAction: (@Composable () -> Unit)? = if (preview != null && previewDestination != null) ({
+        val uri = LocalUriHandler.current
+        val target = remember(preview.attempt.videoUrl) {
+            preview.attempt.videoUrl?.let(navigation.normalizeLink)
+        }
+        TranscriptionPreview(
+            frame = preview,
+            destination = previewDestination,
+            onOpenVideo = { seconds -> uri.openUri(checkNotNull(target).playbackUrl(seconds)) },
+            onStop = flow::cancel
+        )
+    }) else null
+    val homeActions = previewAction ?: subtitleActions
     val warning = if (access?.loginRequired == true && access.loggedIn && !access.offerRecognition) {
         access.emptyMessage
     } else flow.error
@@ -143,7 +159,7 @@ internal fun AppleHome(
             onCancel = flow::cancel,
             progress = flow.progress,
             onTranscribe = onTranscribe,
-            subtitleActions = subtitleActions,
+            subtitleActions = homeActions,
             onOpenSample = if (archive == null) null else ({ open(null) }),
             headerActions = {
                 if (generating) {
@@ -181,7 +197,7 @@ internal fun AppleHome(
                     (failure ?: warning)?.let {
                         Text(it, Modifier.padding(BiliScriptTheme.pageGutter), color = BiliScriptTheme.colors.danger)
                     }
-                    subtitleActions?.invoke()
+                    homeActions?.invoke()
                     if (flow.loading) {
                         TextButton(onClick = flow::cancel) { Text(if (flow.progress == null) "取消读取" else "停止转写") }
                     } else if (onTranscribe != null) {

@@ -296,6 +296,12 @@ private fun Workspace(
             notes?.failed == true -> BiliStatusDot("无法保存本轨记录，请检查本机存储。", tone = BiliStatusTone.WARN)
         }
         val idle = !chat.generating && !switching && !exporting
+        val notice = LocalReaderNotice.current
+        val shareText = share?.let { action ->
+            { text: String ->
+                if (runCatching { action(text) }.isFailure) notice("无法调起系统分享，请稍后重试。")
+            }
+        }
         translation.Status(idle)
         val selectTrack: (String) -> Unit = { code -> scope.launch { switch(code) } }
         VideoReader(
@@ -333,7 +339,7 @@ private fun Workspace(
                     },
                     onCopySubtitle = { copy(it.text) },
                     onCopyTimestampUrl = { copy(it.timestampUrl(video)) },
-                    onShare = share?.let { action -> { quote -> action(quote.share(video)) } },
+                    onShare = shareText?.let { action -> { quote -> action(quote.share(video)) } },
                     quoteCard = { rememberQuoteCardAction(video, display, it, video.uploadDate) }
                 )
             },
@@ -356,7 +362,7 @@ private fun Workspace(
                     onModels = onModels,
                     enabled = !switching && !exporting,
                     canExport = !chat.generating,
-                    onShare = share?.let { action -> { action(video.summaryText(display)) } },
+                    onShare = shareText?.let { action -> { action(video.summaryText(display)) } },
                     onExport = export?.let { { exporting = true } }
                 )
             },

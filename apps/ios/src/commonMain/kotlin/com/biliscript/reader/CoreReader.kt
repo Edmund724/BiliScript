@@ -367,10 +367,7 @@ internal class CoreReader(
 
     suspend fun transcribeWithPreview(
         snapshot: RecognitionSnapshot, chunks: TranscriptionChunks?, notify: (TranscriptionFrame) -> Unit
-    ): Video? = recognize(snapshot, chunks, null, {
-        val attempt = TranscriptionAttempt(clipKey, previewLink)
-        { data -> attempt.frame(data)?.let(notify) }
-    }) { result, fields ->
+    ): Video? = recognize(snapshot, chunks, null, notify) { result, fields ->
         applyTranscription(fields).also { transcription = result }
     }
 
@@ -378,7 +375,7 @@ internal class CoreReader(
         video: ChatVideoRequest, snapshot: RecognitionSnapshot, chunks: TranscriptionChunks
     ): String? {
         check(video.transcribe && runtime == null)
-        return recognize(snapshot, chunks, video, { {} }) { result, fields ->
+        return recognize(snapshot, chunks, video, null) { result, fields ->
             transcriptionTrack(fields)
             result
         }
@@ -386,7 +383,7 @@ internal class CoreReader(
 
     private suspend fun <T> recognize(
         snapshot: RecognitionSnapshot, chunks: TranscriptionChunks?, video: ChatVideoRequest?,
-        listener: () -> ((JsonObject) -> Unit), consume: suspend (String, JsonObject) -> T
+        notify: ((TranscriptionFrame) -> Unit)?, consume: suspend (String, JsonObject) -> T
     ): T? {
         if (video?.stop?.isCompleted == true) return null
         val generation = Generation(
@@ -397,7 +394,12 @@ internal class CoreReader(
         val cancellation = video?.let { timers.launch { if (it.stop.await()) generation.stop.complete(true) } }
         return try {
             onWorker {
-                progress = listener()
+                val attempt = notify?.let { TranscriptionAttempt(clipKey, previewLink) }
+                progress = if (notify != null && attempt != null) {
+                    { data -> attempt.frame(data)?.let(notify) }
+                } else {
+                    {}
+                }
                 storage.resumeChunks(video?.key ?: clipKey, chunks)
                 val result = evaluate(buildJsonObject {
                     put("recognition", snapshot.workerConfig())

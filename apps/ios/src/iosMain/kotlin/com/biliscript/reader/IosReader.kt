@@ -73,21 +73,28 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         SideEffect {
             if (controller.overrideUserInterfaceStyle != interfaceStyle) controller.overrideUserInterfaceStyle = interfaceStyle
         }
+        val scope = rememberCoroutineScope()
+        val notices = remember { SnackbarHostState() }
+        fun showNotice(message: String) {
+            scope.launch { notices.showSnackbar(message) }
+        }
         var sharing by remember { mutableStateOf(false) }
         fun present(item: Any, cleanup: () -> Unit = {}) {
             check(!sharing && controller.presentedViewController == null && controller.view.window != null)
             val sheet = UIActivityViewController(listOf(item), applicationActivities = null)
             sheet.popoverPresentationController?.sourceView = controller.view
-            sheet.completionWithItemsHandler = { _, completed, _, _ ->
+            sheet.completionWithItemsHandler = { _, completed, _, error ->
                 cleanup()
                 sharing = false
                 if (completed && sharedLink != null) entry.finishShare()
+                else if (error != null) showNotice("无法完成系统分享，请稍后重试。")
             }
             sharing = true
             controller.presentViewController(sheet, animated = true, completion = null)
         }
         val share: (String) -> Unit = { text ->
-            if (!sharing && controller.presentedViewController == null && controller.view.window != null) present(text)
+            require(text.isNotBlank())
+            present(text)
         }
         fun deliver(url: NSURL, cleanup: () -> Unit, save: Boolean) {
             if (!save) return present(url, cleanup)
@@ -107,13 +114,11 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val sendAnki: suspend (ReaderFile, AnkiAction) -> Unit = { file, action ->
             writeDocument(file, action == AnkiAction.SAVE)
         }
-        val scope = rememberCoroutineScope()
         val account = remember(archive) { archive?.let { AppleBiliAccount() } }
-        val notices = remember { SnackbarHostState() }
         val flow = remember(account) {
             VideoFlow(entry, archive, scope, account, copySummary = { text ->
                 UIPasteboard.generalPasteboard.string = text
-                scope.launch { notices.showSnackbar("已复制字幕和总结要求") }
+                showNotice("已复制字幕和总结要求")
             }, share = share)
         }
         val offline = remember { "-OfflineSample" in NSProcessInfo.processInfo.arguments }
@@ -165,9 +170,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val subtitles = remember(entry, archive, revision) {
             if (archive == null) SubtitlePreferences() else appleSubtitlePreferences(entry.models(false).readModels())
         }
-        AppleWindow(entry, mainApp = archive != null, choices, subtitles, ::writeCard, notice = { message ->
-            scope.launch { notices.showSnackbar(message) }
-        }) {
+        AppleWindow(entry, mainApp = archive != null, choices, subtitles, ::writeCard, notice = ::showNotice) {
             val session = flow.session
             val page = session?.page
             val readerState = key(session) { rememberSaveableStateHolder() }
