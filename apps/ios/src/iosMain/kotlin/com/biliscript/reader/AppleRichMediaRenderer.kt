@@ -3,35 +3,31 @@
 package com.biliscript.reader
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.DialogProperties
 import com.biliscript.mobile.richmedia.LatexRichMediaRenderer
 import com.biliscript.mobile.richmedia.RichMediaBlockSpec
-import com.biliscript.mobile.richmedia.RichMediaKind
+import com.biliscript.mobile.richmedia.RichMediaRenderer
 import com.biliscript.mobile.richmedia.RichMediaRenderState
 import com.biliscript.mobile.richmedia.RichMediaThemeSnapshot
 import com.biliscript.mobile.richmedia.renderPayload
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.jetbrains.skia.Image
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSError
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
+import platform.UIKit.UIApplicationDidReceiveMemoryWarningNotification
 import platform.UIKit.UIImage
 import platform.UIKit.UIImagePNGRepresentation
 import platform.WebKit.*
@@ -41,42 +37,41 @@ import platform.posix.memcpy
 private const val MAX_WIDTH = 2400
 private const val MAX_HEIGHT = 4096
 
-internal object AppleRichMediaRenderer : LatexRichMediaRenderer() {
+@Composable
+internal fun rememberAppleRichMediaRenderer(mainApp: Boolean): RichMediaRenderer {
+    val renderer = remember(mainApp) { AppleRichMediaRenderer((if (mainApp) 20L else 4L) * 1024 * 1024) }
+    DisposableEffect(renderer) {
+        val center = NSNotificationCenter.defaultCenter
+        val observer = center.addObserverForName(
+            UIApplicationDidReceiveMemoryWarningNotification, null, NSOperationQueue.mainQueue
+        ) { renderer.snapshots.clear() }
+        onDispose {
+            center.removeObserver(observer)
+            renderer.snapshots.clear()
+        }
+    }
+    return renderer
+}
+
+private class AppleRichMediaRenderer(budget: Long) : LatexRichMediaRenderer() {
     override val fullscreenProperties = DialogProperties(usePlatformDefaultWidth = false)
-    private val captures = Mutex()
+    val snapshots = AppleSnapshotCache(budget) { spec, widthPx, scale, theme ->
+        val width = widthPx.coerceIn(120, MAX_WIDTH)
+        withTimeoutOrNull(12_000L) {
+            val rules = networkBlocker.await() ?: return@withTimeoutOrNull null
+            SnapshotPage(width / scale, rules).capture(spec.renderPayload(width, theme))
+        }
+    }
 
     @Composable
     override fun snapshot(
         spec: RichMediaBlockSpec,
         widthPx: Int,
         theme: RichMediaThemeSnapshot
-    ): RichMediaRenderState {
-        if (!spec.closed || spec.kind == RichMediaKind.MATH || spec.source.isBlank()) return RichMediaRenderState.Failed
-        val width = widthPx.coerceIn(120, MAX_WIDTH)
-        val scale = LocalDensity.current.density.toDouble()
-        var state by remember(spec, width, scale, theme) {
-            mutableStateOf<RichMediaRenderState>(RichMediaRenderState.Loading)
-        }
-        LaunchedEffect(spec, width, scale, theme) {
-            val bitmap = try {
-                captures.withLock {
-                    withTimeoutOrNull(12_000L) {
-                        val rules = networkBlocker.await() ?: return@withTimeoutOrNull null
-                        SnapshotPage(width / scale, rules).capture(spec.renderPayload(width, theme))
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            state = bitmap?.let(RichMediaRenderState::Ready) ?: RichMediaRenderState.Failed
-        }
-        return state
-    }
+    ): RichMediaRenderState = snapshots.snapshot(spec, widthPx, theme)
 }
 
-// 只复用静态资源和固定阻断规则。每个图形都使用新页面及独立的非持久数据存储。
+// 每次捕获都使用新页面及独立的非持久数据存储。
 private val networkBlocker by lazy {
     val result = CompletableDeferred<WKContentRuleList?>()
     val store = WKContentRuleListStore.defaultStore()

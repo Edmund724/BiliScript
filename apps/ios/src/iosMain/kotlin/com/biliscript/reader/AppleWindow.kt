@@ -76,7 +76,7 @@ internal fun AppleWindow(
         LocalDictation provides if (!mainApp) null else { chat, speech -> entry.rememberDictation(chat, speech) },
         LocalVisualPreferences provides rememberAppleVisualPreferences(),
         LocalPillEffects provides ApplePillEffects,
-        LocalRichMediaRenderer provides AppleRichMediaRenderer,
+        LocalRichMediaRenderer provides rememberAppleRichMediaRenderer(mainApp),
         LocalWidgetReader provides rememberWidgetReader(::appleConfiguration),
         LocalInputPauseEffect provides { publish -> PublishBeforeDeactivation(publish) }
     ) {
