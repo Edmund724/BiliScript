@@ -51,7 +51,7 @@ private final class ModelStore: NSObject, SearchVault {
             search = nil
         }
         return SavedModels(items: loaded.items.map(\.model), selected: Int32(loaded.selected ?? -1),
-                           references: references, search: search)
+                           references: references, search: search, chatThinkingLevel: loaded.chatThinkingLevel)
     }
 
     private func draft(_ input: ModelInput) -> ModelProfile? {
@@ -96,6 +96,17 @@ private final class ModelStore: NSObject, SearchVault {
         let index = Int(position)
         guard var next = loaded, next.items.indices.contains(index), next.items[index].available else { return false }
         next.selected = index
+        return commit(next)
+    }
+
+    func selectChatChoice(providerId: String, model: String, thinkingLevel: String?) -> Bool {
+        guard account == .chat, var next = loaded, !model.isEmpty,
+              let index = next.items.firstIndex(where: { $0.providerId == providerId }),
+              next.items[index].available,
+              (next.items[index].models ?? [next.items[index].name]).contains(model) else { return false }
+        next.selected = index
+        next.items[index].name = model
+        next.chatThinkingLevel = thinkingLevel
         return commit(next)
     }
 

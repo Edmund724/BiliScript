@@ -12,14 +12,30 @@ class ModelInput(
 )
 
 class SavedModels(
-    val items: List<ChatModel>, val selected: Int, val references: List<ChatModel>, val search: SearchSnapshot?
+    val items: List<ChatModel>, val selected: Int, val references: List<ChatModel>, val search: SearchSnapshot?,
+    val chatThinkingLevel: String?
 ) {
+    constructor(items: List<ChatModel>, selected: Int, references: List<ChatModel>, search: SearchSnapshot?) :
+        this(items, selected, references, search, null)
+
     constructor(items: List<ChatModel>, selected: Int, references: List<ChatModel> = emptyList()) :
         this(items, selected, references, null)
 
     internal val current = items.getOrNull(selected)?.takeIf {
         it.enabled && it.name in it.models && (!it.requiresKey || it.apiKey.isNotBlank())
-    }?.let { if (search == null) it else it.withSearch(search) }
+    }?.withPreferences(search ?: SearchSnapshot.off, chatThinkingLevel, buildJsonArray {
+        items.forEach { provider ->
+            // 菜单只需要知道密钥是否存在，不能以其他模型的凭据引用发起请求。
+            add(JsonObject(provider.workerProvider() + ("apiKey" to JsonPrimitive(if (provider.apiKey.isEmpty()) "" else "present"))))
+        }
+    })
+
+    // 切换默认模型或思考档位只影响下次提问。撤销原授权后，不得让旧请求继续调用服务。
+    internal fun permits(previous: ChatModel): Boolean {
+        val row = items.singleOrNull { it.providerId == previous.providerId } ?: return false
+        return row.enabled && previous.name in row.models && (!row.requiresKey || row.apiKey.isNotBlank()) &&
+            previous.sameAuthority(row) && previous.search.matches(search ?: SearchSnapshot.off)
+    }
 }
 
 interface ModelVault {
@@ -27,6 +43,7 @@ interface ModelVault {
     fun previewModel(input: ModelInput): ChatModel?
     fun saveModel(input: ModelInput): Boolean
     fun selectModel(position: Int): Boolean
+    fun selectChatChoice(providerId: String, model: String, thinkingLevel: String?): Boolean
     fun removeModel(position: Int): Boolean
 }
 
