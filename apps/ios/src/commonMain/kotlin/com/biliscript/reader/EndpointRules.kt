@@ -2,6 +2,8 @@ package com.biliscript.reader
 
 import kotlinx.serialization.json.*
 
+internal class NativeRequest(val url: String, val headers: Map<String, String>)
+
 internal enum class ModelRequest { GENERATE, LIST, TRANSCRIBE }
 
 private val publicHeaders = setOf("accept", "accept-language", "cache-control", "pragma", "range")
@@ -11,7 +13,7 @@ private val geminiId = Regex("[A-Za-z0-9_.+~-]+")
 
 internal fun String.validHeader() = isNotEmpty() && none { it.isISOControl() }
 
-private fun JsonObject.forward(allowed: Set<String>): MutableMap<String, String> {
+internal fun JsonObject.forward(allowed: Set<String>): MutableMap<String, String> {
     val fields = mutableMapOf<String, String>()
     for ((name, value) in this) {
         val field = name.lowercase()
