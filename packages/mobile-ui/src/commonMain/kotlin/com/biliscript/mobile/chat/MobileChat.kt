@@ -140,7 +140,7 @@ internal fun MobileChat(
     }
     var sources by remember { mutableStateOf<List<ChatSearchSourceItem>?>(null) }
     sources?.let { ChatSourcesSheet(it, openUrl) { sources = null } }
-    var selecting by remember { mutableStateOf<Int?>(null) }
+    val selection = remember { ChatSelection() }
     val editor = rememberBoundTextFieldState(draft) {
         voice?.clearNotices()
         onDraft(it)
@@ -151,7 +151,7 @@ internal fun MobileChat(
     )
     fun start(action: () -> Unit) {
         if (disabled) return
-        selecting = null
+        selection.exit()
         follow.resume()
         action()
     }
@@ -159,7 +159,7 @@ internal fun MobileChat(
     val hasPayload = draft.isNotBlank() || quote != null || hasAttachments
     val showFollowUps = activeQueue != null && hasPayload
     val submit = rememberChatSubmit(editor, draft, hasPayload, composerEnabled) { steer ->
-        selecting = null
+        selection.exit()
         follow.resume()
         if (steer == null) onSubmit(draft) else activeQueue?.submit(steer)
     }
@@ -174,7 +174,9 @@ internal fun MobileChat(
         }
     }
 
-    Column(modifier.fillMaxSize().testTag("reader_chat_panel")) {
+    Column(
+        modifier.fillMaxSize().testTag("reader_chat_panel").then(selection.dismissOnOutsideTap())
+    ) {
         if (video != null) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = BiliScriptTouchMin).padding(horizontal = BiliScriptTheme.pageGutter),
@@ -267,10 +269,10 @@ internal fun MobileChat(
                         isReading = activeSpeechId == id,
                         onToggleRead = onRead?.let { read -> { read(id, speechTextFromMarkdown(turn.answer)) } },
                         onReadSelection = onRead?.let { read -> { text -> read(id, text) } },
-                        selectionActive = selecting == i,
-                        onEnterSelection = { selecting = i },
-                        onExitSelection = { if (selecting == i) selecting = null },
-                        onSelectionBoundsChanged = {},
+                        selectionActive = selection.id == id,
+                        onEnterSelection = { selection.enter(id) },
+                        onExitSelection = { selection.exit(id) },
+                        onSelectionBoundsChanged = { selection.update(id, it) },
                         isVideoContext = video != null,
                         diagramSeekLimit = null,
                         autoReadMenu = autoReadMenu,
