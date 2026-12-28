@@ -41,7 +41,7 @@ internal class LibraryActions(
     val onDelete: (clipKey: String) -> Unit
 )
 
-internal fun List<ShelfItem>.shelfEntries(group: ShelfGroup, keyword: String): List<ShelfItem> {
+internal fun List<ShelfItem>.shelfEntries(group: ShelfGroup, keyword: String, matchingOverviewKeys: Set<String>): List<ShelfItem> {
     val query = keyword.trim()
     return filter { item ->
         val included = when (group) {
@@ -49,7 +49,8 @@ internal fun List<ShelfItem>.shelfEntries(group: ShelfGroup, keyword: String): L
             ShelfGroup.FAVORITES -> item.favorite
         }
         included && (query.isEmpty() || item.title.contains(query, true) ||
-            item.author.contains(query, true) || item.excerpt.contains(query, true))
+            item.author.contains(query, true) || item.input.contains(query, true) ||
+            item.excerpt.contains(query, true) || item.clipKey in matchingOverviewKeys)
     }
 }
 

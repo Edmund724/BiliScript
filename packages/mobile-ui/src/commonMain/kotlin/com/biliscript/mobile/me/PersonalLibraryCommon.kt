@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -185,7 +186,7 @@ internal fun MeLibraryGrid(
             val bottomPadding = LocalBottomOverlayPadding.current + BiliScriptSpacing.group
             val contentHeight = (maxHeight - topPadding - bottomPadding).coerceAtLeast(0.dp)
             BiliLazyVerticalGrid(
-                minCellWidth = 320.dp,
+                columns = GridCells.Adaptive(320.dp),
                 state = gridState,
                 modifier = Modifier.fillMaxSize().testTag(listTestTag),
                 contentPadding = PaddingValues(

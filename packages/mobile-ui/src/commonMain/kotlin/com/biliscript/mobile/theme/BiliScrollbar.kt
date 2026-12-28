@@ -82,19 +82,20 @@ internal fun BiliLazyColumn(
 
 @Composable
 internal fun BiliLazyVerticalGrid(
-    minCellWidth: Dp,
+    columns: GridCells,
     state: LazyGridState,
     modifier: Modifier,
     contentPadding: PaddingValues,
+    rowSpacing: Dp = BiliScriptSpacing.item,
     content: LazyGridScope.() -> Unit
 ) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minCellWidth),
+        columns = columns,
         modifier = modifier.biliScrollbar(state),
         state = state,
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item),
+        verticalArrangement = Arrangement.spacedBy(rowSpacing),
         content = content
     )
 }
