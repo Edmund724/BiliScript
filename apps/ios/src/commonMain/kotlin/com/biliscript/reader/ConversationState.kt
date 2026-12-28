@@ -54,7 +54,8 @@ internal abstract class ConversationState(
     var compacting by mutableStateOf(false)
         private set
     open val generating get() = busy || compacting
-    private var reply: Job? = null
+    var reply: Job? = null
+        private set
     private var stopping = false
     var queue = ConversationQueue()
         private set

@@ -32,6 +32,8 @@ internal class TranslationState(
     val display get() = if (shown) translated ?: track else track
     var running by mutableStateOf(false)
         private set
+    var job: Job? = null
+        private set
     private var completed by mutableIntStateOf(0)
     private var error by mutableStateOf<String?>(null)
 
@@ -96,7 +98,7 @@ internal class TranslationState(
         stopped = false
         running = true
         completed = 0
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val updates = Channel<Int>(Channel.CONFLATED)
             val stream = launch { for (count in updates) completed = count.coerceAtMost(track.cues.size) }
             try {
@@ -121,6 +123,12 @@ internal class TranslationState(
         }
     }
 
+    fun stop() {
+        if (!running) return
+        stopped = true
+        reader.stop()
+    }
+
     @Composable
     fun Switch(enabled: Boolean) {
         if (reader.translationProfile == null || targets == null || running) return
@@ -137,7 +145,7 @@ internal class TranslationState(
             verticalAlignment = Alignment.CenterVertically) {
             if (running) {
                 Text("正在翻译 $completed / " + track.cues.size, Modifier.weight(1f), color = BiliScriptTheme.colors.textSecondary)
-                TextButton(onClick = { stopped = true; reader.stop() }, modifier = Modifier.testTag("stop-translation")) { Text("停止") }
+                TextButton(onClick = ::stop, modifier = Modifier.testTag("stop-translation")) { Text("停止") }
             } else {
                 Text(error.orEmpty(), Modifier.weight(1f), color = BiliScriptTheme.colors.danger)
                 TextButton(enabled = enabled, onClick = {

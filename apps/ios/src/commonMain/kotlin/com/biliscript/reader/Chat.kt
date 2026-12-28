@@ -34,6 +34,8 @@ internal class ChatState(
         private set
     var summarizing by mutableStateOf(false)
         private set
+    var summaryJob: Job? = null
+        private set
     var summaryError by mutableStateOf<String?>(null)
         private set
     val translation = TranslationState(reader, scope, track)
@@ -50,7 +52,7 @@ internal class ChatState(
         }
         summarizing = true
         summaryError = null
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        summaryJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var outcome = TaskOutcome.CANCELLED
             val updates = Channel<OverviewFrame>(Channel.UNLIMITED)
             val receiver = launch { for (event in updates) stream.appendOverview(event) }

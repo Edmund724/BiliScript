@@ -156,7 +156,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
             onDispose { notifications.removeObserver(observer) }
         }
-        val pageActive = !settings && !login && modelPurpose == null && !sharing
+        val pageActive = !settings && !login && modelPurpose == null && !sharing && !flow.switch.confirming
         val navigation = rememberAppleNavigation(
             entry, archive, flow, general, sharedLink, ready = !onboarding && pageActive
         ) { notices.showSnackbar(it) }
@@ -268,9 +268,10 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     })
                 }
             }
-            // 朗读授权位于所有页面上方，只提供主题，不能覆盖下面的窗口画布。
+            // 窗口级确认只提供主题，不覆盖下面的页面画布。
             BoxWithConstraints {
                 MobileTheme(appearance.mode, appearance.palette, maxWidth, appearance.scale.percent) {
+                    flow.switch.Dialog()
                     AppleSpeechDialogs()
                 }
             }
