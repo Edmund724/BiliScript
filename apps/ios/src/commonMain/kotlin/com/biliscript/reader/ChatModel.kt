@@ -13,7 +13,7 @@ class ChatModel(
             listOfNotNull(name.takeIf { it.isNotBlank() }), true, true)
 
     internal val translationProfile = TranslationProfile()
-    internal val modelsUrl get() = baseUrl.removeSuffix("/v1") + "/v1/models"
+    internal val modelsUrl get() = modelListUrl()
     internal val credentialRef = if (apiKey.isEmpty()) "" else Uuid.random().toString()
 
     internal fun matches(current: ChatModel?) =
