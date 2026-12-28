@@ -49,7 +49,9 @@ internal data class MobileChatTurn(
     override val processElapsedMs: Long? = null,
     val quote: ChatQuoteAttachment? = null,
     val notice: String? = null,
-    val processStartedAtMs: Long? = null
+    val processStartedAtMs: Long? = null,
+    val images: List<ChatImageAttachment> = emptyList(),
+    val attachments: List<ChatTextAttachment> = emptyList()
 ) : ChatReply, ChatProgress {
     override val content get() = answer
     override val partialText get() = answer

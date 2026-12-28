@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.model.ChatTextAttachment
+import com.biliscript.android.model.readChatTextAttachment
 import com.biliscript.android.model.TextAttachmentLimits
 import com.biliscript.android.store.ReaderStore
 import java.util.Locale
@@ -44,7 +45,7 @@ internal class TextAttachmentLoader(
             .put(Base64.encodeToString(rawBytes, Base64.NO_WRAP)).put(existingCount)
         val result = JSONObject(host.dispatch("readTextAttachment", args))
         if (result.has("error")) error(result.getString("error"))
-        return checkNotNull(ChatTextAttachment.fromJson(result.put("id", "txt-${UUID.randomUUID()}"))) {
+        return checkNotNull(readChatTextAttachment(result.put("id", "txt-${UUID.randomUUID()}"))) {
             "附件数据不完整，请重新选择文件。"
         }
     }
