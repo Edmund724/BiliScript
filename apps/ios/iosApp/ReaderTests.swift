@@ -623,6 +623,19 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    private func dismissKeyboardTutorial() {
+        // 新建模拟器第一次输入英文时，键盘的滑行输入提示会截获应用的点击。
+        let hint = app.staticTexts.matching(NSPredicate(
+            format: "label BEGINSWITH %@", "Speed up your typing by sliding your finger"
+        )).firstMatch
+        guard hint.exists else { return }
+        let next = app.buttons.matching(NSPredicate(format: "label == %@", "Continue")).firstMatch
+        XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        next.tap()
+        XCTAssertTrue(hint.waitForNonExistence(timeout: 8))
+    }
+
+    @MainActor
     func testOfflineGeneralChatKeepsItsAnswerAndDraftAcrossTabs() {
         app.launchArguments = ["-OfflineSample", "-GeneralChat"]
         app.launch()
@@ -630,6 +643,8 @@ final class ReaderTests: XCTestCase {
         let input = element("question")
         input.tap()
         input.typeText("first question")
+        dismissKeyboardTutorial()
+        XCTAssertEqual(input.value as? String, "first question")
         element("send").tap()
         let answer = element("answer-0")
         let finished = XCTNSPredicateExpectation(
