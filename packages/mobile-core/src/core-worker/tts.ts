@@ -88,7 +88,7 @@ export async function prepareSpeech(storage: StoragePort, text: string) {
   const saved = await load(storage);
   const p = saved.providers.find(row => row.id === saved.activeId);
   return { id: saved.activeId, rate: saved.rate, volume: saved.volume, voice: saved.voice,
-    chunks: p ? splitTtsText(text, p.kind) : [] };
+    chunks: p ? splitTtsText(text, p.kind, { normalizeNumbers: p.normalizeNumbers === true }) : [] };
 }
 
 async function synthesize(http: HttpStreamPort, provider: TtsProvider, key: string, text: string) {
@@ -140,7 +140,8 @@ export async function previewSpeechDraft(
     name: typeof raw.name === "string" ? raw.name.trim() : "",
     baseUrl: typeof raw.baseUrl === "string" ? raw.baseUrl.trim() : "",
     model: typeof raw.model === "string" ? raw.model.trim() : "",
-    voice: typeof raw.voice === "string" ? raw.voice.trim() : ""
+    voice: typeof raw.voice === "string" ? raw.voice.trim() : "",
+    ...(raw.normalizeNumbers === true ? { normalizeNumbers: true } : {})
   };
   try {
     validateTtsProvider(provider);

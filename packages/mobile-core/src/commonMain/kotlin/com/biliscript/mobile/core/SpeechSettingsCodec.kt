@@ -63,7 +63,8 @@ internal fun decodeSpeechProvider(
         voice = speechVoiceLabel(preset, row.optRawString("voice").orEmpty()),
         quota = preset.optRawString("quota").orEmpty(),
         hasKey = row.optBooleanOrFalse("hasKey"),
-        uploadNotice = uploadNotice
+        uploadNotice = uploadNotice,
+        normalizeNumbers = row.optBooleanOrFalse("normalizeNumbers")
     )
 }
 
@@ -127,7 +128,8 @@ internal fun decodeSpeechForm(row: JsonObject): SpeechForm = SpeechForm(
     name = row.optRawString("name").orEmpty(),
     baseUrl = row.optRawString("baseUrl").orEmpty(),
     model = row.optRawString("model").orEmpty(),
-    voice = row.optRawString("voice").orEmpty()
+    voice = row.optRawString("voice").orEmpty(),
+    normalizeNumbers = row.optBooleanOrFalse("normalizeNumbers")
 )
 
 internal fun encodeSpeechProviderJson(
@@ -141,6 +143,7 @@ internal fun encodeSpeechProviderJson(
     put("baseUrl", form.baseUrl)
     put("model", form.model)
     put("voice", form.voice)
+    if (form.normalizeNumbers) put("normalizeNumbers", true)
 }
 
 internal fun encodeSpeechProviderDraftEdit(
@@ -172,4 +175,5 @@ internal fun encodeSpeechPreviewProvider(
         if (kind != "openai") preset.optRawString("model").orEmpty() else form.model
     )
     put("voice", form.voice)
+    if (form.normalizeNumbers) put("normalizeNumbers", true)
 }

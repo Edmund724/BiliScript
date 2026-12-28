@@ -16,15 +16,30 @@ private val BARE_TIMESTAMP_REGEX = Regex(
 private val CITATION_MARKER_REGEX = Regex("""\[\d+]""")
 private val THINK_BLOCK_REGEX = Regex("""<think>[\s\S]*?</think>""", RegexOption.IGNORE_CASE)
 private val FENCED_CODE_REGEX = Regex("""```[\s\S]*?(?:```|$)""")
+private val TILDE_CODE_REGEX = Regex("""~~~[\s\S]*?(?:~~~|$)""")
+private val BARE_URL_REGEX = Regex("""(?:https?://|www\.)[^\s<>"'\]）】]+""", RegexOption.IGNORE_CASE)
+private val TRAILING_PUNCT_REGEX = Regex("""[.,;:!?，。！？；：]+$""")
+private val REPEATED_PUNCT_REGEX = Regex("""([，,；;：:、！？!?。])\1+""")
+private val MIXED_STOP_REGEX = Regex("""[，,]\s*。|。\s*[，,]""")
 
 internal fun speechTextFromMarkdown(markdown: String): String {
     if (markdown.isBlank()) return ""
     var text = markdown.replace("\r\n", "\n").replace("\r", "\n")
     text = THINK_BLOCK_REGEX.replace(text, "")
     text = FENCED_CODE_REGEX.replace(text, "\n代码块，已跳过。\n")
+    text = TILDE_CODE_REGEX.replace(text, "\n代码块，已跳过。\n")
     text = stripMarkdownToPlainText(text)
+    text = BARE_URL_REGEX.replace(text) { match ->
+        TRAILING_PUNCT_REGEX.find(match.value)?.value.orEmpty()
+    }
     text = CITATION_MARKER_REGEX.replace(text, "")
     text = stripSpeechTimestamps(text)
+    text = text
+        .replace(Regex("…{2,}"), "…")
+        .replace(Regex("""\.{3,}"""), "…")
+        .replace(REPEATED_PUNCT_REGEX, "$1")
+        .replace(MIXED_STOP_REGEX, "。")
+        .replace(Regex(" +([，。！？；：,.!?;:])"), "$1")
     return text
         .replace(Regex("[ \\t]+"), " ")
         .replace(Regex(" *\\n *"), "\n")

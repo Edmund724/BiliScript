@@ -3,7 +3,7 @@ import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { TTS_PRESETS, type TtsProvider } from "@biliscript/core/shared/tts";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
-import { previewSpeechDraft, speechSettings, synthesizeSpeech } from "../../packages/mobile-core/src/core-worker/tts";
+import { prepareSpeech, previewSpeechDraft, speechSettings, synthesizeSpeech } from "../../packages/mobile-core/src/core-worker/tts";
 
 const wav = new TextEncoder().encode("RIFF0000WAVEfmt ");
 const geminiReply = JSON.stringify({
@@ -162,5 +162,20 @@ describe("Android 朗读凭据来源", () => {
     const gemini = { ...TTS_PRESETS.find(p => p.kind === "gemini")!, id: "" };
     expect(await speechSettings(app.storage, { provider: gemini, apiKey: "" }))
       .toEqual({ error: "缺少可用凭据，请填写朗读平台的 API Key。" });
+  });
+
+  it("prepareSpeech 默认仅执行结构清洗，开启 normalizeNumbers 后执行数字口语化", async () => {
+    const app = worker();
+    const gemini = { ...TTS_PRESETS.find(p => p.kind === "gemini")!, id: "" };
+    const row = await addSpeech(app.storage, gemini, "direct-key");
+    const sample = "## **2026年** 12.5% 01:23 https://example.com [laughter]";
+    const offResult = await prepareSpeech(app.storage, sample);
+    expect(offResult.chunks).toEqual(["2026年 12.5% [laughter]"]);
+
+    const enabled = { ...gemini, id: row.id, normalizeNumbers: true };
+    const updated = speechState(await speechSettings(app.storage, { provider: enabled }));
+    expect(updated.providers[0]?.normalizeNumbers).toBe(true);
+    const onResult = await prepareSpeech(app.storage, sample);
+    expect(onResult.chunks).toEqual(["二零二六年 百分之十二点五 [laughter]"]);
   });
 });

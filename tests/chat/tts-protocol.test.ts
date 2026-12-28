@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { BAILIAN_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import {
-  TTS_PRESETS, buildTtsRequest, decodeTtsAudio, normalizeTtsSettings, resolveTtsCredential, resolveTtsUrl,
-  splitTtsText, type TtsCredentialSource, type TtsKind, type TtsProvider
+  TTS_PRESETS, buildTtsRequest, cleanTtsText, decodeTtsAudio, normalizeTtsSettings, normalizeTtsText,
+  resolveTtsCredential, resolveTtsUrl, splitTtsText, type TtsCredentialSource, type TtsKind, type TtsProvider
 } from "@biliscript/core/shared/tts";
 
 function provider(kind: TtsKind): TtsProvider {
@@ -71,6 +71,75 @@ describe("跨端语音合成协议", () => {
     const sentence = "测".repeat(216) + "。";
     const chunks = splitTtsText(sentence + "字".repeat(219) + "🎧", "gemini");
     expect(chunks).toEqual([sentence, "字".repeat(219), "🎧"]);
+  });
+
+  it("normalizeTtsSettings 兼容旧版配置并仅在显式开启时保留 normalizeNumbers", () => {
+    const legacy = normalizeTtsSettings({ providers: [provider("openai")], activeId: "sample" });
+    expect(legacy.providers[0]).not.toHaveProperty("normalizeNumbers");
+    const enabled = normalizeTtsSettings({
+      providers: [{ ...provider("openai"), normalizeNumbers: true }],
+      activeId: "sample"
+    });
+    expect(enabled.providers[0]?.normalizeNumbers).toBe(true);
+    const disabled = normalizeTtsSettings({
+      providers: [{ ...provider("openai"), normalizeNumbers: false }],
+      activeId: "sample"
+    });
+    expect(disabled.providers[0]).not.toHaveProperty("normalizeNumbers");
+    const invalid = normalizeTtsSettings({
+      providers: [{ ...provider("openai"), normalizeNumbers: "yes" }],
+      activeId: "sample"
+    });
+    expect(invalid.providers[0]).not.toHaveProperty("normalizeNumbers");
+  });
+});
+
+describe("朗读文本两层规范化管线", () => {
+  it("第一层去除 Markdown、时间戳、引用号，折叠代码块与裸链接，规整空白与连续标点", () => {
+    const input = [
+      "## 标题",
+      "",
+      "> 引用 **加粗** *斜体* ~~删除~~ `code` [官方文档](https://example.com/a_(b)) [12]",
+      "",
+      "[01:23] 行首时间戳 02:34:56 正文内容",
+      "",
+      "```ts",
+      "const secret = 1;",
+      "```",
+      "",
+      "详见 https://example.com/path?x=1&y=2 。。。   尾句！！！"
+    ].join("\n");
+    const cleaned = cleanTtsText(input);
+    expect(cleaned).toBe([
+      "标题",
+      "",
+      "引用 加粗 斜体 删除 code 官方文档",
+      "",
+      "行首时间戳 正文内容",
+      "",
+      "代码块，已跳过。",
+      "",
+      "详见。 尾句！"
+    ].join("\n"));
+    expect(cleanTtsText(cleaned)).toBe(cleaned);
+  });
+
+  it("第一层保留标识符下划线、比较符号与内联非语言标签，且不改写数字", () => {
+    const input = "[laughter] 2026年 12.5% 2345 2.5x 1080p mimo_default 温度 < 25 °C & 正常。";
+    expect(normalizeTtsText(input)).toBe(input);
+    expect(splitTtsText("**2026年** 12.5% https://example.com", "openai")).toEqual(["2026年 12.5%"]);
+  });
+
+  it("第二层按中文口语规范化年份、百分比、整数小数与常见倍率单位，并保留内联非语言标签", () => {
+    const input = "[laughter] 2026年增长12.5%，共2345人 [sigh]，倍速2.5x与2x，延迟100ms，体积10GB和500MB，画质1080p [gasp][cough]。";
+    const normalized = normalizeTtsText(input, { normalizeNumbers: true });
+    expect(normalized).toBe(
+      "[laughter] 二零二六年增长百分之十二点五，共二千三百四十五人 [sigh]，倍速二点五倍与二倍，延迟一百毫秒，体积十吉字节和五百兆字节，画质一零八零P [gasp][cough]。"
+    );
+    expect(normalizeTtsText("100010 1005 0.5 -5% 1,234 mimo-v2.5-tts 0xFF 2×3 2026-12-28", { normalizeNumbers: true }))
+      .toBe("十万零一十 一千零五 零点五 负百分之五 一千二百三十四 mimo-v2.5-tts 0xFF 二×三 2026-12-28");
+    expect(splitTtsText("## **2026年** 12.5% 2345 [laughter]", "openai", { normalizeNumbers: true }))
+      .toEqual(["二零二六年 百分之十二点五 二千三百四十五 [laughter]"]);
   });
 });
 

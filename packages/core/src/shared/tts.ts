@@ -11,6 +11,11 @@ export interface TtsProvider {
   baseUrl: string;
   model: string;
   voice: string;
+  normalizeNumbers?: boolean;
+}
+
+export interface TtsNormalizeOptions {
+  normalizeNumbers?: boolean;
 }
 
 export interface TtsSettings {
@@ -92,7 +97,8 @@ export function normalizeTtsSettings(raw: unknown): TtsSettings {
     if (!preset || !id || providers.some(x => x.id === id)) continue;
     providers.push({
       id, kind: preset.kind, name: clean(p.name), baseUrl: clean(p.baseUrl),
-      model: clean(p.model), voice: clean(p.voice)
+      model: clean(p.model), voice: clean(p.voice),
+      ...(p.normalizeNumbers === true ? { normalizeNumbers: true } : {})
     });
   }
   const rate = typeof input.rate === "number" && Number.isFinite(input.rate)
@@ -190,12 +196,227 @@ export function validateTtsProvider(p: TtsProvider): void {
   }
 }
 
-export function splitTtsText(text: string, kind: TtsKind): string[] {
+const TTS_TIMESTAMP_TOKEN = "\\b\\d{1,3}[:：]\\d{2}(?:[:：]\\d{2})?\\b";
+const TTS_RANGE_CONNECTOR = "\\s*(?:[-–—~～至到]|\\.{2,3}|…)\\s*";
+const TTS_TIME_ITEM = `(?:${TTS_TIMESTAMP_TOKEN}(?:${TTS_RANGE_CONNECTOR}${TTS_TIMESTAMP_TOKEN})?)`;
+const TTS_TIMESTAMP_PREFIX = "(?:(?:详见|参见|参考|见|时间戳[:：]?|at|see)\\s*)?";
+const TTS_BRACKETED_TIMESTAMP_RE = new RegExp(
+  `(?:[\\[【(（])\\s*${TTS_TIMESTAMP_PREFIX}${TTS_TIME_ITEM}\\s*(?:[\\]】)）])(?:\\s*[:：\\-–—~～]\\s*|\\s+)?`,
+  "giu"
+);
+const TTS_BARE_TIMESTAMP_RE = new RegExp(
+  `(?:^|(?<=[\\s\\p{P}\\p{S}]))${TTS_TIME_ITEM}(?:\\s*[:：\\-–—~～]\\s*|\\s+)?`,
+  "gu"
+);
+
+const TTS_NON_VERBAL_TAGS = new Set([
+  "laughter", "laugh", "chuckle", "giggle", "snicker",
+  "sigh", "gasp", "cough", "sniff", "yawn", "sob", "cry",
+  "whisper", "pause", "breath", "inhale", "exhale",
+  "groan", "grunt", "scream", "cheer", "applause", "music", "silence",
+  "clear-throat", "throat-clearing"
+]);
+const TTS_TAG_RE = /\[([a-z][a-z0-9_-]{0,31})\]/giu;
+const TTS_ZH_DIGITS = "零一二三四五六七八九";
+const TTS_ZH_SMALL_UNITS = ["", "十", "百", "千"];
+const TTS_ZH_BIG_UNITS = ["", "万", "亿", "兆"];
+const TTS_UNIT_SPEECH: ReadonlyArray<readonly [string, string, boolean]> = [
+  ["Gbps", "吉比特每秒", true],
+  ["Mbps", "兆比特每秒", true],
+  ["kbps", "千比特每秒", true],
+  ["GHz", "吉赫兹", true],
+  ["MHz", "兆赫兹", true],
+  ["kHz", "千赫兹", true],
+  ["fps", "帧每秒", true],
+  ["ms", "毫秒", true],
+  ["TB", "太字节", false],
+  ["GB", "吉字节", false],
+  ["MB", "兆字节", false],
+  ["KB", "千字节", false],
+  ["kB", "千字节", false],
+  ["Hz", "赫兹", true],
+  ["px", "像素", true],
+  ["dB", "分贝", false],
+  ["km", "千米", true],
+  ["cm", "厘米", true],
+  ["mm", "毫米", true],
+  ["kg", "千克", true]
+];
+const TTS_UNIT_RULES = TTS_UNIT_SPEECH.map(([unit, spoken, ci]) => ({
+  re: new RegExp(`(?<![a-zA-Z0-9_])(\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*${unit}(?![a-zA-Z0-9_])`, ci ? "giu" : "gu"),
+  spoken
+}));
+
+function withPreservedNonVerbalTags(text: string, transform: (value: string) => string): string {
+  const saved = new Map<string, string>();
+  const masked = text.replace(TTS_TAG_RE, (full, name: string) => {
+    if (!TTS_NON_VERBAL_TAGS.has(name.toLowerCase())) return full;
+    const id = saved.size.toString(16).replace(/\d/g, (d) => String.fromCharCode(103 + Number(d)));
+    const token = `\uE000${id}\uE001`;
+    saved.set(token, full);
+    return token;
+  });
+  const result = transform(masked);
+  if (!saved.size) return result;
+  return result.replace(/\uE000[a-p]+\uE001/g, (token) => saved.get(token) ?? "");
+}
+
+function readZhDigits(digits: string): string {
+  let out = "";
+  for (const ch of digits) {
+    const code = ch.charCodeAt(0) - 48;
+    out += code >= 0 && code <= 9 ? TTS_ZH_DIGITS[code] : ch;
+  }
+  return out;
+}
+
+function readZhSection(section: number): string {
+  let out = "";
+  let zero = false;
+  let value = section;
+  let unit = 0;
+  while (value > 0) {
+    const digit = value % 10;
+    if (digit === 0) {
+      if (out && !zero) {
+        out = "零" + out;
+        zero = true;
+      }
+    } else {
+      out = (TTS_ZH_DIGITS[digit] ?? "") + (TTS_ZH_SMALL_UNITS[unit] ?? "") + out;
+      zero = false;
+    }
+    value = Math.floor(value / 10);
+    unit += 1;
+  }
+  return out;
+}
+
+function readZhInteger(raw: string): string {
+  const digits = raw.replace(/,/g, "");
+  if (!digits || !/^\d+$/.test(digits)) return raw;
+  if (digits.length > 1 && digits.startsWith("0")) return readZhDigits(digits);
+  if (digits === "0") return "零";
+  if (digits.length > 16) return readZhDigits(digits);
+  const groups: number[] = [];
+  for (let end = digits.length; end > 0; end -= 4) {
+    groups.push(Number(digits.slice(Math.max(0, end - 4), end)));
+  }
+  let out = "";
+  let needZero = false;
+  for (let i = groups.length - 1; i >= 0; i -= 1) {
+    const group = groups[i] ?? 0;
+    if (group === 0) {
+      if (out) needZero = true;
+      continue;
+    }
+    const text = readZhSection(group);
+    if (needZero || (out && group < 1000 && !text.startsWith("零"))) {
+      out += "零";
+    }
+    out += text + (TTS_ZH_BIG_UNITS[i] ?? "");
+    needZero = false;
+  }
+  if (out.startsWith("一十")) return out.slice(1);
+  return out || "零";
+}
+
+function readZhDecimal(raw: string): string {
+  const negative = raw.startsWith("-") || raw.startsWith("−");
+  const unsigned = negative ? raw.slice(1) : raw;
+  const dot = unsigned.indexOf(".");
+  const prefix = negative ? "负" : "";
+  if (dot < 0) return prefix + readZhInteger(unsigned);
+  return `${prefix}${readZhInteger(unsigned.slice(0, dot))}点${readZhDigits(unsigned.slice(dot + 1))}`;
+}
+
+export function cleanTtsText(text: string): string {
+  if (!text) return "";
+  return withPreservedNonVerbalTags(text, (input) => {
+    let out = input.replace(/\r\n?/g, "\n");
+    out = out.replace(/<think>[\s\S]*?<\/think>/giu, "");
+    out = out.replace(/```[\s\S]*?(?:```|$)/gu, "\n代码块，已跳过。\n");
+    out = out.replace(/~~~[\s\S]*?(?:~~~|$)/gu, "\n代码块，已跳过。\n");
+    out = out.replace(/!\[([^\]]*)\]\((?:[^()\n]|\([^()\n]*\))+\)/gu, "$1");
+    out = out.replace(/\[([^\]]+)\]\((?:[^()\n]|\([^()\n]*\))+\)/gu, "$1");
+    out = out.replace(/(?:https?:\/\/|www\.)[^\s<>"'\]）】]+/giu, (match) => {
+      const trailing = match.match(/[.,;:!?，。！？；：]+$/u)?.[0] ?? "";
+      return trailing;
+    });
+    out = out.replace(/\[\d+\]/gu, "");
+    out = out.replace(/^#{1,6}[ \t]+/gmu, "");
+    out = out.replace(/^(?:>[ \t]?)+/gmu, "");
+    out = out.replace(/^[ \t]*(?:[-*_][ \t]*){3,}$/gmu, "");
+    out = out.replace(/^[ \t]*\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*$/gmu, "");
+    out = out.split("\n").map((line) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("|") && trimmed.endsWith("|") && trimmed.length > 2) {
+        return trimmed.slice(1, -1).split("|").map((cell) => cell.trim()).join(" ");
+      }
+      return line;
+    }).join("\n");
+    out = out.replace(/^[ \t]*[-*+][ \t]+/gmu, "");
+    out = out.replace(/\*\*\*([^*\n]+)\*\*\*/gu, "$1");
+    out = out.replace(/\*\*([^*\n]+)\*\*/gu, "$1");
+    out = out.replace(/__([^_\n]+)__/gu, "$1");
+    out = out.replace(/~~([^~\n]+)~~/gu, "$1");
+    out = out.replace(/(?<!\*)\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\*)/gu, "$1");
+    out = out.replace(/(?<![\p{L}\p{N}_])_(?!\s)([^_\n]+?)(?<!\s)_(?![\p{L}\p{N}_])/gu, "$1");
+    out = out.replace(/`([^`\n]+)`/gu, "$1");
+    out = out.replace(/`/gu, "");
+    out = out.replace(TTS_BRACKETED_TIMESTAMP_RE, "");
+    out = out.replace(TTS_BARE_TIMESTAMP_RE, "");
+    out = out.replace(/…{2,}/gu, "…");
+    out = out.replace(/\.{3,}/gu, "…");
+    out = out.replace(/([，,；;：:、！？!?。])\1+/gu, "$1");
+    out = out.replace(/[，,]\s*。|。\s*[，,]/gu, "。");
+    out = out.replace(/ +([，。！？；：,.!?;:])/gu, "$1");
+    out = out.replace(/[\u00a0\t ]+/gu, " ");
+    out = out.replace(/ *\n */gu, "\n");
+    out = out.replace(/\n{3,}/gu, "\n\n");
+    return out.trim();
+  });
+}
+
+export function normalizeTtsNumbers(text: string): string {
+  if (!text) return "";
+  return withPreservedNonVerbalTags(text, (input) => {
+    let out = input;
+    out = out.replace(/(?<![\d.])(\d{4})年/gu, (_m, year: string) => `${readZhDigits(year)}年`);
+    out = out.replace(/(?<![a-zA-Z0-9_])(-?\d+(?:,\d{3})*(?:\.\d+)?)\s*%/gu, (_m, raw: string) => {
+      const negative = raw.startsWith("-");
+      const unsigned = negative ? raw.slice(1) : raw;
+      return `${negative ? "负" : ""}百分之${readZhDecimal(unsigned)}`;
+    });
+    out = out.replace(/(?<![a-zA-Z0-9_])(\d+(?:\.\d+)?)\s*[xX×](?![a-zA-Z0-9_])/gu, (_m, raw: string) => {
+      return `${readZhDecimal(raw)}倍`;
+    });
+    out = out.replace(/(?<![a-zA-Z0-9_])(360|480|720|1080|1440|2160)[pP](?![a-zA-Z0-9_])/gu, (_m, res: string) => {
+      return `${readZhDigits(res)}P`;
+    });
+    for (const rule of TTS_UNIT_RULES) {
+      out = out.replace(rule.re, (_m, raw: string) => `${readZhDecimal(raw)}${rule.spoken}`);
+    }
+    out = out.replace(/(?<![a-zA-Z0-9_.-])(-?\d+(?:,\d{3})*(?:\.\d+)?)(?![a-zA-Z0-9_.-])/gu, (_m, raw: string) => {
+      return readZhDecimal(raw);
+    });
+    return out;
+  });
+}
+
+export function normalizeTtsText(text: string, options?: TtsNormalizeOptions): string {
+  const cleaned = cleanTtsText(text);
+  if (!cleaned) return "";
+  return options?.normalizeNumbers === true ? normalizeTtsNumbers(cleaned) : cleaned;
+}
+
+export function splitTtsText(text: string, kind: TtsKind, options?: TtsNormalizeOptions): string[] {
+  const cleaned = normalizeTtsText(text, options);
   const limit = kind === "gemini" ? 220 : 400;
   const chunks: string[] = [];
   let pending = "";
   let boundary = 0;
-  for (const char of text.trim()) {
+  for (const char of cleaned) {
     if (pending.length + char.length > limit) {
       const cut = boundary >= limit / 3 ? boundary : pending.length;
       const part = pending.slice(0, cut).trim();

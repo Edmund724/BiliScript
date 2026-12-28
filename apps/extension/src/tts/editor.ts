@@ -91,6 +91,15 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
               </div>
               <input id="ttsEditorKey" class="provider-editor-apikey" type="password" autocomplete="off" spellcheck="false" />
             </div>
+            <div class="provider-editor-field provider-editor-field-toggle" data-tts-field="normalizeNumbers">
+              <div class="biliscript-toggle-row">
+                <span class="biliscript-toggle-text">数字口语化规范</span>
+                <label class="biliscript-toggle-switch">
+                  <input id="ttsEditorNormalizeNumbers" class="biliscript-toggle-input" type="checkbox" aria-label="数字口语化规范" />
+                  <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+                </label>
+              </div>
+            </div>
             <p class="provider-editor-protocol-notes provider-editor-preset-note"></p>
             <div class="provider-editor-testrow">
               <button type="button" class="provider-editor-test" data-tts-editor-action="test">试听</button>
@@ -147,6 +156,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
   const voiceSelect = required<HTMLSelectElement>("#ttsEditorVoice");
   const customVoiceInput = required<HTMLInputElement>("#ttsEditorCustomVoice");
   const keyInput = required<HTMLInputElement>("#ttsEditorKey");
+  const normalizeNumbersInput = required<HTMLInputElement>("#ttsEditorNormalizeNumbers");
   const keyLink = required<HTMLAnchorElement>(".provider-editor-apikey-link");
   const presetNote = required<HTMLElement>(".provider-editor-preset-note");
   const testButton = required<HTMLButtonElement>(".provider-editor-test");
@@ -212,7 +222,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
 
   function applyKind(
     nextKind: TtsKind,
-    initial?: { name: string; baseUrl: string; model: string; voice: string }
+    initial?: { name: string; baseUrl: string; model: string; voice: string; normalizeNumbers?: boolean }
   ): void {
     const preset = presetOf(nextKind);
     presetKind = preset.kind;
@@ -237,6 +247,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     endpointInput.value = initial ? initial.baseUrl : preset.baseUrl;
     modelInput.value = initial ? initial.model : preset.model;
     customVoiceInput.value = voice;
+    normalizeNumbersInput.checked = initial ? initial.normalizeNumbers === true : preset.normalizeNumbers === true;
     setSelectOptions(voiceSelect, voicePairs(preset, voice), voice);
     presetNote.textContent = `${preset.quota}。试听和朗读会将文字发送到该平台。`;
     syncKeyPlaceholder();
@@ -246,7 +257,8 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     name: editing.name,
     baseUrl: editing.baseUrl,
     model: editing.model,
-    voice: editing.voice
+    voice: editing.voice,
+    ...(editing.normalizeNumbers === true ? { normalizeNumbers: true } : {})
   } : undefined);
 
   const readFormSnapshot = () => ({
@@ -255,6 +267,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     baseUrl: endpointInput.value.trim(),
     model: modelInput.value.trim(),
     voice: presetKind === "openai" ? customVoiceInput.value.trim() : voiceSelect.value,
+    normalizeNumbers: normalizeNumbersInput.checked,
     apiKey: keyInput.value.trim()
   });
 
@@ -268,6 +281,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       currentSnapshot.baseUrl !== baselineSnapshot.baseUrl ||
       currentSnapshot.model !== baselineSnapshot.model ||
       currentSnapshot.voice !== baselineSnapshot.voice ||
+      currentSnapshot.normalizeNumbers !== baselineSnapshot.normalizeNumbers ||
       currentSnapshot.apiKey !== baselineSnapshot.apiKey
     );
   }
@@ -300,7 +314,8 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       name: nameInput.value.trim(),
       baseUrl,
       model,
-      voice
+      voice,
+      ...(normalizeNumbersInput.checked ? { normalizeNumbers: true } : {})
     };
     validateTtsProvider(provider);
     return { provider, apiKey: keyInput.value.trim() };

@@ -1,3 +1,4 @@
+import { cleanTtsText } from "@biliscript/core/shared/tts";
 import { isHtmlElement, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import type { ChatStreamRendererDeps } from "@biliscript/reader/chat/chat-stream-render";
 import { supportsTtsSpeech } from "../shared/runtime-capabilities.js";
@@ -588,30 +589,8 @@ export function stopReadingSpeech(scope?: HTMLElement): void {
   if (!scope || scope.contains(currentReading?.button ?? null)) currentReading?.stop();
 }
 
-const TIMESTAMP_TOKEN = "\\b\\d{1,3}[:：]\\d{2}(?:[:：]\\d{2})?\\b";
-const RANGE_CONNECTOR = "\\s*(?:[-–—~～至到]|\\.{2,3}|…)\\s*";
-const TIME_ITEM = `(?:${TIMESTAMP_TOKEN}(?:${RANGE_CONNECTOR}${TIMESTAMP_TOKEN})?)`;
-const PREFIX = "(?:(?:详见|参见|参考|见|时间戳[:：]?|at|see)\\s*)?";
-
-const BRACKETED_TIMESTAMP_PATTERN = new RegExp(
-  `(?:[\\[【(（])\\s*${PREFIX}${TIME_ITEM}\\s*(?:[\\]】)）])(?:\\s*[:：\\-–—~～]\\s*|\\s+)?`,
-  "giu"
-);
-
-const BARE_TIMESTAMP_PATTERN = new RegExp(
-  `(?:^|(?<=[\\s\\p{P}\\p{S}]))${TIME_ITEM}(?:\\s*[:：\\-–—~～]\\s*|\\s+)?`,
-  "gu"
-);
-
 export function stripSpeechTimestamps(text: string): string {
-  return String(text || "")
-    .replace(BRACKETED_TIMESTAMP_PATTERN, "")
-    .replace(BARE_TIMESTAMP_PATTERN, "")
-    .replace(/ +([，。！？；：,.!?;:])/g, "$1")
-    .replace(/[\u00a0\t ]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return cleanTtsText(String(text || ""));
 }
 
 export function speechTextFromElement(root: HTMLElement): string {

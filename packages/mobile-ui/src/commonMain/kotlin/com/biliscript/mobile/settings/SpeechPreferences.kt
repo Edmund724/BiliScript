@@ -39,7 +39,8 @@ internal data class SpeechProvider(
     val voice: String,
     val quota: String,
     val hasKey: Boolean,
-    val uploadNotice: String = "朗读文字会发送给所选平台。开启自动朗读后，新回复也会自动发送，可能产生费用。"
+    val uploadNotice: String = "朗读文字会发送给所选平台。开启自动朗读后，新回复也会自动发送，可能产生费用。",
+    val normalizeNumbers: Boolean = false
 )
 
 @Immutable

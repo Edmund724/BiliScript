@@ -213,11 +213,11 @@
     display: none;
   }
 
-  .provider-editor-field.provider-editor-field-gemini-search {
+  .provider-editor-field:is(.provider-editor-field-gemini-search, .provider-editor-field-toggle) {
     margin-top: var(--bs-gap-detail);
   }
 
-  .provider-editor-field.provider-editor-field-gemini-search .biliscript-toggle-row {
+  .provider-editor-field:is(.provider-editor-field-gemini-search, .provider-editor-field-toggle) .biliscript-toggle-row {
     display: flex;
     align-items: center;
     justify-content: space-between;

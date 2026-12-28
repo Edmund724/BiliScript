@@ -35,7 +35,8 @@ internal data class SpeechForm(
     val name: String,
     val baseUrl: String,
     val model: String,
-    val voice: String
+    val voice: String,
+    val normalizeNumbers: Boolean = false
 )
 
 @Immutable
@@ -64,7 +65,13 @@ private class SpeechEditorDraft(initial: SpeechForm) {
     fun submit(action: (SpeechForm, String) -> Unit) {
         val current = form
         action(
-            SpeechForm(current.name.trim(), current.baseUrl.trim(), current.model.trim(), current.voice.trim()),
+            SpeechForm(
+                current.name.trim(),
+                current.baseUrl.trim(),
+                current.model.trim(),
+                current.voice.trim(),
+                current.normalizeNumbers
+            ),
             secret.text.toString().trim()
         )
     }

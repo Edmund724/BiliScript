@@ -157,4 +157,52 @@ describe("语音平台授权边界", () => {
     expect(signal.aborted).toBe(true);
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+
+  it("切换 normalizeNumbers 会变更 playbackId 并按开关执行第二层口语化", async () => {
+    setup();
+    await updateTtsSettings(save);
+    await updateTtsSettings(activate);
+    const before = await getTtsPlayback();
+
+    const enabledProvider: TtsProvider = { ...provider, normalizeNumbers: true };
+    const updated = await updateTtsSettings({ action: "save", draft: { provider: enabledProvider, apiKey: "" } });
+    expect(updated.settings.providers[0]?.normalizeNumbers).toBe(true);
+    const after = await getTtsPlayback();
+    expect(after.cloud).toBe(true);
+    expect(after.providerId).not.toBe(before.providerId);
+
+    const mp3 = new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const bodies: Array<{ input: string }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, options: RequestInit) => {
+      bodies.push(JSON.parse(String(options.body)));
+      return new Response(mp3, { status: 200 });
+    }));
+    const sendSpeak = async (text: string, providerId: string) => {
+      let receive!: (raw: unknown) => void;
+      const done = new Promise<void>((resolve, reject) => {
+        attachTtsPort({
+          name: TTS_PORT,
+          postMessage: (msg: TtsReply) => {
+            if (msg.type === "audio") receive({ action: "next" });
+            else if (msg.type === "end") resolve();
+            else if (msg.type === "error") reject(new Error(msg.error));
+          },
+          onMessage: { addListener(listener) { receive = listener; }, removeListener() {} },
+          onDisconnect: { addListener() {}, removeListener() {} }, disconnect() {}
+        });
+      });
+      receive({ action: "speak", text, providerId });
+      await done;
+    };
+
+    await sendSpeak("**2026年** 12.5% https://example.com [laughter]", after.providerId);
+    expect(bodies[0]?.input).toBe("二零二六年 百分之十二点五 [laughter]");
+
+    const disabledProvider: TtsProvider = { ...provider, normalizeNumbers: false };
+    await updateTtsSettings({ action: "save", draft: { provider: disabledProvider, apiKey: "" } });
+    const reset = await getTtsPlayback();
+    expect(reset.providerId).toBe(before.providerId);
+    await sendSpeak("**2026年** 12.5% https://example.com [laughter]", reset.providerId);
+    expect(bodies[1]?.input).toBe("2026年 12.5% [laughter]");
+  });
 });

@@ -94,7 +94,7 @@ export function attachTtsPort(port: chrome.runtime.Port): boolean {
       const key = await resolveTtsKey(command.action === "sample" ? command.draft : { provider, apiKey: "" });
       const rate = command.action === "sample" ? command.rate : settings.rate;
       const text = command.action === "sample" ? TTS_SAMPLE : command.text;
-      for (const part of splitTtsText(text, provider.kind)) {
+      for (const part of splitTtsText(text, provider.kind, { normalizeNumbers: provider.normalizeNumbers === true })) {
         signal.throwIfAborted();
         const request = buildTtsRequest(provider, key, part, crypto.randomUUID());
         const audio = await synthesize(request, signal);
