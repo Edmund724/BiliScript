@@ -70,6 +70,8 @@ internal fun ProviderEditor(
     onSave: () -> Unit,
     onBack: () -> Unit,
     onOpenKeyPage: (String) -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+    extraFields: (@Composable () -> Unit)? = null,
     credentials: @Composable () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -105,6 +107,7 @@ internal fun ProviderEditor(
         modifier = Modifier.testTag("provider_editor_screen").imePadding(),
         onBack = onBack,
         backButtonTestTag = "provider_editor_back",
+        trailing = trailing,
         bottomBar = if (!status.loading && status.loadError == null) {
             {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -344,6 +347,7 @@ internal fun ProviderEditor(
                             }
                         }
                     }
+                    extraFields?.invoke()
 
                     if (!status.saveError.isNullOrBlank()) {
                         Text(
