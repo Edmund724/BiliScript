@@ -98,7 +98,7 @@ internal fun ProviderPanel(state: ProviderPanelState, language: String, onLangua
             asrProviders = state.providers, asrPresets = state.presets, providerActions = state.actions,
             selectedProviderId = if (state.saved.automaticRecognition) "" else profile?.providerId,
             onProviderChange = state::selectRecognition, onLanguageChange = onLanguageChange,
-            uploadNotice = "转写无字幕视频时，确认后才会上传音频到所选平台，可能产生费用。"
+            uploadNotice = "伴读和对话按需自动转写无字幕视频。音频会上传到所选平台，可能产生费用。"
         )
         ProviderFamily.SEARCH -> error("联网搜索由总结与对话设置管理")
     }

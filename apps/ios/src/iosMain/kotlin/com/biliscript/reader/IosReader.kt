@@ -53,6 +53,7 @@ class LibraryItem(
 )
 
 interface VideoArchive : ReadingArchive, TranslationArchive, TranscriptionChunks, GeneralChatArchive {
+    fun prepareChatTranscription(clip: String, title: String, author: String, url: String, coverUrl: String): Boolean
     fun readTranscription(clip: String): String?
     fun cacheTranscription(clip: String, data: String)
     val videos: List<LibraryItem>
@@ -119,7 +120,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val offlineChat = remember { offline && "-GeneralChat" in NSProcessInfo.processInfo.arguments }
         val elapsed = LocalElapsedRealtime.current
         val general = remember(archive) {
-            archive?.let { lazy { AppleChatSession(entry, it, scope, elapsed, offlineChat, account) } }
+            archive?.let { lazy { AppleChatSession(entry, it, scope, elapsed, offlineChat, account, flow::chatTranscript) } }
         }
         fun activeChat() = general?.takeIf { it.isInitialized() }?.value
         fun refreshModels() {
