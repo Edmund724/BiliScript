@@ -58,14 +58,41 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
-    private func capture(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
-        let screenshot = app.screenshot()
+    private func capture(_ name: String, wide: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+        // 横屏时按应用边界截取可能沿用旋转前的宽度，导致右侧栏变黑。
+        let screenshot = wide ? XCUIScreen.main.screenshot() : app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        if wide, let image = screenshot.image.cgImage {
+            XCTAssertGreaterThan(screenshot.image.size.width, screenshot.image.size.height, file: file, line: line)
+            XCTAssertTrue(hasBothPanes(image), "横屏截图「\(name)」有一侧被截断。", file: file, line: line)
+        }
         XCTAssertTrue(screenshot.image.cgImage.map(hasVisibleContent) == true,
                       "截图「\(name)」主体为空，请检查窗口是否被遮挡。", file: file, line: line)
+    }
+
+    private func hasBothPanes(_ image: CGImage) -> Bool {
+        var pixels = [UInt8](repeating: 0, count: 80 * 80)
+        let drawn = pixels.withUnsafeMutableBytes { data -> Bool in
+            guard let context = CGContext(
+                data: data.baseAddress, width: 80, height: 80, bitsPerComponent: 8, bytesPerRow: 80,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 80, height: 80))
+            return true
+        }
+        // 截屏可能使用 EXIF 表示方向，在原始像素的长边两端分别检查画布。
+        func containsContent(_ band: Range<Int>) -> Bool {
+            band.contains { position in
+                (16..<64).contains { cross in
+                    let index = image.width > image.height ? cross * 80 + position : position * 80 + cross
+                    return pixels[index] > 0
+                }
+            }
+        }
+        return drawn && containsContent(7..<15) && containsContent(65..<73)
     }
 
     private func writeAudioFixture(to url: URL) throws {
@@ -951,7 +978,7 @@ final class ReaderTests: XCTestCase {
         element("subtitle_cue_body_1").tap()
         device.orientation = .landscapeLeft
         assertWideReader()
-        capture("横屏字幕与对话双栏")
+        capture("横屏字幕与对话双栏", wide: true)
         element("context").tap()
         XCTAssertTrue(element("answer-0").label.contains("以下是"))
         device.press(.home)
@@ -965,7 +992,7 @@ final class ReaderTests: XCTestCase {
         device.orientation = .landscapeRight
         assertWideReader()
         stopAndRetryEnglishReply()
-        capture("返回前台并重试英文对话")
+        capture("返回前台并重试英文对话", wide: true)
     }
 
     @MainActor
