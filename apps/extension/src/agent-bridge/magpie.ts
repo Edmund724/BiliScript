@@ -1,10 +1,10 @@
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { isRecord } from "@biliscript/core/shared/record";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
+import { MAGPIE_BASE_URL } from "../core/ai-presets.js";
 import { createRuntimeAgentBridgeHostClient } from "./host-client.js";
 import { MCP_SECRET_MASK, type McpConfigSnapshot, type RedactedMcpServerConfig } from "./host-protocol.js";
 
-const MAGPIE_BASE_URL = "http://127.0.0.1:3425";
 const SEARCH_PATH = "/mcp/magpie/web-search";
 export const MAGPIE_MCP_URL = MAGPIE_BASE_URL + SEARCH_PATH;
 const KEYS_STORAGE = "magpieMcpKeys";

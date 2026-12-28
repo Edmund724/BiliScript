@@ -1,7 +1,7 @@
 import { buildModelChoices, buildModelOptionValue } from "@biliscript/core/shared/selected-provider";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import type { ProviderRowItem } from "@biliscript/reader/ui/provider-row";
 import { initToggleSwitch, syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
+import { SETTINGS_PANEL_DOM_IDS } from "@biliscript/reader/ui/settings/dom-ids";
 import {
   AI_FALLBACK_PREFS_KEY,
   fallbackBaseUrl,
@@ -36,10 +36,11 @@ export function createAiFallbackSettings({ root, reportStatus }: {
   root: HTMLElement;
   reportStatus: (message: string, isError?: boolean) => void;
 }) {
-  const card = root.querySelector<HTMLElement>('[data-setting-key="ai.rateLimitFallback"]');
-  const toggle = card?.querySelector<HTMLInputElement>(".biliscript-toggle-input");
+  const toggle = root.querySelector<HTMLInputElement>(`#${SETTINGS_PANEL_DOM_IDS.aiRateLimitFallback}`);
+  const card = toggle?.closest<HTMLElement>(".biliscript-set-card");
   const details = card?.querySelector<HTMLElement>(".biliscript-set-row-stack");
   const list = card?.querySelector<HTMLElement>(".biliscript-fallback-models");
+  const arrow = card?.querySelector<HTMLTemplateElement>(".biliscript-fallback-arrow")?.content;
   if (!toggle || !details || !list) return null;
 
   let disposed = false;
@@ -88,7 +89,7 @@ export function createAiFallbackSettings({ root, reportStatus }: {
       button.type = "button";
       button.title = step === -1 ? "上移" : "下移";
       button.setAttribute("aria-label", `${button.title} ${choice.label}`);
-      button.innerHTML = renderUiIcon("arrowUp");
+      if (arrow) button.append(arrow.cloneNode(true));
       button.disabled = !selected[index + step];
       button.addEventListener("click", () => {
         const reordered = selected.slice();

@@ -29,6 +29,8 @@ import {
 export type { ProviderEditorKind };
 
 export interface EditorUpsertFields {
+  mcpServerName?: string;
+  mcpToolName?: string;
   id: string;
   preset: ProviderRowPreset | null;
   name: string;
@@ -258,6 +260,7 @@ const SEARCH_FAMILY: FamilyRowDeclaration = {
   resolvePreset: (presets, presetId) => presets.find((p) => p.id === presetId) || null,
   displayName: (item, preset) => String(item.name || preset?.name || "自定义"),
   displayModel: (item, preset) => {
+    if (preset?.access === "mcp") return [item.mcpServerName, item.mcpToolName].filter(Boolean).join(" / ");
     const note = String(item.statusNote ?? preset?.note ?? "");
     const source = String(item.credentialSource || "");
     return [note, source].filter(Boolean).join(" · ");
@@ -283,10 +286,12 @@ const SEARCH_FAMILY: FamilyRowDeclaration = {
     modelSource: "none",
     usesProtocol: false,
     supportsPlatformTest: true,
-    serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey }) => ({
+    serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, mcpServerName, mcpToolName }) => ({
+      ...(preset?.access === "mcp" && (!mcpServerName || !mcpToolName) ? { validationError: "请先选择 MCP 搜索工具" } : {}),
       upsert: {
         id,
         presetId: preset?.id || DEFAULT_SEARCH_PROVIDER_PRESET.id,
+        ...(preset?.access === "mcp" && mcpServerName && mcpToolName ? { mcpServerName, mcpToolName } : {}),
         name,
         type: preset?.type || DEFAULT_SEARCH_PROVIDER_PRESET.type,
         baseUrl,

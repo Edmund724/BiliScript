@@ -57,6 +57,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   aiProvidersEmpty: "aiProvidersEmpty",
   addAiProviderBtn: "addAiProviderBtn",
   enableCostGuard: "enableCostGuard",
+  aiRateLimitFallback: "aiRateLimitFallback",
   liveSettingsHeader: "biliscript-live-settings",
   liveProvidersList: "liveProvidersList",
   liveProvidersEmpty: "liveProvidersEmpty",

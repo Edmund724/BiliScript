@@ -41,6 +41,7 @@ export interface ConversationMcpSnapshot {
 }
 
 export interface ResolveMcpToolsInput {
+  searchBindings?: readonly Pick<AggregatedMcpTool, "serverName" | "toolName">[];
   conversationId?: string;
   selection?: ChatMcpSelection | null;
   bridgeEnabled?: boolean;
@@ -733,7 +734,7 @@ function buildGatewayDescriptors(
       if (target.argsInvalid || !target.serverName || !target.toolName) {
         return null;
       }
-      if (!allowedServerSet.has(target.serverName)) {
+      if (!allowedServerSet.has(target.serverName) || !target.matchedTool) {
         return null;
       }
       if (target.matchedTool && isMcpToolReadOnly(target.matchedTool)) {
@@ -767,6 +768,7 @@ function buildGatewayDescriptors(
           content: `外部 MCP 服务「${target.serverName}」未在当前对话中启用，已拒绝调用。`
         };
       }
+      if (!target.matchedTool) return { content: "该工具未挂载，请用 mcp_list_tools 查看可用工具。" };
       return executeMcpToolCall({
         hostClient,
         serverName: target.serverName,
@@ -830,7 +832,8 @@ export function createMcpToolsGatewayManager(options: {
         return { mode: "none", fromCache: false, toolCount: 0, descriptors: [] };
       }
 
-      const selectionKey = buildMcpSelectionKey(selection);
+      const searchBindings = input.searchBindings ?? [];
+      const selectionKey = JSON.stringify([buildMcpSelectionKey(selection), searchBindings]);
       if (conversationId) {
         const cached = snapshots.get(conversationId);
         if (cached && cached.selectionKey === selectionKey) {
@@ -863,7 +866,9 @@ export function createMcpToolsGatewayManager(options: {
         return { mode: "none", fromCache: false, toolCount: 0, descriptors: [] };
       }
 
-      const sortedTools = sortAggregatedToolsDeterministically(listResult.tools ?? []);
+      const sortedTools = sortAggregatedToolsDeterministically(listResult.tools ?? []).filter(tool =>
+        !searchBindings.some(binding => binding.serverName === tool.serverName && binding.toolName === tool.toolName)
+      );
       const servers = Array.isArray(listResult.servers) ? listResult.servers : [];
       const failedServers = servers.filter((srv) => srv.status === "error");
       if (failedServers.length > 0 && sortedTools.length === 0) {

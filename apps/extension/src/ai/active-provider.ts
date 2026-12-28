@@ -16,6 +16,7 @@ export async function resolveActiveProvider(): Promise<ResolvedAiProvider> {
   const rawProtocol = resp.provider?.protocol;
   const protocol = isAiProtocol(rawProtocol) ? rawProtocol : undefined;
   return {
+    ...(resp.provider?.id ? { id: resp.provider.id } : {}),
     baseUrl: String(resp.provider?.baseUrl || "").trim(),
     apiKey: String(resp.apiKey || "").trim(),
     model,

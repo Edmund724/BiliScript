@@ -143,6 +143,8 @@ export interface PlatformProbeIo {
     type?: string;
   }) => Promise<ModelPickerFetchResult | null>;
   readonly probePlatform: (params: {
+    mcpServerName?: string;
+    mcpToolName?: string;
     id: string;
     presetId: string;
     name: string;
@@ -167,6 +169,9 @@ interface EditorRequest {
 }
 
 export interface ProviderEditorServices {
+  listMcpSearchTools?: () => Promise<Array<{ serverName: string; toolName: string }>>;
+  listMagpieMcpSources?: () => Promise<Array<{ name: string; baseUrl: string; hasKey: boolean }>>;
+  readMagpieMcpKey?: (name: string, baseUrl: string) => Promise<string>;
   probes: Partial<Record<ProviderEditorKind, PlatformProbeIo>>;
   permissions?: {
     request: (urls: string[]) => Promise<{ ok: boolean; error?: string }>;
@@ -174,7 +179,7 @@ export interface ProviderEditorServices {
   };
   invalidOrigin: (url: string) => string | null;
   testAiProviderConnection: (params: EditorRequest & { protocol: string; model: string; presetId: string }) => Promise<{ ok: boolean; error?: string }>;
-  fetchProviderModels: (params: EditorRequest & { protocol: string }) => Promise<ModelPickerFetchResult>;
+  fetchProviderModels: (params: EditorRequest & { protocol: string; preset?: ProviderRowPreset }) => Promise<ModelPickerFetchResult>;
   listLiveVoices?: (params: EditorRequest) => Promise<{ ok: true; voices: LiveVoice[] } | { ok: false }>;
   onOfflineProbe?: (modelId: string) => void;
 }
@@ -191,6 +196,7 @@ const BUSY_CONTROL_SELECTOR = [
   ".ai-provider-model-toggle",
   ".custom-select-trigger",
   ".provider-editor-preset",
+  ".provider-editor-bridge",
   ".provider-editor-protocol",
   ".provider-editor-name",
   ".provider-editor-baseurl",
@@ -216,6 +222,9 @@ export function cloneDraft(draft: EditorDraftView): EditorDraft {
 export function draftsEqual(a: EditorDraftView, b: EditorDraftView): boolean {
   return (
     a.presetId === b.presetId &&
+    a.mcpServerName === b.mcpServerName &&
+    a.mcpToolName === b.mcpToolName &&
+    a.magpieKeySource === b.magpieKeySource &&
     a.name === b.name &&
     a.baseUrl === b.baseUrl &&
     a.apiKey === b.apiKey &&
@@ -269,6 +278,7 @@ export function buildInitialDraft(options: ProviderEditorOpenOptions): EditorDra
     : "";
   return {
     presetId,
+    ...(item?.mcpServerName && item.mcpToolName ? { mcpServerName: item.mcpServerName, mcpToolName: item.mcpToolName } : {}),
     name: isAi ? (rawName && rawName !== presetName ? rawName : "") : rawName || presetName,
     baseUrl: String(item?.baseUrl ?? (isAi ? presetBaseUrlForProtocol(preset, protocol) : preset?.baseUrl) ?? ""),
     apiKey: "",
@@ -818,6 +828,15 @@ export class ProviderEditorSession {
     });
   }
 
+  async resolveAiKey(baseUrl: string): Promise<string> {
+    const { magpieKeySource, apiKey, presetId } = this.draftState;
+    const read = this.options.services.readMagpieMcpKey;
+    if (this.kind === "ai" && presetId === "magpie" && magpieKeySource && read) {
+      return read(magpieKeySource, baseUrl);
+    }
+    return apiKey.trim();
+  }
+
   async save(): Promise<void> {
     if (this.isActionBusy() || isConfirmDialogOpen()) return;
     if (this.validateForSave().length > 0) return;
@@ -830,7 +849,10 @@ export class ProviderEditorSession {
     await this.runBusyAction(
       "save",
       "正在保存...",
-      () => this.onSave(this.kind, upsert),
+      async () => {
+        if (this.draftState.magpieKeySource) upsert.apiKey = await this.resolveAiKey(upsert.baseUrl || "");
+        return this.onSave(this.kind, upsert);
+      },
       {
         keepBusyOnOk: (result) => result.ok,
         ok: (result) => {
@@ -944,7 +966,12 @@ export class ProviderEditorSession {
     const isStreamingTest = this.kind === "asr" && streamingMode !== "none";
     const baseUrl = policy.fixedBaseUrl ?? this.draftState.baseUrl.trim();
     const model = policy.normalizeModel(this.draftState.model, { trim: true });
-    if (streamingMode !== "custom" && !baseUrl) {
+    const isMcp = preset?.access === "mcp";
+    if (isMcp && !(this.draftState.mcpServerName && this.draftState.mcpToolName)) {
+      this.showStatus("请先选择 MCP 搜索工具", true);
+      return;
+    }
+    if (!isMcp && streamingMode !== "custom" && !baseUrl) {
       this.showStatus("请填写 API 地址", true);
       shakeFormTarget(this.resolveFieldControl("baseUrl"));
       this.focusField("baseUrl");
@@ -1031,6 +1058,7 @@ export class ProviderEditorSession {
     }
     const probeParams = {
       id: reconfirm.remoteProviderId,
+      ...(isMcp ? this.searchBinding() : {}),
       presetId: this.draftState.presetId,
       name: this.draftState.name.trim() || preset?.name || "自定义",
       type: preset?.type || "",
@@ -1053,7 +1081,7 @@ export class ProviderEditorSession {
       "正在测试...",
       () => probeIo.probePlatform(probeParams),
       {
-        ...(this.options.services.permissions
+        ...(!isMcp && this.options.services.permissions
           ? {
               preflightOrigins: this.options.services.permissions.resolve(this.kind, {
                 baseUrl,
@@ -1224,12 +1252,12 @@ export class ProviderEditorSession {
     let probeStartedAt = 0;
     return this.runWithOriginPreflight(
       [baseUrl],
-      () => {
+      async () => {
         probeStartedAt = Date.now();
         return this.options.services.testAiProviderConnection({
           providerId: reconfirm.remoteProviderId,
           baseUrl,
-          apiKey,
+          apiKey: await this.resolveAiKey(baseUrl),
           model,
           protocol,
           presetId
@@ -1453,6 +1481,11 @@ export class ProviderEditorSession {
     }
   }
 
+  private searchBinding() {
+    const { mcpServerName, mcpToolName } = this.draftState;
+    return mcpServerName && mcpToolName ? { mcpServerName, mcpToolName } : {};
+  }
+
   private collectUpsert(): { upsert: ProviderRowItem; validationError?: string } {
     const family = PROVIDER_FAMILY_ROWS[this.kind];
     const preset = family.resolvePreset(this.presets, this.draftState.presetId);
@@ -1482,6 +1515,7 @@ export class ProviderEditorSession {
           ? String(preset?.streamingProtocol || "")
           : "";
     return family.editor.serializeUpsert({
+      ...this.searchBinding(),
       id: this.editingId,
       preset,
       name: this.draftState.name.trim() || preset?.name || "自定义",

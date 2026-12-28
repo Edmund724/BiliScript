@@ -1,0 +1,97 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createTurnCompletion } from "../../apps/extension/src/ai/rate-limit-fallback.js";
+import { explainSelection } from "../../apps/extension/src/ai/explain.js";
+import { runLadderChat } from "../../apps/extension/src/ai/ladder.js";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
+import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
+import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
+import type { AiProvider } from "@biliscript/core/ai/types";
+
+const primary = { id: "main", baseUrl: "https://first.example/v1", model: "main-model" };
+const spare = { id: "spare", baseUrl: "https://second.example/v1", name: "备用", model: "second-model" };
+const last = { id: "last", baseUrl: "https://last.example/v1", model: "last-model" };
+const target = (item: typeof primary) => ({ providerId: item.id, model: item.model, baseUrl: item.baseUrl });
+const limited = () => new Response(null, { status: 429 });
+const answer = () => Response.json({ choices: [{ finish_reason: "stop", message: { role: "assistant", content: "完成" } }] });
+const ask = { selection: "联网", line: "如何联网", from: 0 };
+const streamAnswer = () => new Response('data: {"choices":[{"delta":{"content":"完成"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+const searchRequest = () => Response.json({ choices: [{ finish_reason: "tool_calls", message: {
+  role: "assistant", content: "", tool_calls: [{ id: "call_1", type: "function",
+    function: { name: "web_search", arguments: JSON.stringify({ query: "查询" }) } }]
+} }] });
+
+function settings(enabled: boolean, providers: AiProvider[] = [spare, last]) {
+  return installMinimalChromeHost({ replies: {
+    "get-ai-fallback-prefs": { ok: true, prefs: { enabled, targets: [primary, spare, last].map(target) } },
+    "resolve-ai-provider": ({ providerId }: { providerId: string }) => ({
+      ok: true, provider: providers.find(item => item.id === providerId), apiKey: ""
+    })
+  } });
+}
+
+const fetchQueue = () => vi.fn<typeof fetch>();
+afterEach(() => vi.unstubAllGlobals());
+
+describe("按轮次切换备用模型", () => {
+  it("关闭时沿用原模型重试，不读取备用平台凭据", async () => {
+    const host = settings(false);
+    const fetchImpl = fetchQueue().mockResolvedValueOnce(limited()).mockResolvedValueOnce(answer());
+    const complete = createTurnCompletion(primary, undefined);
+    await expect(complete({
+      provider: primary, messages: [], retries: 1, retryDelayMs: 0, http: createBrowserHttpStreamPort({ fetchImpl })
+    })).resolves.toBe("完成");
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(primary.baseUrl + "/chat/completions"));
+    expect(host.sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "resolve-ai-provider" }));
+  });
+
+  it("对话首个 429 就换模型，按勾选顺序尝试，每轮重新从首选开始", async () => {
+    settings(true);
+    const fetchImpl = fetchQueue().mockResolvedValueOnce(limited()).mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(streamAnswer()).mockResolvedValueOnce(streamAnswer());
+    const events: ChatPortMessage[] = [];
+    const run = () => runLadderChat({
+      msg: { userPrompt: "你好", turnKind: "user", context: { isVideoContext: false } },
+      provider: primary, port: { postMessage: message => events.push(message) }, signal: null
+    }, { askCostGuard: async () => true, http: createBrowserHttpStreamPort({ fetchImpl }) });
+    await run();
+    await run();
+    expect(fetchImpl.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model))
+      .toEqual([primary.model, spare.model, last.model, primary.model]);
+    expect(events).toContainEqual(expect.objectContaining({ type: "notice", data: expect.stringContaining("备用 / second-model") }));
+    expect(events.filter(event => event.type === "done")).toHaveLength(2);
+  });
+
+  it("划词解释由原生搜索切到工具搜索，续答保留结果且不再调用同一工具", async () => {
+    settings(true);
+    const fetchImpl = fetchQueue().mockResolvedValueOnce(limited()).mockResolvedValueOnce(searchRequest())
+      .mockResolvedValueOnce(limited()).mockResolvedValueOnce(answer());
+    const executeSearch = vi.fn(async () => ({
+      platform: "MCP", results: [{ title: "结果", url: "https://result.example/page", snippet: "来源" }]
+    }));
+    const text = await explainSelection({ ...ask, provider: { ...primary, baseUrl: "https://api.anthropic.com", protocol: "anthropic" },
+      http: createBrowserHttpStreamPort({ fetchImpl }), webSearch: { executeSearch, maxToolCalls: 1 }
+    });
+    const requests = fetchImpl.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(text).toBe("完成");
+    expect(requests[1].tools[0].function.name).toBe("web_search");
+    expect(requests.map(request => request.model)).toEqual([primary.model, spare.model, spare.model, last.model]);
+    expect(requests[3].messages).toContainEqual(expect.objectContaining({ role: "tool", content: expect.stringContaining("https://result.example/page") }));
+    expect(executeSearch).toHaveBeenCalledExactlyOnceWith("查询");
+  });
+
+  it("地址被改过的备用平台跳过，剩余平台都限流时结束", async () => {
+    settings(true, [{ ...spare, baseUrl: "https://changed.example" }, last]);
+    const fetchImpl = fetchQueue().mockImplementation(async () => limited());
+    await expect(explainSelection({ ...ask, provider: primary, http: createBrowserHttpStreamPort({ fetchImpl }) }))
+      .rejects.toMatchObject({ status: 429 });
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([primary.baseUrl + "/chat/completions", last.baseUrl + "/chat/completions"]);
+  });
+
+  it("非 429 的 HTTP 错误不发往备用平台", async () => {
+    settings(true);
+    const fetchImpl = fetchQueue().mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await expect(explainSelection({ ...ask, provider: primary, http: createBrowserHttpStreamPort({ fetchImpl }) }))
+      .rejects.toMatchObject({ status: 401 });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+});

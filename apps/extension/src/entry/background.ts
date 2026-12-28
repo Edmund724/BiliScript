@@ -1,7 +1,8 @@
 import { createBrowserTasks } from "../browser/background.js";
 import { VIDEO_TAGS_TIMEOUT_MS } from "@biliscript/core/bilibili/gateway-core";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
-import { PRESETS, ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
+import { ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
+import { EXTENSION_AI_PRESETS } from "../core/ai-presets.js";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
 import { clearLegacySessionData, ONBOARDING_PAGE_PATH, reinjectOpenSupportedTabs, runOnInstalled } from "./on-installed.js";
@@ -71,6 +72,7 @@ import {
   clearMossLiveWsAuthRule
 } from "../live/live-session-tracker.js";
 import { searchProviderStore } from "../search/search-provider-store.js";
+import { loadAiFallbackPrefs } from "../core/ai-fallback-prefs.js";
 import { deleteSearchProviderAndClearCache } from "../search/search-provider-deletion.js";
 import { createSearchCacheHandler } from "../search/search-cache-handler.js";
 import { createSearchHealthHandler } from "../search/search-health-handler.js";
@@ -560,7 +562,7 @@ const subtitleTranslateSiliconFlowKeyHandlers = createSubtitleTranslateSiliconFl
 });
 
 function handleAiPresetsList(_message: Msg<"ai-presets-list">, _sender: MessageSender, sendResponse: Reply<"ai-presets-list">): void {
-  sendResponse({ ok: true, presets: PRESETS.slice() });
+  sendResponse({ ok: true, presets: EXTENSION_AI_PRESETS.slice() });
 }
 
 function handleProviderHttp(message: Msg<"provider-http">, _sender: MessageSender, sendResponse: Reply<"provider-http">): void {
@@ -790,6 +792,12 @@ const messageHandlerTable = {
   "provider-http": handleProviderHttp,
   "provider-http-cancel": handleProviderHttpCancel,
   "resolve-ai-provider": aiResolvedProviderHandler,
+  "get-ai-fallback-prefs": (_message, _sender, sendResponse) => {
+    withOkResponse(
+      loadAiFallbackPrefs().then(prefs => ({ ok: true as const, prefs })),
+      sendResponse
+    );
+  },
   "resolve-subtitle-translate-provider": subtitleTranslateProviderHandler,
   "subtitle-translate-siliconflow-key-status": subtitleTranslateSiliconFlowKeyHandlers.status,
   "subtitle-translate-siliconflow-key-save": subtitleTranslateSiliconFlowKeyHandlers.save,

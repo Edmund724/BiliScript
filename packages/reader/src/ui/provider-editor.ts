@@ -15,10 +15,12 @@ import { mountPanelModalShell } from "./focus-scope.js";
 import { shakeFormTarget } from "./form-error-feedback.js";
 import { wireModelPicker } from "./model-picker.js";
 import { FetchModelsController } from "./provider-editor-fetch-dialog.js";
+import { wireBridgeSources } from "./provider-editor-bridge.js";
 import { modelRowHtml, syncModelRowTailDom } from "./provider-editor-model-rows.js";
 import { renderUiIcon } from "./icon-registry.js";
 import {
   DRAFT_INPUT_FIELDS,
+  bridgeSourceField,
   normalizeProtocolValue,
   presetBaseUrlForProtocol,
   presetProtocol,
@@ -100,6 +102,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
           ${blocks.preset}
           ${isAi ? `\n        ${blocks.protocol}` : ""}
           ${blocks.name}
+          ${bridgeSourceField(session.kind)}
           ${blocks.baseUrl}
           ${isAsr
             ? `\n          ${blocks.streamingUrl}\n          ${blocks.streamingModel}\n          ${blocks.streamingLanguage}\n          ${blocks.streamingProtocol}`
@@ -205,7 +208,15 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
     session.applyDraft(
       (current) => {
         current.presetId = next.id;
+        delete current.magpieKeySource;
+        delete current.mcpServerName;
+        delete current.mcpToolName;
         if (session.kind === "ai") {
+          if (previous?.id !== next.id && (previous?.id === "magpie" || next.id === "magpie")) {
+            current.apiKey = "";
+            const keyInput = dialog.querySelector<HTMLInputElement>(".provider-editor-apikey");
+            if (keyInput) keyInput.value = "";
+          }
           const previousBaseUrl = presetBaseUrlForProtocol(previous, current.protocol);
           if (!current.protocol || current.protocol === presetProtocol(previous)) {
             current.protocol = presetProtocol(next);
@@ -248,7 +259,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           if (!currentName || (previous && currentName === previous.name)) {
             current.name = next.name || "";
           }
-          if (next.requiresKey === false) {
+          if (next.requiresKey === false || next.access === "mcp") {
             current.apiKey = "";
             current.secretId = "";
             current.secretKey = "";
@@ -391,6 +402,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
       session.applyDraft(
         (draft) => {
           draft[field.key] = input.value;
+          if (field.key === "apiKey" || field.key === "baseUrl") delete draft.magpieKeySource;
         },
         {
           project:
@@ -522,6 +534,7 @@ function mountSession(
   }
 
   const dialog = session.getDialog();
+  if (dialog) wireBridgeSources(session, dialog);
   const editorHead = dialog?.querySelector<HTMLElement>(".provider-editor-head") ?? null;
   const editorBody = dialog?.querySelector<HTMLElement>(".provider-editor-body") ?? null;
   const bodyScrollState =

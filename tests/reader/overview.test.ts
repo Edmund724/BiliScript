@@ -232,7 +232,7 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
       forceRefresh?: boolean;
       thinkingLevel?: string;
     };
-    expect(args.provider).toEqual({ baseUrl: "https://api.test/v1", apiKey: "sk-test", model: "test-model", presetId: "custom" });
+    expect(args.provider).toEqual({ id: "prov-1", baseUrl: "https://api.test/v1", apiKey: "sk-test", model: "test-model", presetId: "custom" });
     expect(args.forceRefresh).toBe(false);
     expect(args.thinkingLevel).toBe("off");
     expect(args.context.bvid).toBe("BV1test000000");

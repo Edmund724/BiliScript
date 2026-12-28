@@ -127,6 +127,18 @@ function makeOpenAiFinalResponse(text: string): Response {
 }
 
 describe("MCP 自适应工具网关、会话快照锁与审批联动", () => {
+  it("已纳入联网搜索的工具不重复挂载，关闭联网后仍可独立调用", async () => {
+    const search = makeTool("magpie", "web_search", { readOnlyHint: true });
+    const read = makeTool("magpie", "web_fetch", { readOnlyHint: true });
+    const hostClient = makeMockHostClient({ listMcpTools: async () => ({ tools: [search, read], servers: [] }) });
+    const manager = createMcpToolsGatewayManager({ hostClient });
+    const input = { conversationId: "with-search", selection: { enabled: true, revision: 1 } };
+    const routed = await manager.resolveTools({ ...input, searchBindings: [search] });
+    expect(routed.descriptors.map(item => item.name)).toEqual([read.qualifiedName]);
+    const independent = await manager.resolveTools(input);
+    expect(independent.descriptors.map(item => item.name)).toContain(search.qualifiedName);
+  });
+
   it("启用外部工具总数 <= 12 时直铺进 initialTools，超出 12 个时切换为双元网关工具", async () => {
     const twelveTools = makeToolBatch(MCP_DIRECT_TOOL_LIMIT, "obsidian");
     const thirteenTools = makeToolBatch(MCP_DIRECT_TOOL_LIMIT + 1, "obsidian");

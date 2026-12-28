@@ -333,6 +333,8 @@ export interface ChatCompletionInput {
   signal?: AbortSignal | null;
   thinkingLevel?: ThinkingLevelInput;
   retries?: number;
+  shouldRetryRateLimit?: () => Promise<boolean>;
+  bindProviderTools?: (next: ProviderRequest) => Pick<ChatCompletionInput, "tools" | "nativeWebSearch" | "onNativeSearch">;
   probe?: boolean;
   maxTokens?: number | null;
   temperature?: number;
@@ -377,6 +379,7 @@ export async function chatCompletion({
   signal,
   thinkingLevel,
   retries,
+  shouldRetryRateLimit,
   probe = false,
   maxTokens,
   temperature,
@@ -557,6 +560,9 @@ export async function chatCompletion({
         throw makeOverflowError(`HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
       }
       const error = makeHttpError(response.status, detail);
+      if (response.status === 429 && shouldRetryRateLimit && !(await shouldRetryRateLimit())) {
+        throw error;
+      }
       if (!error.retryable || isAgenticMediaProcessingUnsupportedError(error)) {
         throw error;
       }

@@ -32,6 +32,9 @@ import type { ProviderRowPreset } from "./provider-row.js";
 export interface LiveVoice { id: string; name: string }
 
 export interface EditorDraft {
+  mcpServerName?: string;
+  mcpToolName?: string;
+  magpieKeySource?: string;
   presetId: string;
   name: string;
   baseUrl: string;
@@ -193,6 +196,15 @@ function fieldBlock(
           ${control}
           ${errorId ? `<p class="provider-editor-field-error" id="${errorId}" hidden></p>` : ""}
         </div>`;
+}
+
+export function bridgeSourceField(kind: ProviderEditorKind): string {
+  if (kind !== "search" && kind !== "ai") return "";
+  return fieldBlock(
+    kind === "search" ? "MCP 搜索工具" : "复用 Magpie MCP 配置",
+    '<select id="provider-editor-bridge" class="provider-editor-bridge"></select>',
+    "provider-editor-bridge", undefined, true
+  );
 }
 
 function inputValue(projection: FieldProjection): string {
@@ -504,6 +516,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
         linkHidden: !credentialLink,
         ...(credentialLink ? { linkHref: credentialLink.href, linkLabel: credentialLink.label } : {})
       };
+      if (draft.magpieKeySource) projection.placeholder = "将复用 " + draft.magpieKeySource + " 的 Key";
       if (scope.ctx.kind !== "ai") projection.value = draft.apiKey;
       return projection;
     },

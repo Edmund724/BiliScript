@@ -79,7 +79,6 @@ export class FetchModelsController {
       return;
     }
     const baseUrl = this.session.draft.baseUrl.trim();
-    const apiKey = this.session.draft.apiKey.trim();
     const family = PROVIDER_FAMILY_ROWS[this.session.kind];
     const preset = family.resolvePreset(this.session.presets, this.session.draft.presetId);
     this.session.showCatalogError("");
@@ -104,11 +103,12 @@ export class FetchModelsController {
     this.trigger?.setAttribute("aria-busy", "true");
     await this.session.runWithOriginPreflight(
       target.permissionBaseUrls,
-      () =>
+      async () =>
         this.session.options.services.fetchProviderModels({
           baseUrl: target.baseUrl,
-          apiKey,
+          apiKey: await this.session.resolveAiKey(target.baseUrl),
           providerId,
+          ...(preset ? { preset } : {}),
           protocol: this.session.draft.protocol
         }),
       {

@@ -27,6 +27,7 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "provider-http": "async",
   "provider-http-cancel": "sync",
   "resolve-ai-provider": "async",
+  "get-ai-fallback-prefs": "async",
   "resolve-subtitle-translate-provider": "async",
   "subtitle-translate-siliconflow-key-status": "async",
   "subtitle-translate-siliconflow-key-save": "async",

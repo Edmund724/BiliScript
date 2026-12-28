@@ -19,7 +19,7 @@ import type { OverviewAiSections } from "@biliscript/core/shared/overview-sectio
 import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { offscreenProviderHttp } from "../core/provider-http-offscreen.js";
 import { createAiArtifactFamily } from "../subtitle/ai-artifact-cache.js";
-import { chatCompletion } from "./completion.js";
+import { createTurnCompletion } from "./rate-limit-fallback.js";
 import {
   buildAnalysisFinalCacheKey,
   isOverviewShape,
@@ -111,7 +111,7 @@ export function runOverviewAnalysis(
   const baseCache = deps?.cache ?? extensionOverviewArtifactCache;
   return coreRunOverviewAnalysis(args, {
     ...deps,
-    chatCompletion: deps?.chatCompletion ?? chatCompletion,
+    chatCompletion: deps?.chatCompletion ?? createTurnCompletion(args.provider, deps?.onProgress),
     http: deps?.http ?? offscreenProviderHttp,
     cache: createOverviewCachePort(args.deep === true, baseCache)
   });

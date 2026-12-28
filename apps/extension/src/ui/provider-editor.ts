@@ -11,6 +11,9 @@ import {
 import { listLiveModels, listLiveVoices, testLiveConnection } from "../live/live-provider-probe.js";
 import { parseSearchProviderType, testSearchConnection } from "../search/provider-test.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
+import { createRuntimeAgentBridgeHostClient } from "../agent-bridge/host-client.js";
+import { listMagpieMcpSources, readMagpieMcpKey } from "../agent-bridge/magpie.js";
+import { isMcpSearchTool } from "../search/mcp-search.js";
 import { fetchProviderModels } from "../ai/provider-models.js";
 import { resolveProviderPermissionOrigins } from "./provider-preset-policy.js";
 import { openProviderEditor as open, type ProviderEditorOpenOptions as Options } from "@biliscript/reader/ui/provider-editor";
@@ -71,12 +74,13 @@ const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbeIo>> = 
     formatFailure: (error) => describeProviderFailure(error, "test")
   },
   search: {
-    probePlatform: ({ id, presetId, type, baseUrl, apiKey, requiresKey }) => {
+    probePlatform: ({ id, presetId, type, baseUrl, apiKey, requiresKey, mcpServerName, mcpToolName }) => {
       const parsedType = parseSearchProviderType(type);
       return testSearchConnection({
         id,
         presetId,
         ...(parsedType !== undefined ? { type: parsedType } : {}),
+        ...(mcpServerName && mcpToolName ? { mcpServerName, mcpToolName } : {}),
         baseUrl,
         ...(apiKey !== undefined ? { apiKey } : {}),
         requiresKey
@@ -91,6 +95,12 @@ export function openProviderEditor(options: ProviderEditorOpenOptions): void {
     ...options,
     services: {
       probes: PLATFORM_PROBE_IO,
+      listMagpieMcpSources,
+      readMagpieMcpKey,
+      listMcpSearchTools: async () => {
+        const { tools } = await createRuntimeAgentBridgeHostClient().listMcpTools();
+        return tools.filter(isMcpSearchTool);
+      },
       permissions: {
         request: requestProviderOriginsViaBackground,
         resolve: resolveProviderPermissionOrigins

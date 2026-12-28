@@ -23,7 +23,8 @@ import {
 } from "../harness.mjs";
 
 const sourcesOnly = process.argv.includes("--sources");
-const NAME = sourcesOnly ? "chat-sources" : "provider-credential-editor-acceptance";
+const fallbackOnly = process.argv.includes("--fallback");
+const NAME = fallbackOnly ? "provider-fallback" : sourcesOnly ? "chat-sources" : "provider-credential-editor-acceptance";
 const OUT_DIR = artifactDir(path.join("scenarios", NAME));
 const BVID = "BV1mAam6tEL8";
 const AID = 117370433574328;
@@ -183,6 +184,7 @@ function fulfilled(payload, headers = jsonHeaders(), status = 200) {
 let searchRunId = 0;
 let searchRound = 0;
 let toolCallBudget = 0;
+let limitNextCompletion = false;
 
 function openAiSse(content) {
   return [
@@ -387,6 +389,11 @@ function installOffscreenFixtures(cdp) {
           try { body = JSON.parse(params.request.postData || "{}"); } catch {}
           const fixture = completionFixture(body);
           requestLog.push({ kind: "completion", url, model: body?.model || "", promptKind: fixture.kind, stream: body?.stream !== false, hasTools: Array.isArray(body?.tools) && body.tools.length > 0, at: Date.now() });
+          if (limitNextCompletion) {
+            limitNextCompletion = false;
+            await cdp.send("Fetch.fulfillRequest", { requestId, responseCode: 429, body: "" });
+            return;
+          }
           await cdp.send("Fetch.fulfillRequest", {
             requestId,
             responseCode: 200,
@@ -1704,6 +1711,66 @@ async function phaseB() {
   await shot(page.cdp, "06-granted-saves.png");
 }
 
+async function verifyProviderFallback() {
+  try {
+    await boot({ grantedFixtureHosts: false });
+    await seedBaseline();
+    const second = { ...AI_ALPHA, id: "ai-backup", name: "Magpie", models: ["group/backup"] };
+    await seedSync({ aiProviders: [AI_ALPHA, second] });
+    await seedLocal({ aiProviderKeys: { [AI_ALPHA.id]: FAKE_KEYS.chat, [second.id]: FAKE_KEYS.chat } });
+    const { cdp } = page;
+    await cdp.send("Page.navigate", { url: VIDEO_URL });
+    await waitFor("视频页扩展按钮", () => cdp.evaluate('Boolean(document.getElementById("biliscript-player-ai-quick-action"))'));
+    await cdp.evaluate("document.querySelector('video')?.pause()");
+    await openReader(cdp);
+    await activateTab(cdp, "biliscript-reading-tab-chat");
+    await waitFor("初始回答完成", () => cdp.evaluate('Boolean(document.querySelector(".chat-msg-assistant .chat-msg-actions"))'));
+    await openSettingsSection(cdp, "llm");
+    check("备用模型默认关闭", await cdp.evaluate('document.getElementById("aiRateLimitFallback").checked === false'));
+    await clickCenter(cdp, "#aiRateLimitFallback + .biliscript-toggle-track");
+    await clickCenter(cdp, ".biliscript-fallback-models > div:nth-child(2) label");
+    const selection = await waitFor("保存备用模型", async () => {
+      const { aiRateLimitFallback: saved } = await readStorage("local", ["aiRateLimitFallback"]);
+      return saved?.enabled && saved.targets.length === 1 ? saved.targets[0] : null;
+    });
+    check("只勾选备用平台", selection.providerId === second.id && selection.model === second.models[0]);
+    await shot(cdp, "fallback-settings.png");
+    await clickCenter(cdp, "#addAiProviderBtn");
+    await waitEditor(cdp);
+    await clickCenter(cdp, ".provider-editor-preset-wrapper .custom-select-trigger");
+    await clickCenter(cdp, '.custom-select-option[data-value="magpie"]');
+    const editor = await readEditor(cdp);
+    check("Magpie 预填本机地址，密钥可选", editor.baseUrl === "http://127.0.0.1:3425/v1" && !editor.keyRequired);
+    await shot(cdp, "magpie-preset.png");
+    await closeEditorIfOpen(cdp);
+    await openSearchSection();
+    await clickCenter(cdp, "#addSearchProviderBtn");
+    await waitEditor(cdp);
+    await clickCenter(cdp, ".provider-editor-preset-wrapper .custom-select-trigger");
+    await clickCenter(cdp, '.custom-select-option[data-value="mcp"]');
+    const hint = await waitFor("未连接 Bridge 时提示配置", () => cdp.evaluate('document.querySelector(".provider-editor-status")?.innerText.includes("Bridge")'));
+    check("MCP 独立工具选择", hint && (await readEditor(cdp)).keyHidden);
+    await shot(cdp, "mcp-search.png");
+    await closeEditorIfOpen(cdp);
+    await closeSettings(cdp);
+    const before = requestLog.length;
+    limitNextCompletion = true;
+    await fillField(cdp, "#biliscript-reading-chat-input", "请简短回答");
+    await clickCenter(cdp, "#biliscript-reading-chat-send-btn");
+    await waitFor("备用模型完成本轮回答", () => cdp.evaluate('document.querySelectorAll(".chat-msg-assistant .chat-msg-actions").length >= 2'));
+    const models = requestLog.slice(before).filter(r => r.kind === "completion").map(r => r.model);
+    check("HTTP 429 后首次请求切换且不重放", models.join(",") === [AI_ALPHA.models[0], second.models[0]].join(","), models);
+    await shot(cdp, "fallback-answer.png");
+  } catch (error) {
+    await failShot(page?.cdp, "fallback");
+    throw error;
+  } finally {
+    await shutdown();
+    await writeEvidence(OUT_DIR, { scenario: NAME, checks, screenshots });
+  }
+  if (checks.some(entry => !entry.ok)) process.exitCode = 1;
+}
+
 async function verifyChatSources() {
   try {
     await boot({ grantedFixtureHosts: false });
@@ -1796,7 +1863,9 @@ async function main() {
   }
 }
 
-if (sourcesOnly) {
+if (fallbackOnly) {
+  await verifyProviderFallback();
+} else if (sourcesOnly) {
   await verifyChatSources();
 } else {
   await verifyCredentials();

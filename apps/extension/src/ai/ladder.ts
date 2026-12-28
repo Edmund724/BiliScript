@@ -21,6 +21,7 @@ import {
 import type { WebSearchRuntime } from "../search/search-runtime.js";
 import { streamChat } from "./client.js";
 import { chatCompletion } from "./completion.js";
+import { createTurnCompletion } from "./rate-limit-fallback.js";
 import { resolveFollowupContext } from "./followup-context.js";
 import { orchestrateMapReduce } from "./map-reduce.js";
 import { loadL1IndexViaProxy, segmentCacheProxy } from "./segment-cache-proxy.js";
@@ -56,10 +57,11 @@ export function runLadderChat(
   args: RunLadderChatArgs,
   deps: RunLadderChatDeps
 ): Promise<RunLadderChatResult> {
+  const complete = createTurnCompletion(args.provider, text => args.port.postMessage({ type: "notice", data: text }));
   return coreRunLadderChat(args, {
     ...deps,
-    streamChat: deps.streamChat ?? streamChat,
-    orchestrateMapReduce: deps.orchestrateMapReduce ?? orchestrateMapReduce,
+    streamChat: deps.streamChat ?? (input => streamChat({ ...input, chatCompletionFn: complete })),
+    orchestrateMapReduce: deps.orchestrateMapReduce ?? (input => orchestrateMapReduce({ ...input, chatCompletion: complete })),
     resolveFollowupContext: deps.resolveFollowupContext ?? resolveFollowupContext,
     loadL1Index:
       deps.loadL1Index ??
@@ -69,7 +71,7 @@ export function runLadderChat(
         }
         return loadL1IndexViaProxy({ context });
       }),
-    routeChatCompletion: deps.routeChatCompletion ?? chatCompletion,
+    routeChatCompletion: deps.routeChatCompletion ?? complete,
     segmentCache: deps.segmentCache ?? segmentCacheProxy
   });
 }

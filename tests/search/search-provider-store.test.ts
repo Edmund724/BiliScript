@@ -41,6 +41,16 @@ beforeEach(() => {
 });
 
 describe("searchProviderStore", () => {
+  it("把原有搜索记录改为 MCP 时不保留原平台密钥", async () => {
+    await searchProviderStore.saveProviders([
+      { id: "lookup", type: "exa", presetId: "exa", apiKey: "previous", baseUrl: "https://api.exa.ai" }
+    ]);
+    await searchProviderStore.saveProviders([
+      { id: "lookup", type: "mcp", presetId: "mcp", mcpServerName: "local", mcpToolName: "web_search" }
+    ]);
+    expect(await searchProviderStore.getKey("lookup")).toBe("");
+  });
+
   it("MCP 搜索只保存服务和工具引用，忽略手填的外部地址、密钥和不完整的记录", async () => {
     const provider = {
       id: "m1", presetId: "mcp", type: "mcp", name: "Magpie",

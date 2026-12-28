@@ -33,6 +33,7 @@ export async function fetchProviderModels({
   protocol,
   preset
 }: FetchProviderModelsInput): Promise<FetchProviderModelsResult> {
+  if (preset && "id" in preset && preset.id === "magpie") protocol = "openai";
   const { baseUrl: normalizedBaseUrl } = resolveAiModelListTarget({
     ...(baseUrl !== undefined ? { baseUrl } : {}),
     ...(protocol !== undefined ? { protocol } : {}),
