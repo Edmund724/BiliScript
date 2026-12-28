@@ -8,8 +8,6 @@ import com.biliscript.mobile.theme.BiliSecondaryButton
 import kotlinx.coroutines.CancellationException
 import platform.Foundation.NSUserDefaults
 
-private const val SUBTITLE_SETTINGS = "subtitlePreferences"
-
 private fun savePreferences(value: SubtitlePreferences) {
     NSUserDefaults.standardUserDefaults.setObject(subtitleJson.encodeToString(value), forKey = SUBTITLE_SETTINGS)
 }

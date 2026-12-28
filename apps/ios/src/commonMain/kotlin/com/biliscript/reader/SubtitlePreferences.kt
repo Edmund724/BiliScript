@@ -26,7 +26,8 @@ internal data class SubtitlePreferences(
     val exportFormat: String = "srt",
     val includeDateInFilename: Boolean = true,
     val includeTimestampInBody: Boolean = true,
-    private val binding: String? = null
+    private val binding: String? = null,
+    private val importedFormat: String? = null
 ) {
     companion object {
         // 原有用户按已选聊天平台迁移一次。停用或失去授权的账户须由用户重新指定。
@@ -36,6 +37,14 @@ internal data class SubtitlePreferences(
             val selected = saved.current ?: return defaults.copy(providerId = "", model = "")
             return defaults.select(selected.providerId, selected.name, saved)
         }
+    }
+
+    // Android 备份会保留桌面双语、译文格式。手机使用单轨，主动选择格式后覆盖完整偏好。
+    val downloadFormat get() = importedFormat ?: exportFormat
+
+    fun withDownloadFormat(value: String): SubtitlePreferences {
+        val single = value.substringBefore('-')
+        return copy(exportFormat = single, importedFormat = value.takeUnless { it == single })
     }
 
     fun select(id: String, name: String, saved: SavedModels): SubtitlePreferences {
@@ -103,7 +112,7 @@ internal fun SubtitlePreferencePanel(
             onTranslationProviderChange = { id, name -> onChange(value.select(id, name, saved)) },
             onModelChange = { onChange(value.select(value.providerId, it, saved)) },
             onLanguageChange = { onChange(value.copy(targetLanguage = it)) },
-            onExportFormatChange = { onChange(value.copy(exportFormat = it)) }
+            onExportFormatChange = { onChange(value.withDownloadFormat(it)) }
         )
         SettingsGroupCard(title = "导出选项") {
             SettingsToggleRow(

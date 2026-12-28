@@ -50,13 +50,13 @@ private fun ConfigurationSnapshot.redacted(appearance: AppearancePatch, defaults
     })
     return buildJsonObject {
         putJsonObject("settings") {
-            appearance.fields().forEach { (key, value) -> put(key, value) }
+            exportPreferences(appearance).forEach { (key, value) -> put(key, value) }
             chat.current?.let {
                 put("defaultModel", it.providerId)
                 put("defaultAiModel", it.name)
                 if (it.enableCostGuard) put("enableCostGuard", true)
             }
-            transcription.items.getOrNull(transcription.selected)?.takeIf { it.enabled }?.let {
+            transcription.items.getOrNull(transcription.selected)?.takeIf { it.enabled && !transcription.automaticRecognition }?.let {
                 put("activeAsrProviderId", it.providerId)
             }
         }
@@ -74,7 +74,9 @@ private fun ConfigurationSnapshot.redacted(appearance: AppearancePatch, defaults
     }
 }
 
-internal suspend fun CoreReader.exportBackup(saved: ConfigurationSnapshot, appearance: AppearancePatch): ReaderFile {
+internal suspend fun CoreReader.exportBackup(
+    saved: ConfigurationSnapshot, appearance: AppearancePatch = saved.local.appearance()
+): ReaderFile {
     val defaults = if (saved.search.items.any { !it.requiresKey }) searchDefaults() else emptyList()
     val data = saved.redacted(appearance, defaults)
     require(data.getValue("ai").jsonArray.isNotEmpty() || data.getValue("asr").jsonArray.isNotEmpty() ||
@@ -117,6 +119,10 @@ internal suspend fun CoreReader.previewBackup(saved: ConfigurationSnapshot, text
         const source = JSON.parse(input.text);
         const explicit = Object.fromEntries(Object.entries(normalized).filter(([key, value]) =>
             value === source.settings?.[key]));
+        if (!Object.hasOwn(source.settings ?? {}, "downloadFormat") &&
+            normalized.downloadFormat === source.settings?.defaultSubtitleExportFormat && normalized.downloadFormat) {
+            explicit.downloadFormat = normalized.downloadFormat;
+        }
         $ELIGIBLE_CHAT_ROWS
         const ids = await chatIds(ai);
         return JSON.stringify({ai: ai.filter(item => ids.has(item.id)), asr, search, settings: explicit});

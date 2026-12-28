@@ -173,4 +173,153 @@ class ConfigurationTest {
         assertNull(preview.update.selectedChat)
         assertNull(preview.update.selectedTranscription)
     }
+
+    @Test fun androidBackupCannotLowerAnExistingCostGuard() {
+        val original = worker { exportBackup(saved, style) }.text
+        val disabled = original.replace("\"enableCostGuard\": true", "\"enableCostGuard\": false")
+        val preview = worker { previewBackup(saved, disabled) }
+        assertTrue(preview.update.chat.single().enableCostGuard)
+        assertTrue(preview.description.contains("费用保护"))
+    }
+
+    @Test fun selectedThinkingLevelSurvivesAnAppleExport() {
+        val configured = SavedModels(listOf(chat), 0, emptyList(), null, "high")
+        val source = ConfigurationSnapshot(configured, empty, empty)
+        val fields = worker { exportBackup(source, style) }.text.asObject().getValue("settings").jsonObject
+        assertEquals("high", fields.string("chatThinkingLevel"))
+    }
+
+    private fun backup(fields: String) =
+        """{"app":"biliscript","schemaVersion":1,"includesSecrets":false,"settings":$fields}"""
+
+    private fun BackupPreview.writes() = checkNotNull(update.preferences).asObject()
+
+    @Test fun supportedSettingsRoundTripThroughTheAndroidWorkerWithoutLocalAuthorityOrSecrets() {
+        val subtitles = SubtitlePreferences(targetLanguage = "ja", includeDateInFilename = false,
+            includeTimestampInBody = false).select(chat.providerId, chat.name, saved.chat)
+            .withDownloadFormat("txt-bilingual")
+        val local = buildJsonObject {
+            put("readerTheme", "dark")
+            put("readerPalette", "editorial")
+            put("readerFontSizeScale", 130)
+            put(ASR_LANGUAGE, "zh")
+            put(SUBTITLE_SETTINGS, subtitleJson.encodeToString(subtitles))
+            put("autoGenerateOverview", false)
+            put("overviewSummaryMode", "deep")
+            put("autoGenerateQuestions", false)
+            put("summaryIncludeComments", true)
+            put("summaryIncludeDanmaku", true)
+            put("chatFollowUpMode", "steer")
+            put("chatSendOnEnter", false)
+        }
+        val device = buildJsonObject {
+            local.forEach { (key, value) -> put(key, value) }
+            put("readerVoice", "private-voice")
+            put("readerTaskAlerts", "private-clip")
+            put("allowPaidSearchProviders", true)
+            put("webSearchEnabled", true)
+            put("asrSiliconFlowPaidConfirmed", true)
+        }
+        val configured = SavedModels(listOf(chat), 0, emptyList(), null, "low")
+        val source = ConfigurationSnapshot(configured, saved.transcription, empty, device.toString())
+        val text = worker { exportBackup(source) }.text
+        val settings = text.asObject().getValue("settings").jsonObject
+        assertEquals(22, settings.size)
+        assertEquals("txt-bilingual", settings.string("downloadFormat"))
+        assertFalse(text.contains("private-"))
+        assertFalse(text.contains(chat.translationProfile.binding))
+        assertFalse(text.contains(chat.apiKey))
+        assertFalse(text.contains(chat.credentialRef))
+        assertFalse(text.contains(asr.apiKey))
+        val android = worker {
+            evaluateWorker(buildJsonObject { put("text", text) }, """
+                const {settings} = biliscriptCore;
+                await settings.importSettings(input.text);
+                const resolved = await settings.getSettings();
+                return JSON.stringify({file: await settings.exportSettings(), mobile: resolved.defaultSubtitleExportFormat});
+            """).asObject()
+        }
+        assertEquals("txt", android.string("mobile"))
+        val preview = worker { previewBackup(saved, android.string("file")) }
+        assertEquals(local, preview.writes())
+        assertEquals("low", preview.update.thinkingLevel)
+        assertTrue(preview.update.updateThinking)
+        assertTrue(preview.description.contains("评论和弹幕发送给所选模型"))
+        assertEquals(BackupPreferences.keys.toSet(), preview.writes().keys)
+        val restored = subtitleJson.decodeFromString<SubtitlePreferences>(preview.writes().string(SUBTITLE_SETTINGS))
+        assertEquals("txt", restored.exportFormat)
+        assertEquals("txt-bilingual", restored.copy(targetLanguage = "zh").downloadFormat)
+        assertEquals("txt", restored.withDownloadFormat("txt").downloadFormat)
+    }
+
+    @Test fun disabledAutomaticAndCommunityFeaturesStayOffWhenImportingEnabledDefaults() {
+        val previous = """{"autoGenerateOverview":false,"summaryIncludeComments":false,"summaryIncludeDanmaku":false}"""
+        val local = ConfigurationSnapshot(empty, empty, empty, previous)
+        val enabled = backup("""{"autoGenerateOverview":true,"summaryIncludeComments":true,
+            "summaryIncludeDanmaku":true,"chatFollowUpMode":"queue","chatSendOnEnter":true}""")
+        val preserved = worker { previewBackup(local, enabled) }
+        assertEquals(setOf("chatFollowUpMode", "chatSendOnEnter"), preserved.writes().keys)
+        assertTrue(preserved.description.contains("保留本机关闭的自动总结、评论、弹幕"))
+        val allowed = worker { previewBackup(fresh, enabled) }
+        assertTrue(allowed.description.contains("自动总结，可能产生费用"))
+        assertTrue(allowed.description.contains("评论和弹幕发送给所选模型"))
+        assertEquals(JsonPrimitive(true), allowed.writes()["autoGenerateOverview"])
+        val explicitOff = worker { previewBackup(fresh, backup(previous)) }
+        assertEquals(previous.asObject(), explicitOff.writes())
+    }
+
+    @Test fun explicitAutomaticThinkingIsDifferentFromMissingOrInvalidValues() {
+        val automatic = worker {
+            val encoded = evaluateWorker(buildJsonObject {}, """
+                const {settings} = biliscriptCore;
+                await settings.saveSettings({chatThinkingLevel:"high"});
+                await settings.saveSettings({chatThinkingLevel:null});
+                return await settings.exportSettings();
+            """)
+            assertEquals(JsonNull, encoded.asObject().getValue("settings").jsonObject["chatThinkingLevel"])
+            previewBackup(saved, encoded)
+        }
+        assertTrue(automatic.update.updateThinking)
+        assertNull(automatic.update.thinkingLevel)
+        assertTrue(automatic.description.contains("思考强度恢复自动"))
+        val incomplete = worker { previewBackup(saved, backup("""{"chatThinkingLevel":"invalid","asrLanguage":"invalid",
+            "autoGenerateOverview":"true","overviewSummaryMode":10,"chatSendOnEnter":null,"chatFollowUpMode":"queue"}""")) }
+        assertFalse(incomplete.update.updateThinking)
+        assertEquals(setOf("chatFollowUpMode"), incomplete.writes().keys)
+        val absent = worker { previewBackup(saved, backup("""{"readerPalette":"flyme"}""")) }
+        assertFalse(absent.update.updateThinking)
+        assertEquals(setOf("readerPalette"), absent.writes().keys)
+    }
+
+    @Test fun changingEndpointsDoesNotRebindTheTranslationAccount() {
+        val original = SubtitlePreferences().select(chat.providerId, chat.name, saved.chat)
+        val local = ConfigurationSnapshot(saved.chat, empty, empty,
+            buildJsonObject { put(SUBTITLE_SETTINGS, subtitleJson.encodeToString(original)) }.toString())
+        val text = worker { exportBackup(local) }.text
+        val updated = text.replace("model.example", "other.example")
+        val preview = worker { previewBackup(local, updated) }
+        val preserved = subtitleJson.decodeFromString<SubtitlePreferences>(preview.writes().string(SUBTITLE_SETTINGS))
+        val other = ChatModel("https://other.example/v1", chat.name, key)
+        assertNull(preserved.translator(SavedModels(listOf(other), 0)))
+        assertTrue(preview.description.contains("翻译平台未匹配本机授权"))
+        assertFalse(preview.update.chat.single().enabled)
+        val replacement = UUID.randomUUID().toString()
+        val alternate = updated.replace("\"includesSecrets\": false", "\"includesSecrets\": true")
+            .replace("\"apiKey\": \"\"", "\"apiKey\": \"$replacement\"")
+        val confirmed = worker { previewBackup(local, alternate) }
+        assertTrue(confirmed.update.chat.single().enabled)
+        assertFalse(confirmed.description.contains(replacement))
+        assertEquals(preview.writes(), confirmed.writes())
+    }
+
+    @Test fun automaticRecognitionDoesNotBecomeAnExplicitProviderAndLegacyExportFormatStillWorks() {
+        val services = SavedModels(listOf(asr), -1, emptyList(), null, null, true)
+        val automatic = ConfigurationSnapshot(empty, services, empty)
+        val file = worker { exportBackup(automatic) }
+        assertFalse(file.text.asObject().getValue("settings").jsonObject.containsKey("activeAsrProviderId"))
+        val preview = worker { previewBackup(saved, backup("""{"defaultSubtitleExportFormat":"vtt","activeAsrProviderId":""}""")) }
+        assertNull(preview.update.selectedTranscription)
+        val subtitle = subtitleJson.decodeFromString<SubtitlePreferences>(preview.writes().string(SUBTITLE_SETTINGS))
+        assertEquals("vtt", subtitle.downloadFormat)
+    }
 }

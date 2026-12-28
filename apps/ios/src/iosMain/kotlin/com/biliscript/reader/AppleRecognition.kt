@@ -10,8 +10,6 @@ import platform.CoreCrypto.kCCHmacAlgSHA1
 import platform.CoreCrypto.kCCHmacAlgSHA256
 import platform.Foundation.NSUserDefaults
 
-internal const val ASR_LANGUAGE = "asrLanguage"
-
 internal fun VideoEntry.recognitionSnapshot(
     service: ChatModel? = models(true).readModels()?.current, paidConfirmed: Boolean = false
 ) = RecognitionSnapshot(
