@@ -218,6 +218,20 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    private func modelDeleteButton() -> XCUIElement {
+        let button = reachableAction("model-delete")
+        let save = element("provider_save_button")
+        // iOS 只露出部分控件时也可能返回可点击，中心仍在固定操作栏后面。
+        let visible = NSPredicate { _, _ in
+            button.isHittable && button.frame.maxY <= save.frame.minY
+        }
+        if !visible.evaluate(with: button) { app.swipeUp(velocity: .slow) }
+        let ready = XCTNSPredicateExpectation(predicate: visible, object: button)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        return button
+    }
+
+    @MainActor
     private func fillProviderField(_ identifier: String, _ value: String) {
         let field = reachableAction(identifier)
         field.tap()
@@ -256,7 +270,7 @@ final class ReaderTests: XCTestCase {
         }
         func remove() {
             element("edit-model-0").tap()
-            reachableAction("model-delete").tap()
+            modelDeleteButton().tap()
             let confirm = element("confirm-model-delete")
             confirm.tap()
             XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
@@ -314,7 +328,7 @@ final class ReaderTests: XCTestCase {
         openSpeech()
         XCTAssertTrue(element("model-title-0").label.contains("whisper-1"))
         element("edit-model-0").tap()
-        _ = reachableAction("model-delete")
+        _ = modelDeleteButton()
         app.terminate()
         app.launch()
         element("model-settings").tap()
