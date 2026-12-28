@@ -38,8 +38,8 @@ function hash32(input: string, seed: number, prime: number): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
-export function searchCacheKey(query: unknown): string {
-  const normalized = normalizeSearchCacheQuery(query);
+export function searchCacheKey(query: unknown, scope?: string): string {
+  const normalized = JSON.stringify([scope, normalizeSearchCacheQuery(query)]);
   return HASH_LANES.map(({ seed, prime }) => hash32(normalized, seed, prime)).join("");
 }
 
@@ -83,8 +83,8 @@ function normalizeCacheMap(map: SearchCacheMap, now: number): SearchCacheMap {
   return Object.fromEntries(alive.slice(Math.max(0, alive.length - SEARCH_CACHE_MAX_ENTRIES)));
 }
 
-export async function getSearchCacheEntry(query: unknown): Promise<SearchCacheEntry | null> {
-  const key = searchCacheKey(query);
+export async function getSearchCacheEntry(query: unknown, scope?: string): Promise<SearchCacheEntry | null> {
+  const key = searchCacheKey(query, scope);
   let raw: unknown = null;
   try {
     raw = await (chrome.storage.session ?? chrome.storage.local).get(SEARCH_CACHE_KEY);
@@ -98,9 +98,10 @@ export async function getSearchCacheEntry(query: unknown): Promise<SearchCacheEn
 
 export async function putSearchCacheEntry(
   query: unknown,
-  value: SearchCacheEntryView
+  value: SearchCacheEntryView,
+  scope?: string
 ): Promise<void> {
-  const key = searchCacheKey(query);
+  const key = searchCacheKey(query, scope);
   const now = Date.now();
   await cacheWrites.enqueue(async () => {
     const storage = chrome.storage.session ?? chrome.storage.local;

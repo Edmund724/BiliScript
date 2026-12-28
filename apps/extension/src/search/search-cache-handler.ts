@@ -16,7 +16,7 @@ export function createSearchCacheHandler(): (
     unknownOpText: "不支持的搜索缓存操作：",
     ops: {
       get: async (message) => {
-        const entry = await getSearchCacheEntry(message.query);
+        const entry = await getSearchCacheEntry(message.query, message.scope);
         return entry
           ? { ok: true, hit: true, entry: { results: entry.results, platform: entry.platform } }
           : { ok: true, hit: false };
@@ -25,7 +25,7 @@ export function createSearchCacheHandler(): (
         await putSearchCacheEntry(message.query, {
           results: Array.isArray(message.results) ? message.results : [],
           platform: String(message.platform ?? "")
-        });
+        }, message.scope);
         return { ok: true };
       }
     }

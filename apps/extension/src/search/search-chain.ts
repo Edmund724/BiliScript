@@ -3,10 +3,12 @@ import { makeAbortError } from "@biliscript/core/settings/provider-http-shared";
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import type { SearchHealthMessage } from "../shared/messaging-protocol.js";
 import { backgroundProviderHttp } from "../core/provider-http.js";
+import { executeMcpSearch } from "./mcp-search.js";
 import { executeWebSearch, isSearchPermissionDeniedError } from "@biliscript/core/search/search-executor";
 import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
 import {
   formatPaidFallbackNotice,
+  searchHealthKey,
   type PaidFallbackReason,
   type PaidSearchFallback,
   type SearchChainCandidate
@@ -146,8 +148,12 @@ function defaultChainExecute(deps: ExecuteSearchChainDeps) {
     http: deps.http ?? backgroundProviderHttp,
     ...(deps.checkPermission ? { checkPermission: deps.checkPermission } : {})
   };
-  return (candidate: SearchChainCandidate, query: string, signal?: AbortSignal | null) =>
-    executeWebSearch(
+  return async (candidate: SearchChainCandidate, query: string, signal?: AbortSignal | null) => {
+    if (candidate.provider.type === "mcp") {
+      const results = await executeMcpSearch(candidate.provider, query, signal);
+      return { results, platform: candidate.provider.name };
+    }
+    return executeWebSearch(
       {
         type: candidate.provider.type,
         baseUrl: candidate.provider.baseUrl,
@@ -157,6 +163,7 @@ function defaultChainExecute(deps: ExecuteSearchChainDeps) {
       execDeps,
       signal ?? null
     );
+  };
 }
 
 export async function executeSearchChain(
@@ -205,7 +212,7 @@ export async function executeSearchChain(
     let permissionDeniedCount = 0;
     for (const [index, candidate] of candidates.entries()) {
       if (externalSignal?.aborted) throw makeAbortError();
-      const presetId = candidate.provider.presetId;
+      const presetId = searchHealthKey(candidate.provider);
       const startedAt = nowMs();
       try {
         const outcome = await execute(candidate, query, controller.signal);

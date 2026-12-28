@@ -41,6 +41,21 @@ beforeEach(() => {
 });
 
 describe("searchProviderStore", () => {
+  it("MCP 搜索只保存服务和工具引用，忽略手填的外部地址、密钥和不完整的记录", async () => {
+    const provider = {
+      id: "m1", presetId: "mcp", type: "mcp", name: "Magpie",
+      mcpServerName: "magpie", mcpToolName: "web_search"
+    };
+    await searchProviderStore.saveProviders([
+      { ...provider, baseUrl: "https://ignored.example", apiKey: "unused" },
+      { ...provider, id: "m2", mcpToolName: "" }
+    ]);
+    expect(await searchProviderStore.loadProviders()).toEqual([
+      { ...provider, baseUrl: "", enabled: true, hasSavedKey: false }
+    ]);
+    expect(localStorage.searchProviderKeys).toEqual({});
+  });
+
   it("列表存 sync 的 searchProviders，明文 Key 只存 local 的 searchProviderKeys", async () => {
     await searchProviderStore.saveProviders([
       { id: "search_1", presetId: "tavily", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com", apiKey: "tk_1" }

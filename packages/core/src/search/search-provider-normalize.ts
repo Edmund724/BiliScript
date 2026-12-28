@@ -18,6 +18,8 @@ export interface SearchProvider {
   name: string;
   type: SearchProviderType;
   baseUrl: string;
+  mcpServerName?: string;
+  mcpToolName?: string;
   enabled: boolean;
 }
 
