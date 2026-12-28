@@ -185,6 +185,7 @@ export async function previewSpeechDraft(
 ) {
   const raw = draft?.provider;
   if (!raw || typeof raw !== "object") return "朗读平台配置无效，请检查填写内容。";
+  const instructions = typeof raw.instructions === "string" ? raw.instructions.trim() : "";
   const provider: TtsProvider = {
     id: typeof raw.id === "string" ? raw.id.trim() : "",
     kind: raw.kind,
@@ -192,7 +193,8 @@ export async function previewSpeechDraft(
     baseUrl: typeof raw.baseUrl === "string" ? raw.baseUrl.trim() : "",
     model: typeof raw.model === "string" ? raw.model.trim() : "",
     voice: typeof raw.voice === "string" ? raw.voice.trim() : "",
-    ...(raw.normalizeNumbers === true ? { normalizeNumbers: true } : {})
+    ...(raw.normalizeNumbers === true ? { normalizeNumbers: true } : {}),
+    ...(instructions ? { instructions } : {})
   };
   try {
     validateTtsProvider(provider);

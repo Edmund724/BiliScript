@@ -95,11 +95,12 @@ describe("跨端语音合成协议", () => {
     expect(isLoopbackTtsUrl("https://127.0.0.1:8000/v1/audio/speech")).toBe(false);
   });
 
-  it("OmniVoice 预设标记为仅桌面扩展可用，复用 openai 并默认启用数字口语化", () => {
+  it("OmniVoice 预设标记为仅桌面扩展可用，复用 openai 并默认启用数字口语化与自动音色", () => {
     const preset = TTS_PRESETS.find(item => item.id === "openai-omnivoice");
     expect(preset).toMatchObject({
       kind: "openai",
       name: "本地 TTS（OmniVoice / OpenAI 兼容）",
+      voice: "",
       normalizeNumbers: true,
       desktopOnly: true
     });
@@ -171,6 +172,53 @@ describe("跨端语音合成协议", () => {
     expect(ttsPlaybackRate(1.5, true)).toBe(1);
     expect(ttsPlaybackRate(1.5, false)).toBe(1.5);
     expect(ttsPlaybackRate(Number.NaN, false)).toBe(1);
+  });
+
+  it("openai 允许空音色与可选 instructions，非 openai 维持音色必填且忽略 instructions", () => {
+    const openai = provider("openai");
+
+    const autoVoice = { ...openai, voice: "" };
+    expect(() => validateTtsProvider(autoVoice)).not.toThrow();
+    const autoBody = JSON.parse(buildTtsRequest(autoVoice, "", sample, "id").body) as Record<string, unknown>;
+    expect(autoBody).not.toHaveProperty("voice");
+    expect(autoBody).not.toHaveProperty("instructions");
+
+    const designed = { ...openai, voice: "  ", instructions: "  female, low pitch, 四川话  " };
+    expect(() => validateTtsProvider(designed)).not.toThrow();
+    const designedBody = JSON.parse(buildTtsRequest(designed, "", sample, "id").body) as Record<string, unknown>;
+    expect(designedBody).not.toHaveProperty("voice");
+    expect(designedBody.instructions).toBe("female, low pitch, 四川话");
+
+    const blankInstructions = { ...openai, voice: "", instructions: "   \t  " };
+    const normalizedBlank = normalizeTtsSettings({ providers: [blankInstructions], activeId: "sample" });
+    expect(normalizedBlank.providers[0]).not.toHaveProperty("instructions");
+    const blankBody = JSON.parse(buildTtsRequest(blankInstructions, "", sample, "id").body) as Record<string, unknown>;
+    expect(blankBody).not.toHaveProperty("voice");
+    expect(blankBody).not.toHaveProperty("instructions");
+
+    const legacyNormalized = normalizeTtsSettings({ providers: [openai], activeId: "sample" });
+    expect(legacyNormalized.providers[0]).not.toHaveProperty("instructions");
+    const trimmedNormalized = normalizeTtsSettings({
+      providers: [{ ...openai, instructions: " warm narrator " }],
+      activeId: "sample"
+    });
+    expect(trimmedNormalized.providers[0]?.instructions).toBe("warm narrator");
+
+    const invalidType = normalizeTtsSettings({
+      providers: [{ ...openai, instructions: 123 }],
+      activeId: "sample"
+    });
+    expect(invalidType.providers[0]).not.toHaveProperty("instructions");
+
+    for (const kind of ["mimo", "sambert", "gemini", "azure"] as const) {
+      const p = provider(kind);
+      expect(() => validateTtsProvider({ ...p, voice: "" })).toThrow("音色");
+      const withInstructions = { ...p, instructions: "female, low pitch" };
+      expect(() => validateTtsProvider(withInstructions)).not.toThrow();
+      const req = buildTtsRequest(withInstructions, "key", sample, "task-id");
+      expect(req.body).not.toContain("instructions");
+      expect(req.body).not.toContain("female, low pitch");
+    }
   });
 });
 

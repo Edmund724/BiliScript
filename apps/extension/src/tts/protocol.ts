@@ -34,7 +34,8 @@ function isDraft(value: unknown): value is TtsDraft {
   return isRecord(p) && typeof p.id === "string" && /^[a-z0-9-]{1,80}$/i.test(p.id) &&
     TTS_PRESETS.some(item => item.kind === p.kind) && typeof p.name === "string" &&
     typeof p.baseUrl === "string" && typeof p.model === "string" && typeof p.voice === "string" &&
-    (p.normalizeNumbers === undefined || typeof p.normalizeNumbers === "boolean");
+    (p.normalizeNumbers === undefined || typeof p.normalizeNumbers === "boolean") &&
+    (p.instructions === undefined || typeof p.instructions === "string");
 }
 
 export function isTtsCommand(raw: unknown): raw is TtsCommand {
@@ -90,8 +91,11 @@ export async function readTtsSettings(): Promise<TtsSettings> {
 }
 
 export function playbackId(provider: TtsProvider): string {
-  const base = [provider.id, provider.kind, provider.baseUrl, provider.model, provider.voice];
-  return JSON.stringify(provider.normalizeNumbers === true ? [...base, true] : base);
+  const base: Array<string | boolean> = [provider.id, provider.kind, provider.baseUrl, provider.model, provider.voice];
+  if (provider.normalizeNumbers === true) base.push(true);
+  const instructions = typeof provider.instructions === "string" ? provider.instructions.trim() : "";
+  if (instructions) base.push(instructions);
+  return JSON.stringify(base);
 }
 
 export function ttsOrigins(provider: TtsProvider): string[] {

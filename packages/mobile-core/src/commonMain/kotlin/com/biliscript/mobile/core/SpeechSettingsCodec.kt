@@ -65,7 +65,8 @@ internal fun decodeSpeechProvider(
         hasKey = row.optBooleanOrFalse("hasKey"),
         uploadNotice = uploadNotice,
         normalizeNumbers = row.optBooleanOrFalse("normalizeNumbers"),
-        desktopOnly = row.optBooleanOrFalse("desktopOnly")
+        desktopOnly = row.optBooleanOrFalse("desktopOnly"),
+        instructions = row.optRawString("instructions").orEmpty()
     )
 }
 
@@ -130,7 +131,8 @@ internal fun decodeSpeechForm(row: JsonObject): SpeechForm = SpeechForm(
     baseUrl = row.optRawString("baseUrl").orEmpty(),
     model = row.optRawString("model").orEmpty(),
     voice = row.optRawString("voice").orEmpty(),
-    normalizeNumbers = row.optBooleanOrFalse("normalizeNumbers")
+    normalizeNumbers = row.optBooleanOrFalse("normalizeNumbers"),
+    instructions = row.optRawString("instructions").orEmpty()
 )
 
 internal fun encodeSpeechProviderJson(
@@ -145,6 +147,8 @@ internal fun encodeSpeechProviderJson(
     put("model", form.model)
     put("voice", form.voice)
     if (form.normalizeNumbers) put("normalizeNumbers", true)
+    val instructions = form.instructions.trim()
+    if (instructions.isNotEmpty()) put("instructions", instructions)
 }
 
 internal fun encodeSpeechProviderDraftEdit(
@@ -177,4 +181,6 @@ internal fun encodeSpeechPreviewProvider(
     )
     put("voice", form.voice)
     if (form.normalizeNumbers) put("normalizeNumbers", true)
+    val instructions = form.instructions.trim()
+    if (instructions.isNotEmpty()) put("instructions", instructions)
 }

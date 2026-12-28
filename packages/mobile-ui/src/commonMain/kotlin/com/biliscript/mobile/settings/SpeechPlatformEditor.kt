@@ -36,7 +36,8 @@ internal data class SpeechForm(
     val baseUrl: String,
     val model: String,
     val voice: String,
-    val normalizeNumbers: Boolean = false
+    val normalizeNumbers: Boolean = false,
+    val instructions: String = ""
 )
 
 @Immutable
@@ -70,7 +71,8 @@ private class SpeechEditorDraft(initial: SpeechForm) {
                 current.baseUrl.trim(),
                 current.model.trim(),
                 current.voice.trim(),
-                current.normalizeNumbers
+                current.normalizeNumbers,
+                current.instructions.trim()
             ),
             secret.text.toString().trim()
         )
@@ -152,7 +154,19 @@ internal fun SpeechPlatformEditor(
                 }
                 if (kind == "openai") {
                     SettingsTextField("模型", form.model, { draft.form = draft.form.copy(model = it) })
-                    SettingsTextField("音色", form.voice, { draft.form = draft.form.copy(voice = it) })
+                    SettingsTextField(
+                        label = "音色",
+                        value = form.voice,
+                        onValueChange = { draft.form = draft.form.copy(voice = it) },
+                        placeholder = "留空使用自动音色"
+                    )
+                    SettingsTextField(
+                        label = "音色描述（可选）",
+                        value = form.instructions,
+                        onValueChange = { draft.form = draft.form.copy(instructions = it) },
+                        placeholder = "如：female, low pitch, 四川话",
+                        fieldTestTag = "tts_instructions"
+                    )
                 } else {
                     SettingsPickerRow("音色", options.voices, form.voice, { draft.form = draft.form.copy(voice = it) })
                 }

@@ -266,4 +266,72 @@ describe("Android 朗读凭据来源", () => {
     const removed = speechState(await speechSettings(app.storage, { remove: "local-1" }));
     expect(removed.providers.map(p => p.id)).toEqual(["gemini-1"]);
   });
+
+  it("openai 允许空音色并往返保留 instructions，旧版配置读取不受影响", async () => {
+    const mp3 = new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const app = worker(mp3);
+    const openaiBase = {
+      ...TTS_PRESETS.find(p => p.kind === "openai")!,
+      id: "",
+      baseUrl: "https://voice.example.com/v1/audio/speech",
+      voice: ""
+    };
+
+    const row = await addSpeech(app.storage, { ...openaiBase, instructions: "  female, low pitch, 四川话  " });
+    expect(row.voice).toBe("");
+    expect(row.instructions).toBe("female, low pitch, 四川话");
+    const reread = speechState(await speechSettings(app.storage, {}));
+    expect(reread.providers[0]?.instructions).toBe("female, low pitch, 四川话");
+
+    expect(await synthesizeSpeech(app.storage, app.http, row.id, "音色描述合成")).toBe("");
+    const synthBody = JSON.parse(app.requests[0]!.body!) as Record<string, unknown>;
+    expect(synthBody).not.toHaveProperty("voice");
+    expect(synthBody.instructions).toBe("female, low pitch, 四川话");
+
+    expect(await previewSpeechDraft(app.storage, app.http, {
+      provider: { ...openaiBase, instructions: "  warm, calm  " }
+    }, "草稿试听")).toBe("");
+    const previewBody = JSON.parse(app.requests[1]!.body!) as Record<string, unknown>;
+    expect(previewBody).not.toHaveProperty("voice");
+    expect(previewBody.instructions).toBe("warm, calm");
+
+    const cleared = speechState(await speechSettings(app.storage, {
+      provider: { ...openaiBase, id: row.id, instructions: "   " }
+    }));
+    expect(cleared.providers[0]).not.toHaveProperty("instructions");
+    expect(await synthesizeSpeech(app.storage, app.http, row.id, "自动音色")).toBe("");
+    const clearedBody = JSON.parse(app.requests[2]!.body!) as Record<string, unknown>;
+    expect(clearedBody).not.toHaveProperty("voice");
+    expect(clearedBody).not.toHaveProperty("instructions");
+
+    await app.storage.set("local", "androidSpeech", {
+      providers: [{
+        id: "legacy-1",
+        kind: "openai",
+        name: "Legacy",
+        baseUrl: "https://voice.example.com/v1/audio/speech",
+        model: "tts-1",
+        voice: "alloy"
+      }],
+      activeId: "legacy-1",
+      rate: 1,
+      volume: 1,
+      keys: {}
+    });
+    const legacy = speechState(await speechSettings(app.storage, {}));
+    expect(legacy.providers[0]).not.toHaveProperty("instructions");
+    expect(legacy.providers[0]?.voice).toBe("alloy");
+    expect(await synthesizeSpeech(app.storage, app.http, "legacy-1", "旧配置朗读")).toBe("");
+    const legacyBody = JSON.parse(app.requests[3]!.body!) as Record<string, unknown>;
+    expect(legacyBody.voice).toBe("alloy");
+    expect(legacyBody).not.toHaveProperty("instructions");
+
+    const gemini = { ...TTS_PRESETS.find(p => p.kind === "gemini")!, id: "" };
+    expect(await speechSettings(app.storage, { provider: { ...gemini, voice: "" }, apiKey: "k" }))
+      .toEqual({ error: "请选择或填写朗读音色。" });
+    const geminiApp = worker();
+    const geminiRow = await addSpeech(geminiApp.storage, { ...gemini, instructions: "female, low pitch" }, "direct-key");
+    expect(await synthesizeSpeech(geminiApp.storage, geminiApp.http, geminiRow.id, "忽略描述")).toBe("");
+    expect(geminiApp.requests[0]!.body).not.toContain("instructions");
+  });
 });

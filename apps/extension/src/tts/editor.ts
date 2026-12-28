@@ -49,7 +49,7 @@ function initialPresetKey(editing?: TtsProvider): string {
 function voicePairs(preset: TtsPreset, selected: string): Array<[string, string]> {
   const voices = [...preset.voices];
   if (selected && !voices.includes(selected)) voices.unshift(selected);
-  if (!voices.length) voices.push(preset.voice);
+  if (!voices.length && preset.voice) voices.push(preset.voice);
   return voices.map(value => [value, ttsVoiceLabel(preset, value)]);
 }
 
@@ -97,6 +97,10 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
             <div class="provider-editor-field" data-tts-field="customVoice">
               <label class="provider-editor-label" for="ttsEditorCustomVoice">音色</label>
               <input id="ttsEditorCustomVoice" class="provider-editor-custom-voice" type="text" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="provider-editor-field" data-tts-field="instructions">
+              <label class="provider-editor-label" for="ttsEditorInstructions">音色描述（可选）</label>
+              <input id="ttsEditorInstructions" class="provider-editor-instructions" type="text" autocomplete="off" spellcheck="false" placeholder="如：female, low pitch, 四川话" />
             </div>
             <div class="provider-editor-field">
               <div class="provider-editor-label-row">
@@ -162,6 +166,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
   const modelField = required<HTMLElement>('[data-tts-field="model"]');
   const voiceField = required<HTMLElement>('[data-tts-field="voice"]');
   const customVoiceField = required<HTMLElement>('[data-tts-field="customVoice"]');
+  const instructionsField = required<HTMLElement>('[data-tts-field="instructions"]');
   const presetSelect = required<HTMLSelectElement>("#ttsEditorPreset");
   const nameInput = required<HTMLInputElement>("#ttsEditorName");
   const endpointLabel = required<HTMLElement>("#ttsEditorEndpointLabel");
@@ -169,6 +174,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
   const modelInput = required<HTMLInputElement>("#ttsEditorModel");
   const voiceSelect = required<HTMLSelectElement>("#ttsEditorVoice");
   const customVoiceInput = required<HTMLInputElement>("#ttsEditorCustomVoice");
+  const instructionsInput = required<HTMLInputElement>("#ttsEditorInstructions");
   const keyInput = required<HTMLInputElement>("#ttsEditorKey");
   const normalizeNumbersInput = required<HTMLInputElement>("#ttsEditorNormalizeNumbers");
   const keyLink = required<HTMLAnchorElement>(".provider-editor-apikey-link");
@@ -238,7 +244,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
 
   function applyPreset(
     nextKey: string,
-    initial?: { name: string; baseUrl: string; model: string; voice: string; normalizeNumbers?: boolean }
+    initial?: { name: string; baseUrl: string; model: string; voice: string; normalizeNumbers?: boolean; instructions?: string }
   ): void {
     const preset = presetByKey(nextKey);
     selectedPresetKey = presetKey(preset);
@@ -250,7 +256,9 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     endpointInput.placeholder = presetKind === "sambert" ? "留空使用北京通用地址" : preset.baseUrl;
     modelField.hidden = presetKind !== "openai";
     customVoiceField.hidden = presetKind !== "openai";
+    instructionsField.hidden = presetKind !== "openai";
     voiceField.hidden = presetKind === "openai";
+    customVoiceInput.placeholder = presetKind === "openai" ? "留空使用自动音色" : "";
     keyLink.hidden = !preset.keyUrl;
     if (preset.keyUrl) {
       keyLink.href = preset.keyUrl;
@@ -264,6 +272,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     endpointInput.value = initial ? initial.baseUrl : preset.baseUrl;
     modelInput.value = initial ? initial.model : preset.model;
     customVoiceInput.value = voice;
+    instructionsInput.value = initial ? (initial.instructions ?? "") : (preset.instructions ?? "");
     normalizeNumbersInput.checked = initial ? initial.normalizeNumbers === true : preset.normalizeNumbers === true;
     setSelectOptions(voiceSelect, voicePairs(preset, voice), voice);
     presetNote.textContent = `${preset.quota}。试听和朗读会将文字发送到该平台。`;
@@ -275,7 +284,8 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     baseUrl: editing.baseUrl,
     model: editing.model,
     voice: editing.voice,
-    ...(editing.normalizeNumbers === true ? { normalizeNumbers: true } : {})
+    ...(editing.normalizeNumbers === true ? { normalizeNumbers: true } : {}),
+    ...(editing.instructions ? { instructions: editing.instructions } : {})
   } : undefined);
 
   const readFormSnapshot = () => ({
@@ -284,6 +294,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     baseUrl: endpointInput.value.trim(),
     model: modelInput.value.trim(),
     voice: presetKind === "openai" ? customVoiceInput.value.trim() : voiceSelect.value,
+    instructions: instructionsInput.value.trim(),
     normalizeNumbers: normalizeNumbersInput.checked,
     apiKey: keyInput.value.trim()
   });
@@ -298,6 +309,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       currentSnapshot.baseUrl !== baselineSnapshot.baseUrl ||
       currentSnapshot.model !== baselineSnapshot.model ||
       currentSnapshot.voice !== baselineSnapshot.voice ||
+      currentSnapshot.instructions !== baselineSnapshot.instructions ||
       currentSnapshot.normalizeNumbers !== baselineSnapshot.normalizeNumbers ||
       currentSnapshot.apiKey !== baselineSnapshot.apiKey
     );
@@ -325,6 +337,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       : endpointInput.value.trim();
     const model = presetKind === "openai" ? modelInput.value.trim() : preset.model;
     const voice = presetKind === "openai" ? customVoiceInput.value.trim() : voiceSelect.value;
+    const instructions = instructionsInput.value.trim();
     const provider: TtsProvider = {
       id: providerId,
       kind: presetKind,
@@ -332,7 +345,8 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       baseUrl,
       model,
       voice,
-      ...(normalizeNumbersInput.checked ? { normalizeNumbers: true } : {})
+      ...(normalizeNumbersInput.checked ? { normalizeNumbers: true } : {}),
+      ...(instructions ? { instructions } : {})
     };
     validateTtsProvider(provider);
     return { provider, apiKey: keyInput.value.trim() };

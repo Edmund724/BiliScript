@@ -41,7 +41,8 @@ internal data class SpeechProvider(
     val hasKey: Boolean,
     val uploadNotice: String = "朗读文字会发送给所选平台。开启自动朗读后，新回复也会自动发送，可能产生费用。",
     val normalizeNumbers: Boolean = false,
-    val desktopOnly: Boolean = false
+    val desktopOnly: Boolean = false,
+    val instructions: String = ""
 )
 
 @Immutable
@@ -235,7 +236,7 @@ private fun SpeechProviderRow(
 ) {
     val name = row.name.ifBlank { row.id }
     val summary = listOfNotNull(
-        row.voice.takeIf { it.isNotBlank() },
+        row.voice.takeIf { it.isNotBlank() } ?: if (row.kind == "openai") "自动音色" else null,
         when {
             row.desktopOnly -> null
             row.hasKey -> "已配置密钥"

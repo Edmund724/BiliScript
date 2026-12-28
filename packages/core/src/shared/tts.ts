@@ -12,6 +12,7 @@ export interface TtsProvider {
   model: string;
   voice: string;
   normalizeNumbers?: boolean;
+  instructions?: string;
 }
 
 export interface TtsNormalizeOptions {
@@ -85,7 +86,7 @@ export const TTS_PRESETS: readonly TtsPreset[] = [
     name: "本地 TTS（OmniVoice / OpenAI 兼容）",
     baseUrl: "http://127.0.0.1:8000/v1/audio/speech",
     model: "omnivoice",
-    voice: "default",
+    voice: "",
     voices: [],
     normalizeNumbers: true,
     desktopOnly: true,
@@ -124,10 +125,12 @@ export function normalizeTtsSettings(raw: unknown): TtsSettings {
     const preset = TTS_PRESETS.find(x => x.kind === p.kind);
     const id = clean(p.id);
     if (!preset || !id || providers.some(x => x.id === id)) continue;
+    const instructions = clean(p.instructions);
     providers.push({
       id, kind: preset.kind, name: clean(p.name), baseUrl: clean(p.baseUrl),
       model: clean(p.model), voice: clean(p.voice),
-      ...(p.normalizeNumbers === true ? { normalizeNumbers: true } : {})
+      ...(p.normalizeNumbers === true ? { normalizeNumbers: true } : {}),
+      ...(instructions ? { instructions } : {})
     });
   }
   const rate = typeof input.rate === "number" && Number.isFinite(input.rate)
@@ -210,7 +213,7 @@ export function resolveTtsCredential(
 
 export function validateTtsProvider(p: TtsProvider): void {
   if (!p.name.trim()) throw new Error("请填写朗读平台名称。");
-  if (!p.voice.trim()) throw new Error("请选择或填写朗读音色。");
+  if (!p.voice.trim() && p.kind !== "openai") throw new Error("请选择或填写朗读音色。");
   resolveTtsUrl(p);
   if (p.kind === "openai" && !p.model.trim()) throw new Error("请填写语音合成模型名称。");
   if (p.kind === "sambert" && !/^sambert-[a-z0-9-]+-v1$/.test(p.voice)) {
@@ -532,12 +535,22 @@ export function buildTtsRequest(
         url, format: "mimo", speedApplied: false, headers: { ...headers, Authorization: "Bearer " + token },
         body: JSON.stringify({ model, messages: [{ role: "assistant", content: text }], audio: { format: "mp3", voice } })
       };
-    case "openai":
+    case "openai": {
       if (token) headers.Authorization = "Bearer " + token;
+      const trimmedVoice = voice.trim();
+      const trimmedInstructions = typeof p.instructions === "string" ? p.instructions.trim() : "";
       return {
         url, format: "audio", speedApplied: true, headers,
-        body: JSON.stringify({ model, input: text, voice, response_format: "mp3", speed: clampOpenAiTtsSpeed(rate) })
+        body: JSON.stringify({
+          model,
+          input: text,
+          ...(trimmedVoice ? { voice: trimmedVoice } : {}),
+          ...(trimmedInstructions ? { instructions: trimmedInstructions } : {}),
+          response_format: "mp3",
+          speed: clampOpenAiTtsSpeed(rate)
+        })
       };
+    }
     default: {
       const _exhaustive: never = p.kind;
       return _exhaustive;

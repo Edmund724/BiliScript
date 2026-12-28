@@ -3,7 +3,7 @@ import { TTS_PRESETS, type TtsProvider } from "@biliscript/core/shared/tts";
 import { BAILIAN_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import { attachTtsPort, interruptCloudSpeech } from "../../apps/extension/src/tts/background.js";
 import { getTtsPlayback, speakCloud } from "../../apps/extension/src/tts/playback.js";
-import { TTS_PORT, TTS_SETTINGS, type TtsReply } from "../../apps/extension/src/tts/protocol.js";
+import { isTtsCommand, playbackId, TTS_PORT, TTS_SETTINGS, type TtsReply } from "../../apps/extension/src/tts/protocol.js";
 import { resolveTtsKey, updateTtsSettings } from "../../apps/extension/src/tts/store.js";
 import { invalidate } from "../../apps/extension/src/core/settings-snapshot.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
@@ -441,6 +441,73 @@ describe("语音平台授权边界", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(omni.baseUrl);
     expect(calls[0]!.headers).not.toHaveProperty("Authorization");
+    expect(calls[0]!.body).not.toHaveProperty("voice");
+    expect(calls[0]!.body).not.toHaveProperty("instructions");
     expect(calls[0]!.body.input).toBe("二零二六年 百分之十二点五");
+  });
+
+  it("openai 留空音色并填写 instructions 可保存朗读，变更 instructions 会刷新 playbackId", async () => {
+    setup();
+    const omniPreset = TTS_PRESETS.find(p => p.id === "openai-omnivoice")!;
+    const baseOmni: TtsProvider = {
+      id: "local-omni",
+      kind: omniPreset.kind,
+      name: omniPreset.name,
+      baseUrl: omniPreset.baseUrl,
+      model: omniPreset.model,
+      voice: ""
+    };
+    expect(playbackId(baseOmni)).toBe(JSON.stringify([baseOmni.id, baseOmni.kind, baseOmni.baseUrl, baseOmni.model, baseOmni.voice]));
+    expect(playbackId({ ...baseOmni, instructions: "  " })).toBe(playbackId(baseOmni));
+    expect(isTtsCommand({ action: "save", draft: { provider: { ...baseOmni, instructions: "female, 四川话" }, apiKey: "" } })).toBe(true);
+    expect(isTtsCommand({ action: "save", draft: { provider: { ...baseOmni, instructions: 123 }, apiKey: "" } })).toBe(false);
+
+    await updateTtsSettings({ action: "save", draft: { provider: baseOmni, apiKey: "" } });
+    await updateTtsSettings({ action: "settings", activeId: baseOmni.id, rate: 1 });
+    const before = await getTtsPlayback();
+
+    const designed: TtsProvider = { ...baseOmni, instructions: "  female, low pitch, 四川话  " };
+    const saved = await updateTtsSettings({ action: "save", draft: { provider: designed, apiKey: "" } });
+    expect(saved.settings.providers[0]?.instructions).toBe("female, low pitch, 四川话");
+    const after = await getTtsPlayback();
+    expect(after.cloud).toBe(true);
+    expect(after.providerId).not.toBe(before.providerId);
+
+    const mp3 = new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, options: RequestInit) => {
+      bodies.push(JSON.parse(String(options.body)) as Record<string, unknown>);
+      return new Response(mp3, { status: 200 });
+    }));
+
+    const speakOnce = async (providerId: string) => {
+      let receive!: (raw: unknown) => void;
+      const done = new Promise<void>((resolve, reject) => {
+        attachTtsPort({
+          name: TTS_PORT,
+          postMessage: (msg: TtsReply) => {
+            if (msg.type === "audio") receive({ action: "next" });
+            else if (msg.type === "end") resolve();
+            else if (msg.type === "error") reject(new Error(msg.error));
+          },
+          onMessage: { addListener(listener) { receive = listener; }, removeListener() {} },
+          onDisconnect: { addListener() {}, removeListener() {} }, disconnect() {}
+        });
+      });
+      receive({ action: "speak", text: "你好", providerId });
+      await done;
+    };
+
+    await speakOnce(after.providerId);
+    expect(bodies[0]).not.toHaveProperty("voice");
+    expect(bodies[0]?.instructions).toBe("female, low pitch, 四川话");
+
+    const cleared = await updateTtsSettings({ action: "save", draft: { provider: { ...baseOmni, instructions: "   " }, apiKey: "" } });
+    expect(cleared.settings.providers[0]).not.toHaveProperty("instructions");
+    const reset = await getTtsPlayback();
+    expect(reset.providerId).toBe(before.providerId);
+    await speakOnce(reset.providerId);
+    expect(bodies[1]).not.toHaveProperty("voice");
+    expect(bodies[1]).not.toHaveProperty("instructions");
   });
 });
