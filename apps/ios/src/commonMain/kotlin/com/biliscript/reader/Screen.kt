@@ -110,7 +110,7 @@ internal fun ReaderApp(
     onSelectPage: (suspend (VideoPageItem) -> Unit)? = null,
     onModels: (() -> Unit)? = null,
     sendAnki: (suspend (ReaderFile, AnkiAction) -> Unit)? = null,
-    export: (suspend (Transcript, String) -> Unit)? = null,
+    export: SubtitleExport? = null,
     share: ((String) -> Unit)? = null
 ) {
     var video by remember(reader, prepared, retained) { mutableStateOf(retained?.video ?: prepared) }
@@ -166,7 +166,7 @@ private fun Workspace(
     onOpenVideo: ((Double?) -> Unit)?,
     onSelectPage: (suspend (VideoPageItem) -> Unit)?,
     onModels: (() -> Unit)?,
-    export: (suspend (Transcript, String) -> Unit)?,
+    export: SubtitleExport?,
     copy: (String) -> Unit,
     share: ((String) -> Unit)?
 ) {
@@ -217,8 +217,10 @@ private fun Workspace(
     val openVideo = onOpenVideo?.let { open ->
         { seconds: Double? -> linkFailed = runCatching { open(seconds) }.isFailure }
     }
-    var exporting by remember { mutableStateOf(false) }
-    var exportFailed by remember(track) { mutableStateOf(false) }
+    var exporting by remember(state) { mutableStateOf(false) }
+    if (exporting && export != null) {
+        SubtitleFileDialog(display, export, enabled = !chat.generating, onDismiss = { exporting = false })
+    }
     var switching by remember { mutableStateOf(false) }
     var trackError by remember { mutableStateOf<String?>(null) }
     suspend fun switch(code: String) {
@@ -257,8 +259,6 @@ private fun Workspace(
 
     Column(Modifier.fillMaxSize()) {
         when {
-            exporting -> BiliStatusDot("正在导出字幕…")
-            exportFailed -> BiliStatusDot("导出字幕失败，请重试。", tone = BiliStatusTone.WARN)
             switching -> BiliStatusDot("正在读取字幕…")
             trackError != null -> BiliStatusDot(trackError.orEmpty(), tone = BiliStatusTone.WARN)
             pageError != null -> BiliStatusDot(pageError.orEmpty(), tone = BiliStatusTone.WARN)
@@ -331,23 +331,7 @@ private fun Workspace(
                     enabled = !switching && !exporting,
                     canExport = !chat.generating,
                     onShare = share?.let { action -> { action(video.summaryText(display)) } },
-                    onExport = export?.let { action ->
-                        { format ->
-                            scope.launch {
-                                exportFailed = false
-                                exporting = true
-                                try {
-                                    action(display, format)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (_: Exception) {
-                                    exportFailed = true
-                                } finally {
-                                    exporting = false
-                                }
-                            }
-                        }
-                    }
+                    onExport = export?.let { { exporting = true } }
                 )
             },
             companionContent = { index ->
@@ -411,14 +395,12 @@ private fun SubtitleActions(
     enabled: Boolean,
     canExport: Boolean,
     onShare: (() -> Unit)?,
-    onExport: ((String) -> Unit)?
+    onExport: (() -> Unit)?
 ) {
     val focus = LocalFocusManager.current
-    val preferred = LocalSubtitlePreferences.current.exportFormat
-    var format by remember { mutableStateOf<String?>(null) }
     SubtitleOptionsMenu(
         enabled = enabled,
-        onExport = if (onExport == null) null else ({ format = exportFormats.firstOrNull { it.value == preferred }?.value ?: exportFormats.first().value }),
+        onExport = onExport,
         onCopy = onCopy,
         onShare = onShare,
         tracks = tracks,
@@ -453,18 +435,63 @@ private fun SubtitleActions(
             })
         }
     }
-    val selected = format
-    if (selected != null && onExport != null) {
-        SubtitleExportDialog(
-            formats = exportFormats,
-            selected = selected,
-            onSelect = { format = it },
-            onDismiss = { format = null },
-            ready = canExport,
-            onShare = {
-                format = null
-                onExport(selected)
-            }
-        )
+}
+
+internal class SubtitleExport(
+    val prepare: suspend (Transcript, String, SubtitlePreferences) -> ReaderFile,
+    val deliver: suspend (ReaderFile, save: Boolean) -> Unit
+)
+
+@Composable
+private fun SubtitleFileDialog(track: Transcript, export: SubtitleExport, enabled: Boolean, onDismiss: () -> Unit) {
+    val settings = LocalSubtitlePreferences.current
+    val scope = rememberCoroutineScope()
+    var selected by remember(settings.exportFormat) {
+        mutableStateOf(exportFormats.firstOrNull { it.value == settings.exportFormat }?.value ?: exportFormats.first().value)
     }
+    var file by remember(track, selected, settings) { mutableStateOf<ReaderFile?>(null) }
+    var error by remember(track, selected, settings) { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(track, selected, settings) {
+        try {
+            file = export.prepare(track, selected, settings)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            error = "生成字幕文件失败，请重新选择格式。"
+        }
+    }
+
+    fun send(save: Boolean) {
+        val prepared = file ?: return
+        if (!enabled || busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                export.deliver(prepared, save)
+                onDismiss()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = if (save) "无法保存字幕文件，请稍后重试。" else "无法调起系统分享，请稍后重试。"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    SubtitleExportDialog(
+        formats = exportFormats,
+        selected = selected,
+        onSelect = { selected = it },
+        onDismiss = onDismiss,
+        fileName = file?.name,
+        busy = busy,
+        error = error,
+        ready = enabled && file != null,
+        onShare = { send(save = false) },
+        onSaveAs = { send(save = true) }
+    )
 }
