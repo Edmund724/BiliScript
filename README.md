@@ -8,13 +8,13 @@
     <a href="https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn"><img src="https://img.shields.io/badge/Edge-120%2B-0078D4?style=flat-square&logo=microsoftedge&logoColor=white&labelColor=2B3245" alt="Edge 应用市场立即安装" /></a>
     <a href="https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/"><img src="https://img.shields.io/badge/Firefox-153%2B-FF7139?style=flat-square&logo=firefox&logoColor=white&labelColor=2B3245" alt="Firefox AMO 立即安装" /></a>
     <a href="https://cnb.cool/Edmund724/BiliScript/-/releases"><img src="https://img.shields.io/badge/Android-10%2B-087F5B?style=flat-square&logo=android&logoColor=white&labelColor=2B3245" alt="Android 下载 APK（CNB）" /></a>
-    <a href="apps/ios/README.md"><img src="https://img.shields.io/badge/iOS-18.5%2B-475569?style=flat-square&logo=apple&logoColor=white&labelColor=2B3245" alt="iOS 源码编译说明" /></a>
+    <a href="apps/ios/README.md"><img src="https://img.shields.io/badge/iOS-18.5%2B%20(%E5%AE%9E%E9%AA%8C%E7%89%88)-475569?style=flat-square&logo=apple&logoColor=white&labelColor=2B3245" alt="iOS 实验版未签名包与源码编译说明" /></a>
   </p>
   <p>
-    <a href="https://github.com/Edmund724/BiliScript/releases"><img src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-24292F?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245" alt="GitHub Releases 下载安装包" /></a>&emsp;<a href="https://cnb.cool/Edmund724/BiliScript/-/releases"><img src="https://img.shields.io/badge/CNB%20Releases-Android%20APK-087F5B?style=for-the-badge&labelColor=2B3245" alt="CNB Releases 下载 Android APK" /></a>
+    <a href="https://github.com/Edmund724/BiliScript/releases"><img src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-24292F?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245" alt="GitHub Releases 下载安装包" /></a>&emsp;<a href="https://cnb.cool/Edmund724/BiliScript/-/releases"><img src="https://img.shields.io/badge/CNB%20Releases-Android%20%2F%20iOS-087F5B?style=for-the-badge&labelColor=2B3245" alt="CNB Releases 下载移动端安装包" /></a>
   </p>
-  <p><sub>Chrome / Edge / Firefox 商店直装 · Android arm64 APK · iOS 源码编译（暂不上架 App Store）。</sub></p>
-  <p><a href="https://www.bilibili.com/video/BV1zwWh61E8D">观看扩展演示</a> · <a href="docs/android.md">安卓端上手指南与截图</a> · <a href="apps/ios/README.md">iOS 端源码编译</a></p>
+  <p><sub>Chrome / Edge / Firefox 商店直装 · Android arm64 APK · iOS 实验版未签名 IPA（需自签）或源码编译。</sub></p>
+  <p><a href="https://www.bilibili.com/video/BV1zwWh61E8D">观看扩展演示</a> · <a href="docs/android.md">安卓端上手指南与截图</a> · <a href="apps/ios/README.md">iOS 实验版安装与编译</a></p>
   <img src="assets/demo-overview.png" width="49%" alt="浏览器扩展的章节概览与重点引用" />
   <a href="docs/android.md"><img src="assets/android/summary.png" width="45%" alt="安卓端的视频总结示例，点击查看完整指南" /></a>
 </div>
@@ -141,7 +141,7 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 | 文档 | 内容归属 |
 | :--- | :--- |
 | [安卓端上手指南](docs/android.md) | 安装 APK、转发字幕给 AI、在应用内阅读和追问、从扩展导入配置 |
-| [iOS 端编译与使用说明](apps/ios/README.md) | 不上架 App Store，通过 Xcode 自行编译签名安装、修改 Bundle ID 与共享钥匙串组及验收方法 |
+| [iOS 实验版安装与编译说明](apps/ios/README.md) | 未签名 IPA（实验版）自签安装限制、Xcode 自行编译签名、Bundle ID 配置与验收方法 |
 | [配置与排障指南](docs/guide.md) | 支持平台清单与 ASR 模型对比，联网搜索、实时伴看配置及常见问题（FAQ） |
 | [Agent 接入指南](docs/agent-bridge.md) | 只用 Skill 免登录读取 B 站公开字幕、免安装用法，以及通过 DSH、Skill + CLI 或 MCP 连接扩展 |
 | [隐私政策](PRIVACY.md) | 扩展权限逐项说明、数据流向与本地存储隔离策略 |

@@ -34,12 +34,15 @@ describe("about 共享元数据", () => {
     expect(ABOUT_ATTRIBUTIONS.length).toBeGreaterThanOrEqual(5);
   });
 
-  it("iOS 展示实际钥匙串与书架说明，不提供 Android 安装包", () => {
+  it("iOS 标注实验版并展示实际钥匙串、书架与镜像下载说明", () => {
     const payload = getAboutPayload("ios");
     expect(payload.tagline).toContain("iOS");
+    expect(payload.tagline).toContain("实验版");
     expect(payload.disclaimers[0]?.body).toContain("钥匙串");
     expect(payload.disclaimers[0]?.body).toContain("分享扩展");
+    expect(payload.disclaimers[0]?.body).toContain("未签名 IPA");
     expect(payload.disclaimers.slice(1)).toEqual(getAboutDisclaimers("android").slice(1));
+    expect(payload.links[0]?.id).toBe("cnb");
     expect(payload.links.slice(-3).map((item) => item.id)).toEqual([
       "videoComments",
       "issues",

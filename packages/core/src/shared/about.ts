@@ -237,14 +237,14 @@ const ANDROID_DISCLAIMERS: readonly AboutDisclaimerItem[] = Object.freeze([
 const IOS_DISCLAIMERS: readonly AboutDisclaimerItem[] = Object.freeze([
   {
     title: "本地数据",
-    body: "模型密钥保存在本机钥匙串中。主应用的书架、阅读标记和对话记录保存在本机数据库中，书架目录不参与系统备份。分享扩展内的临时阅读和对话不会写入书架。"
+    body: "模型密钥保存在本机钥匙串中。主应用的书架、阅读标记和对话记录保存在本机数据库中，书架目录不参与系统备份。分享扩展内的临时阅读和对话不会写入书架。当前为实验版未签名 IPA，需自行签名安装，不提供 App Store、TestFlight 或应用内更新。"
   },
   ...MOBILE_NOTICES
 ]);
 
 const TAGLINES: Readonly<Record<AboutPlatform, string>> = {
   android: "Android 原生视频伴读工作台",
-  ios: "iOS 视频伴读工作台",
+  ios: "iOS 视频伴读工作台（实验版）",
   extension: "B 站与 YouTube 视频伴读扩展 · 源码公开"
 };
 
@@ -264,6 +264,7 @@ export function getAboutPayload(platform: AboutPlatform): AboutPayload {
       { id: "cnb", label: "下载安装包（中国大陆）", subtitle: "CNB Releases", url: BILISCRIPT_ABOUT_URLS.cnb },
       ...ABOUT_EXTERNAL_LINKS
     ] : platform === "ios" ? [
+      { id: "cnb", label: "下载安装包（实验版 · 中国大陆）", subtitle: "CNB Releases", url: BILISCRIPT_ABOUT_URLS.cnb },
       ...ABOUT_EXTERNAL_LINKS,
       { id: "videoComments", label: "问题反馈（视频评论区）", subtitle: "B 站宣传视频评论区", url: BILISCRIPT_ABOUT_URLS.videoComments },
       { id: "issues", label: "GitHub Issues", subtitle: "Bug 追踪与建议", url: BILISCRIPT_ABOUT_URLS.issues },

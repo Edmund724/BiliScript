@@ -24,17 +24,17 @@ const SITE_JS_PATH = path.join(__dirname, "docs-site/docs.js");
 const GITHUB_RELEASES_API = "https://api.github.com/repos/Edmund724/BiliScript/releases?per_page=100";
 const ANDROID_DOC_BLOCK_RE = /<div class="android-download" data-android-download>[\s\S]*?<\/div>/;
 
-function matchAndroidRelease(release) {
+function matchReleaseAsset(release, suffix) {
   if (!release || release.draft || release.prerelease) return null;
   const tag = typeof release.tag_name === "string" ? release.tag_name : "";
   if (!tag) return null;
-  const assetName = `BiliScript-${tag}-Android.apk`;
+  const assetName = `BiliScript-${tag}${suffix}`;
   const assets = Array.isArray(release.assets) ? release.assets : [];
   if (!assets.some((asset) => asset?.name === assetName)) return null;
   return { tag, assetName };
 }
 
-async function resolveAndroidRelease() {
+async function resolveMobileReleases() {
   const headers = {
     Accept: "application/vnd.github+json",
     "User-Agent": "biliscript-docs-build",
@@ -50,12 +50,18 @@ async function resolveAndroidRelease() {
     if (!res.ok) throw new Error(`GitHub API 返回 ${res.status}`);
     const releases = await res.json();
     if (!Array.isArray(releases)) throw new Error("GitHub API 响应不是列表");
-    const release = releases.map(matchAndroidRelease).find(Boolean);
-    if (!release) throw new Error("未找到附带 -Android.apk 附件的正式发布");
-    return release;
+    const androidRelease = releases.map((item) => matchReleaseAsset(item, "-Android.apk")).find(Boolean) || null;
+    const iosRelease = releases.map((item) => matchReleaseAsset(item, "-iOS-unsigned.ipa")).find(Boolean) || null;
+    if (!androidRelease) {
+      console.warn("未找到附带 -Android.apk 附件的正式发布，安卓下载入口回退到 Releases 页面。");
+    }
+    if (!iosRelease) {
+      console.warn("未找到附带 -iOS-unsigned.ipa 附件的正式发布，iOS 下载入口回退到 Releases 页面。");
+    }
+    return { androidRelease, iosRelease };
   } catch (error) {
-    console.warn(`未能解析最新 Android 正式版，下载入口回退到 Releases 页面：${error.message}`);
-    return null;
+    console.warn(`未能解析最新移动端正式版，下载入口回退到 Releases 页面：${error.message}`);
+    return { androidRelease: null, iosRelease: null };
   }
 }
 
@@ -797,7 +803,7 @@ async function bundleSiteScript() {
 async function buildDocs() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   const version = String(pkg.version || "0.0.0");
-  const androidRelease = await resolveAndroidRelease();
+  const { androidRelease, iosRelease } = await resolveMobileReleases();
 
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
   fs.mkdirSync(path.join(OUT_DIR, "assets"), { recursive: true });
@@ -845,6 +851,7 @@ async function buildDocs() {
       bodyHtml,
       headings,
       androidRelease,
+      iosRelease,
       siteUrl,
       basePath: BASE_PATH
     });

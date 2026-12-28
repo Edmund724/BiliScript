@@ -115,6 +115,10 @@ internal fun AppleHome(
     val warning = if (access?.loginRequired == true && access.loggedIn && !access.offerRecognition) {
         access.emptyMessage
     } else flow.error
+    val showOfflineSample = remember {
+        val args = NSProcessInfo.processInfo.arguments
+        "-OfflineSample" in args || "-ShowOfflineSample" in args
+    }
     val companionPage: @Composable () -> Unit = {
         val matches = rememberShelfOverviewMatches(archive, keyword, videos)
         CompanionTabContent(
@@ -160,7 +164,7 @@ internal fun AppleHome(
             progress = flow.progress,
             onTranscribe = onTranscribe,
             subtitleActions = homeActions,
-            onOpenSample = if (archive == null) null else ({ open(null) }),
+            onOpenSample = if (archive == null || !showOfflineSample) null else ({ open(null) }),
             headerActions = {
                 if (generating) {
                     TextButton(onClick = { flow.resume() }, modifier = Modifier.testTag("resume-reader")) { Text("返回阅读") }

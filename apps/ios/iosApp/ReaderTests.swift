@@ -600,7 +600,7 @@ final class ReaderTests: XCTestCase {
 
     @MainActor
     func testReturnToReaderThroughMainTabs() {
-        app.launchArguments.append("-PauseFirstReply")
+        app.launchArguments.append(contentsOf: ["-PauseFirstReply", "-ShowOfflineSample"])
         app.launch()
         let sample = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@", "打开离线双语样本")

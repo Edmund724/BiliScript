@@ -114,6 +114,27 @@ export function renderAndroidDownloadBlock(release) {
 </div>`;
 }
 
+export function renderIosDownloadBlock(release) {
+  if (!release) {
+    return `<div class="android-download">
+  <div class="android-download-actions">
+    <a class="btn-primary" href="${escapeAttr(CNB_RELEASES_URL)}" target="_blank" rel="noopener noreferrer">iOS 未签名包（大陆线路）</a>
+    <a class="text-link" href="${escapeAttr(RELEASES_URL)}" target="_blank" rel="noopener noreferrer">GitHub Releases ${ICONS.arrowRight}</a>
+  </div>
+  <p class="android-download-meta">实验版 · 未签名 IPA（需自签安装）· iOS 18.5+ · 不提供 App Store / TestFlight</p>
+</div>`;
+  }
+  const urls = androidDownloadUrls(release);
+  return `<div class="android-download">
+  <div class="android-download-actions">
+    <a class="btn-primary" href="${escapeAttr(urls.cnb)}" target="_blank" rel="noopener noreferrer">下载 iOS 实验版 IPA（大陆线路）</a>
+    <a class="text-link" href="${escapeAttr(urls.github)}" target="_blank" rel="noopener noreferrer">GitHub 下载 ${ICONS.arrowRight}</a>
+    <a class="text-link" href="${escapeAttr(urls.notes)}" target="_blank" rel="noopener noreferrer">SHA-256 校验值</a>
+  </div>
+  <p class="android-download-meta">${escapeHtml(release.tag)} · 实验版 · 未签名 IPA（需自签安装）· iOS 18.5+</p>
+</div>`;
+}
+
 function renderPaletteSwitch(extraClass = "") {
   const cls = extraClass ? `palette-switch ${extraClass}` : "palette-switch";
   return `<div class="${cls}" role="tablist" aria-label="界面色板" data-seg-group="palette">
@@ -610,7 +631,7 @@ function renderInteractiveWorkbench(img) {
   </div>`;
 }
 
-export function renderLandingBody({ siteUrl, basePath, androidRelease }) {
+export function renderLandingBody({ siteUrl, basePath, androidRelease, iosRelease = null }) {
   const img = (name) => `${basePath}assets/${name}`;
   const unixCmd = "curl -fsSL https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts/install-agent.sh | sh";
   const winCmd = "irm https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts/install-agent.ps1 | iex";
@@ -641,6 +662,7 @@ export function renderLandingBody({ siteUrl, basePath, androidRelease }) {
               <a href="${escapeAttr(FIREFOX_AMO_URL)}" target="_blank" rel="noopener noreferrer">Firefox 桌面端</a>
             </span>
             <a href="${escapeAttr(RELEASES_URL)}" target="_blank" rel="noopener noreferrer">全部版本<span>与离线包</span></a>
+            <a href="#ios">iOS 实验版</a>
             <a href="${escapeAttr(DEMO_VIDEO_URL)}" target="_blank" rel="noopener noreferrer">观看演示视频</a>
           </p>
         </div>
@@ -661,6 +683,15 @@ export function renderLandingBody({ siteUrl, basePath, androidRelease }) {
         <button type="button" class="shot-figure shot-figure--android" data-lightbox-src="${escapeAttr(img("android/summary.png"))}" data-lightbox-alt="安卓端的视频总结示例" data-lightbox-caption="安卓端 · 视频总结示例" aria-label="放大安卓端视频总结截图">
           <img src="${escapeAttr(img("android/summary.png"))}" width="1080" height="2400" alt="安卓端的视频总结示例" loading="lazy" />
         </button>
+      </div>
+    </section>
+
+    <section id="ios" class="workflow-section" aria-labelledby="ios-heading">
+      <div class="section-header">
+        <h2 id="ios-heading" class="section-title">iOS 实验版（未签名 IPA）</h2>
+        <p class="section-desc">iPhone / iPad（iOS 18.5+）使用与安卓同源的阅读和对话内核，支持系统分享扩展、离线公式与图表渲染。暂不上架 App Store、不提供官方签名或 TestFlight，下载未签名包后需自行签名安装（或用 Xcode 从源码编译）。</p>
+        ${renderIosDownloadBlock(iosRelease)}
+        <a class="text-link" href="${escapeAttr(`${REPO_BLOB_BASE}apps/ios/README.md`)}" target="_blank" rel="noopener noreferrer">查看自签安装、限制与源码编译说明 ${ICONS.arrowRight}</a>
       </div>
     </section>
 
@@ -866,6 +897,7 @@ export function renderPageHtml({
   bodyHtml,
   headings,
   androidRelease,
+  iosRelease = null,
   siteUrl,
   basePath
 }) {
@@ -877,7 +909,7 @@ export function renderPageHtml({
   const jsUrl = `${basePath}assets/docs.js`;
 
   const mainHtml = isHome
-    ? renderLandingBody({ siteUrl, basePath, androidRelease })
+    ? renderLandingBody({ siteUrl, basePath, androidRelease, iosRelease })
     : `<div class="doc-shell${headings.length === 0 ? " no-toc" : ""}">
         <main id="main-content" class="doc-main">
           <article class="markdown-body">${bodyHtml}</article>

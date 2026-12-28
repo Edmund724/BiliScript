@@ -11,6 +11,12 @@ const GITHUB_REPO = "Edmund724/BiliScript";
 const DEFAULT_API_ENDPOINT = "https://api.cnb.cool";
 const DEFAULT_WEB_ENDPOINT = "https://cnb.cool";
 const APK_CONTENT_TYPE = "application/vnd.android.package-archive";
+const IPA_CONTENT_TYPE = "application/octet-stream";
+const IPA_ACCEPTED_CONTENT_TYPES = new Set([
+  "application/octet-stream",
+  "application/x-itunes-ipa",
+  "application/zip",
+]);
 const ANDROID_USER_AGENT =
   "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
@@ -21,6 +27,7 @@ function parseArgs(argv) {
     notes: "",
     notesFile: "",
     apk: "",
+    ipa: "",
     prerelease: false,
     skipGithubCheck: false,
     dryRun: false,
@@ -43,6 +50,8 @@ function parseArgs(argv) {
       opts.notesFile = argv[++i];
     } else if (arg === "--apk" && argv[i + 1]) {
       opts.apk = argv[++i];
+    } else if (arg === "--ipa" && argv[i + 1]) {
+      opts.ipa = argv[++i];
     } else {
       throw new Error(`Unknown or incomplete argument: ${arg}`);
     }
@@ -271,27 +280,29 @@ function assertReleaseMatches(release, expected) {
   }
 }
 
-function assetMatches(asset, expectedSize, expectedSha) {
+function assetMatches(asset, expected) {
   if (!asset) return false;
-  if (Number(asset.size) !== expectedSize) return false;
-  if (String(asset.content_type ?? "").toLowerCase() !== APK_CONTENT_TYPE) return false;
+  if (Number(asset.size) !== expected.size) return false;
+  const contentType = String(asset.content_type ?? "").toLowerCase();
+  if (!expected.acceptedContentTypes.has(contentType)) return false;
   const algo = String(asset.hash_algo ?? "").toLowerCase();
   const value = String(asset.hash_value ?? "").toLowerCase();
-  return algo === "sha256" && value === expectedSha;
+  return algo === "sha256" && value === expected.sha;
 }
 
-function assertAssetPresent(release, assetName, expectedSize, expectedSha) {
-  const asset = (release.assets ?? []).find((item) => item.name === assetName);
-  if (!asset) throw new Error(`CNB 发行版缺少附件 ${assetName}`);
-  if (Number(asset.size) !== expectedSize) {
-    throw new Error(`CNB 附件大小不一致：期望 ${expectedSize}，实际 ${asset.size}`);
+function assertAssetPresent(release, expected) {
+  const asset = (release.assets ?? []).find((item) => item.name === expected.name);
+  if (!asset) throw new Error(`CNB 发行版缺少附件 ${expected.name}`);
+  if (Number(asset.size) !== expected.size) {
+    throw new Error(`CNB 附件大小不一致：期望 ${expected.size}，实际 ${asset.size}`);
   }
-  if (String(asset.content_type ?? "").toLowerCase() !== APK_CONTENT_TYPE) {
-    throw new Error(`CNB 附件类型不是 APK：${asset.content_type}`);
+  const contentType = String(asset.content_type ?? "").toLowerCase();
+  if (!expected.acceptedContentTypes.has(contentType)) {
+    throw new Error(`CNB 附件类型不正确（${expected.label}）：${asset.content_type}`);
   }
   if (
     String(asset.hash_algo ?? "").toLowerCase() !== "sha256" ||
-    String(asset.hash_value ?? "").toLowerCase() !== expectedSha
+    String(asset.hash_value ?? "").toLowerCase() !== expected.sha
   ) {
     throw new Error("CNB 附件 SHA-256 与本地不一致");
   }
@@ -331,21 +342,21 @@ function validateUploadUrl(uploadUrl) {
   return url.href;
 }
 
-async function uploadApk(token, repoApi, apiEndpoint, release, apk, assetName, size, sha) {
-  const existing = (release.assets ?? []).find((item) => item.name === assetName);
+async function uploadAsset(token, repoApi, apiEndpoint, release, target) {
+  const existing = (release.assets ?? []).find((item) => item.name === target.name);
   if (existing) {
-    if (!assetMatches(existing, size, sha)) {
-      throw new Error(`CNB 已存在同名附件 ${assetName} 但校验不一致，请人工核对后再发布`);
+    if (!assetMatches(existing, target)) {
+      throw new Error(`CNB 已存在同名附件 ${target.name} 但校验不一致，请人工核对后再发布`);
     }
-    console.log(`[publish:cnb] 复用已校验附件 ${assetName}`);
+    console.log(`[publish:cnb] 复用已校验附件 ${target.name}`);
     return;
   }
-  console.log(`[publish:cnb] 上传 ${assetName} (${size} bytes)...`);
+  console.log(`[publish:cnb] 上传 ${target.name} (${target.size} bytes)...`);
   const uploadRes = await apiRequest(
     token,
     "POST",
     `${repoApi}/-/releases/${encodeURIComponent(release.id)}/asset-upload-url`,
-    { asset_name: assetName, size, overwrite: false, ttl: 0 }
+    { asset_name: target.name, size: target.size, overwrite: false, ttl: 0 }
   );
   assertOk(uploadRes.res, uploadRes.payload, "CNB asset-upload-url");
   const uploadUrl = validateUploadUrl(String(uploadRes.payload?.upload_url ?? ""));
@@ -357,8 +368,8 @@ async function uploadApk(token, repoApi, apiEndpoint, release, apk, assetName, s
 
   const putRes = await fetch(uploadUrl, {
     method: "PUT",
-    headers: { "Content-Type": APK_CONTENT_TYPE },
-    body: apk,
+    headers: { "Content-Type": target.contentType },
+    body: target.buffer,
   });
   if (!putRes.ok) {
     const detail = await readPayload(putRes);
@@ -378,11 +389,11 @@ async function uploadApk(token, repoApi, apiEndpoint, release, apk, assetName, s
     `${repoApi}/-/releases/${encodeURIComponent(release.id)}`
   );
   assertOk(refreshed.res, refreshed.payload, "CNB get release after upload");
-  assertAssetPresent(refreshed.payload, assetName, size, sha);
+  assertAssetPresent(refreshed.payload, target);
 }
 
-async function verifyAnonymousDownload(webEndpoint, tag, assetName, size, sha) {
-  const downloadUrl = `${webEndpoint}/${CNB_REPO}/-/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(assetName)}`;
+async function verifyAnonymousDownload(webEndpoint, tag, target) {
+  const downloadUrl = `${webEndpoint}/${CNB_REPO}/-/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(target.name)}`;
   const res = await fetch(downloadUrl, {
     headers: { "User-Agent": ANDROID_USER_AGENT, Accept: "*/*" },
   });
@@ -393,8 +404,8 @@ async function verifyAnonymousDownload(webEndpoint, tag, assetName, size, sha) {
     .split(";")[0]
     .trim()
     .toLowerCase();
-  if (contentType !== APK_CONTENT_TYPE) {
-    throw new Error(`CNB 匿名下载 Content-Type 不正确：${contentType}`);
+  if (!target.acceptedContentTypes.has(contentType)) {
+    throw new Error(`CNB 匿名下载 Content-Type 不正确（${target.label}）：${contentType}`);
   }
   const disposition = String(res.headers.get("content-disposition") ?? "");
   let decodedDisposition = disposition;
@@ -403,18 +414,44 @@ async function verifyAnonymousDownload(webEndpoint, tag, assetName, size, sha) {
   } catch {
     decodedDisposition = disposition;
   }
-  if (!decodedDisposition.includes(assetName) && !disposition.toLowerCase().includes(".apk")) {
-    throw new Error(`CNB 匿名下载 Content-Disposition 未包含 APK 文件名：${disposition}`);
+  if (
+    !decodedDisposition.includes(target.name) &&
+    !disposition.toLowerCase().includes(target.extension)
+  ) {
+    throw new Error(
+      `CNB 匿名下载 Content-Disposition 未包含 ${target.label} 文件名：${disposition}`
+    );
   }
   const buffer = Buffer.from(await res.arrayBuffer());
-  if (buffer.length !== size) {
-    throw new Error(`CNB 匿名下载大小不一致：期望 ${size}，实际 ${buffer.length}`);
+  if (buffer.length !== target.size) {
+    throw new Error(`CNB 匿名下载大小不一致：期望 ${target.size}，实际 ${buffer.length}`);
   }
   const actualSha = crypto.createHash("sha256").update(buffer).digest("hex");
-  if (actualSha !== sha) {
-    throw new Error(`CNB 匿名下载 SHA-256 不一致：期望 ${sha}，实际 ${actualSha}`);
+  if (actualSha !== target.sha) {
+    throw new Error(`CNB 匿名下载 SHA-256 不一致：期望 ${target.sha}，实际 ${actualSha}`);
   }
   return downloadUrl;
+}
+
+function loadReleaseAsset({ filePath, expectedName, contentType, acceptedContentTypes, extension, label, notes }) {
+  const resolvedPath = path.resolve(filePath);
+  if (path.basename(resolvedPath) !== expectedName) {
+    throw new Error(`${label} 文件名必须为 ${expectedName}，实际为 ${path.basename(resolvedPath)}`);
+  }
+  if (!fs.existsSync(resolvedPath)) {
+    throw new Error(`${label} not found: ${resolvedPath}`);
+  }
+  const buffer = fs.readFileSync(resolvedPath);
+  const size = buffer.length;
+  if (size <= 0) throw new Error(`${label} is empty: ${resolvedPath}`);
+  const sha = crypto.createHash("sha256").update(buffer).digest("hex");
+  if (!notes.toLowerCase().includes(sha)) {
+    throw new Error(`CNB 发行说明缺少 ${label} SHA-256（${sha}），请先补充校验值`);
+  }
+  if (!notes.includes(expectedName)) {
+    throw new Error(`CNB 发行说明缺少 ${label} 文件名 ${expectedName}`);
+  }
+  return { name: expectedName, path: resolvedPath, contentType, acceptedContentTypes, extension, label, buffer, size, sha };
 }
 
 async function main() {
@@ -422,31 +459,46 @@ async function main() {
   const version = readPackageVersion();
   const tag = opts.tag || `v${version}`;
   const title = opts.title || tag;
-  const assetName = `BiliScript-v${version}-Android.apk`;
-  const apkPath = path.resolve(opts.apk || path.join(ROOT, "release", assetName));
-  if (path.basename(apkPath) !== assetName) {
-    throw new Error(`APK 文件名必须为 ${assetName}，实际为 ${path.basename(apkPath)}`);
-  }
-  if (!fs.existsSync(apkPath)) {
-    throw new Error(`Android APK not found: ${apkPath}`);
-  }
   const notes = resolveNotes(opts);
   if (!notes) throw new Error("CNB 发行说明不能为空");
-  const apk = fs.readFileSync(apkPath);
-  const size = apk.length;
-  if (size <= 0) throw new Error(`Android APK is empty: ${apkPath}`);
-  const sha = crypto.createHash("sha256").update(apk).digest("hex");
-  if (!notes.toLowerCase().includes(sha)) {
-    throw new Error(`CNB 发行说明缺少 APK SHA-256（${sha}），请先补充校验值`);
+
+  const apkName = `BiliScript-v${version}-Android.apk`;
+  const ipaName = `BiliScript-v${version}-iOS-unsigned.ipa`;
+  const targets = [];
+  if (opts.apk || !opts.ipa) {
+    targets.push(
+      loadReleaseAsset({
+        filePath: opts.apk || path.join(ROOT, "release", apkName),
+        expectedName: apkName,
+        contentType: APK_CONTENT_TYPE,
+        acceptedContentTypes: new Set([APK_CONTENT_TYPE]),
+        extension: ".apk",
+        label: "Android APK",
+        notes,
+      })
+    );
   }
-  if (!notes.includes(assetName)) {
-    throw new Error(`CNB 发行说明缺少 APK 文件名 ${assetName}`);
+  if (opts.ipa) {
+    targets.push(
+      loadReleaseAsset({
+        filePath: opts.ipa,
+        expectedName: ipaName,
+        contentType: IPA_CONTENT_TYPE,
+        acceptedContentTypes: IPA_ACCEPTED_CONTENT_TYPES,
+        extension: ".ipa",
+        label: "iOS unsigned IPA",
+        notes,
+      })
+    );
   }
   const localTag = readLocalTag(tag);
 
   if (opts.dryRun) {
+    const summary = targets
+      .map((t) => `${t.label}=${t.path} (${t.size} bytes, sha256=${t.sha})`)
+      .join(", ");
     console.log(
-      `[publish:cnb] dry-run ok: tag=${tag}, title=${title}, apk=${apkPath} (${size} bytes), sha256=${sha}, prerelease=${opts.prerelease}, githubCheck=${opts.skipGithubCheck ? "skipped" : "required"}`
+      `[publish:cnb] dry-run ok: tag=${tag}, title=${title}, ${summary}, prerelease=${opts.prerelease}, githubCheck=${opts.skipGithubCheck ? "skipped" : "required"}`
     );
     return;
   }
@@ -461,10 +513,12 @@ async function main() {
   }
 
   if (!opts.skipGithubCheck) {
-    verifyGithubDigest(tag, assetName, sha);
-    console.log("[publish:cnb] GitHub APK digest 与本地 SHA-256 一致");
+    for (const target of targets) {
+      verifyGithubDigest(tag, target.name, target.sha);
+      console.log(`[publish:cnb] GitHub ${target.label} digest 与本地 SHA-256 一致`);
+    }
   } else {
-    console.log("[publish:cnb] 已按获批预览版跳过 GitHub APK digest 核对");
+    console.log("[publish:cnb] 已按获批预览版跳过 GitHub digest 核对");
   }
 
   const urls = buildApiUrls();
@@ -498,7 +552,9 @@ async function main() {
   }
   if (!release?.id) throw new Error("CNB 发行版响应缺少 id");
 
-  await uploadApk(token, urls.repoApi, urls.apiEndpoint, release, apk, assetName, size, sha);
+  for (const target of targets) {
+    await uploadAsset(token, urls.repoApi, urls.apiEndpoint, release, target);
+  }
 
   if (release.draft !== false) {
     const publishRes = await apiRequest(
@@ -522,20 +578,18 @@ async function main() {
     throw new Error("CNB 发行版预览标记与获批内容不一致");
   }
   assertReleaseMatches(finalRelease, expected);
-  assertAssetPresent(finalRelease, assetName, size, sha);
+  for (const target of targets) {
+    assertAssetPresent(finalRelease, target);
+  }
 
-  const downloadUrl = await verifyAnonymousDownload(
-    urls.webEndpoint,
-    tag,
-    assetName,
-    size,
-    sha
-  );
   const releaseUrl = `${urls.webEndpoint}/${CNB_REPO}/-/releases/tag/${encodeURIComponent(tag)}`;
   console.log(`[publish:cnb] CNB Release ${tag} 已发布并通过匿名下载校验。`);
   console.log(`[publish:cnb] 页面: ${releaseUrl}`);
-  console.log(`[publish:cnb] 直链: ${downloadUrl}`);
-  console.log(`[publish:cnb] SHA-256: ${sha}`);
+  for (const target of targets) {
+    const downloadUrl = await verifyAnonymousDownload(urls.webEndpoint, tag, target);
+    console.log(`[publish:cnb] 直链 (${target.label}): ${downloadUrl}`);
+    console.log(`[publish:cnb] SHA-256 (${target.label}): ${target.sha}`);
+  }
   triggerDocsDeploy(tag);
 }
 
@@ -547,7 +601,7 @@ function triggerDocsDeploy(tag) {
   if (result.error || result.status !== 0) {
     const detail = result.error?.message || String(result.stderr || result.stdout || "").trim();
     console.warn(`[publish:cnb] CNB Release ${tag} 已发布，但触发官网重建失败：${detail}`);
-    console.warn("[publish:cnb] 请手动执行 gh workflow run pages.yml --ref main 更新安卓下载直链。");
+    console.warn("[publish:cnb] 请手动执行 gh workflow run pages.yml --ref main 更新移动端下载直链。");
     return;
   }
   console.log("[publish:cnb] 已触发官网重建（pages.yml），完成后下载页将指向本版本。");

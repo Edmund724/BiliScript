@@ -4,8 +4,8 @@
 
 ## 发布通道与归档边界
 
-- **多通道分发**：每次桌面扩展正式发布面向 GitHub Release、Chrome 应用商店、Edge 应用商店与 Firefox Add-ons（AMO）；Android 客户端通过 GitHub Release 附带正式签名 APK 分发，并在公开仓库 `https://cnb.cool/Edmund724/BiliScript` 的 Release 同步发布同一份 APK，供中国大陆用户匿名直链下载。CNB 仅镜像 Android APK，不同步桌面归档与源码包；CNB 附件与 GitHub Release 的 APK 必须为同一文件（SHA-256 一致）。
-- **三份必选归档与按需第四份 APK 归档**：GitHub Release 必选附带 Chromium 扩展包（`BiliScript-v<version>-Chromium.zip`）、Firefox 扩展包（`BiliScript-v<version>-Firefox.zip`）与用于 AMO 审核复现的源码包（`BiliScript-v<version>-Source.zip`）；所有商店分发包不含源码映射文件。纯桌面浏览器扩展热修不强制构建或附带 Android APK；涉及 `@biliscript/core`、`@biliscript/reader`（富媒体块渲染闭包）或 `apps/android` 改动发版时，在同一 GitHub Release 下附带第四份已签名产物 `BiliScript-v<version>-Android.apk`（仅含 `arm64-v8a` 且启用 R8 压缩混淆，通过 `pnpm build:android` 产出并校验）。
+- **多通道分发**：每次桌面扩展正式发布面向 GitHub Release、Chrome 应用商店、Edge 应用商店与 Firefox Add-ons（AMO）；Android 客户端通过 GitHub Release 附带正式签名 APK 分发，iOS 实验版通过 GitHub Release 按需附带未签名 IPA（`BiliScript-v<version>-iOS-unsigned.ipa`，需用户自签安装，不提供官方签名、App Store 或 TestFlight）。公开仓库 `https://cnb.cool/Edmund724/BiliScript` 的 Release 同步镜像 Android APK 与当次附带的 iOS 未签名 IPA，供中国大陆用户匿名直链下载。CNB 不同步桌面归档与源码包；CNB 附件与 GitHub Release 的对应文件必须为同一文件（SHA-256 一致）。
+- **三份必选归档与按需移动端归档**：GitHub Release 必选附带 Chromium 扩展包（`BiliScript-v<version>-Chromium.zip`）、Firefox 扩展包（`BiliScript-v<version>-Firefox.zip`）与用于 AMO 审核复现的源码包（`BiliScript-v<version>-Source.zip`）；所有商店分发包不含源码映射文件。纯桌面浏览器扩展热修不强制构建或附带移动端包；涉及 `@biliscript/core`、`@biliscript/reader`（富媒体块渲染闭包）或 `apps/android` 改动发版时，附带已签名产物 `BiliScript-v<version>-Android.apk`（仅含 `arm64-v8a` 且启用 R8 压缩混淆，通过 `pnpm build:android` 产出并校验）；附带 iOS 实验版时，同时提供 `BiliScript-v<version>-iOS-unsigned.ipa` 并标明实验版与自签安装要求。
 - **AMO 多包源码归档范围与可复现要求**：仓库根目录的 `BUILD_AMO.md` 随源码归档分发，用于向 AMO 审核说明离线复现构建流程，不得移动或删除。源码归档（`BiliScript-v<version>-Source.zip`）收录根配置、构建脚本（含 `scripts/check-version-sync.mjs`）、`apps/extension/` 及扩展构建依赖的共享包（`packages/core/` 与 `packages/reader/`），明确排除 `packages/dsh-plugin/` 与 `apps/android/`，确保解压后 `pnpm install --frozen-lockfile && pnpm build:firefox` 离线可复现。
 
 ## 版本同步与体积门禁
@@ -15,8 +15,8 @@
 
 ## 人工审批门禁
 
-- 在打版本标签、推送标签、创建 GitHub Release 或 CNB Release、或向任意浏览器商店提交之前，必须先向维护者呈现完整中文发行说明草稿（明确列出本次附带的归档清单，含是否附带已签名 APK）并**停等显式批准**。
-- 本次附带 Android APK 时，CNB 的发行标题、Android 发行说明与 APK 文件名须随 GitHub 发行说明一并提交审批，不单独二次审批；若维护者明确批准在 CNB 单独发布预览版，按获批的预览标记发布。
+- 在打版本标签、推送标签、创建 GitHub Release 或 CNB Release、或向任意浏览器商店提交之前，必须先向维护者呈现完整中文发行说明草稿（明确列出本次附带的归档清单，含是否附带已签名 APK 与未签名实验版 iOS IPA）并**停等显式批准**。
+- 本次附带 Android APK 或 iOS 未签名 IPA 时，CNB 的发行标题、说明与附件文件名须随 GitHub 发行说明一并提交审批，不单独二次审批；若维护者明确批准在 CNB 单独发布预览版，按获批的预览标记发布。
 - 未获显式批准前，严禁执行打标签或对外发布操作。
 
 ## 发行说明与渠道口径
@@ -25,10 +25,10 @@
   - 面向普通扩展用户的平实中文，基于上一版本标签以来的真实提交整理。
   - 将技术改进转译为用户可感知的变化（新增功能、使用入口与体验改善），禁止照抄提交日志或暴露内部工程术语。
   - 省略纯重构、测试、文档杂项与构建预算调整；底层性能与稳定性改进精简为简短条目。
-  - 末尾固定包含「升级方式」区块：Chrome 应用商店、Edge 应用商店与 Firefox Add-ons（AMO）仅说明商店安装或自动更新；手动安装统一说明桌面三份归档用途，本次附带 Android 安装包时补充说明 `BiliScript-v<version>-Android.apk` 下载、同签名覆盖安装方式与 APK SHA-256 校验值，CNB Android 说明使用同一校验值。
-- **CNB Android Release**：
-  - 面向 Android 用户，从已批准的 GitHub 发行说明派生 Android 口径：保留 Android 适用变更、APK 下载、同签名覆盖安装说明与同一 SHA-256 校验值，移除桌面扩展商店、桌面归档与其他平台内容。
-  - 标题、说明与附件文件名使用审批时确认的内容；附件为已核验的同一份 `BiliScript-v<version>-Android.apk`，以公开仓库无凭据直链可正常下载并通过校验为完成标准。
+  - 末尾固定包含「升级方式」区块：Chrome 应用商店、Edge 应用商店与 Firefox Add-ons（AMO）仅说明商店安装或自动更新；手动安装统一说明桌面三份归档用途，本次附带 Android 安装包时补充说明 `BiliScript-v<version>-Android.apk` 下载、同签名覆盖安装方式与 APK SHA-256 校验值；附带 iOS 实验版时补充说明 `BiliScript-v<version>-iOS-unsigned.ipa` 未签名、需自签安装、iOS 18.5+ 限制、不提供 App Store / TestFlight 及 IPA SHA-256 校验值。CNB 说明使用同一校验值。
+- **CNB 移动端 Release**：
+  - 面向移动端用户，从已批准的 GitHub 发行说明派生：保留移动端适用变更、对应下载、安装说明与同一 SHA-256 校验值，移除桌面扩展商店、桌面归档等内容。
+  - 标题、说明与附件文件名使用审批时确认的内容；附件为已核验的同一份 `BiliScript-v<version>-Android.apk`（及当次附带的 `BiliScript-v<version>-iOS-unsigned.ipa`），以公开仓库无凭据直链可正常下载并通过校验为完成标准。
 - **Firefox AMO**：
   - 在已批准的 GitHub 发行说明基础上自动派生，无需二次审批。
   - 必须移除升级方式区块、非 Firefox 商店、Android APK 或手动安装指引，并剔除仅限 Chromium/Edge、Android 端或在 Firefox 门控隐藏的功能描述。

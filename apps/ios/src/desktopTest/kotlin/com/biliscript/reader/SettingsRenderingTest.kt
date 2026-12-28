@@ -144,7 +144,7 @@ class SettingsRenderingTest {
                 }
             }
             onNodeWithTag("settings_entry_about").performClick()
-            onNodeWithText("iOS 视频伴读工作台").assertIsDisplayed()
+            onNodeWithText("iOS 视频伴读工作台（实验版）").assertIsDisplayed()
             captureSettings("apple-about-editorial-dark")
             onNodeWithTag("settings_search_button").performClick()
             onNodeWithTag("settings_search_input").performTextInput("检查更新")
@@ -155,9 +155,9 @@ class SettingsRenderingTest {
             onNodeWithTag("settings_search_result_about.license").performClick()
             onNodeWithTag("settings_about_license_collapsible").performScrollTo().performClick()
             onNodeWithTag("settings_about_license_text").performScrollTo().assertTextContains("MITNC-1.0", substring = true)
-            onNodeWithText("iOS 视频伴读工作台").performScrollTo().assertIsDisplayed()
+            onNodeWithText("iOS 视频伴读工作台（实验版）").performScrollTo().assertIsDisplayed()
             onNodeWithTag("settings_about_check_update").assertDoesNotExist()
-            onNodeWithTag("settings_about_link_cnb").assertDoesNotExist()
+            onNodeWithTag("settings_about_link_cnb").performScrollTo().assertIsDisplayed()
         }
     }
 
