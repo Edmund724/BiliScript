@@ -350,7 +350,7 @@ internal fun MobileChat(
             compaction = compaction,
             autoReadMenu = autoReadMenu,
             modelMenu = composerAction,
-            timeLabel = video?.let { { it.SelectedTime() } },
+            timeLabel = video?.let { { it.SelectedTime(Modifier.fillMaxWidth()) } },
             contextAction = if (video != null && (video.onQuoteContext != null || video.sampleLanguage != null)) {
                 { compact ->
                     val onContext = video.onQuoteContext ?: {
@@ -373,7 +373,7 @@ private fun ContextButton(
     label: String, onClick: () -> Unit, enabled: Boolean, withModel: Boolean, compact: Boolean
 ) {
     val action = Modifier.testTag("context").heightIn(min = BiliScriptTouchMin)
-    if (!withModel) {
+    if (!withModel && !compact) {
         BiliSecondaryButton(label, onClick, action, enabled = enabled, minHeight = BiliScriptTouchMin)
     } else if (compact) {
         BiliTouchIconButton(

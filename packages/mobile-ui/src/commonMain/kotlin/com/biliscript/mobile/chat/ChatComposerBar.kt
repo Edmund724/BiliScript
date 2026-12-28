@@ -105,7 +105,7 @@ internal fun ChatComposerBar(
 
         val tools = attachments?.canPick == true || compaction != null || autoReadMenu != null
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val compact = tools && modelMenu != null && contextAction != null && maxWidth < BiliScriptTouchMin * 7
+            val compact = contextAction != null && maxWidth < BiliScriptTouchMin * 7
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
