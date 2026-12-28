@@ -6,7 +6,8 @@ import kotlin.uuid.Uuid
 class ChatModel(
     val baseUrl: String, val name: String, internal val apiKey: String, val enableCostGuard: Boolean,
     val providerId: String, val providerName: String, val presetId: String, val protocol: String,
-    val models: List<String>, val enabled: Boolean, val requiresKey: Boolean
+    val models: List<String>, val enabled: Boolean, val requiresKey: Boolean,
+    val supportsTimestamps: Boolean = true
 ) {
     constructor(baseUrl: String, name: String, apiKey: String, enableCostGuard: Boolean = false) :
         this(baseUrl, name, apiKey, enableCostGuard, "ios-model", name, "custom", "openai",
@@ -20,7 +21,7 @@ class ChatModel(
         current != null && baseUrl == current.baseUrl && name == current.name && apiKey == current.apiKey &&
             enableCostGuard == current.enableCostGuard && providerId == current.providerId &&
             presetId == current.presetId && protocol == current.protocol && enabled == current.enabled &&
-            requiresKey == current.requiresKey && models == current.models
+            requiresKey == current.requiresKey && models == current.models && supportsTimestamps == current.supportsTimestamps
 }
 
 // 仅将当前账户的凭据引用交给 worker。原生请求在核对任务、终点和请求头后换成真实密钥。

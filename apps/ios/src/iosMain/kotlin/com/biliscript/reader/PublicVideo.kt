@@ -38,6 +38,7 @@ private class Call : NSObject(), NSURLSessionDataDelegateProtocol {
     val chunks = Channel<NSData>(Channel.UNLIMITED)
     var task: NSURLSessionDataTask? = null
     var shortLink = false
+    var exposeETag = false
     var account: BiliRequestSession? = null
     private var checkedBody: ByteArray? = null
     private var size = 0uL
@@ -120,6 +121,25 @@ internal class PublicVideo(
 ) : AccountAwareSource {
     private var allowAccount: () -> Boolean = { false }
     override fun allowBiliSessionWhen(check: () -> Boolean) { allowAccount = check }
+    private var recognition: RecognitionRoutes? = null
+    private var speech: ((String, String, JsonObject) -> NativeRequest)? = null
+
+    suspend fun <T> withRecognition(
+        snapshot: RecognitionSnapshot, dictationKey: String? = null, block: suspend () -> T
+    ): T {
+        check(recognition == null && speech == null && !listingModels)
+        recognition = RecognitionRoutes(snapshot, dictationKey, ::appleHmac)
+        return try { block() } finally { recognition = null }
+    }
+
+    suspend fun <T> withSpeech(
+        authorize: (url: String, method: String, headers: JsonObject) -> NativeRequest, block: suspend () -> T
+    ): T {
+        check(link == null && biliSession == null && transcription == null && model == null &&
+            recognition == null && speech == null && !listingModels)
+        speech = authorize
+        return try { block() } finally { speech = null }
+    }
 
     var transcription: Transcription? = null
     override var model by mutableStateOf<ChatModel?>(null)
@@ -138,6 +158,26 @@ internal class PublicVideo(
 
     override fun loadSource() = sampleBytes("biliscript-core.js").decodeToString()
 
+    private fun serviceRequest(target: NativeRequest, method: String, body: UByteArray?): NSURLRequest {
+        val url = requireNotNull(NSURL.URLWithString(target.url))
+        require(url.scheme == "https" && url.user == null && url.password == null && !url.host.isNullOrEmpty() &&
+            url.fragment == null && url.absoluteString == target.url)
+        val request = NSMutableURLRequest.requestWithURL(url)
+        request.setTimeoutInterval(90.0)
+        if (method == "GET") {
+            require(body == null)
+        } else {
+            require((method == "POST" || method == "PUT") && body != null && body.isNotEmpty())
+            request.setHTTPMethod(method)
+            request.setHTTPBody(body.usePinned { NSData.create(bytes = it.addressOf(0), length = body.size.toULong()) })
+        }
+        target.headers.forEach { (name, value) ->
+            require(name.lowercase() !in setOf("cookie", "cookie2", "host", "proxy-authorization") && value.validHeader())
+            request.setValue(value, forHTTPHeaderField = name)
+        }
+        return request
+    }
+
     private fun request(
         call: Call, options: JsonObject, body: UByteArray?, generationModel: () -> ChatModel
     ): NSURLRequest {
@@ -147,8 +187,21 @@ internal class PublicVideo(
         require(url.scheme == "https" && url.user == null && url.password == null && host.isNotEmpty())
         require(url.fragment == null && url.absoluteString == address)
         val method = options["method"]?.jsonPrimitive?.content ?: "GET"
-        val request = NSMutableURLRequest.requestWithURL(url)
         val incoming = options["headers"]?.jsonObject ?: JsonObject(emptyMap())
+        speech?.let { authorize ->
+            require(method == "POST")
+            return serviceRequest(authorize(address, method, incoming), method, body)
+        }
+        recognition?.let { route ->
+            val media = method == "GET" && transcription != null &&
+                (host == "api.bilibili.com" || host.endsWith(".hdslb.com"))
+            if (!media) {
+                val target = route.request(address, method, incoming)
+                call.exposeETag = method == "PUT"
+                return serviceRequest(target, method, body)
+            }
+        }
+        val request = NSMutableURLRequest.requestWithURL(url)
         val headers = if (listingModels) {
             require(body == null)
             request.setTimeoutInterval(20.0)
@@ -193,6 +246,7 @@ internal class PublicVideo(
 
     override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
         js.installAudio { checkNotNull(transcription) }
+        js.bindRecognitionHmac { recognition?.tencent }
         js.function("__httpReserve") {
             val id = (++serial).toString()
             calls[id] = Call()
@@ -200,7 +254,8 @@ internal class PublicVideo(
         }
         js.asyncFunction("__httpOpen") { args ->
             val call = calls.getValue(args[0] as String)
-            val request = request(call, (args[1] as String).asObject(), args[2] as? UByteArray, generationModel)
+            val options = (args[1] as String).asObject()
+            val request = request(call, options, args[2] as? UByteArray, generationModel)
             val task = session.dataTaskWithRequest(request)
             call.task = task
             task.delegate = call
@@ -209,10 +264,11 @@ internal class PublicVideo(
             val response = call.head.await()
             call.inspectAccountResponse(response.statusCode.toInt())
             buildJsonObject {
-                put("url", response.URL?.absoluteString ?: request.URL?.absoluteString)
+                put("url", if (call.shortLink) response.URL?.absoluteString ?: options.string("url") else options.string("url"))
                 put("status", response.statusCode)
                 putJsonObject("headers") {
                     if (call.shortLink) response.valueForHTTPHeaderField("Location")?.let { put("location", it) }
+                    if (call.exposeETag) response.valueForHTTPHeaderField("ETag")?.let { put("etag", it) }
                     response.valueForHTTPHeaderField("Content-Type")?.let { put("content-type", it) }
                     response.valueForHTTPHeaderField("Retry-After")?.let { put("retry-after", it) }
                 }
