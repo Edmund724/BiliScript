@@ -76,10 +76,12 @@ internal fun AppleBiliLogin(account: AppleBiliAccount, onBack: () -> Unit) {
     var web by remember { mutableStateOf(false) }
     var manual by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
+    val back = {
+        if (web && account.state !is AuthAccountState.Authenticated) web = false else onBack()
+    }
+    AppleBack(!manual && !confirmLogout, back)
     if (web) {
-        AppleBiliWebLogin(account) {
-            if (account.state is AuthAccountState.Authenticated) onBack() else web = false
-        }
+        AppleBiliWebLogin(account, back)
         return
     }
     val active = loginActive()

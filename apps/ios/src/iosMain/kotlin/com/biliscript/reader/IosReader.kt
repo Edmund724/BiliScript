@@ -155,6 +155,10 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
             onDispose { notifications.removeObserver(observer) }
         }
+        val pageActive = !settings && modelPurpose == null && !sharing
+        val navigation = rememberAppleNavigation(
+            entry, archive, flow, general, sharedLink, ready = !onboarding && pageActive
+        ) { notices.showSnackbar(it) }
         val choices = remember(entry, flow, general) { AppleChatChoices(entry.models(false), ::refreshModels) }
         val subtitles = remember(entry, archive, revision) {
             if (archive == null) SubtitlePreferences() else appleSubtitlePreferences(entry.models(false).readModels())
@@ -173,6 +177,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                 }
             } else if (flow.reading && session != null && page != null) {
                 readerState.SaveableStateProvider("reader") {
+                    AppleBack(pageActive && (!offline || offlineChat), flow::back)
                     val uri = LocalUriHandler.current
                     val original = remember(page) { page.reading?.let { entry.normalizeLink(page.video.url) } }
                     ReaderApp(
@@ -198,6 +203,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                 homeState.SaveableStateProvider("home") {
                     SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
                         CompositionLocalProvider(
+                            LocalApplePageActive provides pageActive,
                             LocalStreamBoundaries provides ::appleStreamBoundaries,
                             LocalCopyText provides { { _, text ->
                                 runCatching { UIPasteboard.generalPasteboard.string = text }.isSuccess
@@ -206,7 +212,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         ) {
                             AppleHome(
                                 archive = archive, sharedLink = sharedLink, flow = flow, account = account,
-                                general = general, sendAnki = sendAnki,
+                                navigation = navigation, general = general, sendAnki = sendAnki,
                                 onPaste = { UIPasteboard.generalPasteboard.string?.let(entry::normalizeLink) },
                                 onSettings = { settings = true },
                                 onTranscribe = if (flow.canTranscribe) ({ modelPurpose = ModelPurpose.TRANSCRIBE }) else null,

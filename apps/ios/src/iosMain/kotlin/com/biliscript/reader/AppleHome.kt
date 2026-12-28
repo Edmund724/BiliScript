@@ -62,15 +62,15 @@ private fun conversations(
 
 @Composable
 internal fun AppleHome(
-    archive: VideoArchive?, sharedLink: String?, flow: VideoFlow,
+    archive: VideoArchive?, sharedLink: String?, flow: VideoFlow, navigation: AppleHomeNavigation,
     general: Lazy<AppleChatSession>?, sendAnki: suspend (ReaderFile, AnkiAction) -> Unit,
     onPaste: () -> String?, onFinish: () -> Unit, onTranscribe: (() -> Unit)?,
     onModels: () -> Unit, onSettings: () -> Unit, account: AppleBiliAccount?
 ) {
     val focus = LocalFocusManager.current
-    var tab by rememberSaveable { mutableStateOf(MainTab.COMPANION) }
+    var tab by navigation.tab
     var group by rememberSaveable { mutableStateOf(ShelfGroup.RECENT) }
-    var input by rememberSaveable { mutableStateOf(sharedLink.orEmpty()) }
+    var input by navigation.input
     var keyword by rememberSaveable { mutableStateOf("") }
     var conversationQuery by rememberSaveable { mutableStateOf("") }
     var pasteError by remember { mutableStateOf<String?>(null) }
@@ -156,7 +156,7 @@ internal fun AppleHome(
             onOpenSample = if (archive == null) null else ({ open(null) }),
             headerActions = {
                 if (generating) {
-                    TextButton(onClick = flow::resume, modifier = Modifier.testTag("resume-reader")) { Text("返回阅读") }
+                    TextButton(onClick = { flow.resume() }, modifier = Modifier.testTag("resume-reader")) { Text("返回阅读") }
                 }
                 BiliTouchIconButton(
                     onClick = onSettings, contentDescription = "设置", modifier = Modifier.testTag("appearance-settings")
@@ -168,6 +168,7 @@ internal fun AppleHome(
                 if (sharedLink != null) TextButton(onClick = onFinish) { Text("完成") }
             },
             tags = homeTags,
+            backHandler = { enabled, close -> AppleBack(enabled, close) },
             matchingOverviewKeys = matches.keys,
             libraryError = failure ?: matches.error,
             group = group,
@@ -235,6 +236,7 @@ internal fun AppleHome(
                             byId[item.id]?.let { session.open(it.id) }
                         },
                         modifier = Modifier.weight(1f),
+                        handleBack = { enabled, close -> AppleBack(enabled, close) },
                         historyBusy = chats.listing || chats.changing || loadingHistory || flow.deleting,
                         itemActions = { item ->
                             byVideo[item.id]?.let { record ->
@@ -255,7 +257,7 @@ internal fun AppleHome(
                 }
             }
             MainTab.ME -> AppleBiliProfile(
-                account = checkNotNull(account),
+                account = checkNotNull(account), navigation = navigation,
                 onOpenVideo = { link ->
                     tab = MainTab.COMPANION
                     if (!flow.loading) {

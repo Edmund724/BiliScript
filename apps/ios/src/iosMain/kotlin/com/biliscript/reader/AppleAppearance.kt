@@ -86,7 +86,8 @@ internal fun AppleSettings(
     val entries = remember(mainApp) {
         if (mainApp) settingsResources.entries
         else settingsResources.entries.filterNot {
-            it.item.id.startsWith("subtitle.") || it.item.id in setOf("tts.platform", "tts.addProvider", "storage.clearCache")
+            it.item.id.startsWith("subtitle.") || it.item.id.startsWith("storage.") ||
+                it.item.id in setOf("tts.platform", "tts.addProvider")
         }
     }
     val sections = remember(mainApp, configuration, search) {
@@ -115,6 +116,7 @@ internal fun AppleSettings(
         activeSection = selected,
         onSectionChange = { selected = it },
         onBack = onClose,
+        backHandler = { nested, close -> AppleBack(true, if (nested) close else onClose) },
         availableSections = sections,
         searchEntries = entries,
         sectionSubtitles = mapOf(
@@ -131,6 +133,9 @@ internal fun AppleSettings(
             SettingsSection.APPEARANCE -> appearance.Controls()
             SettingsSection.OVERVIEW_CHAT -> AppleSearchSettings(checkNotNull(search), onChanged) { panel ->
                 AppleOverviewSettings(panel, onChanged)
+                (entry as? TaskEntry)?.takeIf { mainApp }?.let {
+                    AppleTaskAlerts(it.taskHost(), revision)
+                }
             }
             SettingsSection.SUBTITLE -> AppleSubtitleSettings(entry, onChanged)
             SettingsSection.STORAGE -> {

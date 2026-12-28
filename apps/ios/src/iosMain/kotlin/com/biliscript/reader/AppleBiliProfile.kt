@@ -69,6 +69,7 @@ private fun avatar(profile: AuthAccountState.Authenticated): ImageBitmap? {
 @Composable
 internal fun AppleBiliProfile(
     account: AppleBiliAccount,
+    navigation: AppleHomeNavigation,
     onOpenVideo: (String) -> Unit,
     onSettings: () -> Unit,
     onModels: () -> Unit
@@ -77,6 +78,13 @@ internal fun AppleBiliProfile(
     var page by rememberSaveable { mutableStateOf<LibraryPage?>(null) }
     var login by remember { mutableStateOf(false) }
     var confirmLogout by remember((state as? AuthAccountState.Authenticated)?.mid) { mutableStateOf(false) }
+    LaunchedEffect(navigation.showHistory) {
+        if (navigation.showHistory) {
+            navigation.showHistory = false
+            login = false
+            page = LibraryPage.HISTORY
+        }
+    }
     val openLogin = { if (account.paused) account.restore() else login = true }
     if (login) {
         AppleBiliLogin(account, onBack = { login = false })
@@ -102,6 +110,7 @@ internal fun AppleBiliProfile(
         val uri = LocalUriHandler.current
         val current = account.library
         val back = { page = null }
+        AppleBack(!confirmLogout && account.notice == null, back)
         var officialError by remember(selected) { mutableStateOf<String?>(null) }
         val openWeb = {
             officialError = runCatching { uri.openUri(selected.official) }.exceptionOrNull()?.let {

@@ -315,11 +315,11 @@ internal class VideoFlow(
         tasks?.forgetTask(clip)
     }
 
-    fun resume() {
+    fun resume(track: String? = null) {
         if (loading || deleting) return
         val current = session ?: return
         val page = current.page ?: return
-        current.enter(page.video, archive, track = null)
+        current.enter(page.video, archive, track)
         reading = true
     }
 
