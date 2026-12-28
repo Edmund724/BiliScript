@@ -6,6 +6,9 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.ReaderThemeMode
 import com.biliscript.mobile.chat.ChatFrame
+import com.biliscript.mobile.chat.ChatImageAttachment
+import java.io.File
+import kotlin.io.encoding.Base64
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -54,11 +57,73 @@ class GeneralChatTest {
         }
     }
 
+    @Test fun fileAndImageReachTheProviderAndSurviveRetryAndReopening() = runBlocking {
+        val source = Replay(::asset, ::respond) { yield() }
+        val bytes = File("sample/logo.png").readBytes()
+        val url = "data:image/png;base64," + Base64.encode(bytes)
+        val image = ChatImageAttachment("img", "图标.png", "image/png", url, bytes.size.toLong())
+        val text = "第一段📚\r\n第二段".encodeToByteArray()
+        val id = "files"
+        withEngine(source) { reader ->
+            val file = reader.readTextAttachment("笔记.md", "text/markdown", text, 0)
+            assertEquals("第一段📚\n第二段", file.text)
+            assertEquals(text.size.toLong(), file.sizeBytes)
+            val chat = GeneralChatState(reader, this, { 0L }, id, TurnHistory())
+            chat.input = chat.input.copy(attachments = listOf(file), images = listOf(image))
+            chat.ask("")
+            chat.awaitReply()
+            assertNull(chat.error)
+            assertFalse(chat.input.hasPayload)
+            val user = requests.single().getValue("messages").jsonArray.last().jsonObject.getValue("content").jsonArray
+            val prompt = user.single { it.jsonObject.string("type") == "text" }.jsonObject.string("text")
+            assertTrue(prompt.contains("请分析我附加的文件或图片。"))
+            assertTrue(prompt.contains(file.text))
+            val picture = user.single { it.jsonObject.string("type") == "image_url" }.jsonObject
+            assertTrue(url == picture.getValue("image_url").jsonObject.string("url"))
+            chat.draft = "下一个问题"
+            chat.resend(0, "重新分析")
+            chat.awaitReply()
+            assertEquals("下一个问题", chat.draft)
+            assertTrue(requests.last().toString().contains("重新分析"))
+            assertEquals(listOf(file), chat.turns.single().attachments)
+            assertTrue(chat.turns.single().images.single() == image)
+        }
+        withEngine(Replay(::asset, ::respond) { yield() }) { reader ->
+            val history = checkNotNull(reader.loadGeneral(id))
+            assertEquals("重新分析", history.single().question)
+            assertTrue(history.single().images.single() == image)
+            assertEquals("第一段📚\n第二段", history.single().attachments.single().text)
+            assertTrue(reader.askGeneral(id, Turn("补充"), history) {})
+            val messages = requests.last().getValue("messages").jsonArray
+            assertTrue(messages.toString().contains("第一段📚"))
+            reader.deleteGeneral(id)
+            assertNull(reader.loadGeneral(id))
+        }
+    }
+
+    @Test fun rejectedFilesUseCoreValidationBeforeAnyRequest() = runBlocking {
+        withEngine(Replay(::asset, ::respond) { yield() }) { reader ->
+            val limits = reader.textAttachmentLimits()
+            suspend fun reject(bytes: ByteArray, count: Int): String {
+                val failure = runCatching { reader.readTextAttachment("稿件.txt", "text/plain", bytes, count) }
+                    .exceptionOrNull()
+                return (failure as AttachmentRejected).message.orEmpty()
+            }
+            assertTrue(reject(byteArrayOf(), 0).contains("空文件"))
+            assertTrue(reject(byteArrayOf(0xc3.toByte()), 0).contains("UTF-8"))
+            assertTrue(reject(byteArrayOf(0, 1), 0).contains("二进制"))
+            assertTrue(reject(ByteArray(limits.maxBytes + 1), 0).contains("上限"))
+            assertTrue(reject("原文".encodeToByteArray(), limits.maxCount).contains("最多"))
+            assertTrue(requests.isEmpty())
+            assertTrue(saved.isEmpty())
+        }
+    }
+
     @Test fun startWithoutOpeningVideoUsesOnlyTheGeneralContext() = runBlocking {
         val source = Replay(::asset, ::respond) { yield() }
         withEngine(source) { reader ->
             val frames = mutableListOf<ChatFrame>()
-            assertTrue(reader.askGeneral("conversation-1", "你好") { frames.add(it) })
+            assertTrue(reader.askGeneral("conversation-1", Turn("你好")) { frames.add(it) })
             assertEquals("普通回答", frames.joinToString("") { it.data })
             assertTrue(frames.all { it.conversationId == "conversation-1" })
             val request = requests.single()
@@ -85,7 +150,7 @@ class GeneralChatTest {
         val text = piece.repeat(1024)
         withEngine(source) { reader ->
             val answer = StringBuilder()
-            assertTrue(reader.askGeneral("unicode", "读音📚") { answer.append(it.data) })
+            assertTrue(reader.askGeneral("unicode", Turn("读音📚")) { answer.append(it.data) })
             assertEquals(text, answer.toString())
             assertTrue(source.idle)
             reader.saveGeneral("unicode", TurnHistory(Turn("读音📚", 0.0, answer.toString())))
@@ -93,7 +158,7 @@ class GeneralChatTest {
         withEngine(Replay(::asset, ::respond) { yield() }) { reader ->
             val history = checkNotNull(reader.loadGeneral("unicode"))
             assertEquals(text, history.single().answer)
-            assertTrue(reader.askGeneral("unicode", "再来一个例子", history) {})
+            assertTrue(reader.askGeneral("unicode", Turn("再来一个例子"), history) {})
             val messages = requests.single().getValue("messages").jsonArray.map { it.jsonObject }
             assertEquals(text, messages.single { it.string("role") == "assistant" }.string("content"))
         }
@@ -145,7 +210,7 @@ class GeneralChatTest {
             withEngine(source) { reader ->
                 val question = "书".repeat(950_000)
                 suspend fun prompt() = reader.costPrompt.filterNotNull().first()
-                fun request() = async { reader.askGeneral("ordinary", question) {} }
+                fun request() = async { reader.askGeneral("ordinary", Turn(question)) {} }
                 val declined = request()
                 prompt().decision.complete(false)
                 assertFalse(declined.await())

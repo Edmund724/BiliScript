@@ -2,6 +2,8 @@ package com.biliscript.reader
 
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
+import com.biliscript.mobile.chat.ChatTextAttachment
+import com.biliscript.mobile.settings.TextAttachmentLimits
 import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.reader.OverviewChapter
@@ -80,6 +82,8 @@ internal fun Transcript.chapterIndex(seconds: Double, end: Double = Double.POSIT
     return if (seconds - cues[next - 1].end <= start - seconds) next - 1 else next
 }
 
+internal class AttachmentRejected(message: String) : Exception(message)
+
 internal class SubtitleUnavailable(message: String, val asrEligible: Boolean = false) : Exception(message)
 
 internal fun List<Cue>.matching(query: String): List<IndexedValue<Cue>> {
@@ -111,12 +115,14 @@ internal interface Reader {
     val modelName: String?
     val configured: Boolean get() = modelName != null
     suspend fun open(): Video
+    suspend fun textAttachmentLimits(): TextAttachmentLimits
+    suspend fun readTextAttachment(name: String, mime: String, bytes: ByteArray, existingCount: Int): ChatTextAttachment
     suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile
     suspend fun parseWidgetPayload(kind: String, source: String): String
     suspend fun loadTrack(id: String): List<Cue>
     suspend fun summarize(track: Transcript, emit: (OverviewFrame) -> Unit): Overview?
     suspend fun ask(
-        question: String, track: Transcript, index: Int, history: TurnHistory = TurnHistory(),
+        turn: Turn, track: Transcript, index: Int, history: TurnHistory = TurnHistory(),
         overview: Overview? = null, onTools: (List<JsonObject>) -> Unit = {}, emit: (ChatFrame) -> Unit
     ): Boolean
     fun stop()

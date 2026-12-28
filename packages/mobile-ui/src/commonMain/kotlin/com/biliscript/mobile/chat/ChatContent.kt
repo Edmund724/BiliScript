@@ -19,6 +19,33 @@ internal interface ChatProgress {
 }
 
 @Immutable
+internal data class ChatComposerDraft(
+    val text: String = "",
+    val quote: ChatQuoteAttachment? = null,
+    val images: List<ChatImageAttachment> = emptyList(),
+    val attachments: List<ChatTextAttachment> = emptyList(),
+    val overrideProviderId: String? = null,
+    val overrideModel: String? = null
+) {
+    fun cleared() = copy(text = "", quote = null, images = emptyList(), attachments = emptyList())
+
+    val hasPayload: Boolean
+        get() = text.isNotBlank() ||
+            quote != null ||
+            images.isNotEmpty() ||
+            attachments.isNotEmpty()
+}
+
+internal fun chatQuestion(text: String, quote: ChatQuoteAttachment?, video: Boolean): String =
+    text.trim().ifEmpty {
+        when {
+            quote != null -> if (video) "请结合视频内容解析这段引用内容。" else "请解析这段引用内容。"
+            video -> "请结合视频内容分析我附加的文件或图片。"
+            else -> "请分析我附加的文件或图片。"
+        }
+    }
+
+@Immutable
 internal data class ChatQuoteAttachment(
     val text: String,
     val secondaryText: String? = null,

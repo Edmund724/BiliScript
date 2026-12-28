@@ -24,7 +24,7 @@ internal class ChatState(
     val track: Transcript,
     private val notes: TrackNotes?,
     elapsed: () -> Long
-) : ConversationState(reader, scope, notes?.history ?: TurnHistory(), elapsed) {
+) : ConversationState(reader, scope, notes?.history ?: TurnHistory(), elapsed, video = true) {
     var overview by mutableStateOf(notes?.overview)
         private set
     var summarizing by mutableStateOf(false)
@@ -74,18 +74,17 @@ internal class ChatState(
     }
 
     fun ask(raw: String, at: Int, fromComposer: Boolean = false) {
-        val attachment = if (fromComposer) quote else null
-        val question = raw.trim()
-        if (question.isEmpty() && attachment == null) return
-        val body = question.ifEmpty { "请结合视频内容解析这段引用内容。" }
-        send(Turn(body, track.cues[at].from, quote = attachment), at, turns.size, clearDraft = fromComposer)
+        val time = track.cues[at].from
+        val turn = if (fromComposer) submittedTurn(raw, time) ?: return
+        else Turn(raw.trim().takeIf { it.isNotEmpty() } ?: return, time)
+        send(turn, at, turns.size, clearDraft = fromComposer)
     }
 
     override fun retry(turn: Turn, row: Int) = send(turn, track.indexAt(turn.seconds), row, clearDraft = false)
 
     private fun send(turn: Turn, at: Int, row: Int, clearDraft: Boolean) {
         submit(turn, row, clearDraft) { previous, tools, emit ->
-            reader.ask(turn.prompt, track, at, previous, overview, tools, emit)
+            reader.ask(turn, track, at, previous, overview, tools, emit)
         }
     }
 
