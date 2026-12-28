@@ -9,7 +9,8 @@ import com.biliscript.mobile.chat.ChatComposerCard
 import com.biliscript.mobile.chat.ChatModelMenu
 import com.biliscript.mobile.chat.ChatCompactionActions
 import com.biliscript.mobile.chat.ChatCompactionStatus
-import com.biliscript.mobile.chat.ChatEditor
+import com.biliscript.mobile.chat.ChatComposerEditor
+import com.biliscript.mobile.chat.ChatDictation
 import com.biliscript.mobile.chat.ChatSendControls
 import com.biliscript.mobile.chat.ChatQuoteCapsule
 import android.view.KeyEvent
@@ -21,12 +22,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,32 +34,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
 import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.mobile.reader.LocalCompactVideoReader
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.BiliScriptTouchMin
-import com.biliscript.mobile.theme.BiliTouchIconButton
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -108,13 +91,11 @@ internal fun ChatComposerBar(
     isVideoContext: Boolean = true,
     onModelSelect: ((ChatModelChoice) -> Unit)? = null
 ) {
-    val colors = BiliScriptTheme.colors
     val context = LocalContext.current
     val showFollowUps = steerByDefault != null && draft.hasPayload
     val compactReader = LocalCompactVideoReader.current
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
-    val haptic = LocalHapticFeedback.current
     val keyboard = LocalSoftwareKeyboardController.current
     var autoFocusConsumed by remember { mutableStateOf(false) }
 
@@ -192,85 +173,33 @@ internal fun ChatComposerBar(
 
         ChatComposerAttachments(attachments, attachmentPreview)
 
-        val empty = editor.text.isEmpty()
-        val dictating = voice?.active == true
-        val holdEnabled = voice != null && empty && !imeVisible
-        val placeholderText = when {
-            voice?.promptAgain == true && imeVisible -> "请再次点麦克风说话"
-            voice?.promptAgain == true -> "请再次按住输入框说话"
-            holdEnabled -> "可按住 转文字"
-            isVideoContext -> "问问这个视频"
-            else -> "输入问题"
-        }
-        fun startByTap() {
-            voice?.start(byTap = true) { haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
-        }
-
         val sendKeys = chatSendKeys(sendOnEnter) { onSend(steerByDefault) }
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-            // 保留同一个编辑器和输入连接，点按录音时键盘才不会收起。
-            Row(
-                modifier = if (dictating) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ChatEditor(
-                    editor = editor,
-                    placeholderText = placeholderText,
-                    sendKeys = sendKeys,
-                    dictating = dictating,
-                    inputTransformation = InputTransformation {
-                        if (voice?.active == true) revertAllChanges()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = BiliScriptTouchMin)
-                        .padding(horizontal = BiliScriptSpacing.detail)
-                        .focusRequester(focusRequester)
-                        .onPreviewKeyEvent {
-                            val key = it.nativeKeyEvent
-                            if (!showFollowUps ||
-                                (key.keyCode != KeyEvent.KEYCODE_ENTER && key.keyCode != KeyEvent.KEYCODE_NUMPAD_ENTER) ||
-                                !(key.hasModifiers(KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON) ||
-                                    key.hasModifiers(KeyEvent.META_META_ON or KeyEvent.META_SHIFT_ON))
-                            ) return@onPreviewKeyEvent false
-                            if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) {
-                                onSend(!steerByDefault)
-                            }
-                            true
-                        }
-                        .then(sendKeys.modifier)
-                        .onFocusChanged { state ->
-                            if (state.isFocused && !autoFocus) onRequestFullSheet()
-                        }
-                        .semantics {
-                            if (holdEnabled) {
-                                customActions = listOf(CustomAccessibilityAction("开始录音") {
-                                    startByTap()
-                                    true
-                                })
-                            }
-                        }
-                        .testTag("reader_chat_input"),
-                )
-                if (voice != null && empty && imeVisible && !dictating) {
-                    BiliTouchIconButton(
-                        contentDescription = "开始录音",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.testTag("chat_dictation_toggle"),
-                        onClick = ::startByTap
-                    ) {
-                        Icon(painterResource(R.drawable.ms_mic), contentDescription = null, modifier = Modifier.size(21.dp))
+        ChatComposerEditor(
+            editor = editor,
+            placeholder = if (isVideoContext) "问问这个视频" else "输入问题",
+            sendKeys = sendKeys,
+            voice = voice,
+            inputTag = "reader_chat_input",
+            focusRequester = focusRequester,
+            imeVisible = imeVisible,
+            editorModifier = Modifier
+                .onPreviewKeyEvent {
+                    val key = it.nativeKeyEvent
+                    if (!showFollowUps ||
+                        (key.keyCode != KeyEvent.KEYCODE_ENTER && key.keyCode != KeyEvent.KEYCODE_NUMPAD_ENTER) ||
+                        !(key.hasModifiers(KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON) ||
+                            key.hasModifiers(KeyEvent.META_META_ON or KeyEvent.META_SHIFT_ON))
+                    ) return@onPreviewKeyEvent false
+                    if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) {
+                        onSend(!steerByDefault)
                     }
+                    true
                 }
-            }
-            if (voice != null && (holdEnabled || dictating)) {
-                Box(Modifier.matchParentSize().dictationGestures(voice, haptic) {
-                    focusRequester.requestFocus()
-                    keyboard?.show()
-                })
-                if (dictating) DictationControls(voice)
-            }
-        }
+                .then(sendKeys.modifier)
+                .onFocusChanged { state ->
+                    if (state.isFocused && !autoFocus) onRequestFullSheet()
+                }
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
