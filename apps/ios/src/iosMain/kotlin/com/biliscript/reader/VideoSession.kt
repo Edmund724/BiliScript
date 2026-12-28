@@ -7,12 +7,15 @@ import kotlinx.coroutines.channels.Channel
 import platform.Foundation.NSProcessInfo
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
-internal class VideoSession(val link: String?, parent: CoroutineScope, private val drafts: ReaderDrafts) {
+internal class VideoSession(
+    val link: String?, parent: CoroutineScope, private val drafts: ReaderDrafts,
+    private val authorization: BiliRequestSession?
+) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     var page: ReaderSessionState? = null
         private set
 
-    val source = if (link != null) PublicVideo(link) else Replay(
+    val source = if (link != null) PublicVideo(link, biliSession = authorization) else Replay(
         asset = { sampleBytes(it).decodeToString(throwOnInvalidSequence = true) },
         richMedia = NSProcessInfo.processInfo.arguments.let { "-OfflineSample" in it && "-RichMediaReply" in it },
         nextFrame = if ("-PauseFirstReply" in NSProcessInfo.processInfo.arguments) {
@@ -62,7 +65,8 @@ internal class VideoSession(val link: String?, parent: CoroutineScope, private v
         }
     }
 
-    fun matches(target: String?) = link == target || link != null && target != null && video?.url == target
+    fun matches(target: String?, permit: BiliRequestSession?) =
+        authorization === permit && (link == target || link != null && target != null && video?.url == target)
 
     fun enter(clip: Video, archive: VideoArchive?, track: String?) {
         val existing = page
@@ -113,6 +117,7 @@ internal class VideoFlow(
     private val entry: VideoEntry,
     private val archive: VideoArchive?,
     private val scope: CoroutineScope,
+    private val account: AppleBiliAccount?,
     private val share: (String) -> Unit
 ) {
     var session by mutableStateOf<VideoSession?>(null)
@@ -157,8 +162,9 @@ internal class VideoFlow(
             error = "请粘贴有效的 B 站视频链接或视频编号。"
             return
         }
-        if (session?.matches(link) == false) close()
-        val current = session ?: VideoSession(link, scope, drafts).also { session = it }
+        val permit = link?.let { account?.videoSession() }
+        if (session?.matches(link, permit) == false) close()
+        val current = session ?: VideoSession(link, scope, drafts, permit).also { session = it }
         refreshModel()
         pending = null
         requestedTrack = track
@@ -223,7 +229,7 @@ internal class VideoFlow(
         // 选集参数来自 worker 的当前快照，包含番剧和课程的内部单集标识。
         require(page in video.pages && page.input.isNotBlank())
         if (loading || !reading || page.pageIndex == video.pageIndex) return
-        val next = VideoSession(page.input, scope, drafts)
+        val next = VideoSession(page.input, scope, drafts, account?.videoSession())
         try {
             val target = try {
                 next.prepare(archive)

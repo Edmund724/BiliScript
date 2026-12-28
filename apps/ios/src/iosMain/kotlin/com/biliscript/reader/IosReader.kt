@@ -94,7 +94,8 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
         }
         val scope = rememberCoroutineScope()
-        val flow = remember { VideoFlow(entry, archive, scope, share) }
+        val account = remember(archive) { archive?.let { AppleBiliAccount() } }
+        val flow = remember(account) { VideoFlow(entry, archive, scope, account, share) }
         val offline = remember { "-OfflineSample" in NSProcessInfo.processInfo.arguments }
         val offlineChat = remember { offline && "-GeneralChat" in NSProcessInfo.processInfo.arguments }
         val elapsed = LocalElapsedRealtime.current
@@ -110,6 +111,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             onDispose {
                 flow.close()
                 activeChat()?.close()
+                account?.close()
             }
         }
         LaunchedEffect(flow) {
@@ -172,7 +174,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                             LocalReadingFont provides { AppleReadingFont.activeFamily }
                         ) {
                             AppleHome(
-                                archive = archive, sharedLink = sharedLink, flow = flow,
+                                archive = archive, sharedLink = sharedLink, flow = flow, account = account,
                                 general = general, sendAnki = sendAnki,
                                 onPaste = { UIPasteboard.generalPasteboard.string?.let(entry::normalizeLink) },
                                 onSettings = { settings = true },

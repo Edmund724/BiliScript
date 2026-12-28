@@ -11,7 +11,6 @@ import com.biliscript.mobile.chat.ConversationDeleteButton
 import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.GeneralChatWorkspace
 import com.biliscript.mobile.home.*
-import com.biliscript.mobile.me.MobileProfile
 import com.biliscript.mobile.navigation.LocalBottomOverlayPadding
 import com.biliscript.mobile.navigation.MainTab
 import com.biliscript.mobile.navigation.MobileTabShell
@@ -60,7 +59,7 @@ internal fun AppleHome(
     archive: VideoArchive?, sharedLink: String?, flow: VideoFlow,
     general: Lazy<AppleChatSession>?, sendAnki: suspend (ReaderFile, AnkiAction) -> Unit,
     onPaste: () -> String?, onFinish: () -> Unit, onTranscribe: (() -> Unit)?,
-    onModels: () -> Unit, onSettings: () -> Unit, account: AppleBiliAccount? = null
+    onModels: () -> Unit, onSettings: () -> Unit, account: AppleBiliAccount?
 ) {
     val focus = LocalFocusManager.current
     var tab by rememberSaveable { mutableStateOf(MainTab.COMPANION) }
@@ -85,11 +84,6 @@ internal fun AppleHome(
         syncShelf()
     }
 
-    fun showShelf(next: ShelfGroup) {
-        group = next
-        keyword = ""
-        tab = MainTab.COMPANION
-    }
     fun open(link: String?, track: String? = null) {
         if (flow.loading) return
         focus.clearFocus()
@@ -227,24 +221,17 @@ internal fun AppleHome(
                     }
                 }
             }
-            MainTab.ME -> if (account != null) {
-                AppleBiliProfile(
-                    account = account,
-                    onOpenVideo = { link ->
-                        tab = MainTab.COMPANION
-                        if (!flow.loading) {
-                            input = link
-                            open(link)
-                        }
-                    },
-                    onSettings = onSettings,
-                    onModels = onModels
-                )
-            } else MobileProfile(
-                onOpenSettings = onSettings,
-                onOpenModels = onModels,
-                onOpenWatchHistory = { showShelf(ShelfGroup.RECENT) },
-                onOpenFavorites = { showShelf(ShelfGroup.FAVORITES) }
+            MainTab.ME -> AppleBiliProfile(
+                account = checkNotNull(account),
+                onOpenVideo = { link ->
+                    tab = MainTab.COMPANION
+                    if (!flow.loading) {
+                        input = link
+                        open(link)
+                    }
+                },
+                onSettings = onSettings,
+                onModels = onModels
             )
         }
     }
