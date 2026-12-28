@@ -297,20 +297,33 @@ final class ReaderTests: XCTestCase {
     @MainActor
     private func reachableAction(_ identifier: String) -> XCUIElement {
         let button = lookup(identifier)
+        let viewport = app.frame
         var previous = CGRect.null
-        // Compose 的滚动减速可能晚于 XCTest 判定应用空闲，提前点击只会停住滚动。
         func aligned() -> Bool {
-            guard button.exists && button.isHittable else { return false }
+            guard button.exists else {
+                previous = .null
+                return false
+            }
             let frame = button.frame
             defer { previous = frame }
-            return frame == previous && !frame.isEmpty
+            // Compose 还在滚动时，辅助功能树中可能已有控件但尚无有效点击位置。
+            guard !frame.isEmpty, viewport.contains(frame), frame == previous else { return false }
+            return button.isHittable
+        }
+        func waitForAlignment(_ timeout: TimeInterval) -> Bool {
+            previous = .null
+            let stable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in aligned() }, object: button)
+            return XCTWaiter.wait(for: [stable], timeout: timeout) == .completed
         }
         for _ in 0..<4 {
-            if button.wait(for: \.isHittable, toEqual: true, timeout: 2) { break }
-            app.swipeUp(velocity: .slow)
+            if waitForAlignment(4) { return button }
+            if !previous.isEmpty && previous.midY < viewport.midY {
+                app.swipeDown(velocity: .slow)
+            } else {
+                app.swipeUp(velocity: .slow)
+            }
         }
-        let stable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in aligned() }, object: button)
-        let ready = XCTWaiter.wait(for: [stable], timeout: 15) == .completed
+        let ready = waitForAlignment(15)
         if !ready { capture("操作不可见-\(identifier)") }
         XCTAssertTrue(ready, "操作无法点击：\(identifier)")
         return button
