@@ -62,9 +62,9 @@ class AppleProviderSettingsTest {
                 }
             } else {
                 AppleProviderForm(
-                    state.saved, selection.position, catalog, vault, reader, false, { state.closeEditor(false) },
-                    { state.closeEditor(true) }, { true }, { _, _, _ -> error("未获上传或试连授权") },
-                    family = state.family, references = state.saved.references, initialPresetId = selection.presetId,
+                    selection.saved, selection.position, catalog, selection.vault, reader, false, { selection.close(false) },
+                    { selection.close(true) }, { true }, { _, _, _ -> error("未获上传或试连授权") },
+                    family = selection.target.family, references = selection.saved.references, initialPresetId = selection.presetId,
                     preserveSelection = true
                 )
             }

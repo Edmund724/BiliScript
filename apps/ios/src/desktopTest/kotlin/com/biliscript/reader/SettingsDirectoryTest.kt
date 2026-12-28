@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.settings.*
@@ -28,7 +29,7 @@ class SettingsDirectoryTest {
                         statuses = deriveSettingsSectionStatuses(
                             null, listOf(false), "1.0", unavailable = "钥匙串不可用"
                         ) { it },
-                        initialGroup = "transfer", onBack = { exits++ },
+                        selection = rememberSettingsSelection("transfer"), onBack = { exits++ },
                         searchEntries = entries, backHandler = { _, _ -> }
                     ) {
                         put(SettingsSection.AI_PROVIDERS) { Text("模型配置") }
@@ -49,23 +50,24 @@ class SettingsDirectoryTest {
         }
     }
 
+    @Composable
+    private fun ConfigurableDirectory(width: Dp, subtitles: Boolean) {
+        SettingsDirectory(
+            statuses = deriveSettingsSectionStatuses(listOf(false), emptyList(), "1.0") { it },
+            selection = rememberSettingsSelection("translate"), onBack = { error("在设置内返回") },
+            modifier = Modifier.width(width), searchEntries = entries, backHandler = { _, _ -> }
+        ) {
+            put(SettingsSection.APPEARANCE) { ReadingScaleSettings(100, {}) }
+            put(SettingsSection.AI_PROVIDERS) { Text("模型配置") }
+            if (subtitles) put(SettingsSection.SUBTITLE) { Text("字幕配置") }
+        }
+    }
+
     @Test fun searchAndWindowChangesCannotRestoreARemovedSection() {
         runDesktopComposeUiTest(width = 840, height = 640) {
             var width by mutableStateOf(599.dp)
             var subtitles by mutableStateOf(true)
-            setContent {
-                SampleTheme(ReaderThemeMode.LIGHT) {
-                    SettingsDirectory(
-                        statuses = deriveSettingsSectionStatuses(listOf(false), emptyList(), "1.0") { it },
-                        initialGroup = "translate", onBack = { error("在设置内返回") },
-                        modifier = Modifier.width(width), searchEntries = entries, backHandler = { _, _ -> }
-                    ) {
-                        put(SettingsSection.APPEARANCE) { ReadingScaleSettings(100, {}) }
-                        put(SettingsSection.AI_PROVIDERS) { Text("模型配置") }
-                        if (subtitles) put(SettingsSection.SUBTITLE) { Text("字幕配置") }
-                    }
-                }
-            }
+            setContent { SampleTheme(ReaderThemeMode.LIGHT) { ConfigurableDirectory(width, subtitles) } }
             onNodeWithText("字幕配置").assertIsDisplayed()
             onNodeWithTag("settings_search_button").performClick()
             onNodeWithTag("settings_search_input").performTextInput("翻译模型")

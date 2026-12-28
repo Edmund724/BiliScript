@@ -30,13 +30,15 @@ import com.biliscript.android.ui.navigation.SettingsRoute
 import com.biliscript.mobile.settings.AiProvidersSettingsPanel
 import com.biliscript.mobile.settings.OverviewChatSettingsPanel
 import com.biliscript.mobile.settings.ProviderActions
+import com.biliscript.mobile.settings.ProviderEditorTarget
+import com.biliscript.mobile.settings.SettingsDirectory
 import com.biliscript.mobile.settings.SettingsSearchPlatform
 import com.biliscript.mobile.settings.SettingsSection
-import com.biliscript.mobile.settings.SettingsDirectory
 import com.biliscript.mobile.settings.StorageAccountSettingsPanel
 import com.biliscript.mobile.settings.SubtitleRecognitionSettingsPanel
 import com.biliscript.mobile.settings.SubtitleSettingsPanel
 import com.biliscript.mobile.settings.deriveSettingsSectionStatuses
+import com.biliscript.mobile.settings.rememberSettingsSelection
 import com.biliscript.mobile.settings.resolveSettingsSearchEntries
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import kotlinx.coroutines.Dispatchers
@@ -257,19 +259,24 @@ internal fun SettingsScreen(
         }
     }
 
+    val selection = rememberSettingsSelection(route.initialGroup)
     val providerActions = ProviderActions(
         providerHost = ::providerHost,
         onToggleEnabled = ::toggleProviderEnabled,
-        onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
-        onAddFromPreset = { family, presetId ->
-            onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
+        onOpenEditor = { target ->
+            selection.value = target.section
+            val id = when (target) {
+                is ProviderEditorTarget.Existing -> target.providerId
+                is ProviderEditorTarget.New -> PRESET_ROUTE_PREFIX + target.presetId
+            }
+            onOpenProviderEditor(target.family.wireValue, id)
         },
         onDeleteProvider = ::deleteProvider
     )
 
     SettingsDirectory(
         statuses = statuses,
-        initialGroup = route.initialGroup,
+        selection = selection,
         onBack = onBack,
         searchEntries = searchEntries,
         saveFeedback = saveFeedback,

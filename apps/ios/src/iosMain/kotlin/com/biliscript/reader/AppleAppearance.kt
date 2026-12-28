@@ -82,6 +82,7 @@ internal fun AppleSettings(
     val scope = rememberCoroutineScope()
     val transfer = remember(configuration, scope) { configuration?.let { TransferState(it, scope) } }
     val search = (entry as? SearchEntry)?.takeIf { mainApp }
+    val providers = remember(entry, mainApp, search) { ProviderPages() }
     val entries = remember(mainApp) {
         if (mainApp) settingsResources.entries
         else settingsResources.entries.filterNot { it.item.id == "tts.platform" || it.item.id == "tts.addProvider" }
@@ -96,6 +97,7 @@ internal fun AppleSettings(
     }
     SettingsDirectory(
         statuses = statuses,
+        providerEditor = providers.editor?.target,
         onBack = onClose,
         backHandler = { nested, close -> AppleBack(true, if (nested) close else onClose) },
         searchEntries = entries,
@@ -107,15 +109,17 @@ internal fun AppleSettings(
             SettingsSection.ABOUT to "版本 · 开源协议"
         )
     ) {
-        put(SettingsSection.AI_PROVIDERS) { AppleProviderSettings(entry, ProviderFamily.AI, onChanged) }
+        put(SettingsSection.AI_PROVIDERS) { AppleProviderSettings(entry, ProviderFamily.AI, providers.ai, onChanged) }
         if (mainApp) {
-            put(SettingsSection.SUBTITLE_RECOGNITION) { AppleProviderSettings(entry, ProviderFamily.ASR, onChanged) }
+            put(SettingsSection.SUBTITLE_RECOGNITION) {
+                AppleProviderSettings(entry, ProviderFamily.ASR, providers.recognition, onChanged)
+            }
             put(SettingsSection.SUBTITLE) { AppleSubtitleSettings(entry, onChanged) }
         }
         put(SettingsSection.APPEARANCE) { appearance.Controls() }
         if (search != null) {
             put(SettingsSection.OVERVIEW_CHAT) {
-                AppleSearchSettings(search, onChanged) { panel ->
+                AppleSearchSettings(search, providers.search, onChanged) { panel ->
                     AppleOverviewSettings(panel, onChanged)
                     if (entry is TaskEntry) AppleTaskAlerts(entry.taskHost(), revision)
                 }
@@ -132,5 +136,11 @@ internal fun AppleSettings(
         }
         if (transfer != null) put(SettingsSection.TRANSFER) { AppleTransfer(transfer, onChanged) }
         put(SettingsSection.ABOUT) { AppleAbout() }
+    }
+    providers.editor?.let { edit ->
+        AppleProviderDialog(
+            edit.saved, edit.position, edit.vault, edit.target.family, edit.presetId, preserveSelection = true,
+            onSaved = { edit.close(true) }, onClose = { edit.close(false) }
+        )
     }
 }

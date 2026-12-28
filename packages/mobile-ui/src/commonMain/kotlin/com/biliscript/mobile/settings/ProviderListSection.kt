@@ -50,11 +50,23 @@ internal const val SILICONFLOW_ASR_MODEL_NOTE =
 internal const val SILICONFLOW_ASR_PRESET_NOTE =
     "XingChenAGI/* 系列语音转写模型已按量计费（¥0.000168/秒），需先填写硅基流动 API Key。免费模型可选 $SILICONFLOW_SENSEVOICE_MODEL_ID（$SILICONFLOW_SENSEVOICE_BADGE_LABEL）。"
 
+internal sealed interface ProviderEditorTarget {
+    val family: ProviderFamily
+
+    data class Existing(override val family: ProviderFamily, val providerId: String) : ProviderEditorTarget
+    data class New(override val family: ProviderFamily, val presetId: String) : ProviderEditorTarget
+
+    val section: SettingsSection get() = when (family) {
+        ProviderFamily.AI -> SettingsSection.AI_PROVIDERS
+        ProviderFamily.ASR -> SettingsSection.SUBTITLE_RECOGNITION
+        ProviderFamily.SEARCH -> SettingsSection.OVERVIEW_CHAT
+    }
+}
+
 internal class ProviderActions(
     val providerHost: (String) -> String,
     val onToggleEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
-    val onEditProvider: (ProviderFamily, String) -> Unit,
-    val onAddFromPreset: (ProviderFamily, String) -> Unit,
+    val onOpenEditor: (ProviderEditorTarget) -> Unit,
     val onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit
 )
 
@@ -80,7 +92,7 @@ internal fun ProviderListSection(
         addLabel = "添加平台",
         onAdd = {
             if (family == ProviderFamily.AI) {
-                actions.onAddFromPreset(family, presets.firstOrNull()?.id ?: "custom")
+                actions.onOpenEditor(ProviderEditorTarget.New(family, presets.firstOrNull()?.id ?: "custom"))
             } else {
                 showAddDialog = true
             }
@@ -96,7 +108,7 @@ internal fun ProviderListSection(
             item = item,
             providerHost = actions.providerHost,
             onToggleEnabled = { enabled -> actions.onToggleEnabled(family, item, enabled) },
-            onEdit = { actions.onEditProvider(family, item.id) },
+            onEdit = { actions.onOpenEditor(ProviderEditorTarget.Existing(family, item.id)) },
             onRequestDelete = { pendingDelete = item }
         )
     }
@@ -108,7 +120,7 @@ internal fun ProviderListSection(
             providerHost = actions.providerHost,
             onSelectPreset = { presetId ->
                 showAddDialog = false
-                actions.onAddFromPreset(family, presetId)
+                actions.onOpenEditor(ProviderEditorTarget.New(family, presetId))
             },
             onDismiss = { showAddDialog = false }
         )
