@@ -4,10 +4,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.settings.*
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import java.io.File
@@ -18,6 +21,36 @@ import org.junit.Test
 
 @OptIn(ExperimentalTestApi::class)
 class ConfigurationRenderingTest {
+    private fun review(width: Int, scale: Int) {
+        val item = ModelInput(0, "https://service.example", "text", "fixture", true, "one",
+            "模型", "custom", "openai", listOf("text"), false, true, true)
+        val update = ConfigurationUpdate(listOf(item), listOf(item), listOf(item), null, null)
+        val message = BackupPreview(update, AppearancePatch("light", "flyme", 100)).description
+        runDesktopComposeUiTest(width = width, height = 480) {
+            var confirmed = false
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, scale) {
+                    BiliConfirmDialog("导入配置备份？", message, "确认导入", { confirmed = true }, {})
+                }
+            }
+            val layouts = mutableListOf<TextLayoutResult>()
+            onNodeWithText(message).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
+            assertFalse("密钥提示或最后一行被裁切", layouts.single().hasVisualOverflow)
+            onNodeWithText(message).performTouchInput { swipeUp() }
+            waitForIdle()
+            assertTrue(ImageIO.write(onNode(isDialog()).captureToImage().toAwtImage(), "png",
+                File("build/configuration-review-$width.png")))
+            onNodeWithText("取消").assertIsDisplayed()
+            onNodeWithText("确认导入").assertIsDisplayed().performClick()
+            runOnIdle { assertTrue(confirmed) }
+        }
+    }
+
+    @Test fun backupReviewShowsEveryWarning() = review(420, 100)
+    @Test fun narrowBackupReviewKeepsWarningsAndActionsReachable() = review(320, 130)
+
     @Test fun narrowBackupPreservesAllThreeFileActions() {
         runDesktopComposeUiTest(width = 320, height = 680) {
             val actions = mutableListOf<String>()
