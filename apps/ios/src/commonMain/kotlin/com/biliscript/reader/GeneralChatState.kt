@@ -10,7 +10,7 @@ internal class GeneralChatState(
     elapsed: () -> Long,
     val id: String,
     initial: TurnHistory
-) : ConversationState(runtime, scope, initial, elapsed, video = false) {
+) : ConversationState(runtime, scope, initial, elapsed, ordinaryId = id) {
     var saved by mutableStateOf(initial.isNotEmpty())
         private set
 
@@ -83,8 +83,8 @@ internal class GeneralConversations(
 
     private fun canSwitch(): Boolean {
         if (changing) return false
-        if (current.busy) {
-            error = "请先停止当前回答，再切换普通对话。"
+        if (current.generating) {
+            error = "请先停止当前任务，再切换普通对话。"
             return false
         }
         error = null

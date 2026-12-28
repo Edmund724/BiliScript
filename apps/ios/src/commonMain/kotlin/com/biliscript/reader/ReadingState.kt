@@ -87,7 +87,10 @@ internal class TrackNotes(
             try {
                 val record = data.asObject()
                 conversationEpoch = record["conversationEpoch"]?.jsonPrimitive?.contentOrNull
-                history = TurnHistory(record.getValue("turns").jsonArray.map { it.jsonObject.turn() })
+                history = TurnHistory(
+                    record.getValue("turns").jsonArray.map { it.jsonObject.turn() },
+                    record["summaryAnchor"] as? JsonObject
+                )
                 val times = record.getValue("marks").jsonArray
                 if (times.isNotEmpty()) {
                     val rows = track.cues.indices.associateBy { track.cues[it].from }
@@ -129,6 +132,7 @@ internal class TrackNotes(
     private fun persist(conversationChanged: Boolean) {
         val data = buildJsonObject {
             conversationEpoch?.let { put("conversationEpoch", it) }
+            history.summaryAnchor?.let { put("summaryAnchor", it) }
             putJsonArray("marks") { marks.forEach { add(it) } }
             putJsonArray("turns") { history.rows.forEach { add(it.record()) } }
         }

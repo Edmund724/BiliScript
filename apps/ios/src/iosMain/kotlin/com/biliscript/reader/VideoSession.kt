@@ -288,7 +288,7 @@ internal class VideoFlow(
         if (loading || deleting || reading) return
         val page = session?.page?.takeIf { it.video.clipKey == record.clip }
         val chat = page?.chats?.get(record.track)
-        if (chat != null && chat.generating && !chat.busy) {
+        if (chat != null && (chat.summarizing || chat.translation.running)) {
             error = "当前字幕轨仍在生成总结或翻译，请完成或停止后再删除对话。"
             return
         }

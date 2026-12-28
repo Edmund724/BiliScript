@@ -57,6 +57,82 @@ class GeneralChatTest {
         }
     }
 
+    @Test fun manualCompressionKeepsFullHistoryAndRestoresOnlyTheUneditedPrefix() = runBlocking {
+        val source = Replay(::asset) { yield() }
+        val initial = TurnHistory(
+            Turn("先讨论原文", 0.0, "这是首轮原始内容。".repeat(100)),
+            Turn("第二问", 0.0, "第二回答"),
+            Turn("最后一问", 0.0, "最后的回应")
+        )
+        withEngine(source) { reader ->
+            reader.saveGeneral("history", initial)
+            val chat = GeneralChatState(reader, this, { 0L }, "history", initial)
+            var notice = ""
+            val menu = chat.compaction { notice = it }
+            chat.draft = "另一个草稿"
+            assertTrue(menu.available())
+            menu.onCompact()
+            chat.awaitReply()
+            assertNull(chat.error)
+            assertTrue(notice.startsWith("对话已压缩"))
+            assertEquals(initial, reader.loadGeneral("history"))
+            assertFalse(menu.available())
+            assertEquals("另一个草稿", chat.draft)
+        }
+        withEngine(source) { reader ->
+            val chat = GeneralChatState(reader, this, { 0L }, "history", checkNotNull(reader.loadGeneral("history")))
+            chat.ask("继续")
+            chat.awaitReply()
+            assertNull(chat.error)
+            val compressed = source.messages.toString()
+            assertTrue(compressed.contains("离线样本的前序讨论已归档。"))
+            assertFalse(compressed.contains("这是首轮原始内容。"))
+            assertTrue(compressed.contains("最后的回应"))
+            assertEquals(initial.first().answer, chat.turns.first().answer)
+            chat.resend(0, "另一个起点")
+            chat.awaitReply()
+            chat.ask("新问题")
+            chat.awaitReply()
+            assertNull(chat.error)
+            assertFalse(source.messages.toString().contains("离线样本的前序讨论已归档。"))
+            assertEquals("另一个起点", reader.loadGeneral("history")?.first()?.question)
+        }
+    }
+
+    @Test fun costProtectedCompressionCanStopBeforeSendingAndDoesNotLeavePendingWorkerState() = runBlocking {
+        withTimeout(30_000) {
+            val source = Replay(::asset) { yield() }
+            source.model = ChatModel("https://service.test/v1", "fixture-model", "fixture", enableCostGuard = true)
+            val turns = TurnHistory(
+                Turn("起点", 0.0, "较长的材料".repeat(150)),
+                Turn("第二问", 0.0, "回答"),
+                Turn("第三问", 0.0, "结尾")
+            )
+            withEngine(source) { reader ->
+                reader.saveGeneral("guard", turns)
+                val chat = GeneralChatState(reader, this, { 0L }, "guard", turns)
+                val tools = chat.compaction {}
+                tools.onCompact()
+                val prompt = reader.costPrompt.filterNotNull().first()
+                assertTrue(prompt.message.contains("压缩对话"))
+                assertTrue(chat.compacting)
+                chat.stop()
+                chat.awaitReply()
+                assertFalse(chat.compacting)
+                assertTrue(source.messages.isEmpty())
+                assertNull(reader.costPrompt.value)
+                assertEquals(turns, reader.loadGeneral("guard"))
+                assertTrue(tools.available())
+                tools.onCompact()
+                reader.costPrompt.filterNotNull().first().decision.complete(true)
+                chat.awaitReply()
+                assertNull(chat.error)
+                assertFalse(tools.available())
+                assertTrue(source.idle)
+            }
+        }
+    }
+
     @Test fun fileAndImageReachTheProviderAndSurviveRetryAndReopening() = runBlocking {
         val source = Replay(::asset, ::respond) { yield() }
         val bytes = File("sample/logo.png").readBytes()

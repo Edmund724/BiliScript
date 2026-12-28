@@ -26,7 +26,7 @@ internal class ChatState(
     val track: Transcript,
     private val notes: TrackNotes?,
     elapsed: () -> Long
-) : ConversationState(reader, scope, notes?.history ?: TurnHistory(), elapsed, video = true) {
+) : ConversationState(reader, scope, notes?.history ?: TurnHistory(), elapsed, ordinaryId = null) {
     var overview by mutableStateOf(notes?.overview)
         private set
     var summarizing by mutableStateOf(false)
@@ -34,7 +34,7 @@ internal class ChatState(
     var summaryError by mutableStateOf<String?>(null)
         private set
     val translation = TranslationState(reader, scope, track)
-    override val generating get() = busy || summarizing || translation.running
+    override val generating get() = super.generating || summarizing || translation.running
 
     override val replyTarget get() = notes?.let { TaskTarget(TaskKind.VIDEO_CHAT, reader.clipKey, track.code) }
 
@@ -162,7 +162,8 @@ internal fun ChatState.Chat(
         sendOnEnter = reader.chatSettings.chatSendOnEnter,
         followUps = followUps(track.cues[selected].from),
         onEditFollowUp = ::editFollowUp,
-        blocked = summarizing || translation.running || selectingAttachments,
+        blocked = summarizing || translation.running || selectingAttachments || compacting,
+        compaction = compaction(LocalReaderNotice.current),
         attachmentActions = attachmentActions(),
         imageDecoder = LocalAttachmentPicker.current?.decode,
         listState = scroll,

@@ -39,6 +39,47 @@ class ReadingStateTest {
     private val zh = en.copy(code = "zh")
     private val video = Video("part-1", "标题", "作者", "url", listOf(zh, en), 15.0)
 
+    @Test fun videoCompressionRestoresTheSummaryForOneTrackWithoutReplacingTheTranscriptOrRawMessages() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val reader = host.reader
+            val clip = reader.open()
+            val track = clip.tracks.first()
+            val notes = ReadingState(archive, clip).notes(track)
+            val original = TurnHistory(
+                Turn("开头", 0.0, "原始记录要完整显示。".repeat(120)),
+                Turn("追问", 9.25, "第二轮内容"),
+                Turn("结尾", 9.25, "第三轮内容")
+            )
+            notes.save(original)
+            val chat = ChatState(reader, this, track, notes) { 0L }
+            val tools = chat.compaction {}
+            assertTrue(tools.available())
+            tools.onCompact()
+            chat.awaitReply()
+            assertNull(chat.error)
+            assertFalse(tools.available())
+            notes.toggle(listOf(1))
+            val reopened = ReadingState(archive, clip)
+            val restored = reopened.notes(track)
+            assertEquals(original, restored.history)
+            assertNotNull(restored.history.summaryAnchor)
+            assertEquals(1, restored.marks.size)
+            assertNull(reopened.notes(clip.tracks.last()).history.summaryAnchor)
+            val next = ChatState(reader, this, track, restored) { 0L }
+            next.ask("AI", 1)
+            next.awaitReply()
+            assertNull(next.error)
+            assertTrue(host.replay.messages.toString().contains("离线样本的前序讨论已归档。"))
+            assertFalse(host.replay.messages.toString().contains("原始记录要完整显示。"))
+            next.resend(0, "新的开头")
+            next.awaitReply()
+            assertNull(next.error)
+            val edited = ReadingState(archive, clip).notes(track)
+            assertNull(edited.history.summaryAnchor)
+            assertEquals("新的开头", edited.history.single().question)
+        }
+    }
+
     @Test fun trackDraftAndEditedTurnKeepTheirOwnAttachmentsAcrossVideoChanges() = runBlocking {
         DesktopSession { yield() }.use { host ->
             val reader = host.reader

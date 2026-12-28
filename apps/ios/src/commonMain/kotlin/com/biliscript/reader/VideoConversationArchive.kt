@@ -24,7 +24,7 @@ internal suspend fun VideoConversation.deleteFrom(
 ): Boolean {
     val shown = page?.takeIf { it.video.clipKey == clip }
     val chat = shown?.chats?.get(track)
-    if (chat?.busy == true) {
+    if (chat?.generating == true) {
         chat.stop()
         chat.awaitReply()
     }

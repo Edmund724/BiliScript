@@ -163,7 +163,9 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val subtitles = remember(entry, archive, revision) {
             if (archive == null) SubtitlePreferences() else appleSubtitlePreferences(entry.models(false).readModels())
         }
-        AppleWindow(entry, mainApp = archive != null, choices, subtitles, ::writeCard) {
+        AppleWindow(entry, mainApp = archive != null, choices, subtitles, ::writeCard, notice = { message ->
+            scope.launch { notices.showSnackbar(message) }
+        }) {
             val session = flow.session
             val page = session?.page
             val readerState = key(session) { rememberSaveableStateHolder() }
