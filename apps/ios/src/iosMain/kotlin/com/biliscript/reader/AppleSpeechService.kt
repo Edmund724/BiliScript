@@ -2,10 +2,6 @@
 
 package com.biliscript.reader
 
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import com.biliscript.mobile.theme.BiliConfirmDialog
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.*
@@ -16,14 +12,8 @@ import platform.darwin.NSObject
 
 private val systemVoiceFields = listOf("voice", "rate", "volume")
 
-private class SpeechPrompt(
-    val title: String, val message: String, val confirm: String, val tag: String
-) {
-    val decision = CompletableDeferred<Boolean>()
-}
-
 internal class AppleSpeechHost(private val entry: VideoEntry, private val vault: SpeechVault) {
-    private var prompt by mutableStateOf<SpeechPrompt?>(null)
+    val consent = SpeechConsent()
     private var owner: AppleSpeech? = null
 
     fun select(player: AppleSpeech) {
@@ -33,40 +23,8 @@ internal class AppleSpeechHost(private val entry: VideoEntry, private val vault:
 
     fun release(player: AppleSpeech) {
         if (player != owner) return
-        prompt?.decision?.complete(false)
-        prompt = null
+        consent.cancel()
         owner = null
-    }
-
-    private suspend fun ask(question: SpeechPrompt): Boolean {
-        prompt = question
-        return try {
-            question.decision.await()
-        } finally {
-            if (prompt == question) prompt = null
-        }
-    }
-
-    @Composable
-    fun Dialogs() {
-        prompt?.let { question ->
-            BiliConfirmDialog(
-                title = question.title, message = question.message, confirmLabel = question.confirm,
-                confirmModifier = Modifier.testTag(question.tag),
-                onConfirm = { question.decision.complete(true) },
-                onDismiss = { question.decision.complete(false) }
-            )
-        }
-    }
-
-    suspend fun systemFallback(notice: String) = ask(SpeechPrompt(
-        "朗读失败", "$notice\n是否从头使用系统语音朗读？", "系统朗读", "tts_use_system"
-    ))
-
-    private suspend fun confirm(upload: SpeechConfirmation): Boolean {
-        val message = "将分 ${upload.count} 段把本次朗读文字发送给${upload.name}，可能产生费用。\n" +
-            "${upload.endpoint}\n${upload.quota}"
-        return ask(SpeechPrompt("确认发送朗读文字", message, "发送并朗读", "tts_upload_confirm"))
     }
 
     private fun read(): JsonObject {
@@ -112,7 +70,7 @@ internal class AppleSpeechHost(private val entry: VideoEntry, private val vault:
         }
         val selected = snapshot(data)
         SpeechService(selected, edit, key).withWorker { reader ->
-            play(reader, text, { current() && confirm(it) }, { current() && selected.matches(snapshot(read())) }, audio)
+            play(reader, text, { current() && consent.confirm(it) }, { current() && selected.matches(snapshot(read())) }, audio)
         }
     }
 }
