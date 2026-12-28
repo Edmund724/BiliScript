@@ -42,6 +42,7 @@ private fun settingsSectionIcon(section: SettingsSection): ImageVector = when (s
     SettingsSection.SUBTITLE -> ReaderIcons.subtitles
     SettingsSection.STORAGE -> ReaderIcons.storage
     SettingsSection.TRANSFER -> ReaderIcons.qrCodeScanner
+    SettingsSection.FEEDBACK -> ReaderIcons.help
     SettingsSection.ABOUT -> ReaderIcons.info
 }
 

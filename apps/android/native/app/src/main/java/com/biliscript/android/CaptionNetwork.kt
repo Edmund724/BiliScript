@@ -69,16 +69,16 @@ internal fun captionRequest(config: JSONObject): Request {
 
 internal fun captionNetworkError(cause: Throwable, code: Int? = null): CaptionStreamException = when {
     cause is NonPublicAddress ->
-        CaptionStreamException("实时识别仅支持公网 WSS 地址，请检查平台域名和解析结果。", false)
+        CaptionStreamException("实时识别仅支持公网 WSS 地址，请检查平台域名和解析结果。", false, "config")
     cause is SSLException ->
-        CaptionStreamException("实时识别安全连接失败，请检查平台地址和证书。", false)
+        CaptionStreamException("实时识别安全连接失败，请检查平台地址和证书。", false, "network")
     code == 401 || code == 403 ->
-        CaptionStreamException("实时识别鉴权失败，请检查平台凭据。", false)
+        CaptionStreamException("实时识别鉴权失败，请检查平台凭据。", false, code.toString())
     code == 402 || code == 429 ->
-        CaptionStreamException("实时识别额度或并发受限，请检查平台用量。", false)
+        CaptionStreamException("实时识别额度或并发受限，请检查平台用量。", false, code.toString())
     code == 408 || code != null && code >= 500 ->
-        CaptionStreamException("实时识别服务暂时不可用，请稍后重试。", true)
+        CaptionStreamException("实时识别服务暂时不可用，请稍后重试。", true, code.toString())
     code != null || cause is java.net.ProtocolException ->
-        CaptionStreamException("实时识别握手失败，请检查平台地址和协议。", false)
-    else -> CaptionStreamException("实时识别连接中断，请检查网络后重试。", true)
+        CaptionStreamException("实时识别握手失败，请检查平台地址和协议。", false, code?.toString() ?: "network")
+    else -> CaptionStreamException("实时识别连接中断，请检查网络后重试。", true, "network")
 }

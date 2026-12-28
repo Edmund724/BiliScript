@@ -62,7 +62,8 @@ internal suspend fun runCaptionPlayback(
     onStatus: (String) -> Unit,
     clearDraft: () -> Unit,
     onText: (String, Boolean) -> Unit,
-    stream: suspend (Flow<ByteArray>, () -> Unit, (String, Boolean, String?) -> Unit) -> Unit
+    feedback: FeedbackLog,
+    stream: suspend (FeedbackLog.Task, Flow<ByteArray>, () -> Unit, (String, Boolean, String?) -> Unit) -> Unit
 ) = coroutineScope {
     var silentBytes = 0L
     var attempt: Job? = null
@@ -78,6 +79,7 @@ internal suspend fun runCaptionPlayback(
     }
     fun connect() = launch(start = CoroutineStart.UNDISPATCHED) {
         var retries = 0
+        var diagnostic = feedback.task("live")
         while (isActive) {
             val queue = Channel<ByteArray>(FRAMES_PER_SECOND)
             outgoing = queue
@@ -87,8 +89,13 @@ internal suspend fun runCaptionPlayback(
             val finalized = mutableSetOf<String>()
             try {
                 coroutineScope {
-                    stream(queue.receiveAsFlow(), {
-                        launch { onStatus("识别中") }
+                    stream(diagnostic, queue.receiveAsFlow(), {
+                        val connected = diagnostic
+                        diagnostic = feedback.task("live")
+                        launch {
+                            onStatus("识别中")
+                            connected.finish(failed = false)
+                        }
                     }) { text, final, id ->
                         launch update@{
                             if (!id.isNullOrBlank() && id in finalized) return@update
@@ -99,7 +106,12 @@ internal suspend fun runCaptionPlayback(
                 }
                 return@launch
             } catch (error: CaptionStreamException) {
-                if (!error.retryable || retries >= 2) throw error
+                if (!error.retryable || retries >= 2) {
+                    diagnostic.reason(error.code)
+                    diagnostic.finish(failed = true)
+                    throw error
+                }
+                diagnostic.retry(error.code)
                 retries++
                 clearDraft()
                 onStatus("正在重连（$retries/2）")

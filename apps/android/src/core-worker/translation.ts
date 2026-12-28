@@ -10,6 +10,7 @@ import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { TRANSLATION_ALGORITHM_VERSION } from "@biliscript/core/subtitle/source-key";
 
 import { createSettings, translationConfig } from "./settings";
+import { describeProvider, diagnostic, diagnosticHttp, taskRetry } from "./diagnostics";
 
 declare function __translationCue(item: string): void;
 
@@ -76,7 +77,10 @@ export async function translate(
   }
 ) {
   const index = provider.presetId === INDEX_TRANSLATE_PROVIDER_ID;
+  describeProvider(provider);
+  const transport = diagnosticHttp(http);
   const { translations } = await translateSubtitleTrack({
+    onRetry: taskRetry,
     items,
     segmentationStrategy,
     selectedSubtitleId: track,
@@ -87,7 +91,7 @@ export async function translate(
     context: { glossary },
     http: index ? {
       supportsStreaming: http.supportsStreaming,
-      request: request => http.request({
+      request: request => transport.request({
         ...request,
         headers: {
           ...request.headers,
@@ -95,12 +99,13 @@ export async function translate(
           Origin: new URL(provider.baseUrl).origin
         }
       })
-    } : http,
+    } : transport,
     onCueReady({ from, to, translation }) {
       if (translation.trim()) __translationCue(JSON.stringify({ from, to, content: translation }));
     }
   });
   const body = normalizeSubtitleItems(translations);
   if (!body.length) throw new Error("未收到有效译文，请重试。");
+  if (translations.some(item => !item.content.trim())) diagnostic("partial");
   return { body, trackId: `${index ? "index-translate" : provider.provider.id}:${track}:${target}`, language: target };
 }

@@ -128,6 +128,7 @@ internal class ReaderStore(
         }
         scope.launch(Dispatchers.IO) {
             val _ = runCatching { ArtifactExporter.cleanExpiredExports(context) }
+            runCatching { host.storage.feedback.expire() }
         }
     }
 

@@ -1,7 +1,9 @@
 package com.biliscript.android
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -30,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
@@ -861,12 +864,18 @@ class SettingsCenterAndBackupTest {
                     true
                 }.getOrDefault(false)
             }
-            for (linkId in listOf("website", "github", "releases", "issues", "privacy")) {
+            for (linkId in listOf("website", "github", "releases", "privacy")) {
                 composeRule.onNodeWithTag("settings_about_link_$linkId").performScrollTo().assertIsDisplayed()
             }
             composeRule.onNodeWithTag("settings_about_license_text").assertDoesNotExist()
             composeRule.onNodeWithTag("settings_about_license_collapsible").performScrollTo().performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("settings_about_notices").performScrollTo().performClick()
+            val heading = context.assets.open("third-party-notices.txt").bufferedReader().use { it.readLine()!! }
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText(heading, substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("settings_text_close").performClick()
             composeRule.onNodeWithTag("settings_about_license_text")
                 .performScrollTo()
                 .assertIsDisplayed()
@@ -1020,6 +1029,95 @@ class SettingsCenterAndBackupTest {
             }
         }.build()
         return NativeHttp(client)
+    }
+
+    @Test
+    fun feedbackPreviewsOnlyLatestFailureExportsAllAndHonoursDisabledLogging() {
+        var available = true
+        val http = releaseCheckHttp({ "invalid" }, { available })
+        withIsolatedEnvironment(http) { storage, _, store ->
+            val log = storage.feedback
+            val file = File.createTempFile("diagnostics-", ".txt", context.cacheDir)
+            val dispatched = mutableListOf<Intent>()
+            val external = object : ContextWrapper(context) {
+                override fun startActivity(intent: Intent) {
+                    dispatched += intent
+                    throw ActivityNotFoundException()
+                }
+            }
+            val picker = object : ActivityResultRegistryOwner {
+                override val activityResultRegistry = object : ActivityResultRegistry() {
+                    override fun <I, O> onLaunch(
+                        requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?
+                    ) {
+                        check(contract.createIntent(context, input).type == "text/plain")
+                        check(dispatchResult(requestCode, Activity.RESULT_OK, Intent().setData(Uri.fromFile(file))))
+                    }
+                }
+            }
+            try {
+                runBlocking {
+                    store.checkForUpdates("1.0.0").getOrThrow()
+                    available = false
+                    store.checkForUpdates("1.0.0").getOrThrow()
+                    log.task("chat").apply {
+                        identify("deepseek", "https://private.invalid", "private-model")
+                        reason("private-error")
+                    }.finish(failed = true)
+                }
+                composeRule.setContent {
+                    BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                        CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker, LocalContext provides external) {
+                            SettingsScreen(SettingsRoute(), store, {}, { _, _ -> }, {})
+                        }
+                    }
+                }
+                composeRule.onNodeWithTag("settings_entry_feedback").performScrollTo().performClick()
+                composeRule.waitUntil(5_000) {
+                    composeRule.onAllNodesWithTag("settings_feedback_summary").fetchSemanticsNodes().isNotEmpty()
+                }
+                composeRule.onNodeWithTag("settings_feedback_summary").assertTextContains("自定义", substring = true)
+                composeRule.onNodeWithTag("settings_feedback_email").performScrollTo().performClick()
+                val draft = dispatched.single()
+                assertEquals(Intent.ACTION_SENDTO, draft.action)
+                assertEquals("mailto", draft.data?.scheme)
+                assertEquals(log.email, draft.getStringArrayExtra(Intent.EXTRA_EMAIL)?.single())
+                val summary = checkNotNull(draft.getStringExtra(Intent.EXTRA_TEXT))
+                assertTrue(summary.contains("对话 · 失败"))
+                assertFalse(summary.contains("检查更新"))
+                assertFalse(summary.contains("private"))
+                composeRule.onNodeWithText("无法打开邮件应用", substring = true).assertExists()
+                composeRule.onNodeWithTag("settings_feedback_include").assertIsOn().performClick()
+                composeRule.onNodeWithTag("settings_feedback_summary").assertDoesNotExist()
+                composeRule.onNodeWithTag("settings_feedback_email").performScrollTo().performClick()
+                assertNull(dispatched.last().getStringExtra(Intent.EXTRA_TEXT))
+                assertFalse(dispatched.last().dataString.orEmpty().contains("body="))
+                composeRule.onNodeWithTag("settings_feedback_issues").performScrollTo().performClick()
+                assertEquals(log.issuesUrl, dispatched.last().dataString)
+                composeRule.onNodeWithTag("settings_feedback_preview").performScrollTo().performClick()
+                composeRule.onNodeWithTag("settings_text_preview").assertIsDisplayed()
+                composeRule.onNodeWithTag("settings_text_close").performClick()
+                composeRule.onNodeWithTag("settings_feedback_export").performScrollTo().performClick()
+                composeRule.waitUntil(5_000) {
+                    composeRule.onAllNodesWithText("已保存诊断日志。").fetchSemanticsNodes().isNotEmpty()
+                }
+                val text = file.readText()
+                assertTrue(text.contains("检查更新 · 已恢复"))
+                assertTrue(text.contains("检查更新 · 失败"))
+                assertTrue(text.contains("重试 1 次"))
+                assertFalse(text.contains("private"))
+                composeRule.onNodeWithTag("settings_feedback_record").performScrollTo().assertIsOn().performClick()
+                composeRule.onNodeWithTag("settings_feedback_confirm").performClick()
+                composeRule.waitUntil(5_000) { runBlocking { !log.snapshot().enabled } }
+                runBlocking {
+                    store.checkForUpdates("1.0.0").getOrThrow()
+                    assertEquals(0L, log.snapshot().usedBytes)
+                }
+                composeRule.onNodeWithTag("settings_feedback_record").assertIsOff()
+            } finally {
+                file.delete()
+            }
+        }
     }
 
     @Test

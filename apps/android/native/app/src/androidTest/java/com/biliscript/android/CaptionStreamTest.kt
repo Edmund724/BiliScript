@@ -137,7 +137,7 @@ class CaptionStreamTest {
 
     @Test
     fun probeStopsAtReadyWithoutAudio() = exercise {
-        connectLiveCaption(context, storage, server, "stream", null, {}, { _, _, _ -> })
+        connectLiveCaption(context, storage, server, "stream", null, null, {}, { _, _, _ -> })
         assertEquals(listOf("start"), server.commands)
         assertTrue(server.received.isEmpty())
         assertTrue(server.closed)
@@ -148,7 +148,7 @@ class CaptionStreamTest {
         confirm()
         val pcm = byteArrayOf(0, 1, 2, 3, 4, -1)
         val events = mutableListOf<String>()
-        connectLiveCaption(context, storage, server, "stream", flow {
+        connectLiveCaption(context, storage, server, "stream", null, flow {
             assertEquals(listOf("ready"), events)
             emit(pcm)
         }, { events.add("ready") }) { text, final, id ->
@@ -175,9 +175,10 @@ class CaptionStreamTest {
             emitAll(List(100) { silence }.asFlow())
             emit(second)
             assertEquals("你好", finals.receive())
-        }, {}, {}, { text, final -> if (final) finals.trySend(text) }) { audio, ready, caption ->
-            connectLiveCaption(context, storage, server, "stream", audio, ready, caption)
+        }, {}, {}, { text, final -> if (final) finals.trySend(text) }, storage.feedback) { diagnostic, audio, ready, caption ->
+            connectLiveCaption(context, storage, server, "stream", diagnostic, audio, ready, caption)
         }
+        assertTrue(storage.feedback.snapshot().records.isEmpty())
         assertEquals(2, server.connections)
         assertEquals(silence.toByteString(), server.received.first())
         assertEquals(listOf(first.toByteString(), second.toByteString()), server.received.filterNot { it == silence.toByteString() })
@@ -187,7 +188,7 @@ class CaptionStreamTest {
         saveEndpoint()
         confirm()
         val results = mutableListOf<String>()
-        connectLiveCaption(context, storage, server, "stream", flow { emit(ByteArray(1600) { 1 }) },
+        connectLiveCaption(context, storage, server, "stream", null, flow { emit(ByteArray(1600) { 1 }) },
             {}, { text, final, id -> results.add("$id:$text:$final") })
         assertEquals(listOf("1:你好:true"), results)
         assertEquals(expectedBytes, server.received.single().size)
@@ -222,7 +223,7 @@ class CaptionStreamTest {
         provider.put("streamingUrl", "wss://other.example.com/asr")
         saveEndpoint()
         val failure = runCatching {
-            connectLiveCaption(context, storage, server, "stream", flow { emit(byteArrayOf(1, 2)) }, {}, { _, _, _ -> })
+            connectLiveCaption(context, storage, server, "stream", null, flow { emit(byteArrayOf(1, 2)) }, {}, { _, _, _ -> })
         }.exceptionOrNull() as CaptionStreamException
         assertFalse(failure.retryable)
         assertEquals(0, server.connections)

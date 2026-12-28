@@ -92,9 +92,11 @@ export function createAboutService(http: AndroidHttpPort): AndroidAboutService {
         const github = await checkGitHub(http, normalizedCurrent, controller.signal);
         if (github.ok && github.status !== "no-matching-release") return github;
         const cnb = await checkCnb(http, normalizedCurrent, controller.signal).catch(() => null);
-        if (cnb) return cnb;
+        const retryCode = github.ok ? undefined : String(github.statusCode ?? github.reason);
+        if (cnb) return { ...cnb, ...(retryCode ? { retryCode } : {}) };
         return {
           ...github,
+          ...(retryCode ? { retryCode } : {}),
           message: github.ok
             ? "GitHub 最近 30 条发布中未找到正式 APK，CNB 也未能确认安装包。请手动查看发行页。"
             : "暂时无法从 GitHub 和 CNB 确认最新版本，请稍后重试或手动查看发行页。"

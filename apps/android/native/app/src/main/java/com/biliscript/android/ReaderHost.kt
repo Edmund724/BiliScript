@@ -135,7 +135,7 @@ internal class ReaderHost(
     private val updates = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 1)
 
     private val translations = ReaderTranslations(
-        application, http, runtimeAccess, current, ::evaluate, ::publish
+        application, storage.feedback, http, runtimeAccess, current, ::evaluate, ::publish
     )
 
     private val steerSources = mutableMapOf<String, () -> JSONArray>()
@@ -255,8 +255,8 @@ internal class ReaderHost(
         return command(args)
     }
 
-    suspend fun synthesizeSpeech(id: String, text: String): ByteArray = http.fork().use { network ->
-        val task = SpeechTask(network)
+    suspend fun synthesizeSpeech(id: String, text: String, diagnostic: FeedbackLog.Task): ByteArray = http.fork().use { network ->
+        val task = SpeechTask(network, diagnostic)
         val error = speechRuntimes.evaluate(
             task, "biliscriptCore.synthesizeSpeech(...JSON.parse(__winterInput()))", JSONArray().put(id).put(text).toString()
         )
@@ -266,7 +266,7 @@ internal class ReaderHost(
 
     suspend fun previewSpeechDraft(provider: JSONObject, apiKey: String, text: String): ByteArray =
         http.fork().use { network ->
-            val task = SpeechTask(network)
+            val task = SpeechTask(network, storage.feedback.task("speech"))
             val draft = JSONObject().put("provider", provider).put("apiKey", apiKey)
             val error = speechRuntimes.evaluate(
                 task,
@@ -303,12 +303,18 @@ internal class ReaderHost(
         updates.emit(event)
     }
 
+    private suspend fun readVideo(expression: String, message: String) = storage.feedback.observe("subtitle") {
+        val result = JSONObject(evaluate(expression, message))
+        if (result.getJSONObject("clip").optString("subtitleFetchState") == "error") finish(failed = true)
+        result
+    }
+
     suspend fun readForShare(input: String): VideoClip = runtimeAccess.withLock {
         check(!closed) { "阅读器已关闭，请重新打开应用。" }
-        val result = JSONObject(evaluate(
+        val result = readVideo(
             "biliscriptCore.reader.readForShare(${JSONObject.quote(input)}).then(JSON.stringify)",
             "无法读取字幕，请检查视频链接、访问权限和网络连接。"
-        ))
+        )
         VideoClip.fromJson(result.getString("clipKey"), result.getJSONObject("clip"))
     }
 
@@ -341,10 +347,10 @@ internal class ReaderHost(
     }
 
     private suspend fun readSnapshot(input: String): Pair<String, JSONObject> {
-        val result = JSONObject(evaluate(
+        val result = readVideo(
             "biliscriptCore.reader.prepareOpen(${JSONObject.quote(input)}).then(JSON.stringify)",
             "无法读取 B 站视频信息，请检查视频链接、访问权限和网络连接。"
-        ))
+        )
         val clipKey = result.getString("clipKey")
         val snapshot = JSONObject()
             .put("clip", result.getJSONObject("clip"))
@@ -472,17 +478,22 @@ internal class ReaderHost(
                 runtimeAccess.withLock { finish() }
             }
         }
-        return running.terminal(fields).also { running.completion.complete(it) }
+        return running.terminal(fields).also {
+            running.diagnostic.complete(it)
+            running.completion.complete(it)
+        }
     }
 
     suspend fun loadSubtitles(clipKey: String, trackId: String? = null): String = runtimeAccess.withLock {
         require(clipKey == current.value?.clipKey) { "当前视频已切换，请重新打开视频。" }
         val args = JSONArray().put(clipKey)
         if (trackId != null) args.put(trackId)
-        evaluate(
-            "biliscriptCore.reader.loadSubtitles(...$args).then(JSON.stringify)",
-            "无法读取指定字幕，请检查轨道和网络连接后重试。"
-        ).also { json ->
+        storage.feedback.observe("subtitle") {
+            evaluate(
+                "biliscriptCore.reader.loadSubtitles(...$args).then(JSON.stringify)",
+                "无法读取指定字幕，请检查轨道和网络连接后重试。"
+            )
+        }.also { json ->
             val track = JSONObject(json)
             current.updateSnapshot(clipKey) { snapshot ->
                 val clip = snapshot.editClip()

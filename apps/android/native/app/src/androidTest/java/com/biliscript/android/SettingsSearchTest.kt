@@ -151,6 +151,7 @@ class SettingsSearchTest {
         val alias = searchSettingsEntries(entries, "LICENSE")
         assertEquals("about.license", alias.first().entry.item.id)
         assertEquals(3, alias.first().score)
+        assertEquals("feedback.open", searchSettingsEntries(entries, "故障记录").first().entry.item.id)
 
         val multi = searchSettingsEntries(entries, "外观 色板")
         assertEquals("appearance.palette", multi.first().entry.item.id)

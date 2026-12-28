@@ -18,12 +18,13 @@ import org.json.JSONObject
 
 internal class SpeechFailure(val notice: String) : IOException()
 
-internal class SpeechTask(val http: NativeHttp) {
+internal class SpeechTask(val http: NativeHttp, val diagnostic: FeedbackLog.Task) {
     var result: ByteArray? = null
 }
 
 internal fun speechRuntimes(context: Context, storage: NativeStorage) = TaskRuntimes<SpeechTask>(context, storage) { task ->
     NativeHttp.bind(this) { task().http }
+    bindDiagnostics { task().diagnostic }
     function("__speechAudio") { args ->
         task().result = (args.single() as UByteArray).toByteArray()
     }

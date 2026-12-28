@@ -139,7 +139,8 @@ internal fun AboutSettings(
     linkError: String? = null,
     checkingUpdate: Boolean = false,
     updateResult: AboutUpdate? = null,
-    onCheckUpdate: (() -> Unit)? = null
+    onCheckUpdate: (() -> Unit)? = null,
+    onReadThirdPartyNotices: (() -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
     var versionCopied by remember { mutableStateOf(false) }
@@ -246,11 +247,19 @@ internal fun AboutSettings(
 
         if (info != null) {
             SettingsCollapsibleCard(
-                title = "开源协议与致谢",
+                title = if (onReadThirdPartyNotices == null) "开源协议与致谢" else "项目许可与第三方声明",
                 statusText = "MITNC-1.0",
                 triggerTestTag = "settings_about_license_collapsible",
                 searchKey = "about.license"
             ) {
+                if (onReadThirdPartyNotices != null) {
+                    BiliSecondaryButton(
+                        text = "查看第三方声明",
+                        onClick = onReadThirdPartyNotices,
+                        modifier = Modifier.fillMaxWidth().testTag("settings_about_notices")
+                    )
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+                }
                 if (info.attributions.isNotEmpty()) {
                     Text(
                         text = "开源致谢",
@@ -281,7 +290,7 @@ internal fun AboutSettings(
                 )
                 Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                 BiliSecondaryButton(
-                    text = "查看 GitHub LICENSE 原文",
+                    text = if (onReadThirdPartyNotices == null) "查看 GitHub LICENSE 原文" else "查看仓库当前许可",
                     onClick = { onOpenUrl(info.licenseUrl) }
                 )
             }

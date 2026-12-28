@@ -378,6 +378,9 @@ internal fun SettingsScreen(
         put(SettingsSection.TRANSFER) {
             TransferSettingsPanel(transfer)
         }
+        put(SettingsSection.FEEDBACK) {
+            FeedbackSettingsPanel(store.host.storage.feedback, versionName, versionCode)
+        }
         put(SettingsSection.ABOUT) {
             AboutSettingsPanel(
                 store = store,

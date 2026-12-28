@@ -163,7 +163,13 @@ internal fun ReaderHost.registerMobileCommands(
     }
     register("checkUpdate") { args ->
         val version = JSONObject.quote(args.optString(0))
-        evaluate("biliscriptCore.about.checkUpdate($version).then(JSON.stringify)", "检查更新失败，请稍后重试。")
+        storage.feedback.observe("update") {
+            val raw = evaluate("biliscriptCore.about.checkUpdate($version).then(JSON.stringify)", "检查更新失败，请稍后重试。")
+            val result = JSONObject(raw)
+            if (result.has("retryCode")) retry(result.getString("retryCode"))
+            finish(failed = !result.getBoolean("ok"))
+            raw
+        }
     }
     register("cacheBytes") { storage.getCacheTotalBytes().toString() }
     register("clearCache") {

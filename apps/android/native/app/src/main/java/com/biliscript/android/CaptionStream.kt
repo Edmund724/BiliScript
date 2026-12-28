@@ -23,29 +23,32 @@ import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class CaptionStreamException(message: String, val retryable: Boolean) : Exception(message)
+internal class CaptionStreamException(
+    message: String, val retryable: Boolean, val code: String = "unknown"
+) : Exception(message)
 
 internal suspend fun probeLiveCaption(context: Context, providerId: String) {
     val storage = (context.applicationContext as ReaderApplication).storage
-    connectLiveCaption(context, storage, captionClient, providerId, null, {}, { _, _, _ -> })
+    connectLiveCaption(context, storage, captionClient, providerId, null, null, {}, { _, _, _ -> })
 }
 
 internal suspend fun streamLiveCaptions(
     context: Context,
     providerId: String,
+    diagnostic: FeedbackLog.Task,
     audio: Flow<ByteArray>,
     onReady: () -> Unit,
     onCaption: (text: String, final: Boolean, id: String?) -> Unit
 ) {
     val storage = (context.applicationContext as ReaderApplication).storage
-    connectLiveCaption(context, storage, captionClient, providerId, audio, onReady, onCaption)
+    connectLiveCaption(context, storage, captionClient, providerId, diagnostic, audio, onReady, onCaption)
 }
 
 private const val MAX_QUEUED_BYTES = 32_000L
 private const val MAX_MESSAGE_BYTES = 256 * 1024
 
 private fun congestion() = CaptionStreamException("实时识别数据积压，请检查网络后重试。", true)
-private fun JSONObject.failure() = CaptionStreamException(getString("message"), getBoolean("retryable"))
+private fun JSONObject.failure() = CaptionStreamException(getString("message"), getBoolean("retryable"), getString("code"))
 
 private fun WebSocket.sendMessages(messages: JSONArray) {
     for (index in 0 until messages.length()) {
@@ -122,6 +125,7 @@ internal suspend fun connectLiveCaption(
     storage: NativeStorage,
     sockets: WebSocket.Factory,
     providerId: String,
+    diagnostic: FeedbackLog.Task?,
     audio: Flow<ByteArray>?,
     onReady: () -> Unit,
     onCaption: (String, Boolean, String?) -> Unit
@@ -129,6 +133,7 @@ internal suspend fun connectLiveCaption(
     lateinit var socket: WebSocket
     lateinit var pcm: ByteArray
     val runtime = CoreRuntime(context, storage) {
+        if (diagnostic != null) bindDiagnostics { diagnostic }
         function("__captionPcm") { pcm.asUByteArray() }
         function("__captionSend") { args ->
             when (val frame = args.single()) {
@@ -159,7 +164,7 @@ internal suspend fun connectLiveCaption(
                     if (runtime.readCaption(socket, text, onCaption)) break
                 }
                 true
-            } ?: throw CaptionStreamException("实时识别连接超时，请检查网络后重试。", true)
+            } ?: throw CaptionStreamException("实时识别连接超时，请检查网络后重试。", true, "timeout")
             if (audio == null) return@withContext
             onReady()
             coroutineScope {

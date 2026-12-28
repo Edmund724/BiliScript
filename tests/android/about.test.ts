@@ -54,7 +54,6 @@ describe("Android core-worker about 服务", () => {
       "website",
       "github",
       "releases",
-      "issues",
       "privacy"
     ]);
     expect(info.links[0]?.url).toBe(cnb);

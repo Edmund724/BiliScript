@@ -7,6 +7,7 @@ import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import { concatByteArrays } from "@biliscript/core/shared/bytes";
 import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
 import type { Providers } from "./providers";
+import { describeProvider, diagnosticHttp } from "./diagnostics";
 
 const STORAGE = "androidSpeech";
 const MAX_BYTES = 16 * 1024 * 1024;
@@ -91,13 +92,14 @@ export async function prepareSpeech(storage: StoragePort, text: string) {
 }
 
 async function synthesize(http: HttpStreamPort, provider: TtsProvider, key: string, text: string) {
+  describeProvider({ presetId: `tts-${provider.kind}`, baseUrl: provider.baseUrl, model: provider.model });
   const request = buildTtsRequest(provider, key, text, crypto.randomUUID());
   if (request.format === "sambert") {
     __speechAudio(await __sambert(JSON.stringify(request)));
     return "";
   }
   const { url, headers, body, format } = request;
-  const response = await http.request({
+  const response = await diagnosticHttp(http).request({
     url, headers, body, method: "POST", credentials: "omit", redirect: "error", timeoutMs: 45000
   });
   if (!response.ok) {
