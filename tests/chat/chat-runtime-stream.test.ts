@@ -205,6 +205,23 @@ describe("生成中提交后续消息", () => {
 });
 
 describe("sendMessage 建流与协议入口", () => {
+  it("只把本轮手动输入的带标题短链交给离屏转写，保留原问题并排除模板目标", async () => {
+    const deps = makeDeps();
+    const runtime = createChatRuntime(deps);
+    const text = "【沃伦·巴菲特：重新开始 -哔哩哔哩】 https://b23.tv/i1OMcn7 具体计划是什么？";
+    const outgoingPrompt = "引用 BV1ABCdeFgHi\n" + text;
+    await runtime.sendManualTurn(text, { outgoingPrompt });
+    expect(deps.ports[0].port.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: outgoingPrompt,
+      biliVideos: ["https://b23.tv/i1OMcn7"]
+    }));
+  });
+
+  it("自动提示和模型推荐的问题即使带有链接也不会启动转写", async () => {
+    const { session } = await makeRuntime("推荐问题 https://b23.tv/i1OMcn7");
+    expect(session.port.postMessage.mock.calls[0][0]).not.toHaveProperty("biliVideos");
+  });
+
   it("发送后：chat 消息发起，助手占位（含光标）先于首个 token 建立，进入流式 UI", async () => {
     const { deps, runtime, session } = await makeRuntime("总结一下这个视频");
 

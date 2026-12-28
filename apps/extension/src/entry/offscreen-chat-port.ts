@@ -78,6 +78,12 @@ interface PostMessagePort {
   postMessage(message: unknown): void;
 }
 
+export interface OffscreenCrossVideoTools {
+  descriptors: readonly ToolDescriptor<ToolStatusPayload>[];
+  readTranscriptRange?: ReadTranscriptRangeFn;
+  linkedVideoPrompt?: string;
+}
+
 export interface AttachOffscreenChatPortDeps {
   subtitleSlot: ReturnType<typeof createSubtitleBodySlot>;
   loadLadder: () => Promise<typeof import("../ai/ladder.js").runLadderChat>;
@@ -98,15 +104,8 @@ export interface AttachOffscreenChatPortDeps {
     msg: OffscreenChatMessage;
     provider: AiProvider;
     signal: AbortSignal;
-  }) =>
-    | Promise<{
-        descriptors: readonly ToolDescriptor<ToolStatusPayload>[];
-        readTranscriptRange?: ReadTranscriptRangeFn;
-      }>
-    | {
-        descriptors: readonly ToolDescriptor<ToolStatusPayload>[];
-        readTranscriptRange?: ReadTranscriptRangeFn;
-      };
+    onNotice: (text: string) => void;
+  }) => Promise<OffscreenCrossVideoTools> | OffscreenCrossVideoTools;
   streamIdleTimeoutMs?: number;
 }
 
@@ -171,6 +170,8 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
   return (
     raw.action === "chat" &&
     (raw.supportsSteering === undefined || typeof raw.supportsSteering === "boolean") &&
+    (raw.biliVideos === undefined || (raw.turnKind === "user" && Array.isArray(raw.biliVideos) &&
+      raw.biliVideos.every(value => typeof value === "string"))) &&
     (raw.context === undefined || isRecord(raw.context)) &&
     (raw.history === undefined || Array.isArray(raw.history)) &&
     (raw.prompt === undefined || typeof raw.prompt === "string") &&
@@ -1194,14 +1195,15 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
     }
 
     const isNativeVideoRequested = Boolean(msg.nativeVideo?.enabled && msg.nativeVideo.videoUrl);
+    const hasLinkedVideo = Boolean(msg.biliVideos?.length);
     let settledContextKey = String(msg.contextKey || "");
     if (!isNativeVideoRequested && msg.context?.isVideoContext !== false) {
       const settled = deps.subtitleSlot.settle(msg);
-      if (!settled.ok) {
+      if (!settled.ok && !hasLinkedVideo) {
         safePostMessage(port, { type: "error", error: settled.error, code: settled.code });
         return;
       }
-      settledContextKey = settled.contextKey;
+      settledContextKey = settled.ok && (!hasLinkedVideo || msg.context?.subtitleBody?.length) ? settled.contextKey : "";
     }
     let resolvedTranscriptMode: ChatTranscriptMode | undefined;
     let terminalPosted = false;
@@ -1297,6 +1299,10 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
         const { mcpSelection: _omitted, ...rest } = msg;
         extraToolsMsg = rest;
       }
+      const onNotice = (data: string) => {
+        if (turn.isCurrent()) safePostMessage(ackedPort, { type: "notice", data });
+      };
+      if (hasLinkedVideo) turn.pauseIdleTimeout();
       const [extraToolsFromDeps, crossVideoBundle] = await Promise.all([
         deps.resolveExtraTools
           ? deps.resolveExtraTools({
@@ -1305,16 +1311,17 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
               signal: turn.signal,
               webSearchEnabled: webSearchRequested,
               ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {}),
-              onNotice: (text) => safePostMessage(ackedPort, { type: "notice", data: text })
+              onNotice
             })
           : Promise.resolve(undefined),
-        deps.resolveCrossVideoTools && chatContext?.isVideoContext !== false
-          ? deps.resolveCrossVideoTools({ msg, provider, signal: turn.signal })
+        deps.resolveCrossVideoTools && (hasLinkedVideo || chatContext?.isVideoContext !== false)
+          ? deps.resolveCrossVideoTools({ msg, provider, signal: turn.signal, onNotice })
           : Promise.resolve(undefined)
       ]);
       if (!turn.isCurrent()) {
         return;
       }
+      if (hasLinkedVideo) turn.armIdleTimeout(ackedPort);
       const extraTools: ToolDescriptor<ToolStatusPayload>[] = [
         ...(browser?.tools ?? []),
         ...(crossVideoBundle?.descriptors ?? []),
@@ -1391,7 +1398,9 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
 
       await runLadderChat(
         {
-          msg,
+          msg: crossVideoBundle?.linkedVideoPrompt
+            ? { ...msg, prompt: crossVideoBundle.linkedVideoPrompt + "\n\n" + (msg.prompt ?? "") }
+            : msg,
           provider,
           port: ackedPort,
           signal: turn.signal,

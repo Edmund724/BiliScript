@@ -123,7 +123,7 @@ export interface CreateSendGateDeps {
 }
 
 export interface SendGate {
-  ensureContextForSend: () => Promise<GateOutcome>;
+  ensureContextForSend: (hasLinkedVideo?: boolean) => Promise<GateOutcome>;
   isNoSubtitleBlocked: () => boolean;
   clearNoSubtitleBlock: () => void;
   syncNoSubtitleNotice: () => void;
@@ -652,7 +652,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
     deps.inputNotice.clear(NO_SUBTITLE_NOTICE_TAG);
   }
 
-  async function ensureContextForSend(): Promise<GateOutcome> {
+  async function ensureContextForSend(hasLinkedVideo = false): Promise<GateOutcome> {
     if (chatSessionState.contextData?.isVideoContext === false) {
       await deps.replayInFlight();
       return { pass: true };
@@ -695,7 +695,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
     const currentKey = String(chatSessionState.currentContextKey || "").trim();
     const liveKey = String(chatSessionState.liveContextKey || "").trim();
     const sameLiveVideo = !liveKey || !currentKey || currentKey === liveKey;
-    if (sameLiveVideo && deps.isNativeVideoActive?.() === true) {
+    if (hasLinkedVideo || (sameLiveVideo && deps.isNativeVideoActive?.() === true)) {
       deps.inputNotice.clear();
       await deps.replayInFlight();
       return { pass: true };
