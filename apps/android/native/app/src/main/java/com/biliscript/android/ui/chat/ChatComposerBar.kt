@@ -1,6 +1,6 @@
 package com.biliscript.android.ui.chat
 
-import com.biliscript.mobile.chat.chatSendKeys
+import com.biliscript.mobile.chat.chatComposerSendKeys
 import com.biliscript.mobile.chat.ChatAttachmentActions
 import com.biliscript.mobile.chat.ChatAttachmentPreview
 import com.biliscript.mobile.chat.ChatComposerAttachments
@@ -13,7 +13,6 @@ import com.biliscript.mobile.chat.ChatComposerEditor
 import com.biliscript.mobile.chat.ChatDictation
 import com.biliscript.mobile.chat.ChatSendControls
 import com.biliscript.mobile.chat.ChatQuoteCapsule
-import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -36,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -153,7 +151,7 @@ internal fun ChatComposerBar(
 
         ChatComposerAttachments(attachments, attachmentPreview)
 
-        val sendKeys = chatSendKeys(sendOnEnter) { onSend(steerByDefault) }
+        val sendKeys = chatComposerSendKeys(sendOnEnter, steerByDefault, draft.hasPayload, onSend)
         ChatComposerEditor(
             editor = editor,
             placeholder = if (isVideoContext) "问问这个视频" else "输入问题",
@@ -162,20 +160,7 @@ internal fun ChatComposerBar(
             inputTag = "reader_chat_input",
             focusRequester = focusRequester,
             imeVisible = imeVisible,
-            editorModifier = Modifier
-                .onPreviewKeyEvent {
-                    val key = it.nativeKeyEvent
-                    if (!showFollowUps ||
-                        (key.keyCode != KeyEvent.KEYCODE_ENTER && key.keyCode != KeyEvent.KEYCODE_NUMPAD_ENTER) ||
-                        !(key.hasModifiers(KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON) ||
-                            key.hasModifiers(KeyEvent.META_META_ON or KeyEvent.META_SHIFT_ON))
-                    ) return@onPreviewKeyEvent false
-                    if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) {
-                        onSend(!steerByDefault)
-                    }
-                    true
-                }
-                .then(sendKeys.modifier)
+            editorModifier = sendKeys.modifier
                 .onFocusChanged { state ->
                     if (state.isFocused && !autoFocus) onRequestFullSheet()
                 }

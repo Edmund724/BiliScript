@@ -4,6 +4,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -189,6 +190,110 @@ class ChatFollowUpsTest {
         runOnIdle {
             val batch = page.queue.takeNext(checkNotNull(page.queue.next()))
             assertEquals(listOf("同帧发送", "优先发", "继续发"), batch.map { it.draft.text })
+            assertFalse(page.draft.hasPayload)
+        }
+    }
+
+    @Test fun physicalKeysRespectNewlinesAndAlternateQueueOrder() = runDesktopComposeUiTest(
+        width = 390, height = 760
+    ) {
+        val page = QueuePage()
+        page.sendOnEnter = false
+        setContent { SampleTheme(ReaderThemeMode.LIGHT) { page.Show(video = true) } }
+        val input = onNodeWithTag("question")
+        input.performTextInput("首行")
+        input.performKeyInput { pressKey(Key.Enter) }
+        input.performTextInput("次行")
+        runOnIdle {
+            assertEquals("首行\n次行", page.draft.text)
+            assertTrue(page.queue.items.isEmpty())
+        }
+        input.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.Enter)
+            keyUp(Key.CtrlLeft)
+        }
+        runOnIdle {
+            assertEquals("首行\n次行", page.queue.items.single().draft.text)
+            assertFalse(page.queue.items.single().steer)
+        }
+        input.performTextInput("追加")
+        input.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.ShiftLeft)
+            pressKey(Key.Enter)
+            keyUp(Key.ShiftLeft)
+            keyUp(Key.CtrlLeft)
+        }
+        runOnIdle {
+            assertEquals("追加", page.queue.items.last().draft.text)
+            assertTrue(page.queue.items.last().steer)
+            page.steerByDefault = true
+            page.sendOnEnter = true
+        }
+        input.performTextInput("排队")
+        input.performKeyInput {
+            keyDown(Key.MetaLeft)
+            keyDown(Key.ShiftLeft)
+            pressKey(Key.NumPadEnter)
+            keyUp(Key.ShiftLeft)
+            keyUp(Key.MetaLeft)
+        }
+        input.performTextInput("优先")
+        input.performKeyInput { pressKey(Key.Enter) }
+        runOnIdle {
+            assertEquals(listOf("首行\n次行", "追加", "排队", "优先"), page.queue.items.map { it.draft.text })
+            assertEquals(listOf(false, true, false, true), page.queue.items.map { it.steer })
+            assertFalse(page.draft.hasPayload)
+        }
+    }
+
+    @Test fun editingWithCommandEnterKeepsComposerQuoteAndDraftSeparate() = runDesktopComposeUiTest(
+        width = 390, height = 760
+    ) {
+        val page = QueuePage()
+        val quote = ChatQuoteAttachment("只发引用")
+        page.draft = ChatComposerDraft(quote = quote)
+        page.sendOnEnter = false
+        page.busy = false
+        setContent { SampleTheme(ReaderThemeMode.DARK) { page.Show() } }
+        onNodeWithTag("chat_msg_user_menu_question-0").performTouchInput { longClick() }
+        onNodeWithTag("chat_msg_edit_question-0").performTouchInput { click() }
+        val edit = onNodeWithTag("chat_msg_edit_input_question-0")
+        edit.performTextClearance()
+        edit.performTextInput("重发")
+        edit.performKeyInput { pressKey(Key.Enter) }
+        edit.performTextInput("第二行")
+        edit.performKeyInput {
+            keyDown(Key.MetaLeft)
+            pressKey(Key.Enter)
+            keyUp(Key.MetaLeft)
+        }
+        runOnIdle {
+            assertEquals(Triple(0, 0, "重发\n第二行"), page.edited)
+            assertTrue(page.sent.isEmpty())
+            assertEquals(quote, page.draft.quote)
+            page.blocked = true
+        }
+        val input = onNodeWithTag("question")
+        input.performTouchInput { click() }
+        input.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.NumPadEnter)
+            keyUp(Key.CtrlLeft)
+        }
+        runOnIdle {
+            assertTrue(page.sent.isEmpty())
+            assertEquals(quote, page.draft.quote)
+            page.blocked = false
+        }
+        input.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.NumPadEnter)
+            keyUp(Key.CtrlLeft)
+        }
+        runOnIdle {
+            assertEquals(quote, page.sent.single().quote)
             assertFalse(page.draft.hasPayload)
         }
     }

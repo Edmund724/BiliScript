@@ -298,7 +298,7 @@ internal fun MobileChat(
                 )
             }
             if (attachmentActions != null) ChatComposerAttachments(attachmentActions, preview)
-            val sendKeys = chatSendKeys(sendOnEnter) { submit(activeQueue?.steerByDefault) }
+            val sendKeys = chatComposerSendKeys(sendOnEnter, activeQueue?.steerByDefault, hasPayload, submit)
             ChatComposerEditor(
                 editor = editor,
                 placeholder = when {
