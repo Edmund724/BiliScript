@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -151,8 +152,16 @@ internal fun MobileChat(
         linkFailed = !isSafeMarkdownUrl(url) ||
             runCatching { if (onOpenUrl == null) uri.openUri(url) else onOpenUrl(url) }.isFailure
     }
-    var sources by remember { mutableStateOf<List<ChatSearchSourceItem>?>(null) }
-    sources?.let { ChatSourcesSheet(it, openUrl) { sources = null } }
+    var sourceRow by remember { mutableStateOf<Int?>(null) }
+    sourceRow?.let { row ->
+        val steps = turns.getOrNull(row)?.toolSteps.orEmpty()
+        val sources = remember(steps) { collectChatSources(steps) }
+        if (sources.isEmpty()) {
+            LaunchedEffect(row) { sourceRow = null }
+        } else {
+            ChatSourcesSheet(sources, openUrl) { sourceRow = null }
+        }
+    }
     val selection = remember { ChatSelection() }
     val editor = rememberBoundTextFieldState(draft) {
         voice?.clearNotices()
@@ -293,7 +302,7 @@ internal fun MobileChat(
                         videoTitle = video?.title.orEmpty(),
                         onJumpToTime = { video?.onJump?.invoke(it) },
                         onOpenUrl = openUrl,
-                        onShowSources = { sources = it },
+                        onShowSources = { sourceRow = i },
                         onRegenerate = { retry(i) },
                         onQuoteSelection = onQuoteChange,
                         isReading = activeSpeechId == id,
