@@ -9,16 +9,16 @@ import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.VideoOpening
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
-import com.biliscript.android.auth.parsePersonalFolders
-import com.biliscript.android.auth.parsePersonalLibraryPage
-import com.biliscript.android.auth.parseWatchHistoryPage
+import com.biliscript.mobile.me.parsePersonalFolders
+import com.biliscript.mobile.me.parsePersonalLibraryPage
+import com.biliscript.mobile.me.parseWatchHistoryPage
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.ui.home.BiliCoverImageLoader
 import com.biliscript.mobile.settings.AboutInfoModel
 import com.biliscript.android.model.ActiveTaskItem
-import com.biliscript.android.model.AuthAccountState
+import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.toJson
 import com.biliscript.mobile.reader.HighlightItem
@@ -497,12 +497,12 @@ internal class ReaderStore(
             "queryPersonalLibrary",
             JSONArray().put(JSONObject().put("source", "folders"))
         )
-        parsePersonalFolders(JSONObject(raw))
+        parsePersonalFolders(raw)
     }
 
     suspend fun queryFolderPreview(folder: PersonalFolderItem): Result<List<PersonalLibraryItem>> = safeCall {
         val raw = host.dispatch("queryFolderPreview", JSONArray().put(folder.id).put(folder.kind))
-        parsePersonalLibraryPage(JSONObject(raw)).items
+        parsePersonalLibraryPage(raw).items
     }
 
     suspend fun queryPersonalLibraryPage(
@@ -521,7 +521,7 @@ internal class ReaderStore(
                 if (keyword.isNotBlank()) put("keyword", keyword)
             }
         val raw = host.dispatch("queryPersonalLibrary", JSONArray().put(query))
-        parsePersonalLibraryPage(JSONObject(raw))
+        parsePersonalLibraryPage(raw)
     }
 
     suspend fun queryWatchHistoryPage(
@@ -540,7 +540,7 @@ internal class ReaderStore(
                 if (keyword.isNotBlank()) put("keyword", keyword)
             }
         val raw = host.dispatch("queryWatchHistory", JSONArray().put(query))
-        parseWatchHistoryPage(JSONObject(raw))
+        parseWatchHistoryPage(raw)
     }
 
     fun activeChatPreview(contextKey: String): ActiveTaskItem? =

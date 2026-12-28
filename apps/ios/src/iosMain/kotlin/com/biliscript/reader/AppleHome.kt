@@ -60,7 +60,7 @@ internal fun AppleHome(
     archive: VideoArchive?, sharedLink: String?, flow: VideoFlow,
     general: Lazy<AppleChatSession>?, sendAnki: suspend (ReaderFile, AnkiAction) -> Unit,
     onPaste: () -> String?, onFinish: () -> Unit, onTranscribe: (() -> Unit)?,
-    onModels: () -> Unit, onSettings: () -> Unit
+    onModels: () -> Unit, onSettings: () -> Unit, account: AppleBiliAccount? = null
 ) {
     val focus = LocalFocusManager.current
     var tab by rememberSaveable { mutableStateOf(MainTab.COMPANION) }
@@ -227,7 +227,20 @@ internal fun AppleHome(
                     }
                 }
             }
-            MainTab.ME -> MobileProfile(
+            MainTab.ME -> if (account != null) {
+                AppleBiliProfile(
+                    account = account,
+                    onOpenVideo = { link ->
+                        tab = MainTab.COMPANION
+                        if (!flow.loading) {
+                            input = link
+                            open(link)
+                        }
+                    },
+                    onSettings = onSettings,
+                    onModels = onModels
+                )
+            } else MobileProfile(
                 onOpenSettings = onSettings,
                 onOpenModels = onModels,
                 onOpenWatchHistory = { showShelf(ShelfGroup.RECENT) },

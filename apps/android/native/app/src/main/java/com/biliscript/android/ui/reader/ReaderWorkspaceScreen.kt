@@ -53,7 +53,7 @@ import com.biliscript.android.LiveCaptionActivity
 import com.biliscript.android.R
 import com.biliscript.android.VideoOpening
 import com.biliscript.android.export.SubtitleExporter
-import com.biliscript.android.model.AuthAccountState
+import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.openPlayer
