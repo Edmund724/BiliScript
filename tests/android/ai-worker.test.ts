@@ -4,7 +4,8 @@ import { createHistory } from "../../apps/android/src/core-worker/history";
 import { generateConversationId } from "@biliscript/core/ai/conversation";
 import { abortGeneration, generate, type GenerationConfig } from "../../apps/android/src/core-worker/ai";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
-import { createStoragePort } from "../../apps/android/src/core-worker/storage";
+import { createSettings, generationConfig } from "../../apps/android/src/core-worker/settings";
+import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../apps/android/src/core-worker/storage";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -37,6 +38,7 @@ function nativeBindings(...replies: (string | Uint8Array | null)[]) {
   const events: { type: string }[] = [];
   const requests: string[] = [];
   const requestUrls: string[] = [];
+  const requestHeaders: Record<string, string>[] = [];
   const calls = new Map<string, Uint8Array[]>();
   const clips: string[] = [];
   let lockDepth = 0;
@@ -76,8 +78,9 @@ function nativeBindings(...replies: (string | Uint8Array | null)[]) {
   vi.stubGlobal("__httpReserve", () => String(requests.length));
   vi.stubGlobal("__httpOpen", async (id: string, input: string, body: Uint8Array | null) => {
     requests.push(body ? new TextDecoder().decode(body) : "");
-    const url = JSON.parse(input).url;
+    const { url, headers } = JSON.parse(input);
     requestUrls.push(url);
+    requestHeaders.push(headers);
     const reply = replies[Number(id)];
     if (reply === null) return null;
     const data = reply instanceof Uint8Array ? reply : new TextEncoder().encode(reply);
@@ -87,7 +90,7 @@ function nativeBindings(...replies: (string | Uint8Array | null)[]) {
   vi.stubGlobal("__httpRead", async (id: string) => calls.get(id)?.shift() ?? null);
   vi.stubGlobal("__httpCancel", (id: string) => calls.delete(id));
   const worker = { http: createHttpPort(), storage: createStoragePort(), generate };
-  return { worker, requests, requestUrls, events, calls, rows };
+  return { worker, requests, requestUrls, requestHeaders, events, calls, rows };
 }
 
 function chunk(delta: unknown, reason: string | null) {
@@ -102,6 +105,63 @@ function searchCall() {
   const tool = { name: "web_search", arguments: JSON.stringify({ query: "关键词" }) };
   return chunk({ tool_calls: [{ index: 0, id: "one", type: "function", function: tool }] }, "tool_calls") + "data: [DONE]\n\n";
 }
+
+it("旧搜索预设改用另一免密协议后，试连和对话使用同一地址与凭据", async () => {
+  const results = JSON.stringify({ data: { web: [{ title: "来源", url: "https://result.test/", description: "页面摘要" }] } });
+  const { worker, requests, requestUrls, requestHeaders, rows } = nativeBindings(results, searchCall(), results, answer("回答"));
+  const settings = createSettings(worker.storage, worker.http);
+  const legacy = {
+    id: "legacy", name: "自选搜索", presetId: "tavily", type: "firecrawl",
+    baseUrl: "https://search.test/tenant", apiKey: "search-fixture", enabled: true
+  };
+  await settings.saveProviders("ai", [{ ...config.provider, id: "chat", name: "问答", models: ["some-model"] }]);
+  await settings.saveProviders("search", [legacy]);
+  await settings.saveSettings({ webSearchEnabled: true, activeSearchProviderId: legacy.id, allowPaidSearchProviders: false });
+  expect(await settings.testProvider("search", legacy)).toMatchObject({ ok: true });
+  const snapshot = rows.get(ANDROID_CONFIG_STORAGE_KEY);
+  const turn = chat();
+  const saved = await generationConfig.call(worker, turn);
+  await worker.generate(turn, clip, saved);
+  const model = "https://service.test/v1/chat/completions";
+  const endpoint = "https://search.test/tenant/v2/search";
+  expect(requestUrls).toEqual([endpoint, model, endpoint, model]);
+  expect(requestHeaders[2]?.Authorization === "Bearer search-fixture").toBe(true);
+  expect(JSON.parse(requests[2]!).query).toBe("关键词");
+  expect(requests[3]).toContain("页面摘要");
+  expect(rows.get(ANDROID_CONFIG_STORAGE_KEY) === snapshot).toBe(true);
+});
+
+it.each(["tavily", "custom"])("旧 %s 记录切换 Exa 协议时只使用原有地址和专属密钥", async presetId => {
+  const { worker, requestUrls, requestHeaders, requests } = nativeBindings(
+    searchCall(), JSON.stringify({ results: [{ title: "搜索证据", url: "https://result.test/", summary: "摘要" }] }),
+    answer("回答")
+  );
+  await worker.generate(chat(), clip, {
+    ...config, settings: { activeSearchProviderId: "one", allowPaidSearchProviders: false },
+    searchProviders: [{
+      ...config.searchProviders[0]!, presetId, type: "exa", apiKey: "search-fixture", baseUrl: "https://search.test/tenant"
+    }]
+  });
+  expect(requestUrls[1]).toBe("https://search.test/tenant/search");
+  expect(requestHeaders[1]?.["x-api-key"] === "search-fixture").toBe(true);
+  expect(requestHeaders[1]?.Authorization).toBeUndefined();
+  expect(requests[2]).toContain("搜索证据");
+});
+
+it.each([
+  ["unknown", "firecrawl"], ["mcp", "tavily"], ["custom", "mcp"], ["tavily", "mcp"], ["tavily", "exa"],
+  ["volcengine", "firecrawl"], ["tavily", "volcengine"], ["custom", "you"]
+] as const)("选定的 %s / %s 记录无可用授权时不会转交其他搜索平台", async (presetId, type) => {
+  const { worker, requests } = nativeBindings(answer("回答"));
+  await worker.generate(chat(), clip, {
+    ...config, settings: { activeSearchProviderId: "old", allowPaidSearchProviders: true },
+    searchProviders: [{ ...config.searchProviders[0]!, id: "old", presetId, type }, ...config.searchProviders]
+  });
+  expect(requests).toHaveLength(1);
+  expect(JSON.parse(requests[0]!).tools ?? []).not.toContainEqual(expect.objectContaining({
+    function: expect.objectContaining({ name: "web_search" })
+  }));
+});
 
 it("局域网搜索失败仍可完成公网对话，提示只发给用户", async () => {
   const { worker, requests, events } = nativeBindings(searchCall(), null, answer("回答"));
