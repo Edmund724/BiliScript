@@ -54,17 +54,20 @@ internal fun StorageAccountSettingsPanel(
     onImportBackupJson: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = BiliScriptTheme.colors
-
-    var showClearCacheDialog by remember { mutableStateOf(false) }
-
     Column(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_panel_storage"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
-        SettingsGroupCard(title = "存储与缓存") {
+        StorageCachePanel(
+            cacheSize = cacheSize,
+            clearingCache = clearingCache,
+            clearCacheFailed = clearCacheFailed,
+            onClearDerivedCache = onClearDerivedCache,
+            cacheDescription = "不含字幕高亮与历史对话",
+            clearDescription = "将清理视频历史记录、字幕、译文和总结。保留字幕高亮和历史对话。"
+        ) {
             SettingsPickerRow(
                 title = "视频缓存上限",
                 subtitle = "修改后立即生效，超出上限时优先清理最久未使用的缓存。",
@@ -88,66 +91,85 @@ internal fun StorageAccountSettingsPanel(
             )
 
             SettingsDivider()
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "已用视频缓存",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-                    Text(
-                        text = "不含字幕高亮与历史对话",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
-                    )
-                }
-                Text(
-                    text = cacheSize,
-                    style = tabularNumberStyle(MaterialTheme.typography.titleMedium),
-                    color = colors.textPrimary,
-                    modifier = Modifier.testTag("settings_cache_bytes")
-                )
-            }
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-            BiliDangerButton(
-                text = "清空视频缓存",
-                onClick = { showClearCacheDialog = true },
-                busy = clearingCache,
-                leadingIcon = {
-                    Icon(
-                        imageVector = ReaderIcons.deleteSweep,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                modifier = Modifier
-                    .testTag("settings_clear_cache_button")
-                    .settingsSearchAnchor("storage.clearCache")
-            )
-            if (clearCacheFailed) {
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
-                BiliStatusDot(
-                    label = "无法确认清理结果，请重新打开设置查看缓存占用。",
-                    tone = BiliStatusTone.WARN
-                )
-            }
         }
 
         BackupActions(
             backupBusy, backupFeedback, onShareRedactedBackup, onSaveRedactedBackup, onImportBackupJson
         )
     }
+}
+
+@Composable
+internal fun StorageCachePanel(
+    cacheSize: String,
+    clearingCache: Boolean,
+    clearCacheFailed: Boolean,
+    onClearDerivedCache: () -> Unit,
+    cacheDescription: String,
+    clearDescription: String,
+    clearEnabled: Boolean = true,
+    limits: @Composable () -> Unit = {}
+) {
+    val colors = BiliScriptTheme.colors
+    var showClearCacheDialog by remember(clearEnabled) { mutableStateOf(false) }
+
+    SettingsGroupCard(title = "存储与缓存") {
+        limits()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "已用视频缓存",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
+                Text(
+                    text = cacheDescription,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            }
+            Text(
+                text = cacheSize,
+                style = tabularNumberStyle(MaterialTheme.typography.titleMedium),
+                color = colors.textPrimary,
+                modifier = Modifier.testTag("settings_cache_bytes")
+            )
+        }
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+        BiliDangerButton(
+            text = "清空视频缓存",
+            onClick = { showClearCacheDialog = true },
+            busy = clearingCache,
+            enabled = clearEnabled,
+            leadingIcon = {
+                Icon(
+                    imageVector = ReaderIcons.deleteSweep,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            },
+            modifier = Modifier
+                .testTag("settings_clear_cache_button")
+                .settingsSearchAnchor("storage.clearCache")
+        )
+        if (clearCacheFailed) {
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
+            BiliStatusDot(
+                label = "无法确认清理结果，请重新打开设置查看缓存占用。",
+                tone = BiliStatusTone.WARN
+            )
+        }
+    }
 
     if (showClearCacheDialog) {
         BiliConfirmDialog(
             title = "清空视频缓存？",
-            message = "将清理视频历史记录、字幕、译文和总结。保留字幕高亮和历史对话。",
+            message = clearDescription,
             confirmLabel = "确认清空",
             destructive = true,
             busy = clearingCache,
