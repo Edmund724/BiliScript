@@ -28,6 +28,7 @@ internal class TranslationState(
         private set
     val target get() = desired ?: targets?.default
     private val translated get() = if (profile === reader.translationProfile) target?.let { cache[it] } else null
+    val translationAvailable get() = translated != null
     val display get() = if (shown) translated ?: track else track
     var running by mutableStateOf(false)
         private set
@@ -123,7 +124,7 @@ internal class TranslationState(
     @Composable
     fun Switch(enabled: Boolean) {
         if (reader.translationProfile == null || targets == null || running) return
-        val available = translated != null
+        val available = translationAvailable
         SubtitleLanguageSwitch(available, shown, enabled) {
             if (available) shown = !shown else translate()
         }
