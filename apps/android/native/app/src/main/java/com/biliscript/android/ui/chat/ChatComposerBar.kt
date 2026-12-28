@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,30 +40,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import com.biliscript.android.model.ChatImageAttachment
-import com.biliscript.mobile.chat.ChatQuoteAttachment
-import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.mobile.reader.LocalCompactVideoReader
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import kotlinx.coroutines.launch
 
-@Immutable
-internal data class ChatComposerDraft(
-    val text: String = "",
-    val quote: ChatQuoteAttachment? = null,
-    val images: List<ChatImageAttachment> = emptyList(),
-    val attachments: List<ChatTextAttachment> = emptyList(),
-    val overrideProviderId: String? = null,
-    val overrideModel: String? = null
-) {
-    fun cleared() = copy(text = "", quote = null, images = emptyList(), attachments = emptyList())
-
-    val hasPayload: Boolean
-        get() = text.isNotBlank() ||
-            quote != null ||
-            images.isNotEmpty() ||
-            attachments.isNotEmpty()
-}
+internal typealias ChatComposerDraft = com.biliscript.mobile.chat.ChatComposerDraft
 
 @Composable
 internal fun ChatComposerBar(
