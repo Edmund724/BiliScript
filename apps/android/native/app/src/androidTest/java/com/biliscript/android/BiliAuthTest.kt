@@ -691,6 +691,40 @@ class BiliAuthTest {
     }
 
     @Test
+    fun changingAccountsBeforeLogoutKeepsTheNewSessionAndSkipsWebCleanup() = runBlocking {
+        val client = scriptedClient { request ->
+            when (request.url.encodedPath) {
+                "/x/web-interface/nav" -> request.reply(
+                    200, """{"code":0,"data":{"isLogin":true,"mid":42,"uname":"新账号"}}""".toByteArray()
+                )
+                else -> request.reply(404)
+            }
+        }
+        NativeStorage(context, newDatabase()).use { storage ->
+            val credentials = BiliCredentialStore(storage)
+            credentials.save(BiliCredentials(UUID.randomUUID().toString(), UUID.randomUUID().toString(), "41"))
+            val manager = BiliAuthManager(context, credentials, client)
+            val original = manager.initialize() as AuthAccountState.Authenticated
+            val value = UUID.randomUUID().toString()
+            val replacement = manager.loginWithManualCookie(
+                "SESSDATA=$value; bili_jct=$value; DedeUserID=42; buvid3=$value; buvid4=$value"
+            ).getOrThrow()
+
+            var cleanups = 0
+            manager.logout(expectedMid = original.mid) { cleanups++ }.getOrThrow()
+            assertEquals(0, cleanups)
+            assertEquals(replacement, manager.accountState.value)
+            assertEquals(replacement.mid, credentials.read()?.midOrZero())
+            assertTrue(manager.hasStoredSession())
+
+            manager.logout(expectedMid = replacement.mid) { cleanups++ }.getOrThrow()
+            assertEquals(1, cleanups)
+            assertEquals(AuthAccountState.Anonymous, manager.accountState.value)
+            assertNull(credentials.read())
+        }
+    }
+
+    @Test
     fun authManagerDisablesRedirectsRejectsInvalidManualCookieAndPreventsLogoutRefreshRace() = runBlocking {
         // 1. Redirects and automatic CookieJar must be forcibly disabled on BiliAuthManager.secureClient.
         val redirectDb = newDatabase()

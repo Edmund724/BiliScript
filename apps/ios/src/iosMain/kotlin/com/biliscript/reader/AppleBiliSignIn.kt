@@ -75,72 +75,42 @@ private fun ManualLogin(account: AppleBiliAccount, onBack: () -> Unit, onDone: (
 internal fun AppleBiliLogin(account: AppleBiliAccount, onBack: () -> Unit) {
     var web by remember { mutableStateOf(false) }
     var manual by remember { mutableStateOf(false) }
-    var confirmLogout by remember { mutableStateOf(false) }
+    val logout = rememberAccountLogout(account.state)
     val back = {
         if (web && account.state !is AuthAccountState.Authenticated) web = false else onBack()
     }
-    AppleBack(!manual && !confirmLogout, back)
+    AppleBack(!manual && !logout.visible, back)
     if (web) {
         AppleBiliWebLogin(account, back)
         return
     }
     val active = loginActive()
     var revision by remember { mutableIntStateOf(0) }
-    var qr by remember(revision) { mutableStateOf<QrLoginUiState>(QrLoginUiState.Loading) }
-    LaunchedEffect(revision, active, manual) {
-        if (!active || manual || account.state != AuthAccountState.Anonymous) return@LaunchedEffect
-        try {
-            val ready = when (val status = qr) {
-                QrLoginUiState.Loading -> {
-                    val code = requestLoginQr()
-                    val bitmap = withContext(Dispatchers.Default) { loginQrBitmap(code) }
-                    QrLoginUiState.Ready(code, bitmap).also { qr = it }
-                }
-                is QrLoginUiState.Ready -> status
-                else -> return@LaunchedEffect
-            }
-            while (isActive) {
-                delay(2500)
-                when (val result = pollLoginQr(ready.session)) {
-                    BiliScanResult.Waiting -> Unit
-                    BiliScanResult.Scanned -> qr = ready.copy(scanned = true)
-                    BiliScanResult.Expired -> {
-                        qr = QrLoginUiState.Expired
-                        break
-                    }
-                    BiliScanResult.Verification -> {
-                        qr = QrLoginUiState.RiskVerification(null, "请通过 B 站官方网页登录完成安全验证。")
-                        break
-                    }
-                    is BiliScanResult.Approved -> {
-                        val issue = account.login(result.credentials)
-                        if (issue == null) onBack() else qr = QrLoginUiState.Error(issue)
-                        break
-                    }
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            qr = QrLoginUiState.Error("无法确认二维码状态，请检查网络，或使用官方网页登录。")
-        }
-    }
+    val qr = rememberAppleLoginQr(
+        revision, account.state, account.paused, active, manual,
+        request = {
+            val code = requestLoginQr()
+            val bitmap = withContext(Dispatchers.Default) { loginQrBitmap(code) }
+            QrLoginUiState.Ready(code, bitmap)
+        },
+        poll = ::pollLoginQr, login = account::login, onBack = onBack
+    )
     BiliLoginPage(
         accountState = account.state,
-        qrState = if (active) qr else QrLoginUiState.Loading,
+        qrState = qr,
         onBack = onBack,
-        onRefreshQr = { revision++ },
+        onRefreshQr = { if (account.paused) account.restore() else revision++ },
         onOpenRiskVerify = { web = true },
         onOpenOfficialWebLogin = { web = true },
         onOpenManualCookie = { manual = true },
-        onRequestLogout = { confirmLogout = true },
+        onRequestLogout = logout::request,
         webSubtitle = "在独立的 B 站官方登录页完成验证，关闭后清除临时网页数据",
         manualSubtitle = "粘贴 SESSDATA、bili_jct 和 DedeUserID",
         qrHint = "请用另一台设备的 B 站客户端扫码。确认登录后，只读凭据将保存在本机钥匙串。"
     )
     if (manual) ManualLogin(account, onBack = { manual = false }, onDone = onBack)
-    if (confirmLogout) AccountLogoutDialog(
-        onConfirm = { account.logout(); onBack() },
-        onDismiss = { confirmLogout = false }
-    )
+    logout.Dialog(current = { account.state }) {
+        account.logout()
+        onBack()
+    }
 }
