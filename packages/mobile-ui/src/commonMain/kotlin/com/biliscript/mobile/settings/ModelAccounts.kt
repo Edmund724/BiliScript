@@ -77,8 +77,8 @@ internal fun ModelAccounts(
 internal fun CostGuardSettings(
     checked: Boolean,
     onChange: (Boolean) -> Unit,
-    enabled: Boolean = true,
-    title: String = "分析长视频用量较大时先确认",
+    enabled: Boolean,
+    title: String,
     testTag: String = "settings_cost_guard_toggle"
 ) {
     SettingsGroupCard(

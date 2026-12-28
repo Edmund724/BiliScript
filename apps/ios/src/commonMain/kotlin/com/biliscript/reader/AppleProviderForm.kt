@@ -35,9 +35,7 @@ internal fun AppleProviderForm(
     val ids = remember(saved) { saved.items.mapTo(mutableSetOf()) { it.providerId } }
     val chat = family == ProviderFamily.AI
     val recognition = family == ProviderFamily.ASR
-    val presets = remember(catalog) {
-        catalog.presets.filterNot { it.id == catalog.options.siliconFlowTranslateProviderId || it.type == "custom-streaming" }
-    }
+    val presets = remember(catalog) { catalog.editablePresets }
     val options = remember(catalog, family) {
         if (recognition) catalog.options.copy(
             asrTypes = catalog.options.asrTypes.filter { option -> presets.any { it.type == option.value } }
