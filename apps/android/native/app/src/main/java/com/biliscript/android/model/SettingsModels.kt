@@ -142,22 +142,8 @@ internal fun com.biliscript.mobile.settings.MobileSettings.Companion.fromJson(js
     )
 }
 
-@Immutable
-@Serializable
-internal data class ThinkingView(
-    val label: String,
-    val entries: List<ThinkingEntry>,
-    val hint: String?
-)
-
-@Immutable
-@Serializable
-internal data class ThinkingEntry(
-    val level: String,
-    val label: String,
-    val effective: Boolean,
-    val writesPreference: Boolean
-)
+internal typealias ThinkingView = com.biliscript.mobile.chat.ThinkingView
+internal typealias ThinkingEntry = com.biliscript.mobile.chat.ThinkingEntry
 
 internal typealias ProviderItem = com.biliscript.mobile.settings.ProviderItem
 

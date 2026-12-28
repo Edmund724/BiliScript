@@ -6,36 +6,27 @@ import com.biliscript.mobile.chat.ChatAttachmentPreview
 import com.biliscript.mobile.chat.ChatComposerAttachments
 import com.biliscript.mobile.chat.ChatToolsMenu
 import com.biliscript.mobile.chat.ChatComposerCard
-import com.biliscript.mobile.chat.ChatModelSelector
+import com.biliscript.mobile.chat.ChatModelMenu
+import com.biliscript.mobile.chat.ChatCompactionActions
+import com.biliscript.mobile.chat.ChatCompactionStatus
 import com.biliscript.mobile.chat.ChatEditor
 import com.biliscript.mobile.chat.ChatSendControls
-import com.biliscript.mobile.chat.ChatFloatingMenu
 import com.biliscript.mobile.chat.ChatQuoteCapsule
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,11 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
@@ -60,24 +49,16 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
 import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
-import com.biliscript.android.model.ThinkingEntry
-import com.biliscript.android.model.ThinkingView
-import com.biliscript.mobile.settings.ProviderLogo
 import com.biliscript.mobile.reader.LocalCompactVideoReader
-import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
@@ -100,62 +81,6 @@ internal data class ChatComposerDraft(
             quote != null ||
             images.isNotEmpty() ||
             attachments.isNotEmpty()
-}
-
-@Composable
-private fun ThinkingOptions(thinking: ThinkingView, onSelect: (ThinkingEntry) -> Unit) {
-    val colors = BiliScriptTheme.colors
-    HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = BiliScriptSpacing.detail))
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
-            .testTag("chat_thinking_panel_section"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("思考强度", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-            Text(thinking.label, style = BiliScriptTheme.typography.strongLabel, color = colors.textPrimary)
-        }
-        val entries = thinking.entries.filterNot { it.level == "inherit" }
-        if (entries.isNotEmpty()) {
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.surface2, RoundedCornerShape(BiliScriptRadius.md))
-                    .padding(BiliScriptSpacing.detail),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-            ) {
-                entries.forEach { option ->
-                    val selected = option.effective
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .widthIn(min = 40.dp)
-                            .heightIn(min = 32.dp)
-                            .clip(RoundedCornerShape(BiliScriptRadius.pill))
-                            .background(if (selected) colors.card else Color.Transparent)
-                            .selectable(selected, role = Role.RadioButton) { onSelect(option) }
-                            .padding(horizontal = BiliScriptSpacing.detail)
-                            .testTag("chat_thinking_option_${option.level}")
-                    ) {
-                        Text(
-                            text = option.label,
-                            style = BiliScriptTheme.typography.compactOption(selected),
-                            color = if (selected) colors.accent else colors.textSecondary
-                        )
-                    }
-                }
-            }
-        }
-        thinking.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary) }
-    }
 }
 
 @Composable
@@ -200,27 +125,20 @@ internal fun ChatComposerBar(
         }
     }
 
-    var toolsMenuOpen by remember { mutableStateOf(false) }
-    var modelMenuOpen by remember { mutableStateOf(false) }
-
     val activeModelChoice = modelPicker.active
     var compactingWith by remember(compactionTarget) { mutableStateOf<ChatModelChoice?>(null) }
-    var canCompact by remember(compactionTarget, toolsMenuOpen) { mutableStateOf(false) }
-    LaunchedEffect(compactionTarget, toolsMenuOpen, activeTaskRequestId, compactingWith) {
-        canCompact = toolsMenuOpen && activeTaskRequestId == null && compactingWith == null &&
-            compactionTarget?.available() == true
+    val compaction = compactionTarget?.let { target ->
+        ChatCompactionActions(
+            compacting = compactingWith != null,
+            available = { activeTaskRequestId == null && activeModelChoice != null && target.available() },
+            onCompact = { compactingWith = activeModelChoice }
+        )
     }
     LaunchedEffect(compactionTarget, compactingWith) {
         val choice = compactingWith ?: return@LaunchedEffect
         val message = compactionTarget?.compact(choice) ?: return@LaunchedEffect
         compactingWith = null
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-    }
-    val thinking = modelPicker.thinking
-    val showThinking = !showFollowUps && (!compactReader || (modelPicker.overridesThinking &&
-        thinking?.entries?.none { it.effective && it.level == "default" } == true))
-    val groupedModels = remember(modelPicker.choices) {
-        modelPicker.choices.groupBy { it.providerName }
     }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
@@ -261,14 +179,7 @@ internal fun ChatComposerBar(
         maxFiles = attachmentLoader?.maxCount ?: 0
     )
     ChatComposerCard(modifier) {
-        if (compactingWith != null) {
-            Text(
-                text = "正在压缩对话…",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary,
-                modifier = Modifier.testTag("chat_compacting")
-            )
-        }
+        if (compactingWith != null) ChatCompactionStatus()
         if (draft.quote != null) {
             ChatQuoteCapsule(
                 quote = draft.quote,
@@ -369,154 +280,25 @@ internal fun ChatComposerBar(
             ChatToolsMenu(
                 actions = attachments,
                 busy = busy,
-                expanded = toolsMenuOpen,
-                onExpandedChange = { toolsMenuOpen = it },
+                compaction = compaction,
                 enabled = !busy || compactReader
             ) {
                 if (compactReader) AutoReadMenuItem()
-                if (compactionTarget != null) {
-                    HorizontalDivider(color = colors.border)
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                painterResource(R.drawable.ms_close_fullscreen),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        text = { Text("压缩对话", style = MaterialTheme.typography.bodyMedium) },
-                        enabled = !busy && activeTaskRequestId == null && canCompact && activeModelChoice != null,
-                        onClick = {
-                            toolsMenuOpen = false
-                            compactingWith = activeModelChoice
-                        },
-                        modifier = Modifier.testTag("chat_compact_button")
-                    )
-                }
             }
 
             Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = if (compactReader) Alignment.CenterStart else Alignment.CenterEnd
             ) {
-                Box {
-                    ChatModelSelector(
-                        label = activeModelChoice?.shortLabel ?: modelPicker.emptyLabel,
-                        busy = busy,
-                        onClick = { modelMenuOpen = true },
-                        description = "选择模型与思考强度",
-                        expanded = modelMenuOpen,
-                        provider = activeModelChoice?.provider?.let { it.presetId.ifBlank { it.id } },
-                        thinking = thinking?.label?.takeIf { showThinking },
-                        highlightThinking = modelPicker.overridesThinking
-                    )
-                    ChatFloatingMenu(
-                        expanded = modelMenuOpen,
-                        onDismissRequest = { modelMenuOpen = false },
-                        cornerRadius = if (colors.isEditorial) 16.dp else 20.dp,
-                        preferEndAligned = true,
-                        modifier = Modifier.widthIn(min = 252.dp, max = 304.dp)
-                    ) {
-                        if (groupedModels.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item)
-                            ) {
-                                Text(
-                                    text = "暂未配置可用模型",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textFaint
-                                )
-                            }
-                        } else {
-                            groupedModels.forEach { (providerName, providerChoices) ->
-                                Row(
-                                    modifier = Modifier.padding(
-                                        start = BiliScriptSpacing.group,
-                                        end = BiliScriptSpacing.group,
-                                        top = BiliScriptSpacing.related,
-                                        bottom = BiliScriptSpacing.detail
-                                    ),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                                ) {
-                                    providerChoices.firstOrNull()?.let { choice ->
-                                        ProviderLogo(
-                                            presetId = choice.provider.presetId.ifBlank {
-                                                choice.provider.id
-                                            },
-                                            boxSize = 16.dp,
-                                            markSize = 14.dp
-                                        )
-                                    }
-                                    Text(
-                                        text = providerName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.textFaint,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                providerChoices.forEach { choice ->
-                                    val isSelected = choice == activeModelChoice
-                                    DropdownMenuItem(
-                                        text = {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Text(
-                                                    text = choice.shortLabel,
-                                                    style = BiliScriptTheme.typography.option(false),
-                                                    color = colors.textPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.StartEllipsis,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                if (isSelected) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.ms_check),
-                                                        contentDescription = null,
-                                                        tint = colors.accent,
-                                                        modifier = Modifier
-                                                            .padding(start = BiliScriptSpacing.related)
-                                                            .size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onClick = {
-                                            modelMenuOpen = false
-                                            if (onModelSelect != null) {
-                                                onModelSelect(choice)
-                                            } else {
-                                                onDraftChange(
-                                                    draft.copy(
-                                                        overrideProviderId = choice.providerId,
-                                                        overrideModel = choice.model
-                                                    )
-                                                )
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .semantics { selected = isSelected }
-                                            .testTag("chat_model_option_${choice.model}")
-                                    )
-                                }
-                            }
-                        }
-
-                        if (thinking != null) {
-                            ThinkingOptions(thinking) { option ->
-                                modelMenuOpen = false
-                                if (option.writesPreference) onThinkingLevelChange(option.level)
-                            }
-                        }
-                    }
-                }
+                ChatModelMenu(
+                    picker = modelPicker,
+                    busy = busy,
+                    onModelSelect = onModelSelect ?: { choice ->
+                        onDraftChange(draft.copy(overrideProviderId = choice.providerId, overrideModel = choice.model))
+                    },
+                    onThinkingLevelChange = onThinkingLevelChange,
+                    showFollowUps = showFollowUps
+                )
             }
 
             ChatSendControls(

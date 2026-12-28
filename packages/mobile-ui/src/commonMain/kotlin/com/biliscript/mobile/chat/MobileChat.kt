@@ -104,14 +104,14 @@ internal fun MobileChat(
     onOpenUrl: ((String) -> Unit)? = null,
     composerAction: (@Composable () -> Unit)? = null,
     attachmentActions: ChatAttachmentActions? = null,
-    imageDecoder: ChatImageDecoder? = null
+    imageDecoder: ChatImageDecoder? = null,
+    compaction: ChatCompactionActions? = null
 ) = key(conversationKey) {
     val colors = BiliScriptTheme.colors
     val messages = listState ?: rememberLazyListState()
     val disabled = busy || blocked || unconfigured != null
     val preview = remember(imageDecoder) { ChatAttachmentPreview(imageDecoder) }
     val hasAttachments = attachmentActions?.hasPayload == true
-    var toolsMenuOpen by remember { mutableStateOf(false) }
     preview.Dialogs()
     val empty = turns.isEmpty() && video?.overview == null
     val uri = LocalUriHandler.current
@@ -247,6 +247,7 @@ internal fun MobileChat(
             return@Column
         }
         ChatComposerCard {
+            if (compaction?.compacting == true) ChatCompactionStatus()
             if (quote != null) {
                 ChatQuoteCapsule(
                     quote = quote,
@@ -272,8 +273,8 @@ internal fun MobileChat(
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (attachmentActions?.canPick == true) {
-                    ChatToolsMenu(attachmentActions, disabled, toolsMenuOpen, { toolsMenuOpen = it })
+                if (attachmentActions?.canPick == true || compaction != null) {
+                    ChatToolsMenu(attachmentActions, disabled, compaction)
                 }
                 if (video != null && composerAction == null) {
                     video.SelectedTime(Modifier.weight(1f))
