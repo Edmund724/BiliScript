@@ -28,7 +28,8 @@ internal fun AppleProviderForm(
     probe: suspend (ChatModel, Boolean, String?) -> List<String>?,
     family: ProviderFamily = ProviderFamily.AI, references: List<ChatModel> = emptyList(),
     recognitionLanguage: String = "auto", onLanguageSaved: (String) -> Unit = {},
-    initialPresetId: String = "custom", preserveSelection: Boolean = false
+    initialPresetId: String = "custom", preserveSelection: Boolean = false,
+    exitRequested: MutableState<Boolean> = remember { mutableStateOf(false) }
 ) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -91,6 +92,8 @@ internal fun AppleProviderForm(
     var listConsent by remember { mutableStateOf<String?>(null) }
     var confirmProbe by remember { mutableStateOf(false) }
     val busy = testing || fetching || saving
+    val dirty = form != seed || !credentials.empty || guard != initialGuard ||
+        (chat && preferred != current?.name) || (recognition && language != recognitionLanguage)
     val ready = !busy && endpointError == null && idError == null && !modelMissing && keyReady
     val vaultError = "模型设置已更改或钥匙串不可用，请解锁设备并重新打开设置。"
     fun finishEditing() {
@@ -200,7 +203,7 @@ internal fun AppleProviderForm(
         draft = form, initialDraft = seed,
         status = ProviderEditorStatus(
             loading = false, loadError = null, isEditing = current != null,
-            isDirty = form != seed || !credentials.empty || guard != initialGuard,
+            isDirty = dirty,
             hasSavedKey = if (deepSeek) deepSeekAvailable else mayReuse, isTencent = tencent,
             baseUrlError = endpointError.takeIf { form.baseUrl.isNotBlank() },
             baseUrlChangedWithSavedKey = changedAddress && hasKey,
@@ -234,7 +237,7 @@ internal fun AppleProviderForm(
         onTestConnection = { if (chat) launchProbe(false) else confirmProbe = true },
         onFetchRemoteModels = { launchProbe(true) },
         onSave = ::save,
-        onBack = { if (!saving) onClose() },
+        onBack = { exitRequested.value = true },
         onOpenKeyPage = { if (!onOpenKeyPage(it)) saveError = "无法打开密钥页面，请检查系统浏览器。" },
         trailing = {
             if (editing) {
@@ -289,6 +292,24 @@ internal fun AppleProviderForm(
             credentials.Fields(mayReuse, changedAddress && hasKey, !busy)
         }
     )
+    if (exitRequested.value) {
+        LaunchedEffect(Unit) {
+            if (saving || !dirty) {
+                exitRequested.value = false
+                if (!saving) onClose()
+            } else finishEditing()
+        }
+        if (!saving && dirty) BiliConfirmDialog(
+            title = "放弃未保存的修改？",
+            message = "当前平台配置尚未保存，离开后修改内容将丢失。",
+            confirmLabel = "放弃修改", dismissLabel = "继续编辑", destructive = true,
+            onConfirm = {
+                exitRequested.value = false
+                onClose()
+            },
+            onDismiss = { exitRequested.value = false }
+        )
+    }
     pendingCopy?.let { draft ->
         BiliConfirmDialog(
             title = "另存为新平台？",

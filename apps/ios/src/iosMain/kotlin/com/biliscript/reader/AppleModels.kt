@@ -168,7 +168,8 @@ internal fun AppleProviderDialog(
         }
         return
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val exitRequested = remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = { exitRequested.value = true }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val uri = LocalUriHandler.current
         var editing by remember { mutableStateOf(false) }
         Box(
@@ -193,7 +194,7 @@ internal fun AppleProviderDialog(
                 references = saved.references,
                 recognitionLanguage = NSUserDefaults.standardUserDefaults.stringForKey(ASR_LANGUAGE) ?: "auto",
                 onLanguageSaved = { NSUserDefaults.standardUserDefaults.setObject(it, forKey = ASR_LANGUAGE) },
-                initialPresetId = initialPresetId, preserveSelection = preserveSelection
+                initialPresetId = initialPresetId, preserveSelection = preserveSelection, exitRequested = exitRequested
             )
         }
     }
