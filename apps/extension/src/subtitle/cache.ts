@@ -436,7 +436,7 @@ function registerLifecycleFlushHandlers(): void {
   }
 }
 
-function clearPendingTranslatedWritesForReset(): void {
+function clearPendingTranslatedWrites(): void {
   const pendingWrites = getPendingTranslatedWrites();
   for (const entry of pendingWrites.values()) {
     clearPendingWriteTimer(entry);
@@ -444,12 +444,18 @@ function clearPendingTranslatedWritesForReset(): void {
   pendingWrites.clear();
 }
 
+export async function clearAllVideoCache(): Promise<void> {
+  clearPendingTranslatedWrites();
+  await resolveActiveStore().clearVideoCache();
+  runVideoCacheClearHooks();
+}
+
 export function resetSubtitleCacheRuntimeForTests(): void {
-  clearPendingTranslatedWritesForReset();
+  clearPendingTranslatedWrites();
   resetSubtitleStoreClientForTests();
 }
 
-registerSubtitleStoreResetHookForTests(clearPendingTranslatedWritesForReset);
+registerSubtitleStoreResetHookForTests(clearPendingTranslatedWrites);
 registerLifecycleFlushHandlers();
 
 export interface LoadRawTrackOptions {
@@ -466,6 +472,7 @@ export interface SaveRawTrackOptions {
   trackKey: string;
   lang?: string;
   kind?: SubtitleTrackStorageKind;
+  edited?: boolean;
   items: readonly unknown[];
   site?: SiteId;
 }
@@ -507,6 +514,7 @@ export async function saveRawSubtitleTrack({
   trackKey,
   lang,
   kind,
+  edited,
   items,
   site
 }: SaveRawTrackOptions): Promise<SaveSubtitleResult> {
@@ -529,6 +537,7 @@ export async function saveRawSubtitleTrack({
         trackKey: cleanTrackKey,
         ...(lang ? { lang } : {}),
         ...(kind ? { kind } : {}),
+        ...(edited ? { edited } : {}),
         items: sanitized
       }),
     "写入原生字幕缓存失败",

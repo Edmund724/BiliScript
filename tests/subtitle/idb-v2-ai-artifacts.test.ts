@@ -89,7 +89,7 @@ afterEach(() => {
 
 describe("IndexedDB v1 → v4 零损升级与新仓库结构", () => {
   it("从 v1 升级到 v4：保留历史 subtitle_pages 与 by_lastUsed，拆轨至 subtitle_tracks 并建好 v4 全域仓库", async () => {
-    expect(SUBTITLE_IDB_VERSION).toBe(5);
+    expect(SUBTITLE_IDB_VERSION).toBe(6);
     const { factory, databases } = createVersionedFakeIdbFactory();
     const dbName = "biliscript-upgrade-test";
 
@@ -135,7 +135,7 @@ describe("IndexedDB v1 → v4 零损升级与新仓库结构", () => {
     expect(legacyTrack).toEqual([{ from: 0, to: 2, content: "历史字幕保留验证" }]);
 
     const dbState = databases.get(dbName)!;
-    expect(dbState.version).toBe(5);
+    expect(dbState.version).toBe(SUBTITLE_IDB_VERSION);
 
     const subStore = dbState.stores.get(SUBTITLE_IDB_STORE)!;
     expect(subStore.indexes.get(SUBTITLE_IDB_LAST_USED_INDEX)).toBe("lastUsed");

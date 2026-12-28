@@ -28,7 +28,6 @@ import {
   CONVERSATION_META_INDEX_UPDATED_AT,
   CONVERSATIONS_V1_MIGRATED_META_KEY,
   DEFAULT_SUBTITLE_CACHE_MAX_BYTES,
-  DEFAULT_SUBTITLE_CACHE_MAX_ENTRIES,
   NOTE_DRAFTS_IDB_STORE,
   NOTE_DRAFTS_INDEX_BVID,
   NOTE_DRAFTS_INDEX_UPDATED_AT,
@@ -42,7 +41,10 @@ import {
   SUBTITLE_IDB_VERSION,
   SUBTITLE_TRACKS_IDB_STORE,
   SUBTITLE_TRACKS_INDEX_PAGE_ID,
+  USER_SUBTITLE_PAGES_IDB_STORE,
+  USER_SUBTITLE_TRACKS_IDB_STORE,
   VIDEO_CACHE_LEDGER_META_KEY,
+  VIDEO_NOTE_DRAFT_SUFFIX,
   base64ToChatImageBlob,
   buildSegmentedTrackMapKey,
   buildSubtitlePageId,
@@ -53,6 +55,7 @@ import {
   createEmptyLedger,
   estimateAiArtifactRecordBytes,
   estimateChatImageRecordBytes,
+  estimateJsonBytes,
   estimatePageHeaderBytes,
   estimateRecordBytes,
   getSharedMemoryDbs,
@@ -238,6 +241,25 @@ function normalizePageHeader(raw: unknown): SubtitlePageHeaderRecord | null {
   return header;
 }
 
+const PAGE_STORES = [SUBTITLE_IDB_STORE, USER_SUBTITLE_PAGES_IDB_STORE];
+const TRACK_STORES = [SUBTITLE_TRACKS_IDB_STORE, USER_SUBTITLE_TRACKS_IDB_STORE];
+const VIDEO_CACHE_STORES = [SUBTITLE_IDB_STORE, SUBTITLE_TRACKS_IDB_STORE, AI_ARTIFACTS_IDB_STORE, STORE_META_IDB_STORE];
+
+function mergePageHeaders(
+  cached: SubtitlePageHeaderRecord,
+  saved: SubtitlePageHeaderRecord
+): SubtitlePageHeaderRecord {
+  return {
+    ...cached,
+    ...saved,
+    trackIndex: { ...cached.trackIndex, ...saved.trackIndex },
+    createdAt: Math.min(cached.createdAt, saved.createdAt),
+    lastUsed: Math.max(cached.lastUsed, saved.lastUsed),
+    updatedAt: Math.max(cached.updatedAt, saved.updatedAt),
+    estimatedBytes: cached.estimatedBytes + saved.estimatedBytes
+  };
+}
+
 function replacedLocalRows(header: SubtitlePageHeaderRecord, row: SubtitleTrackRow): string[] {
   if (row.tier !== "raw" || !isLocalSubtitleOrigin(row.data.kind)) return [];
   let trackPrefix = localTrackPrefix(row.data.kind);
@@ -266,11 +288,12 @@ function replacedLocalRows(header: SubtitlePageHeaderRecord, row: SubtitleTrackR
   );
 }
 
-function hasStaleLocalSource(header: SubtitlePageHeaderRecord, row: SubtitleTrackRow): boolean {
+function hasStaleLocalSource(header: SubtitlePageHeaderRecord, saved: SubtitlePageHeaderRecord | null, row: SubtitleTrackRow): boolean {
   if (row.tier === "raw") return false;
   const source = row.tier === "translated" ? row.data.sourceTrackKey : row.data.trackKey;
+  const id = buildSubtitleTrackId(header.id, "raw", source);
   return LOCAL_SUBTITLE_ORIGINS.some(origin => source.startsWith(localSourcePrefix(origin))) &&
-    !(buildSubtitleTrackId(header.id, "raw", source) in header.trackIndex);
+    !(id in header.trackIndex) && !saved?.trackIndex[id];
 }
 
 function isSubtitleTrackStorageKind(value: unknown): value is SubtitleTrackStorageKind {
@@ -495,7 +518,7 @@ let cachedKnownConversationMetaKeys: ReadonlySet<string> | null = null;
 function getKnownConversationMetaKeys(): ReadonlySet<string> {
   if (!cachedKnownConversationMetaKeys) {
     cachedKnownConversationMetaKeys = new Set(
-      "id kind contextKey site bvid cid aid title contextTitle contextUrl isVideoContext contextRef createdAt updatedAt messageCount recordCount hasImages transcriptMode".split(" ")
+      "id kind contextKey site bvid cid aid title contextTitle contextUrl isVideoContext contextRef createdAt updatedAt messageCount recordCount hasImages transcriptMode historyBytes".split(" ")
     );
   }
   return cachedKnownConversationMetaKeys;
@@ -565,6 +588,10 @@ async function hydrateChatImageRecord(stored: StoredChatImageRecord | null): Pro
   if (!stored) return null;
   const data = await chatImageBlobToBase64(stored.blob);
   return data ? { ...stored, data, estimatedBytes: stored.byteLength } : null;
+}
+
+function measuredConversationMeta(meta: ConversationMetaRecord, body: ConversationMessagesRecord | null) {
+  return { ...meta, historyBytes: estimateJsonBytes(meta) + (body ? estimateJsonBytes(body) : 0) };
 }
 
 function splitConversationRecord(
@@ -1038,6 +1065,8 @@ function createCursorStepper<T>(source: IDBObjectStore | IDBIndex) {
 
 const IDB_STORE_SCHEMAS: ReadonlyArray<readonly [string, string, ReadonlyArray<readonly [string, string | string[]]>]> = [
   [SUBTITLE_IDB_STORE, "id", [[SUBTITLE_IDB_LAST_USED_INDEX, "lastUsed"], [SUBTITLE_IDB_BVID_INDEX, "bvid"]]],
+  [USER_SUBTITLE_PAGES_IDB_STORE, "id", []],
+  [USER_SUBTITLE_TRACKS_IDB_STORE, "trackId", [[SUBTITLE_TRACKS_INDEX_PAGE_ID, "pageId"]]],
   [SUBTITLE_TRACKS_IDB_STORE, "trackId", [[SUBTITLE_TRACKS_INDEX_PAGE_ID, "pageId"]]],
   [AI_ARTIFACTS_IDB_STORE, "key", [[AI_ARTIFACTS_INDEX_FAMILY_BVID, ["family", "bvid"]], [AI_ARTIFACTS_INDEX_BVID, "bvid"], [AI_ARTIFACTS_INDEX_LAST_USED, "lastUsedAt"]]],
   [CHAT_IMAGES_IDB_STORE, "id", [[CHAT_IMAGES_INDEX_CONVERSATION_ID, "conversationId"], [CHAT_IMAGES_INDEX_BVID, "bvid"]]],
@@ -1047,6 +1076,91 @@ const IDB_STORE_SCHEMAS: ReadonlyArray<readonly [string, string, ReadonlyArray<r
   [NOTE_DRAFTS_IDB_STORE, "draftKey", [[NOTE_DRAFTS_INDEX_UPDATED_AT, "updatedAt"], [NOTE_DRAFTS_INDEX_BVID, "bvid"]]],
   [STORE_META_IDB_STORE, "key", []]
 ];
+
+function migrateUserAssets(tx: IDBTransaction, ts: number): void {
+  const meta = tx.objectStore(STORE_META_IDB_STORE);
+  const tracks = tx.objectStore(SUBTITLE_TRACKS_IDB_STORE);
+  const userTracks = tx.objectStore(USER_SUBTITLE_TRACKS_IDB_STORE);
+  const userPages = tx.objectStore(USER_SUBTITLE_PAGES_IDB_STORE);
+  const artifacts = tx.objectStore(AI_ARTIFACTS_IDB_STORE);
+  const drafts = tx.objectStore(NOTE_DRAFTS_IDB_STORE);
+  const ledgerReq = meta.get(VIDEO_CACHE_LEDGER_META_KEY);
+  ledgerReq.onsuccess = () => {
+    const ledger = normalizeLedger(ledgerReq.result, ts);
+    const delta = { subtitleBytes: 0, pageCount: 0, artifactBytes: 0, artifactCount: 0 };
+    const pages = tx.objectStore(SUBTITLE_IDB_STORE).openCursor();
+    pages.onsuccess = () => {
+      const cursor = pages.result;
+      if (!cursor) {
+        moveLegacyDrafts();
+        return;
+      }
+      const page = normalizePageHeader(cursor.value);
+      if (!page) return cursor.continue();
+      const prefixes = LOCAL_SUBTITLE_ORIGINS.map(kind => buildSubtitleTrackId(page.id, "raw", localSourcePrefix(kind)));
+      const ids = Object.keys(page.trackIndex).filter(id => prefixes.some(prefix => id.startsWith(prefix)));
+      if (!ids.length) return cursor.continue();
+      const userPage: SubtitlePageHeaderRecord = { ...page, trackIndex: {} };
+      let pending = ids.length;
+      for (const id of ids) {
+        const request = tracks.get(id);
+        request.onsuccess = () => {
+          const row = request.result;
+          if (isSubtitleTrackRowOfTier(row, "raw") && isLocalSubtitleOrigin(row.data.kind)) {
+            userTracks.put(row);
+            tracks.delete(id);
+            userPage.trackIndex[id] = row.estimatedBytes;
+            delete page.trackIndex[id];
+          }
+          if (--pending) return;
+          if (Object.keys(userPage.trackIndex).length) {
+            userPage.estimatedBytes = estimatePageHeaderBytes(userPage);
+            userPages.put(userPage);
+            delta.subtitleBytes -= page.estimatedBytes;
+            if (Object.keys(page.trackIndex).length) {
+              page.estimatedBytes = estimatePageHeaderBytes(page);
+              delta.subtitleBytes += page.estimatedBytes;
+              cursor.update(page);
+            } else {
+              delta.pageCount--;
+              cursor.delete();
+            }
+          }
+          cursor.continue();
+        };
+      }
+    };
+
+    function moveLegacyDrafts(): void {
+      const keys = artifacts.openKeyCursor();
+      keys.onsuccess = () => {
+        const cursor = keys.result;
+        if (!cursor) {
+          meta.put(applyLedgerDelta(ledger, delta, ts));
+          return;
+        }
+        if (!String(cursor.key).endsWith("_" + VIDEO_NOTE_DRAFT_SUFFIX)) return cursor.continue();
+        const request = artifacts.get(cursor.primaryKey);
+        request.onsuccess = () => {
+          const rec = normalizeAiArtifactRecord(request.result);
+          if (!rec || !isPlainObject(rec.payload) || rec.payload.kind !== "video-note-draft") return cursor.continue();
+          const draft = normalizeNoteDraftRecord({
+            ...rec.payload, draftKey: buildSubtitlePageId(rec.bvid, rec.cid), bvid: rec.bvid, cid: rec.cid
+          });
+          if (!draft) return cursor.continue();
+          const existing = drafts.get(draft.draftKey);
+          existing.onsuccess = () => {
+            if (!existing.result) drafts.put(draft);
+            artifacts.delete(cursor.primaryKey);
+            delta.artifactCount--;
+            delta.artifactBytes -= rec.estimatedBytes;
+            cursor.continue();
+          };
+        };
+      };
+    }
+  };
+}
 
 function migrateSchemaOnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion: number): void {
   const stores = new Map<string, IDBObjectStore>();
@@ -1073,6 +1187,7 @@ function migrateSchemaOnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion:
     return;
   }
   if (oldVersion >= 4) {
+    migrateUserAssets(tx, nowTs);
     return;
   }
 
@@ -1102,6 +1217,7 @@ function migrateSchemaOnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion:
         artifactCount,
         updatedAt: nowTs
       });
+      migrateUserAssets(tx, nowTs);
     }
   };
 
@@ -1186,7 +1302,7 @@ function migrateSchemaOnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion:
       if (!cursor) { db.deleteObjectStore(LEGACY_CONVERSATIONS_IDB_STORE); return; }
       const split = splitConversationRecord(cursor.value);
       if (split) {
-        convMetaStore.put(split.meta);
+        convMetaStore.put(measuredConversationMeta(split.meta, split.body));
         convMsgStore.put(split.body);
       }
       cursor.continue();
@@ -1216,7 +1332,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
   const initialMaxBytes = Math.max(1, Math.floor(options.maxBytes ?? DEFAULT_SUBTITLE_CACHE_MAX_BYTES));
   let currentMaxBytes = initialMaxBytes;
   const now = options.now ?? (() => Date.now());
-  const idbFactory = resolveIdbFactory(options);
+  const idbFactory = typeof __BILISCRIPT_TARGET__ === "undefined"
+    ? resolveIdbFactory(options)
+    : isWebPageOriginContext() ? null : globalThis.indexedDB;
   const dbName = options.dbName || SUBTITLE_IDB_NAME;
   const explicitKeepVideosMap: Partial<Record<AiArtifactFamily, number>> | null = options.aiArtifactKeepVideos
     ? { ...options.aiArtifactKeepVideos }
@@ -1240,6 +1358,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
   }
 
   function openDb(): Promise<IDBDatabase> {
+    if (!idbFactory) return Promise.reject(new Error("无法使用扩展本地数据库，请检查浏览器存储设置。"));
     if (dbPromise) return dbPromise;
     dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
       const req = idbFactory.open(dbName, SUBTITLE_IDB_VERSION);
@@ -1288,6 +1407,19 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       if (item !== null) out.push(item);
     });
     return out;
+  }
+
+  async function listPageHeadersInTx(tx: IDBTransaction): Promise<SubtitlePageHeaderRecord[]> {
+    const pages = new Map<string, SubtitlePageHeaderRecord>();
+    for (const name of PAGE_STORES) {
+      await walkCursor(tx.objectStore(name), undefined, ({ value }) => {
+        const header = normalizePageHeader(value);
+        if (!header) return;
+        const cached = pages.get(header.id);
+        pages.set(header.id, cached ? mergePageHeaders(cached, header) : header);
+      });
+    }
+    return Array.from(pages.values());
   }
 
   async function deletePageTracksInTx(tracksStore: IDBObjectStore, pageId: string): Promise<void> {
@@ -1525,7 +1657,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       const resolved = resolveChatImageRecord(rawImg as PutChatImageInput, defaultConvId, ts);
       if (!resolved) continue;
       const rec = resolved.record;
-      if (writeInterceptor) {
+      if (typeof __BILISCRIPT_TARGET__ === "undefined" && writeInterceptor) {
         const ctx = { op: "put-chat-image" as const, pageId: "", bvid: rec.bvid, cid: "", trackKey: rec.id, key: rec.id, conversationId: rec.conversationId };
         if (failedInlineById) {
           try {
@@ -1552,7 +1684,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         for (const rec of records) {
           const split = splitConversationRecord(rec);
           if (!split) continue;
-          metaStore.put(split.meta);
+          metaStore.put(measuredConversationMeta(split.meta, split.body));
           msgStore.put(split.body);
         }
       });
@@ -1603,7 +1735,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     ts: number
   ): Promise<{ evictedIds: string[]; evictedArtifactKeys: string[] }> {
     return withTx(
-      [SUBTITLE_IDB_STORE, SUBTITLE_TRACKS_IDB_STORE, AI_ARTIFACTS_IDB_STORE, STORE_META_IDB_STORE],
+      VIDEO_CACHE_STORES,
       "readwrite",
       async (tx) => {
         const pagesStore = tx.objectStore(SUBTITLE_IDB_STORE);
@@ -1708,27 +1840,32 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     buildNext: (
       existing: Extract<SubtitleTrackRow, { tier: T }> | null,
       ts: number
-    ) => Extract<SubtitleTrackRow, { tier: T }> | null
+    ) => Extract<SubtitleTrackRow, { tier: T }> | null,
+    edited?: boolean
   ): Promise<SubtitleStoreWriteResult> {
     return enqueue(async () => {
       const pageId = buildSubtitlePageId(ctx.bvid, ctx.cid);
       if (!pageId) return { ok: false, evictedIds: [], error: new Error("Invalid bvid or cid for subtitle store write") };
       try {
-        if (writeInterceptor) await writeInterceptor({ ...ctx, pageId });
+        if (typeof __BILISCRIPT_TARGET__ === "undefined" && writeInterceptor) await writeInterceptor({ ...ctx, pageId });
         const ts = now();
         const trackId = buildSubtitleTrackId(pageId, tier, trackKey);
         const mutation = await withTx(
-          [SUBTITLE_IDB_STORE, SUBTITLE_TRACKS_IDB_STORE, STORE_META_IDB_STORE],
+          [...PAGE_STORES, ...TRACK_STORES, STORE_META_IDB_STORE],
           "readwrite",
           async (tx) => {
             const pagesStore = tx.objectStore(SUBTITLE_IDB_STORE);
             const tracksStore = tx.objectStore(SUBTITLE_TRACKS_IDB_STORE);
             const metaStore = tx.objectStore(STORE_META_IDB_STORE);
-            const [rawHeader, rawTrack, prevLedger] = await Promise.all([
+            const userPages = tx.objectStore(USER_SUBTITLE_PAGES_IDB_STORE);
+            const userTracks = tx.objectStore(USER_SUBTITLE_TRACKS_IDB_STORE);
+            const [rawHeader, rawTrack, prevLedger, savedHeader] = await Promise.all([
               idbReq(pagesStore.get(pageId)),
               idbReq(tracksStore.get(trackId)),
-              readLedgerInTx(metaStore, ts)
+              readLedgerInTx(metaStore, ts),
+              idbReq(userPages.get(pageId))
             ]);
+            const saved = normalizePageHeader(savedHeader);
             const prevHeader = normalizePageHeader(rawHeader);
             const existed = Boolean(prevHeader);
             const prevPageBytes = prevHeader?.estimatedBytes ?? 0;
@@ -1757,27 +1894,56 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               return { changed: true, estimatedBytes: estBytes, needsEviction: false };
             }
 
-            if (hasStaleLocalSource(header, nextTrack)) {
+            if (hasStaleLocalSource(header, saved, nextTrack)) {
               return { changed: false, estimatedBytes: prevPageBytes, needsEviction: false };
             }
+            const kind = isSubtitleTrackRowOfTier(nextTrack, "raw") ? nextTrack.data.kind : undefined;
+            const local = isLocalSubtitleOrigin(kind);
+            const protect = local && (kind === "srt" || kind === "manual" || edited || !!saved?.trackIndex[trackId]);
             const staleTrackIds = replacedLocalRows(header, nextTrack);
+            const staleUserIds = saved ? replacedLocalRows(saved, nextTrack) : [];
+            if (protect && existingTrack) staleTrackIds.push(trackId);
             for (const id of staleTrackIds) delete header.trackIndex[id];
             nextTrack.estimatedBytes = estimateRecordBytes(nextTrack);
-            header.trackIndex[trackId] = nextTrack.estimatedBytes;
+            if (!protect) header.trackIndex[trackId] = nextTrack.estimatedBytes;
             header.updatedAt = ts;
             header.lastUsed = ts;
-            header.estimatedBytes = estimatePageHeaderBytes(header);
-            if (header.estimatedBytes > currentMaxBytes) {
+            const hasCache = Object.keys(header.trackIndex).length > 0;
+            header.estimatedBytes = hasCache ? estimatePageHeaderBytes(header) : 0;
+            if (!protect && header.estimatedBytes > currentMaxBytes) {
               throw new Error(`Subtitle page ${pageId} (${header.estimatedBytes} B) exceeds maxBytes (${currentMaxBytes} B)`);
+            }
+
+            if (protect || staleUserIds.length) {
+              const asset = saved ?? { ...header, trackIndex: {} };
+              for (const id of staleUserIds) {
+                userTracks.delete(id);
+                delete asset.trackIndex[id];
+              }
+              if (protect) {
+                asset.trackIndex[trackId] = nextTrack.estimatedBytes;
+                userTracks.put(nextTrack);
+              }
+              if (Object.keys(asset.trackIndex).length) {
+                asset.updatedAt = asset.lastUsed = ts;
+                asset.estimatedBytes = estimatePageHeaderBytes(asset);
+                userPages.put(asset);
+              } else {
+                userPages.delete(pageId);
+              }
+            }
+            if (protect && !staleTrackIds.length) {
+              return { changed: true, estimatedBytes: nextTrack.estimatedBytes, needsEviction: false };
             }
             const nextLedger = applyLedgerDelta(
               prevLedger,
-              { subtitleBytes: header.estimatedBytes - prevPageBytes, pageCount: existed ? 0 : 1 },
+              { subtitleBytes: header.estimatedBytes - prevPageBytes, pageCount: Number(hasCache) - Number(existed) },
               ts
             );
             for (const id of staleTrackIds) tracksStore.delete(id);
-            tracksStore.put(nextTrack);
-            pagesStore.put(header);
+            if (!protect) tracksStore.put(nextTrack);
+            if (hasCache) pagesStore.put(header);
+            else pagesStore.delete(pageId);
             metaStore.put(nextLedger);
             return {
               changed: true,
@@ -1902,15 +2068,17 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const resolved = resolveVideoStorageIdentity(bvid, cid, site);
         const pageId = buildSubtitlePageId(resolved.bvid, resolved.cid);
         if (!pageId) return null;
-        return withTx([SUBTITLE_IDB_STORE, SUBTITLE_TRACKS_IDB_STORE], "readonly", async (tx) => {
-          const header = normalizePageHeader(await idbReq(tx.objectStore(SUBTITLE_IDB_STORE).get(pageId)));
+        return withTx([...PAGE_STORES, ...TRACK_STORES], "readonly", async (tx) => {
+          const [cached, saved] = await Promise.all(PAGE_STORES.map(async name =>
+            normalizePageHeader(await idbReq(tx.objectStore(name).get(pageId)))
+          ));
+          const header = cached && saved ? mergePageHeaders(cached, saved) : cached ?? saved;
           if (!header) return null;
-          const tracks = await collectCursor(
-            tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).index(SUBTITLE_TRACKS_INDEX_PAGE_ID),
-            pageId,
-            (v) => (isSubtitleTrackRow(v) ? v : null)
-          );
-          return assemblePageRecord(header, tracks);
+          const tracks = await Promise.all(TRACK_STORES.map(name =>
+            collectCursor(tx.objectStore(name).index(SUBTITLE_TRACKS_INDEX_PAGE_ID), pageId,
+              (v) => isSubtitleTrackRow(v) ? v : null)
+          ));
+          return assemblePageRecord(header, tracks.flat());
         });
       }),
 
@@ -1919,7 +2087,18 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const pageId = buildSubtitlePageId(bvid, cid);
         if (!pageId || !trackId) return;
         const ts = now();
-        await withTx([SUBTITLE_IDB_STORE, STORE_META_IDB_STORE], "readwrite", async (tx) => {
+        await withTx([...PAGE_STORES, STORE_META_IDB_STORE], "readwrite", async (tx) => {
+          const userPages = tx.objectStore(USER_SUBTITLE_PAGES_IDB_STORE);
+          const saved = normalizePageHeader(await idbReq(userPages.get(pageId)));
+          if (saved) {
+            if (saved.preferredTrackId !== trackId) {
+              saved.preferredTrackId = trackId;
+              saved.lastUsed = ts;
+              saved.estimatedBytes = estimatePageHeaderBytes(saved);
+              userPages.put(saved);
+            }
+            return;
+          }
           const pages = tx.objectStore(SUBTITLE_IDB_STORE);
           const header = normalizePageHeader(await idbReq(pages.get(pageId)));
           if (!header || header.preferredTrackId === trackId) return;
@@ -1935,23 +2114,20 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         }, true);
       }),
 
-    listPageHeaders: () =>
-      enqueue(() =>
-        withTx([SUBTITLE_IDB_STORE], "readonly", (tx) =>
-          collectCursor(tx.objectStore(SUBTITLE_IDB_STORE), undefined, normalizePageHeader)
-        )
-      ),
+    listPageHeaders: () => enqueue(() => withTx(PAGE_STORES, "readonly", listPageHeadersInTx)),
 
     listPageRecords: () =>
       enqueue(() =>
-        withTx([SUBTITLE_IDB_STORE, SUBTITLE_TRACKS_IDB_STORE], "readonly", async (tx) => {
-          const headers = await collectCursor(tx.objectStore(SUBTITLE_IDB_STORE), undefined, normalizePageHeader);
+        withTx([...PAGE_STORES, ...TRACK_STORES], "readonly", async (tx) => {
+          const headers = await listPageHeadersInTx(tx);
           if (!headers.length) return [];
           const tracks = new Map<string, SubtitleTrackRow[]>();
           for (const header of headers) tracks.set(header.id, []);
-          await walkCursor(tx.objectStore(SUBTITLE_TRACKS_IDB_STORE), undefined, ({ value }) => {
-            if (isSubtitleTrackRow(value)) tracks.get(value.pageId)?.push(value);
-          });
+          for (const name of TRACK_STORES) {
+            await walkCursor(tx.objectStore(name), undefined, ({ value }) => {
+              if (isSubtitleTrackRow(value)) tracks.get(value.pageId)?.push(value);
+            });
+          }
           return headers.map((header) => assemblePageRecord(header, tracks.get(header.id) ?? []));
         })
       ),
@@ -1962,8 +2138,10 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const pageId = buildSubtitlePageId(resolved.bvid, resolved.cid);
         const key = String(trackKey || "").trim();
         if (!pageId || !key) return null;
-        const row = await withTx(SUBTITLE_TRACKS_IDB_STORE, "readonly", (tx) =>
-          idbReq(tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).get(buildSubtitleTrackId(pageId, "raw", key)))
+        const trackId = buildSubtitleTrackId(pageId, "raw", key);
+        const row = await withTx(TRACK_STORES, "readonly", async (tx) =>
+          await idbReq(tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).get(trackId)) ??
+          await idbReq(tx.objectStore(USER_SUBTITLE_TRACKS_IDB_STORE).get(trackId))
         );
         const items = isSubtitleTrackRowOfTier(row, "raw") ? row.data.items : undefined;
         if (!Array.isArray(items) || items.length === 0) return null;
@@ -1971,7 +2149,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         return items.map((item) => ({ ...item }));
       }),
 
-    async putRawTrack({ videoRef, bvid, cid, site, trackKey, lang, kind, items }) {
+    async putRawTrack({ videoRef, bvid, cid, site, trackKey, lang, kind, edited, items }) {
       const resolved = videoRef ? toVideoStorageIdentity(videoRef) : resolveVideoStorageIdentity(bvid, cid, site);
       const cleanTrackKey = String(trackKey || "").trim();
       const sanitized = sanitizeMonolingualItems(items);
@@ -1989,7 +2167,8 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           data: { trackKey: cleanTrackKey, ...(lang ? { lang } : {}), ...(kind ? { kind } : {}), items: sanitized, updatedAt: ts },
           estimatedBytes: 0,
           updatedAt: ts
-        })
+        }),
+        edited
       );
     },
 
@@ -2210,7 +2389,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           return { ok: false, evictedKeys: [], error: new Error("Invalid ai_artifact key, family, bvid or payload") };
         }
         try {
-          if (writeInterceptor) {
+          if (typeof __BILISCRIPT_TARGET__ === "undefined" && writeInterceptor) {
             await writeInterceptor({ op: "put-ai-artifact", pageId: buildSubtitlePageId(bvid, cid), bvid, cid, trackKey: cleanKey, family, key: cleanKey });
           }
           const ts = now();
@@ -2311,6 +2490,14 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         )
       ),
 
+    clearVideoCache: () =>
+      enqueue(() => withTx(VIDEO_CACHE_STORES, "readwrite", async (tx) => {
+        tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).clear();
+        tx.objectStore(SUBTITLE_IDB_STORE).clear();
+        tx.objectStore(AI_ARTIFACTS_IDB_STORE).clear();
+        tx.objectStore(STORE_META_IDB_STORE).put(createEmptyLedger(now()));
+      })),
+
     clearVideo: (bvid, cid, site) =>
       enqueue(async () => {
         const hasCid = cid !== undefined && cid !== null && String(cid).trim() !== "";
@@ -2320,7 +2507,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const cleanCid = hasCid ? resolved.cid : "";
         const ts = now();
         return withTx(
-          [SUBTITLE_IDB_STORE, SUBTITLE_TRACKS_IDB_STORE, AI_ARTIFACTS_IDB_STORE, STORE_META_IDB_STORE],
+          VIDEO_CACHE_STORES,
           "readwrite",
           async (tx) => {
             const pagesStore = tx.objectStore(SUBTITLE_IDB_STORE);
@@ -2398,7 +2585,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         }
         const rec = resolved.record;
         try {
-          if (writeInterceptor) {
+          if (typeof __BILISCRIPT_TARGET__ === "undefined" && writeInterceptor) {
             await writeInterceptor({ op: "put-chat-image", pageId: "", bvid: rec.bvid, cid: "", trackKey: rec.id, key: rec.id, conversationId: rec.conversationId });
           }
           await withTx(IMG_META_STORES, "readwrite", (tx) =>
@@ -2474,6 +2661,25 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       }),
 
     listAllChatImages: () => enqueue(() => listHydratedChatImages()),
+
+    getConversationBytes: () =>
+      enqueue(() => withTx(CONV_STORES, "readwrite", async (tx) => {
+        const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
+        const messages = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
+        const cursor = createCursorStepper<ConversationMetaRecord & { historyBytes?: number }>(metaStore);
+        let total = 0;
+        for (let meta = await cursor.peek(); meta; meta = await cursor.peek()) {
+          if (isFiniteNumber(meta.historyBytes)) {
+            total += meta.historyBytes;
+          } else {
+            const measured = measuredConversationMeta(meta, await idbReq(messages.get(meta.id)));
+            metaStore.put(measured);
+            total += measured.historyBytes;
+          }
+          cursor.advance();
+        }
+        return total;
+      })),
 
     getChatAttachmentsUsage: () =>
       enqueue(async () => {
@@ -2649,7 +2855,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             }
 
             await Promise.all([
-              idbReq(metaStore.put(split.meta)),
+              idbReq(metaStore.put(measuredConversationMeta(split.meta, split.body))),
               idbReq(msgStore.put(split.body))
             ]);
 
@@ -2702,7 +2908,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           }
           const split = splitConversationRecord(nextEntry);
           if (!split) return { summary: null };
-          metaStore.put(split.meta);
+          metaStore.put(measuredConversationMeta(split.meta, split.body));
           msgStore.put(split.body);
           return { summary: cloneValue(split.meta) };
         });
@@ -2716,7 +2922,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         if (!cleanId || !nextAnchor || typeof nextAnchor !== "object" || !Number.isInteger(covered) || covered <= 0) {
           return { updated: false };
         }
-        return withTx(CONVERSATION_MESSAGES_IDB_STORE, "readwrite", async (tx) => {
+        return withTx(CONV_STORES, "readwrite", async (tx) => {
           const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
           const rawBody: unknown = await idbReq(msgStore.get(cleanId));
           const bodyRaw = normalizeConversationMessagesRecord(rawBody);
@@ -2748,6 +2954,10 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           }
           const patched = cloneValue(nextAnchor);
           bodyRaw.summaryAnchor = patched;
+          const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
+          const meta = normalizeConversationMetaRecord(await idbReq(metaStore.get(cleanId)));
+          if (!meta) return fail();
+          metaStore.put(measuredConversationMeta(meta, bodyRaw));
           msgStore.put(bodyRaw);
           return { updated: true, summaryAnchor: cloneValue(patched) };
         });
@@ -2811,7 +3021,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               const existingMetaRaw: unknown = await idbReq(metaStore.get(split.meta.id));
               const existingMeta = normalizeConversationMetaRecord(existingMetaRaw);
               if (!existingMeta || split.meta.updatedAt > (Number(existingMeta.updatedAt) || 0)) {
-                metaStore.put(split.meta);
+                metaStore.put(measuredConversationMeta(split.meta, split.body));
                 msgStore.put(split.body);
                 importedCount += 1;
               }
@@ -2944,6 +3154,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       }),
 
     clearAll: () => {
+      if (typeof __BILISCRIPT_TARGET__ !== "undefined") throw new Error("仅测试环境可重置数据库");
       writeInterceptor = null;
       currentMaxBytes = initialMaxBytes;
       return enqueue(async () => {

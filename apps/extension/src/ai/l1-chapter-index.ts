@@ -202,7 +202,8 @@ export function createL1IndexCacheStore(
 
 const defaultL1Store = createL1IndexCacheStore();
 registerVideoCacheClearHook((bvid, cid) => {
-  defaultL1Store.clearMemoryByVideo(bvid, cid);
+  if (bvid) defaultL1Store.clearMemoryByVideo(bvid, cid);
+  else defaultL1Store.clearMemory();
 });
 registerSubtitleStoreResetHookForTests(() => {
   defaultL1Store.clearMemory();

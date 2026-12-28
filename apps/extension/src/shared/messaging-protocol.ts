@@ -684,6 +684,7 @@ export type SubtitleCacheRequestPayloadMap = {
     trackKey: string;
     lang?: string;
     kind?: SubtitleTrackStorageKind;
+    edited?: boolean;
     items: readonly SubtitleBodyItem[];
   };
   "get-segmented": { bvid: string; cid: string; trackKey: string; segmentationSig: string };
@@ -736,6 +737,8 @@ export type SubtitleCacheRequestPayloadMap = {
   "delete-chat-images-by-conversations": { conversationIds: string[] };
   "prune-chat-images": { validConversationIds: string[]; keepImageIds?: string[] };
   "clear-chat-images": Record<never, never>;
+  "get-conversation-bytes": Record<never, never>;
+  "clear-video-cache": Record<never, never>;
   "get-chat-attachments-usage": Record<never, never>;
   "get-video-cache-usage": Record<never, never>;
   "set-video-cache-limit": { maxBytes: number };
@@ -826,6 +829,8 @@ export type SubtitleCacheResponsePayloadMap = {
   "delete-chat-images-by-conversations": { removedIds: string[] };
   "prune-chat-images": { removedIds: string[] };
   "clear-chat-images": { removedIds: string[] };
+  "get-conversation-bytes": { bytes: number };
+  "clear-video-cache": Record<never, never>;
   "get-chat-attachments-usage": { usage: ChatAttachmentsUsage };
   "get-video-cache-usage": { usage: VideoCacheUsage };
   "set-video-cache-limit": { evictedPageIds: string[]; evictedKeys: string[]; usage: VideoCacheUsage };

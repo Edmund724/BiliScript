@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
-import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
+import { createFakeIdbEnvironment, type FakeIdbStoreState } from "../helpers/fake-idb.js";
 import {
   AI_ARTIFACTS_IDB_STORE,
   AI_ARTIFACTS_INDEX_BVID,
@@ -25,6 +25,8 @@ import {
   SUBTITLE_IDB_VERSION,
   SUBTITLE_TRACKS_IDB_STORE,
   SUBTITLE_TRACKS_INDEX_PAGE_ID,
+  USER_SUBTITLE_TRACKS_IDB_STORE,
+  estimateJsonBytes,
   VIDEO_CACHE_LEDGER_META_KEY,
   buildSubtitlePageId,
   buildSubtitleTrackId,
@@ -88,7 +90,7 @@ afterEach(() => {
 
 describe("IndexedDB v3 -> v4 全域原子升级与数据无损迁移", () => {
   it("无损拆写 chat 与 live-text-tool 会话、拆出 subtitle_tracks、Base64 附图转原生 Blob 并精确初始化 ledger", async () => {
-    expect(SUBTITLE_IDB_VERSION).toBe(5);
+    expect(SUBTITLE_IDB_VERSION).toBe(6);
     const { factory, databases } = createFakeIdbEnvironment();
     const dbName = "biliscript-v3-to-v4-test";
 
@@ -269,7 +271,7 @@ describe("IndexedDB v3 -> v4 全域原子升级与数据无损迁移", () => {
     const usage = await store.getVideoCacheUsage();
     const dbState = databases.get(dbName)!;
 
-    expect(dbState.version).toBe(5);
+    expect(dbState.version).toBe(SUBTITLE_IDB_VERSION);
     expect(dbState.stores.has("conversations")).toBe(false);
     expect(dbState.stores.has(CONVERSATION_META_IDB_STORE)).toBe(true);
     expect(dbState.stores.has(CONVERSATION_MESSAGES_IDB_STORE)).toBe(true);
@@ -364,6 +366,99 @@ describe("IndexedDB v3 -> v4 全域原子升级与数据无损迁移", () => {
     expect(ledger.pageCount).toBe(1);
     expect(ledger.artifactCount).toBe(1);
     expect(usage.totalBytes).toBe(ledger.totalBytes);
+  });
+});
+
+describe("用户字幕与视频缓存分表", () => {
+  const video = { bvid: "BV1keep", cid: "100" };
+  const items = [{ from: 0, to: 1, content: "保存的字幕" }];
+
+  it("v5 混合轨升级，在首次打开前清空缓存也保留旧画面、融合、导入和校对轨", async () => {
+    const { factory, databases } = createFakeIdbEnvironment();
+    const dbName = "v5-mixed";
+    const id = buildSubtitlePageId(video.bvid, video.cid);
+    const rows = ["srt", "manual", "ocr", "fusion", "manual-cc"].map(kind => {
+      const key = "id_" + kind + "-v1";
+      const trackId = buildSubtitleTrackId(id, "raw", key);
+      return { trackId, pageId: id, tier: "raw", key, estimatedBytes: 200, updatedAt: 1,
+        data: { kind, trackKey: key, updatedAt: 1, items } };
+    });
+    const header = {
+      id, ...video, preferredTrackId: "ocr-v1", createdAt: 1, updatedAt: 1, lastUsed: 1, estimatedBytes: 1200,
+      trackIndex: Object.fromEntries(rows.map(row => [row.trackId, row.estimatedBytes]))
+    };
+    const ledger = {
+      key: VIDEO_CACHE_LEDGER_META_KEY, pageCount: 1, subtitleBytes: 1200, totalBytes: 1200,
+      artifactBytes: 0, artifactCount: 0, updatedAt: 1
+    };
+    const meta = { id: "old", kind: "chat", updatedAt: 1, title: "旧对话" };
+    const body = { id: "old", kind: "chat", updatedAt: 1, messages: [{ role: "user", content: "你好" }] };
+    databases.set(dbName, {
+      version: 5,
+      stores: new Map<string, FakeIdbStoreState>([
+        [SUBTITLE_IDB_STORE, { keyPath: "id", indexes: new Map(), records: new Map([[id, header]]) }],
+        [SUBTITLE_TRACKS_IDB_STORE, {
+          keyPath: "trackId", indexes: new Map(), records: new Map(rows.map(row => [row.trackId, row]))
+        }],
+        [STORE_META_IDB_STORE, { keyPath: "key", indexes: new Map(), records: new Map([[ledger.key, ledger]]) }],
+        [CONVERSATION_META_IDB_STORE, { keyPath: "id", indexes: new Map(), records: new Map([[meta.id, meta]]) }],
+        [CONVERSATION_MESSAGES_IDB_STORE, { keyPath: "id", indexes: new Map(), records: new Map([[body.id, body]]) }]
+      ])
+    });
+    const store = createSubtitleIdbStore({ indexedDB: factory, dbName });
+    const usage = await store.getVideoCacheUsage();
+    expect(usage.subtitleBytes).toBeGreaterThan(0);
+    expect(usage.subtitleBytes).toBeLessThan(1200);
+    await store.clearVideoCache();
+
+    const reopened = createSubtitleIdbStore({ indexedDB: factory, dbName });
+    const page = await reopened.getPageRecord(video.bvid, video.cid);
+    expect(page?.preferredTrackId).toBe("ocr-v1");
+    expect(Object.keys(page!.rawTracks).sort()).toEqual(["id_fusion-v1", "id_manual-v1", "id_ocr-v1", "id_srt-v1"]);
+    expect((await reopened.getVideoCacheUsage()).totalBytes).toBe(0);
+    expect(await reopened.getConversationBytes()).toBe(estimateJsonBytes(meta) + estimateJsonBytes(body));
+    await reopened.deleteConversationAtomic(["old"]);
+    expect(await reopened.getConversationBytes()).toBe(0);
+  });
+
+  it("手动清空和自动淘汰只移除未校对轨与派生数据，替换 SRT 后旧版本不会复现", async () => {
+    const { factory, databases } = createFakeIdbEnvironment();
+    const dbName = "mixed-eviction";
+    const store = createSubtitleIdbStore({ indexedDB: factory, dbName });
+    await store.putRawTrack({ ...video, trackKey: "id_srt-first", kind: "srt", items });
+    await store.putRawTrack({ ...video, trackKey: "id_manual-en-1", kind: "manual", items });
+    await store.rememberTrack(video.bvid, video.cid, "srt-first");
+    expect((await store.getVideoCacheUsage()).totalBytes).toBe(0);
+    await store.upsertTranslatedTrack({
+      ...video, sourceTrackKey: "id_srt-first", targetLang: "en", translationSig: "tr",
+      items: [{ from: 0, to: 1, content: "translation" }]
+    });
+    expect((await store.getVideoCacheUsage()).totalBytes).toBeGreaterThan(0);
+    await store.putRawTrack({ ...video, trackKey: "id_srt-next", kind: "srt", items });
+    expect((await store.getVideoCacheUsage()).totalBytes).toBe(0);
+    await store.putRawTrack({ ...video, trackKey: "id_ocr-auto", kind: "ocr", items });
+    await store.putRawTrack({ ...video, trackKey: "id_fusion-auto", kind: "fusion", items });
+    await store.clearVideoCache();
+    const page = await store.getPageRecord(video.bvid, video.cid);
+    expect(Object.keys(page!.rawTracks).sort()).toEqual(["id_manual-en-1", "id_srt-next"]);
+    expect(page?.preferredTrackId).toBe("srt-next");
+
+    await store.putRawTrack({ ...video, trackKey: "id_ocr-auto", kind: "ocr", items });
+    await store.putRawTrack({ ...video, trackKey: "id_ocr-edit", kind: "ocr", edited: true, items });
+    await store.putRawTrack({ ...video, trackKey: "id_fusion-edit", kind: "fusion", edited: true, items });
+    await store.putRawTrack({ ...video, trackKey: "id_cc", kind: "manual-cc", items });
+    expect(await store.listPageHeaders()).toHaveLength(1);
+    expect(await store.listPageRecords()).toHaveLength(1);
+    const trimmed = await store.setVideoCacheMaxBytes(1);
+    expect(trimmed.evictedPageIds).toEqual(["BV1keep:100"]);
+    expect(trimmed.usage.totalBytes).toBe(0);
+    expect(await store.getRawTrack(video.bvid, video.cid, "id_ocr-edit")).toEqual(items);
+    expect(await store.getRawTrack(video.bvid, video.cid, "id_cc")).toBeNull();
+    await store.clearVideo(video.bvid);
+    const saved = await store.getPageRecord(video.bvid, video.cid);
+    expect(Object.keys(saved!.rawTracks).sort()).toEqual(["id_fusion-edit", "id_manual-en-1", "id_ocr-edit", "id_srt-next"]);
+    expect(databases.get(dbName)?.stores.get(USER_SUBTITLE_TRACKS_IDB_STORE)?.records.size).toBe(4);
+    expect((await store.putRawTrack({ ...video, trackKey: "id_srt-last", kind: "srt", items })).ok).toBe(true);
   });
 });
 

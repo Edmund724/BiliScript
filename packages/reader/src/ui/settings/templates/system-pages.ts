@@ -332,6 +332,16 @@ ${shortcuts}
             </select>
           </div>
 
+          <div class="biliscript-set-row" data-setting-key="storage.conversationUsage">
+            <span class="biliscript-set-label">会话历史</span>
+            <span id="${ids.conversationUsage}" class="biliscript-entry-summary-text">计算中…</span>
+          </div>
+          <div class="biliscript-set-row" data-setting-key="storage.chatAttachmentsUsage">
+            <span class="biliscript-set-label">会话附件</span>
+            <span id="${ids.chatAttachmentsUsage}" class="biliscript-entry-summary-text">计算中…</span>
+          </div>
+        </div>
+        <div class="biliscript-set-card">
           <div class="biliscript-set-row" data-setting-key="storage.cacheMax">
             <label class="biliscript-set-label" for="${ids.videoCacheMaxMb}">视频缓存上限</label>
             <select id="${ids.videoCacheMaxMb}" class="biliscript-set-select">
@@ -345,6 +355,10 @@ ${shortcuts}
             <span class="biliscript-set-label">已用视频缓存</span>
             <span id="${ids.videoCacheUsage}" class="biliscript-entry-summary-text">计算中…</span>
           </div>
+          <button id="${ids.clearVideoCacheBtn}" type="button" class="biliscript-set-row biliscript-action-entry-row" data-setting-key="storage.clearCache">
+            <span class="biliscript-set-label">清空视频缓存</span>
+            <span class="biliscript-entry-summary">${renderUiIcon("trash", { size: 16 })}</span>
+          </button>
         </div>
       </section>
 

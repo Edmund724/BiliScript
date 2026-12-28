@@ -901,6 +901,20 @@
       }
     },
     {
+      "id": "storage.conversationUsage",
+      "title": "会话历史",
+      "aliases": ["会话占用", "聊天记录大小"],
+      "path": ["快捷键与数据", "聊天记录与视频缓存"],
+      "platforms": { "extension": { "view": "system" } }
+    },
+    {
+      "id": "storage.chatAttachmentsUsage",
+      "title": "会话附件",
+      "aliases": ["附件占用", "聊天图片", "文本附件"],
+      "path": ["快捷键与数据", "聊天记录与视频缓存"],
+      "platforms": { "extension": { "view": "system" } }
+    },
+    {
       "id": "storage.cacheMax",
       "title": "视频缓存上限",
       "aliases": ["缓存", "缓存上限", "视频缓存", "存储上限"],
@@ -914,9 +928,10 @@
       "id": "storage.clearCache",
       "title": "清空视频缓存",
       "aliases": ["清理缓存", "清除缓存", "缓存清理"],
-      "path": ["存储与备份", "存储与缓存"],
+      "path": ["快捷键与数据", "聊天记录与视频缓存"],
       "platforms": {
-        "android": { "section": "storage" }
+        "extension": { "view": "system" },
+        "android": { "section": "storage", "path": ["存储与备份", "存储与缓存"] }
       }
     },
     {

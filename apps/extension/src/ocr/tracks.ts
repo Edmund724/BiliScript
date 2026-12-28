@@ -104,6 +104,7 @@ export async function saveLocalTrack(args: {
   body: SubtitleBodyItem[];
   select: boolean;
   remember: boolean;
+  edited?: boolean;
   sourceKey?: string;
   lang?: string;
 }): Promise<void> {
@@ -142,6 +143,7 @@ export async function saveLocalTrack(args: {
     trackKey: buildSubtitleSourceKey(track.id, "", track.lan),
     lang: track.lan,
     kind: origin,
+    ...(args.edited ? { edited: true } : {}),
     items: body
   });
   if (!result.ok) throw new Error("本地字幕保存失败，请检查本机存储空间后重试。", { cause: result.error });

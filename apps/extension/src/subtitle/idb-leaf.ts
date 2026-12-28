@@ -29,12 +29,14 @@ import {
 import type { PersistedTextAttachmentEntry } from "@biliscript/core/shared/text-attachments";
 
 export const SUBTITLE_IDB_NAME = "biliscript-subtitle-store";
-export const SUBTITLE_IDB_VERSION = 5;
+export const SUBTITLE_IDB_VERSION = 6;
 
 export const SUBTITLE_IDB_STORE = "subtitle_pages";
 export const SUBTITLE_IDB_LAST_USED_INDEX = "by_lastUsed";
 export const SUBTITLE_IDB_BVID_INDEX = "by_bvid";
 
+export const USER_SUBTITLE_PAGES_IDB_STORE = "user_subtitle_pages";
+export const USER_SUBTITLE_TRACKS_IDB_STORE = "user_subtitle_tracks";
 export const SUBTITLE_TRACKS_IDB_STORE = "subtitle_tracks";
 export const SUBTITLE_TRACKS_INDEX_PAGE_ID = "by_pageId";
 
@@ -55,6 +57,7 @@ export const CONVERSATION_MESSAGES_IDB_STORE = "conversation_messages";
 export const NOTE_HIGHLIGHTS_IDB_STORE = "note_highlights";
 export const NOTE_HIGHLIGHTS_INDEX_UPDATED_AT = "by_updatedAt";
 
+export const VIDEO_NOTE_DRAFT_SUFFIX = "note_draft_v1";
 export const NOTE_DRAFTS_IDB_STORE = "note_drafts";
 export const NOTE_DRAFTS_INDEX_UPDATED_AT = "by_updatedAt";
 export const NOTE_DRAFTS_INDEX_BVID = "by_bvid";
@@ -361,6 +364,7 @@ export interface PutRawTrackInput {
   trackKey: string;
   lang?: string;
   kind?: SubtitleTrackStorageKind;
+  edited?: boolean;
   items: readonly SubtitleBodyItem[];
 }
 
@@ -713,6 +717,8 @@ export interface SubtitleIdbStore {
   clearAllChatImages(): Promise<string[]>;
   listChatImagesByConversationId(conversationId: string): Promise<ChatImageRecord[]>;
   listAllChatImages(): Promise<ChatImageRecord[]>;
+  getConversationBytes(): Promise<number>;
+  clearVideoCache(): Promise<void>;
   getChatAttachmentsUsage(): Promise<ChatAttachmentsUsage>;
 
   getVideoCacheUsage(): Promise<VideoCacheUsage>;
