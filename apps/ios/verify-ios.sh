@@ -15,6 +15,9 @@ sh gradlew :prepareSample :linkDebugFrameworkIosArm64
 mkdir -p build/reports
 report=$(mktemp -d "$PWD/build/reports/ios.XXXXXX")
 echo "测试报告目录 $report"
+xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 iosApp/TransferEnvelope.swift \
+    src/iosTest/swift/TransferEnvelopeSmoke.swift -o "$report/transfer-smoke"
+"$report/transfer-smoke" | tee "$report/transfer-smoke.log"
 xcrun simctl list -j > "$report/devices-before.json"
 read -r phone tablet runtime < <(python3 - "$report/devices-before.json" <<'PY'
 from pathlib import Path
@@ -146,6 +149,13 @@ assets = [Path("sample") / name for name in (
 expected = [(path, path) for path in assets] + [(font, font.relative_to("build")) for font in fonts]
 for product in (app, app / "PlugIns/BiliScriptShare.appex"):
     metadata = plistlib.loads((product / "Info.plist").read_bytes())
+    if product == app:
+        if not metadata.get("NSMicrophoneUsageDescription") or not metadata.get("BiliAccountGroup"):
+            sys.exit("主应用缺失语音权限说明或账号访问组。")
+        if metadata["BiliAccountGroup"] == metadata.get("ModelGroup"):
+            sys.exit("主应用账号访问组不能与模型访问组共用。")
+    elif "NSMicrophoneUsageDescription" in metadata or "BiliAccountGroup" in metadata:
+        sys.exit("分享扩展不应声明主应用的录音和账号能力。")
     if not {1, 2} <= set(metadata.get("UIDeviceFamily", [])):
         sys.exit(f"{product.name} 未同时支持 iPhone 和 iPad，请检查构建目标。")
     for source, relative in expected:
