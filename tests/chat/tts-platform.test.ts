@@ -391,6 +391,7 @@ describe("语音平台授权边界", () => {
   it("桌面扩展支持 OmniVoice 本地回环预设免密朗读并默认规范数字，拒绝非回环 HTTP", async () => {
     setup();
     const omniPreset = TTS_PRESETS.find(p => p.id === "openai-omnivoice")!;
+    expect(omniPreset.normalizeNumbers).toBe(true);
     const omni: TtsProvider = {
       id: "local-omni",
       kind: omniPreset.kind,
@@ -398,7 +399,7 @@ describe("语音平台授权边界", () => {
       baseUrl: omniPreset.baseUrl,
       model: omniPreset.model,
       voice: omniPreset.voice,
-      normalizeNumbers: omniPreset.normalizeNumbers
+      normalizeNumbers: true
     };
     await expect(updateTtsSettings({
       action: "save",
