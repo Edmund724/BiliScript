@@ -82,7 +82,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     ]);
     expect(rootView.querySelectorAll(".biliscript-entry-row")).toHaveLength(9);
     const rootRows = Array.from(rootView.querySelectorAll<HTMLElement>(".biliscript-root-entry-row"));
-    expect(rootRows).toHaveLength(11);
+    expect(rootRows).toHaveLength(12);
     expect(rootRows.every((row) => row.querySelector(".biliscript-entry-icon svg") !== null)).toBe(true);
     expect(rootRows.every((row) => (row.querySelector(".biliscript-entry-subtitle")?.textContent?.trim().length ?? 0) > 0)).toBe(true);
     const allRootLabels = rootRows.map((row) => row.querySelector(".biliscript-set-label")?.textContent?.trim());
@@ -97,6 +97,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
       "快捷键与数据",
       "发送密钥到手机",
       "新手引导",
+      "帮助与反馈",
       "关于 BiliScript"
     ]);
     expect(rootView.querySelectorAll(".biliscript-entry-summary-text")).toHaveLength(4);

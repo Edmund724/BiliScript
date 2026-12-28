@@ -137,7 +137,8 @@ async function tryModel(input: ChatCompletionInput, expanded: boolean, onActivit
 export function createTurnCompletion(
   primary: AiProvider,
   notify: ((message: string) => void) | undefined,
-  onActivity?: () => void
+  onActivity?: () => void,
+  onRetry?: (error: unknown) => void
 ): typeof chatCompletion {
   const attempted = new Set<string>();
   let active: ResolvedAiProvider | undefined;
@@ -164,7 +165,8 @@ export function createTurnCompletion(
       const cooldown = expanded ? state.cooldowns[key] : undefined;
       let cause: unknown;
       let reason: string;
-      if (cooldown && cooldown.cooldownUntil > Date.now()) {
+      const coolingDown = cooldown && cooldown.cooldownUntil > Date.now();
+      if (coolingDown) {
         reason = `模型冷却中（${failureLabel(cooldown.failure)}）`;
         cause = new Error(`${reason}，暂无可用备用模型，请稍后重试`);
       } else {
@@ -197,6 +199,7 @@ export function createTurnCompletion(
         if (!next) continue;
         if (input.signal?.aborted) throw makeAbortedError();
         if (current !== active) break;
+        if (!coolingDown) onRetry?.(cause);
         active = { ...next, ...(input.provider.sessionId ? { sessionId: input.provider.sessionId } : {}) };
         notify?.(`${reason}，已切换至 ${next.name || "备用平台"} / ${next.model}`);
         break;

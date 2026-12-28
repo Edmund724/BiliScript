@@ -2,7 +2,7 @@ import { receiverFingerprint } from "../credential-transfer/protocol.js";
 import { encryptSelected, listTransferRows, type TransferRow } from "../credential-transfer/providers.js";
 import { drawTransferQr } from "../credential-transfer/qr.js";
 import { CREDENTIAL_TRANSFER_PATH } from "../shared/messaging-protocol.js";
-import { syncPermissionGrantAppearance } from "./permission-grant.js";
+import { syncPageAppearance } from "./page-appearance.js";
 
 const groups = {
   ai: "AI 模型",
@@ -49,7 +49,7 @@ function renderRows(rows: TransferRow[]) {
 }
 
 async function mount() {
-  syncPermissionGrantAppearance();
+  syncPageAppearance();
   const groupsContainer = element("#groups");
   const status = element("#status");
   const count = element("#count");

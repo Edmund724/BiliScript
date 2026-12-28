@@ -1,5 +1,4 @@
 import { bindOverlayScrollbars } from "@biliscript/reader/ui/overlay-scrollbar";
-import type { Settings } from "@biliscript/core/settings/defaults";
 import {
   ALL_URLS_MATCH_PATTERN,
   formatOptionalPermissionRequestError,
@@ -15,13 +14,7 @@ import {
   type PermissionGrantParams
 } from "../core/host-permissions.js";
 import { isHtmlButton } from "@biliscript/reader/shared/cross-doc";
-import {
-  normalizeReaderPalette,
-  normalizeReaderTheme,
-  resolveEffectiveTheme,
-  resolveReaderThemeMode,
-  writeThemeSnapshot
-} from "../shared/host-theme.js";
+import { syncPageAppearance } from "./page-appearance.js";
 import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
 
 export { parsePermissionGrantParams, PERMISSION_GRANT_KEEPALIVE_PORT_NAME, type PermissionGrantParams };
@@ -31,67 +24,6 @@ export const PERMISSION_GRANT_WAITING_STATUS_TEXT = "请在浏览器弹出的权
 export const PERMISSION_GRANT_RETRY_BUTTON_TEXT = "重试授权";
 export const PERMISSION_GRANT_INVALID_PARAMS_TEXT = "授权参数无效或已失效，请关闭此窗口后重试。";
 const PERMISSION_GRANT_KEEPALIVE_INTERVAL_MS = 18_000;
-
-function applyAppearance(settings: Partial<Settings>, doc: Document = document): void {
-  const root = doc.documentElement;
-  root.setAttribute("data-biliscript-onboarding", "1");
-  const mode = resolveReaderThemeMode(settings);
-  const theme = resolveEffectiveTheme(mode, doc);
-  const palette = normalizeReaderPalette(settings.readerPalette);
-  root.setAttribute("data-theme", theme);
-  root.setAttribute("data-palette", palette);
-  const schemeMeta = doc.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-  if (schemeMeta) {
-    schemeMeta.setAttribute("content", mode === "dark" || mode === "light" ? mode : "light dark");
-  }
-  writeThemeSnapshot({ mode, palette, resolved: theme });
-}
-
-async function readStoredAppearance(): Promise<Partial<Settings>> {
-  const syncStorage = globalThis.chrome?.storage?.sync;
-  if (typeof syncStorage?.get === "function") {
-    try {
-      const stored = await syncStorage.get(["readerTheme", "readerThemeUserSet", "readerPalette"]);
-      if (stored && typeof stored === "object") {
-        return {
-          ...(stored.readerTheme !== undefined ? { readerTheme: normalizeReaderTheme(stored.readerTheme) } : {}),
-          ...(typeof stored.readerThemeUserSet === "boolean"
-            ? { readerThemeUserSet: stored.readerThemeUserSet }
-            : {}),
-          ...(stored.readerPalette !== undefined
-            ? { readerPalette: normalizeReaderPalette(stored.readerPalette) }
-            : {})
-        };
-      }
-    } catch {
-    }
-  }
-  return {};
-}
-
-export function syncPermissionGrantAppearance(doc: Document = document): void {
-  let latestSettings: Partial<Settings> = {};
-  let loaded = false;
-
-  const media = typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? window.matchMedia("(prefers-color-scheme: dark)")
-    : null;
-  media?.addEventListener?.("change", () => {
-    if (!loaded) {
-      return;
-    }
-    const mode = resolveReaderThemeMode(latestSettings);
-    if (mode === "bilibili" || mode === "system") {
-      applyAppearance(latestSettings, doc);
-    }
-  });
-
-  void readStoredAppearance().then((stored) => {
-    loaded = true;
-    latestSettings = stored;
-    applyAppearance(latestSettings, doc);
-  });
-}
 
 function openPermissionGrantKeepalivePort(): { disconnect: () => void } | null {
   const connect = globalThis.chrome?.runtime?.connect;
@@ -212,7 +144,7 @@ function bindMicrophoneGrant(allow: HTMLButtonElement, cancel: HTMLButtonElement
 }
 
 export function initPermissionGrantPage(search = globalThis.location?.search ?? ""): void {
-  syncPermissionGrantAppearance(document);
+  syncPageAppearance(document);
 
   const titleEl = document.getElementById("permissionGrantTitle");
   const reasonEl = document.querySelector(".grant-reason");

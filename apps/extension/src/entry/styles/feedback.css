@@ -1,0 +1,107 @@
+body {
+  background: var(--biliscript-reader-surface);
+  color: var(--biliscript-reader-text);
+  font: var(--biliscript-font-size-base)/1.55 var(--biliscript-reader-font-sans);
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--bs-gap-group);
+  max-width: 720px;
+  margin-inline: auto;
+  padding: var(--bs-gap-section) var(--bs-gutter);
+  overflow-wrap: anywhere;
+}
+
+header, .row, footer, label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--bs-gap-related);
+}
+
+header a {
+  margin-inline-start: auto;
+}
+
+#log-title {
+  margin-inline: 0 auto;
+}
+
+h2, p, pre {
+  margin: 0;
+}
+
+h2 {
+  font-size: var(--biliscript-font-size-base);
+  font-weight: 600;
+}
+
+input {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+}
+
+a, .link, summary {
+  color: var(--biliscript-reader-time-color, var(--biliscript-reader-accent));
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+a, .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+.link {
+  border: 0;
+  background: none;
+  padding: 0 var(--bs-gap-detail);
+}
+
+label:has(input:enabled) { cursor: pointer; }
+:is(.link:enabled, a, summary):hover { text-decoration: underline; }
+:is(a, button, input, summary, pre):focus-visible {
+  outline: 2px solid var(--biliscript-reader-accent);
+  outline-offset: 2px;
+}
+
+summary {
+  width: fit-content;
+  padding-block: var(--bs-gap-detail);
+}
+
+pre {
+  font: var(--biliscript-font-size-sm)/1.65 var(--biliscript-reader-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-inline-start: 2px solid var(--biliscript-reader-border);
+  padding-inline-start: var(--bs-gap-item);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+#usage { font-variant-numeric: tabular-nums; }
+#status:empty { display: none; }
+.danger, #status[role="alert"] { color: var(--biliscript-reader-danger); }
+.link:disabled { color: var(--btn-disabled-text); cursor: not-allowed; }
+#confirm .row { margin-block-start: var(--bs-gap-related); }
+#confirm-change { font-weight: 600; }
+
+@media (pointer: coarse) {
+  a, .link, .grant-btn, summary, label { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grant-btn:active:not(:disabled) { transform: none; }
+}
+
+@media (forced-colors: active) {
+  :is(a, button, input, summary, pre):focus-visible { outline-color: Highlight; }
+  .link, summary { color: LinkText; }
+  .link:disabled { color: GrayText; }
+}

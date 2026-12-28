@@ -53,6 +53,7 @@ import {
   type ManageVideoNotesExecutionResult
 } from "../ai/manage-video-notes-tool.js";
 import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
+import { trackDiagnostic } from "../shared/diagnostics.js";
 import { createBrowserTools, isBrowserScope } from "../browser/tools.js";
 import { isChatMcpSelectionPayload } from "../chat/mcp-prefs.js";
 import type {
@@ -1195,12 +1196,14 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
       }
     }
 
+    const diagnostic = trackDiagnostic("chat");
     const isNativeVideoRequested = Boolean(msg.nativeVideo?.enabled && msg.nativeVideo.videoUrl);
     const hasLinkedVideo = Boolean(msg.biliVideos?.length);
     let settledContextKey = String(msg.contextKey || "");
     if (!isNativeVideoRequested && msg.context?.isVideoContext !== false) {
       const settled = deps.subtitleSlot.settle(msg);
       if (!settled.ok && !hasLinkedVideo) {
+        diagnostic.finish("failed", "media");
         safePostMessage(port, { type: "error", error: settled.error, code: settled.code });
         return;
       }
@@ -1208,12 +1211,16 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
     }
     let resolvedTranscriptMode: ChatTranscriptMode | undefined;
     let terminalPosted = false;
+    let truncated = false;
     const ackedPort = withCachedContextKey<ChatPortMessage>(
       port,
       settledContextKey,
       () => resolvedTranscriptMode,
       !isNativeVideoRequested,
       (data) => {
+        if (data.type === "notice" && data.code === "truncated") truncated = true;
+        if (data.type === "done") diagnostic.finish(truncated ? "partial" : "done");
+        if (data.type === "error") diagnostic.finish("failed", data.error);
         if (data.type === "done" || data.type === "stopped" || data.type === "error") {
           terminalPosted = true;
         }
@@ -1250,6 +1257,7 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
       }
 
       const { provider } = resolved;
+      diagnostic.useProvider(provider);
       const searchResolution = webSearchRequested
         ? await resolveWebSearchRuntime({ signal: turn.signal, provider })
         : undefined;
@@ -1457,6 +1465,7 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
         },
         {
           askCostGuard: (costPort, message) => turn.askCostGuard(costPort, message),
+          onRetry: diagnostic.onRetry,
           onSummaryAnchor: async anchor => {
             if (!turn.isCurrent() || !msg.conversationId || !msg.history) return;
             await saveSummary(msg.conversationId, msg.history, anchor);

@@ -24,6 +24,7 @@ import type { AsrChunkStreamEvent } from "@biliscript/core/asr/pipeline";
 export type { AsrChunkQueuedMeta, AsrChunkRecord, AsrChunkStreamEvent };
 
 export interface AsrPortSessionResult extends AsrFailureFields {
+  retries?: number;
   results: AsrChunkRecord[];
   totalChunks: number;
   skippedSegments: number;
@@ -32,6 +33,7 @@ export interface AsrPortSessionResult extends AsrFailureFields {
 }
 
 export type AsrPortSessionError = Error & {
+  retries?: number;
   code?: string;
   reason?: string;
   kind?: AsrFailureKind;
@@ -179,6 +181,7 @@ export function runAsrPortSession(
               new Set([...results, ...retryChunks].map(chunk => chunk.index)).size === msg.totalChunks;
             finish(resolve, {
               results,
+              ...(msg.retries && { retries: msg.retries }),
               totalChunks: msg.totalChunks || results.length,
               skippedSegments: msg.skippedSegments,
               failedChunks: msg.failedChunks,
@@ -189,6 +192,7 @@ export function runAsrPortSession(
           }
           case ASR_MSG_ERROR: {
             const error: AsrPortSessionError = new Error(msg.error);
+            if (msg.retries) error.retries = msg.retries;
             if (msg.code) {
               error.code = msg.code;
             }

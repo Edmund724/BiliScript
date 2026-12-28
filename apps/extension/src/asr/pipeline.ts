@@ -76,6 +76,7 @@ export async function resolveSiteAsrAudioStreamSource(
 }
 
 export interface AsrPipelineOutcome extends AsrAttemptOutcome {
+  retries?: number;
   skippedSegments?: number;
   retry?: AsrRetryData;
 }
@@ -269,6 +270,7 @@ export async function runAsrPipeline({
   }
   if (typeof onAttemptOutcome === "function") {
     onAttemptOutcome({
+      ...(hostResult.retries && { retries: hostResult.retries }),
       totalChunks: Number(totalChunks) > 0 ? Number(totalChunks) + (retry?.records.length ?? 0) : results.length,
       failedChunks: Number(failedChunks) || 0,
       skippedSegments,

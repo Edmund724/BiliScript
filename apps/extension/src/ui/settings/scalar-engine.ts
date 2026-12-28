@@ -1573,6 +1573,16 @@ function bindScalarSectionActions(
       setStatus(elements, response?.error || "无法打开「发送密钥到手机」页面，请刷新后重试。", true);
     }
   });
+  const openSupport = async (event: Event, page: "feedback" | "notices") => {
+    if (!event.isTrusted) return;
+    const response = await sendRuntimeMessage({ type: "open-support-page", page }).catch(() => null);
+    if (!response?.ok) {
+      const title = page === "feedback" ? "帮助与反馈" : "第三方许可与声明";
+      setStatus(elements, `无法打开「${title}」，请刷新后重试。`, true);
+    }
+  };
+  elements.openFeedbackBtn.addEventListener("click", event => void openSupport(event, "feedback"));
+  elements.openThirdPartyNoticesBtn.addEventListener("click", event => void openSupport(event, "notices"));
   elements.openOnboardingBtn.addEventListener("click", () => {
     void sendRuntimeMessage({ type: "open-onboarding" }).then((resp) => {
       if (resp && !resp.ok) {

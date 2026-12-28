@@ -1317,6 +1317,17 @@
     font-size: var(--biliscript-font-size-sm);
   }
 
+  button.biliscript-about-inline-link {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: var(--bs-gap-detail);
+    padding: var(--biliscript-space-sm) 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+
   .biliscript-about-inline-link:hover {
     text-decoration: underline;
   }

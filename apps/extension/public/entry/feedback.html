@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN" data-biliscript-onboarding="1">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <script src="./theme-init.js"></script>
+    <title>帮助与反馈 · BiliScript</title>
+    <link rel="icon" href="../icons/icon32.png" />
+    <link rel="stylesheet" href="./styles/tokens-primitive.css" />
+    <link rel="stylesheet" href="./styles/reader-gate.css" />
+    <link rel="stylesheet" href="./styles/permission-grant.css" />
+    <link rel="stylesheet" href="./styles/feedback.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="../icons/icon48.png" width="30" height="30" alt="BiliScript" />
+        <h1 class="grant-title">帮助与反馈</h1>
+        <a id="guide" target="_blank" rel="noopener noreferrer">排障指南 ↗</a>
+      </header>
+      <section class="grant-shell" aria-labelledby="email-title">
+        <h2 id="email-title">邮件反馈</h2>
+        <div class="row">
+          <span id="address"></span>
+          <button id="copy-email" type="button" class="link">复制邮箱</button>
+        </div>
+        <label><input type="checkbox" id="include" autocomplete="off" checked />在邮件中附上诊断摘要</label>
+        <pre id="summary" tabindex="0" aria-label="诊断摘要"></pre>
+        <div class="row">
+          <button id="mail" type="button" class="grant-btn grant-btn-primary" disabled>打开邮箱写反馈</button>
+          <button id="copy-summary" type="button" class="grant-btn grant-btn-secondary">复制摘要</button>
+        </div>
+        <p class="grant-reason">请在邮件里补充问题和复现步骤。若未打开邮件应用，可复制邮箱和摘要自行发送。</p>
+        <p id="status" role="status"></p>
+      </section>
+      <section class="grant-shell" aria-labelledby="log-title">
+        <div class="row">
+          <h2 id="log-title">本地诊断日志</h2>
+          <label><input type="checkbox" id="enabled" autocomplete="off" disabled />记录日志</label>
+        </div>
+        <p id="policy" class="grant-reason"></p>
+        <div id="usage" role="status">正在读取日志…</div>
+        <details id="history" hidden>
+          <summary>预览日志</summary>
+          <pre id="records" tabindex="0" aria-label="诊断日志"></pre>
+        </details>
+        <div class="row">
+          <button id="export" type="button" class="grant-btn grant-btn-secondary" disabled>导出全部日志</button>
+          <button id="clear" type="button" class="link danger" disabled>清空日志</button>
+        </div>
+        <div id="confirm" hidden>
+          <p id="question" role="alert"></p>
+          <div class="row">
+            <button id="cancel-change" type="button" class="grant-btn grant-btn-secondary">取消</button>
+            <button id="confirm-change" type="button" class="link danger"></button>
+          </div>
+        </div>
+      </section>
+      <footer>
+        <a id="issues" target="_blank" rel="noopener noreferrer">GitHub Issues ↗</a>
+        <span class="grant-reason">公开反馈，请勿粘贴密钥或个人信息。</span>
+      </footer>
+    </main>
+    <script src="./feedback.js"></script>
+  </body>
+</html>

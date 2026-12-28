@@ -44,6 +44,8 @@ export const SETTINGS_PANEL_DOM_IDS = {
   agentSettingsSummary: "agentSettingsSummary",
   openCredentialTransferBtn: "openCredentialTransferBtn",
   openOnboardingBtn: "openOnboardingBtn",
+  openFeedbackBtn: "openFeedbackBtn",
+  openThirdPartyNoticesBtn: "openThirdPartyNoticesBtn",
   openAboutSettingsBtn: "openAboutSettingsBtn",
   aboutVersionSummary: "aboutVersionSummary",
   aboutCopyVersionBtn: "aboutCopyVersionBtn",

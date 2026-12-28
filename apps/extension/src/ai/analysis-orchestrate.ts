@@ -111,7 +111,7 @@ export function runOverviewAnalysis(
   const baseCache = deps?.cache ?? extensionOverviewArtifactCache;
   return coreRunOverviewAnalysis(args, {
     ...deps,
-    chatCompletion: deps?.chatCompletion ?? createTurnCompletion(args.provider, deps?.onProgress),
+    chatCompletion: deps?.chatCompletion ?? createTurnCompletion(args.provider, deps?.onProgress, undefined, deps?.onRetry),
     http: deps?.http ?? offscreenProviderHttp,
     cache: createOverviewCachePort(args.deep === true, baseCache)
   });

@@ -5,6 +5,7 @@ import type { SubtitleTranslateProviderResolution } from "../ai/subtitle-transla
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 import { logWarn } from "@biliscript/core/shared/logging";
+import { trackDiagnostic } from "../shared/diagnostics.js";
 import { createSubtitleChunkScheduler } from "./chunk-scheduler.js";
 import { clearTranslatedSubtitleCache } from "./cache.js";
 import { slot } from "./slot.js";
@@ -63,6 +64,19 @@ function markSecondaryTranslationFailed(trackId: string): void {
 export async function ensureAsrSecondarySubtitle(
   args: AsrTranslationArgs
 ): Promise<AsrTranslationResult> {
+  const diagnostic = trackDiagnostic("translation");
+  try {
+    return await translate(args, diagnostic);
+  } catch (error) {
+    if (args.mode === "translate" && !args.signal?.aborted && !args.isStale?.()) diagnostic.finish("failed", error);
+    throw error;
+  }
+}
+
+async function translate(
+  args: AsrTranslationArgs,
+  diagnostic: ReturnType<typeof trackDiagnostic>
+): Promise<AsrTranslationResult> {
   const targetLang = String(args.targetLang || "").trim();
   const runId = args.runId;
   const initialAcquisitionVersion = clipState.acquisitionVersion;
@@ -104,7 +118,7 @@ export async function ensureAsrSecondarySubtitle(
     primaryItems: usableBody,
     source: sourceSpec,
     isStale
-  });
+  }, { onRetry: diagnostic.onRetry });
 
   const chunks = session.getPrimaryChunks();
   if (chunks.length === 0) {
@@ -144,6 +158,7 @@ export async function ensureAsrSecondarySubtitle(
       baseContext = await resolveRuntimeSubtitleContext({ l1Index: cachedL1 });
       const resolveProvider = args.deps?.resolveProvider ?? translateModule.resolveSubtitleTranslateProvider;
       primaryProviderRes = await resolveProvider().catch(() => null);
+      if (primaryProviderRes) diagnostic.useProvider(primaryProviderRes);
       const glossary = baseContext?.glossary ?? state.settings?.subtitleTranslateGlossary;
       const isChromePrimary =
         primaryProviderRes !== null && translateModule.isChromeTranslatorProvider(primaryProviderRes.provider);
@@ -193,6 +208,7 @@ export async function ensureAsrSecondarySubtitle(
   let done = hydrated.doneChunks;
   let failed = 0;
   let firstFatalError: unknown = null;
+  let failure: unknown;
   report(done, failed);
 
   const bridge = getSidePanelBridgeRuntime();
@@ -222,6 +238,7 @@ export async function ensureAsrSecondarySubtitle(
     pauseTimeoutMs: 0,
     ...(args.signal !== undefined ? { signal: args.signal } : {}),
     runChunk: async (scheduled, chunkSignal, meta) => {
+      if (meta.rateLimitAttempts > 0) diagnostic.onRetry(429);
       const chunk = scheduled.payload;
       if (!chunk) {
         return;
@@ -308,6 +325,7 @@ export async function ensureAsrSecondarySubtitle(
             }
           });
           if (nextProvider) {
+            diagnostic.onRetry(error);
             continue;
           }
           throw error;
@@ -320,8 +338,10 @@ export async function ensureAsrSecondarySubtitle(
         return;
       }
       failed += 1;
+      failure = error;
       const hasCommitted = session.hasCommittedSecondaryCues();
       const activeProvider = fallbackController?.getActiveProvider() ?? primaryProviderRes;
+      if (activeProvider) diagnostic.useProvider(activeProvider);
       const isTerminalFailure =
         translateHelpers.isFatalSubtitleTranslateConfigError(error, hasCommitted) ||
         (!hasCommitted &&
@@ -352,7 +372,10 @@ export async function ensureAsrSecondarySubtitle(
     return { kind: "aborted", total: chunks.length, done, failed };
   }
 
-  if (session.getSecondaryItems().length === 0) {
+  const hasTranslation = session.getSecondaryItems().length > 0;
+  if (failed) diagnostic.finish(hasTranslation ? "partial" : "failed", firstFatalError ?? failure);
+  else diagnostic.finish("done");
+  if (!hasTranslation) {
     markSecondaryTranslationFailed(session.slotId);
     if (firstFatalError !== null) {
       throw firstFatalError;

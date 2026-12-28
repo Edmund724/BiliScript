@@ -157,11 +157,21 @@ export function buildSettingsRootViewHtml(): string {
               ${EXTERNAL_LINK_SVG}
             </span>
           </button>
+          <button id="${ids.openFeedbackBtn}" data-setting-key="feedback.open" type="button" class="biliscript-set-row biliscript-action-entry-row biliscript-root-entry-row">
+            ${rootIcon("generalChat")}
+            <span class="biliscript-entry-copy">
+              <span class="biliscript-set-label">帮助与反馈</span>
+              <span class="biliscript-entry-subtitle">问题反馈 · 诊断日志</span>
+            </span>
+            <span class="biliscript-entry-summary">
+              ${EXTERNAL_LINK_SVG}
+            </span>
+          </button>
           <button id="${ids.openAboutSettingsBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("info")}
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">${SETTINGS_VIEW_TITLES.about}</span>
-              <span class="biliscript-entry-subtitle">检查更新 · 开源协议</span>
+              <span class="biliscript-entry-subtitle">检查更新 · 许可与声明</span>
             </span>
             <span class="biliscript-entry-summary">
               <span id="${ids.aboutVersionSummary}" class="biliscript-entry-summary-text biliscript-about-version-num">v${BILISCRIPT_VERSION}</span>

@@ -6,7 +6,9 @@ import {
 export async function getTtsPlayback() {
   const { activeId, providers, voice, rate } = await readTtsSettings();
   const provider = providers.find(p => p.id === activeId);
-  return { rate, voice, cloud: Boolean(provider), providerId: provider ? playbackId(provider) : "" };
+  return provider
+    ? { rate, voice, cloud: true as const, provider, providerId: playbackId(provider) }
+    : { rate, voice, cloud: false as const, providerId: "" };
 }
 
 const CONNECTION_ERROR = "语音服务连接已断开，请重新点击朗读。";

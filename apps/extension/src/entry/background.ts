@@ -6,7 +6,8 @@ import { EXTENSION_AI_PRESETS } from "../core/ai-presets.js";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
 import { clearLegacySessionData, ONBOARDING_PAGE_PATH, reinjectOpenSupportedTabs, runOnInstalled } from "./on-installed.js";
-import { CREDENTIAL_TRANSFER_PATH } from "../shared/messaging-protocol.js";
+import { CREDENTIAL_TRANSFER_PATH, SUPPORT_PATHS } from "../shared/messaging-protocol.js";
+import { DIAGNOSTIC_EXPIRY_ALARM, loadFeedbackCatalog, maintainDiagnosticLog } from "../core/diagnostics.js";
 import { fetchGitHubLatestRelease } from "./release-check.js";
 import { sendMessageToTab, waitForTabComplete } from "../shared/tab-utils.js";
 import {
@@ -743,8 +744,8 @@ function handleGetDebugLogGate(_message: Msg<"get-debug-log-gate">, _sender: Mes
 }
 
 function openSettingsPage(
-  path: typeof ONBOARDING_PAGE_PATH | typeof CREDENTIAL_TRANSFER_PATH,
-  reply: Reply<"open-onboarding" | "open-credential-transfer">
+  path: typeof ONBOARDING_PAGE_PATH | typeof CREDENTIAL_TRANSFER_PATH | typeof SUPPORT_PATHS[keyof typeof SUPPORT_PATHS],
+  reply: Reply<"open-onboarding" | "open-credential-transfer" | "open-support-page">
 ): void {
   void chrome.tabs.create({ url: chrome.runtime.getURL(path) }).then(
     () => reply({ ok: true }),
@@ -831,6 +832,13 @@ const messageHandlerTable = {
   "get-debug-log-gate": handleGetDebugLogGate,
   "open-onboarding": (_message, _sender, reply) => openSettingsPage(ONBOARDING_PAGE_PATH, reply),
   "open-credential-transfer": (_message, _sender, reply) => openSettingsPage(CREDENTIAL_TRANSFER_PATH, reply),
+  "open-support-page": (message, _sender, reply) => openSettingsPage(SUPPORT_PATHS[message.page], reply),
+  "feedback-catalog": (_message, _sender, reply) => {
+    void loadFeedbackCatalog().then(catalog => reply({ ok: true, catalog }), () => reply({ ok: false }));
+  },
+  "record-diagnostic": (message, _sender, reply) => {
+    void maintainDiagnosticLog(message.record).then(() => reply({ ok: true }), () => reply({ ok: false }));
+  },
   "check-update": handleCheckUpdate,
   "permission-grant-result": hostPermissionHandlers.permissionGrantResult,
   "youtube-page-snapshot": youtubeScriptingHandlers.pageSnapshot,
@@ -1059,6 +1067,7 @@ attachLiveRoomPermissionListeners(() => {
   });
 });
 chrome.runtime.onStartup.addListener(() => {
+  void maintainDiagnosticLog().catch(() => {});
   void ytTempTab.reapZombieTabs();
   void agentBridge.sync();
   void syncLiveRoomContentScriptRegistration();
@@ -1072,6 +1081,7 @@ chrome.runtime.onStartup.addListener(() => {
   });
 });
 chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === DIAGNOSTIC_EXPIRY_ALARM) void maintainDiagnosticLog().catch(() => {});
   if (alarm.name === AGENT_BRIDGE_ALARM) void agentBridge.sync();
 });
 void ytTempTab.reapZombieTabs();

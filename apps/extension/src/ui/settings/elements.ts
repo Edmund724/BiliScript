@@ -100,6 +100,8 @@ export function collectElements(host: HTMLElement) {
     agentSettingsSummary: byIdIn<HTMLElement>(dom.agentSettingsSummary),
     openCredentialTransferBtn: byIdIn<HTMLButtonElement>(dom.openCredentialTransferBtn),
     openOnboardingBtn: byIdIn<HTMLButtonElement>(dom.openOnboardingBtn),
+    openFeedbackBtn: byIdIn<HTMLButtonElement>(dom.openFeedbackBtn),
+    openThirdPartyNoticesBtn: byIdIn<HTMLButtonElement>(dom.openThirdPartyNoticesBtn),
     openAboutSettingsBtn: byIdIn<HTMLButtonElement>(dom.openAboutSettingsBtn),
     aboutVersionSummary: byIdIn<HTMLElement>(dom.aboutVersionSummary),
     aboutCopyVersionBtn: byIdIn<HTMLButtonElement>(dom.aboutCopyVersionBtn),
