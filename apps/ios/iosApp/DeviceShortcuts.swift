@@ -16,10 +16,14 @@ struct QuickReadingIntent: AppIntent {
     static let description: IntentDescription? = IntentDescription("打开伴读首页，可预填视频链接或编号。")
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
+    #if compiler(>=6.2)
     @available(iOS 26.0, *)
     static var supportedModes: IntentModes { .foreground(.immediate) }
     @available(iOS, deprecated: 26.0)
     static var openAppWhenRun: Bool { true }
+    #else
+    static var openAppWhenRun: Bool { true }
+    #endif
 
     @Parameter(title: "视频链接或编号")
     var videoLink: String?
@@ -43,10 +47,14 @@ struct WatchHistoryIntent: AppIntent {
     static let description: IntentDescription? = IntentDescription("打开哔哩哔哩观看历史。")
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
+    #if compiler(>=6.2)
     @available(iOS 26.0, *)
     static var supportedModes: IntentModes { .foreground(.immediate) }
     @available(iOS, deprecated: 26.0)
     static var openAppWhenRun: Bool { true }
+    #else
+    static var openAppWhenRun: Bool { true }
+    #endif
 
     @MainActor
     func perform() async throws -> some IntentResult {
