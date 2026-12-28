@@ -99,13 +99,17 @@ Magpie 预设连接你指定的网关，由网关根据你的设置转发请求�
 
 ### 内置免 Key 搜索服务
 
-联网搜索默认开启，用户可随时点击 AI 对话输入行右侧的地球图标开关关闭。开启状态下，支持原生联网的官方模型（OpenAI / Anthropic / Gemini / DeepSeek）优先使用模型原生搜索；其余平台在模型需要视频外信息时，扩展会把模型生成的查询词（选区解释链还包含选中的字幕文本及其上下文字幕）经 HTTPS 发往扩展内置的免 Key 搜索服务：`api.tavily.com`、`api.firecrawl.dev`；若你为 Exa 配置了自己的 API Key，查询词也会发往 `api.exa.ai`。智能模式按设置里的平台顺序逐家回退（配了 Key 的 Exa 排在更前），单选模式只发往你选中的那一家，链上全部无果才提示。你可以在设置里改顺序、改成单选某一家，或删除对应平台记录让它不再接收查询；关闭开关同样立即撤回并清空本地搜索缓存。这些服务方按其各自的服务条款、隐私政策与留存策略处理查询词；全部请求走 HTTPS。
+联网搜索默认开启，可以在对话工具菜单中关闭。支持原生联网的官方模型（OpenAI / Anthropic / Gemini / DeepSeek）优先使用原生搜索，单选 MCP 时跳过原生搜索。需要第三方搜索时，扩展把模型生成的查询词交给所选平台。划词解释的搜索词可能包含选中的字幕文本及其上下文。智能模式按设置里的平台顺序回退。可以更改顺序、单选或删除平台，关闭联网搜索会清空本地搜索缓存。
+
+默认的免 Key 搜索服务是 Tavily 和 Firecrawl。You.com、Context.dev 和 Keenable 需手动添加。测试连接会发送固定查询词并消耗平台额度。免 Key 服务可见请求来源 IP 和查询词，Keenable 还会收到应用名 BiliScript。服务方按各自的隐私政策和留存策略处理请求。
 
 ### 你配置的搜索平台（可选）
 
 你手动添加 MCP 搜索平台后，扩展可在联网搜索时通过已配对的本机 Bridge 将查询词交给指定工具。搜索结果会提供给当前模型。MCP 服务再访问哪些网站、如何计费和保留数据，取决于该服务的配置。搜索平台记录保存服务名和工具名，不包含宿主机的启动参数和认证头。此入口独立于对话的外部 MCP 工具开关。单选 MCP 时跳过官方原生搜索，智能模式按平台顺序回退。停用或删除对应搜索平台即可停止通过该入口向其发送新查询。
 
-开启联网搜索后，除内置的免 Key 搜索服务外，你也可以为 Exa 配置自己的 Key，改用自己的账号额度（发送内容与关闭撤回规则同上）。搜索请求由扩展后台（Chromium Service Worker / Firefox Event Page）代发；单次搜索最多取回 5 条结果、每条摘要截断到 500 字符；单轮对话的搜索次数上限默认 5 次，可在设置中调整到 1–20。
+Exa 和豆包搜索使用你提供的 Key。豆包搜索使用火山引擎接口，超出免费额度后可能计费。智能模式只在开启「允许智能搜索使用付费平台」时尝试豆包搜索。SearXNG 查询发往你填写的实例。默认服务地址使用 HTTPS，自定义 HTTP 地址的查询内容可能被网络中的其他方读取。
+
+直接搜索请求由扩展后台（Chromium Service Worker / Firefox Event Page）代发。单次搜索最多提供 5 条结果，每条摘要最多 500 字符。单轮对话的搜索次数上限默认 5 次，可调整为 1–20 次。
 
 ### 对话语音输入
 
@@ -199,7 +203,7 @@ BiliScript 使用浏览器扩展存储和本机数据库。部分偏好可通过
 - `https://index-translate.bilibili.com/*`：仅在启用内置免 Key 字幕翻译（`Index-Translate`）时发送待译字幕文本与目标语言指令，无账号凭据或用户 API Key 上传；
 - `https://*.hdslb.com/*`：获取托管在 B 站 CDN 上的字幕文件（字幕正文的 JSON 数据）；
 - `*.bilivideo.com`、`*.bilivideo.cn`、`*.akamaized.net` 用于从 B 站分发节点获取语音转写的音轨和画面字幕识别的视频流。
-- `https://api.tavily.com/*`、`https://api.firecrawl.dev/*`、`https://api.exa.ai/*`：内置免 Key 搜索与 Exa 平台域名，随扩展声明为常驻主机权限。前两者仅在联网搜索开启且需要视频外检索时发送模型生成的查询词并取回结果，关闭联网搜索开关后不再发往该域；Exa 仅在你配置了自己的 API Key 并选用时通信；
+- `https://api.tavily.com/*`、`https://api.firecrawl.dev/*`、`https://api.exa.ai/*`、`https://api.you.com/*`、`https://api.context.dev/*`、`https://api.keenable.ai/*` 是搜索平台的常驻主机权限。扩展在搜索或测试对应平台时使用。豆包搜索、SearXNG 和其他自定义地址按需申请对应域名权限。
 - `https://api.deepseek.com/*`、`https://api-inference.modelscope.cn/*`、`https://api.siliconflow.cn/*`、`https://token.sensenova.cn/*`、`https://developer.amd.com.cn/*`、`https://opencode.ai/*`、`https://api.openai.com/*`、`https://generativelanguage.googleapis.com/*`、`https://api.kimi.com/*`、`https://open.bigmodel.cn/*`、`https://coding.dashscope.aliyuncs.com/*`、`https://dashscope.aliyuncs.com/*`、`https://api.stepfun.com/*`、`https://token-plan-cn.xiaomimimo.com/*`、`https://api.xiaomimimo.com/*`、`https://api.minimaxi.com/*`、`https://openrouter.ai/*`：官方 AI 平台接口域名，随扩展声明为常驻主机权限，仅在你选择并配置对应平台、触发总结、对话、拉取模型、原生联网或对应语音转写时实际通信；
 - `https://api.groq.com/*`、`https://asr.tencentcloudapi.com/*`、`https://asr.cloud.tencent.com/*`、`https://*.oss-cn-beijing.aliyuncs.com/*`、`https://*.oss-cn-wulanchabu.aliyuncs.com/*`、`https://member.bilibili.com/*`、`https://jssz-boss.biliapi.net/*`：官方语音转写平台及音频分发域名，随扩展声明为常驻主机权限，仅在你选择对应转写平台并触发转写、测试或模型拉取时通信；必剪请求不携带登录 Cookie 或 API Key；
 - `https://www.modelscope.cn/*`、`https://*.modelscope.cn/*`、`https://hf-mirror.com/*`、`https://huggingface.co/*`、`https://*.hf.co/*`、`https://*.huggingface.co/*`：离线语音与画面字幕模型下载源，随扩展声明为常驻主机权限，仅在你点击下载或切换下载源时通信；

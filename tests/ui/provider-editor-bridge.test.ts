@@ -40,6 +40,28 @@ function bindGateway() {
   return { ...host, baseUrl, gateway };
 }
 
+it("切换免 Key 搜索清除未保存的豆包凭据，SearXNG 需自填地址", () => {
+  bindGateway();
+  openProviderEditor({ kind: "search", presets: EXTENSION_SEARCH_PROVIDER_PRESETS, onSave: vi.fn() });
+  const input = document.querySelector<HTMLInputElement>(".provider-editor-apikey")!;
+  const address = document.querySelector<HTMLInputElement>(".provider-editor-baseurl")!;
+  const note = document.querySelector<HTMLElement>(".provider-editor-preset-note")!;
+  choose(".provider-editor-preset", "volcengine");
+  expect(input.required).toBe(true);
+  expect(note.hidden).toBe(false);
+  expect(note.textContent).toContain("计费");
+  input.value = crypto.randomUUID();
+  input.dispatchEvent(new Event("input"));
+  choose(".provider-editor-preset", "contextdev");
+  expect(input.value).toBe("");
+  expect(input.closest(".provider-editor-field")?.hasAttribute("hidden")).toBe(true);
+  expect(address.value).toBe("https://api.context.dev");
+  choose(".provider-editor-preset", "searxng");
+  expect(address.required).toBe(true);
+  expect(address.value).toBe("");
+  expect(note.textContent).toContain("JSON");
+});
+
 it("选择只读搜索工具后可在编辑器内测试并保存，Bridge 请求不走域名授权", async () => {
   const { sendMessage, gateway } = bindGateway();
   const onSave = vi.fn(async () => ({ ok: true as const }));

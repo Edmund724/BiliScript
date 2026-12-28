@@ -1,7 +1,7 @@
-import { truncateSnippet, type NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
+import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
+import { parseWebResults } from "@biliscript/core/search/adapters/rows";
 import { SEARCH_RESULT_COUNT } from "@biliscript/core/search/search-executor";
 import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
-import { isBlockedExternalHostname } from "@biliscript/core/shared/external-host";
 import { isRecord } from "@biliscript/core/shared/record";
 import { createRuntimeAgentBridgeHostClient } from "../agent-bridge/host-client.js";
 import type { AggregatedMcpTool, McpToolCallResult } from "../agent-bridge/host-protocol.js";
@@ -44,35 +44,14 @@ function textRows(text: string): unknown[] {
 }
 
 function parseMcpSearchResults(result: McpToolCallResult): NormalizedSearchResult[] {
-  const results = new Map<string, NormalizedSearchResult>();
-  const append = (rows: unknown[]) => {
-    for (const row of rows) {
-      if (results.size >= SEARCH_RESULT_COUNT) break;
-      if (!isRecord(row)) continue;
-      const rawUrl = row.url ?? row.link;
-      if (typeof rawUrl !== "string" || !/^https?:\/\//i.test(rawUrl.trim())) continue;
-      let url: URL;
-      try {
-        url = new URL(rawUrl);
-      } catch {
-        continue;
-      }
-      if (url.username || url.password || isBlockedExternalHostname(url.hostname) || results.has(url.href)) continue;
-      const title = row.title ?? row.name;
-      const snippet = row.snippet ?? row.description ?? row.summary ?? row.content ?? row.text;
-      results.set(url.href, {
-        url: rawUrl.trim(),
-        title: (typeof title === "string" && title.trim()) || url.hostname,
-        snippet: truncateSnippet(typeof snippet === "string" ? snippet : "")
-      });
-    }
-  };
-  append(searchRows(result.structuredContent));
-  for (const part of result.content) {
-    if (results.size >= SEARCH_RESULT_COUNT) break;
-    if (part.type === "text" && part.text) append(textRows(part.text));
-  }
-  return [...results.values()];
+  const rows = searchRows(result.structuredContent).concat(
+    result.content.flatMap(part => part.type === "text" && part.text ? textRows(part.text) : [])
+  );
+  return parseWebResults(rows, row => ({
+    url: row.url ?? row.link,
+    title: row.title ?? row.name,
+    snippet: row.snippet ?? row.description ?? row.summary ?? row.content ?? row.text
+  })).results;
 }
 
 export async function executeMcpSearch(

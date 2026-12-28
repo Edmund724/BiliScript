@@ -129,6 +129,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
             : isSearch
               ? `
         ${linkedCredentialHtml(linkedCredential)}
+        ${blocks.presetNote}
         <div class="provider-editor-testrow">
           <button type="button" class="provider-editor-test" data-provider-editor-action="test" title="会真实发起一次搜索，占用一次平台额度" aria-describedby="provider-editor-test-hint">测试</button>
           <p class="provider-editor-test-hint" id="provider-editor-test-hint">会真实发起一次搜索，占用一次平台额度</p>
@@ -211,12 +212,15 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
         delete current.magpieKeySource;
         delete current.mcpServerName;
         delete current.mcpToolName;
+        const switchedSearch = session.kind === "search" && previous?.id !== next.id;
+        const switchedMagpie = session.kind === "ai" && previous?.id !== next.id &&
+          (previous?.id === "magpie" || next.id === "magpie");
+        if (switchedSearch || switchedMagpie) {
+          current.apiKey = "";
+          const keyInput = dialog.querySelector<HTMLInputElement>(".provider-editor-apikey");
+          if (keyInput) keyInput.value = "";
+        }
         if (session.kind === "ai") {
-          if (previous?.id !== next.id && (previous?.id === "magpie" || next.id === "magpie")) {
-            current.apiKey = "";
-            const keyInput = dialog.querySelector<HTMLInputElement>(".provider-editor-apikey");
-            if (keyInput) keyInput.value = "";
-          }
           const previousBaseUrl = presetBaseUrlForProtocol(previous, current.protocol);
           if (!current.protocol || current.protocol === presetProtocol(previous)) {
             current.protocol = presetProtocol(next);
@@ -232,6 +236,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           const nextPolicy = resolveProviderPresetPolicy(session.kind, next);
           if (
             !currentBaseUrl ||
+            switchedSearch ||
             nextPolicy.credentialMode === "ai-reference" ||
             nextPolicy.fixedBaseUrl !== null ||
             (previous && currentBaseUrl === String(previous.baseUrl || ""))
@@ -259,7 +264,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           if (!currentName || (previous && currentName === previous.name)) {
             current.name = next.name || "";
           }
-          if (next.requiresKey === false || next.access === "mcp") {
+          if (next.requiresKey === false || nextPolicy.credentialMode === "none") {
             current.apiKey = "";
             current.secretId = "";
             current.secretKey = "";

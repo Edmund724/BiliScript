@@ -1,5 +1,6 @@
 import {
   DEFAULT_SEARCH_PROVIDER_PRESET,
+  searchRequiresKey,
   type SearchProviderType
 } from "@biliscript/core/settings/presets";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
@@ -52,9 +53,9 @@ export async function testSearchConnection(
     return { ok: false, error: "请填写 API 地址" };
   }
 
-  const requiresKey = input.requiresKey ?? preset?.access === "free-quota";
+  const requiresKey = input.requiresKey ?? searchRequiresKey(preset?.access);
 
-  const apiKey = await searchProviderStore.resolveDraftApiKey(input.apiKey, input.id);
+  const apiKey = preset?.credentialMode === "none" ? "" : await searchProviderStore.resolveDraftApiKey(input.apiKey, input.id);
 
   if (!apiKey && requiresKey) {
     return { ok: false, error: "请先填写 API Key" };
@@ -78,8 +79,11 @@ export async function testSearchConnection(
     const failure = classifySearchFailure(error);
     switch (failure) {
       case "quota":
+        if (preset?.credentialMode === "none") return { ok: false, error: "免 Key 搜索已限流或额度用尽，请稍后重试或换用其他平台" };
         return { ok: false, error: "额度已用尽" };
       case "auth":
+        if (type === "searxng") return { ok: false, error: "SearXNG 拒绝了请求，请检查实例访问权限和 JSON 搜索设置" };
+        if (preset?.credentialMode === "none") return { ok: false, error: "该平台拒绝了免 Key 搜索，请检查服务地址或更换平台" };
         return { ok: false, error: "Key 无效或无权限" };
       case "other":
         return { ok: false, error: "暂时无法连接搜索平台，请检查网络和接口地址后重试" };

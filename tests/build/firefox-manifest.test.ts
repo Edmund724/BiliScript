@@ -77,8 +77,8 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(derived.host_permissions).toContain("https://www.modelscope.cn/*");
     expect(derived.host_permissions).toContain("https://hf-mirror.com/*");
     expect(derived.host_permissions).toContain("https://huggingface.co/*");
-    expect(derived.host_permissions).toHaveLength(42);
-    expect(new Set(derived.host_permissions).size).toBe(42);
+    expect(derived.host_permissions).toHaveLength(45);
+    expect(new Set(derived.host_permissions).size).toBe(45);
     expect(new Set(derived.host_permissions)).toEqual(
       new Set([...chromiumManifest.host_permissions, LIVE_MATCH_PATTERN, ...expectedPresetOrigins])
     );

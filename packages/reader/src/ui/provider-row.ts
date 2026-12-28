@@ -54,6 +54,7 @@ export interface ProviderRowPreset {
   modelOptions?: readonly string[];
   modelAnnotations?: Readonly<Record<string, AsrPresetModelAnnotation>>;
   access?: SearchProviderAccess;
+  credentialMode?: string;
   protocol?: string;
   protocolBaseUrls?: Record<string, string>;
   streamingUrl?: string;

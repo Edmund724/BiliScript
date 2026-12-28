@@ -31,6 +31,7 @@ export interface SearchAdapter {
   parse(payload: unknown): ParsedSearchResponse;
 }
 
+export const SEARCH_RESULT_COUNT = 5;
 export const SEARCH_SNIPPET_MAX_LENGTH = 500;
 
 export function truncateSnippet(value: unknown): string {

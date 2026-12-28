@@ -123,7 +123,7 @@ export function resolveProviderPresetPolicy(
   const isLinkedAiCredential = usesAiCredentialReference(kind, presetId) || isDeepSeekAsr;
   const isMcpSearch = kind === "search" && presetId === "mcp";
 
-  const credentialMode: ProviderCredentialMode = isBuiltinOffline || isBcut || isMcpSearch
+  const credentialMode: ProviderCredentialMode = isBuiltinOffline || isBcut || isMcpSearch || preset?.credentialMode === "none"
     ? "none"
     : isLinkedAiCredential
       ? "ai-reference"
@@ -177,7 +177,7 @@ export function resolveProviderPresetPolicy(
     liveFeatures,
     asrStreaming,
     isBuiltinOffline,
-    showPresetNote: isDeepSeekAsr || isBuiltinOffline || isBcut || isCustomStreaming,
+    showPresetNote: kind === "search" || isDeepSeekAsr || isBuiltinOffline || isBcut || isCustomStreaming,
     normalizeModel
   };
 }

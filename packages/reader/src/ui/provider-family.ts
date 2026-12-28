@@ -3,6 +3,7 @@ import {
   BUILTIN_OFFLINE_ASR_PRESET_ID,
   DEFAULT_SEARCH_PROVIDER_PRESET,
   SILICONFLOW_ASR_PRESET_ID,
+  searchRequiresKey,
   normalizeAsrStreamingLanguage
 } from "@biliscript/core/settings/presets";
 import { isKnownTimestamplessAsrModel } from "@biliscript/core/asr/asr-provider-normalize";
@@ -241,7 +242,7 @@ const ASR_FAMILY: FamilyRowDeclaration = {
 };
 
 function searchKeyRequired(preset: ProviderRowPreset | null): boolean {
-  return preset?.access === "free-quota";
+  return searchRequiresKey(preset?.access);
 }
 
 function searchAccessBadge(preset: ProviderRowPreset | null, hasSavedKey: boolean): string {

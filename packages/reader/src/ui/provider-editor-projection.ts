@@ -355,12 +355,13 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       if (scope.policy.fixedBaseUrl !== null) {
         return { value: scope.policy.fixedBaseUrl, hidden: true, required: false };
       }
-      return { value: draft.baseUrl, hidden: false, required: true };
+      const placeholder = scope.preset?.id === "searxng" ? "如 https://search.example.org" : "如 https://api.openai.com/v1";
+      return { value: draft.baseUrl, hidden: false, required: true, placeholder };
     },
     html: (projection) =>
       fieldBlock(
         "API 地址",
-        `<input class="provider-editor-baseurl" id="provider-editor-baseurl" type="text"${projection.required === false ? "" : " required"} pattern="https?://.+" placeholder="如 https://api.openai.com/v1" value="${inputValue(projection)}" />`,
+        `<input class="provider-editor-baseurl" id="provider-editor-baseurl" type="text"${projection.required === false ? "" : " required"} pattern="https?://.+" placeholder="${escapeHtml(projection.placeholder ?? "")}" value="${inputValue(projection)}" />`,
         "provider-editor-baseurl",
         "provider-editor-error-baseurl",
         projection.hidden === true
@@ -368,6 +369,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
     apply: (dialog, projection) => {
       const input = dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl");
       if (!input) return;
+      input.placeholder = projection.placeholder ?? "";
       const field = input.closest<HTMLElement>(".provider-editor-field");
       if (field) field.hidden = projection.hidden === true;
       input.required = projection.required !== false;
@@ -754,10 +756,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
 
   presetNote: {
     project: (scope, draft) => {
-      if (scope.ctx.kind !== "asr") {
-        return { hidden: true, text: "" };
-      }
-      if (scope.preset?.id === SILICONFLOW_ASR_PRESET_ID) {
+      if (scope.ctx.kind === "asr" && scope.preset?.id === SILICONFLOW_ASR_PRESET_ID) {
         const annotation = resolveAsrPresetModelAnnotation(scope.preset, draft.model);
         if (annotation?.note) {
           return { hidden: false, text: annotation.note };

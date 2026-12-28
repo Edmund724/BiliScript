@@ -127,7 +127,7 @@ export function resolveSearchChain({
     const preset = presetById.get(presetId);
     if (!preset || preset.type !== record.type) return null;
     if (record.type === "mcp" && (!record.mcpServerName || !record.mcpToolName)) return null;
-    let apiKey = record.type === "mcp" ? "" : providerKeys.get(providerId) ?? "";
+    let apiKey = preset.credentialMode === "none" ? "" : providerKeys.get(providerId) ?? "";
     if (preset.access === "paid") {
       if (mode === "smart" && options.allowPaid !== true) return null;
       apiKey = paidKeysByPreset.get(presetId) ?? apiKey;

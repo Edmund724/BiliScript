@@ -41,6 +41,19 @@ beforeEach(() => {
 });
 
 describe("searchProviderStore", () => {
+  it("已保存的豆包搜索改用免 Key 平台后移除旧凭据，不恢复已淘汰的豆包配置", async () => {
+    await searchProviderStore.saveProviders([
+      { id: "source", type: "volcengine", presetId: "volcengine", apiKey: crypto.randomUUID(), baseUrl: "https://open.feedcoopapi.com" },
+      { id: "old", type: "doubao", presetId: "doubao", baseUrl: "https://open.feedcoopapi.com" }
+    ]);
+    expect(await searchProviderStore.loadProviders()).toMatchObject([{ id: "source", hasSavedKey: true }]);
+    await searchProviderStore.saveProviders([
+      { id: "source", type: "you", presetId: "you", baseUrl: "https://api.you.com" }
+    ]);
+    expect(await searchProviderStore.loadProviders()).toMatchObject([{ type: "you", hasSavedKey: false }]);
+    expect(localStorage.searchProviderKeys).toEqual({});
+  });
+
   it("把原有搜索记录改为 MCP 时不保留原平台密钥", async () => {
     await searchProviderStore.saveProviders([
       { id: "lookup", type: "exa", presetId: "exa", apiKey: "previous", baseUrl: "https://api.exa.ai" }

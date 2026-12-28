@@ -1,8 +1,7 @@
-import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import { normalizeWebSearchMaxToolCalls, resolveSearchMode } from "@biliscript/core/settings/search-mode";
 import { resolveSearchChain } from "@biliscript/core/search/search-chain-resolve";
 import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
-import { EXTENSION_SEARCH_PROVIDER_PRESETS } from "./search-presets.js";
+import { EXTENSION_HTTP_SEARCH_PRESETS, EXTENSION_SEARCH_PROVIDER_PRESETS } from "./search-presets.js";
 import type { SearchHealthMap } from "./search-health.js";
 import { cooldownUntilByPresetId } from "./search-health.js";
 import type { AiCredentialRecordLike } from "@biliscript/core/settings/ai-credential-reference";
@@ -55,7 +54,7 @@ export function createResolveSearchProviderHandler({
           providers,
           keys,
           activeId,
-          presets: settings.enableAgentBridge === true ? EXTENSION_SEARCH_PROVIDER_PRESETS : SEARCH_PROVIDER_PRESETS,
+          presets: settings.enableAgentBridge === true ? EXTENSION_SEARCH_PROVIDER_PRESETS : EXTENSION_HTTP_SEARCH_PRESETS,
           mode,
           ...(order !== undefined ? { order } : {}),
           cooldownUntil,

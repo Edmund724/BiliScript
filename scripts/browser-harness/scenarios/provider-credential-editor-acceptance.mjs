@@ -23,8 +23,9 @@ import {
 } from "../harness.mjs";
 
 const sourcesOnly = process.argv.includes("--sources");
+const keylessOnline = process.argv.includes("--keyless-search");
 const fallbackOnly = process.argv.includes("--fallback");
-const NAME = fallbackOnly ? "provider-fallback" : sourcesOnly ? "chat-sources" : "provider-credential-editor-acceptance";
+const NAME = keylessOnline ? "keyless-search" : fallbackOnly ? "provider-fallback" : sourcesOnly ? "chat-sources" : "provider-credential-editor-acceptance";
 const OUT_DIR = artifactDir(path.join("scenarios", NAME));
 const BVID = "BV1mAam6tEL8";
 const AID = 117370433574328;
@@ -1711,6 +1712,19 @@ async function phaseB() {
   await shot(page.cdp, "06-granted-saves.png");
 }
 
+async function probePublicSearch(cdp, preset) {
+  await clickCenter(cdp, ".provider-editor-preset-wrapper .custom-select-trigger");
+  await clickCenter(cdp, `.custom-select-option[data-value="${preset}"]`);
+  const editor = await readEditor(cdp);
+  await clickCenter(cdp, ".provider-editor-dialog .provider-editor-testrow .provider-editor-test");
+  const status = await waitFor(`${preset} 返回搜索结果`, async () => {
+    const state = await readEditor(cdp);
+    return state?.status && !state.status.includes("正在测试") ? state.status : null;
+  }, { timeoutMs: 35000 });
+  check(`${editor.name} 免 Key 联网测试`, editor.keyHidden && /^连接成功 · [1-5] 条结果/.test(status), status);
+  await shot(cdp, `${preset}.png`);
+}
+
 async function verifyProviderFallback() {
   try {
     await boot({ grantedFixtureHosts: false });
@@ -1744,6 +1758,39 @@ async function verifyProviderFallback() {
     await shot(cdp, "magpie-preset.png");
     await closeEditorIfOpen(cdp);
     await openSearchSection();
+    const keylessHosts = ["https://api.you.com/*", "https://api.context.dev/*", "https://api.keenable.ai/*"];
+    check("免 Key 搜索默认域名已授权", await permissionContains(keylessHosts));
+    check("豆包搜索按需授权", (await permissionContains(["https://open.feedcoopapi.com/*"])) === false);
+    await clickCenter(cdp, "#addSearchProviderBtn");
+    await waitEditor(cdp);
+    if (keylessOnline) {
+      await probePublicSearch(cdp, "contextdev");
+      await probePublicSearch(cdp, "keenable");
+      await probePublicSearch(cdp, "you");
+    }
+    await clickCenter(cdp, ".provider-editor-preset-wrapper .custom-select-trigger");
+    await shot(cdp, "search-presets.png");
+    await clickCenter(cdp, '.custom-select-option[data-value="you"]');
+    const you = await readEditor(cdp);
+    check("You.com 无需输入 Key", you.keyHidden && you.baseUrl === "https://api.you.com");
+    await clickCenter(cdp, ".provider-editor-save");
+    await waitFor("免 Key 平台保存成功", async () => {
+      const { searchProviders } = await readStorage("sync", ["searchProviders"]);
+      return searchProviders.some(item => item.type === "you" && item.enabled);
+    });
+    await clickCenter(cdp, "#addSearchProviderBtn");
+    await waitEditor(cdp);
+    await clickCenter(cdp, ".provider-editor-preset-wrapper .custom-select-trigger");
+    await clickCenter(cdp, '.custom-select-option[data-value="searxng"]');
+    const instance = await readEditor(cdp);
+    check("SearXNG 等待填写实例地址", instance.keyHidden && !instance.baseUrl);
+    await clickCenter(cdp, ".provider-editor-preset-wrapper .custom-select-trigger");
+    await clickCenter(cdp, '.custom-select-option[data-value="volcengine"]');
+    const doubao = await readEditor(cdp);
+    const billing = await cdp.evaluate('document.querySelector(".provider-editor-dialog .provider-editor-preset-note:not([hidden])")?.innerText');
+    check("豆包搜索要求 Key 并提示费用", doubao.keyRequired && !doubao.keyHidden && billing?.includes("计费"));
+    await shot(cdp, "doubao-search.png");
+    await closeEditorIfOpen(cdp);
     await clickCenter(cdp, "#addSearchProviderBtn");
     await waitEditor(cdp);
     await clickCenter(cdp, ".provider-editor-preset-wrapper .custom-select-trigger");
@@ -1863,7 +1910,7 @@ async function main() {
   }
 }
 
-if (fallbackOnly) {
+if (fallbackOnly || keylessOnline) {
   await verifyProviderFallback();
 } else if (sourcesOnly) {
   await verifyChatSources();

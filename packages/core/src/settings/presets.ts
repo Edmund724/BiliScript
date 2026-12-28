@@ -339,7 +339,13 @@ export const NO_CATALOG_PRESETS = ["ollama", "custom"] as const;
 
 export type SearchProviderAccess = "keyless" | "free-quota" | "paid" | "mcp";
 
-export type SearchProviderType = "tavily" | "exa" | "firecrawl" | "mcp";
+export type SearchProviderType =
+  | "tavily" | "exa" | "firecrawl" | "mcp"
+  | "you" | "contextdev" | "keenable" | "searxng" | "volcengine";
+
+export function searchRequiresKey(access: SearchProviderAccess | undefined): boolean {
+  return access === "free-quota" || access === "paid";
+}
 
 export interface SearchProviderPreset {
   id: string;
@@ -347,6 +353,7 @@ export interface SearchProviderPreset {
   type: SearchProviderType;
   baseUrl: string;
   access: SearchProviderAccess;
+  credentialMode?: "none";
   note?: string;
 }
 
