@@ -15,7 +15,7 @@ import javax.imageio.ImageIO
 import org.junit.Assert.*
 import org.junit.Test
 
-internal class EditorDevice(var saved: SavedModels) : ModelVault {
+internal class EditorDevice(var saved: SavedModels, private val transcription: Boolean = false) : ModelVault {
     var deletions = 0
     override fun readModels() = saved
     override fun previewModel(input: ModelInput): ChatModel {
@@ -24,13 +24,17 @@ internal class EditorDevice(var saved: SavedModels) : ModelVault {
                 it.protocol == input.wireProtocol && it.presetId == input.presetId
         }
         return ChatModel(
-            input.endpoint, input.name, input.replacementKey.ifEmpty { original?.apiKey.orEmpty() },
+            input.endpoint, input.name, if (input.clearSavedKey) "" else input.replacementKey.ifEmpty { original?.apiKey.orEmpty() },
             input.enableCostGuard, input.providerId, input.providerName, input.presetId, input.wireProtocol,
             input.models, input.enabled, input.requiresKey, input.supportsTimestamps
         )
     }
     override fun saveModel(input: ModelInput, updateCostGuard: Boolean, preserveSelection: Boolean): Boolean {
         val rows = saved.items.toMutableList()
+        if (input.clearSavedKey) {
+            val row = rows.getOrNull(input.position) ?: return false
+            if (!input.canClearKey(row, transcription)) return false
+        }
         val next = previewModel(input)
         val index = if (input.position == -1) rows.size else input.position
         if (index == rows.size) rows.add(next) else rows[index] = next
