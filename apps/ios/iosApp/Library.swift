@@ -3,7 +3,7 @@ import SQLite3
 import Foundation
 
 // 只有主应用记录本机历史。直接分享和扩展内的临时对话不创建历史。
-final class Library: NSObject, VideoArchive {
+final class Library: NSObject, VideoArchive, VideoCachePort {
     private(set) var videos: [LibraryItem] = []
     var error: String?
     private var database: OpaquePointer?
@@ -162,6 +162,22 @@ final class Library: NSObject, VideoArchive {
         } catch {
             self.error = "无法记录最近阅读。"
             return nil
+        }
+    }
+
+    // 未完成的转写分片按实际 UTF-8 内容计量。阅读记录和已完成的转写不参与缓存清理。
+    func videoCacheBytes() -> Int64 {
+        guard let count = try? value("SELECT COALESCE(SUM(length(CAST(body AS BLOB))), 0) FROM transcription_chunks", []),
+              let bytes = Int64(count) else { return -1 }
+        return bytes
+    }
+
+    func clearVideoCache() -> Bool {
+        do {
+            try execute("DELETE FROM transcription_chunks")
+            return true
+        } catch {
+            return false
         }
     }
 
