@@ -90,7 +90,7 @@ import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.SubtitlePanel
 import com.biliscript.mobile.reader.WIDE_SPLIT_MAX
 import com.biliscript.mobile.reader.WIDE_SPLIT_MIN
-import com.biliscript.android.ui.reader.formatNoSubtitleReason
+import com.biliscript.mobile.reader.formatNoSubtitleReason
 import com.biliscript.android.ui.reader.resolveResponsiveOrientation
 import com.biliscript.android.ui.share.CompanionSheetDetent
 import com.biliscript.android.ui.share.DraggableCompanionSheet

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -81,6 +80,9 @@ import com.biliscript.mobile.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.performToggleFeedback
 import com.biliscript.mobile.reader.LocalCompactVideoReader
+import com.biliscript.mobile.reader.SubtitleAccess
+import com.biliscript.mobile.reader.SubtitleAccessButton
+import com.biliscript.mobile.reader.SubtitleAccessEmpty
 import com.biliscript.mobile.reader.SubtitleExportDialog
 import com.biliscript.mobile.reader.SubtitleLanguageSwitch
 import com.biliscript.mobile.reader.SubtitleOptionsMenu
@@ -93,7 +95,6 @@ import com.biliscript.mobile.reader.rememberSubtitleSelection
 import com.biliscript.mobile.reader.subtitleItems
 import com.biliscript.mobile.reader.subtitlePadding
 import com.biliscript.mobile.theme.BiliDangerButton
-import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliSecondaryButton
@@ -228,11 +229,15 @@ internal fun SubtitlePanel(
         )
     }
 
-    val loginRequired = isBiliLoginRequiredForSubtitles(clip)
-    val isUpowerExclusive = clip.noSubtitleReason?.trim() == "upower-exclusive"
-    val previewOnly = clip.noSubtitleReason == "bili-preview-only"
-    val fetchFailed = clip.subtitleFetchState == "error" && cues.isEmpty()
-    val offerRecognition = asrEligible && activeSubtitleTask == null && !subtitleLoading && !fetchFailed && cues.isEmpty()
+    val access = SubtitleAccess(
+        noSubtitleReason = clip.noSubtitleReason,
+        subtitleFetchState = clip.subtitleFetchState,
+        hasCues = cues.isNotEmpty(),
+        asrEligible = asrEligible,
+        loggedIn = loggedIn,
+        loading = subtitleLoading,
+        transcribing = activeSubtitleTask != null
+    )
     val busyTranslating = activeTranslationTask != null
     val toolbarLocked = subtitleLoading || activeSubtitleTask != null
 
@@ -260,16 +265,10 @@ internal fun SubtitlePanel(
                     }
                     label to BiliStatusTone.ACCENT
                 }
-                subtitleLoading -> "正在获取字幕" to BiliStatusTone.ACCENT
-                isUpowerExclusive || previewOnly -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.WARN
-                fetchFailed -> "字幕加载失败" to BiliStatusTone.WARN
-                loginRequired && (asrEligible || loggedIn) -> "可重新获取 B 站字幕" to BiliStatusTone.NEUTRAL
-                loginRequired -> formatNoSubtitleReason("bili-login-required") to BiliStatusTone.WARN
-                cues.isNotEmpty() && search.query.isNotEmpty() -> search.status(currentCues.size) to BiliStatusTone.NEUTRAL
-                cues.isNotEmpty() -> null
-                clip.subtitleFetchState == "empty" -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.NEUTRAL
-                clip.subtitleTracks.isNotEmpty() -> "检测到 ${clip.subtitleTracks.size} 条字幕轨" to BiliStatusTone.ACCENT
-                else -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.NEUTRAL
+                else -> access.status(
+                    searchStatus = if (cues.isNotEmpty() && search.query.isNotEmpty()) search.status(currentCues.size) else null,
+                    trackCount = clip.subtitleTracks.size
+                )
             }
             if (status != null) {
                 Row(
@@ -298,12 +297,12 @@ internal fun SubtitlePanel(
                             onClick = { onCancelTask(activeTranslationTask.requestId) },
                             modifier = Modifier.testTag("subtitle_stop_translation")
                         )
-                    } else if (loginRequired && !subtitleLoading) {
-                        Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
-                        BiliSecondaryButton(
-                            text = if (loggedIn) "重新获取" else "去登录",
-                            onClick = if (loggedIn) onRetrySubtitles else onOpenAuthLogin,
-                            modifier = Modifier.testTag("reader_subtitle_login_button")
+                    } else {
+                        SubtitleAccessButton(
+                            access = access,
+                            onOpenAuthLogin = onOpenAuthLogin,
+                            onRetrySubtitles = onRetrySubtitles,
+                            modifier = Modifier.padding(start = BiliScriptSpacing.related)
                         )
                     }
                 }
@@ -347,7 +346,7 @@ internal fun SubtitlePanel(
                         color = colors.danger,
                         modifier = Modifier.weight(1f)
                     )
-                    if (offerRecognition && asrSetup == null) {
+                    if (access.offerRecognition && asrSetup == null) {
                         BiliSecondaryButton(
                             text = "重试转写",
                             onClick = { onStartSubtitleTask(failedKind) },
@@ -492,42 +491,16 @@ internal fun SubtitlePanel(
                 if (displayCues.isEmpty()) {
                     item(key = "subtitle_empty_state") {
                         BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                            if (offerRecognition && asrSetup != null) {
+                            if (access.offerRecognition && asrSetup != null) {
                                 AsrSetupPrompt(asrSetup, onOpenAsrSettings)
                                 return@BiliSurfaceCard
                             }
-                            val emptyText = when {
-                                subtitleLoading -> "正在加载字幕内容..."
-                                activeSubtitleTask != null ->
-                                    "正在解析音频并等待首个转写片段..."
-                                isUpowerExclusive ->
-                                    "该视频为充电专属内容，请在 B 站确认观看权限后重试。"
-                                previewOnly ->
-                                    "试看内容无法转写，请在 B 站取得完整播放权限后重试。"
-                                fetchFailed ->
-                                    "字幕请求失败，请检查网络连接后重试。"
-                                asrEligible ->
-                                    "未找到公开字幕。转写会将音频发送给所选平台，可能产生费用。"
-                                loginRequired && loggedIn -> "请重新获取当前视频的字幕。"
-                                loginRequired -> "请登录 B 站后重新获取该视频的字幕。"
-                                else -> "该视频暂未提供字幕内容。"
-                            }
-                            Text(
-                                text = emptyText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary
+                            SubtitleAccessEmpty(
+                                access = access,
+                                canStartRecognition = subtitleError == null,
+                                onRetrySubtitles = onRetrySubtitles,
+                                onStartRecognition = { onStartSubtitleTask(SubtitleTaskKind.ASR) }
                             )
-                            if (fetchFailed && !subtitleLoading && !(loginRequired && loggedIn)) {
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                                BiliPrimaryButton(text = "重试获取字幕", onClick = onRetrySubtitles)
-                            } else if (offerRecognition && subtitleError == null) {
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                                BiliPrimaryButton(
-                                    text = "语音转写",
-                                    onClick = { onStartSubtitleTask(SubtitleTaskKind.ASR) },
-                                    modifier = Modifier.testTag("subtitle_asr_start_button")
-                                )
-                            }
                         }
                     }
                 } else {
