@@ -24,6 +24,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.biliscript.android.model.ChatMessageRecord
+import com.biliscript.mobile.chat.ChatDictation
 import com.biliscript.mobile.chat.stripMarkdownToPlainText
 import kotlinx.coroutines.flow.Flow
 

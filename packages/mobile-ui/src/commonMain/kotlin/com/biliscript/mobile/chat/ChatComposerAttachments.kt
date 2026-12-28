@@ -14,10 +14,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,16 +132,32 @@ internal fun ChatComposerAttachments(actions: ChatAttachmentActions, preview: Ch
     }
 }
 
+internal class ChatCompactionActions(
+    val compacting: Boolean,
+    val available: suspend () -> Boolean,
+    val onCompact: () -> Unit
+)
+
+@Composable
+internal fun ChatCompactionStatus() {
+    Text(
+        text = "正在压缩对话…",
+        style = MaterialTheme.typography.bodySmall,
+        color = BiliScriptTheme.colors.textSecondary,
+        modifier = Modifier.testTag("chat_compacting")
+    )
+}
+
 @Composable
 internal fun ChatToolsMenu(
     actions: ChatAttachmentActions?,
     busy: Boolean,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
+    compaction: ChatCompactionActions?,
     enabled: Boolean = !busy,
     extraItems: (@Composable () -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
+    var expanded by remember { mutableStateOf(false) }
     Box {
         IconControl(
             label = "对话工具",
@@ -149,7 +171,7 @@ internal fun ChatToolsMenu(
                     if (!enabled) stateDescription = "处理中"
                 }
                 .clickable(enabled = enabled, role = Role.Button) {
-                    onExpandedChange(true)
+                    expanded = true
                 }
                 .testTag("chat_tools_button")
         ) {
@@ -175,7 +197,7 @@ internal fun ChatToolsMenu(
 
         ChatFloatingMenu(
             expanded = expanded,
-            onDismissRequest = { onExpandedChange(false) },
+            onDismissRequest = { expanded = false },
             cornerRadius = if (colors.isEditorial) 16.dp else 20.dp,
             preferEndAligned = false,
             modifier = Modifier.widthIn(min = 196.dp)
@@ -185,7 +207,7 @@ internal fun ChatToolsMenu(
                     title = "添加图片", icon = ReaderIcons.image, tag = "chat_attach_image_button",
                     count = actions.images.size, maxCount = CHAT_IMAGE_MAX_COUNT, busy = busy
                 ) {
-                    onExpandedChange(false)
+                    expanded = false
                     pick()
                 }
             }
@@ -194,11 +216,31 @@ internal fun ChatToolsMenu(
                     title = "添加文件", icon = ReaderIcons.attachFile, tag = "chat_attach_file_button",
                     count = actions.attachments.size, maxCount = actions.maxFiles, busy = busy
                 ) {
-                    onExpandedChange(false)
+                    expanded = false
                     pick()
                 }
             }
             extraItems?.invoke()
+            if (compaction != null) {
+                if (actions?.canPick == true || extraItems != null) HorizontalDivider(color = colors.border)
+                val idle = expanded && !busy && !compaction.compacting
+                var available by remember(idle) { mutableStateOf(false) }
+                LaunchedEffect(idle) {
+                    if (idle) available = compaction.available()
+                }
+                DropdownMenuItem(
+                    leadingIcon = {
+                        Icon(ReaderIcons.closeFullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    text = { Text("压缩对话", style = MaterialTheme.typography.bodyMedium) },
+                    enabled = idle && available,
+                    onClick = {
+                        expanded = false
+                        compaction.onCompact()
+                    },
+                    modifier = Modifier.testTag("chat_compact_button")
+                )
+            }
         }
     }
 }

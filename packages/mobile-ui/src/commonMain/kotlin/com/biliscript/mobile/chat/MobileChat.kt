@@ -104,14 +104,15 @@ internal fun MobileChat(
     onOpenUrl: ((String) -> Unit)? = null,
     composerAction: (@Composable () -> Unit)? = null,
     attachmentActions: ChatAttachmentActions? = null,
-    imageDecoder: ChatImageDecoder? = null
+    imageDecoder: ChatImageDecoder? = null,
+    compaction: ChatCompactionActions? = null,
+    voice: ChatDictation? = null
 ) = key(conversationKey) {
     val colors = BiliScriptTheme.colors
     val messages = listState ?: rememberLazyListState()
-    val disabled = busy || blocked || unconfigured != null
+    val disabled = busy || blocked || unconfigured != null || voice?.active == true
     val preview = remember(imageDecoder) { ChatAttachmentPreview(imageDecoder) }
     val hasAttachments = attachmentActions?.hasPayload == true
-    var toolsMenuOpen by remember { mutableStateOf(false) }
     preview.Dialogs()
     val empty = turns.isEmpty() && video?.overview == null
     val uri = LocalUriHandler.current
@@ -123,7 +124,10 @@ internal fun MobileChat(
     var sources by remember { mutableStateOf<List<ChatSearchSourceItem>?>(null) }
     sources?.let { ChatSourcesSheet(it, openUrl) { sources = null } }
     var selecting by remember { mutableStateOf<Int?>(null) }
-    val editor = rememberBoundTextFieldState(draft, onDraft)
+    val editor = rememberBoundTextFieldState(draft) {
+        voice?.clearNotices()
+        onDraft(it)
+    }
     val follow = rememberChatFollow(
         messages, conversationKey, stream = null, activeTask = if (busy) turns.lastOrNull() else null,
         readingOverview = video?.overview != null && turns.isEmpty()
@@ -241,12 +245,13 @@ internal fun MobileChat(
                 }
             }
         }
-        ChatError(error ?: if (linkFailed) "无法打开链接，请检查地址。" else null)
+        ChatError(voice?.warning ?: error ?: if (linkFailed) "无法打开链接，请检查地址。" else null)
         if (unconfigured != null) {
             if (!empty) unconfigured()
             return@Column
         }
         ChatComposerCard {
+            if (compaction?.compacting == true) ChatCompactionStatus()
             if (quote != null) {
                 ChatQuoteCapsule(
                     quote = quote,
@@ -256,24 +261,24 @@ internal fun MobileChat(
             }
             if (attachmentActions != null) ChatComposerAttachments(attachmentActions, preview)
             val sendKeys = chatSendKeys(true, ::submit)
-            ChatEditor(
+            ChatComposerEditor(
                 editor = editor,
-                placeholderText = when {
+                placeholder = when {
                     video == null -> "输入问题"
                     video.sampleLanguage != null -> "输入字幕关键词"
                     else -> "问问这个视频"
                 },
                 sendKeys = sendKeys,
-                modifier = Modifier.fillMaxWidth().heightIn(min = BiliScriptTouchMin)
-                    .padding(horizontal = BiliScriptSpacing.detail).then(sendKeys.modifier).testTag("question")
+                voice = voice,
+                inputTag = "question"
             )
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (attachmentActions?.canPick == true) {
-                    ChatToolsMenu(attachmentActions, disabled, toolsMenuOpen, { toolsMenuOpen = it })
+                if (attachmentActions?.canPick == true || compaction != null) {
+                    ChatToolsMenu(attachmentActions, disabled, compaction)
                 }
                 if (video != null && composerAction == null) {
                     video.SelectedTime(Modifier.weight(1f))
@@ -297,7 +302,7 @@ internal fun MobileChat(
                 }
                 ChatSendControls(
                     hasPayload = (editor.text.isNotBlank() || quote != null || hasAttachments) && !blocked,
-                    busy = busy,
+                    busy = busy || voice?.active == true,
                     onStop = if (busy) onStop else null,
                     onSend = { submit() },
                     sendTag = "send",

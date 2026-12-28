@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.chat
+package com.biliscript.mobile.chat
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -6,40 +6,144 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.tabularNumberStyle
 
 @Composable
-internal fun DictationControls(voice: ChatDictation) {
+internal fun ChatComposerEditor(
+    editor: TextFieldState,
+    placeholder: String,
+    sendKeys: ChatSendKeys,
+    voice: ChatDictation?,
+    inputTag: String,
+    editorModifier: Modifier = sendKeys.modifier,
+    imeVisible: Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0,
+    focusRequester: FocusRequester = remember { FocusRequester() }
+) {
+    val colors = BiliScriptTheme.colors
+    val haptic = LocalHapticFeedback.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val consent = voice?.state as? DictationState.Consent
+    if (voice != null && consent != null) {
+        BiliConfirmDialog(
+            title = "使用语音输入",
+            message = consent.platform.notice,
+            confirmLabel = "同意并继续",
+            onConfirm = voice::confirm,
+            onDismiss = voice::cancel
+        )
+    }
+    val empty = editor.text.isEmpty()
+    val dictating = voice?.active == true
+    val holdEnabled = voice != null && empty && !imeVisible
+    val placeholderText = when {
+        voice?.promptAgain == true && imeVisible -> "请再次点麦克风说话"
+        voice?.promptAgain == true -> "请再次按住输入框说话"
+        holdEnabled -> "可按住 转文字"
+        else -> placeholder
+    }
+    fun startByTap() {
+        voice?.start(byTap = true) { haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
+    }
+
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        // 保留同一个编辑器和输入连接，点按录音时键盘才不会收起。
+        Row(
+            modifier = if (dictating) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ChatEditor(
+                editor = editor,
+                placeholderText = placeholderText,
+                sendKeys = sendKeys,
+                dictating = dictating,
+                inputTransformation = InputTransformation {
+                    if (voice?.active == true) revertAllChanges()
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = BiliScriptTouchMin)
+                    .padding(horizontal = BiliScriptSpacing.detail)
+                    .focusRequester(focusRequester)
+                    .then(editorModifier)
+                    .semantics {
+                        if (holdEnabled) {
+                            customActions = listOf(CustomAccessibilityAction("开始录音") {
+                                startByTap()
+                                true
+                            })
+                        }
+                    }
+                    .testTag(inputTag)
+            )
+            if (voice != null && empty && imeVisible && !dictating) {
+                BiliTouchIconButton(
+                    contentDescription = "开始录音",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.testTag("chat_dictation_toggle"),
+                    onClick = ::startByTap
+                ) {
+                    Icon(ReaderIcons.mic, contentDescription = null, modifier = Modifier.size(21.dp))
+                }
+            }
+        }
+        if (voice != null && (holdEnabled || dictating)) {
+            Box(Modifier.matchParentSize().dictationGestures(voice, haptic) {
+                focusRequester.requestFocus()
+                keyboard?.show()
+            })
+            if (dictating) DictationControls(voice)
+        }
+    }
+}
+
+@Composable
+private fun DictationControls(voice: ChatDictation) {
     val colors = BiliScriptTheme.colors
     when (val state = voice.state) {
         is DictationState.Recording -> Row(
@@ -56,7 +160,7 @@ internal fun DictationControls(voice: ChatDictation) {
                     contentDescription = "停止录音并转写",
                     tint = colors.tintedAccentText
                 ) {
-                    Icon(painterResource(R.drawable.ms_stop), contentDescription = null, modifier = Modifier.size(21.dp))
+                    Icon(ReaderIcons.stop, contentDescription = null, modifier = Modifier.size(21.dp))
                 }
             }
         }
@@ -70,7 +174,7 @@ internal fun DictationControls(voice: ChatDictation) {
                 BiliSecondaryButton("放弃", voice::cancel, Modifier.weight(1f))
                 BiliPrimaryButton(
                     text = if (state.error == null) "确认转写" else "重试",
-                    onClick = { voice.transcribe(state.platform, state.pcm) },
+                    onClick = voice::retry,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -90,13 +194,13 @@ internal fun DictationControls(voice: ChatDictation) {
                 contentDescription = "取消语音输入",
                 modifier = Modifier.testTag("chat_dictation_cancel")
             ) {
-                Icon(painterResource(R.drawable.ms_close), contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(ReaderIcons.close, contentDescription = null, modifier = Modifier.size(18.dp))
             }
         }
     }
 }
 
-internal fun Modifier.dictationGestures(
+private fun Modifier.dictationGestures(
     voice: ChatDictation,
     haptic: HapticFeedback,
     onTap: () -> Unit
