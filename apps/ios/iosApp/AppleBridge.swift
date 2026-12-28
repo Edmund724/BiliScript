@@ -75,14 +75,16 @@ private final class ModelStore: NSObject, SearchVault {
         return true
     }
 
-    func saveModel(input: ModelInput, updateCostGuard: Bool) -> Bool {
+    func saveModel(input: ModelInput, updateCostGuard: Bool, preserveSelection: Bool) -> Bool {
         guard var next = loaded, let profile = draft(input) else { return false }
         if account != .search {
             guard !profile.name.isEmpty || (account == .transcription && input.wireProtocol == "deepseek-asr"),
                   profile.models?.contains(profile.name) == true else { return false }
         }
         let current = next.selected
+        let keepCurrent = preserveSelection && next.current != nil && current != Int(input.position)
         next.save(profile, at: input.position == -1 ? nil : Int(input.position))
+        if keepCurrent { next.selected = current }
         if account == .chat && updateCostGuard { next.enableCostGuard = input.enableCostGuard }
         if account == .transcription && next.automaticRecognition == true { next.selected = nil }
         if account == .search {

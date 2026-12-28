@@ -26,7 +26,7 @@ internal fun AppleProviderForm(
     probe: suspend (ChatModel, Boolean, String?) -> List<String>?,
     family: ProviderFamily = ProviderFamily.AI, references: List<ChatModel> = emptyList(),
     recognitionLanguage: String = "auto", onLanguageSaved: (String) -> Unit = {},
-    initialPresetId: String = "custom"
+    initialPresetId: String = "custom", preserveSelection: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -157,7 +157,9 @@ internal fun AppleProviderForm(
             try {
                 editor.checkProvider(model, family, references)
                 if (draft == form && input.replacementKey == credentials.value() && input.enableCostGuard == guard) {
-                    val savedModel = vault.saveModel(input, updateCostGuard = guard != initialGuard)
+                    val savedModel = vault.saveModel(
+                        input, updateCostGuard = guard != initialGuard, preserveSelection = preserveSelection
+                    )
                     if (savedModel && recognition) onLanguageSaved(language)
                     commit(savedModel)
                 }

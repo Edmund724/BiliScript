@@ -50,7 +50,7 @@ class SavedModels(
 interface ModelVault {
     fun readModels(): SavedModels?
     fun previewModel(input: ModelInput): ChatModel?
-    fun saveModel(input: ModelInput, updateCostGuard: Boolean): Boolean
+    fun saveModel(input: ModelInput, updateCostGuard: Boolean, preserveSelection: Boolean): Boolean
     fun setCostGuard(enabled: Boolean): Boolean
     fun setModelEnabled(providerId: String, enabled: Boolean): Boolean
     fun selectModel(position: Int): Boolean

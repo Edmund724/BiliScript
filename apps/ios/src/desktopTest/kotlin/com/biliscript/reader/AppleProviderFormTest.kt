@@ -27,12 +27,18 @@ internal class EditorDevice(var saved: SavedModels) : ModelVault {
             input.models, input.enabled, input.requiresKey, input.supportsTimestamps
         )
     }
-    override fun saveModel(input: ModelInput, updateCostGuard: Boolean): Boolean {
+    override fun saveModel(input: ModelInput, updateCostGuard: Boolean, preserveSelection: Boolean): Boolean {
         val rows = saved.items.toMutableList()
         val next = previewModel(input)
         val index = if (input.position == -1) rows.size else input.position
         if (index == rows.size) rows.add(next) else rows[index] = next
-        saved = SavedModels(rows, index, saved.references, saved.search, saved.chatThinkingLevel,
+        val selected = when {
+            preserveSelection && saved.current != null && index != saved.selected -> saved.selected
+            next.enabled -> index
+            index == saved.selected -> -1
+            else -> saved.selected
+        }
+        saved = SavedModels(rows, selected, saved.references, saved.search, saved.chatThinkingLevel,
             saved.automaticRecognition, if (updateCostGuard) input.enableCostGuard else saved.enableCostGuard)
         return true
     }
@@ -68,10 +74,10 @@ internal class EditorDevice(var saved: SavedModels) : ModelVault {
         return true
     }
     override fun removeModel(position: Int): Boolean {
-        require(position == saved.selected)
         val rows = saved.items.toMutableList()
         rows.removeAt(position)
-        saved = SavedModels(rows, -1, saved.references, saved.search, saved.chatThinkingLevel,
+        val selected = rows.indexOfFirst { it.providerId == saved.current?.providerId }
+        saved = SavedModels(rows, selected, saved.references, saved.search, saved.chatThinkingLevel,
             saved.automaticRecognition, saved.enableCostGuard)
         deletions++
         return true
