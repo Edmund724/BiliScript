@@ -648,8 +648,8 @@
     font-size: var(--biliscript-font-size-base);
     font-weight: 600;
     line-height: 1.5;
-    color: var(--biliscript-reader-accent);
-    background: var(--biliscript-reader-accent-soft);
+    color: var(--biliscript-reader-time-color);
+    background: var(--biliscript-reader-time-bg);
     border-radius: var(--biliscript-radius-pill);
     padding: 1px var(--biliscript-space-xs);
     white-space: nowrap;
@@ -723,22 +723,21 @@
     color: var(--biliscript-reader-muted);
   }
 
-  .biliscript-ocr-line:hover .biliscript-reading-time,
-  .biliscript-reading-item:not(.is-active):hover .biliscript-reading-time {
+  .biliscript-ocr-line:hover .biliscript-reading-time {
     color: var(--biliscript-reader-accent);
   }
 
   .biliscript-reading-item.is-active {
-    width: 100%;
-    border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape);
     background: color-mix(in oklab, var(--biliscript-reader-accent) 7%, var(--biliscript-reader-card));
-    box-shadow: none;
   }
 
-  .biliscript-reading-item.is-active .biliscript-reading-time {
+  .biliscript-reading-item:not(.is-active):hover .biliscript-reading-time {
     color: var(--biliscript-reader-time-color);
-    background: var(--biliscript-reader-time-bg, var(--biliscript-reader-accent-soft));
+  }
+
+  .biliscript-reading-item.is-active .biliscript-reading-time,
+  .biliscript-reading-item:is(.search-current, .is-note-highlighted):hover .biliscript-reading-time {
+    background: var(--biliscript-reader-card);
   }
 
   .biliscript-reading-text {
@@ -751,11 +750,7 @@
     transition: color var(--biliscript-motion-duration-normal) var(--biliscript-ease-out-strong);
   }
 
-  .biliscript-reading-item.is-active .biliscript-reading-text,
-  .biliscript-reading-item:hover .biliscript-reading-text,
-  .biliscript-reading-item:focus-visible .biliscript-reading-text,
-  .biliscript-reading-item.search-current .biliscript-reading-text,
-  .biliscript-reading-item.is-note-highlighted .biliscript-reading-text {
+  .biliscript-reading-item:is(.is-active, :hover, :focus-visible, .search-current, .is-note-highlighted) .biliscript-reading-text {
     color: var(--biliscript-reader-text);
   }
 
@@ -1214,8 +1209,22 @@
   }
 
   .biliscript-reading-item button.biliscript-reading-time {
+    display: inline-flex;
+    min-width: calc(5ch + 1em + var(--bs-gap-detail) + 2 * var(--biliscript-space-xs));
+    align-items: center;
+    gap: var(--bs-gap-detail);
     border: 0;
     cursor: pointer;
+  }
+
+  .biliscript-reading-item .biliscript-reading-time > svg {
+    order: -1;
+    width: 1em;
+    height: 1em;
+  }
+
+  .biliscript-reading-item:not(.is-active) .biliscript-reading-time > svg {
+    visibility: hidden;
   }
 
   .biliscript-speech-btn,
@@ -1410,7 +1419,8 @@
 
   .biliscript-reading-subtitle mark.biliscript-reading-search-hit {
     background: var(--biliscript-reader-accent-soft);
-    color: var(--biliscript-reader-accent);
+    color: var(--biliscript-reader-text);
+    font-weight: 600;
     border-radius: var(--biliscript-radius-xs);
     corner-shape: var(--biliscript-corner-shape);
     padding: 0 1px;
@@ -1419,10 +1429,17 @@
   .biliscript-reading-subtitle mark.biliscript-reading-search-hit.search-current {
     background: var(--biliscript-reader-accent);
     color: var(--biliscript-reader-accent-ink);
+
+    @media (forced-colors: active) {
+      outline: 2px solid Highlight;
+    }
+  }
+
+  .biliscript-reading-item:is(.search-current, .is-note-highlighted) {
+    background: var(--biliscript-reader-accent-soft);
   }
 
   .biliscript-reading-item.is-active.search-current {
-    background: var(--biliscript-reader-highlight);
     box-shadow: var(--biliscript-shadow-focus-accent);
   }
 
@@ -1940,7 +1957,6 @@
       grid-template-columns: var(--biliscript-reader-time-col) minmax(0, 1fr);
       grid-template-rows: max-content 1fr;
       row-gap: var(--bs-gap-detail);
-      padding-inline: 0 var(--bs-gap-related);
 
       &.is-note-highlighted {
         grid-template-rows: max-content max-content 1fr;
@@ -3989,8 +4005,6 @@
     color: var(--biliscript-reader-faint);
   }
 
-  .biliscript-reading-item.search-current,
-  .biliscript-reading-item.is-note-highlighted,
   .biliscript-reading-ov-strip.is-partial {
     background: var(--biliscript-reader-highlight);
   }

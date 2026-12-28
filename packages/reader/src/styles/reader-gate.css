@@ -1194,15 +1194,6 @@ html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"]
   :scope#biliscript-reading-view :is(.provider-editor-head, .provider-editor-foot) {
     border: none;
   }
-
-  .biliscript-reading-time {
-    color: var(--biliscript-reader-time-color);
-    background: var(--biliscript-reader-time-bg);
-  }
-
-  .biliscript-reading-item:not(.is-active):hover .biliscript-reading-time {
-    color: var(--biliscript-reader-time-color);
-  }
 }
 
 @scope (#biliscript-reading-view[data-theme="dark"]) {
@@ -1575,6 +1566,10 @@ html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"]
     background: var(--biliscript-reader-surface-2);
     border: 1px solid transparent;
     box-shadow: none;
+  }
+
+  .biliscript-reading-item:is(.search-current, .is-note-highlighted) {
+    background: var(--biliscript-reader-highlight);
   }
 
   :scope#biliscript-reading-view .biliscript-reading-item.is-active:not(.search-current) {
