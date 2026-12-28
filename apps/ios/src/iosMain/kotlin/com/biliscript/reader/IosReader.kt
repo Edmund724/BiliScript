@@ -124,6 +124,9 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             if (offline && !offlineChat) flow.open(null, Destination.READER)
             else if (sharedLink != null) flow.open(sharedLink, destination = null)
         }
+        var onboarding by remember {
+            mutableStateOf(archive != null && !offline && sharedLink == null && !onboardingCompleted())
+        }
         var settings by remember { mutableStateOf(false) }
         var modelPurpose by remember { mutableStateOf<ModelPurpose?>(null) }
         var revision by remember { mutableIntStateOf(0) }
@@ -145,7 +148,13 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             val page = session?.page
             val readerState = key(session) { rememberSaveableStateHolder() }
             val homeState = rememberSaveableStateHolder()
-            if (flow.reading && session != null && page != null) {
+            if (onboarding) {
+                SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
+                    AppleOnboarding(entry, checkNotNull(account), revision, onModels = { modelPurpose = ModelPurpose.CHAT }) {
+                        onboarding = false
+                    }
+                }
+            } else if (flow.reading && session != null && page != null) {
                 readerState.SaveableStateProvider("reader") {
                     val uri = LocalUriHandler.current
                     val original = remember(page) { page.reading?.let { entry.normalizeLink(page.video.url) } }
@@ -195,7 +204,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             if (settings) {
                 SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
                     AppleSettings(
-                        entry, appearance, mainApp = archive != null, revision = revision,
+                        entry, appearance, archive, revision, transcribing = flow.loading || flow.progress != null,
                         onChanged = { refreshModels(); revision++ }, writeDocument = ::writeDocument,
                         onClose = { settings = false }
                     )

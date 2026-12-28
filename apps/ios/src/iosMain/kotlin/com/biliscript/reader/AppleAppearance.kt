@@ -59,10 +59,12 @@ private val appVersion by lazy {
 }
 
 @Composable
+internal fun appleAppIcon() = remember { SkiaImage.makeFromEncoded(sampleBytes("logo.png")).toComposeImageBitmap() }
+
+@Composable
 private fun AppleAbout() {
     val about = settingsResources.about
-    val icon = remember { SkiaImage.makeFromEncoded(sampleBytes("logo.png")).toComposeImageBitmap() }
-    AppleAboutContent(about, appVersion, icon) {
+    AppleAboutContent(about, appVersion, appleAppIcon()) {
         val device = UIDevice.currentDevice
         UIPasteboard.generalPasteboard.string = "${about.appName} v$appVersion · ${device.systemName} ${device.systemVersion}"
         true
@@ -73,16 +75,17 @@ private fun ModelVault.status() = readModels()?.let { it.current?.let { model ->
 
 @Composable
 internal fun AppleSettings(
-    entry: VideoEntry, appearance: AppleAppearance, mainApp: Boolean, revision: Int,
+    entry: VideoEntry, appearance: AppleAppearance, archive: VideoArchive?, revision: Int, transcribing: Boolean,
     onChanged: () -> Unit, writeDocument: suspend (ReaderFile, Boolean) -> Unit,
     onClose: () -> Unit
 ) {
+    val mainApp = archive != null
     var selected by remember { mutableStateOf<SettingsSection?>(null) }
     val configuration = (entry as? ConfigurationEntry)?.takeIf { mainApp }
     val search = (entry as? SearchEntry)?.takeIf { mainApp }
     val entries = remember(mainApp) {
         if (mainApp) settingsResources.entries
-        else settingsResources.entries.filterNot { it.item.id == "tts.platform" || it.item.id == "tts.addProvider" }
+        else settingsResources.entries.filterNot { it.item.id in setOf("tts.platform", "tts.addProvider", "storage.clearCache") }
     }
     val sections = remember(mainApp, configuration, search) {
         buildList {
@@ -115,7 +118,7 @@ internal fun AppleSettings(
             SettingsSection.SUBTITLE_RECOGNITION to "语音转写",
             SettingsSection.APPEARANCE to "主题 · 字体 · 朗读",
             SettingsSection.OVERVIEW_CHAT to "联网搜索",
-            SettingsSection.STORAGE to "备份 · 导入配置",
+            SettingsSection.STORAGE to "缓存 · 导入与备份",
             SettingsSection.ABOUT to "版本 · 开源协议"
         )
     ) { section ->
@@ -129,9 +132,12 @@ internal fun AppleSettings(
                     panel::setActive, panel::setPaid
                 )
             }
-            SettingsSection.STORAGE -> AppleBackup(checkNotNull(configuration), writeDocument) { theme, colors, size ->
-                appearance.apply(theme, colors, size)
-                onChanged()
+            SettingsSection.STORAGE -> {
+                if (archive is VideoCachePort) AppleVideoCache(archive, transcribing)
+                AppleBackup(checkNotNull(configuration), writeDocument) { theme, colors, size ->
+                    appearance.apply(theme, colors, size)
+                    onChanged()
+                }
             }
             SettingsSection.TRANSFER -> AppleTransfer(checkNotNull(configuration), onChanged)
             SettingsSection.ABOUT -> AppleAbout()

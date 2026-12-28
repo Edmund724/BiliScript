@@ -10,7 +10,11 @@ private extension CGRect {
 }
 
 final class ReaderTests: XCTestCase {
-    @MainActor private lazy var app = XCUIApplication()
+    @MainActor private lazy var app: XCUIApplication = {
+        let application = XCUIApplication()
+        application.launchArguments = ["-onboardingCompleted", "YES"]
+        return application
+    }()
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -364,9 +368,11 @@ final class ReaderTests: XCTestCase {
         app.launch()
         element("appearance-settings").tap()
         reachableAction("settings_entry_storage").tap()
-        _ = element("settings_export_share_button")
-        _ = element("settings_export_saf_button")
-        _ = element("settings_import_button")
+        _ = element("settings_cache_bytes")
+        XCTAssertFalse(element("settings_clear_cache_button").isEnabled)
+        _ = reachableAction("settings_export_share_button")
+        _ = reachableAction("settings_export_saf_button")
+        _ = reachableAction("settings_import_button")
         capture("配置备份")
         element("settings_back_button").tap()
         reachableAction("settings_entry_transfer").tap()
@@ -410,6 +416,20 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testOnboardingOnlyAppearsBeforeFirstStart() {
+        app.launchArguments = []
+        app.launch()
+        let finish = element("onboarding_finish_button")
+        capture("首次引导")
+        finish.tap()
+        _ = element("video-link")
+        app.terminate()
+        app.launch()
+        _ = element("video-link")
+        XCTAssertFalse(finish.exists)
+    }
+
+    @MainActor
     func testVideoActions() {
         app.launch()
         let field = element("video-link")
@@ -427,7 +447,7 @@ final class ReaderTests: XCTestCase {
 
     @MainActor
     func testReturnToReaderThroughMainTabs() {
-        app.launchArguments = ["-PauseFirstReply"]
+        app.launchArguments.append("-PauseFirstReply")
         app.launch()
         let sample = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@", "打开离线双语样本")
