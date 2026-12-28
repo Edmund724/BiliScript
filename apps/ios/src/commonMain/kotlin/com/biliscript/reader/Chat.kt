@@ -36,7 +36,7 @@ internal class ChatState(
     val translation = TranslationState(reader, scope, track)
     override val generating get() = busy || summarizing || translation.running
 
-    fun summarize(forceRefresh: Boolean = true) {
+    fun summarize(forceRefresh: Boolean = true, deep: Boolean = false) {
         if (generating || !reader.configured) return
         summarizing = true
         summaryError = null
@@ -44,7 +44,7 @@ internal class ChatState(
             val updates = Channel<OverviewFrame>(Channel.UNLIMITED)
             val receiver = launch { for (event in updates) stream.appendOverview(event) }
             try {
-                val result = reader.summarize(track, forceRefresh) { updates.trySend(it) }
+                val result = reader.summarize(track, forceRefresh, deep) { updates.trySend(it) }
                 if (result == null) {
                     summaryError = "已停止生成。"
                 } else {
