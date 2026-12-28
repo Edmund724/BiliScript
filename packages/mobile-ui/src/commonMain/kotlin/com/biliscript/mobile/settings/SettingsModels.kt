@@ -91,6 +91,7 @@ internal data class MobileSettings(
 }
 
 @Immutable
+@Serializable
 internal data class ProviderItem(
     val id: String,
     val name: String,

@@ -7,9 +7,19 @@ struct ModelProfile: Codable, Equatable {
     var name = ""
     var key = ""
     var enableCostGuard: Bool?
+    var providerId: String?
+    var providerName: String?
+    var presetId: String?
+    var wireProtocol: String?
+    var models: [String]?
+    var enabled: Bool?
+    var requiresKey: Bool?
 
     var model: ChatModel {
-        ChatModel(baseUrl: endpoint, name: name, apiKey: key, enableCostGuard: enableCostGuard ?? false)
+        ChatModel(baseUrl: endpoint, name: name, apiKey: key, enableCostGuard: enableCostGuard ?? false,
+                  providerId: providerId ?? "ios-model", providerName: providerName ?? name,
+                  presetId: presetId ?? "custom", protocol: wireProtocol ?? "openai",
+                  models: models ?? [name], enabled: enabled ?? true, requiresKey: requiresKey ?? true)
     }
 
     var normalized: ModelProfile? {
@@ -18,10 +28,14 @@ struct ModelProfile: Codable, Equatable {
         guard let url = URLComponents(string: base), url.scheme == "https",
               url.host?.isEmpty == false, url.user == nil, url.password == nil,
               url.query == nil, url.fragment == nil, let address = url.url?.absoluteString,
-              !token.isEmpty, !token.contains(where: { $0.isWhitespace }) else { return nil }
-        return ModelProfile(endpoint: address.replacing(/\/+$/, with: ""),
-                            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                            key: token, enableCostGuard: enableCostGuard)
+              requiresKey == false || !token.isEmpty,
+              !token.contains(where: { $0.isWhitespace }), token.rangeOfCharacter(from: .controlCharacters) == nil
+        else { return nil }
+        var profile = self
+        profile.endpoint = address.replacing(/\/+$/, with: "")
+        profile.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        profile.key = token
+        return profile
     }
 }
 
@@ -31,17 +45,18 @@ struct ModelProfiles: Codable, Equatable {
     var selected: Int?
 
     var current: ModelProfile? {
-        guard let selected, items.indices.contains(selected) else { return nil }
+        guard let selected, items.indices.contains(selected), items[selected].enabled != false else { return nil }
         return items[selected]
     }
 
     mutating func save(_ profile: ModelProfile, at index: Int?) {
         if let index {
             items[index] = profile
-            selected = index
+            if profile.enabled != false { selected = index }
+            else if selected == index { selected = nil }
         } else {
             items.append(profile)
-            selected = items.count - 1
+            if profile.enabled != false { selected = items.count - 1 }
         }
     }
 
@@ -55,12 +70,19 @@ struct ModelProfiles: Codable, Equatable {
 
     static func decode(_ data: Data) -> ModelProfiles? {
         let decoder = JSONDecoder()
-        if let profiles = try? decoder.decode(ModelProfiles.self, from: data) {
-            return profiles
+        var profiles: ModelProfiles
+        if let saved = try? decoder.decode(ModelProfiles.self, from: data) {
+            profiles = saved
+        } else if let legacy = try? decoder.decode(ModelProfile.self, from: data) {
+            profiles = ModelProfiles(items: [legacy], selected: 0)
+        } else {
+            return nil
         }
-        // 旧版只有一个模型，首次编辑后再写入列表格式。
-        guard let legacy = try? decoder.decode(ModelProfile.self, from: data) else { return nil }
-        return ModelProfiles(items: [legacy], selected: 0)
+        // 旧记录首次编辑前也需有稳定标识，以便跨进程保存前比较读取的完整版本。
+        for index in profiles.items.indices where profiles.items[index].providerId == nil {
+            profiles.items[index].providerId = "ios-model-\(index + 1)"
+        }
+        return profiles
     }
 
     enum Account: String { case chat, transcription }

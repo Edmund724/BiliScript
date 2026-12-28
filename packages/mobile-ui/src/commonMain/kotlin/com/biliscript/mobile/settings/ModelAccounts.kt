@@ -32,7 +32,9 @@ import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.ReaderIcons
 
 @Immutable
-internal data class ModelAccount(val name: String, val endpoint: String)
+internal data class ModelAccount(
+    val name: String, val endpoint: String, val presetId: String = "custom", val enabled: Boolean = true
+)
 
 @Composable
 internal fun ModelAccounts(
@@ -56,16 +58,16 @@ internal fun ModelAccounts(
         ProviderRow(
             name = item.name,
             host = item.endpoint,
-            presetId = "custom",
+            presetId = item.presetId,
             nameModifier = Modifier.testTag("model-title-$index")
         ) {
             TextButton(
                 onClick = { onSelect(index) },
-                enabled = selected != index,
+                enabled = item.enabled && selected != index,
                 modifier = Modifier.testTag("select-model-$index")
             ) {
                 Text(
-                    text = if (selected == index) "使用中" else "使用",
+                    text = if (!item.enabled) "已停用" else if (selected == index) "使用中" else "使用",
                     color = if (selected == index) colors.textSecondary else colors.tintedAccentText
                 )
             }
@@ -127,7 +129,6 @@ internal fun ModelAccountEditor(
     saveLabel: String = "保存并使用"
 ) {
     val focus = LocalFocusManager.current
-    var confirming by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -210,15 +211,7 @@ internal fun ModelAccountEditor(
             enabled = !busy
         )
         if (onDelete != null) {
-            BiliDangerButton(
-                text = "删除模型",
-                onClick = {
-                    focus.clearFocus()
-                    confirming = true
-                },
-                modifier = Modifier.fillMaxWidth().testTag("model-delete"),
-                enabled = !busy
-            )
+            ModelDeleteButton(name, enabled = !busy, onDelete = onDelete)
         }
     }
 
@@ -234,8 +227,22 @@ internal fun ModelAccountEditor(
             onDismiss = onDismissModels
         )
     }
+}
 
-    if (confirming && onDelete != null) {
+@Composable
+internal fun ModelDeleteButton(name: String, enabled: Boolean, onDelete: () -> Unit) {
+    val focus = LocalFocusManager.current
+    var confirming by remember { mutableStateOf(false) }
+    BiliDangerButton(
+        text = "删除模型",
+        onClick = {
+            focus.clearFocus()
+            confirming = true
+        },
+        modifier = Modifier.fillMaxWidth().testTag("model-delete"),
+        enabled = enabled
+    )
+    if (confirming) {
         BiliConfirmDialog(
             title = "删除模型「$name」？",
             message = "删除后该模型的配置与已保存密钥将被清除，且无法恢复。",
