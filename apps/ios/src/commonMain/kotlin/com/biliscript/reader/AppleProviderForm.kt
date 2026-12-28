@@ -25,7 +25,8 @@ internal fun AppleProviderForm(
     onOpenKeyPage: (String) -> Boolean,
     probe: suspend (ChatModel, Boolean, String?) -> List<String>?,
     family: ProviderFamily = ProviderFamily.AI, references: List<ChatModel> = emptyList(),
-    recognitionLanguage: String = "auto", onLanguageSaved: (String) -> Unit = {}
+    recognitionLanguage: String = "auto", onLanguageSaved: (String) -> Unit = {},
+    initialPresetId: String = "custom"
 ) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -42,7 +43,7 @@ internal fun AppleProviderForm(
             asrTypes = catalog.options.asrTypes.filter { option -> presets.any { it.type == option.value } }
         ) else catalog.options
     }
-    var seed by remember { mutableStateOf(current?.draft(family) ?: presets.first { it.id == "custom" }.newDraft(ids, family)) }
+    var seed by remember { mutableStateOf(current?.draft(family) ?: presets.first { it.id == initialPresetId }.newDraft(ids, family)) }
     var form by remember { mutableStateOf(seed) }
     var language by remember { mutableStateOf(recognitionLanguage) }
     var guard by remember { mutableStateOf(current?.enableCostGuard == true) }
@@ -189,10 +190,14 @@ internal fun AppleProviderForm(
         onDraftChange = { next ->
             if (!saving) {
                 clearProbe(next.baseUrl != form.baseUrl || next.protocol != form.protocol)
-                form = if (recognition && next.type != form.type) {
-                    val preset = presets.first { if (next.type == "openai-transcriptions") it.id == "custom" else it.type == next.type }
-                    preset.newDraft(ids, family).copy(id = next.id, enabled = next.enabled)
-                } else next
+                form = when {
+                    next.type == form.type -> next
+                    family == ProviderFamily.SEARCH && form.presetId == "custom" -> next
+                    else -> {
+                        val preset = presets.first { if (next.type == "openai-transcriptions") it.id == "custom" else it.type == next.type }
+                        preset.newDraft(ids, family).copy(id = next.id, enabled = next.enabled)
+                    }
+                }
             }
         },
         onSelectPresetForCreate = {
@@ -201,7 +206,7 @@ internal fun AppleProviderForm(
             form = seed
             preferred = null
         },
-        onTestConnection = { if (recognition) confirmProbe = true else launchProbe(false) },
+        onTestConnection = { if (chat) launchProbe(false) else confirmProbe = true },
         onFetchRemoteModels = { launchProbe(true) },
         onSave = ::save,
         onBack = { if (!saving) onClose() },
@@ -247,8 +252,9 @@ internal fun AppleProviderForm(
     )
     if (confirmProbe) {
         BiliConfirmDialog(
-            title = "测试语音识别平台？",
-            message = "将向 " + form.baseUrl.host() + " 上传一秒静音进行识别，可能产生费用。",
+            title = if (recognition) "测试语音识别平台？" else "测试搜索平台？",
+            message = "将向 " + form.baseUrl.host() + if (recognition) " 上传一秒静音进行识别，可能产生费用。"
+                else " 发送一次「联网搜索测试」查询，可能消耗额度。",
             confirmLabel = "继续测试", onConfirm = { confirmProbe = false; launchProbe(false) },
             onDismiss = { confirmProbe = false }
         )
