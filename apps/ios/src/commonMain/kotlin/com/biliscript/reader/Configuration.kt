@@ -6,11 +6,7 @@ import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import kotlinx.serialization.json.*
 
-// 仅主应用提供此接口。每次预览保留独立的原生版本，提交前重新核对。
-interface ConfigurationEntry {
-    fun configurationVault(): ConfigurationVault
-}
-
+// 每次预览保留独立的原生版本，提交前重新核对。
 interface ConfigurationVault {
     fun readConfiguration(): ConfigurationSnapshot?
     fun saveConfiguration(update: ConfigurationUpdate): String?
@@ -47,9 +43,16 @@ internal class BackupPreview(val update: ConfigurationUpdate, val appearance: Ap
     }.joinToString("\n")
 }
 
-private val supportedRecognition = setOf(
-    "openai-transcriptions", "deepseek-asr", "tencent-asr", "dashscope-paraformer", "bcut-asr"
-)
+internal fun supportsConfiguration(family: ProviderFamily, protocol: String, endpoint: String): Boolean {
+    if (family != ProviderFamily.ASR) return true
+    return when (protocol) {
+        "tencent-asr" -> endpoint == TENCENT_STANDARD
+        "bcut-asr" -> endpoint == BCUT_BASE
+        "deepseek-asr" -> endpoint == DEEPSEEK_BASE
+        "openai-transcriptions", "dashscope-paraformer" -> true
+        else -> false
+    }
+}
 
 private fun String.safeField() = none { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' }
 
@@ -71,9 +74,7 @@ internal fun JsonObject.toModelInput(
     val id = string("id")
     val endpoint = string("baseUrl")
     val protocol = string(if (chat) "protocol" else "type")
-    if (family == ProviderFamily.ASR && protocol !in supportedRecognition) return null
-    if (protocol == "tencent-asr" && endpoint != TENCENT_STANDARD ||
-        protocol == "bcut-asr" && endpoint != BCUT_BASE || protocol == "deepseek-asr" && endpoint != DEEPSEEK_BASE) return null
+    if (!supportsConfiguration(family, protocol, endpoint)) return null
     val preset = string("presetId")
     val position = saved.items.indexOfFirst { it.providerId == id }
     val original = saved.items.getOrNull(position)
