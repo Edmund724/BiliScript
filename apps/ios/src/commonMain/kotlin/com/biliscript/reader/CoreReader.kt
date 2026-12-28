@@ -55,6 +55,7 @@ internal class CoreReader(
     override val activeChatModel get() = source.model
     override val modelName get() = activeChatModel?.name
     override var chatSettings by mutableStateOf(defaultChatSettings)
+    var chatHistoryLimit = 0
     private val digests = mutableStateMapOf<String, JsonObject>()
     override fun danmaku(track: Transcript) = digests[track.code]
     override var translations: TranslationStore? = null
@@ -66,10 +67,12 @@ internal class CoreReader(
     private class Generation(val model: ChatModel, val takeSteers: TakeSteers? = null) {
         val stop = CompletableDeferred<Boolean>()
         var digest: JsonObject? = null
+        var anchor: JsonObject? = null
     }
     private val active = MutableStateFlow<Generation?>(null)
     private var request = 0
-    var clipKey = ""
+    override var taskHost: TaskHost? = null
+    override var clipKey = ""
         private set
     var transcription: String? = null
         private set
@@ -101,6 +104,7 @@ internal class CoreReader(
         js.function("__winterResolve") { output = it.single() as String }
         js.function("__winterReject") { failure = it.single() as String }
         js.function("__readerDanmaku") { args -> checkNotNull(active.value).digest = (args.single() as String).asObject() }
+        js.function("__videoAnchor") { args -> checkNotNull(active.value).anchor = (args.single() as String).asObject() }
         js.asyncFunction("__aiTakeSteers") {
             val task = active.value
             if (task == null || task.stop.isCompleted || !source.permits(task.model)) "[]"
@@ -446,12 +450,15 @@ internal class CoreReader(
     }
 
 
-    override suspend fun summarize(track: Transcript, forceRefresh: Boolean, emit: (OverviewFrame) -> Unit): Overview? {
+    override suspend fun summarize(
+        track: Transcript, forceRefresh: Boolean, deep: Boolean, emit: (OverviewFrame) -> Unit
+    ): Overview? {
         var result: Overview? = null
         val done = generate(track, {
             if (source is Replay) source.prepareOverview(track)
             put("kind", "overview")
             put("forceRefresh", forceRefresh)
+            put("deep", deep)
         }) { message ->
             when (message.string("type")) {
                 "overview-delta" -> emit(message.overviewFrame())
@@ -494,6 +501,24 @@ internal class CoreReader(
         """)
     }
 
+    override suspend fun canCompact(id: String?, history: TurnHistory): Boolean {
+        check((generalArchive != null) == (id != null))
+        return evaluateWorker(history.compactionInput(id, null), COMPACT_HISTORY) == "true"
+    }
+
+    override suspend fun compact(id: String?, history: TurnHistory): JsonObject? {
+        check((generalArchive != null) == (id != null))
+        val model = checkNotNull(source.model)
+        val generation = Generation(model)
+        check(active.compareAndSet(null, generation))
+        try {
+            val value = evaluateWorker(history.compactionInput(id, model), COMPACT_HISTORY)
+            return value.takeUnless { it == "null" }?.asObject()
+        } finally {
+            active.value = null
+        }
+    }
+
     suspend fun askGeneral(
         conversationId: String, turn: Turn, history: TurnHistory = TurnHistory(),
         onTools: (List<JsonObject>) -> Unit = {}, takeSteers: TakeSteers? = null, emit: (ChatFrame) -> Unit
@@ -512,16 +537,17 @@ internal class CoreReader(
             context()
             put("kind", "chat")
             put("search", model.search.workerConfig())
+            val prior = history.promptMessages()
+            history.summaryAnchor?.let {
+                put("anchor", it)
+                put("priorCount", prior.size)
+            }
             putJsonArray("messages") {
-                history.rows.filterNot { it.turn.stopped }.forEach { (prior, tools) ->
-                    addJsonObject { writeQuestion(prior, current = false) }
-                    tools.forEach { add(it) }
-                    addJsonObject { put("role", "assistant"); put("content", prior.answer) }
-                }
+                prior.forEach { add(it) }
                 addJsonObject { writeQuestion(turn, current = true) }
                 turn.followUpQuestions.forEach { add(followUpMessage(it)) }
             }
-        }, takeSteers) { message ->
+        }, takeSteers, if (track == null) null else history) { message ->
             if (message.string("type") == "chat") {
                 val event = message.getValue("event").jsonObject
                 when (event.string("type")) {
@@ -542,7 +568,7 @@ internal class CoreReader(
 
     private suspend fun generate(
         track: Transcript?, task: JsonObjectBuilder.(ChatModel) -> Unit,
-        takeSteers: TakeSteers? = null, onEvent: (JsonObject) -> Unit
+        takeSteers: TakeSteers? = null, videoHistory: TurnHistory? = null, onEvent: (JsonObject) -> Unit
     ): Boolean {
         val model = checkNotNull(source.model)
         val generation = Generation(model, takeSteers)
@@ -573,12 +599,13 @@ internal class CoreReader(
                         onEvent(message)
                     }
                     val status = evaluate(inputData, """
+                        $VIDEO_MEMORY
                         const general = input.conversationId !== undefined;
                         const clipKey = general ? biliscriptCore.GENERAL_CHAT_CONTEXT_KEY : session.clipKey;
                         const clip = general ? {isVideoContext:false} : session.clip;
                         if (!general && !conversations.has(input.track)) conversations.set(input.track, __winterUuid());
                         const task = input.kind === "overview" ? {
-                            kind:"overview", requestId:input.requestId, clipKey, forceRefresh:input.forceRefresh,
+                            kind:"overview", requestId:input.requestId, clipKey, forceRefresh:input.forceRefresh, deep:input.deep,
                             sections:{summary:true,chapters:true}
                         } : {
                             kind:"chat", requestId:input.requestId, clipKey,
@@ -607,13 +634,23 @@ internal class CoreReader(
                             }
                         });
                         try {
+                            if (input.anchor) {
+                                const id = task.conversationId;
+                                await stageVideo(clipKey, id, input.messages.slice(0, input.priorCount), input.anchor);
+                                const row = await history.loadConversation(clipKey, id);
+                                if (row?.summaryAnchor) __videoAnchor(JSON.stringify(row.summaryAnchor));
+                            }
                             const track = general ? null : loadedTracks.get(input.track);
                             const selected = track ? {...clip, subtitleBody:track.body,
                                 selectedSubtitleId:track.trackId, selectedSubtitleLang:track.language,
                                 timestampsReliable:track.timestampsReliable,
                                 subtitleSource:track.subtitleSource ?? clip.subtitleSource} : clip;
                             const generate = request => biliscriptCore.generate(
-                                request, selected, config, undefined, input.includeDanmaku ? __readerDanmaku : undefined
+                                request, selected, config, undefined, input.includeDanmaku ? __readerDanmaku : undefined,
+                                async raw => {
+                                    if (general) await history.patchSummaryAnchor(clipKey, task.conversationId, JSON.parse(raw));
+                                    else __videoAnchor(raw);
+                                }
                             );
                             try {
                                 await generate(task);
@@ -630,9 +667,11 @@ internal class CoreReader(
                             throw e;
                         } finally {
                             __aiComplete();
+                            if (input.anchor) await history.deleteConversation(clipKey, task.conversationId);
                         }
                     """)
                     if (status != "done" || generation.stop.await()) return@withContext false
+                    videoHistory?.summaryAnchor = generation.anchor
                     if (track != null) {
                         val digest = generation.digest
                         if (digest != null && preferences.summaryIncludeDanmaku) digests[track.code] = digest

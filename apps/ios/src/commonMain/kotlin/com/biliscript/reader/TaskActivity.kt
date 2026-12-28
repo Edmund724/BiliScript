@@ -51,6 +51,8 @@ class TaskHost(private val system: TaskSystem) {
     private var open: ((TaskTarget) -> Unit)? = null
     private var pending: String? = null
 
+    internal val canStart: Boolean get() = !system.inBackground
+
     fun beginTask(expire: () -> Unit): TaskLease = Lease(expire).also { it.start() }
 
     fun readAlerts(result: (Boolean) -> Unit) {
@@ -91,6 +93,12 @@ class TaskHost(private val system: TaskSystem) {
     fun forgetTask(id: String) {
         active.forEach { it.deleted.add(id) }
         remove(tickets.filter { it.target.id == id }.map { it.token })
+    }
+
+    internal fun forgetVideoChat(clip: String, track: String) {
+        val target = TaskTarget(TaskKind.VIDEO_CHAT, clip, track)
+        active.forEach { it.deletedChats.add(target) }
+        remove(tickets.filter { it.target == target }.map { it.token })
     }
 
     fun observeTap(open: ((TaskTarget) -> Unit)?) {
@@ -135,12 +143,13 @@ class TaskHost(private val system: TaskSystem) {
         private val permission = revision
         private var posting: String? = null
         val deleted = mutableSetOf<String>()
+        val deletedChats = mutableSetOf<TaskTarget>()
         override var expired = false
             private set
 
         fun start() {
             active.add(this)
-            if (system.inBackground) return expire()
+            if (!canStart) return expire()
             val granted = system.requestTime(::expire)
             if (expired) granted.endTime() else time = granted
         }
@@ -173,7 +182,8 @@ class TaskHost(private val system: TaskSystem) {
             ) return release()
 
             readAlerts { allowed ->
-                if (!allowed || expired || permission != revision || target.id in deleted || !system.inBackground)
+                if (!allowed || expired || permission != revision || !system.inBackground ||
+                    target.id in deleted || target in deletedChats)
                     return@readAlerts release()
                 val token = Uuid.random().toString()
                 posting = token

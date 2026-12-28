@@ -178,8 +178,26 @@ class ConfigurationTest {
         val original = worker { exportBackup(saved, style) }.text
         val disabled = original.replace("\"enableCostGuard\": true", "\"enableCostGuard\": false")
         val preview = worker { previewBackup(saved, disabled) }
+        assertTrue(preview.update.enableCostGuard)
         assertTrue(preview.update.chat.single().enableCostGuard)
         assertTrue(preview.description.contains("费用保护"))
+    }
+
+    @Test fun guardDoesNotDependOnASelectedAccountOrAnyImportedRows() {
+        val device = ConfigurationSnapshot(SavedModels(listOf(chat), -1), empty, empty)
+        val data = worker { exportBackup(device, style) }.text.asObject().getValue("settings").jsonObject
+        assertEquals("true", data.string("enableCostGuard"))
+        assertFalse("defaultModel" in data)
+        val preview = worker { previewBackup(fresh, backup("""{"enableCostGuard":true}""")) }
+        assertTrue(preview.update.enableCostGuard)
+        assertTrue(preview.description.contains("费用保护"))
+        assertTrue(preview.update.chat.isEmpty())
+        val guarded = SavedModels(emptyList(), -1, emptyList(), null, null, false, enableCostGuard = true)
+        val deviceWithoutModels = ConfigurationSnapshot(guarded, empty, empty)
+        val exported = worker { exportBackup(deviceWithoutModels, AppearancePatch(null, null, null)) }
+        assertEquals(setOf("enableCostGuard"), exported.text.asObject().getValue("settings").jsonObject.keys)
+        assertTrue(worker { previewBackup(fresh, exported.text) }.update.enableCostGuard)
+        assertTrue(worker { previewBackup(deviceWithoutModels, backup("""{"readerTheme":"light"}""")) }.update.enableCostGuard)
     }
 
     @Test fun selectedThinkingLevelSurvivesAnAppleExport() {

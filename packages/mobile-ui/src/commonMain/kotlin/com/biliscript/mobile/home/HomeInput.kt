@@ -1,5 +1,6 @@
 package com.biliscript.mobile.home
 
+import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -101,6 +102,7 @@ internal fun HomeOmniBar(
     onCancel: (() -> Unit)?,
     progress: String?,
     onTranscribe: (() -> Unit)?,
+    mode: VideoOpenMode,
     tags: HomeTags
 ) {
     val colors = BiliScriptTheme.colors
@@ -249,7 +251,7 @@ internal fun HomeOmniBar(
                             .size(BiliScriptTouchMin)
                             .clip(CircleShape)
                             .semantics {
-                                contentDescription = "打开伴读"
+                                contentDescription = if (mode == VideoOpenMode.READER) "打开伴读" else mode.label
                                 if (openBusy) stateDescription = "处理中"
                             }
                             .clickable(
@@ -296,7 +298,7 @@ internal fun HomeOmniBar(
         } else if (!busy && onForward != null) {
             Spacer(Modifier.height(BiliScriptSpacing.related))
             BiliSecondaryButton(
-                text = "发给 AI",
+                text = if (mode == VideoOpenMode.READER) VideoOpenMode.SHARE.label else "在应用内打开",
                 onClick = {
                     keyboard?.hide()
                     onForward(field.text.toString())

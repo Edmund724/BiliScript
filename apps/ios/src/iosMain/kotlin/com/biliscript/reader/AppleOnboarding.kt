@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
@@ -37,6 +38,7 @@ internal fun AppleOnboarding(
         onOpenAiProvider = onModels,
         onOpenAuthLogin = { if (account.paused) account.restore() else login = true },
         onFinish = {
+            saveVideoOpenMode(if (models?.current != null) VideoOpenMode.READER else VideoOpenMode.SHARE)
             NSUserDefaults.standardUserDefaults.setBool(true, forKey = ONBOARDING_COMPLETED)
             onStart()
         }

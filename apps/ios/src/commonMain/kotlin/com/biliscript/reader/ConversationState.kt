@@ -2,6 +2,7 @@ package com.biliscript.reader
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
+import com.biliscript.mobile.chat.ChatCompactionActions
 import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.chatQuestion
@@ -15,6 +16,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.serialization.json.JsonObject
 
+internal val LocalReaderNotice = staticCompositionLocalOf<(String) -> Unit> { {} }
+
 internal data class ConversationDraft(
     val input: ChatComposerDraft, val index: Int, val offset: Int, val queue: ConversationQueue
 )
@@ -24,10 +27,11 @@ internal abstract class ConversationState(
     protected val scope: CoroutineScope,
     initial: TurnHistory,
     private val elapsed: () -> Long,
-    private val video: Boolean
+    private val ordinaryId: String?
 ) {
+    private val video get() = ordinaryId == null
     private val rows = mutableStateListOf<StoredTurn>().apply { addAll(initial.rows) }
-    val turns = TurnHistory(rows)
+    val turns = TurnHistory(rows, initial.summaryAnchor)
     var input by mutableStateOf(ChatComposerDraft())
     var draft: String
         get() = input.text
@@ -47,7 +51,9 @@ internal abstract class ConversationState(
     val completedReplies = MutableSharedFlow<Pair<Int, Turn>>(
         extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
-    open val generating get() = busy
+    var compacting by mutableStateOf(false)
+        private set
+    open val generating get() = busy || compacting
     private var reply: Job? = null
     private var stopping = false
     var queue = ConversationQueue()
@@ -66,7 +72,7 @@ internal abstract class ConversationState(
     }
 
     fun stop() {
-        if (busy) stopping = true
+        if (busy || compacting) stopping = true
         queue.pause()
         reader.stop()
     }
@@ -76,6 +82,51 @@ internal abstract class ConversationState(
             val current = reply
             current?.join()
         } while (current !== reply)
+    }
+
+    private fun snapshot() = TurnHistory(rows.toList(), turns.summaryAnchor)
+
+    fun compaction(notify: (String) -> Unit) = ChatCompactionActions(
+        compacting = compacting,
+        available = {
+            if (generating || turns.isEmpty() || !reader.configured) false
+            else try {
+                reader.canCompact(ordinaryId, snapshot())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        },
+        onCompact = { compact(notify) }
+    )
+
+    private fun compact(notify: (String) -> Unit) {
+        if (generating || selectingAttachments || !reader.configured || !scope.isActive) return
+        val lease = reader.taskHost?.beginTask(::stop)
+        if (lease?.expired == true) return
+        compacting = true
+        stopping = false
+        error = null
+        reply = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val anchor = reader.compact(ordinaryId, snapshot())
+                if (anchor != null) {
+                    if (video) {
+                        save(TurnHistory(rows.toList(), anchor))
+                        turns.summaryAnchor = anchor
+                    }
+                    notify("对话已压缩，原始记录已保留")
+                } else if (!stopping) notify("本次未压缩对话，原始记录已保留")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (!stopping) error = "对话压缩失败，原始记录已保留。请检查模型设置和网络后重试。"
+            } finally {
+                compacting = false
+                lease?.finish(TaskOutcome.CANCELLED, null)
+            }
+        }
     }
 
     protected fun submittedTurn(raw: String, seconds: Double): Turn? = makeTurn(input.copy(text = raw), seconds)
@@ -96,6 +147,7 @@ internal abstract class ConversationState(
         retry(first.copy(followUpQuestions = additions), turns.size)
     }
 
+    protected abstract val replyTarget: TaskTarget?
     protected abstract fun retry(turn: Turn, row: Int)
     protected abstract suspend fun save(history: TurnHistory)
 
@@ -129,9 +181,15 @@ internal abstract class ConversationState(
         ) -> Boolean
     ) {
         if (generating || selectingAttachments || !reader.configured) return
+        val lease = reader.taskHost?.beginTask(::stop)
+        if (lease?.expired == true) {
+            error = "请回到应用后再发送。"
+            return
+        }
         val replacing = row < turns.size
         if (replacing) rows.removeRange(row, rows.size)
-        val previous = TurnHistory(rows.toList())
+        val previous = snapshot()
+        if (replacing) turns.summaryAnchor = null
         val target = reader.followUpTarget(turn.seconds)
         val additions = turn.followUpQuestions.map { followUpMessage(it) }
         rows.add(StoredTurn(turn, additions))
@@ -197,7 +255,8 @@ internal abstract class ConversationState(
                     stream.replace(null)
                     var advance = false
                     try {
-                        save(TurnHistory(rows.toList()))
+                        if (completed) turns.summaryAnchor = previous.summaryAnchor
+                        save(snapshot())
                         if (completed && !stopping && !result.stopped && result.answer.isNotBlank()) {
                             completedReplies.tryEmit(row to result)
                             advance = scope.isActive
@@ -206,6 +265,13 @@ internal abstract class ConversationState(
                         error = "对话保存失败，请检查本机存储空间。"
                     } finally {
                         busy = false
+                        val outcome = when {
+                            stopping || !scope.isActive -> TaskOutcome.CANCELLED
+                            error != null -> TaskOutcome.FAILED
+                            completed -> TaskOutcome.DONE
+                            else -> TaskOutcome.CANCELLED
+                        }
+                        lease?.finish(outcome, replyTarget)
                         if (advance) queue.drain(this@ConversationState) else queue.pause()
                     }
                 }

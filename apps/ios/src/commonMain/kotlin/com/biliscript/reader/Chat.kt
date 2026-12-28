@@ -26,7 +26,7 @@ internal class ChatState(
     val track: Transcript,
     private val notes: TrackNotes?,
     elapsed: () -> Long
-) : ConversationState(reader, scope, notes?.history ?: TurnHistory(), elapsed, video = true) {
+) : ConversationState(reader, scope, notes?.history ?: TurnHistory(), elapsed, ordinaryId = null) {
     var overview by mutableStateOf(notes?.overview)
         private set
     var summarizing by mutableStateOf(false)
@@ -34,25 +34,35 @@ internal class ChatState(
     var summaryError by mutableStateOf<String?>(null)
         private set
     val translation = TranslationState(reader, scope, track)
-    override val generating get() = busy || summarizing || translation.running
+    override val generating get() = super.generating || summarizing || translation.running
 
-    fun summarize(forceRefresh: Boolean = true) {
+    override val replyTarget get() = notes?.let { TaskTarget(TaskKind.VIDEO_CHAT, reader.clipKey, track.code) }
+
+    fun summarize(forceRefresh: Boolean = true, deep: Boolean = false) {
         if (generating || !reader.configured) return
+        val lease = reader.taskHost?.beginTask(reader::stop)
+        if (lease?.expired == true) {
+            summaryError = "请回到应用后再生成总结。"
+            return
+        }
         summarizing = true
         summaryError = null
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var outcome = TaskOutcome.CANCELLED
             val updates = Channel<OverviewFrame>(Channel.UNLIMITED)
             val receiver = launch { for (event in updates) stream.appendOverview(event) }
             try {
-                val result = reader.summarize(track, forceRefresh) { updates.trySend(it) }
+                val result = reader.summarize(track, forceRefresh, deep) { updates.trySend(it) }
                 if (result == null) {
                     summaryError = "已停止生成。"
                 } else {
                     updateOverview(result)
+                    outcome = if (result.incomplete || notes?.failed == true) TaskOutcome.FAILED else TaskOutcome.DONE
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                outcome = TaskOutcome.FAILED
                 summaryError = "总结失败，请检查网络和模型设置后重试。"
             } finally {
                 updates.close()
@@ -61,6 +71,7 @@ internal class ChatState(
                     stream.flush()
                     stream.replace(null)
                     summarizing = false
+                    lease?.finish(outcome, notes?.let { TaskTarget(TaskKind.OVERVIEW, reader.clipKey, track.code) })
                 }
             }
         }
@@ -151,7 +162,8 @@ internal fun ChatState.Chat(
         sendOnEnter = reader.chatSettings.chatSendOnEnter,
         followUps = followUps(track.cues[selected].from),
         onEditFollowUp = ::editFollowUp,
-        blocked = summarizing || translation.running || selectingAttachments,
+        blocked = summarizing || translation.running || selectingAttachments || compacting,
+        compaction = compaction(LocalReaderNotice.current),
         attachmentActions = attachmentActions(),
         imageDecoder = LocalAttachmentPicker.current?.decode,
         listState = scroll,

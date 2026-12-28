@@ -45,7 +45,7 @@ internal data class StoredTurn(
 
 internal typealias TakeSteers = suspend () -> List<JsonObject>
 
-internal class TurnHistory(val rows: List<StoredTurn>) : AbstractList<Turn>() {
+internal class TurnHistory(val rows: List<StoredTurn>, var summaryAnchor: JsonObject? = null) : AbstractList<Turn>() {
     constructor(vararg turns: Turn) : this(turns.map { StoredTurn(it) })
     override val size get() = rows.size
     override fun get(index: Int) = rows[index].turn
@@ -114,6 +114,8 @@ internal data class TranslationTargets(val default: String, val options: Map<Str
 internal val defaultChatSettings = MobileSettings()
 
 internal interface Reader {
+    val taskHost: TaskHost? get() = null
+    val clipKey: String
     val chatSettings: MobileSettings get() = defaultChatSettings
     fun danmaku(track: Transcript): JsonObject? = null
     val translations: TranslationStore? get() = null
@@ -125,13 +127,17 @@ internal interface Reader {
     val activeChatModel: ChatModel?
     val modelName: String?
     val configured: Boolean get() = modelName != null
+    suspend fun canCompact(id: String?, history: TurnHistory): Boolean
+    suspend fun compact(id: String?, history: TurnHistory): JsonObject?
     suspend fun open(): Video
     suspend fun textAttachmentLimits(): TextAttachmentLimits
     suspend fun readTextAttachment(name: String, mime: String, bytes: ByteArray, existingCount: Int): ChatTextAttachment
     suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile
     suspend fun parseWidgetPayload(kind: String, source: String): String
     suspend fun loadTrack(id: String): List<Cue>
-    suspend fun summarize(track: Transcript, forceRefresh: Boolean = true, emit: (OverviewFrame) -> Unit): Overview?
+    suspend fun summarize(
+        track: Transcript, forceRefresh: Boolean = true, deep: Boolean = false, emit: (OverviewFrame) -> Unit
+    ): Overview?
     suspend fun ask(
         turn: Turn, track: Transcript, index: Int, history: TurnHistory = TurnHistory(),
         overview: Overview? = null, onTools: (List<JsonObject>) -> Unit = {}, takeSteers: TakeSteers? = null,

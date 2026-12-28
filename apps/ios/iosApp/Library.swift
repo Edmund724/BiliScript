@@ -3,10 +3,11 @@ import SQLite3
 import Foundation
 
 // 只有主应用记录本机历史。直接分享和扩展内的临时对话不创建历史。
-final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex {
+final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheLimit, ShelfOverviewIndex, VideoConversationArchive {
     private(set) var videos: [LibraryItem] = []
     var error: String?
     private var database: OpaquePointer?
+    private var hasMessageCount = false
 
     private static func databasePath(in customDirectory: URL?) throws -> String {
         let files = FileManager.default
@@ -47,6 +48,11 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex 
                 )
                 """)
             try execute("DELETE FROM transcription_chunks WHERE updated < unixepoch('now', '-7 days')")
+            try? execute("""
+                CREATE TABLE IF NOT EXISTS transcription_budget (
+                    id INTEGER PRIMARY KEY CHECK(id=1), bytes INTEGER NOT NULL CHECK(bytes>=0)
+                )
+                """)
             try execute("""
                 CREATE TABLE IF NOT EXISTS transcriptions (
                     clip TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE, body TEXT NOT NULL
@@ -65,6 +71,11 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex 
                     PRIMARY KEY(clip, track)
                 )
                 """)
+            let countColumn = "SELECT 1 FROM pragma_table_info('notes') WHERE name='message_count'"
+            if (try? value(countColumn, [])) == nil {
+                try? execute("ALTER TABLE notes ADD COLUMN message_count INTEGER")
+            }
+            hasMessageCount = (try? value(countColumn, [])) != nil
             try execute("""
                 CREATE TABLE IF NOT EXISTS overviews (
                     clip TEXT REFERENCES videos(id) ON DELETE CASCADE, track TEXT NOT NULL,
@@ -172,6 +183,45 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex 
         return bytes
     }
 
+    // 限额只属于本机书架。空表表示尚未授权按容量清理。
+    func videoCacheLimitBytes() -> Int64 {
+        guard let raw = try? value("SELECT COALESCE((SELECT bytes FROM transcription_budget WHERE id=1),0)", []),
+              let bytes = Int64(raw) else { return -1 }
+        return bytes
+    }
+
+    private static func trimChunks(protectActiveClip: Bool) -> String {
+        let clip = protectActiveClip ? "?1" : "NULL"
+        let budget = protectActiveClip ? "(SELECT NULLIF(bytes,0) FROM transcription_budget WHERE id=1)" : "NEW.bytes"
+        return """
+        DELETE FROM transcription_chunks WHERE rowid IN (
+            SELECT item FROM (
+                SELECT rowid AS item, clip, SUM(length(CAST(body AS BLOB))) OVER (
+                    ORDER BY (clip IS \(clip)) DESC, updated DESC, rowid DESC
+                ) AS retained
+                FROM transcription_chunks
+            ) WHERE clip IS NOT \(clip) AND retained > \(budget)
+        )
+        """
+    }
+
+    func setVideoCacheLimitBytes(bytes: Int64) -> Bool {
+        guard bytes >= 0 else { return false }
+        do {
+            // 仅在确认设置时触发，限额与本次清理一起提交。失败不影响分片写入。
+            try execute("""
+                CREATE TEMP TRIGGER IF NOT EXISTS apply_chunk_limit AFTER INSERT ON main.transcription_budget
+                WHEN NEW.bytes > 0 BEGIN
+                    \(Self.trimChunks(protectActiveClip: false));
+                END
+                """)
+            try execute("INSERT OR REPLACE INTO transcription_budget(id, bytes) VALUES (1, ?)", [String(bytes)])
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func clearVideoCache() -> Bool {
         do {
             try execute("DELETE FROM transcription_chunks")
@@ -191,9 +241,17 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex 
     }
 
     func saveChunk(clip: String, key: String, data: String) {
-        try? execute("""
-            INSERT OR REPLACE INTO transcription_chunks(id, clip, body, updated) VALUES(?, ?, ?, unixepoch())
-            """, [key, clip, data])
+        do {
+            try execute("""
+                INSERT OR REPLACE INTO transcription_chunks(id, clip, body, updated) VALUES(?, ?, ?, unixepoch())
+                """, [key, clip, data])
+            guard videoCacheLimitBytes() > 0,
+                  try value("SELECT 1 FROM transcription_chunks WHERE clip<>? LIMIT 1", [clip]) != nil else { return }
+            // 正在转写的分 P 即使独自超额也要完整保留，等之后的其他任务再清理。
+            try execute(Self.trimChunks(protectActiveClip: true), [clip])
+        } catch {
+            return
+        }
     }
 
     func removeChunk(key: String) {
@@ -268,14 +326,82 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex 
         }
     }
 
+    private var invalidateMessageCount: String { hasMessageCount ? ", message_count=NULL" : "" }
+
     func save(clip: String, track: String, data: String, preview: String, conversationChanged: Bool) -> Bool {
         do {
-            try execute("""
+            // 首次删除前两侧的版本均为空。旧会话即使在取消后完成保存，也不能覆盖后来的空对话。
+            return try value("""
                 INSERT INTO notes(clip, track, body, preview, updated) VALUES(?, ?, ?, ?, ?)
                 ON CONFLICT(clip, track) DO UPDATE SET body=excluded.body, preview=excluded.preview,
-                    updated=CASE WHEN ?='1' THEN excluded.updated ELSE notes.updated END
-                """, [clip, track, data, preview, String(Date().timeIntervalSince1970), conversationChanged ? "1" : "0"])
-            return true
+                    updated=CASE WHEN ?='1' THEN excluded.updated ELSE notes.updated END\(invalidateMessageCount)
+                WHERE json_extract(notes.body,'$.conversationEpoch') IS json_extract(excluded.body,'$.conversationEpoch')
+                RETURNING 1
+                """, [clip, track, data, preview, String(Date().timeIntervalSince1970), conversationChanged ? "1" : "0"]) == "1"
+        } catch {
+            return false
+        }
+    }
+
+    private static let messageCount = """
+        (SELECT COALESCE(SUM(2 + COALESCE(json_array_length(turn.value, '$.toolMessages'), 0)), 0)
+         FROM json_each(CASE WHEN json_valid(n.body) THEN n.body END, '$.turns') AS turn
+         WHERE turn.type='object' AND typeof(turn.key)='integer')
+        """
+
+    // 旧库在后台首次打开历史时分批补数，给同一连接上的书架读写留出机会。
+    private func indexConversations() throws {
+        try execute("CREATE INDEX IF NOT EXISTS notes_pending ON notes(message_count) WHERE message_count IS NULL")
+        try execute("CREATE INDEX IF NOT EXISTS notes_history ON notes(updated DESC,clip,track) WHERE message_count IS NOT 0")
+        guard try value("SELECT 1 FROM notes WHERE message_count IS NULL LIMIT 1", []) != nil else { return }
+        var cursor = Int64.min
+        while true {
+            var last = cursor
+            try execute("""
+                UPDATE notes AS n SET message_count=\(Self.messageCount)
+                WHERE rowid IN (SELECT rowid FROM notes WHERE message_count IS NULL AND rowid>?
+                                ORDER BY rowid LIMIT 64)
+                RETURNING rowid
+                """, [String(cursor)]) { last = max(last, sqlite3_column_int64($0, 0)) }
+            guard last > cursor else { return }
+            cursor = last
+        }
+    }
+
+    func listVideoConversations() -> [VideoConversation]? {
+        if hasMessageCount { try? indexConversations() }
+        // 补数失败或补数后又有写入时，只现算未命中的记录。零条表示没有对话。
+        let count = hasMessageCount ? "COALESCE(n.message_count, \(Self.messageCount))" : Self.messageCount
+        let filter = hasMessageCount ? "AND n.message_count IS NOT 0" : ""
+        do {
+            var rows = [VideoConversation]()
+            try execute("""
+                SELECT n.clip, n.track, n.preview, n.updated, \(count)
+                FROM notes n WHERE n.clip IS NOT NULL \(filter)
+                ORDER BY n.updated DESC, n.clip, n.track
+                """) { statement in
+                let messages = sqlite3_column_int(statement, 4)
+                guard messages > 0 else { return }
+                func text(_ column: Int32) -> String { String(cString: sqlite3_column_text(statement, column)) }
+                rows.append(VideoConversation(clip: text(0), track: text(1), preview: text(2),
+                                              updated: sqlite3_column_double(statement, 3), messageCount: messages))
+            }
+            return rows
+        } catch {
+            return nil
+        }
+    }
+
+    func deleteVideoConversation(clip: String, track: String) -> Bool {
+        do {
+            return try value("""
+                UPDATE notes SET preview='',
+                    body=json_set(json_remove(body,'$.summaryAnchor'),
+                                  '$.turns',json('[]'),'$.conversationEpoch',?)\(invalidateMessageCount)
+                WHERE clip=? AND track=? AND json_type(body,'$.turns')='array'
+                    AND json_array_length(body,'$.turns')>0 AND json_type(body,'$.marks')='array'
+                RETURNING 1
+                """, [UUID().uuidString, clip, track]) == "1"
         } catch {
             return false
         }

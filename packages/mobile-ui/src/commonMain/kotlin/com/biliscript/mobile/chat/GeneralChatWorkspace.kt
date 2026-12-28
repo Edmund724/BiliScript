@@ -57,12 +57,14 @@ internal fun GeneralChatWorkspace(
     modifier: Modifier = Modifier,
     historyBusy: Boolean = false,
     onOpenHistory: (() -> Unit)? = null,
+    handleBack: (@Composable (Boolean, () -> Unit) -> Unit)? = null,
     headerAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     ChatWorkspaceDrawer(
         modifier = modifier,
         onOpenHistory = onOpenHistory,
+        handleBack = handleBack,
         onCloseHistory = { if (query.isNotEmpty()) onQueryChange("") },
         drawerContent = { _, close ->
             ChatArchive(

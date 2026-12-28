@@ -9,10 +9,13 @@ internal class GeneralChatState(
     scope: CoroutineScope,
     elapsed: () -> Long,
     val id: String,
-    initial: TurnHistory
-) : ConversationState(runtime, scope, initial, elapsed, video = false) {
+    initial: TurnHistory,
+    private val onPruned: (Set<String>) -> Unit = {}
+) : ConversationState(runtime, scope, initial, elapsed, ordinaryId = id) {
     var saved by mutableStateOf(initial.isNotEmpty())
         private set
+
+    override val replyTarget get() = if (saved) TaskTarget(TaskKind.GENERAL_CHAT, id) else null
 
     fun ask(raw: String) {
         val turn = submittedTurn(raw, 0.0) ?: return
@@ -31,8 +34,9 @@ internal class GeneralChatState(
         val last = history.last()
         // 首次请求在出字前被取消或拒绝计费时，只保留本地重试入口。
         if (!saved && last.stopped && last.answer.isEmpty() && last.thinking == null && last.toolSteps.isEmpty()) return
-        runtime.saveGeneral(id, history)
+        val pruned = runtime.saveGeneral(id, history)
         saved = true
+        if (pruned.isNotEmpty()) onPruned(pruned)
     }
 }
 
@@ -40,7 +44,7 @@ internal class GeneralConversations(
     val reader: CoreReader, private val scope: CoroutineScope, private val elapsed: () -> Long
 ) {
     private val drafts = mutableMapOf<String, ConversationDraft>()
-    private fun blank() = GeneralChatState(reader, scope, elapsed, Uuid.random().toString(), TurnHistory())
+    private fun blank() = GeneralChatState(reader, scope, elapsed, Uuid.random().toString(), TurnHistory(), ::forget)
     private var pending: GeneralChatState? = null
     var current by mutableStateOf(blank())
         private set
@@ -81,8 +85,8 @@ internal class GeneralConversations(
 
     private fun canSwitch(): Boolean {
         if (changing) return false
-        if (current.busy) {
-            error = "请先停止当前回答，再切换普通对话。"
+        if (current.generating) {
+            error = "请先停止当前任务，再切换普通对话。"
             return false
         }
         error = null
@@ -106,7 +110,7 @@ internal class GeneralConversations(
                 return
             }
             leaveCurrent()
-            current = GeneralChatState(reader, scope, elapsed, id, history).also { next ->
+            current = GeneralChatState(reader, scope, elapsed, id, history, ::forget).also { next ->
                 drafts.remove(id)?.let(next::restoreDraft)
             }
         } catch (e: CancellationException) {
@@ -115,6 +119,16 @@ internal class GeneralConversations(
             error = "无法打开这条普通对话，请稍后重试。"
         } finally {
             changing = false
+        }
+    }
+
+    private fun forget(ids: Set<String>) {
+        lookup?.cancel()
+        listing = false
+        history = history.filterNot { it.id in ids }
+        for (id in ids) {
+            drafts.remove(id)
+            reader.taskHost?.forgetTask(id)
         }
     }
 
@@ -129,10 +143,7 @@ internal class GeneralConversations(
                 current.awaitReply()
             }
             reader.deleteGeneral(id)
-            lookup?.cancel()
-            listing = false
-            history = history.filterNot { it.id == id }
-            drafts.remove(id)
+            forget(setOf(id))
             if (current.id == id) {
                 current = pending ?: blank()
                 pending = null

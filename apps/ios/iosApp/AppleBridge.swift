@@ -52,7 +52,8 @@ private final class ModelStore: NSObject, SearchVault {
         }
         return SavedModels(items: loaded.items.map(\.model), selected: Int32(loaded.selected ?? -1),
                            references: references, search: search, chatThinkingLevel: loaded.chatThinkingLevel,
-                           automaticRecognition: account == .transcription && loaded.automaticRecognition == true)
+                           automaticRecognition: account == .transcription && loaded.automaticRecognition == true,
+                           enableCostGuard: account == .chat && loaded.enableCostGuard == true)
     }
 
     private func draft(_ input: ModelInput) -> ModelProfile? {
@@ -74,7 +75,7 @@ private final class ModelStore: NSObject, SearchVault {
         return true
     }
 
-    func saveModel(input: ModelInput) -> Bool {
+    func saveModel(input: ModelInput, updateCostGuard: Bool) -> Bool {
         guard var next = loaded, let profile = draft(input) else { return false }
         if account != .search {
             guard !profile.name.isEmpty || (account == .transcription && input.wireProtocol == "deepseek-asr"),
@@ -82,6 +83,7 @@ private final class ModelStore: NSObject, SearchVault {
         }
         let current = next.selected
         next.save(profile, at: input.position == -1 ? nil : Int(input.position))
+        if account == .chat && updateCostGuard { next.enableCostGuard = input.enableCostGuard }
         if account == .transcription && next.automaticRecognition == true { next.selected = nil }
         if account == .search {
             next.selected = current
@@ -91,6 +93,12 @@ private final class ModelStore: NSObject, SearchVault {
                 next.allowPaidSearchProviders = false
             }
         }
+        return commit(next)
+    }
+
+    func setCostGuard(enabled: Bool) -> Bool {
+        guard account == .chat, var next = loaded else { return false }
+        next.enableCostGuard = enabled
         return commit(next)
     }
 

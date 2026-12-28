@@ -20,12 +20,14 @@ internal class AppleChatSession(
     val conversations = GeneralConversations(reader, scope, elapsed)
 
     init {
+        if (!offline) reader.taskHost = (entry as? TaskEntry)?.taskHost()
         refreshModel()
     }
 
     fun refreshModel() {
         reader.chatSettings = appleChatSettings()
         if (source !is PublicVideo) return
+        reader.chatHistoryLimit = appleChatHistoryLimit()
         source.configure(entry.models(false).readModels())
         reader.stopIfRevoked()
     }

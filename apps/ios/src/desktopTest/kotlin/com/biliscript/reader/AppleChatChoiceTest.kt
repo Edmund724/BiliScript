@@ -22,7 +22,7 @@ class AppleChatChoiceTest {
     )
     private val alternate = account(
         id = "other", name = "family/gpt-5", endpoint = "https://service.test/v1", key = "other-on-device",
-        models = listOf("family/gpt-5")
+        models = listOf("family/gpt-5"), guard = false
     )
     private val existing = account()
 
@@ -103,12 +103,24 @@ class AppleChatChoiceTest {
                     val reloaded = checkNotNull(device.readModels().current)
                     assertEquals("other", reloaded.providerId)
                     assertEquals("family/gpt-5", reloaded.name)
+                    assertTrue(reloaded.enableCostGuard)
                     assertEquals("high", reloaded.thinkingLevel)
                     busy = true
                 }
                 selector.assertIsNotEnabled()
             }
         }
+    }
+
+    @Test fun aGuardOnADisabledLegacyAccountProtectsTheOtherModelAndItsTranslations() {
+        val protected = account(enabled = false)
+        val plain = account(id = "other", guard = false)
+        val saved = SavedModels(listOf(protected, plain), 1)
+        val chosen = checkNotNull(saved.current)
+        assertTrue(chosen.enableCostGuard)
+        assertTrue(saved.permits(chosen))
+        assertTrue(checkNotNull(SubtitlePreferences.initial(saved).translator(saved)).enableCostGuard)
+        assertFalse(SavedModels(listOf(plain), 0).permits(chosen))
     }
 
     @Test fun pendingTurnsKeepTheirSelectionButLoseRevokedCredentialsAndSearchConsent() {

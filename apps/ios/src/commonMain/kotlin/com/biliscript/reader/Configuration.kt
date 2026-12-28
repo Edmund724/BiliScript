@@ -24,12 +24,12 @@ class ConfigurationSnapshot(
 class ConfigurationUpdate(
     val chat: List<ModelInput>, val transcription: List<ModelInput>, val search: List<ModelInput>,
     val selectedChat: String?, val selectedTranscription: String?,
-    val preferences: String?, val updateThinking: Boolean, val thinkingLevel: String?
+    val preferences: String?, val updateThinking: Boolean, val thinkingLevel: String?, val enableCostGuard: Boolean
 ) {
     constructor(
         chat: List<ModelInput>, transcription: List<ModelInput>, search: List<ModelInput>,
         selectedChat: String?, selectedTranscription: String?
-    ) : this(chat, transcription, search, selectedChat, selectedTranscription, null, false, null)
+    ) : this(chat, transcription, search, selectedChat, selectedTranscription, null, false, null, false)
 }
 
 internal data class AppearancePatch(val theme: String?, val palette: String?, val scale: Int?) {
@@ -117,7 +117,7 @@ internal fun JsonObject.toModelInput(
     require((listOf(id, label, endpoint, preset, protocol) + models).all { value ->
         value.safeField() && secrets.none { it in value }
     })
-    return ModelInput(position, endpoint, name, key, costGuard == true || original?.enableCostGuard == true,
+    return ModelInput(position, endpoint, name, key, chat && (saved.enableCostGuard || costGuard == true),
         id, label, preset, protocol, models, enabled, requiresKey, get("supportsTimestamps")?.jsonPrimitive?.boolean ?: true)
 }
 
@@ -131,7 +131,7 @@ internal fun ConfigurationSnapshot.preview(config: JsonObject): BackupPreview {
         val row = it.jsonObject
         val selected = selectedChat == row.string("id")
         row.toModelInput(chat, ProviderFamily.AI, settings["defaultAiModel"]?.jsonPrimitive?.content?.takeIf { selected },
-            if (selected) guard == true || chat.current?.enableCostGuard == true else null)
+            guard)
     }
     val asr = config.getValue("asr").jsonArray.mapNotNull {
         it.jsonObject.toModelInput(transcription, ProviderFamily.ASR, null, null)
@@ -139,14 +139,15 @@ internal fun ConfigurationSnapshot.preview(config: JsonObject): BackupPreview {
     val services = config.getValue("search").jsonArray.mapNotNull {
         it.jsonObject.toModelInput(search, ProviderFamily.SEARCH, null, null)
     }
-    if (guard == false && ai.any { it.providerId == selectedChat && it.enableCostGuard }) {
-        notes.add("保留本机已开启的费用保护。")
+    when {
+        guard == true -> notes.add("所有模型启用费用保护。")
+        guard == false && chat.enableCostGuard -> notes.add("保留本机已开启的费用保护。")
     }
     val preferences = importPreferences(settings, ai, notes)
     val thinking = settings["chatThinkingLevel"]
     return BackupPreview(ConfigurationUpdate(ai, asr, services,
         selectedChat?.takeIf { id -> ai.any { it.providerId == id && it.enabled } },
         selectedAsr?.takeIf { id -> asr.any { it.providerId == id && it.enabled } },
-        preferences.toString(), thinking != null, thinking?.jsonPrimitive?.contentOrNull),
+        preferences.toString(), thinking != null, thinking?.jsonPrimitive?.contentOrNull, chat.enableCostGuard || guard == true),
         settings.appearance(), notes)
 }

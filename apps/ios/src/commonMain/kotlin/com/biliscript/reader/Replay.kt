@@ -146,7 +146,12 @@ internal class Replay(
     private fun model(body: ByteArray): Response {
         val request = body.decodeToString().asObject()
         if (request["stream"]?.jsonPrimitive?.boolean != true) {
-            check(request.getValue("messages").jsonArray.last().jsonObject.string("content") == "ping")
+            val prompt = request.getValue("messages").jsonArray.last().jsonObject.string("content")
+            if ("【新增待归档对话】" in prompt) {
+                messages = request.getValue("messages").jsonArray
+                return jsonResponse("""{"choices":[{"index":0,"message":{"role":"assistant","content":"离线样本的前序讨论已归档。"},"finish_reason":"stop"}]}""")
+            }
+            check(prompt == "ping")
             if (request.string("model") == "gpt-5.1") {
                 check("max_tokens" !in request && request.getValue("max_completion_tokens").jsonPrimitive.int == 1)
             }

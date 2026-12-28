@@ -51,10 +51,10 @@ private fun ConfigurationSnapshot.redacted(appearance: AppearancePatch, defaults
     return buildJsonObject {
         putJsonObject("settings") {
             exportPreferences(appearance).forEach { (key, value) -> put(key, value) }
+            if (chat.enableCostGuard) put("enableCostGuard", true)
             chat.current?.let {
                 put("defaultModel", it.providerId)
                 put("defaultAiModel", it.name)
-                if (it.enableCostGuard) put("enableCostGuard", true)
             }
             transcription.items.getOrNull(transcription.selected)?.takeIf { it.enabled && !transcription.automaticRecognition }?.let {
                 put("activeAsrProviderId", it.providerId)

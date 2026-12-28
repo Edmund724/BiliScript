@@ -68,26 +68,20 @@ internal fun StorageAccountSettingsPanel(
             cacheDescription = "不含字幕高亮与历史对话",
             clearDescription = "将清理视频历史记录、字幕、译文和总结。保留字幕高亮和历史对话。"
         ) {
-            SettingsPickerRow(
-                title = "视频缓存上限",
-                subtitle = "修改后立即生效，超出上限时优先清理最久未使用的缓存。",
-                options = settings.options.videoCacheMb.map { mb -> SettingsOption(mb, formatCacheLimitMb(mb)) },
+            VideoCacheLimitRow(
+                options = settings.options.videoCacheMb,
                 selected = settings.videoCacheMaxMb,
-                onSelect = onCacheLimitChange,
-                searchKey = "storage.cacheMax"
+                subtitle = "修改后立即生效，超出上限时优先清理最久未使用的缓存。",
+                onSelect = onCacheLimitChange
             )
 
             SettingsDivider()
 
-            SettingsPickerRow(
+            ChatHistoryLimitRow(
                 title = "历史会话保留上限",
-                options = settings.options.chatHistoryMaxCount.map { count ->
-                    SettingsOption(count, if (count == 0) "不限" else "$count 条")
-                },
+                options = settings.options.chatHistoryMaxCount,
                 selected = settings.chatHistoryMaxCount,
-                onSelect = onHistoryLimitChange,
-                testTag = "settings_chat_history",
-                searchKey = "storage.chatHistoryMax"
+                onSelect = onHistoryLimitChange
             )
 
             SettingsDivider()
@@ -97,6 +91,36 @@ internal fun StorageAccountSettingsPanel(
             backupBusy, backupFeedback, onShareRedactedBackup, onSaveRedactedBackup, onImportBackupJson
         )
     }
+}
+
+@Composable
+internal fun VideoCacheLimitRow(
+    options: List<Int>, selected: Int, subtitle: String, enabled: Boolean = true, onSelect: (Int) -> Unit
+) {
+    SettingsPickerRow(
+        title = "视频缓存上限",
+        subtitle = subtitle,
+        options = options.map { mb -> SettingsOption(mb, if (mb == 0) "不限" else formatCacheLimitMb(mb)) },
+        selected = selected,
+        onSelect = onSelect,
+        enabled = enabled,
+        testTag = "settings_video_cache_limit",
+        searchKey = "storage.cacheMax"
+    )
+}
+
+@Composable
+internal fun ChatHistoryLimitRow(
+    title: String, options: List<Int>, selected: Int, onSelect: (Int) -> Unit
+) {
+    SettingsPickerRow(
+        title = title,
+        options = options.map { count -> SettingsOption(count, if (count == 0) "不限" else "$count 条") },
+        selected = selected,
+        onSelect = onSelect,
+        testTag = "settings_chat_history",
+        searchKey = "storage.chatHistoryMax"
+    )
 }
 
 @Composable

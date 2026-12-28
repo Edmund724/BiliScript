@@ -49,7 +49,8 @@ internal fun GeneralConversations.ChatPanel(
             sendOnEnter = reader.chatSettings.chatSendOnEnter,
             followUps = chat.followUps(),
             onEditFollowUp = chat::editFollowUp,
-            blocked = changing || chat.selectingAttachments,
+            blocked = changing || chat.selectingAttachments || chat.compacting,
+            compaction = chat.compaction(LocalReaderNotice.current),
             attachmentActions = chat.attachmentActions(),
             imageDecoder = LocalAttachmentPicker.current?.decode,
             listState = chat.scroll,
@@ -58,7 +59,7 @@ internal fun GeneralConversations.ChatPanel(
             autoReadMenu = speech?.autoReadMenu(),
             activeSpeechId = speech?.active,
             onRead = speech?.let { it::toggle },
-            composerAction = reader.modelAction(onModels, chat.busy || changing || voice?.active == true)
+            composerAction = reader.modelAction(onModels, chat.generating || changing || voice?.active == true)
         )
     }
 }

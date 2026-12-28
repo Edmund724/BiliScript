@@ -5,10 +5,19 @@ import kotlin.uuid.Uuid
 
 internal class SpeechKey(val value: String, val reference: String = Uuid.random().toString())
 
+// 仅对 HTTPS 的 ASCII 主机名和默认端口做等价比较，保留路径的大小写和编码。
+private val speechOrigin = Regex("""^https://[A-Za-z0-9.-]+(?::[0-9]+)?(?=/|$)""")
+private fun String.speechUrl() = speechOrigin.replace(this) { it.value.lowercase().removeSuffix(":443") }
+
 // worker 决定可复用的账户。原生只接受所选服务官方站点的凭据引用。
-private fun ChatModel.isSpeechSource(preset: String, host: String) =
-    enabled && apiKey.isNotBlank() && presetId == preset &&
-        (baseUrl == "https://$host" || baseUrl.startsWith("https://$host/"))
+private fun ChatModel.isSpeechSource(preset: String, host: String): Boolean {
+    if (!enabled || apiKey.isBlank() || presetId != preset) return false
+    val url = baseUrl.speechUrl()
+    return url == "https://$host" || url.startsWith("https://$host/")
+}
+
+private fun ChatModel.speechProvider() =
+    JsonObject(workerProvider() + ("baseUrl" to JsonPrimitive(baseUrl.speechUrl())))
 
 internal class SpeechSnapshot(
     private val saved: JsonObject,
@@ -37,8 +46,8 @@ internal class SpeechSnapshot(
         putJsonObject("keys") { keys.forEach { (id, key) -> put(id, key.reference) } }
     }
     val config = buildJsonObject {
-        put("ai", JsonArray(models.map { it.workerProvider() }))
-        put("asr", JsonArray(recognition.map { it.workerProvider() }))
+        put("ai", JsonArray(models.map { it.speechProvider() }))
+        put("asr", JsonArray(recognition.map { it.speechProvider() }))
     }
 
     fun matches(current: SpeechSnapshot): Boolean {
@@ -101,7 +110,8 @@ internal class SpeechRoute(provider: JsonObject, private val keys: List<SpeechKe
     val endpoint = speechEndpoint(kind, provider.string("baseUrl"))
 
     fun request(url: String, method: String, headers: JsonObject): NativeRequest {
-        require(url == endpoint && method == if (kind == "sambert") "GET" else "POST")
+        val approved = url == endpoint || kind == "openai" && url.speechUrl() == endpoint.speechUrl()
+        require(approved && method == if (kind == "sambert") "GET" else "POST")
         val result = headers.forward(setOf("content-type", "x-microsoft-outputformat"))
         val field = when (kind) {
             "gemini" -> "x-goog-api-key"
