@@ -3,12 +3,17 @@ package com.biliscript.android.ui.chat
 import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.mobile.chat.GeneralChatEmpty
 import com.biliscript.mobile.chat.ChatCostGuardDialog
+import com.biliscript.mobile.chat.ChatFollowUpActions
+import com.biliscript.mobile.chat.ChatFollowUpList
+import com.biliscript.mobile.chat.rememberChatSubmit
 import com.biliscript.mobile.chat.ChatMessages
+import com.biliscript.mobile.chat.ChatSelection
 import com.biliscript.mobile.chat.ChatError
 import com.biliscript.mobile.chat.ChatUserMessageView
 import com.biliscript.mobile.chat.ChatAssistantMessageView
 import com.biliscript.mobile.chat.ChatQuickPromptsColumn
 import com.biliscript.mobile.chat.ChatQuickPromptsRow
+import com.biliscript.mobile.chat.videoQuestions
 import com.biliscript.mobile.chat.ChatSourcesSelection
 import com.biliscript.mobile.chat.ChatSourcesSheet
 import com.biliscript.mobile.chat.collectChatSources
@@ -19,8 +24,6 @@ import android.net.Uri
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -46,11 +49,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -70,8 +68,6 @@ import com.biliscript.mobile.theme.rememberBoundTextFieldState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
-private data class PendingSend(val text: String, val steer: Boolean?)
-
 @Immutable
 internal data class ChatPanelInput(
     val messages: List<ChatMessageRecord>,
@@ -84,7 +80,7 @@ internal data class ChatPanelInput(
     val completedReplies: Flow<ChatMessageRecord>? = null,
     val draft: ChatComposerDraft = ChatComposerDraft(),
     val sendOnEnter: Boolean = true,
-    val followUps: ChatFollowUpActions? = null,
+    val followUps: ChatFollowUpActions<*>? = null,
     val onDraftChange: (ChatComposerDraft) -> Unit = {},
     val overview: (@Composable (emptyModifier: Modifier) -> Unit)? = null,
     val conversationReady: Boolean = true,
@@ -130,9 +126,7 @@ internal fun ChatPanel(
     val listState = rememberLazyListState()
     val conversationKey = dictationTarget?.conversationId
     val speech = rememberChatSpeech(conversationKey, speechEngineFactory, dictationTarget?.host)
-    var selectingMessageId by remember(conversationKey) { mutableStateOf<String?>(null) }
-    var selectingBodyBounds by remember(conversationKey) { mutableStateOf<Rect?>(null) }
-    var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val messageSelection = remember(conversationKey) { ChatSelection() }
 
     val voice = dictationTarget?.let { rememberChatDictation(it, input.onDraftChange) }
     input.completedReplies?.let { speech.AutoReadReplies(it, voice) }
@@ -162,16 +156,14 @@ internal fun ChatPanel(
     }
     val pendingId = previewId?.let(::assistantMessageId)?.takeUnless { it == displayMessages.lastOrNull()?.id }
     val hasStreamingItem = pendingId != null
-    val questions = when {
-        !input.isVideoContext || !input.conversationReady || busy || hasStreamingItem || input.draft.hasPayload -> emptyList()
-        displayMessages.isEmpty() -> if (input.autoGenerateQuestions && input.overviewQuestions.isNotEmpty()) {
-            input.overviewQuestions
-        } else {
-            input.initialQuickPrompts
-        }
-        !input.autoGenerateQuestions -> emptyList()
-        else -> displayMessages.last().takeIf { it.role == "assistant" && !it.stopped }?.questions.orEmpty()
-    }
+    val questions = videoQuestions(
+        ready = input.isVideoContext && input.conversationReady && !busy && !hasStreamingItem && !input.draft.hasPayload,
+        empty = displayMessages.isEmpty(),
+        automatic = input.autoGenerateQuestions,
+        initial = input.initialQuickPrompts,
+        overview = input.overviewQuestions,
+        reply = displayMessages.lastOrNull()?.takeIf { it.role == "assistant" && !it.stopped }?.questions.orEmpty()
+    )
     val imeVisible = input.imeVisibleOverride ?: (WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0)
     val showKeyboardQuestions = questions.isNotEmpty() && imeVisible
     var openedFromOverview by rememberSaveable(input.openAtOverview) { mutableStateOf(input.openAtOverview) }
@@ -184,15 +176,10 @@ internal fun ChatPanel(
         follow.resume()
     }
 
-    fun exitSelection() {
-        selectingMessageId = null
-        selectingBodyBounds = null
-    }
-
     fun newConversation() {
         voice?.cancel()
         speech.stop()
-        exitSelection()
+        messageSelection.exit()
         attachmentWarning = null
         resumeConversation()
         input.onNewConversation()
@@ -202,28 +189,12 @@ internal fun ChatPanel(
         input.activeChatTask != null && input.transcription == null && voice?.active != true && input.conversationReady
     }
 
-    var pendingSend by remember(editor) { mutableStateOf<PendingSend?>(null) }
-    fun send(steer: Boolean?) {
-        if (!input.conversationReady || (busy && followUps == null)) return
-        // 输入法可能在同一帧提交文字并发送，等草稿接收最后一次编辑后再消费。
-        if (!editor.text.contentEquals(input.draft.text)) {
-            pendingSend = PendingSend(editor.text.toString(), steer)
-            return
-        }
-        if (!input.draft.hasPayload) return
+    val send = rememberChatSubmit(
+        editor, input.draft.text, input.draft.hasPayload, input.conversationReady && (!busy || followUps != null)
+    ) { steer ->
         attachmentWarning = null
         resumeConversation()
         if (steer == null) input.onSendMessage() else followUps?.submit(steer)
-    }
-    pendingSend?.let { request ->
-        LaunchedEffect(request, editor.text, input.draft.text) {
-            if (!editor.text.contentEquals(request.text)) {
-                pendingSend = null
-            } else if (input.draft.text == request.text) {
-                pendingSend = null
-                send(request.steer)
-            }
-        }
     }
 
     fun sendQuestion(question: String) {
@@ -236,16 +207,13 @@ internal fun ChatPanel(
     if ((!busy || followUps != null) && input.draft.hasPayload) {
         CtrlShortcut(KeyEvent.KEYCODE_ENTER, "发送提问") { send(followUps?.steerByDefault) }
     }
-    BackHandler(enabled = selectingMessageId != null) { exitSelection() }
+    BackHandler(enabled = messageSelection.id != null) { messageSelection.exit() }
 
     val activeSpeechId = speech.activeMessageId
     LaunchedEffect(displayMessages, activeSpeechId) {
         if (activeSpeechId != null && displayMessages.none { it.id == activeSpeechId }) {
             speech.stop()
         }
-    }
-    LaunchedEffect(selectingMessageId) {
-        if (selectingMessageId == null) selectingBodyBounds = null
     }
 
     val openUrlHandler: (String) -> Unit = remember(input.onOpenUrl, context) {
@@ -288,32 +256,7 @@ internal fun ChatPanel(
         modifier = modifier
             .fillMaxSize()
             .testTag("reader_chat_panel")
-            .onGloballyPositioned { rootCoordinates = it }
-            .pointerInput(selectingMessageId != null) {
-                if (selectingMessageId == null) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    var moved = false
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            if (!moved) {
-                                val bounds = selectingBodyBounds
-                                val root = rootCoordinates
-                                val insideBody = bounds != null && root != null && root.isAttached &&
-                                    bounds.contains(root.localToWindow(change.position))
-                                if (!insideBody) exitSelection()
-                            }
-                            break
-                        }
-                        val dx = change.position.x - down.position.x
-                        val dy = change.position.y - down.position.y
-                        val slop = viewConfiguration.touchSlop
-                        if (dx * dx + dy * dy > slop * slop) moved = true
-                    }
-                }
-            }
+            .then(messageSelection.dismissOnOutsideTap())
     ) {
         ChatMessages(
             listState = listState,
@@ -384,7 +327,7 @@ internal fun ChatPanel(
                             autoReadMenu = { AutoReadMenuItem() },
                             onRegenerate = {
                                 speech.stop()
-                                exitSelection()
+                                messageSelection.exit()
                                 resumeConversation()
                                 input.onRegenerate(message)
                             },
@@ -399,18 +342,12 @@ internal fun ChatPanel(
                             onReadSelection = { selected ->
                                 speech.speak(message.id, selected)
                             },
-                            selectionActive = selectingMessageId == message.id,
+                            selectionActive = messageSelection.id == message.id,
                             onEnterSelection = {
-                                if (preview == null && message.content.isNotBlank()) {
-                                    selectingMessageId = message.id
-                                }
+                                if (preview == null && message.content.isNotBlank()) messageSelection.enter(message.id)
                             },
-                            onExitSelection = {
-                                if (selectingMessageId == message.id) exitSelection()
-                            },
-                            onSelectionBoundsChanged = { bounds ->
-                                if (selectingMessageId == message.id) selectingBodyBounds = bounds
-                            },
+                            onExitSelection = { messageSelection.exit(message.id) },
+                            onSelectionBoundsChanged = { messageSelection.update(message.id, it) },
                             isVideoContext = input.isVideoContext,
                             diagramSeekLimit = input.diagramSeekLimit
                         )
@@ -473,8 +410,7 @@ internal fun ChatPanel(
             modelPicker = input.modelPicker,
             onModelSelect = input.onModelSelect,
             onThinkingLevelChange = input.onThinkingLevelChange,
-            // 同一局部函数的引用可能被 Compose 复用，切换对话后需要捕获当前编辑器。
-            onSend = { steer -> send(steer) },
+            onSend = send,
             onCancelTask = input.onCancelTask,
             onAttachmentError = { msg -> attachmentWarning = msg },
             attachmentPreview = attachmentPreview,

@@ -35,7 +35,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,7 +50,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -622,7 +620,6 @@ private fun AssistantSelectionContent(
     modifier: Modifier = Modifier
 ) {
     val selectionState = rememberSelectionState()
-    var containerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var hadSelection by remember { mutableStateOf(false) }
     val selectedText = selectionState.selectedTexts.joinToString("\n") { it.text }.trim()
 
@@ -645,14 +642,7 @@ private fun AssistantSelectionContent(
         }
     }
 
-    val coordinates = containerCoordinates
-    val bodyBounds = if (coordinates != null && coordinates.isAttached) {
-        val origin = coordinates.localToWindow(Offset.Zero)
-        Rect(origin.x, origin.y, origin.x + coordinates.size.width, origin.y + coordinates.size.height)
-    } else {
-        null
-    }
-    SideEffect { onBoundsChanged(bodyBounds) }
+    var selectionBounds by remember { mutableStateOf<Rect?>(null) }
     DisposableEffect(Unit) {
         onDispose { onBoundsChanged(null) }
     }
@@ -662,7 +652,13 @@ private fun AssistantSelectionContent(
             state = selectionState,
             modifier = Modifier
                 .fillMaxWidth()
-                .onGloballyPositioned { containerCoordinates = it }
+                .onGloballyPositioned { coordinates ->
+                    val origin = coordinates.localToWindow(Offset.Zero)
+                    val size = coordinates.size
+                    val bounds = Rect(origin.x, origin.y, origin.x + size.width, origin.y + size.height)
+                    selectionBounds = bounds
+                    onBoundsChanged(bounds)
+                }
         ) {
             MarkdownView(
                 markdown = markdown,
@@ -676,6 +672,7 @@ private fun AssistantSelectionContent(
             )
         }
 
+        val bodyBounds = selectionBounds
         if (selectedText.isNotEmpty() && bodyBounds != null) {
             SelectionToolbarPopup(
                 anchor = SelectionToolbarAnchor(

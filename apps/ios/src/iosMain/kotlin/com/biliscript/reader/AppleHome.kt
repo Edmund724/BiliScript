@@ -103,6 +103,7 @@ internal fun AppleHome(
     }
     val shelf = remember(videos) { videos.map(LibraryItem::shelfItem) }
     val companionPage: @Composable () -> Unit = {
+        val matches = rememberShelfOverviewMatches(archive, keyword, videos)
         CompanionTabContent(
             videoInput = input,
             onVideoInputChange = {
@@ -155,7 +156,8 @@ internal fun AppleHome(
                 if (sharedLink != null) TextButton(onClick = onFinish) { Text("完成") }
             },
             tags = homeTags,
-            libraryError = failure,
+            matchingOverviewKeys = matches.keys,
+            libraryError = failure ?: matches.error,
             group = group,
             onGroupChange = { group = it },
             availableGroups = if (archive == null) emptyList() else ShelfGroup.entries

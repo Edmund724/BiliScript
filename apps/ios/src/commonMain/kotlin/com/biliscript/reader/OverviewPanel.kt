@@ -7,17 +7,18 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import com.biliscript.mobile.chat.ChatQuickPromptsColumn
+import com.biliscript.mobile.reader.DanmakuOriginals
+import kotlinx.serialization.json.JsonObject
 import com.biliscript.mobile.reader.ActiveTaskItem
 import com.biliscript.mobile.reader.OverviewPanel
 import com.biliscript.mobile.theme.BiliScriptSpacing
 
 @Composable
 internal fun ChatState.ChatOverview(
-    selected: Int, duration: Double, jumpToTime: (Double) -> Unit, jump: (Int) -> Unit
+    duration: Double, jumpToTime: (Double) -> Unit, jump: (Int) -> Unit
 ) {
     val current = overview
-    var expanded by rememberSaveable(track.code) { mutableStateOf(turns.isEmpty()) }
+    var expanded by rememberSaveable(track.code, turns.isEmpty()) { mutableStateOf(turns.isEmpty()) }
     val speech = LocalSpeech.current
     val active = if (summarizing) remember { ActiveTaskItem("overview", "overview") } else null
     val canGenerate = reader.configured && !busy && !translation.running
@@ -40,14 +41,14 @@ internal fun ChatState.ChatOverview(
             videoDurationSec = duration,
             waitingForChat = busy,
             hasSubtitles = canGenerate,
+            summaryIncludeComments = reader.chatSettings.summaryIncludeComments,
+            summaryIncludeDanmaku = reader.chatSettings.summaryIncludeDanmaku,
             activeSpeechId = speech?.active,
             onRead = speech?.let { it::toggle }
         )
-        if (current != null && current.questions.isNotEmpty() && canGenerate && !summarizing) {
-            ChatQuickPromptsColumn(current.questions) {
-                expanded = false
-                ask(it, selected)
-            }
+        if (reader.chatSettings.summaryIncludeDanmaku) {
+            val digest = reader.danmaku(track) ?: current?.analysis?.get("danmakuDigest") as? JsonObject
+            if (digest != null) DanmakuOriginals(digest, jumpToTime)
         }
     }
 }

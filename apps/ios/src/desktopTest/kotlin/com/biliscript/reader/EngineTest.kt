@@ -106,6 +106,20 @@ class EngineTest {
         }
     }
 
+    @Test fun plainTextExportCanOmitDatesAndTimesWithoutChangingSrtTiming() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val track = host.reader.open().tracks.first()
+            val settings = SubtitlePreferences(includeDateInFilename = false, includeTimestampInBody = false)
+            val regular = host.reader.subtitleFile(track, "txt")
+            val plain = host.reader.subtitleFile(track, "txt", settings)
+            assertNotEquals(regular.name, plain.name)
+            assertTrue(regular.name.endsWith(plain.name))
+            assertEquals(track.cues.joinToString("\n") { it.content.trim() }, plain.text)
+            assertNotEquals(regular.text, plain.text)
+            assertEquals(host.reader.subtitleFile(track, "srt").text, host.reader.subtitleFile(track, "srt", settings).text)
+        }
+    }
+
     @Test fun translationFollowsTheSelectedTrack() = runBlocking {
         withTimeout(30_000) {
             DesktopSession { yield() }.use { host ->

@@ -24,6 +24,7 @@ internal class AppleChatSession(
     }
 
     fun refreshModel() {
+        reader.chatSettings = appleChatSettings()
         if (source !is PublicVideo) return
         source.configure(entry.models(false).readModels())
         reader.stopIfRevoked()

@@ -115,7 +115,12 @@ internal abstract class ConversationState(
         reply = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val tools = mutableListOf<JsonObject>()
             val events = Channel<ChatFrame>(Channel.UNLIMITED)
-            val receiver = launch { for (frame in events) accept(frame) }
+            var suggestions = emptyList<String>()
+            val receiver = launch {
+                for (frame in events) {
+                    if (frame.eventType == "done") suggestions = frame.questions else accept(frame)
+                }
+            }
             val display = launch {
                 frames.filterNotNull().collect { task -> rows[row] = StoredTurn(turns[row].applyFrame(task)) }
             }
@@ -137,6 +142,7 @@ internal abstract class ConversationState(
                     val last = frames.value?.let { turns[row].applyFrame(it) } ?: turns[row]
                     val result = last.copy(
                         stopped = !completed,
+                        suggestions = if (completed) suggestions else emptyList(),
                         toolSteps = if (!completed && error == null) last.toolSteps.map { step ->
                             if (step.status == "searching") step.copy(status = "cancelled") else step
                         } else last.toolSteps,

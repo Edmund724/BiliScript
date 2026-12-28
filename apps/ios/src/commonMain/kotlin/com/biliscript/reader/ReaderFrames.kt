@@ -30,7 +30,8 @@ internal fun JsonObject.chatFrame(event: JsonObject) = ChatFrame(
     code = event.label("code"),
     toolId = event.label("id"),
     toolStatus = event.label("status"),
-    toolSources = event.sources()
+    toolSources = event.sources(),
+    questions = event["questions"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
 )
 
 internal fun JsonObject.overviewFrame() = OverviewFrame(
@@ -85,6 +86,7 @@ private fun JsonObject.reply(user: JsonObject, question: String, seconds: Double
     seconds = seconds,
     answer = answer,
     stopped = get("stopped")?.jsonPrimitive?.boolean ?: false,
+    suggestions = get("questions")?.jsonArray.orEmpty().map { it.jsonPrimitive.content },
     thinking = label("thinking"),
     processElapsedMs = get("processElapsedMs")?.jsonPrimitive?.longOrNull,
     toolSteps = get("toolSteps")?.jsonArray.orEmpty().map { value ->
@@ -144,6 +146,7 @@ private fun JsonObjectBuilder.writeAttachments(turn: Turn) {
 
 private fun JsonObjectBuilder.writeReply(turn: Turn) = with(turn) {
     put("stopped", stopped)
+    if (suggestions.isNotEmpty()) putJsonArray("questions") { suggestions.forEach { add(it) } }
     thinking?.let { put("thinking", it) }
     processElapsedMs?.let { put("processElapsedMs", it) }
     if (toolSteps.isNotEmpty()) putJsonArray("toolSteps") {

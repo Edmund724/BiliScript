@@ -46,6 +46,7 @@ internal fun GeneralConversations.ChatPanel(
                 speech?.stop()
                 chat.resend(row)
             },
+            sendOnEnter = reader.chatSettings.chatSendOnEnter,
             blocked = changing || chat.selectingAttachments,
             attachmentActions = chat.attachmentActions(),
             imageDecoder = LocalAttachmentPicker.current?.decode,

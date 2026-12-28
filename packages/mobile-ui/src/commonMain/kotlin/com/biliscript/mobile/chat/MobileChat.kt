@@ -1,6 +1,8 @@
 package com.biliscript.mobile.chat
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -24,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,12 +55,22 @@ internal data class MobileChatTurn(
     val notice: String? = null,
     val processStartedAtMs: Long? = null,
     val images: List<ChatImageAttachment> = emptyList(),
-    val attachments: List<ChatTextAttachment> = emptyList()
+    val attachments: List<ChatTextAttachment> = emptyList(),
+    val followUpQuestions: List<String> = emptyList(),
+    val suggestions: List<String> = emptyList()
 ) : ChatReply, ChatProgress {
     override val content get() = answer
     override val partialText get() = answer
     override val partialThinking get() = thinking.orEmpty()
     override val partialToolSteps get() = toolSteps
+}
+
+private class MessageRow(val turn: Int, val question: Int?) {
+    val id = when (question) {
+        null -> "answer-$turn"
+        0 -> "question-$turn"
+        else -> "question-$turn-$question"
+    }
 }
 
 internal class VideoChatContext(
@@ -67,7 +81,10 @@ internal class VideoChatContext(
     val onJump: (Double) -> Unit,
     val sampleLanguage: String? = null,
     val overview: (@Composable () -> Unit)? = null,
-    val headerAction: (@Composable () -> Unit)? = null
+    val headerAction: (@Composable () -> Unit)? = null,
+    val autoQuestions: Boolean = true,
+    val initialQuestions: List<String> = emptyList(),
+    val overviewQuestions: List<String> = emptyList()
 )
 
 @Composable
@@ -107,11 +124,17 @@ internal fun MobileChat(
     imageDecoder: ChatImageDecoder? = null,
     compaction: ChatCompactionActions? = null,
     voice: ChatDictation? = null,
-    autoReadMenu: (@Composable () -> Unit)? = null
+    autoReadMenu: (@Composable () -> Unit)? = null,
+    followUps: ChatFollowUpActions<*>? = null,
+    sendOnEnter: Boolean = true,
+    onEditFollowUp: ((row: Int, questionIndex: Int, replacement: String) -> Unit)? = null
 ) = key(conversationKey) {
     val colors = BiliScriptTheme.colors
     val messages = listState ?: rememberLazyListState()
-    val disabled = busy || blocked || unconfigured != null || voice?.active == true
+    val locked = blocked || unconfigured != null || voice?.active == true
+    val disabled = busy || locked
+    val activeQueue = followUps?.takeIf { busy && !locked }
+    val composerEnabled = !locked && (!busy || activeQueue != null)
     val preview = remember(imageDecoder) { ChatAttachmentPreview(imageDecoder) }
     val hasAttachments = attachmentActions?.hasPayload == true
     preview.Dialogs()
@@ -124,7 +147,7 @@ internal fun MobileChat(
     }
     var sources by remember { mutableStateOf<List<ChatSearchSourceItem>?>(null) }
     sources?.let { ChatSourcesSheet(it, openUrl) { sources = null } }
-    var selecting by remember { mutableStateOf<Int?>(null) }
+    val selection = remember { ChatSelection() }
     val editor = rememberBoundTextFieldState(draft) {
         voice?.clearNotices()
         onDraft(it)
@@ -135,18 +158,42 @@ internal fun MobileChat(
     )
     fun start(action: () -> Unit) {
         if (disabled) return
-        selecting = null
+        selection.exit()
         follow.resume()
         action()
     }
     fun retry(index: Int) = start { onRetry(index) }
-    fun submit() {
-        val text = editor.text.toString()
-        if (text.isBlank() && quote == null && !hasAttachments) return
-        start { onSubmit(text) }
+    val hasPayload = draft.isNotBlank() || quote != null || hasAttachments
+    val showFollowUps = activeQueue != null && hasPayload
+    val questions = if (video == null) emptyList() else videoQuestions(
+        ready = !disabled && (!hasPayload || video.sampleLanguage != null && turns.isEmpty()),
+        empty = turns.isEmpty(),
+        automatic = video.autoQuestions,
+        initial = video.initialQuestions,
+        overview = video.overviewQuestions,
+        reply = turns.lastOrNull()?.takeUnless { it.stopped }?.suggestions.orEmpty()
+    )
+    val keyboardQuestions = questions.isNotEmpty() && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    fun sendQuestion(text: String) = start { video?.onAsk?.invoke(text) }
+    val submit = rememberChatSubmit(editor, draft, hasPayload, composerEnabled) { steer ->
+        selection.exit()
+        follow.resume()
+        if (steer == null) onSubmit(draft) else activeQueue?.submit(steer)
     }
 
-    Column(modifier.fillMaxSize().testTag("reader_chat_panel")) {
+    // 进行中的最后一轮可追加连续提问，正文逐帧更新时沿用原有行与键。
+    val rows = remember(turns, turns.size, turns.lastOrNull()?.followUpQuestions?.size) {
+        buildList {
+            turns.forEachIndexed { index, turn ->
+                for (question in 0..turn.followUpQuestions.size) add(MessageRow(index, question))
+                add(MessageRow(index, null))
+            }
+        }
+    }
+
+    Column(
+        modifier.fillMaxSize().testTag("reader_chat_panel").then(selection.dismissOnOutsideTap())
+    ) {
         if (video != null) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = BiliScriptTouchMin).padding(horizontal = BiliScriptTheme.pageGutter),
@@ -170,7 +217,14 @@ internal fun MobileChat(
             }
         }
         ChatMessages(messages, follow, turns.isNotEmpty(), Modifier.weight(1f)) {
-            video?.overview?.let { overview -> item(key = "video_overview") { overview() } }
+            video?.overview?.let { overview ->
+                item(key = "video_overview") {
+                    overview()
+                    if (turns.isEmpty() && questions.isNotEmpty() && !keyboardQuestions) {
+                        ChatQuickPromptsColumn(questions, ::sendQuestion)
+                    }
+                }
+            }
             if (empty && video == null) {
                 item(key = "chat_empty") { GeneralChatEmpty(unconfigured = unconfigured) }
             } else if (empty && unconfigured != null) {
@@ -197,24 +251,31 @@ internal fun MobileChat(
                 }
             }
             // 问题和回答分别计量，长回答增量到达时无需重新布局提问。
-            items(count = turns.size * 2, key = { it }, contentType = { it % 2 }) { row ->
-                val i = row / 2
+            items(count = rows.size, key = { rows[it].id }, contentType = { rows[it].question == null }) { row ->
+                val item = rows[row]
+                val i = item.turn
+                val question = item.question
+                val id = item.id
                 val turn = turns[i]
-                if (row % 2 == 0) {
+                if (question != null) {
                     ChatUserMessageView(
-                        id = "question-$i",
-                        displayText = turn.question,
-                        quote = turn.quote,
+                        id = id,
+                        displayText = if (question == 0) turn.question else turn.followUpQuestions[question - 1],
+                        quote = if (question == 0) turn.quote else null,
                         busy = disabled,
-                        sendOnEnter = true,
-                        onEditAndResend = { text -> start { onEdit(i, text) } },
-                        attachments = if (turn.images.isEmpty() && turn.attachments.isEmpty()) null else { maxWidth ->
-                            ChatUserAttachments("question-$i", turn.images, turn.attachments, maxWidth, preview)
+                        sendOnEnter = sendOnEnter,
+                        onEditAndResend = if (question == 0) {
+                            { text -> start { onEdit(i, text) } }
+                        } else onEditFollowUp?.let { edit ->
+                            { text -> start { edit(i, question, text) } }
+                        },
+                        attachments = if (question != 0 || turn.images.isEmpty() && turn.attachments.isEmpty()) null
+                        else { maxWidth ->
+                            ChatUserAttachments(id, turn.images, turn.attachments, maxWidth, preview)
                         },
                         onRequestFullSheet = {}
                     )
                 } else {
-                    val id = "answer-$i"
                     val streaming = busy && i == turns.lastIndex
                     ChatAssistantMessageView(
                         id = id,
@@ -232,10 +293,10 @@ internal fun MobileChat(
                         isReading = activeSpeechId == id,
                         onToggleRead = onRead?.let { read -> { read(id, speechTextFromMarkdown(turn.answer)) } },
                         onReadSelection = onRead?.let { read -> { text -> read(id, text) } },
-                        selectionActive = selecting == i,
-                        onEnterSelection = { selecting = i },
-                        onExitSelection = { if (selecting == i) selecting = null },
-                        onSelectionBoundsChanged = {},
+                        selectionActive = selection.id == id,
+                        onEnterSelection = { selection.enter(id) },
+                        onExitSelection = { selection.exit(id) },
+                        onSelectionBoundsChanged = { selection.update(id, it) },
                         isVideoContext = video != null,
                         diagramSeekLimit = null,
                         autoReadMenu = autoReadMenu,
@@ -246,8 +307,18 @@ internal fun MobileChat(
                     }
                 }
             }
+            if ((turns.isNotEmpty() || video?.overview == null) && questions.isNotEmpty() && !keyboardQuestions) {
+                item(key = "chat_questions") { ChatQuickPromptsColumn(questions, ::sendQuestion) }
+            }
+        }
+        if (keyboardQuestions) {
+            ChatQuickPromptsRow(
+                questions, ::sendQuestion,
+                Modifier.padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
+            )
         }
         ChatError(voice?.warning ?: error ?: if (linkFailed) "无法打开链接，请检查地址。" else null)
+        followUps?.let { ChatFollowUpList(it) }
         if (unconfigured != null) {
             if (!empty) unconfigured()
             return@Column
@@ -262,7 +333,7 @@ internal fun MobileChat(
                 )
             }
             if (attachmentActions != null) ChatComposerAttachments(attachmentActions, preview)
-            val sendKeys = chatSendKeys(true, ::submit)
+            val sendKeys = chatComposerSendKeys(sendOnEnter, activeQueue?.steerByDefault, hasPayload, submit)
             ChatComposerEditor(
                 editor = editor,
                 placeholder = when {
@@ -280,14 +351,16 @@ internal fun MobileChat(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (attachmentActions?.canPick == true || compaction != null || autoReadMenu != null) {
-                    ChatToolsMenu(attachmentActions, disabled, compaction, extraItems = autoReadMenu)
+                    ChatToolsMenu(attachmentActions, !composerEnabled, compaction, extraItems = autoReadMenu)
                 }
                 if (video != null && composerAction == null) {
                     video.SelectedTime(Modifier.weight(1f))
                 } else {
-                    Box(Modifier.weight(1f)) { composerAction?.invoke() }
+                    Box(Modifier.weight(1f)) {
+                        CompositionLocalProvider(LocalChatFollowUpControls provides showFollowUps) { composerAction?.invoke() }
+                    }
                 }
-                if (video != null) {
+                if (video != null && !showFollowUps) {
                     val time = formatTimestampSeconds(video.selectedSeconds)
                     val ask = { start { video.onAsk("查看 $time 附近的字幕") } }
                     val action = Modifier.testTag("context").heightIn(min = BiliScriptTouchMin)
@@ -303,10 +376,11 @@ internal fun MobileChat(
                     }
                 }
                 ChatSendControls(
-                    hasPayload = (editor.text.isNotBlank() || quote != null || hasAttachments) && !blocked,
-                    busy = busy || voice?.active == true,
+                    hasPayload = hasPayload && !blocked,
+                    busy = !composerEnabled,
                     onStop = if (busy) onStop else null,
-                    onSend = { submit() },
+                    onSend = submit,
+                    steerByDefault = activeQueue?.steerByDefault,
                     sendTag = "send",
                     stopTag = "stop"
                 )

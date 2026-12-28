@@ -42,6 +42,13 @@ import kotlinx.coroutines.launch
 internal class ReaderDrafts {
     private val saved = mutableMapOf<Pair<String, String>, ConversationDraft>()
     private val queries = mutableMapOf<String, String>()
+    private val attemptedOverviews = mutableSetOf<String>()
+
+    fun startOverview(clip: String, chat: ChatState) {
+        if (!chat.reader.chatSettings.autoGenerateOverview || !chat.reader.configured ||
+            chat.overview != null || chat.generating || chat.summaryError != null || chat.track.cues.isEmpty()) return
+        if (attemptedOverviews.add(clip)) chat.summarize(forceRefresh = false)
+    }
 
     fun leave(page: ReaderSessionState) {
         val query = page.query.value
@@ -61,6 +68,7 @@ internal class ReaderDrafts {
 
     fun forget(clip: String) {
         queries.remove(clip)
+        attemptedOverviews.remove(clip)
         saved.keys.removeAll { it.first == clip }
     }
 }
@@ -167,6 +175,11 @@ private fun Workspace(
     val elapsed = LocalElapsedRealtime.current
     val chat = state.chats.getOrPut(track.code) {
         ChatState(reader, state.scope, track, notes, elapsed).also { state.drafts?.restore(video.clipKey, it) }
+    }
+    LaunchedEffect(chat, state.pendingTrack, reader.configured, reader.chatSettings.autoGenerateOverview) {
+        if (!reader.sample && state.pendingTrack == null && reading?.opensConversation == false) {
+            state.drafts?.startOverview(video.clipKey, chat)
+        }
     }
     val translation = chat.translation
     LaunchedEffect(translation, reader.translationProfile) { translation.configure() }
@@ -308,7 +321,7 @@ private fun Workspace(
                     tracks = if (onOpenVideo == null || choices.size < 2) null else SubtitlePicker(
                         choices.map { SettingsOption(it.value, it.label) }, track.code, idle, selectTrack
                     ),
-                    canTranslate = idle && reader.configured,
+                    canTranslate = idle && reader.translationProfile != null,
                     onCopy = { copy(video.summaryText(display)) },
                     onModels = onModels,
                     enabled = !switching && !exporting,
@@ -335,7 +348,7 @@ private fun Workspace(
             },
             companionContent = { index ->
                 key(track.code) {
-                    chat.Chat(index, video.title, video.duration, onModels, openVideo) { jump = ReaderJump(it) }
+                    chat.Chat(index, video.title, video.duration, onModels, openVideo, video.initialQuestions) { jump = ReaderJump(it) }
                 }
             }
         )
@@ -397,10 +410,11 @@ private fun SubtitleActions(
     onExport: ((String) -> Unit)?
 ) {
     val focus = LocalFocusManager.current
+    val preferred = LocalSubtitlePreferences.current.exportFormat
     var format by remember { mutableStateOf<String?>(null) }
     SubtitleOptionsMenu(
         enabled = enabled,
-        onExport = if (onExport == null) null else ({ format = exportFormats.first().value }),
+        onExport = if (onExport == null) null else ({ format = exportFormats.firstOrNull { it.value == preferred }?.value ?: exportFormats.first().value }),
         onCopy = onCopy,
         onShare = onShare,
         tracks = tracks,

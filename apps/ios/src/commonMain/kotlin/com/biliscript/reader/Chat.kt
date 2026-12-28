@@ -36,7 +36,7 @@ internal class ChatState(
     val translation = TranslationState(reader, scope, track)
     override val generating get() = busy || summarizing || translation.running
 
-    fun summarize() {
+    fun summarize(forceRefresh: Boolean = true) {
         if (generating || !reader.configured) return
         summarizing = true
         summaryError = null
@@ -44,7 +44,7 @@ internal class ChatState(
             val updates = Channel<OverviewFrame>(Channel.UNLIMITED)
             val receiver = launch { for (event in updates) stream.appendOverview(event) }
             try {
-                val result = reader.summarize(track) { updates.trySend(it) }
+                val result = reader.summarize(track, forceRefresh) { updates.trySend(it) }
                 if (result == null) {
                     summaryError = "已停止生成。"
                 } else {
@@ -98,7 +98,7 @@ internal class ChatState(
 @Composable
 internal fun ChatState.Chat(
     selected: Int, title: String, duration: Double, onModels: (() -> Unit)?,
-    openVideo: ((Double) -> Unit)?, jump: (Int) -> Unit
+    openVideo: ((Double) -> Unit)?, initialQuestions: List<String> = emptyList(), jump: (Int) -> Unit
 ) {
     val jumpToTime: (Double) -> Unit = openVideo ?: { jump(track.indexAt(it)) }
     val speech = LocalSpeech.current
@@ -138,12 +138,16 @@ internal fun ChatState.Chat(
             onAsk = { ask(it, selected) },
             onJump = jumpToTime,
             sampleLanguage = track.code.takeIf { reader.sample },
+            autoQuestions = reader.chatSettings.autoGenerateQuestions,
+            overviewQuestions = overview?.questions.orEmpty(),
+            initialQuestions = if (reader.sample) emptyList() else initialQuestions,
             overview = if (setup == null || overview != null) {
-                { ChatOverview(selected, duration, jumpToTime, jump) }
+                { ChatOverview(duration, jumpToTime, jump) }
             } else null,
             headerAction = { ReadingScaleMenu() }
         ),
         composerAction = reader.modelAction(onModels, generating || voice?.active == true),
+        sendOnEnter = reader.chatSettings.chatSendOnEnter,
         blocked = summarizing || translation.running || selectingAttachments,
         attachmentActions = attachmentActions(),
         imageDecoder = LocalAttachmentPicker.current?.decode,

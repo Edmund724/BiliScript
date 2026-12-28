@@ -147,13 +147,28 @@ internal class PublicVideo(
     override var model by mutableStateOf(probe)
         private set
 
-    fun configure(saved: SavedModels?) {
+    override var translator by mutableStateOf<ChatModel?>(null)
+        private set
+    override var subtitlePreferences = SubtitlePreferences()
+        private set
+
+    fun configure(saved: SavedModels?, subtitles: SubtitlePreferences? = null) {
         models = saved
         val selected = saved?.current
         if (selected?.matches(model) != true) model = selected
+        if (subtitles == null) {
+            translator = model
+            return
+        }
+        val next = subtitles.translator(saved)
+        if (next?.matches(translator) != true || subtitles.targetLanguage != subtitlePreferences.targetLanguage) {
+            translator = next
+        }
+        subtitlePreferences = subtitles
     }
 
-    override fun permits(previous: ChatModel): Boolean = models?.permits(previous) ?: previous.matches(model)
+    override fun permits(previous: ChatModel): Boolean =
+        if (previous.forSubtitles) previous === translator else models?.permits(previous) ?: previous.matches(model)
 
     private val session = NSURLSession.sessionWithConfiguration(
         NSURLSessionConfiguration.ephemeralSessionConfiguration().apply {
