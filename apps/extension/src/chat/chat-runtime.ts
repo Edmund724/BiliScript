@@ -1350,6 +1350,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const sendPrompt = kind === "continue-append" ? "继续" : userPrompt;
     const branchUser = originalHistory[userIndex];
     let options: SendTurnOptions = {};
+    let biliVideos: string[] = [];
     if (
       (kind === "regenerate" || kind === "continue-empty") &&
       branchUser?.role === "user"
@@ -1366,8 +1367,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           outgoingPrompt: buildQuoteInjectedOutgoingPrompt(userPrompt, branchUser.quote)
         };
       }
+      if ((options.turnKind ?? "user") === "user") {
+        biliVideos = biliChatVideoInputs(branchUser.slashSkill ? branchUser.userInput ?? "" : userPrompt);
+      }
     }
-    void sendTurnInternal(sendPrompt, { options }).then((verdict) => {
+    void sendTurnInternal(sendPrompt, { options, biliVideos }).then((verdict) => {
       if (verdict === "accepted" || activeBranch !== branch) {
         return;
       }
