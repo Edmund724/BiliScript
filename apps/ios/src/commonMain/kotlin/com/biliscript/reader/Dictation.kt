@@ -38,8 +38,12 @@ internal class DictationCommands(private val reader: CoreReader, private val sna
             const target = await biliscriptCore.prepareDictation();
             return JSON.stringify({...target, confirmed: input.consent === target.key});
         """) { put("consent", consent) }.jsonObject
+        val key = info.string("key")
+        if (!snapshot.allowsDictation(key)) {
+            throw DictationNotice("所选语音转写平台不可用，请检查密钥或在「字幕识别」中重新选择平台。")
+        }
         return DictationPlatform(
-            info.string("key"), info.getValue("maxSeconds").jsonPrimitive.int, info.string("notice"),
+            key, info.getValue("maxSeconds").jsonPrimitive.int, info.string("notice"),
             info.getValue("confirmed").jsonPrimitive.boolean
         )
     }

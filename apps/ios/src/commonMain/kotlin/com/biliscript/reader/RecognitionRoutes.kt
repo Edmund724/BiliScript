@@ -12,23 +12,30 @@ private fun JsonObject.withServiceKey(service: ChatModel, url: String): NativeRe
     return NativeRequest(url, forward(recognitionHeaders) + ("Authorization" to "Bearer " + service.apiKey))
 }
 
+private val RecognitionSnapshot.recipientType: String
+    get() = service?.recognitionType ?: if (deepSeek == null) "bcut-asr" else "deepseek-asr"
+
+// worker 可能在凭据失效时改选其他平台，录音前和上传时都要核对目标服务。
+internal fun RecognitionSnapshot.allowsDictation(key: String): Boolean {
+    val type = recipientType
+    if (service?.enabled == false || (type == "deepseek-asr" && deepSeek == null)) return false
+    val parts = Json.parseToJsonElement(key).jsonArray.map { it.jsonPrimitive.content }
+    val base = service?.baseUrl ?: if (type == "bcut-asr") BCUT_BASE else DEEPSEEK_BASE
+    val origin = "https://" + base.removePrefix("https://").substringBefore('/').lowercase().removeSuffix(":443")
+    return parts.size == 4 && parts[0] == type && parts[1] == (service?.providerId ?: type) &&
+        parts[2] == origin && (service == null || parts[3] == service.name)
+}
+
 internal class RecognitionRoutes(
     private val snapshot: RecognitionSnapshot, dictationKey: String?, hmac: Hmac
 ) {
     private val model = snapshot.service
-    private val type = model?.recognitionType ?: if (snapshot.deepSeek == null) "bcut-asr" else "deepseek-asr"
+    private val type = snapshot.recipientType
     val tencent = if (type == "tencent-asr") TencentRecognition(checkNotNull(model), hmac) else null
 
     init {
-        require(model?.enabled != false)
-        if (dictationKey == null) require(model != null)
-        else {
-            val parts = Json.parseToJsonElement(dictationKey).jsonArray.map { it.jsonPrimitive.content }
-            val base = model?.baseUrl ?: if (type == "bcut-asr") BCUT_BASE else DEEPSEEK_BASE
-            val origin = "https://" + base.removePrefix("https://").substringBefore('/').lowercase().removeSuffix(":443")
-            require(parts.size == 4 && parts[0] == type && parts[1] == (model?.providerId ?: type) &&
-                parts[2] == origin && (model == null || parts[3] == model.name))
-        }
+        if (dictationKey == null) require(model?.enabled == true)
+        else require(snapshot.allowsDictation(dictationKey))
     }
 
     fun request(url: String, method: String, headers: JsonObject): NativeRequest {
