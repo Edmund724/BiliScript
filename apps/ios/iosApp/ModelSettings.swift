@@ -14,12 +14,14 @@ struct ModelProfile: Codable, Equatable {
     var models: [String]?
     var enabled: Bool?
     var requiresKey: Bool?
+    var supportsTimestamps: Bool?
 
     var model: ChatModel {
         ChatModel(baseUrl: endpoint, name: name, apiKey: key, enableCostGuard: enableCostGuard ?? false,
                   providerId: providerId ?? "ios-model", providerName: providerName ?? name,
                   presetId: presetId ?? "custom", protocol: wireProtocol ?? "openai",
-                  models: models ?? [name], enabled: enabled ?? true, requiresKey: requiresKey ?? true)
+                  models: models ?? [name], enabled: enabled ?? true, requiresKey: requiresKey ?? true,
+                  supportsTimestamps: supportsTimestamps ?? true)
     }
 
     var normalized: ModelProfile? {
@@ -68,7 +70,7 @@ struct ModelProfiles: Codable, Equatable {
         }
     }
 
-    static func decode(_ data: Data) -> ModelProfiles? {
+    static func decode(_ data: Data, account: Account = .chat) -> ModelProfiles? {
         let decoder = JSONDecoder()
         var profiles: ModelProfiles
         if let saved = try? decoder.decode(ModelProfiles.self, from: data) {
@@ -80,14 +82,15 @@ struct ModelProfiles: Codable, Equatable {
         }
         // 旧记录首次编辑前也需有稳定标识，以便跨进程保存前比较读取的完整版本。
         for index in profiles.items.indices where profiles.items[index].providerId == nil {
-            profiles.items[index].providerId = "ios-model-\(index + 1)"
+            profiles.items[index].providerId = account == .transcription && index == 0
+                ? "ios-transcription" : "ios-model-\(index + 1)"
         }
         return profiles
     }
 
-    enum Account: String { case chat, transcription }
+    enum Account: String { case chat, transcription, speech }
 
-    private static func query(_ account: Account) -> [String: Any] {
+    fileprivate static func query(_ account: Account) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "BiliScript",
@@ -95,7 +98,8 @@ struct ModelProfiles: Codable, Equatable {
         ]
         #if targetEnvironment(simulator)
         if let testID = ProcessInfo.processInfo.environment["BILISCRIPT_TEST_PROFILE"] {
-            query[kSecAttrAccount as String] = "test-" + testID + (account == .chat ? "" : "-asr")
+            let suffix = account == .chat ? "" : account == .transcription ? "-asr" : "-" + account.rawValue
+            query[kSecAttrAccount as String] = "test-" + testID + suffix
         }
         #else
         query[kSecAttrAccessGroup as String] = Bundle.main.object(forInfoDictionaryKey: "ModelGroup")
@@ -103,14 +107,19 @@ struct ModelProfiles: Codable, Equatable {
         return query
     }
 
-    static func load(_ account: Account = .chat) -> ModelProfiles? {
+    fileprivate static func read(_ account: Account) -> Data? {
         var request = query(account)
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
-        if status == errSecItemNotFound { return ModelProfiles() }
-        guard status == errSecSuccess, let data = result as? Data else { return nil }
-        return decode(data)
+        if status == errSecItemNotFound { return Data() }
+        guard status == errSecSuccess else { return nil }
+        return result as? Data
+    }
+
+    static func load(_ account: Account = .chat) -> ModelProfiles? {
+        guard let data = read(account) else { return nil }
+        return data.isEmpty ? ModelProfiles() : decode(data, account: account)
     }
 
     func store(_ account: Account = .chat) -> Bool {
@@ -120,6 +129,10 @@ struct ModelProfiles: Codable, Equatable {
             return status == errSecSuccess || status == errSecItemNotFound
         }
         guard let data = try? JSONEncoder().encode(self) else { return false }
+        return Self.write(query, data)
+    }
+
+    fileprivate static func write(_ query: [String: Any], _ data: Data) -> Bool {
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
@@ -129,5 +142,26 @@ struct ModelProfiles: Codable, Equatable {
             return SecItemAdd(query.merging(attributes) { _, value in value } as CFDictionary, nil) == errSecSuccess
         }
         return status == errSecSuccess
+    }
+}
+
+final class DeviceSpeechVault: NSObject, SpeechVault {
+    private var loaded: Data?
+
+    func readSpeech() -> String? {
+        guard Bundle.main.bundleURL.pathExtension != "appex" else { return nil }
+        loaded = ModelProfiles.read(.speech)
+        guard let loaded else { return nil }
+        return loaded.isEmpty ? "{}" : String(data: loaded, encoding: .utf8)
+    }
+
+    func saveSpeech(data: String) -> Bool {
+        let bytes = Data(data.utf8)
+        guard Bundle.main.bundleURL.pathExtension != "appex",
+              let loaded, ModelProfiles.read(.speech) == loaded,
+              (try? JSONSerialization.jsonObject(with: bytes)) is [String: Any],
+              ModelProfiles.write(ModelProfiles.query(.speech), bytes) else { return false }
+        self.loaded = bytes
+        return true
     }
 }

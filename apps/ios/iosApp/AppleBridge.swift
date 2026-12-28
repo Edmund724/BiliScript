@@ -1,7 +1,7 @@
 import BiliScriptKit
 import Foundation
 
-final class AppleBridge: NSObject, VideoEntry {
+final class AppleBridge: NSObject, VideoEntry, SpeechEntry {
     private let finish: () -> Void
 
     init(finish: @escaping () -> Void = {}) {
@@ -15,7 +15,9 @@ final class AppleBridge: NSObject, VideoEntry {
 
     private let chat = ModelStore(.chat)
     private let speech = ModelStore(.transcription)
+    private let synthesis = DeviceSpeechVault()
 
+    func speechVault() -> SpeechVault { synthesis }
     func models(transcription: Bool) -> ModelVault { transcription ? speech : chat }
     func audioSource() -> AudioSource { VideoAudio() }
 }

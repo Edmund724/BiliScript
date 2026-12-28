@@ -32,7 +32,7 @@ internal fun GeneralConversations.ChatPanel(
             turns = chat.turns,
             busy = chat.busy,
             draft = chat.draft,
-            error = error ?: chat.error,
+            error = error ?: chat.attachmentError ?: chat.error,
             conversationKey = chat.id,
             onDraft = { chat.draft = it },
             quote = chat.quote,
@@ -44,7 +44,9 @@ internal fun GeneralConversations.ChatPanel(
                 speech?.stop()
                 chat.resend(row)
             },
-            blocked = changing,
+            blocked = changing || chat.selectingAttachments,
+            attachmentActions = chat.attachmentActions(),
+            imageDecoder = LocalAttachmentPicker.current?.decode,
             listState = chat.scroll,
             unconfigured = setup,
             activeSpeechId = speech?.active,
