@@ -6,11 +6,20 @@ import com.biliscript.mobile.reader.formatTimestampSeconds
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
+import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+
+private const val SAMPLE_COMMENT = "离线热评样本建议先检查资料的出处。"
+private const val SAMPLE_DANMAKU = "这个样本提醒核对原始资料"
+
+// DmSegMobileReply 离线样本，12 秒和 15 秒各一条相似弹幕。解码、合并与点赞统计由 worker 处理。
+private const val SAMPLE_SEGMENT =
+    "Ci0Q4F0YATok6L+Z5Liq5qC35pys5o+Q6YaS5qC45a+55Y6f5aeL6LWE5paZeBkKMxCYdRgBOiro" +
+    "v5nph4znmoTmoLfmnKzmj5DphpLmoLjlr7nljp/lp4votYTmlpnvvIF4Cw=="
 
 // 首个 SSE 事件由两个字节块组成。等待 HTTP 取消信号，避免 UI 测试依赖模拟器速度。
 internal fun pauseAfterFirstEvent(): suspend (Int) -> Unit {
@@ -53,13 +62,18 @@ internal class Replay(
             }
         }
     }
-    private class Response(val chunks: ArrayDeque<ByteArray>, val replyNumber: Int?) {
+    private class Response(
+        val chunks: ArrayDeque<ByteArray>,
+        val replyNumber: Int?,
+        val contentType: String = if (replyNumber == null) "application/json" else "text/event-stream"
+    ) {
         val closed = CompletableDeferred<Unit>()
     }
     private var serial = 0
     private var replyNumber = 0
     private val requests = mutableMapOf<String,Response>()
     private var answer = ""
+    private var overview = false
     private var trackCode = ""
     var messages = JsonArray(emptyList())
         private set
@@ -72,6 +86,7 @@ internal class Replay(
 
     fun prepare(question: String, track: Transcript, index: Int) {
         messages = JsonArray(emptyList())
+        overview = false
         trackCode = track.code
         if (richMedia) {
             answer = """
@@ -109,12 +124,23 @@ internal class Replay(
 
     fun prepareOverview(track: Transcript) {
         trackCode = track.code
+        overview = true
         answer = """
             {"summary":"离线样本讨论了 AI 幻觉与核实信息的方法。","chapters":[
                 {"title":"AI 幻觉","timestamp":"0:00","timestampSeconds":0,"summary":"模型可能生成错误信息。"},
                 {"title":"核实信息","timestamp":"1:00","timestampSeconds":60,"summary":"需要核对原始来源。"}
             ],"questions":["如何识别幻觉？","如何核实来源？"]}
         """.trimIndent()
+    }
+
+    private fun sampleAnswer(prompt: String): String {
+        if (!overview) return answer
+        val supplement = buildJsonArray {
+            if (SAMPLE_COMMENT in prompt) add("离线热评样本建议核对资料出处和字幕原文。")
+            if (SAMPLE_DANMAKU in prompt) add("离线弹幕样本在 0:12 提醒核对原始资料。")
+        }
+        if (supplement.isEmpty()) return answer
+        return JsonObject(answer.asObject() + ("communitySupplement" to supplement)).toString()
     }
 
     private fun model(body: ByteArray): Response {
@@ -145,8 +171,9 @@ internal class Replay(
             "这是离线普通对话的回答。"
         } else {
             val marker = if (trackCode == "zh") "中文第1段" else "EN-1"
-            check(marker in messages.toString()) { "请求未包含所选字幕轨" }
-            answer
+            val prompt = messages.toString()
+            check(marker in prompt) { "请求未包含所选字幕轨" }
+            sampleAnswer(prompt)
         }
         val chunks = ArrayDeque<ByteArray>()
         val width = if (translation) 256 else 4
@@ -169,6 +196,21 @@ internal class Replay(
     }
 
     private fun video(url: String): Response {
+        val api = "https://api.bilibili.com/x/v2"
+        val aid = meta.string("sampleAid")
+        val cid = meta.string("sampleCid")
+        when (url) {
+            "$api/reply/main?type=1&oid=$aid&mode=3&ps=20&pn=1" -> return jsonResponse("""
+                {"code":0,"data":{"replies":[{"rpid":1,"like":15,"content":{"message":"$SAMPLE_COMMENT"}}]}}
+            """.trimIndent())
+            "$api/reply/reply?oid=$aid&type=1&root=1&ps=20&pn=1" -> return jsonResponse("""
+                {"code":0,"data":{"replies":[{"content":{"message":"还可以比对原文和字幕。"}}]}}
+            """.trimIndent())
+            "$api/dm/web/seg.so?type=1&oid=$cid&segment_index=1" ->
+                return Response(ArrayDeque(listOf(Base64.decode(SAMPLE_SEGMENT))), null, "application/octet-stream")
+            "$api/dm/web/seg.so?type=1&oid=$cid&segment_index=2" ->
+                return Response(ArrayDeque(), null, "application/octet-stream")
+        }
         val path = url.substringAfter("://").substringAfter("/").substringBefore("?")
         val data = when {
             path == "x/web-interface/view" -> view.toString()
@@ -202,7 +244,7 @@ internal class Replay(
             buildJsonObject {
                 put("url",url)
                 put("status",200)
-                putJsonObject("headers") { put("content-type", if (reply.replyNumber != null) "text/event-stream" else "application/json") }
+                putJsonObject("headers") { put("content-type", reply.contentType) }
             }.toString()
         }
         js.asyncFunction("__httpRead") { args ->
