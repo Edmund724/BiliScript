@@ -46,6 +46,7 @@ internal fun SubtitlePane(
     pending: ReaderJump? = null,
     onScrolled: () -> Unit = {},
     isStreamingPreview: Boolean = false,
+    previewLabel: String = "实时转写预览 · 完成后将自动切换至正式字幕轨",
     hasOtherTracks: Boolean = false,
     searchShortcut: @Composable (requestFocus: () -> Unit) -> Unit = {},
     onSearchFocus: () -> Unit = {},
@@ -135,7 +136,7 @@ internal fun SubtitlePane(
                         if (isStreamingPreview) {
                             item(key = "asr_preview_banner") {
                                 BiliStatusDot(
-                                    label = "实时转写预览 · 完成后将自动切换至正式字幕轨",
+                                    label = previewLabel,
                                     tone = BiliStatusTone.ACCENT,
                                     modifier = Modifier.padding(bottom = BiliScriptSpacing.detail)
                                         .testTag("subtitle_asr_preview_header")
