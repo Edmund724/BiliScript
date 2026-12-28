@@ -1,4 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { createMcpHub } from "../../skills/biliscript/scripts/biliscript.mjs";
+import { listMagpieMcpSources, readMagpieMcpKey } from "../../apps/extension/src/agent-bridge/magpie.js";
 import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../../apps/extension/src/agent-bridge/auth.js";
 import type { AgentBridgeHostClient } from "../../apps/extension/src/agent-bridge/host-client.js";
 import {
@@ -107,6 +112,55 @@ async function flushMicrotasks(): Promise<void> {
   }
 }
 
+async function mountMagpie() {
+  const folder = mkdtempSync(join(tmpdir(), "biliscript-magpie-"));
+  const configPath = join(folder, "mcp.json");
+  const hub = createMcpHub({ configPath });
+  const { storage, data } = createMemoryStorage();
+  const model = {
+    id: "gateway", name: "Magpie A", presetId: "magpie", enabled: true, hasSavedKey: true,
+    baseUrl: "http://127.0.0.1:4488/v1"
+  };
+  const sync = createMemoryStorage();
+  const runtime = {
+    async sendMessage(message: { type: string; command?: string; options?: Record<string, unknown> }) {
+      switch (message.command ?? message.type) {
+        case "agent-bridge-status": return { ok: true, connected: true };
+        case "ai-providers-list": return { ok: true, providers: [model, { ...model, id: "off", enabled: false }] };
+        case "get-ai-provider-key": return { ok: true, apiKey: "model-fixture" };
+        case "mcp.config.get": return { ok: true, result: hub.getConfig() };
+        case "mcp.server.upsert": return { ok: true, result: await hub.upsertServer(message.options) };
+        case "mcp.config.import": return { ok: true, result: await hub.importConfig(message.options) };
+        default: throw new Error("未知消息");
+      }
+    }
+  };
+  vi.stubGlobal("chrome", { runtime, storage: { local: storage, sync: sync.storage } });
+  const els = mountSettingsDom();
+  const onStatus = vi.fn();
+  const controller = bindAgentMcpSettings(els, { onStatus });
+  onTestFinished(async () => {
+    controller.dispose();
+    await hub.closeAll();
+    rmSync(folder, { recursive: true, force: true });
+    vi.unstubAllGlobals();
+  });
+  controller.setBridgeConnected(true);
+  await vi.waitFor(() => expect(els.agentMcpAddBtn.disabled).toBe(false));
+  els.agentMcpAddBtn.click();
+  els.agentMcpEditorHost.querySelector<HTMLButtonElement>('[data-mcp-action="use-magpie"]')!.click();
+  const host = els.agentMcpEditorHost;
+  await vi.waitFor(() => expect(host.querySelector(".biliscript-agent-mcp-magpie-source")).toBeTruthy());
+  return {
+    els, model, hub, onStatus, data, sync,
+    saved: () => readFileSync(configPath, "utf8"),
+    source: host.querySelector<HTMLSelectElement>(".biliscript-agent-mcp-magpie-source")!,
+    url: host.querySelector<HTMLInputElement>(".biliscript-agent-mcp-url-input")!,
+    key: host.querySelector<HTMLInputElement>(".biliscript-agent-mcp-magpie-key")!,
+    save: () => host.querySelector<HTMLButtonElement>('[data-mcp-action="save-server"]')!.click()
+  };
+}
+
 describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
   const syncSetSpy = vi.fn(async () => {});
 
@@ -119,6 +173,92 @@ describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
         local: { set: vi.fn(async () => {}), get: vi.fn(async () => ({})) }
       }
     };
+  });
+
+  it("Magpie 搜索预设按用户选择复用同源模型地址与密钥，界面和扩展存储不回填借用的明文", async () => {
+    const { source, key, url, els, saved, sync, data, save, hub } = await mountMagpie();
+    expect(url.value).toBe("http://127.0.0.1:3425/mcp/magpie/web-search");
+    expect(source.options).toHaveLength(2);
+    source.value = "gateway";
+    source.dispatchEvent(new Event("change"));
+    expect(url.value).toBe("http://127.0.0.1:4488/mcp/magpie/web-search");
+    expect(key.value).toBe("");
+    save();
+    await vi.waitFor(() => expect(els.agentMcpEditorHost.hidden).toBe(true));
+    expect(saved()).toContain("Bearer model-fixture");
+    expect(JSON.stringify([sync.data, data, hub.getConfig()])).not.toContain("model-fixture");
+  });
+
+  it("保存时重新核验已选 Magpie 模型地址，更改端口后禁止借用旧地址的凭据", async () => {
+    const { model, onStatus, source, hub, save } = await mountMagpie();
+    source.value = "gateway";
+    source.dispatchEvent(new Event("change"));
+    model.baseUrl = "http://127.0.0.1:4489/v1";
+    save();
+    await vi.waitFor(() => expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("请重新选择平台"), true));
+    expect(hub.getConfig().servers).toEqual([]);
+  });
+
+  it("复用模型配置后手动修改搜索服务端口，会解除绑定并以无密钥配置保存", async () => {
+    const { url, source, key, save, saved, els } = await mountMagpie();
+    source.value = "gateway";
+    source.dispatchEvent(new Event("change"));
+    url.value = "http://127.0.0.1:4489/mcp/magpie/web-search";
+    url.dispatchEvent(new Event("input"));
+    expect(source.value).toBe("");
+    expect(key.closest("label")?.hidden).toBe(false);
+    save();
+    await vi.waitFor(() => expect(els.agentMcpEditorHost.hidden).toBe(true));
+    expect(saved()).toContain(url.value);
+    expect(saved()).not.toContain("Authorization");
+  });
+
+  it("服务更名时迁移本地凭据，重新编辑时密码框保持空白", async () => {
+    const { key, save, els } = await mountMagpie();
+    key.value = "mcp-fixture";
+    key.dispatchEvent(new Event("input"));
+    save();
+    await vi.waitFor(() => expect(els.agentMcpEditorHost.hidden).toBe(true));
+    els.agentMcpList.querySelector<HTMLButtonElement>('[data-mcp-action="edit"]')!.click();
+    expect(els.agentMcpEditorHost.querySelector<HTMLInputElement>(".biliscript-agent-mcp-magpie-key")?.value).toBe("");
+    const nameInput = els.agentMcpEditorHost.querySelector<HTMLInputElement>(".biliscript-agent-mcp-name-input")!;
+    nameInput.value = "renamed";
+    nameInput.dispatchEvent(new Event("input"));
+    save();
+    await vi.waitFor(() => expect(els.agentMcpEditorHost.hidden).toBe(true));
+    const baseUrl = "http://127.0.0.1:3425/v1";
+    expect(await listMagpieMcpSources()).toEqual([{ name: "renamed", baseUrl, hasKey: true }]);
+    expect(await readMagpieMcpKey("renamed", baseUrl)).toBe("mcp-fixture");
+    await expect(readMagpieMcpKey("magpie-web-search", baseUrl)).rejects.toThrow("重新选择服务");
+  });
+
+  it("MCP 预设先录入的网关密钥可供同源 AI 使用，禁用、异源或覆盖导入后均不再提供", async () => {
+    const { key, els, save, hub, sync } = await mountMagpie();
+    key.value = "mcp-fixture";
+    key.dispatchEvent(new Event("input"));
+    save();
+    await vi.waitFor(() => expect(els.agentMcpEditorHost.hidden).toBe(true));
+    const name = "magpie-web-search";
+    const baseUrl = "http://127.0.0.1:3425/v1";
+    expect(await listMagpieMcpSources()).toEqual([{ name, baseUrl, hasKey: true }]);
+    expect(await readMagpieMcpKey(name, baseUrl)).toBe("mcp-fixture");
+    expect(await readMagpieMcpKey(name, "http://127.0.0.1:3425")).toBe("mcp-fixture");
+    expect(JSON.stringify([sync.data, hub.getConfig()])).not.toContain("mcp-fixture");
+    await expect(readMagpieMcpKey(name, "http://127.0.0.1:3426/v1")).rejects.toThrow("重新选择服务");
+    await expect(readMagpieMcpKey(name, "http://127.0.0.1:3425/other")).rejects.toThrow("重新选择服务");
+    await hub.toggleServer({ name, enabled: false });
+    expect(await listMagpieMcpSources()).toEqual([]);
+    await hub.toggleServer({ name, enabled: true });
+    els.agentMcpImportJsonBtn.click();
+    const input = els.agentMcpEditorHost.querySelector<HTMLTextAreaElement>(".biliscript-agent-mcp-json-input")!;
+    input.value = input.value.replace(MCP_SECRET_MASK, "Bearer rotated");
+    input.dispatchEvent(new Event("input"));
+    els.agentMcpEditorHost.querySelector<HTMLButtonElement>('[data-mcp-action="save-json"]')!.click();
+    await vi.waitFor(() => expect(els.agentMcpEditorHost.hidden).toBe(true));
+    await expect(readMagpieMcpKey(name, baseUrl)).rejects.toThrow("重新选择服务");
+    await expect(hub.upsertServer({
+      name, config: { url: "http://127.0.0.1:3427/mcp/magpie/web-search", headers: { Authorization: MCP_SECRET_MASK } }
+    })).rejects.toThrow("服务地址已更改");
   });
 
   it("设置页展示脱敏配置、支持启停/工具展开/JSON 导入，且严禁向 chrome.storage.sync 写凭据", async () => {

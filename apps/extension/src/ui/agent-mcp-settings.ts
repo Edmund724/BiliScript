@@ -10,6 +10,13 @@ import type {
   McpServerRuntimeStatus,
   RedactedMcpServerConfig
 } from "../agent-bridge/host-protocol.js";
+import {
+  MAGPIE_MCP_URL,
+  listMagpieAiSources,
+  magpieModelUrl,
+  readMagpieAiKey,
+  syncMagpieMcpKeys
+} from "../agent-bridge/magpie.js";
 import { bumpChatMcpConfigRevision } from "../chat/mcp-prefs.js";
 import { isTagElement, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
@@ -24,7 +31,7 @@ import {
   type FormErrorSlotController
 } from "@biliscript/reader/ui/form-error-feedback";
 import { syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
-import { initCustomSelect, setCustomSelectState } from "@biliscript/reader/ui/custom-select";
+import { initCustomSelect, setCustomSelectState, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
 import { activeById } from "@biliscript/reader/shared/active-host";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { confirmDialog, isConfirmDialogOpen } from "@biliscript/reader/ui/confirm-dialog";
@@ -69,6 +76,8 @@ type EditorState =
       envText: string;
       url: string;
       headersText: string;
+      magpieKey?: string;
+      magpieProviderId?: string;
       enabled: boolean;
     }
   | {
@@ -262,6 +271,8 @@ export function bindAgentMcpSettings(
         editor.envText !== editorBaseline.envText ||
         editor.url !== editorBaseline.url ||
         editor.headersText !== editorBaseline.headersText ||
+        editor.magpieKey !== editorBaseline.magpieKey ||
+        editor.magpieProviderId !== editorBaseline.magpieProviderId ||
         editor.enabled !== editorBaseline.enabled
       );
     }
@@ -308,7 +319,7 @@ export function bindAgentMcpSettings(
   function computeEditorKey(state: EditorState | null): string | null {
     if (!state) return null;
     if (state.kind === "json") return "json";
-    return `server:${state.mode}:${state.previousName ?? ""}:${state.transport}`;
+    return `server:${state.mode}:${state.previousName ?? ""}:${state.transport}:${state.magpieKey !== undefined}`;
   }
 
   function syncButtonBusyAttr(button: HTMLButtonElement | null | undefined, isBusyTarget: boolean): void {
@@ -380,6 +391,25 @@ export function bindAgentMcpSettings(
       servers: nextServers,
       ...(nextStatuses ? { statuses: nextStatuses } : {})
     };
+  }
+
+  function hasMagpieServer(name?: string): boolean {
+    return snapshot?.servers.some((server) =>
+      (!name || name === server.name) && server.transport === "http" && magpieModelUrl(server.url)
+    ) === true;
+  }
+
+  async function recordMagpieChange(
+    next: McpConfigSnapshot,
+    update?: Parameters<typeof syncMagpieMcpKeys>[2]
+  ): Promise<boolean> {
+    try {
+      await syncMagpieMcpKeys(options.localStorage ?? chrome.storage.local, next, update);
+      return true;
+    } catch {
+      if (!disposed) options.onStatus("已更新 MCP 服务，但无法更新本机 Magpie 密钥，请检查扩展存储空间后重试", true);
+      return false;
+    }
   }
 
   async function notifyConfigMutated(
@@ -729,6 +759,74 @@ export function bindAgentMcpSettings(
     return item;
   }
 
+  function addMagpieFields(
+    doc: Document,
+    box: HTMLElement,
+    urlInput: HTMLInputElement,
+    state: Extract<EditorState, { kind: "server" }>
+  ): void {
+    const keyField = doc.createElement("label");
+    keyField.className = "biliscript-slash-skill-field";
+    const keyLabel = doc.createElement("span");
+    keyLabel.className = "biliscript-slash-skill-field-label";
+    keyLabel.textContent = "Magpie 网关密钥（可选）";
+    const keyInput = doc.createElement("input");
+    keyInput.type = "password";
+    keyInput.autocomplete = "new-password";
+    keyInput.className = "biliscript-set-input biliscript-agent-mcp-magpie-key";
+    keyInput.placeholder = state.headersText ? "已保存，留空沿用" : "本机可留空";
+    keyInput.addEventListener("input", () => {
+      state.magpieKey = keyInput.value;
+      clearEditorControlError(keyInput);
+    });
+    keyField.append(keyLabel, keyInput);
+    box.appendChild(keyField);
+
+    const source = doc.createElement("select");
+    source.className = "biliscript-set-select biliscript-agent-mcp-magpie-source";
+    source.setAttribute("aria-label", "Magpie 网关来源");
+    const resetCredentials = (): void => {
+      delete state.magpieProviderId;
+      state.headersText = "";
+      state.magpieKey = "";
+      keyInput.value = "";
+      keyInput.placeholder = "本机可留空";
+      keyField.hidden = false;
+    };
+    urlInput.addEventListener("input", () => {
+      resetCredentials();
+      setCustomSelectValue(source, "");
+    });
+    void listMagpieAiSources().then((providers) => {
+      if (disposed || editor !== state || !providers.length || !box.contains(keyField)) return;
+      const manual = doc.createElement("option");
+      manual.value = "";
+      manual.textContent = "手动配置";
+      source.appendChild(manual);
+      for (const provider of providers) {
+        const option = doc.createElement("option");
+        option.value = provider.id;
+        option.textContent = `复用 ${provider.name} 的地址${provider.hasKey ? "和密钥" : ""} · ${new URL(provider.url).host}`;
+        source.appendChild(option);
+      }
+      source.addEventListener("change", () => {
+        const provider = providers.find((row) => row.id === source.value);
+        resetCredentials();
+        if (!provider) return;
+        if (provider.hasKey) {
+          keyField.hidden = true;
+          state.magpieProviderId = provider.id;
+        }
+        state.url = provider.url;
+        urlInput.value = provider.url;
+        clearEditorControlError(urlInput);
+      });
+      urlInput.parentElement?.before(source);
+      initCustomSelect(source, "custom-select-wrapper");
+      setCustomSelectState(source, { disabled: busy });
+    }).catch(() => {});
+  }
+
   function buildServerEditor(
     doc: Document,
     state: Extract<EditorState, { kind: "server" }>
@@ -736,6 +834,26 @@ export function bindAgentMcpSettings(
     const box = doc.createElement("div");
     box.className = "biliscript-slash-skill-editor biliscript-agent-mcp-editor";
     box.dataset.mcpEditor = state.mode;
+
+    if (state.mode === "create" && state.magpieKey === undefined) {
+      const preset = doc.createElement("button");
+      preset.type = "button";
+      preset.className = "biliscript-reading-mini-btn";
+      preset.dataset.mcpAction = "use-magpie";
+      preset.textContent = "使用 Magpie 搜索预设";
+      preset.addEventListener("click", () => {
+        let name = "magpie-web-search";
+        const existing = new Set(snapshot?.servers.map((server) => server.name));
+        for (let n = 2; existing.has(name); n += 1) name = `magpie-web-search-${n}`;
+        state.name = state.name.trim() || name;
+        state.transport = "http";
+        state.url = MAGPIE_MCP_URL;
+        state.magpieKey = "";
+        state.headersText = "";
+        render();
+      });
+      box.appendChild(preset);
+    }
 
     const topGrid = doc.createElement("div");
     topGrid.className = "biliscript-slash-skill-editor-grid";
@@ -787,10 +905,14 @@ export function bindAgentMcpSettings(
       }
     });
     transportField.append(transportLabel, transportSelect);
-    initCustomSelect(transportSelect, "custom-select-wrapper");
-    setCustomSelectState(transportSelect, { disabled: busy });
-    topGrid.append(nameField, transportField);
-    box.appendChild(topGrid);
+    if (state.magpieKey === undefined) {
+      initCustomSelect(transportSelect, "custom-select-wrapper");
+      setCustomSelectState(transportSelect, { disabled: busy });
+      topGrid.append(nameField, transportField);
+      box.appendChild(topGrid);
+    } else {
+      box.appendChild(nameField);
+    }
 
     if (state.transport === "stdio") {
       const cmdField = doc.createElement("label");
@@ -889,24 +1011,28 @@ export function bindAgentMcpSettings(
       urlField.append(urlLabel, urlInput);
       box.appendChild(urlField);
 
-      const headersField = doc.createElement("label");
-      headersField.className = "biliscript-slash-skill-field";
-      const headersLabel = doc.createElement("span");
-      headersLabel.className = "biliscript-slash-skill-field-label";
-      headersLabel.textContent = "请求头（Header: Value，敏感头保持掩码不改写）";
-      const headersInput = doc.createElement("textarea");
-      headersInput.className = "biliscript-set-textarea biliscript-agent-mcp-mono-input biliscript-agent-mcp-headers-input";
-      headersInput.rows = 3;
-      headersInput.placeholder = "Authorization: Bearer xxx";
-      headersInput.spellcheck = false;
-      headersInput.value = state.headersText;
-      headersInput.disabled = busy;
-      headersInput.addEventListener("input", () => {
-        state.headersText = headersInput.value;
-        clearEditorControlError(headersInput);
-      });
-      headersField.append(headersLabel, headersInput);
-      box.appendChild(headersField);
+      if (state.magpieKey !== undefined) {
+        addMagpieFields(doc, box, urlInput, state);
+      } else {
+        const headersField = doc.createElement("label");
+        headersField.className = "biliscript-slash-skill-field";
+        const headersLabel = doc.createElement("span");
+        headersLabel.className = "biliscript-slash-skill-field-label";
+        headersLabel.textContent = "请求头（Header: Value，敏感头保持掩码不改写）";
+        const headersInput = doc.createElement("textarea");
+        headersInput.className = "biliscript-set-textarea biliscript-agent-mcp-mono-input biliscript-agent-mcp-headers-input";
+        headersInput.rows = 3;
+        headersInput.placeholder = "Authorization: Bearer xxx";
+        headersInput.spellcheck = false;
+        headersInput.value = state.headersText;
+        headersInput.disabled = busy;
+        headersInput.addEventListener("input", () => {
+          state.headersText = headersInput.value;
+          clearEditorControlError(headersInput);
+        });
+        headersField.append(headersLabel, headersInput);
+        box.appendChild(headersField);
+      }
     }
 
     const errorSlot = createFormErrorSlot(doc, {
@@ -1101,6 +1227,10 @@ export function bindAgentMcpSettings(
         envText: "",
         url: existing.url,
         headersText: formatKeyValueLines(existing.headers, ": "),
+        ...(existing.transport === "http" && magpieModelUrl(existing.url) &&
+          Object.keys(existing.headers ?? {}).every((key) => key.toLowerCase() === "authorization")
+          ? { magpieKey: "" }
+          : {}),
         enabled: existing.enabled
       };
     }
@@ -1296,6 +1426,7 @@ export function bindAgentMcpSettings(
     setBusy(true, { action: "delete", serverName: name });
     try {
       const nextSnapshot = await hostClient.deleteMcpServer(name);
+      const recorded = !hasMagpieServer(name) || await recordMagpieChange(nextSnapshot);
       if (disposed) return;
       healthByServer.delete(name);
       toolsByServer.delete(name);
@@ -1305,7 +1436,7 @@ export function bindAgentMcpSettings(
         editorBaseline = null;
       }
       await notifyConfigMutated(nextSnapshot);
-      options.onStatus(`已删除 MCP 服务 ${name}`);
+      if (recorded) options.onStatus(`已删除 MCP 服务 ${name}`);
     } catch (error) {
       if (!disposed) {
         options.onStatus(readErrorMessage(error, `删除 ${name} 失败`), true);
@@ -1366,6 +1497,8 @@ export function bindAgentMcpSettings(
       const url = state.url.trim();
       if (!url) {
         issues.push({ control: urlInput, message: "HTTP / SSE 服务必须填写服务地址" });
+      } else if (state.magpieKey !== undefined && !magpieModelUrl(url)) {
+        issues.push({ control: urlInput, message: "请填写以 /mcp/magpie/web-search 结尾的 Magpie 搜索服务地址" });
       }
       let headers: Record<string, string> | undefined;
       try {
@@ -1400,11 +1533,26 @@ export function bindAgentMcpSettings(
     let saveError: string | null = null;
     setBusy(true, { action: "save-server" });
     try {
+      if (state.magpieKey !== undefined && "url" in config) {
+        const key = state.magpieProviderId
+          ? await readMagpieAiKey(state.magpieProviderId, config.url)
+          : state.magpieKey.trim();
+        if (key) config.headers = { Authorization: `Bearer ${key}` };
+      }
       const nextSnapshot = await hostClient.upsertMcpServer({
         name,
         config,
         ...(state.previousName && state.previousName !== name ? { previousName: state.previousName } : {})
       });
+      let recorded = true;
+      if (state.magpieKey !== undefined || hasMagpieServer(state.previousName ?? name)) {
+        const key = state.magpieKey?.trim() ?? "";
+        recorded = await recordMagpieChange(nextSnapshot, {
+          name,
+          ...(state.previousName ? { previousName: state.previousName } : {}),
+          ...(key || !state.headersText || state.magpieKey === undefined ? { key } : {})
+        });
+      }
       if (disposed) return;
       if (state.previousName) {
         healthByServer.delete(state.previousName);
@@ -1415,7 +1563,7 @@ export function bindAgentMcpSettings(
       editor = null;
       editorBaseline = null;
       await notifyConfigMutated(nextSnapshot);
-      options.onStatus(`已保存 MCP 服务 ${name}`);
+      if (recorded) options.onStatus(`已保存 MCP 服务 ${name}`);
     } catch (error) {
       if (!disposed) {
         saveError = readErrorMessage(error, "保存 MCP 服务失败");
@@ -1457,13 +1605,14 @@ export function bindAgentMcpSettings(
         rawJson,
         mode: state.mode
       });
+      const recorded = !hasMagpieServer() || await recordMagpieChange(nextSnapshot, { rawJson });
       if (disposed) return;
       healthByServer.clear();
       toolsByServer.clear();
       editor = null;
       editorBaseline = null;
       await notifyConfigMutated(nextSnapshot);
-      options.onStatus(
+      if (recorded) options.onStatus(
         state.mode === "replace"
           ? `已保存 ${nextSnapshot.servers.length} 个外部 MCP 服务`
           : `已合并导入，当前共 ${nextSnapshot.servers.length} 个外部 MCP 服务`
