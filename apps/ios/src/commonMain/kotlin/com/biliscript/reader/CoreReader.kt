@@ -480,9 +480,10 @@ internal class CoreReader(
         context: JsonObjectBuilder.() -> Unit
     ): Boolean {
         var finished = false
-        val done = generate(track, {
+        val done = generate(track, { model ->
             context()
             put("kind", "chat")
+            put("search", model.search.workerConfig())
             putJsonArray("messages") {
                 history.rows.filterNot { it.turn.stopped }.forEach { (prior, tools) ->
                     addJsonObject { writeQuestion(prior, current = false) }
@@ -508,7 +509,7 @@ internal class CoreReader(
     }
 
     private suspend fun generate(
-        track: Transcript?, task: JsonObjectBuilder.() -> Unit, onEvent: (JsonObject) -> Unit
+        track: Transcript?, task: JsonObjectBuilder.(ChatModel) -> Unit, onEvent: (JsonObject) -> Unit
     ): Boolean {
         val model = checkNotNull(source.model)
         check(active.compareAndSet(null, Generation(model))) { "正在生成回答" }
@@ -526,7 +527,7 @@ internal class CoreReader(
                         put("provider", model.workerProvider())
                         put("requestId", "ask-" + request)
                         track?.let { put("track", it.code) }
-                        task()
+                        task(model)
                     }
                     receive = { message ->
                         if (track == null) check(message.string("conversationId") == inputData.string("conversationId"))
@@ -546,11 +547,17 @@ internal class CoreReader(
                             displayedOverview:input.overview, thinkingLevel:input.thinkingLevel,
                             messages:input.messages
                         };
+                        const search = input.search?.settings;
                         const config = {
                             provider:input.provider,
                             settings:{enableCostGuard:input.enableCostGuard,chatThinkingLevel:input.thinkingLevel,
                                 summaryIncludeDanmaku:false,summaryIncludeComments:false,
-                                autoGenerateQuestions:input.kind === "overview"}, searchProviders:[]
+                                autoGenerateQuestions:input.kind === "overview",
+                                ...search,
+                                webSearchEnabled:search?.webSearchEnabled === true,
+                                webSearchMaxToolCalls:search?.webSearchEnabled
+                                    ? (await biliscriptCore.settings.getSettings()).webSearchMaxToolCalls : 0},
+                            searchProviders:input.search?.providers ?? []
                         };
                         let stopped = false;
                         __aiWaitStop().then(cancel => {

@@ -79,15 +79,17 @@ internal fun AppleSettings(
 ) {
     var selected by remember { mutableStateOf<SettingsSection?>(null) }
     val configuration = (entry as? ConfigurationEntry)?.takeIf { mainApp }
+    val search = (entry as? SearchEntry)?.takeIf { mainApp }
     val entries = remember(mainApp) {
         if (mainApp) settingsResources.entries
         else settingsResources.entries.filterNot { it.item.id == "tts.platform" || it.item.id == "tts.addProvider" }
     }
-    val sections = remember(mainApp, configuration) {
+    val sections = remember(mainApp, configuration, search) {
         buildList {
             add(SettingsSection.AI_PROVIDERS)
             if (mainApp) add(SettingsSection.SUBTITLE_RECOGNITION)
             add(SettingsSection.APPEARANCE)
+            if (search != null) add(SettingsSection.OVERVIEW_CHAT)
             if (configuration != null) {
                 add(SettingsSection.STORAGE)
                 add(SettingsSection.TRANSFER)
@@ -112,6 +114,7 @@ internal fun AppleSettings(
         sectionSubtitles = mapOf(
             SettingsSection.SUBTITLE_RECOGNITION to "语音转写",
             SettingsSection.APPEARANCE to "主题 · 字体 · 朗读",
+            SettingsSection.OVERVIEW_CHAT to "联网搜索",
             SettingsSection.STORAGE to "备份 · 导入配置",
             SettingsSection.ABOUT to "版本 · 开源协议"
         )
@@ -120,6 +123,12 @@ internal fun AppleSettings(
             SettingsSection.AI_PROVIDERS -> AppleProviderSettings(entry, ProviderFamily.AI, onChanged)
             SettingsSection.SUBTITLE_RECOGNITION -> AppleProviderSettings(entry, ProviderFamily.ASR, onChanged)
             SettingsSection.APPEARANCE -> appearance.Controls()
+            SettingsSection.OVERVIEW_CHAT -> AppleSearchSettings(checkNotNull(search), onChanged) { panel ->
+                SearchSettingsGroups(
+                    panel.settings, panel.providers, panel.presets, panel.actions, panel::setEnabled,
+                    panel::setActive, panel::setPaid
+                )
+            }
             SettingsSection.STORAGE -> AppleBackup(checkNotNull(configuration), writeDocument) { theme, colors, size ->
                 appearance.apply(theme, colors, size)
                 onChanged()

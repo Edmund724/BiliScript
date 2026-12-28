@@ -373,6 +373,34 @@ final class ReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testSearchNeedsConsentAndRestoresItsDisabledState() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("使用模拟器专用钥匙串记录")
+        #else
+        app.launchEnvironment["BILISCRIPT_TEST_PROFILE"] = UUID().uuidString
+        func openSearch() -> XCUIElement {
+            app.launch()
+            element("appearance-settings").tap()
+            reachableAction("settings_entry_overview_chat").tap()
+            return reachableAction("settings_web_search_toggle")
+        }
+        let toggle = openSearch()
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.tap()
+        let consent = element("confirm-web-search")
+        capture("联网搜索确认")
+        consent.tap()
+        XCTAssertTrue(consent.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(toggle.value as? String, "1")
+        XCTAssertEqual(reachableAction("settings_allow_paid_search_toggle").value as? String, "0")
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        app.terminate()
+        XCTAssertEqual(openSearch().value as? String, "0")
+        #endif
+    }
+
+    @MainActor
     func testVideoActions() {
         app.launch()
         let field = element("video-link")
