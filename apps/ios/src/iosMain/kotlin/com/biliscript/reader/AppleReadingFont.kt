@@ -33,6 +33,8 @@ import platform.posix.fwrite
 import platform.posix.rename
 
 internal object AppleReadingFont : ReadingFontController(AppleFontFiles, Dispatchers.Default) {
+    private val licenseSource = FontLicense()
+
     @Composable
     fun Settings() {
         val controller = LocalUIViewController.current
@@ -41,14 +43,14 @@ internal object AppleReadingFont : ReadingFontController(AppleFontFiles, Dispatc
             previewImage = { size -> Image.makeFromEncoded(sampleBytes("sample-$size.webp")).toComposeImageBitmap() },
             onLicense = {
                 val host = generateSequence(controller) { it.presentedViewController }.last()
-                val sheet = QLPreviewController().apply { dataSource = FontLicense }
+                val sheet = QLPreviewController().apply { dataSource = licenseSource }
                 host.presentViewController(sheet, animated = true, completion = null)
             }
         )
     }
 }
 
-private object FontLicense : NSObject(), QLPreviewControllerDataSourceProtocol, QLPreviewItemProtocol {
+private class FontLicense : NSObject(), QLPreviewControllerDataSourceProtocol, QLPreviewItemProtocol {
     override fun numberOfPreviewItemsInPreviewController(controller: QLPreviewController) = 1L
     override fun previewController(controller: QLPreviewController, previewItemAtIndex: Long) = this
     override fun previewItemTitle() = "MiSans 许可协议"
