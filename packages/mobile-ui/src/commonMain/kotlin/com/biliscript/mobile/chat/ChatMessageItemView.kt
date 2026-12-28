@@ -274,7 +274,7 @@ internal fun ChatAssistantMessageView(
     videoTitle: String,
     onJumpToTime: (Double) -> Unit,
     onOpenUrl: (String) -> Unit,
-    onShowSources: (List<ChatSearchSourceItem>) -> Unit,
+    onShowSources: () -> Unit,
     onRegenerate: () -> Unit,
     onQuoteSelection: (ChatQuoteAttachment) -> Unit,
     isReading: Boolean,

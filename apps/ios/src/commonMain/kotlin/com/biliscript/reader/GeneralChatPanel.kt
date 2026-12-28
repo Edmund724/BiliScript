@@ -32,6 +32,7 @@ internal fun GeneralConversations.ChatPanel(
     CompositionLocalProvider(LocalWidgetHost provides rememberReaderWidgets(reader, sendAnki)) {
         MobileChat(
             turns = chat.turns,
+            libraryAvailable = !reader.sample,
             busy = chat.busy,
             draft = chat.input,
             error = error ?: chat.attachmentError ?: chat.error,

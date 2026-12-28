@@ -1,22 +1,16 @@
 package com.biliscript.android.ui.chat
 
+import com.biliscript.mobile.chat.ChatConversation
+import com.biliscript.mobile.chat.ChatMessageActions
+import com.biliscript.mobile.chat.ChatRow
+import com.biliscript.mobile.chat.ChatRows
+import com.biliscript.mobile.chat.ChatTranscription
 import com.biliscript.mobile.chat.AiSetupPrompt
-import com.biliscript.mobile.chat.GeneralChatEmpty
 import com.biliscript.mobile.chat.ChatCostGuardDialog
 import com.biliscript.mobile.chat.ChatFollowUpActions
-import com.biliscript.mobile.chat.ChatFollowUpList
 import com.biliscript.mobile.chat.rememberChatComposer
-import com.biliscript.mobile.chat.ChatMessages
 import com.biliscript.mobile.chat.ChatSelection
-import com.biliscript.mobile.chat.ChatError
-import com.biliscript.mobile.chat.ChatUserMessageView
-import com.biliscript.mobile.chat.ChatAssistantMessageView
-import com.biliscript.mobile.chat.ChatQuickPromptsColumn
-import com.biliscript.mobile.chat.ChatQuickPromptsRow
 import com.biliscript.mobile.chat.videoQuestions
-import com.biliscript.mobile.chat.ChatSourcesSelection
-import com.biliscript.mobile.chat.ChatSourcesSheet
-import com.biliscript.mobile.chat.collectChatSources
 import com.biliscript.mobile.chat.rememberChatFollow
 import android.content.Context
 import android.content.Intent
@@ -24,18 +18,10 @@ import android.net.Uri
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,25 +31,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
 import androidx.compose.ui.graphics.asImageBitmap
 import com.biliscript.mobile.chat.ChatAttachmentPreview
-import com.biliscript.mobile.chat.speechTextFromMarkdown
 import com.biliscript.android.model.ChatMessageRecord
-import com.biliscript.mobile.chat.ChatUserAttachments
 import com.biliscript.mobile.markdown.isSafeMarkdownUrl
 import com.biliscript.android.ui.navigation.CtrlShortcut
-import com.biliscript.mobile.reader.AsrProgressBar
-import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -120,7 +98,6 @@ internal fun ChatPanel(
     compactionTarget: ChatCompactionTarget? = null,
     speechEngineFactory: ((Context) -> ChatSpeechEngine)? = null
 ) {
-    val colors = BiliScriptTheme.colors
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val conversationKey = dictationTarget?.conversationId
@@ -138,7 +115,6 @@ internal fun ChatPanel(
         ChatMessageRecord.buildDisplayMessages(input.messages)
     }
 
-    var selectedSources by remember { mutableStateOf<ChatSourcesSelection?>(null) }
     val attachmentPreview = remember(conversationKey) {
         ChatAttachmentPreview { dataUrl, maxEdgePx ->
             ImageWebpCompressor.decodeDataUrlToBitmap(dataUrl, maxEdgePx)?.asImageBitmap()
@@ -161,23 +137,19 @@ internal fun ChatPanel(
         reply = displayMessages.lastOrNull()?.takeIf { it.role == "assistant" && !it.stopped }?.questions.orEmpty()
     )
     val imeVisible = input.imeVisibleOverride ?: (WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0)
-    val showKeyboardQuestions = questions.isNotEmpty() && imeVisible
-    var openedFromOverview by rememberSaveable(input.openAtOverview) { mutableStateOf(input.openAtOverview) }
-    val readingOverview = input.overview != null && (openedFromOverview || (displayMessages.isEmpty() && !hasStreamingItem))
     val follow = rememberChatFollow(
-        listState, displayMessages.firstOrNull()?.id, input.chatStream, input.activeChatTask, readingOverview
+        listState, displayMessages.firstOrNull()?.id, input.chatStream, input.activeChatTask,
+        hasOverview = input.overview != null,
+        empty = displayMessages.isEmpty() && !hasStreamingItem,
+        overviewRequest = if (input.openAtOverview) 1L else 0L
     )
-    fun resumeConversation() {
-        openedFromOverview = false
-        follow.resume()
-    }
 
     fun newConversation() {
         voice?.cancel()
         speech.stop()
         messageSelection.exit()
         attachmentWarning = null
-        resumeConversation()
+        follow.resume()
         input.onNewConversation()
     }
 
@@ -191,7 +163,7 @@ internal fun ChatPanel(
             followUps = input.followUps?.takeIf { input.activeChatTask != null && input.transcription == null },
             beforeSend = {
                 attachmentWarning = null
-                resumeConversation()
+                follow.resume()
             },
             onSend = input.onSendMessage
         )
@@ -199,7 +171,7 @@ internal fun ChatPanel(
 
     fun sendQuestion(question: String) {
         attachmentWarning = null
-        resumeConversation()
+        follow.resume()
         input.onSendQuickPrompt(question)
     }
 
@@ -229,21 +201,6 @@ internal fun ChatPanel(
         }
     }
 
-    selectedSources?.let { selection ->
-        LaunchedEffect(selection.requestId, stream) {
-            val requestId = selection.requestId ?: return@LaunchedEffect
-            snapshotFlow { stream?.value?.takeIf { it.requestId == requestId }?.partialToolSteps }
-                .collect { steps ->
-                    if (steps != null) selectedSources = selection.copy(items = collectChatSources(steps))
-                }
-        }
-        ChatSourcesSheet(
-            sources = selection.items,
-            onOpenUrl = openUrlHandler,
-            onDismiss = { selectedSources = null }
-        )
-    }
-    attachmentPreview.Dialogs()
     if (!input.costGuardMessage.isNullOrBlank()) {
         ChatCostGuardDialog(
             message = input.costGuardMessage,
@@ -252,149 +209,75 @@ internal fun ChatPanel(
         )
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("reader_chat_panel")
-            .then(messageSelection.dismissOnOutsideTap())
-    ) {
-        ChatMessages(
-            listState = listState,
-            follow = follow,
-            hasMessages = displayMessages.isNotEmpty() || hasStreamingItem,
-            modifier = Modifier.weight(1f)
-        ) {
-            input.overview?.let { overview ->
-                item(key = "video_overview") {
-                    val empty = displayMessages.isEmpty() && !hasStreamingItem && input.transcription == null
-                    overview(if (empty) Modifier.fillParentMaxHeight() else Modifier)
-                }
+    val rows = ChatRows(
+        count = displayMessages.size + if (hasStreamingItem) 1 else 0,
+        key = { index -> "chat_${displayMessages.getOrNull(index)?.id ?: pendingId}" },
+        isQuestion = { index -> displayMessages.getOrNull(index)?.role == "user" }
+    ) { index ->
+        val saved = displayMessages.getOrNull(index)
+        val preview = if (saved == null) stream?.value ?: input.activeChatTask else null
+        val message = saved ?: preview?.let {
+            ChatMessageRecord(
+                id = checkNotNull(pendingId),
+                role = "assistant",
+                content = it.partialText,
+                thinking = it.partialThinking,
+                processElapsedMs = it.processElapsedMs,
+                toolSteps = it.partialToolSteps
+            )
+        } ?: return@ChatRows null
+        if (message.role == "user") {
+            ChatRow.Question(message.id, message.displayUserText(), message.quote, message.images, message.attachments) {
+                follow.resume()
+                input.onEditAndResend(message, it)
             }
-            if (displayMessages.isEmpty() && !hasStreamingItem) {
-                if (!input.isVideoContext) {
-                    item(key = "chat_empty") {
-                        GeneralChatEmpty(
-                            hint = "可直接提问，或粘贴 B 站视频链接、查询收藏与观看历史",
-                            unconfigured = input.onConfigureAi?.let { configure -> { AiSetupPrompt(configure) } }
-                        )
-                    }
+        } else {
+            ChatRow.Answer(
+                id = message.id, reply = message, streaming = preview != null,
+                notice = preview?.chatNotice, startedAt = preview?.processStartedAtMs,
+                regenerate = {
+                    speech.stop()
+                    messageSelection.exit()
+                    follow.resume()
+                    input.onRegenerate(message)
                 }
-            } else {
-                items(
-                    count = displayMessages.size + if (hasStreamingItem) 1 else 0,
-                    key = { index -> "chat_${displayMessages.getOrNull(index)?.id ?: pendingId}" }
-                ) { index ->
-                    val saved = displayMessages.getOrNull(index)
-                    val preview = if (saved == null) stream?.value ?: input.activeChatTask else null
-                    val message = saved ?: preview?.let {
-                        ChatMessageRecord(
-                            id = checkNotNull(pendingId),
-                            role = "assistant",
-                            content = it.partialText,
-                            thinking = it.partialThinking,
-                            processElapsedMs = it.processElapsedMs,
-                            toolSteps = it.partialToolSteps
-                        )
-                    } ?: return@items
-                    if (message.role == "user") {
-                        ChatUserMessageView(
-                            id = message.id,
-                            displayText = remember(message) { message.displayUserText() },
-                            quote = message.quote,
-                            busy = busy,
-                            sendOnEnter = input.sendOnEnter,
-                            onEditAndResend = { newText ->
-                                resumeConversation()
-                                input.onEditAndResend(message, newText)
-                            },
-                            attachments = if (message.images.isEmpty() && message.attachments.isEmpty()) null else { maxWidth ->
-                                ChatUserAttachments(message.id, message.images, message.attachments, maxWidth, attachmentPreview)
-                            },
-                            onRequestFullSheet = input.onRequestFullSheet
-                        )
-                    } else {
-                        ChatAssistantMessageView(
-                            id = message.id,
-                            message = message,
-                            isStreaming = preview != null,
-                            notice = preview?.chatNotice,
-                            processStartedAtMs = preview?.processStartedAtMs,
-                            busy = busy,
-                            videoTitle = input.videoTitle,
-                            onJumpToTime = input.onJumpToTime,
-                            onOpenUrl = openUrlHandler,
-                            onShowSources = { selectedSources = ChatSourcesSelection(it, preview?.requestId) },
-                            autoReadMenu = { AutoReadMenuItem() },
-                            onRegenerate = {
-                                speech.stop()
-                                messageSelection.exit()
-                                resumeConversation()
-                                input.onRegenerate(message)
-                            },
-                            onQuoteSelection = { quote ->
-                                input.onDraftChange(input.draft.copy(quote = quote))
-                                input.onRequestFullSheet()
-                            },
-                            isReading = speech.activeMessageId == message.id,
-                            onToggleRead = {
-                                speech.toggle(message.id, speechTextFromMarkdown(message.content))
-                            },
-                            onReadSelection = { selected ->
-                                speech.speak(message.id, selected)
-                            },
-                            selectionActive = messageSelection.id == message.id,
-                            onEnterSelection = {
-                                if (preview == null && message.content.isNotBlank()) messageSelection.enter(message.id)
-                            },
-                            onExitSelection = { messageSelection.exit(message.id) },
-                            onSelectionBoundsChanged = { messageSelection.update(message.id, it) },
-                            isVideoContext = input.isVideoContext,
-                            diagramSeekLimit = input.diagramSeekLimit
-                        )
-                    }
-                }
-            }
-            input.transcription?.let { task ->
-                item(key = "chat_transcription") {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                    ) {
-                        Text(
-                            text = task.progress.ifBlank { "正在转写视频，完成后将发送问题…" },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary,
-                            modifier = Modifier.testTag("chat_transcription")
-                        )
-                        AsrProgressBar(
-                            fraction = input.transcriptionFraction,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("chat_transcription_progress_bar")
-                        )
-                    }
-                }
-            }
-            if (questions.isNotEmpty() && !showKeyboardQuestions) {
-                item(key = "chat_questions") {
-                    ChatQuickPromptsColumn(questions, ::sendQuestion)
-                }
-            }
-
-        }
-
-        val bannerError = voice?.warning ?: input.errorMessage?.takeIf { it.isNotBlank() } ?: attachmentWarning
-        ChatError(bannerError)
-
-        if (showKeyboardQuestions) {
-            ChatQuickPromptsRow(
-                questions, ::sendQuestion,
-                modifier = Modifier.padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
             )
         }
-
-        input.followUps?.let { ChatFollowUpList(it) }
-
+    }
+    ChatConversation(
+        rows = rows,
+        messages = listState,
+        follow = follow,
+        selection = messageSelection,
+        preview = attachmentPreview,
+        actions = ChatMessageActions(
+            onOpenUrl = openUrlHandler,
+            onQuote = { quote ->
+                input.onDraftChange(input.draft.copy(quote = quote))
+                input.onRequestFullSheet()
+            },
+            onJumpToTime = input.onJumpToTime,
+            onExpand = input.onRequestFullSheet,
+            activeSpeechId = activeSpeechId,
+            onRead = speech::toggle,
+            readSelection = { id, text -> speech.speak(id, text) },
+            autoReadMenu = { AutoReadMenuItem() }
+        ),
+        busy = busy,
+        sendOnEnter = input.sendOnEnter,
+        videoTitle = input.videoTitle.takeIf { input.isVideoContext },
+        diagramSeekLimit = input.diagramSeekLimit,
+        questions = questions,
+        onQuestion = ::sendQuestion,
+        imeVisible = imeVisible,
+        followUps = input.followUps,
+        bannerError = voice?.warning ?: input.errorMessage?.takeIf { it.isNotBlank() } ?: attachmentWarning,
+        modifier = modifier,
+        overview = input.overview,
+        setup = input.onConfigureAi?.takeUnless { input.isVideoContext }?.let { configure -> { AiSetupPrompt(configure) } },
+        libraryAvailable = true,
+        transcription = input.transcription?.let { ChatTranscription(it.progress, input.transcriptionFraction) }
+    ) {
         AndroidChatComposer(input, composer, imeVisible, attachmentPreview, compactionTarget) {
             attachmentWarning = it
         }

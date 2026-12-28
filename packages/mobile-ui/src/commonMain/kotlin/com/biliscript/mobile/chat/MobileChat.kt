@@ -3,13 +3,10 @@ package com.biliscript.mobile.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -20,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -90,7 +86,8 @@ internal class VideoChatContext(
     val initialQuestions: List<String> = emptyList(),
     val overviewQuestions: List<String> = emptyList(),
     val diagramSeekLimit: Double? = null,
-    val onQuoteContext: (() -> Unit)? = null
+    val onQuoteContext: (() -> Unit)? = null,
+    val overviewRequest: Long = 0L
 )
 
 @Composable
@@ -131,13 +128,13 @@ internal fun MobileChat(
     autoReadMenu: (@Composable () -> Unit)? = null,
     followUps: ChatFollowUpActions<*>? = null,
     sendOnEnter: Boolean = true,
+    libraryAvailable: Boolean = false,
     onEditFollowUp: ((row: Int, questionIndex: Int, replacement: String) -> Unit)? = null
 ) = key(conversationKey) {
     val colors = BiliScriptTheme.colors
     val messages = listState ?: rememberLazyListState()
     val disabled = busy || blocked || unconfigured != null || voice?.active == true
     val preview = remember(imageDecoder) { ChatAttachmentPreview(imageDecoder) }
-    preview.Dialogs()
     val empty = turns.isEmpty() && video?.overview == null
     val uri = LocalUriHandler.current
     var linkFailed by remember { mutableStateOf(false) }
@@ -145,20 +142,12 @@ internal fun MobileChat(
         linkFailed = !isSafeMarkdownUrl(url) ||
             runCatching { if (onOpenUrl == null) uri.openUri(url) else onOpenUrl(url) }.isFailure
     }
-    var sourceRow by remember { mutableStateOf<Int?>(null) }
-    sourceRow?.let { row ->
-        val steps = turns.getOrNull(row)?.toolSteps.orEmpty()
-        val sources = remember(steps) { collectChatSources(steps) }
-        if (sources.isEmpty()) {
-            LaunchedEffect(row) { sourceRow = null }
-        } else {
-            ChatSourcesSheet(sources, openUrl) { sourceRow = null }
-        }
-    }
     val selection = remember { ChatSelection() }
     val follow = rememberChatFollow(
         messages, conversationKey, stream = null, activeTask = if (busy) turns.lastOrNull() else null,
-        readingOverview = video?.overview != null && turns.isEmpty()
+        hasOverview = video?.overview != null,
+        empty = turns.isEmpty(),
+        overviewRequest = video?.overviewRequest ?: 0L
     )
     fun start(action: () -> Unit) {
         if (disabled) return
@@ -175,7 +164,7 @@ internal fun MobileChat(
         overview = video.overviewQuestions,
         reply = turns.lastOrNull()?.takeUnless { it.stopped }?.suggestions.orEmpty()
     )
-    val keyboardQuestions = questions.isNotEmpty() && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     fun sendQuestion(text: String) = start { video?.onAsk?.invoke(text) }
     val composer = rememberChatComposer(
         draft = draft,
@@ -204,137 +193,107 @@ internal fun MobileChat(
         }
     }
 
-    Column(
-        modifier.fillMaxSize().testTag("reader_chat_panel").then(selection.dismissOnOutsideTap())
-    ) {
-        if (video != null) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = BiliScriptTouchMin).padding(horizontal = BiliScriptTheme.pageGutter),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    video.trackLabel, Modifier.weight(1f), style = BiliScriptTheme.typography.listTitle,
-                    color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                if (composerAction != null) video.SelectedTime(Modifier.padding(start = BiliScriptSpacing.detail))
-                video.headerAction?.invoke()
-                BiliStatusDot(
-                    when {
-                        busy -> "接收中…"
-                        video.sampleLanguage != null -> "离线样本"
-                        else -> "${turns.size} 轮"
-                    },
-                    tone = if (busy) BiliStatusTone.ACCENT else BiliStatusTone.NEUTRAL,
-                    modifier = Modifier.testTag("state")
-                )
-            }
-        }
-        ChatMessages(messages, follow, turns.isNotEmpty(), Modifier.weight(1f)) {
-            video?.overview?.let { overview ->
-                item(key = "video_overview") {
-                    overview()
-                    if (turns.isEmpty() && questions.isNotEmpty() && !keyboardQuestions) {
-                        ChatQuickPromptsColumn(questions, ::sendQuestion)
-                    }
+    val entries = ChatRows(
+        count = rows.size, key = { rows[it].id }, isQuestion = { rows[it].question != null }
+    ) { index ->
+        val item = rows[index]
+        val i = item.turn
+        val question = item.question
+        val turn = turns[i]
+        if (question == null) {
+            ChatRow.Answer(
+                id = item.id, reply = turn, streaming = busy && i == turns.lastIndex,
+                notice = turn.notice, startedAt = turn.processStartedAtMs,
+                regenerate = { retry(i) }, bodyTag = item.id, retryTag = "retry-$i"
+            )
+        } else {
+            ChatRow.Question(
+                id = item.id,
+                text = if (question == 0) turn.question else turn.followUpQuestions[question - 1],
+                quote = if (question == 0) turn.quote else null,
+                images = if (question == 0) turn.images else emptyList(),
+                attachments = if (question == 0) turn.attachments else emptyList(),
+                edit = if (question == 0) {
+                    { text -> start { onEdit(i, text) } }
+                } else onEditFollowUp?.let { edit ->
+                    { text -> start { edit(i, question, text) } }
                 }
-            }
-            if (empty && video == null) {
-                item(key = "chat_empty") { GeneralChatEmpty(unconfigured = unconfigured) }
-            } else if (empty && unconfigured != null) {
-                item(key = "chat_empty") {
-                    Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) { unconfigured() }
-                }
-            }
-            if (turns.isEmpty() && video?.sampleLanguage != null && unconfigured == null) {
-                item(key = "examples") {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                    ) {
-                        BiliSecondaryButton(
-                            "查找 AI", { start { video.onAsk("查找 AI") } },
-                            Modifier.testTag("example"), enabled = !disabled
-                        )
-                        val example = if (video.sampleLanguage == "zh") "幻觉" else "hallucination"
-                        BiliSecondaryButton(
-                            "查找 $example", { start { video.onAsk(example) } },
-                            Modifier.testTag("topic"), enabled = !disabled
-                        )
-                    }
-                }
-            }
-            // 问题和回答分别计量，长回答增量到达时无需重新布局提问。
-            items(count = rows.size, key = { rows[it].id }, contentType = { rows[it].question == null }) { row ->
-                val item = rows[row]
-                val i = item.turn
-                val question = item.question
-                val id = item.id
-                val turn = turns[i]
-                if (question != null) {
-                    ChatUserMessageView(
-                        id = id,
-                        displayText = if (question == 0) turn.question else turn.followUpQuestions[question - 1],
-                        quote = if (question == 0) turn.quote else null,
-                        busy = disabled,
-                        sendOnEnter = sendOnEnter,
-                        onEditAndResend = if (question == 0) {
-                            { text -> start { onEdit(i, text) } }
-                        } else onEditFollowUp?.let { edit ->
-                            { text -> start { edit(i, question, text) } }
-                        },
-                        attachments = if (question != 0 || turn.images.isEmpty() && turn.attachments.isEmpty()) null
-                        else { maxWidth ->
-                            ChatUserAttachments(id, turn.images, turn.attachments, maxWidth, preview)
-                        },
-                        onRequestFullSheet = {}
-                    )
-                } else {
-                    val streaming = busy && i == turns.lastIndex
-                    ChatAssistantMessageView(
-                        id = id,
-                        message = turn,
-                        isStreaming = streaming,
-                        notice = turn.notice,
-                        processStartedAtMs = turn.processStartedAtMs,
-                        busy = disabled,
-                        videoTitle = video?.title.orEmpty(),
-                        onJumpToTime = { video?.onJump?.invoke(it) },
-                        onOpenUrl = openUrl,
-                        onShowSources = { sourceRow = i },
-                        onRegenerate = { retry(i) },
-                        onQuoteSelection = { onDraft(draft.copy(quote = it)) },
-                        isReading = activeSpeechId == id,
-                        onToggleRead = onRead?.let { read -> { read(id, speechTextFromMarkdown(turn.answer)) } },
-                        onReadSelection = onRead?.let { read -> { text -> read(id, text) } },
-                        selectionActive = selection.id == id,
-                        onEnterSelection = { selection.enter(id) },
-                        onExitSelection = { selection.exit(id) },
-                        onSelectionBoundsChanged = { selection.update(id, it) },
-                        isVideoContext = video != null,
-                        diagramSeekLimit = video?.diagramSeekLimit,
-                        autoReadMenu = autoReadMenu,
-                        bodyTag = id
-                    )
-                    if (turn.stopped) {
-                        BiliSecondaryButton("重试", { retry(i) }, Modifier.testTag("retry-$i"), enabled = !disabled)
-                    }
-                }
-            }
-            if ((turns.isNotEmpty() || video?.overview == null) && questions.isNotEmpty() && !keyboardQuestions) {
-                item(key = "chat_questions") { ChatQuickPromptsColumn(questions, ::sendQuestion) }
-            }
-        }
-        if (keyboardQuestions) {
-            ChatQuickPromptsRow(
-                questions, ::sendQuestion,
-                Modifier.padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
             )
         }
-        ChatError(voice?.warning ?: error ?: if (linkFailed) "无法打开链接，请检查地址。" else null)
-        followUps?.let { ChatFollowUpList(it) }
+    }
+    ChatConversation(
+        rows = entries,
+        messages = messages,
+        follow = follow,
+        selection = selection,
+        preview = preview,
+        actions = ChatMessageActions(
+            onOpenUrl = openUrl,
+            onQuote = { onDraft(draft.copy(quote = it)) },
+            onJumpToTime = { video?.onJump?.invoke(it) },
+            activeSpeechId = activeSpeechId,
+            onRead = onRead,
+            autoReadMenu = autoReadMenu
+        ),
+        busy = disabled,
+        sendOnEnter = sendOnEnter,
+        videoTitle = video?.title,
+        diagramSeekLimit = video?.diagramSeekLimit,
+        questions = questions,
+        onQuestion = ::sendQuestion,
+        imeVisible = imeVisible,
+        followUps = followUps,
+        bannerError = voice?.warning ?: error ?: if (linkFailed) "无法打开链接，请检查地址。" else null,
+        modifier = modifier,
+        overview = video?.overview?.let { overview -> { _ -> overview() } },
+        setup = unconfigured,
+        libraryAvailable = libraryAvailable,
+        header = if (video == null) null else {
+            {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = BiliScriptTouchMin).padding(horizontal = BiliScriptTheme.pageGutter),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        video.trackLabel, Modifier.weight(1f), style = BiliScriptTheme.typography.listTitle,
+                        color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    if (composerAction != null) video.SelectedTime(Modifier.padding(start = BiliScriptSpacing.detail))
+                    video.headerAction?.invoke()
+                    BiliStatusDot(
+                        when {
+                            busy -> "接收中…"
+                            video.sampleLanguage != null -> "离线样本"
+                            else -> "${turns.size} 轮"
+                        },
+                        tone = if (busy) BiliStatusTone.ACCENT else BiliStatusTone.NEUTRAL,
+                        modifier = Modifier.testTag("state")
+                    )
+                }
+            }
+        },
+        emptyContent = if (video?.sampleLanguage == null || unconfigured != null) null else {
+            {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+                ) {
+                    BiliSecondaryButton(
+                        "查找 AI", { start { video.onAsk("查找 AI") } },
+                        Modifier.testTag("example"), enabled = !disabled
+                    )
+                    val example = if (video.sampleLanguage == "zh") "幻觉" else "hallucination"
+                    BiliSecondaryButton(
+                        "查找 $example", { start { video.onAsk(example) } },
+                        Modifier.testTag("topic"), enabled = !disabled
+                    )
+                }
+            }
+        }
+    ) {
         if (unconfigured != null) {
             if (!empty) unconfigured()
-            return@Column
+            return@ChatConversation
         }
         ChatComposerBar(
             state = composer,

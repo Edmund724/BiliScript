@@ -39,11 +39,6 @@ import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 
-internal data class ChatSourcesSelection(
-    val items: List<ChatSearchSourceItem>,
-    val requestId: String? = null
-)
-
 internal fun collectChatSources(steps: List<ChatToolStep>): List<ChatSearchSourceItem> {
     val sources = linkedMapOf<String, ChatSearchSourceItem>()
     for (step in steps) {
@@ -97,7 +92,7 @@ private fun SiteBadge(site: String) {
 @Composable
 internal fun ChatSourcesButton(
     steps: List<ChatToolStep>,
-    onShow: (List<ChatSearchSourceItem>) -> Unit
+    onShow: () -> Unit
 ) {
     val sources = remember(steps) { collectChatSources(steps) }
     if (sources.isEmpty()) return
@@ -108,7 +103,7 @@ internal fun ChatSourcesButton(
         modifier = Modifier
             .heightIn(min = BiliScriptTouchMin)
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
-            .clickable(role = Role.Button, onClickLabel = "查看来源") { onShow(sources) }
+            .clickable(role = Role.Button, onClickLabel = "查看来源") { onShow() }
             .padding(horizontal = BiliScriptSpacing.detail)
             .testTag("chat_search_sources_toggle"),
         verticalAlignment = Alignment.CenterVertically,
