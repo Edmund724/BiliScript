@@ -1,7 +1,7 @@
 import BiliScriptKit
 import Foundation
 
-final class AppleBridge: NSObject, VideoEntry, SpeechEntry {
+final class AppleBridge: NSObject, VideoEntry, SpeechEntry, SearchEntry {
     private let finish: () -> Void
 
     init(finish: @escaping () -> Void = {}) {
@@ -16,13 +16,15 @@ final class AppleBridge: NSObject, VideoEntry, SpeechEntry {
     private let chat = ModelStore(.chat)
     private let speech = ModelStore(.transcription)
     private let synthesis = DeviceSpeechVault()
+    private let search = ModelStore(.search)
 
     func speechVault() -> SpeechVault { synthesis }
+    func searchServices() -> SearchVault { search }
     func models(transcription: Bool) -> ModelVault { transcription ? speech : chat }
     func audioSource() -> AudioSource { VideoAudio() }
 }
 
-private final class ModelStore: NSObject, ModelVault {
+private final class ModelStore: NSObject, SearchVault {
     private let account: ModelProfiles.Account
 
     init(_ account: ModelProfiles.Account) {
@@ -33,12 +35,23 @@ private final class ModelStore: NSObject, ModelVault {
     private var loaded: ModelProfiles?
 
     func readModels() -> SavedModels? {
+        let share = Bundle.main.bundleURL.pathExtension == "appex"
+        guard !share || account != .search else { return nil }
         loaded = ModelProfiles.load(account)
         guard let loaded else { return nil }
         let references: [ChatModel] = account == .transcription
             ? ModelProfiles.load(.chat)?.items.filter { $0.presetId == "deepseek" }.map(\.model) ?? []
             : []
-        return SavedModels(items: loaded.items.map(\.model), selected: Int32(loaded.selected ?? -1), references: references)
+        let search: SearchSnapshot?
+        if account == .search {
+            search = loaded.searchSnapshot
+        } else if account == .chat && !share {
+            search = ModelProfiles.load(.search)?.searchSnapshot
+        } else {
+            search = nil
+        }
+        return SavedModels(items: loaded.items.map(\.model), selected: Int32(loaded.selected ?? -1),
+                           references: references, search: search)
     }
 
     private func draft(_ input: ModelInput) -> ModelProfile? {
@@ -61,10 +74,21 @@ private final class ModelStore: NSObject, ModelVault {
     }
 
     func saveModel(input: ModelInput) -> Bool {
-        guard var next = loaded, let profile = draft(input),
-              !profile.name.isEmpty || (account == .transcription && input.wireProtocol == "deepseek-asr"),
-              profile.models?.contains(profile.name) == true else { return false }
+        guard var next = loaded, let profile = draft(input) else { return false }
+        if account != .search {
+            guard !profile.name.isEmpty || (account == .transcription && input.wireProtocol == "deepseek-asr"),
+                  profile.models?.contains(profile.name) == true else { return false }
+        }
+        let current = next.selected
         next.save(profile, at: input.position == -1 ? nil : Int(input.position))
+        if account == .search {
+            next.selected = current
+            if current == Int(input.position) && !profile.available {
+                next.selected = nil
+                next.webSearchEnabled = false
+                next.allowPaidSearchProviders = false
+            }
+        }
         return commit(next)
     }
 
@@ -78,7 +102,28 @@ private final class ModelStore: NSObject, ModelVault {
     func removeModel(position: Int32) -> Bool {
         let index = Int(position)
         guard var next = loaded, next.items.indices.contains(index) else { return false }
+        if account == .search && next.selected == index {
+            next.webSearchEnabled = false
+            next.allowPaidSearchProviders = false
+        }
         next.remove(at: index)
+        return commit(next)
+    }
+
+    func updateSearch(enabled: Bool, activeId: String, allowPaid: Bool, defaults: [ModelInput]) -> Bool {
+        guard account == .search, var next = loaded else { return false }
+        if next.webSearchEnabled == nil && next.items.isEmpty {
+            for item in defaults {
+                guard !item.requiresKey && item.replacementKey.isEmpty,
+                      let profile = ModelProfile.draft(item, original: nil, account: .search) else { return false }
+                next.items.append(profile)
+            }
+        }
+        let active = next.items.firstIndex { $0.providerId == activeId && $0.available }
+        guard activeId.isEmpty || active != nil else { return false }
+        next.selected = active
+        next.webSearchEnabled = enabled
+        next.allowPaidSearchProviders = enabled && allowPaid
         return commit(next)
     }
 }

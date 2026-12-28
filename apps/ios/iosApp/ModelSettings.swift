@@ -65,6 +65,14 @@ struct ModelProfile: Codable, Equatable {
 struct ModelProfiles: Codable, Equatable {
     var items: [ModelProfile] = []
     var selected: Int?
+    var webSearchEnabled: Bool?
+    var allowPaidSearchProviders: Bool?
+
+    var searchSnapshot: SearchSnapshot? {
+        guard let webSearchEnabled else { return nil }
+        return SearchSnapshot(items: items.map(\.model), enabled: webSearchEnabled && (selected == nil || current != nil),
+                              activeId: current?.providerId ?? "", allowPaid: allowPaidSearchProviders ?? false)
+    }
 
     var current: ModelProfile? {
         guard let selected, items.indices.contains(selected), items[selected].available else { return nil }
@@ -108,7 +116,7 @@ struct ModelProfiles: Codable, Equatable {
         return profiles
     }
 
-    enum Account: String { case chat, transcription, speech }
+    enum Account: String { case chat, transcription, speech, search }
 
     fileprivate static func query(_ account: Account) -> [String: Any] {
         var query: [String: Any] = [
@@ -144,7 +152,7 @@ struct ModelProfiles: Codable, Equatable {
 
     func store(_ account: Account = .chat) -> Bool {
         let query = Self.query(account)
-        if items.isEmpty {
+        if items.isEmpty && account != .search {
             let status = SecItemDelete(query as CFDictionary)
             return status == errSecSuccess || status == errSecItemNotFound
         }

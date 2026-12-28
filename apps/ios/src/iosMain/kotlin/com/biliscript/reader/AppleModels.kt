@@ -145,8 +145,9 @@ internal fun ModelSettings(
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 @Composable
-private fun AppleProviderDialog(
-    saved: SavedModels, index: Int, vault: ModelVault, family: ProviderFamily, onSaved: (ChatModel?) -> Unit, onClose: () -> Unit
+internal fun AppleProviderDialog(
+    saved: SavedModels, index: Int, vault: ModelVault, family: ProviderFamily, initialPresetId: String = "custom",
+    onSaved: (ChatModel?) -> Unit, onClose: () -> Unit
 ) {
     var editor by remember { mutableStateOf<Pair<CoreReader, ModelCatalog>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -173,7 +174,11 @@ private fun AppleProviderDialog(
 
     val state = editor
     if (state == null) {
-        AppleSettingsSheet(if (family == ProviderFamily.AI) "模型设置" else "语音转写", onClose) {
+        AppleSettingsSheet(when (family) {
+            ProviderFamily.AI -> "模型设置"
+            ProviderFamily.ASR -> "语音转写"
+            ProviderFamily.SEARCH -> "联网搜索"
+        }, onClose) {
             val message = error
             if (message != null) Text(message, color = BiliScriptTheme.colors.danger)
             else CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
@@ -195,14 +200,17 @@ private fun AppleProviderDialog(
                 probe = { model, list, approved ->
                     suspendCancellableCoroutine { continuation ->
                         val snapshot = if (family == ProviderFamily.ASR) RecognitionSnapshot(model, saved.references) else null
-                        val active = ModelProbe(model, list, approved, snapshot) { continuation.resume(it) }
+                        val active = ModelProbe(model, list, approved, snapshot, family == ProviderFamily.SEARCH) {
+                            continuation.resume(it)
+                        }
                         continuation.invokeOnCancellation { active.cancel() }
                     }
                 },
                 family = family,
                 references = saved.references,
                 recognitionLanguage = NSUserDefaults.standardUserDefaults.stringForKey(ASR_LANGUAGE) ?: "auto",
-                onLanguageSaved = { NSUserDefaults.standardUserDefaults.setObject(it, forKey = ASR_LANGUAGE) }
+                onLanguageSaved = { NSUserDefaults.standardUserDefaults.setObject(it, forKey = ASR_LANGUAGE) },
+                initialPresetId = initialPresetId
             )
         }
     }
