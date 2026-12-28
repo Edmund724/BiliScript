@@ -129,6 +129,8 @@ internal class VideoFlow(
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    var deleting by mutableStateOf(false)
+        private set
     private val drafts = ReaderDrafts()
     private var requestedTrack: String? = null
     private var request: Job? = null
@@ -163,7 +165,7 @@ internal class VideoFlow(
     }
 
     fun open(input: String?, destination: Destination?, track: String? = null) {
-        if (loading) return
+        if (loading || deleting) return
         val link = input?.let(entry::normalizeLink)
         if (input != null && link == null) {
             cancel()
@@ -262,13 +264,38 @@ internal class VideoFlow(
         }
     }
 
+    fun deleteConversation(record: VideoConversation, onDeleted: () -> Unit) {
+        val storage = archive as? VideoConversationArchive ?: return
+        if (loading || deleting || reading) return
+        val page = session?.page?.takeIf { it.video.clipKey == record.clip }
+        val chat = page?.chats?.get(record.track)
+        if (chat != null && chat.generating && !chat.busy) {
+            error = "当前字幕轨仍在生成总结或翻译，请完成或停止后再删除对话。"
+            return
+        }
+        deleting = true
+        error = null
+        scope.launch {
+            try {
+                if (record.deleteFrom(storage, page, drafts)) {
+                    archive.refresh()
+                    onDeleted()
+                } else {
+                    error = "未能删除这条视频对话，请刷新历史记录后重试。"
+                }
+            } finally {
+                deleting = false
+            }
+        }
+    }
+
     fun forgetVideo(clip: String) {
         if (session?.video?.clipKey == clip) close()
         drafts.forget(clip)
     }
 
     fun resume() {
-        if (loading) return
+        if (loading || deleting) return
         val current = session ?: return
         val page = current.page ?: return
         current.enter(page.video, archive, track = null)

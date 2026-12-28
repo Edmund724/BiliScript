@@ -16,6 +16,8 @@ import com.biliscript.mobile.navigation.MainTab
 import com.biliscript.mobile.navigation.MobileTabShell
 import com.biliscript.mobile.theme.*
 import com.biliscript.mobile.widgets.AnkiAction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import platform.Foundation.*
 
 private val homeTags = HomeTags(input = "video-link", open = "chat", error = "video-error", search = "shelf-search")
@@ -34,14 +36,17 @@ private fun LibraryItem.shelfItem() = ShelfItem(
 )
 
 private fun conversations(
-    videos: Map<String, LibraryItem>, ordinary: Map<String, GeneralChatSummary>
+    videos: Map<String, LibraryItem>, threads: Map<String, VideoConversation>,
+    ordinary: Map<String, GeneralChatSummary>
 ): List<ConversationEntry> {
     val formatter = NSDateFormatter().apply { dateFormat = "M月d日 HH:mm" }
     fun date(seconds: Double) = formatter.stringFromDate(NSDate.dateWithTimeIntervalSince1970(seconds))
-    val reading = videos.map { (id, item) ->
-        item.updated to ConversationEntry(
-            id = id, title = item.title, excerpt = item.preview, contextTitle = item.author,
-            updatedLabel = date(item.updated), url = item.url
+    val reading = threads.mapNotNull { (id, thread) ->
+        val item = videos[thread.clip] ?: return@mapNotNull null
+        thread.updated to ConversationEntry(
+            id = id, title = item.title, excerpt = thread.preview,
+            contextTitle = listOf(item.author, thread.track).filter(String::isNotBlank).joinToString(" · "),
+            updatedLabel = date(thread.updated), url = item.url, messageCount = thread.messageCount
         )
     }
     val general = ordinary.map { (id, item) ->
@@ -173,11 +178,22 @@ internal fun AppleHome(
             MainTab.CHAT -> {
                 val session = checkNotNull(general).value
                 val chats = session.conversations
-                val byVideo = remember(videos) {
-                    videos.filter { it.conversationTrack != null }.associateBy { "video:" + it.clip }
+                val clips = remember(videos) { videos.associateBy { it.clip } }
+                var byVideo by remember { mutableStateOf(emptyMap<String, VideoConversation>()) }
+                var historyRevision by remember { mutableIntStateOf(0) }
+                var loadingHistory by remember { mutableStateOf(false) }
+                LaunchedEffect(historyRevision) {
+                    if (historyRevision == 0) return@LaunchedEffect
+                    loadingHistory = true
+                    val rows = withContext(Dispatchers.Default) {
+                        (archive as? VideoConversationArchive)?.listVideoConversations()
+                    }
+                    if (rows == null) failure = "无法读取视频对话，请重新打开历史记录。"
+                    byVideo = rows.orEmpty().associateBy { it.id }
+                    loadingHistory = false
                 }
                 val byId = remember(chats.history) { chats.history.associateBy { "chat:" + it.id } }
-                val items = remember(byVideo, byId) { conversations(byVideo, byId) }
+                val items = remember(clips, byVideo, byId) { conversations(clips, byVideo, byId) }
                 val speech = rememberAppleSpeech(allowAutoRead = true)
                 Column(Modifier.fillMaxSize()) {
                     val warning = failure ?: flow.error
@@ -199,6 +215,7 @@ internal fun AppleHome(
                         onOpenHistory = {
                             archive.refresh()
                             syncShelf()
+                            historyRevision++
                             chats.refresh(conversationQuery)
                         },
                         onNew = {
@@ -207,13 +224,20 @@ internal fun AppleHome(
                         },
                         onOpen = { item ->
                             focus.clearFocus()
-                            byVideo[item.id]?.let { open(it.url, it.conversationTrack) }
+                            byVideo[item.id]?.let { thread -> clips[thread.clip]?.let { open(it.url, thread.track) } }
                             byId[item.id]?.let { session.open(it.id) }
                         },
                         modifier = Modifier.weight(1f),
-                        historyBusy = chats.listing || chats.changing,
+                        historyBusy = chats.listing || chats.changing || loadingHistory || flow.deleting,
                         itemActions = { item ->
-                            byVideo[item.id]?.let { ShelfItemActions(it.shelfItem(), library, enabled = !flow.loading) }
+                            byVideo[item.id]?.let { record ->
+                                ConversationDeleteButton(item) {
+                                    flow.deleteConversation(record) {
+                                        syncShelf()
+                                        historyRevision++
+                                    }
+                                }
+                            }
                             byId[item.id]?.let { record -> ConversationDeleteButton(item) { session.delete(record.id) } }
                         }
                     ) {
