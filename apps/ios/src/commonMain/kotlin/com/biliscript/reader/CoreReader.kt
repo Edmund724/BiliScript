@@ -24,6 +24,10 @@ internal interface ReaderSource {
     fun bind(js: QuickJs, generationModel: () -> ChatModel)
 }
 
+internal interface AccountAwareSource : ReaderSource {
+    fun allowBiliSessionWhen(check: () -> Boolean)
+}
+
 // 公开字幕和转写完成后都从当前 worker 会话读取同一份视频信息。
 private const val VIDEO_METADATA = """
     title:clip.title, author:clip.author || "", url:clip.url, cover:clip.coverUrl || "",
@@ -114,6 +118,8 @@ internal class CoreReader(
             saving
         }
         storage.bind(js)
+        // 视频会话的 worker 也能执行模型工具，只在非生成任务中允许宿主使用站点登录态。
+        if (source is AccountAwareSource) source.allowBiliSessionWhen { active.value == null }
         source.bind(js) {
             // 长任务每次请求都校验原配置，避免切换模型后用另一个账户续费。
             val original = checkNotNull(active.value).model
@@ -383,16 +389,13 @@ internal class CoreReader(
         }
     }
 
-    override suspend fun parseWidgetPayload(kind: String, source: String): String = mutex.withLock {
-        withContext(dispatcher) {
-            evaluate(buildJsonObject {
-                put("kind", kind)
-                put("source", source)
-            }, """
-                return JSON.stringify(biliscriptCore.parseNativeWidgetBlock(input.kind, input.source));
-            """)
-        }
-    }
+    override suspend fun parseWidgetPayload(kind: String, source: String): String =
+        evaluateWorker(buildJsonObject {
+            put("kind", kind)
+            put("source", source)
+        }, """
+            return JSON.stringify(biliscriptCore.parseNativeWidgetBlock(input.kind, input.source));
+        """)
 
     suspend fun subtitleFile(track: Transcript, extension: String): ReaderFile = mutex.withLock {
         require(extension in listOf("srt", "vtt", "txt"))
@@ -449,20 +452,26 @@ internal class CoreReader(
         overview?.let { put("overview", it.analysis) }
     }
 
-    internal suspend fun generalHistory(payload: JsonObject, script: String): String = mutex.withLock {
-        check(generalArchive != null)
+    // 表达式由宿主提供，来自文件、网络和用户的内容只通过 payload 传递。
+    internal suspend fun evaluateWorker(payload: JsonObject, expression: String): String = mutex.withLock {
         withContext(dispatcher) {
             try {
-                evaluate(payload, """
-                    const key = biliscriptCore.GENERAL_CHAT_CONTEXT_KEY;
-                    const history = biliscriptCore.reader.history;
-                    $script
-                """)
+                evaluate(payload, expression)
             } finally {
                 input = ""
                 output = null
+                failure = null
             }
         }
+    }
+
+    internal suspend fun generalHistory(payload: JsonObject, script: String): String {
+        check(generalArchive != null)
+        return evaluateWorker(payload, """
+            const key = biliscriptCore.GENERAL_CHAT_CONTEXT_KEY;
+            const history = biliscriptCore.reader.history;
+            $script
+        """)
     }
 
     suspend fun askGeneral(
