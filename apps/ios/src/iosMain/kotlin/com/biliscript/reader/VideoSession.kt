@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.runtime.*
 import com.biliscript.mobile.reader.VideoPageItem
 import kotlinx.coroutines.*
@@ -112,16 +113,17 @@ internal class VideoSession(
     }
 }
 
-internal enum class Destination { READER, SHARE }
-
 internal class VideoFlow(
     private val entry: VideoEntry,
     private val archive: VideoArchive?,
     private val scope: CoroutineScope,
     private val account: AppleBiliAccount?,
+    private val copySummary: (String) -> Unit,
     private val share: (String) -> Unit
 ) {
     var session by mutableStateOf<VideoSession?>(null)
+        private set
+    var opening by mutableStateOf(if (archive == null) VideoOpenMode.READER else appleVideoOpenMode())
         private set
     var reading by mutableStateOf(false)
         private set
@@ -129,10 +131,12 @@ internal class VideoFlow(
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    var deleting by mutableStateOf(false)
+        private set
     private val drafts = ReaderDrafts()
     private var requestedTrack: String? = null
     private var request: Job? = null
-    private var pending by mutableStateOf<Destination?>(null)
+    private var pending by mutableStateOf<VideoOpenMode?>(null)
     val canTranscribe get() = pending != null && archive != null
     var progress by mutableStateOf<String?>(null)
         private set
@@ -145,25 +149,27 @@ internal class VideoFlow(
     }
 
     fun refreshModel() {
+        if (archive != null) opening = appleVideoOpenMode()
         val current = session ?: return
         current.reloadServices()
         val snapshot = (current.source as? PublicVideo)?.transcription?.snapshot ?: return
         if (!snapshot.matches(entry.recognitionSnapshot())) current.reader.stop()
     }
 
-    private fun present(destination: Destination, clip: Video) {
+    private fun present(destination: VideoOpenMode, clip: Video) {
         pending = null
         when (destination) {
-            Destination.READER -> {
+            VideoOpenMode.READER -> {
                 checkNotNull(session).enter(clip, archive, requestedTrack)
                 reading = true
             }
-            Destination.SHARE -> share(clip.summaryText(clip.tracks.first()))
+            VideoOpenMode.COPY -> copySummary(clip.summaryText(clip.tracks.first()))
+            VideoOpenMode.SHARE -> share(clip.summaryText(clip.tracks.first()))
         }
     }
 
-    fun open(input: String?, destination: Destination?, track: String? = null) {
-        if (loading) return
+    fun open(input: String?, destination: VideoOpenMode?, track: String? = null) {
+        if (loading || deleting) return
         val link = input?.let(entry::normalizeLink)
         if (input != null && link == null) {
             cancel()
@@ -253,12 +259,37 @@ internal class VideoFlow(
             previous.close()
             requestedTrack = null
             if (target == null) {
-                pending = Destination.READER
+                pending = VideoOpenMode.READER
                 error = "所选分 P 暂无公开字幕。"
                 reading = false
             }
         } finally {
             if (session !== next) next.close()
+        }
+    }
+
+    fun deleteConversation(record: VideoConversation, onDeleted: () -> Unit) {
+        val storage = archive as? VideoConversationArchive ?: return
+        if (loading || deleting || reading) return
+        val page = session?.page?.takeIf { it.video.clipKey == record.clip }
+        val chat = page?.chats?.get(record.track)
+        if (chat != null && chat.generating && !chat.busy) {
+            error = "当前字幕轨仍在生成总结或翻译，请完成或停止后再删除对话。"
+            return
+        }
+        deleting = true
+        error = null
+        scope.launch {
+            try {
+                if (record.deleteFrom(storage, page, drafts)) {
+                    archive.refresh()
+                    onDeleted()
+                } else {
+                    error = "未能删除这条视频对话，请刷新历史记录后重试。"
+                }
+            } finally {
+                deleting = false
+            }
         }
     }
 
@@ -268,7 +299,7 @@ internal class VideoFlow(
     }
 
     fun resume() {
-        if (loading) return
+        if (loading || deleting) return
         val current = session ?: return
         val page = current.page ?: return
         current.enter(page.video, archive, track = null)

@@ -55,6 +55,24 @@ class CommunityReaderTest {
         }
     }
 
+    @Test fun deepRegenerationUsesTheDeepPromptOnceWithoutChangingTheDefault() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val reader = host.reader
+            val track = reader.open().tracks.first()
+            suspend fun prompt(once: Boolean = false): String {
+                checkNotNull(reader.summarize(track, deep = once) {})
+                return host.replay.messages.first().jsonObject.string("content")
+            }
+            reader.chatSettings = reader.chatSettings.copy(overviewSummaryMode = "fast")
+            val fast = prompt()
+            val deep = prompt(once = true)
+            assertNotEquals(fast, deep)
+            assertEquals(fast, prompt())
+            reader.chatSettings = reader.chatSettings.copy(overviewSummaryMode = "deep")
+            assertEquals(deep, prompt())
+        }
+    }
+
     @Test fun everyOverviewUsesOnlyTheSelectedSourcesInOneSession() = runBlocking {
         DesktopSession { yield() }.use { host ->
             val reader = host.reader

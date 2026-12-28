@@ -446,12 +446,15 @@ internal class CoreReader(
     }
 
 
-    override suspend fun summarize(track: Transcript, forceRefresh: Boolean, emit: (OverviewFrame) -> Unit): Overview? {
+    override suspend fun summarize(
+        track: Transcript, forceRefresh: Boolean, deep: Boolean, emit: (OverviewFrame) -> Unit
+    ): Overview? {
         var result: Overview? = null
         val done = generate(track, {
             if (source is Replay) source.prepareOverview(track)
             put("kind", "overview")
             put("forceRefresh", forceRefresh)
+            put("deep", deep)
         }) { message ->
             when (message.string("type")) {
                 "overview-delta" -> emit(message.overviewFrame())
@@ -578,7 +581,7 @@ internal class CoreReader(
                         const clip = general ? {isVideoContext:false} : session.clip;
                         if (!general && !conversations.has(input.track)) conversations.set(input.track, __winterUuid());
                         const task = input.kind === "overview" ? {
-                            kind:"overview", requestId:input.requestId, clipKey, forceRefresh:input.forceRefresh,
+                            kind:"overview", requestId:input.requestId, clipKey, forceRefresh:input.forceRefresh, deep:input.deep,
                             sections:{summary:true,chapters:true}
                         } : {
                             kind:"chat", requestId:input.requestId, clipKey,

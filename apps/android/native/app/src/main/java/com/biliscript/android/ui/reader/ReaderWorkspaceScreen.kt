@@ -351,6 +351,7 @@ internal fun ReaderWorkspaceScreen(
                 },
                 clip = clip,
                 videoOpening = store.videoOpening.collectAsState().value ?: VideoOpening(),
+                includeDateInFilename = settings.includeDateInFilename,
                 cues = uiState.effectiveSubtitles,
                 secondaryCues = uiState.effectiveSecondary,
                 subtitleLoading = uiState.subtitleLoading || uiState.loadingVideo,

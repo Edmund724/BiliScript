@@ -1,5 +1,6 @@
 package com.biliscript.mobile.home
 
+import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -77,6 +78,7 @@ internal fun CompanionTabContent(
     onOpenSample: (() -> Unit)? = null,
     headerActions: (@Composable () -> Unit)? = null,
     tags: HomeTags = HomeTags(),
+    openMode: VideoOpenMode = VideoOpenMode.READER,
     libraryError: String? = null,
     matchingOverviewKeys: Set<String> = emptySet(),
     group: ShelfGroup = ShelfGroup.RECENT,
@@ -155,6 +157,7 @@ internal fun CompanionTabContent(
                     onCancel = onCancel,
                     progress = progress,
                     onTranscribe = onTranscribe,
+                    mode = openMode,
                     tags = tags
                 )
             }

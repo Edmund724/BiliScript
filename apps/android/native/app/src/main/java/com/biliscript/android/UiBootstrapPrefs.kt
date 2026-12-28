@@ -4,9 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import org.json.JSONObject
 
-internal enum class VideoOpenMode(val label: String) {
-    READER("应用内"), COPY("复制字幕"), SHARE("发给 AI")
-}
+internal typealias VideoOpenMode = com.biliscript.mobile.settings.VideoOpenMode
 
 internal enum class VideoDelivery(val label: String) {
     SEND("直接分享"), PASTE("复制并打开")

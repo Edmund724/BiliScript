@@ -131,7 +131,9 @@ internal interface Reader {
     suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile
     suspend fun parseWidgetPayload(kind: String, source: String): String
     suspend fun loadTrack(id: String): List<Cue>
-    suspend fun summarize(track: Transcript, forceRefresh: Boolean = true, emit: (OverviewFrame) -> Unit): Overview?
+    suspend fun summarize(
+        track: Transcript, forceRefresh: Boolean = true, deep: Boolean = false, emit: (OverviewFrame) -> Unit
+    ): Overview?
     suspend fun ask(
         turn: Turn, track: Transcript, index: Int, history: TurnHistory = TurnHistory(),
         overview: Overview? = null, onTools: (List<JsonObject>) -> Unit = {}, takeSteers: TakeSteers? = null,

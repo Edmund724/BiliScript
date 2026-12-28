@@ -2,10 +2,15 @@
 
 package com.biliscript.reader
 
+import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.safeContentPadding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -103,7 +108,13 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         }
         val scope = rememberCoroutineScope()
         val account = remember(archive) { archive?.let { AppleBiliAccount() } }
-        val flow = remember(account) { VideoFlow(entry, archive, scope, account, share) }
+        val notices = remember { SnackbarHostState() }
+        val flow = remember(account) {
+            VideoFlow(entry, archive, scope, account, copySummary = { text ->
+                UIPasteboard.generalPasteboard.string = text
+                scope.launch { notices.showSnackbar("已复制字幕和总结要求") }
+            }, share = share)
+        }
         val offline = remember { "-OfflineSample" in NSProcessInfo.processInfo.arguments }
         val offlineChat = remember { offline && "-GeneralChat" in NSProcessInfo.processInfo.arguments }
         val elapsed = LocalElapsedRealtime.current
@@ -123,7 +134,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
         }
         LaunchedEffect(flow) {
-            if (offline && !offlineChat) flow.open(null, Destination.READER)
+            if (offline && !offlineChat) flow.open(null, VideoOpenMode.READER)
             else if (sharedLink != null) flow.open(sharedLink, destination = null)
         }
         var onboarding by remember {
@@ -156,6 +167,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             if (onboarding) {
                 SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
                     AppleOnboarding(entry, checkNotNull(account), revision, onModels = { modelPurpose = ModelPurpose.CHAT }) {
+                        flow.refreshModel()
                         onboarding = false
                     }
                 }
@@ -235,6 +247,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     AppleSpeechDialogs()
                 }
             }
+            SnackbarHost(notices, Modifier.align(Alignment.BottomCenter).safeContentPadding())
             // 拦截分享面板关闭时透传到阅读器的点击。
             if (sharing) {
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.15f))

@@ -1,9 +1,22 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.runtime.*
 import com.biliscript.mobile.settings.MobileSettings
+import com.biliscript.mobile.settings.VideoOpeningCard
 import com.biliscript.mobile.settings.OverviewChatSettingsPanel
 import platform.Foundation.NSUserDefaults
+
+private const val OPEN_MODE = "videoOpenMode"
+
+internal fun saveVideoOpenMode(mode: VideoOpenMode) {
+    NSUserDefaults.standardUserDefaults.setObject(mode.name, forKey = OPEN_MODE)
+}
+
+internal fun appleVideoOpenMode(): VideoOpenMode {
+    val selected = NSUserDefaults.standardUserDefaults.stringForKey(OPEN_MODE)
+    return VideoOpenMode.entries.firstOrNull { it.name == selected } ?: VideoOpenMode.READER
+}
 
 internal fun appleChatSettings(): MobileSettings {
     val preferences = NSUserDefaults.standardUserDefaults
@@ -23,6 +36,7 @@ internal fun appleChatSettings(): MobileSettings {
 
 @Composable
 internal fun AppleOverviewSettings(panel: SearchPanelState, onChanged: () -> Unit) {
+    var opening by remember { mutableStateOf(appleVideoOpenMode()) }
     var settings by remember { mutableStateOf(appleChatSettings()) }
     fun change(name: String, value: Any) {
         val preferences = NSUserDefaults.standardUserDefaults
@@ -33,6 +47,13 @@ internal fun AppleOverviewSettings(panel: SearchPanelState, onChanged: () -> Uni
     }
     val search = panel.settings
     OverviewChatSettingsPanel(
+        videoOpening = {
+            VideoOpeningCard(opening, select = {
+                saveVideoOpenMode(it)
+                opening = it
+                onChanged()
+            })
+        },
         settings = settings.copy(
             webSearchEnabled = search.webSearchEnabled,
             activeSearchProviderId = search.activeSearchProviderId,

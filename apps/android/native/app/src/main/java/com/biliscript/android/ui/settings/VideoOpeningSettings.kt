@@ -1,7 +1,7 @@
 package com.biliscript.android.ui.settings
 
 import com.biliscript.mobile.settings.SettingsOption
-import com.biliscript.mobile.settings.SettingsGroupCard
+import com.biliscript.mobile.settings.VideoOpeningCard
 import com.biliscript.mobile.settings.SettingsDivider
 import com.biliscript.mobile.settings.SettingsPickerRow
 import com.biliscript.mobile.settings.SettingsSegmentedField
@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.biliscript.android.R
 import com.biliscript.android.VideoDelivery
-import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.export.TargetApp
 import com.biliscript.android.export.pinVideoTarget
 import com.biliscript.android.export.videoTargets
@@ -109,16 +108,7 @@ internal fun VideoOpeningSettings(store: ReaderStore) {
     val current by store.videoOpening.collectAsState()
     val opening = current ?: return
     val context = LocalContext.current
-    SettingsGroupCard(title = "打开视频") {
-        SettingsSegmentedField(
-            title = "视频打开方式",
-            options = VideoOpenMode.entries.map { BiliSegmentOption(it, it.label) },
-            selected = opening.mode,
-            onSelect = { store.setVideoOpening(opening.copy(mode = it)) },
-            testTag = "settings_video_open_mode_segment",
-            searchKey = "overview.videoOpenMode"
-        )
-        if (opening.mode != VideoOpenMode.SHARE) return@SettingsGroupCard
+    VideoOpeningCard(opening.mode, select = { store.setVideoOpening(opening.copy(mode = it)) }) {
         SettingsDivider()
         SettingsSegmentedField(
             title = "交付方式",
