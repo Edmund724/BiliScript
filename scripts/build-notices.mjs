@@ -22,7 +22,10 @@ function text(file) {
 function packageInfo(workspace, name, expectedLicense) {
   const dir = `${workspace}/node_modules/${name}`;
   const { version, repository, license } = JSON.parse(text(`${dir}/package.json`));
-  const url = repository.url.replace(/^git\+/, "").replace(/\.git$/, "");
+  const url = repository.url
+    .replace(/^git\+ssh:\/\/git@/, "https://")
+    .replace(/^git\+/, "")
+    .replace(/\.git$/, "");
   if (license !== expectedLicense) {
     throw new Error(`${name} 的许可已变更为 ${license}，请核实并更新 scripts/build-notices.mjs。`);
   }
@@ -122,6 +125,7 @@ export async function buildNotices(platform, outputPath) {
 
   const extension = platform === "extension";
   const mermaid = mermaidPackages.map((name) => packageInfo("packages/reader", name, "MIT"));
+  const simpleIcons = packageInfo(".", "simple-icons", "CC0-1.0");
   const font = JSON.parse(text("packages/core/src/shared/reading-font.json"));
   const extra = extension ? extensionNotices(credit) : androidNotices();
   const mit = [
@@ -140,6 +144,11 @@ export async function buildNotices(platform, outputPath) {
     terms,
     "MiSans · 随包提供预览图和许可协议，字体按需下载。\n可在字体设置中查看随包协议。\n" + font.licenseUrl,
     text("packages/reader/node_modules/@mermaid-js/core/THIRD_PARTY_NOTICES"),
+    `${simpleIcons.title}\n` +
+      "来源站点图标中 openai、anthropic、bilibili 复用上方 @lobehub/icons-static-svg（MIT），其余 17 项取自 simple-icons（CC0-1.0）。\n" +
+      "CC0 与 MIT 不涉及品牌商标权利；各品牌名称与图标商标归原权利人所有，品牌使用指引见：\n" +
+      "https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md\n\n" +
+      text(`${notices}/simple-icons.LICENSE.md`),
     ...extra.other
   ];
   await mkdir(dirname(outputPath), { recursive: true });

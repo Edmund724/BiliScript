@@ -160,7 +160,7 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 
 弹幕合并的时间窗口与文本归一化思路参考了 [Pakku](https://github.com/xmcp/pakku.js)，感谢 xmcp 及项目贡献者。
 
-感谢 [Kubai Icons](https://github.com/kubai087/kubai-icons) 为扩展界面提供 Line 系列图标（[MIT 许可](apps/extension/public/icons/kubai-icons.LICENSE.txt)、[Lucide 与 Feather 第三方声明](apps/extension/public/icons/kubai-icons.THIRD-PARTY-NOTICES.txt)）。
+感谢 [Kubai Icons](https://github.com/kubai087/kubai-icons) 为扩展界面提供 Line 系列图标（[MIT 许可](apps/extension/public/icons/kubai-icons.LICENSE.txt)、[Lucide 与 Feather 第三方声明](apps/extension/public/icons/kubai-icons.THIRD-PARTY-NOTICES.txt)），[Simple Icons](https://github.com/simple-icons/simple-icons) 提供大部分联网来源站点图标（[CC0-1.0 许可](vendor/notices/simple-icons.LICENSE.md)，品牌商标仍归原权利人所有），[@lobehub/icons-static-svg](https://github.com/lobehub/lobe-icons) 提供模型服务及部分站点图标（`openai`、`anthropic`、`bilibili`，[MIT 许可](apps/extension/public/icons/provider-icons.LICENSE.txt)）。
 
 本项目源码公开，使用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)，其中包含针对特定主体的限制。上游项目和第三方组件各自适用原许可。在扩展和 Android 的「设置 → 关于 BiliScript → 项目许可与第三方声明」可离线查看随包声明。
 

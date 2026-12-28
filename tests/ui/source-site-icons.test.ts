@@ -19,12 +19,17 @@ describe("纯本地来源站点图标与语义首字母圆标 (source-site-icons
     for (const key of keys) {
       const site = key as SourceSiteIconId;
       const svg = renderSourceSiteIcon(site);
-      expect(svg).toMatch(/^<svg viewBox="0 0 16 16" fill="currentColor" focusable="false" aria-hidden="true">/);
+      expect(svg).toMatch(/^<svg viewBox="0 0 24 24" fill="currentColor" focusable="false" aria-hidden="true">/);
       expect(svg).toMatch(/<\/svg>$/);
       expect(svg).not.toMatch(/https?:\/\//i);
       expect(svg).not.toMatch(/<img\b/i);
       expect(svg).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     }
+
+    for (const site of ["bilibili", "openai", "anthropic"] as const) {
+      expect(renderSourceSiteIcon(site)).toContain('fill-rule="evenodd"');
+    }
+    expect(renderSourceSiteIcon("github")).not.toContain("fill-rule=");
   });
 
   it("支持主域名、去 www. 与多级子域名匹配内置站点图标", () => {

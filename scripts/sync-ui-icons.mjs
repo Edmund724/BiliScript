@@ -1,12 +1,78 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DOMAIN_ICON_RULES, SOURCE_SITE_ICON_PATHS } from "@biliscript/reader/ui/source-site-icons";
 import { JSDOM } from "jsdom";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const kubaiDir = path.join(rootDir, "node_modules", "kubai-icons-static");
+const simpleIconsDir = path.join(rootDir, "node_modules", "simple-icons");
+const androidDrawableDir = path.join(rootDir, "apps/android/native/app/src/main/res/drawable");
 const uiDir = path.join(rootDir, "packages", "reader", "src", "ui");
+
+const SOURCE_SITE_ICON_SOURCES = {
+  github: { simpleIcon: "github" },
+  wikipedia: { simpleIcon: "wikipedia" },
+  mdn: { simpleIcon: "mdnwebdocs" },
+  stackoverflow: { simpleIcon: "stackoverflow" },
+  youtube: { simpleIcon: "youtube" },
+  bilibili: { provider: "bilibili" },
+  zhihu: { simpleIcon: "zhihu" },
+  reddit: { simpleIcon: "reddit" },
+  x: { simpleIcon: "x" },
+  arxiv: { simpleIcon: "arxiv" },
+  huggingface: { simpleIcon: "huggingface" },
+  openai: { provider: "openai" },
+  anthropic: { provider: "anthropic" },
+  google: { simpleIcon: "google" },
+  python: { simpleIcon: "python" },
+  npm: { simpleIcon: "npm" },
+  medium: { simpleIcon: "medium" },
+  substack: { simpleIcon: "substack" },
+  juejin: { simpleIcon: "juejin" },
+  v2ex: { simpleIcon: "v2ex" }
+};
+
+const DOMAIN_ICON_RULES = [
+  ["developer.mozilla.org", "mdn"],
+  ["mdn.dev", "mdn"],
+  ["mozilla.org", "mdn"],
+  ["github.com", "github"],
+  ["github.io", "github"],
+  ["githubusercontent.com", "github"],
+  ["wikipedia.org", "wikipedia"],
+  ["wikimedia.org", "wikipedia"],
+  ["stackoverflow.com", "stackoverflow"],
+  ["stackexchange.com", "stackoverflow"],
+  ["superuser.com", "stackoverflow"],
+  ["serverfault.com", "stackoverflow"],
+  ["youtube.com", "youtube"],
+  ["youtu.be", "youtube"],
+  ["bilibili.com", "bilibili"],
+  ["b23.tv", "bilibili"],
+  ["zhihu.com", "zhihu"],
+  ["reddit.com", "reddit"],
+  ["redd.it", "reddit"],
+  ["x.com", "x"],
+  ["twitter.com", "x"],
+  ["arxiv.org", "arxiv"],
+  ["huggingface.co", "huggingface"],
+  ["hf.co", "huggingface"],
+  ["openai.com", "openai"],
+  ["chatgpt.com", "openai"],
+  ["anthropic.com", "anthropic"],
+  ["claude.ai", "anthropic"],
+  ["google.com", "google"],
+  ["web.dev", "google"],
+  ["python.org", "python"],
+  ["pypi.org", "python"],
+  ["npmjs.com", "npm"],
+  ["npmjs.org", "npm"],
+  ["medium.com", "medium"],
+  ["substack.com", "substack"],
+  ["juejin.cn", "juejin"],
+  ["juejin.im", "juejin"],
+  ["v2ex.com", "v2ex"]
+];
 
 const PLAYER_ICON_SOURCES = {
   minimize: "minus",
@@ -324,19 +390,67 @@ for (const [source, target] of [
   );
 }
 
-syncFile(
-  path.join(rootDir, "packages/mobile-ui/src/commonMain/kotlin/com/biliscript/mobile/chat/SourceSiteIcons.generated.kt"),
-  `package com.biliscript.mobile.chat
+function readSourceSiteIcons() {
+  const { DOMParser } = new JSDOM().window;
+  const parser = new DOMParser();
+  const simpleIconsVersion = JSON.parse(fs.readFileSync(path.join(simpleIconsDir, "package.json"), "utf8")).version;
+  const paths = [];
+  const evenOddSites = [];
+  for (const [site, source] of Object.entries(SOURCE_SITE_ICON_SOURCES)) {
+    if (source.simpleIcon) {
+      const file = path.join(simpleIconsDir, "icons", `${source.simpleIcon}.svg`);
+      const svg = JSDOM.fragment(fs.readFileSync(file, "utf8")).querySelector("svg");
+      const nodes = svg ? [...svg.querySelectorAll("path")] : [];
+      const data = nodes[0]?.getAttribute("d");
+      if (svg?.getAttribute("viewBox") !== "0 0 24 24" || nodes.length !== 1 || !data || svg.querySelector("[fill-rule]")) {
+        throw new Error(`请核对 simple-icons/${source.simpleIcon}.svg 的视口、路径和填充规则。`);
+      }
+      paths.push([site, data]);
+      continue;
+    }
+    const file = path.join(androidDrawableDir, `provider_${source.provider}.xml`);
+    const vector = parser.parseFromString(fs.readFileSync(file, "utf8"), "text/xml").documentElement;
+    const nodes = [...vector.children];
+    const data = nodes[0]?.getAttribute("android:pathData");
+    if (vector.getAttribute("android:viewportWidth") !== "24" || vector.getAttribute("android:viewportHeight") !== "24" ||
+        nodes.length !== 1 || nodes[0]?.tagName !== "path" || !data) {
+      throw new Error(`请核对 ${path.basename(file)} 的视口和单路径结构。`);
+    }
+    paths.push([site, data]);
+    if (nodes[0].getAttribute("android:fillType") === "evenOdd") evenOddSites.push(site);
+  }
+  return { simpleIconsVersion, paths, evenOddSites };
+}
 
+function syncSourceSiteIcons() {
+  const { simpleIconsVersion, paths, evenOddSites } = readSourceSiteIcons();
+  syncFile(
+    path.join(uiDir, "source-site-icons.generated.ts"),
+    `export const SOURCE_SITE_ICON_PATHS = {\n${paths.map(([site, data]) => `  ${site}:\n    ${JSON.stringify(data)}`).join(",\n")}\n} as const;\n\nexport const SOURCE_SITE_EVEN_ODD_SITES: ReadonlySet<string> = new Set([\n${evenOddSites.map((site) => `  ${JSON.stringify(site)}`).join(",\n")}\n]);\n\nexport const DOMAIN_ICON_RULES: ReadonlyArray<readonly [string, keyof typeof SOURCE_SITE_ICON_PATHS]> = [\n${DOMAIN_ICON_RULES.map(([host, site]) => `  [${JSON.stringify(host)}, ${JSON.stringify(site)}]`).join(",\n")}\n];\n`
+  );
+  syncFile(
+    path.join(rootDir, "vendor/notices/simple-icons.LICENSE.md"),
+    fs.readFileSync(path.join(simpleIconsDir, "LICENSE.md"), "utf8").replace(/\r\n/g, "\n")
+  );
+  syncFile(
+    path.join(rootDir, "packages/mobile-ui/src/commonMain/kotlin/com/biliscript/mobile/chat/SourceSiteIcons.generated.kt"),
+    `package com.biliscript.mobile.chat
+
+// simple-icons ${simpleIconsVersion} (CC0-1.0); bilibili, openai, anthropic from @lobehub/icons-static-svg 1.107.0 (MIT).
 internal val sourceSiteDomains = mapOf(
 ${DOMAIN_ICON_RULES.map(([host, site]) => `    "${host}" to "${site}"`).join(",\n")}
 )
 
+internal val sourceSiteEvenOddSites = setOf(${evenOddSites.map((site) => `"${site}"`).join(", ")})
+
 internal val sourceSitePaths = mapOf(
-${Object.entries(SOURCE_SITE_ICON_PATHS).map(([site, data]) => `    "${site}" to "${data}"`).join(",\n")}
+${paths.map(([site, data]) => `    "${site}" to "${data}"`).join(",\n")}
 )
 `
-);
+  );
+}
+
+syncSourceSiteIcons();
 await syncMaterialSymbols();
 syncProviderIcons();
 console.log("UI icons are in sync.");

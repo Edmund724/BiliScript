@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.testTag
@@ -62,7 +63,11 @@ private fun siteKey(source: ChatSearchSourceItem): String {
 private fun SiteBadge(site: String) {
     val colors = BiliScriptTheme.colors
     val path = remember(site) {
-        sourceSitePaths[site]?.let { PathParser().parsePathString(it).toPath() }
+        sourceSitePaths[site]?.let { data ->
+            PathParser().parsePathString(data).toPath().apply {
+                if (site in sourceSiteEvenOddSites) fillType = PathFillType.EvenOdd
+            }
+        }
     }
     Box(
         modifier = Modifier
@@ -75,7 +80,7 @@ private fun SiteBadge(site: String) {
     ) {
         if (path != null) {
             Canvas(Modifier.size(16.dp)) {
-                scale(size.width / 16f, pivot = Offset.Zero) {
+                scale(size.width / 24f, pivot = Offset.Zero) {
                     drawPath(path, colors.textPrimary)
                 }
             }
