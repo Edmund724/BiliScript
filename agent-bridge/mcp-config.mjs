@@ -154,6 +154,10 @@ export function normalizeServerEntry(raw, existing = null) {
   if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
     throw new Error("MCP 服务 url 仅支持 http 或 https 协议");
   }
+  if (existing?.url && existing.url !== parsedUrl.href &&
+      Object.entries(raw.headers ?? {}).some(([key, value]) => value === MCP_SECRET_MASK && isSensitiveHeaderName(key))) {
+    throw new Error("MCP 服务地址已更改，请重新填写或移除脱敏的请求头");
+  }
   const headers = normalizeStringMap(raw.headers, "headers", existing?.headers, {
     maskPredicate: isSensitiveHeaderName
   });

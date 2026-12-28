@@ -2425,6 +2425,9 @@ function normalizeServerEntry(raw, existing = null) {
   if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
     throw new Error("MCP \u670D\u52A1 url \u4EC5\u652F\u6301 http \u6216 https \u534F\u8BAE");
   }
+  if (existing?.url && existing.url !== parsedUrl.href && Object.entries(raw.headers ?? {}).some(([key, value]) => value === MCP_SECRET_MASK && isSensitiveHeaderName(key))) {
+    throw new Error("MCP \u670D\u52A1\u5730\u5740\u5DF2\u66F4\u6539\uFF0C\u8BF7\u91CD\u65B0\u586B\u5199\u6216\u79FB\u9664\u8131\u654F\u7684\u8BF7\u6C42\u5934");
+  }
   const headers = normalizeStringMap(raw.headers, "headers", existing?.headers, {
     maskPredicate: isSensitiveHeaderName
   });
