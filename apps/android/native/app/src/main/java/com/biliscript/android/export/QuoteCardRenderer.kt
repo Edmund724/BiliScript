@@ -8,29 +8,17 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.toArgb
-import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.VideoClip
-import com.biliscript.mobile.reader.formatTimestampSeconds
+import com.biliscript.mobile.reader.QUOTE_CARD_EXPORT_WIDTH_PX
+import com.biliscript.mobile.reader.QuoteCardSpec
+import com.biliscript.mobile.reader.quoteCardFileName
 import com.biliscript.mobile.theme.resolveBiliScriptColors
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-
-internal const val QUOTE_CARD_EXPORT_WIDTH_PX: Int = 1200
-
-@Immutable
-internal data class QuoteCardSpec(
-    val videoTitle: String,
-    val author: String = "",
-    val timestampLabel: String = "",
-    val lines: List<String>,
-    val palette: ReaderPalette = ReaderPalette.FLYME,
-    val isDark: Boolean = false
-)
 
 internal object QuoteCardRenderer {
     private const val MIN_EXPORT_WIDTH_PX = 1080
@@ -42,30 +30,13 @@ internal object QuoteCardRenderer {
         includeDateInFilename: Boolean = true,
         nowMillis: Long = System.currentTimeMillis(),
         timeZone: TimeZone = TimeZone.getDefault()
-    ): String {
-        val baseTitle = ArtifactExporter.sanitizeExportFileName(
-            raw = clip.title.ifBlank { clip.bvid },
-            fallback = "biliscript-quote"
-        )
-        val dateRaw = if (includeDateInFilename) {
-            clip.uploadDate.trim().ifBlank { formatLocalDate(nowMillis, timeZone) }
-        } else {
-            ""
-        }
-        val datePrefix = if (dateRaw.isNotEmpty()) {
-            "${ArtifactExporter.sanitizeExportFileName(dateRaw, fallback = formatLocalDate(nowMillis, timeZone))}-"
-        } else {
-            ""
-        }
-        val timeSuffix = startSec
-            ?.takeIf { it.isFinite() && it >= 0.0 }
-            ?.let { "-" + formatTimestampSeconds(it).replace(':', '-') }
-            .orEmpty()
-        return ArtifactExporter.sanitizeExportFileName(
-            raw = "$datePrefix$baseTitle-quote$timeSuffix.png",
-            fallback = "biliscript-quote.png"
-        )
-    }
+    ): String = quoteCardFileName(
+        title = clip.title.ifBlank { clip.bvid },
+        uploadDate = clip.uploadDate,
+        startSec = startSec,
+        includeDateInFilename = includeDateInFilename,
+        localDate = formatLocalDate(nowMillis, timeZone)
+    )
 
     fun renderPngBytes(
         spec: QuoteCardSpec,
