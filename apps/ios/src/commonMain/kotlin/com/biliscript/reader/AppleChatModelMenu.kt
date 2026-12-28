@@ -2,6 +2,7 @@ package com.biliscript.reader
 
 import androidx.compose.runtime.*
 import com.biliscript.mobile.chat.*
+import com.biliscript.mobile.core.buildChatModelPicker
 import com.biliscript.mobile.settings.ProviderItem
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import kotlinx.coroutines.CancellationException
@@ -41,9 +42,14 @@ internal suspend fun CoreReader.chatModelPicker(active: ChatModel): ChatModelPic
         }
     """)
     val menu = menuJson.decodeFromString<ModelMenu>(encoded)
-    val choices = resolveModelChoices(menu.providers)
-    val selected = choices.firstOrNull { it.providerId == active.providerId && it.model == active.name }
-    return ChatModelPicker(choices, selected, menu.thinking.takeIf { selected != null }, active.thinkingLevel != null)
+    return buildChatModelPicker(
+        providers = menu.providers,
+        preferredId = active.providerId,
+        preferredModel = active.name,
+        thinking = menu.thinking,
+        overridesThinking = active.thinkingLevel != null,
+        allowFallback = false
+    )
 }
 
 @Composable

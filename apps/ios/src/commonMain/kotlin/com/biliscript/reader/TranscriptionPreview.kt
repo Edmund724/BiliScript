@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.biliscript.mobile.core.AsrPreviewProgressGuard
 import com.biliscript.mobile.navigation.LocalBottomOverlayPadding
 import com.biliscript.mobile.reader.AsrProgressBar
 import com.biliscript.mobile.reader.SubtitlePane
@@ -27,30 +28,13 @@ internal class TranscriptionFrame(
 )
 
 internal class TranscriptionAttempt(val clipKey: String, val videoUrl: String?) {
-    private var completed = 0
-    private var totalKnown = false
+    private val guard = AsrPreviewProgressGuard()
 
     fun frame(status: JsonObject): TranscriptionFrame? {
-        val preview = status["preview"] as? JsonObject
-        val count = (preview?.get("completedChunkIndices") as? JsonArray)?.size ?: 0
-        val total = (preview?.get("totalChunks") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
-        // 缓存回调可能晚于下一片或总片数通知，不能让已知进度倒退。
-        if (count < completed || (count == completed && totalKnown && total == null)) return null
-        completed = count
-        totalKnown = total != null
-        val islands = (preview?.get("islands") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-        val cues = islands.sortedWith(
-            compareBy<JsonObject> { (it["startSec"] as? JsonPrimitive)?.doubleOrNull ?: 0.0 }
-                .thenBy { (it["startChunkIndex"] as? JsonPrimitive)?.intOrNull ?: 0 }
-        ).flatMap { island ->
-            val items = island["items"] as? JsonArray ?: return@flatMap emptyList()
-            // 预览缺项不应中断正式转写或触发再次上传。
-            runCatching { items.cues() }.getOrNull().orEmpty()
-        }.filter { it.from.isFinite() && it.from >= 0.0 && it.content.isNotBlank() }
+        val accepted = guard.accept(status) ?: return null
+        val cues = accepted.preview?.flattenedCues.orEmpty().map { Cue(it.from, it.to, it.content) }
         return TranscriptionFrame(
-            this, status.string("message"),
-            (status["fraction"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() },
-            count, total, cues
+            this, accepted.message, accepted.fraction, accepted.completed, accepted.total, cues
         )
     }
 }

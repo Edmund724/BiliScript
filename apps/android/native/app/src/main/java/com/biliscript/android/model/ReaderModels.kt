@@ -5,13 +5,18 @@ import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.OverviewFrame
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.ReaderEvent
+import com.biliscript.mobile.core.AsrPreviewData
+import com.biliscript.mobile.core.decodeAsrPreview
+import com.biliscript.mobile.core.decodeChatFrame
+import com.biliscript.mobile.core.decodeOverviewChapter
+import com.biliscript.mobile.core.decodeOverviewFrame
+import com.biliscript.mobile.core.mobileCoreJson
 import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.mobile.reader.ReaderCue
 import com.biliscript.mobile.reader.VideoPageItem
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -233,21 +238,11 @@ private fun readHighlights(array: JSONArray?): List<HighlightItem> {
 }
 
 private fun readOverviewChapters(array: JSONArray?) = buildList {
-    if (array == null) return@buildList
-    for (index in 0 until array.length()) {
-        array.optJSONObject(index)?.let { add(readChapter(it)) }
+    val items = array?.toKotlinJsonArray() ?: return@buildList
+    for (element in items) {
+        (element as? JsonObject)?.let { add(decodeOverviewChapter(it)) }
     }
 }
-
-private fun readChapter(json: JSONObject): OverviewChapter = OverviewChapter(
-    title = json.optStringOrDefault("title", ""),
-    timeSec = json.optDoubleOrNull("from")
-        ?: json.optDoubleOrNull("timeSec")
-        ?: json.optDoubleOrNull("timestampSeconds")
-        ?: 0.0,
-    summary = json.optStringOrDefault("summary", ""),
-    toSec = json.optDoubleOrNull("to")
-)
 
 @Immutable
 internal data class OverviewAnalysisModel(
@@ -329,10 +324,7 @@ internal data class ReaderSnapshotModel(
     }
 }
 
-internal val readerJson = Json {
-    ignoreUnknownKeys = true
-    coerceInputValues = true
-}
+internal val readerJson = mobileCoreJson
 
 private fun JsonObject.legacyNumber(key: String): Long? {
     val value = this[key] as? JsonPrimitive ?: return null
@@ -408,107 +400,10 @@ internal data class ConversationSummaryModel(
     }
 }
 
-@Immutable
-internal data class AsrPreviewCue(
-    val from: Double,
-    val to: Double,
-    val content: String
-) {
-    fun toSubtitleCue(): SubtitleCue = SubtitleCue(from = from, to = to, content = content)
+internal typealias AsrPreviewSnapshot = AsrPreviewData
 
-    companion object {
-        fun fromJson(json: JSONObject): AsrPreviewCue = AsrPreviewCue(
-            from = json.optDoubleOrNull("from") ?: 0.0,
-            to = json.optDoubleOrNull("to") ?: 0.0,
-            content = json.optStringOrDefault("content", "")
-        )
-
-        fun listFromJsonArray(array: JSONArray?): List<AsrPreviewCue> {
-            if (array == null) return emptyList()
-            return buildList(array.length()) {
-                for (index in 0 until array.length()) {
-                    array.optJSONObject(index)?.let { add(fromJson(it)) }
-                }
-            }
-        }
-    }
-}
-
-@Immutable
-internal data class AsrPreviewIsland(
-    val startChunkIndex: Int,
-    val endChunkIndex: Int,
-    val startSec: Double,
-    val endSec: Double,
-    val items: List<AsrPreviewCue>,
-    val itemStartOffset: Int = 0,
-    val itemEndOffset: Int = 0
-) {
-    companion object {
-        fun fromJson(json: JSONObject): AsrPreviewIsland {
-            val cues = AsrPreviewCue.listFromJsonArray(json.optJSONArray("items"))
-            return AsrPreviewIsland(
-                startChunkIndex = json.optIntOrDefault("startChunkIndex", 0),
-                endChunkIndex = json.optIntOrDefault("endChunkIndex", 0),
-                startSec = json.optDoubleOrNull("startSec") ?: 0.0,
-                endSec = json.optDoubleOrNull("endSec") ?: 0.0,
-                items = cues,
-                itemStartOffset = json.optIntOrDefault("itemStartOffset", 0),
-                itemEndOffset = json.optIntOrDefault("itemEndOffset", cues.size)
-            )
-        }
-
-        fun listFromJsonArray(array: JSONArray?): List<AsrPreviewIsland> {
-            if (array == null) return emptyList()
-            return buildList(array.length()) {
-                for (index in 0 until array.length()) {
-                    array.optJSONObject(index)?.let { add(fromJson(it)) }
-                }
-            }
-        }
-    }
-}
-
-@Immutable
-internal data class AsrPreviewSnapshot(
-    val islands: List<AsrPreviewIsland> = emptyList(),
-    val coveredDurationSec: Double = 0.0,
-    val completedChunkIndices: List<Int> = emptyList(),
-    val totalChunks: Int? = null
-) {
-    val flattenedCues: List<SubtitleCue>
-        get() = islands
-            .sortedWith(compareBy<AsrPreviewIsland> { it.startSec }.thenBy { it.startChunkIndex })
-            .flatMap { island -> island.items.map(AsrPreviewCue::toSubtitleCue) }
-            .filter { it.content.isNotBlank() }
-
-    companion object {
-        fun fromJson(json: JSONObject?): AsrPreviewSnapshot? {
-            if (json == null) return null
-            val islands = AsrPreviewIsland.listFromJsonArray(json.optJSONArray("islands"))
-            val completedArray = json.optJSONArray("completedChunkIndices")
-            val completed = buildList(completedArray?.length() ?: 0) {
-                if (completedArray != null) {
-                    for (index in 0 until completedArray.length()) {
-                        val value = completedArray.optInt(index, -1)
-                        if (value >= 0) add(value)
-                    }
-                }
-            }
-            val covered = json.optDoubleOrNull("coveredDurationSec") ?: 0.0
-            val total = json.optNullableInt("totalChunks")
-            if (islands.isEmpty() && completed.isEmpty() && covered <= 0.0 && total == null) {
-                return null
-            }
-            return AsrPreviewSnapshot(
-                islands = islands,
-                coveredDurationSec = covered,
-                completedChunkIndices = completed,
-                totalChunks = total
-            )
-        }
-    }
-}
+internal fun parseAsrPreviewSnapshot(json: JSONObject?): AsrPreviewSnapshot? =
+    json?.toKotlinJsonObject()?.let(::decodeAsrPreview)
 
 @Immutable
 internal sealed interface ReaderUiEvent {
@@ -529,7 +424,7 @@ internal sealed interface ReaderUiEvent {
         val message: String,
         val fraction: Double? = null,
         val previewJson: JSONObject? = null,
-        val asrPreview: AsrPreviewSnapshot? = AsrPreviewSnapshot.fromJson(previewJson)
+        val asrPreview: AsrPreviewSnapshot? = parseAsrPreviewSnapshot(previewJson)
     ) : ReaderUiEvent
 
     @Immutable
@@ -639,12 +534,9 @@ internal sealed interface ReaderUiEvent {
                 }
                 "overview-delta" -> OverviewDelta(
                     clipKey = clipKey,
-                    frame = OverviewFrame(
-                        requestId = requestId,
-                        text = payload.optStringOrDefault("text", ""),
-                        reset = payload.optBoolean("reset"),
-                        chapter = payload.optJSONObject("chapter")?.let(::readChapter),
-                        hasConclusion = payload.optBoolean("hasConclusion")
+                    frame = decodeOverviewFrame(
+                        payload = payload.toKotlinJsonObject() ?: return null,
+                        fallbackRequestId = requestId
                     )
                 )
                 "overview-ready" -> {
@@ -655,27 +547,13 @@ internal sealed interface ReaderUiEvent {
                         analysis = OverviewAnalysisModel.fromJson(analysisJson)
                     )
                 }
-                "chat" -> {
-                    val stream = payload.optJSONObject("event") ?: JSONObject()
-                    val args = stream.optJSONObject("args")
-                    ChatStream(
-                        clipKey = clipKey,
-                        frame = ChatFrame(
-                            requestId = requestId,
-                            conversationId = payload.optStringOrDefault("conversationId", ""),
-                            processStartedAtMs = payload.optLong("processStartedAtMs", -1L).takeIf { it >= 0 },
-                            processElapsedMs = payload.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
-                            eventType = stream.optStringOrDefault("type", ""),
-                            data = stream.optStringOrDefault("data", ""),
-                            toolName = stream.optNullableString("name"),
-                            toolQuery = args?.optNullableString("query") ?: stream.optNullableString("query"),
-                            code = stream.optNullableString("code"),
-                            toolId = stream.optNullableString("id"),
-                            toolStatus = stream.optNullableString("status"),
-                            toolSources = readChatSources(stream.optJSONArray("sources"))
-                        )
+                "chat" -> ChatStream(
+                    clipKey = clipKey,
+                    frame = decodeChatFrame(
+                        payload = payload.toKotlinJsonObject() ?: return null,
+                        fallbackRequestId = requestId
                     )
-                }
+                )
                 "cancelled" -> Cancelled(clipKey = clipKey, requestId = requestId)
                 "failed" -> {
                     val error = payload.optStringOrDefault("error", "操作失败，请重试。")

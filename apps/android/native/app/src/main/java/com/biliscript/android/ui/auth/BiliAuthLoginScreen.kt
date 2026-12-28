@@ -55,6 +55,8 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.home.rememberBiliCoverBitmap
 import com.biliscript.android.ui.navigation.findActivity
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.core.QrPollStep
+import com.biliscript.mobile.core.runQrLoginPolling
 import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.mobile.me.BiliLoginPage
 import com.biliscript.mobile.me.ManualCookieDialog
@@ -69,10 +71,8 @@ import com.biliscript.mobile.theme.inputRadius
 import com.biliscript.mobile.theme.multilineInputRadius
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun BiliAuthLoginScreen(
@@ -166,50 +166,48 @@ internal fun BiliAuthLoginScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    suspend fun pollOnce(qrcodeKey: String): Boolean {
-        return when (val poll = authManager.pollQrCode(qrcodeKey)) {
-            QrPollResult.WaitingScan -> true
-            QrPollResult.ScannedAwaitingConfirm -> {
+    val activeQrKey = (qrState as? QrLoginUiState.Ready)?.session?.qrcodeKey
+    LaunchedEffect(activeQrKey, webLoginBusy, manualSubmitting) {
+        val key = activeQrKey ?: return@LaunchedEffect
+        if (webLoginBusy || manualSubmitting) return@LaunchedEffect
+        runQrLoginPolling(
+            wakeSignal = resumePoll,
+            shouldContinue = { accountState !is AuthAccountState.Authenticated },
+            pollOnce = {
+                when (val poll = authManager.pollQrCode(key)) {
+                    QrPollResult.WaitingScan -> QrPollStep.Waiting
+                    QrPollResult.ScannedAwaitingConfirm -> QrPollStep.Scanned
+                    QrPollResult.Expired -> QrPollStep.Expired
+                    is QrPollResult.RiskVerificationRequired ->
+                        QrPollStep.RiskVerification(poll.verifyUrl, poll.message)
+                    is QrPollResult.Authenticated -> QrPollStep.Approved(Unit)
+                    is QrPollResult.Failed -> QrPollStep.TransientFailure(poll.message)
+                }
+            },
+            onScanned = {
                 val current = qrState
-                if (current is QrLoginUiState.Ready && current.session.qrcodeKey == qrcodeKey) {
+                if (current is QrLoginUiState.Ready && current.session.qrcodeKey == key) {
                     qrState = current.copy(scanned = true)
                 }
-                true
-            }
-            QrPollResult.Expired -> {
-                qrState = QrLoginUiState.Expired
-                false
-            }
-            is QrPollResult.RiskVerificationRequired -> {
-                qrState = QrLoginUiState.RiskVerification(poll.verifyUrl, poll.message)
-                false
-            }
-            is QrPollResult.Authenticated -> {
-                if (launchedSession?.qrcodeKey == qrcodeKey &&
+            },
+            onExpired = { qrState = QrLoginUiState.Expired },
+            onRiskVerification = { verifyUrl, message ->
+                qrState = QrLoginUiState.RiskVerification(verifyUrl, message)
+            },
+            onApproved = {
+                if (launchedSession?.qrcodeKey == key &&
                     !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                 ) {
                     context.findActivity()?.finishActivity(BILI_CONFIRM_REQUEST)
                     showLoginReturnNotification(context)
                 }
                 onBack()
-                false
-            }
-            is QrPollResult.Failed -> {
-                actionNotice = poll.message
+            },
+            onTransientFailure = { message ->
+                actionNotice = message
                 actionIsError = true
-                true
             }
-        }
-    }
-
-    val activeQrKey = (qrState as? QrLoginUiState.Ready)?.session?.qrcodeKey
-    LaunchedEffect(activeQrKey, webLoginBusy, manualSubmitting) {
-        val key = activeQrKey ?: return@LaunchedEffect
-        if (webLoginBusy || manualSubmitting) return@LaunchedEffect
-        while (isActive) {
-            withTimeoutOrNull(2500L) { resumePoll.receive() }
-            if (accountState is AuthAccountState.Authenticated || !pollOnce(key)) break
-        }
+        )
     }
 
     BiliAuthLoginContent(

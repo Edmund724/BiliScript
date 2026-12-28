@@ -1,15 +1,29 @@
 package com.biliscript.android.model
 
-import com.biliscript.mobile.chat.ChatReply
+import androidx.compose.runtime.Immutable
 import com.biliscript.mobile.chat.ChatQuoteAttachment
+import com.biliscript.mobile.chat.ChatReply
 import com.biliscript.mobile.chat.ChatSearchSourceItem
 import com.biliscript.mobile.chat.ChatToolStep
-import android.net.Uri
-import androidx.compose.runtime.Immutable
+import com.biliscript.mobile.core.buildChatSearchSource
+import com.biliscript.mobile.core.decodeChatImage
+import com.biliscript.mobile.core.decodeChatQuote
+import com.biliscript.mobile.core.decodeChatSearchSources
+import com.biliscript.mobile.core.decodeChatSearchSourcesFromToolContent
+import com.biliscript.mobile.core.decodeChatTextAttachment
+import com.biliscript.mobile.core.decodeChatToolSteps
+import com.biliscript.mobile.core.decodeSuggestedQuestions
+import com.biliscript.mobile.core.encodeChatImage
+import com.biliscript.mobile.core.encodeChatQuote
+import com.biliscript.mobile.core.encodeChatTextAttachment
+import com.biliscript.mobile.core.encodeChatToolStep
+import com.biliscript.mobile.core.parseJsonElementOrNull
+import com.biliscript.mobile.core.parseJsonObjectOrNull
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import org.json.JSONArray
 import org.json.JSONObject
-import org.json.JSONTokener
 import java.util.UUID
 
 @Serializable
@@ -21,6 +35,12 @@ private data class ChatToolArguments(
     val label get() = query?.ifEmpty { null } ?: url?.ifEmpty { null } ?: heading?.ifEmpty { null }
 }
 
+internal fun JSONObject.toKotlinJsonObject(): JsonObject? = parseJsonObjectOrNull(toString())
+
+internal fun JSONArray.toKotlinJsonArray(): JsonArray? = parseJsonElementOrNull(toString()) as? JsonArray
+
+internal fun JsonObject.toOrgJsonObject(): JSONObject = JSONObject(toString())
+
 private fun JSONObject.extraFields(known: Set<String>): JSONObject? {
     val extra = JSONObject()
     for (key in keys()) if (key !in known) extra.put(key, get(key))
@@ -30,222 +50,31 @@ private fun JSONObject.extraFields(known: Set<String>): JSONObject? {
 internal typealias ChatImageAttachment = com.biliscript.mobile.chat.ChatImageAttachment
 internal typealias ChatTextAttachment = com.biliscript.mobile.chat.ChatTextAttachment
 
-private fun ChatImageAttachment.toJson(): JSONObject = JSONObject().apply {
-    put("id", id)
-    put("name", name)
-    put("mime", mime)
-    put("data", rawBase64())
-    put("sizeBytes", sizeBytes)
-}
+private fun ChatImageAttachment.toJson(): JSONObject = encodeChatImage(this).toOrgJsonObject()
 
-private fun readChatImage(json: JSONObject, fallbackIndex: Int): ChatImageAttachment? {
-    val rawDataUrl = json.optNullableString("dataUrl").orEmpty().trim()
-    val rawData = json.optNullableString("data").orEmpty().trim()
-    val parsedMime: String
-    val resolvedDataUrl: String
-    val rawBase64: String
-    when {
-        rawDataUrl.startsWith("data:", ignoreCase = true) && rawDataUrl.contains(",") -> {
-            val comma = rawDataUrl.indexOf(',')
-            val header = rawDataUrl.substring(5, comma)
-            parsedMime = json.optNullableString("mime")
-                ?: header.substringBefore(';').ifBlank { "image/webp" }
-            rawBase64 = rawDataUrl.substring(comma + 1).trim()
-            resolvedDataUrl = "data:$parsedMime;base64,$rawBase64"
-        }
-        rawData.isNotEmpty() -> {
-            parsedMime = json.optNullableString("mime") ?: "image/webp"
-            rawBase64 = if (rawData.startsWith("data:", ignoreCase = true) && rawData.contains(",")) {
-                rawData.substringAfter(',').trim()
-            } else {
-                rawData
-            }
-            resolvedDataUrl = "data:$parsedMime;base64,$rawBase64"
-        }
-        else -> return null
-    }
-    if (rawBase64.isEmpty()) return null
-    val estimatedBytes = ((rawBase64.length * 3L) / 4L).coerceAtLeast(1L)
-    val sizeBytes = json.optLongFlexible("sizeBytes", json.optLongFlexible("byteLength", estimatedBytes))
-        .coerceAtLeast(1L)
-    val id = json.optNullableString("id") ?: "img_${fallbackIndex}_${rawBase64.hashCode()}"
-    val name = json.optNullableString("name") ?: "图片 ${fallbackIndex + 1}"
-    return ChatImageAttachment(
-        id = id,
-        name = name,
-        mime = parsedMime,
-        dataUrl = resolvedDataUrl,
-        sizeBytes = sizeBytes
-    )
-}
+private fun ChatTextAttachment.toJson(): JSONObject =
+    encodeChatTextAttachment(this, includeSizeBytesAlias = true).toOrgJsonObject()
 
-private fun ChatTextAttachment.toJson(): JSONObject = JSONObject().apply {
-    put("id", id)
-    put("name", name)
-    put("mime", mime)
-    put("byteLength", sizeBytes)
-    put("sizeBytes", sizeBytes)
-    put("content", text)
-}
+internal fun readChatTextAttachment(json: JSONObject, fallbackIndex: Int = 0): ChatTextAttachment? =
+    json.toKotlinJsonObject()?.let { decodeChatTextAttachment(it, fallbackIndex = fallbackIndex) }
 
-internal fun readChatTextAttachment(json: JSONObject, fallbackIndex: Int = 0): ChatTextAttachment? {
-    val name = json.optNullableString("name")?.trim().orEmpty()
-    if (name.isEmpty()) return null
-    val text = when {
-        json.has("content") && !json.isNull("content") -> json.optString("content", "")
-        json.has("text") && !json.isNull("text") -> json.optString("text", "")
-        else -> return null
-    }
-    val mime = json.optNullableString("mime") ?: "text/plain"
-    val fallbackBytes = text.toByteArray(Charsets.UTF_8).size.toLong().coerceAtLeast(1L)
-    val sizeBytes = json.optLongFlexible("byteLength", json.optLongFlexible("sizeBytes", fallbackBytes))
-        .coerceAtLeast(1L)
-    val id = json.optNullableString("id") ?: "txt_${fallbackIndex}_${name.hashCode()}"
-    return ChatTextAttachment(
-        id = id,
-        name = name,
-        mime = mime,
-        sizeBytes = sizeBytes,
-        text = text
-    )
-}
+private fun ChatQuoteAttachment.toJson(): JSONObject =
+    encodeChatQuote(this, defaultAssistantRole = true).toOrgJsonObject()
 
-private inline fun <T : Any> JSONArray?.readAttachments(read: (JSONObject, Int) -> T?): List<T> {
-    val array = this ?: return emptyList()
-    return buildList(array.length()) {
-        for (index in 0 until array.length()) {
-            val json = array.optJSONObject(index) ?: continue
-            read(json, index)?.let(::add)
-        }
-    }
-}
+internal fun JSONObject.suggestedQuestions(): List<String> =
+    toKotlinJsonObject()?.let { decodeSuggestedQuestions(it, distinct = true) }.orEmpty()
 
-private fun ChatQuoteAttachment.toJson(): JSONObject = JSONObject().apply {
-    put("text", text)
-    if (!secondaryText.isNullOrBlank()) put("secondaryText", secondaryText)
-    if (startSec != null) put("startSec", startSec)
-    if (endSec != null) put("endSec", endSec)
-    if (sourceLabel.isNotBlank()) put("sourceLabel", sourceLabel)
-    val wireRole = when (sourceRole) {
-        "user", "assistant" -> sourceRole
-        else -> if (startSec == null) "assistant" else null
-    }
-    if (wireRole != null) put("sourceRole", wireRole)
-}
+internal fun chatSearchSource(title: String, url: String, snippet: String = "", paid: Boolean = false): ChatSearchSourceItem =
+    buildChatSearchSource(title, url, snippet, paid)
 
-private fun readChatQuote(json: JSONObject?): ChatQuoteAttachment? {
-    if (json == null) return null
-    val text = json.optStringOrDefault("text", "").trim()
-    if (text.isEmpty()) return null
-    val startSec = json.optDoubleOrNull("startSec")
-    val endSec = json.optDoubleOrNull("endSec")
-    val secondaryText = json.optNullableString("secondaryText")?.trim()?.takeIf { it.isNotEmpty() }
-    val sourceRole = json.optNullableString("sourceRole")
-    val sourceLabel = json.optNullableString("sourceLabel").orEmpty()
-    return ChatQuoteAttachment(
-        text = text,
-        secondaryText = secondaryText,
-        startSec = startSec,
-        endSec = endSec,
-        sourceLabel = sourceLabel,
-        sourceRole = sourceRole
-    )
-}
+internal fun readChatSources(array: JSONArray?): List<ChatSearchSourceItem> =
+    decodeChatSearchSources(array?.toKotlinJsonArray())
 
-internal fun JSONObject.suggestedQuestions(): List<String> {
-    val items = optJSONArray("questions") ?: return emptyList()
-    return (0 until items.length()).mapNotNull { index ->
-        (items.opt(index) as? String)?.trim()?.takeIf { it.isNotEmpty() }
-    }.distinct()
-}
+private fun ChatToolStep.toJson(): JSONObject =
+    encodeChatToolStep(this, omitFalsePaid = true).toOrgJsonObject()
 
-internal fun chatSearchSource(title: String, url: String, snippet: String = "", paid: Boolean = false): ChatSearchSourceItem {
-    val host = runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("")
-    return ChatSearchSourceItem(title, url, snippet, paid, host.removePrefix("www.").ifBlank { url })
-}
-
-private fun ChatSearchSourceItem.toJson(): JSONObject = JSONObject().apply {
-    put("title", title)
-    put("url", url)
-    put("snippet", snippet)
-    if (paid) put("paid", true)
-}
-
-private fun readChatSource(json: JSONObject): ChatSearchSourceItem? {
-    val url = json.optStringOrDefault("url", "").trim()
-    val title = json.optStringOrDefault("title", "").trim()
-    val snippet = json.optStringOrDefault("snippet", "").trim()
-    if (url.isEmpty() && title.isEmpty()) return null
-    return chatSearchSource(
-        title = title.ifBlank { url },
-        url = url,
-        snippet = snippet,
-        paid = json.optBooleanOrDefault("paid", false)
-    )
-}
-
-internal fun readChatSources(array: JSONArray?): List<ChatSearchSourceItem> {
-    if (array == null) return emptyList()
-    return buildList(array.length()) {
-        for (index in 0 until array.length()) {
-            array.optJSONObject(index)?.let { readChatSource(it)?.let(::add) }
-        }
-    }
-}
-
-private fun sourcesFromToolContent(content: String): List<ChatSearchSourceItem> {
-    val trimmed = content.trim()
-    if (trimmed.isEmpty()) return emptyList()
-    val value = runCatching { JSONTokener(trimmed).nextValue() }.getOrNull()
-    if (value is JSONArray) return readChatSources(value)
-    if (value !is JSONObject) return emptyList()
-    val sources = readChatSources(value.optJSONArray("sources"))
-    if (sources.isNotEmpty()) return sources
-    val url = value.optNullableString("url")?.takeIf { it.isNotBlank() } ?: return emptyList()
-    return listOf(
-        chatSearchSource(
-            title = value.optNullableString("title") ?: url,
-            url = url,
-            snippet = value.optStringOrDefault("snippet", ""),
-            paid = value.optBooleanOrDefault("paid", false)
-        )
-    )
-}
-
-private fun ChatToolStep.toJson(): JSONObject = JSONObject().apply {
-    put("id", id)
-    put("name", name)
-    if (!query.isNullOrBlank()) put("query", query)
-    put("status", status)
-    if (sources.isNotEmpty()) {
-        put("sources", JSONArray().apply { sources.forEach { put(it.toJson()) } })
-    }
-}
-
-private fun readToolStep(json: JSONObject, fallbackIndex: Int = 0): ChatToolStep {
-    val name = json.optStringOrDefault("name", "web_search")
-    val id = json.optNullableString("id") ?: "tool_${fallbackIndex}_${name}"
-    val query = json.optNullableString("query")
-        ?: json.optJSONObject("args")?.optNullableString("query")
-    val status = json.optStringOrDefault("status", "done")
-    val sources = readChatSources(json.optJSONArray("sources"))
-    return ChatToolStep(
-        id = id,
-        name = name,
-        query = query,
-        status = status,
-        sources = sources
-    )
-}
-
-internal fun readToolSteps(array: JSONArray?): List<ChatToolStep> {
-    if (array == null) return emptyList()
-    return buildList(array.length()) {
-        for (index in 0 until array.length()) {
-            array.optJSONObject(index)?.let { add(readToolStep(it, fallbackIndex = index)) }
-        }
-    }
-}
+internal fun readToolSteps(array: JSONArray?): List<ChatToolStep> =
+    decodeChatToolSteps(array?.toKotlinJsonArray())
 
 @Immutable
 internal data class ChatMessageRecord(
@@ -321,17 +150,24 @@ internal data class ChatMessageRecord(
             val role = json.optStringOrDefault("role", "assistant")
             val content = json.optStringOrDefault("content", "")
             val id = json.optNullableString("id") ?: "msg_${index}_${role}_${content.hashCode()}"
+            val obj = json.toKotlinJsonObject()
+            val images = (obj?.get("images") as? JsonArray).orEmpty().mapIndexedNotNull { i, item ->
+                (item as? JsonObject)?.let { decodeChatImage(it, fallbackIndex = i) }
+            }
+            val attachments = (obj?.get("attachments") as? JsonArray).orEmpty().mapIndexedNotNull { i, item ->
+                (item as? JsonObject)?.let { decodeChatTextAttachment(it, fallbackIndex = i) }
+            }
             return ChatMessageRecord(
                 id = id,
                 role = role,
                 content = content,
                 userInput = json.optNullableString("userInput"),
                 thinking = json.optNullableString("thinking"),
-                toolSteps = readToolSteps(json.optJSONArray("toolSteps")),
-                images = json.optJSONArray("images").readAttachments(::readChatImage),
-                attachments = json.optJSONArray("attachments").readAttachments(::readChatTextAttachment),
-                questions = json.suggestedQuestions(),
-                quote = readChatQuote(json.optJSONObject("quote")),
+                toolSteps = decodeChatToolSteps(obj?.get("toolSteps")),
+                images = images,
+                attachments = attachments,
+                questions = obj?.let { decodeSuggestedQuestions(it, distinct = true) }.orEmpty(),
+                quote = decodeChatQuote(obj?.get("quote")),
                 processElapsedMs = json.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
                 stopped = json.optBooleanOrDefault("stopped", false),
                 rawExtraJson = json.extraFields(KNOWN_KEYS)
@@ -382,7 +218,7 @@ internal data class ChatMessageRecord(
                     }
                     "tool" -> {
                         val callId = msg.rawExtraJson?.optNullableString("tool_call_id").orEmpty()
-                        val sources = sourcesFromToolContent(msg.content)
+                        val sources = decodeChatSearchSourcesFromToolContent(msg.content)
                         val targetIdx = if (callId.isNotEmpty()) {
                             pendingStepIndexByCallId[callId]
                         } else {

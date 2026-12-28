@@ -1,12 +1,12 @@
 package com.biliscript.reader
 
 import androidx.compose.runtime.*
+import com.biliscript.mobile.core.QrPollStep
+import com.biliscript.mobile.core.runQrLoginPolling
 import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.mobile.me.QrGenerateResult
 import com.biliscript.mobile.me.QrLoginUiState
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 @Composable
 internal fun rememberAppleLoginQr(
@@ -24,26 +24,28 @@ internal fun rememberAppleLoginQr(
                 is QrLoginUiState.Ready -> status
                 else -> return@LaunchedEffect
             }
-            while (isActive) {
-                delay(2500)
-                when (val result = poll(ready.session)) {
-                    BiliScanResult.Waiting -> Unit
-                    BiliScanResult.Scanned -> qr = ready.copy(scanned = true)
-                    BiliScanResult.Expired -> {
-                        qr = QrLoginUiState.Expired
-                        break
+            runQrLoginPolling(
+                pollOnce = {
+                    when (val result = poll(ready.session)) {
+                        BiliScanResult.Waiting -> QrPollStep.Waiting
+                        BiliScanResult.Scanned -> QrPollStep.Scanned
+                        BiliScanResult.Expired -> QrPollStep.Expired
+                        BiliScanResult.Verification -> QrPollStep.RiskVerification(
+                            null, "请通过 B 站官方网页登录完成安全验证。"
+                        )
+                        is BiliScanResult.Approved -> QrPollStep.Approved(result.credentials)
                     }
-                    BiliScanResult.Verification -> {
-                        qr = QrLoginUiState.RiskVerification(null, "请通过 B 站官方网页登录完成安全验证。")
-                        break
-                    }
-                    is BiliScanResult.Approved -> {
-                        val issue = login(result.credentials)
-                        if (issue == null) onBack() else qr = QrLoginUiState.Error(issue)
-                        break
-                    }
+                },
+                onScanned = { qr = ready.copy(scanned = true) },
+                onExpired = { qr = QrLoginUiState.Expired },
+                onRiskVerification = { verifyUrl, message ->
+                    qr = QrLoginUiState.RiskVerification(verifyUrl, message)
+                },
+                onApproved = { credentials ->
+                    val issue = login(credentials)
+                    if (issue == null) onBack() else qr = QrLoginUiState.Error(issue)
                 }
-            }
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

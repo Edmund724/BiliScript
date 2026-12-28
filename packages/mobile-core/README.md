@@ -9,7 +9,7 @@
 | `src/core-worker/`、`src/settings-contract.ts` | 无 DOM QuickJS 核心 worker 源码、宿主契约与设置命令类型（`tsconfig.worker.json` 继承 `packages/core/tsconfig.json`） | Android、iOS |
 | `src/rich-media/` | 块级局部富媒体渲染沙箱（Mermaid 与清洗后的 SVG，`tsconfig.rich-media.json` 继承 `packages/reader/tsconfig.json`） | Android、iOS |
 | `scripts/build-core-worker.mjs`、`build-rich-media.mjs`、`check-rich-media.mjs` | 共享 worker 与富媒体沙箱打包函数及最小白名单/CSP 静态守卫 | `apps/android/scripts/*`、`apps/ios/prepare.mjs` |
-| `src/commonMain/kotlin/com/biliscript/mobile/core/` | 双端共用的纯 Kotlin 协议、策略、解析与工具（B 站登录与会话风控策略、官方片单路由、设置搜索索引严格解析、Sambert WebSocket 状态机、原生微件 JSON 编解码、播放时间戳链接、服务商 HTTPS 地址与腾讯云凭据编解码、UTF-8 流式尾字节计数） | Android、iOS（各自 Gradle `sourceSets` 引入） |
+| `src/commonMain/kotlin/com/biliscript/mobile/core/` | 双端共用的纯 Kotlin 协议、策略、解析与状态机（B 站登录与会话风控策略、二维码登录轮询状态机、官方片单路由、设置搜索索引严格解析、Sambert WebSocket 状态机、语音合成设置 JSON 映射、模型菜单选择与空态策略、Worker 事件帧与聊天附件编解码、ASR 流式预览解析与单调进度防回退、原生微件 JSON 编解码、播放时间戳链接、服务商 HTTPS 地址与腾讯云凭据编解码、UTF-8 流式尾字节计数） | Android、iOS（各自 Gradle `sourceSets` 引入） |
 
 ## 隔离与守卫
 

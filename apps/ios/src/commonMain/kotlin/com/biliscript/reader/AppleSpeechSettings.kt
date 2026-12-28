@@ -2,41 +2,17 @@ package com.biliscript.reader
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalUriHandler
+import com.biliscript.mobile.core.decodeSpeechEditorOptions
+import com.biliscript.mobile.core.decodeSpeechForm
+import com.biliscript.mobile.core.decodeSpeechSettings
+import com.biliscript.mobile.core.encodeSpeechProviderDraftEdit
 import com.biliscript.mobile.settings.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
-private fun JsonObject.label(voice: String) =
-    this["voiceLabels"]?.jsonObject?.get(voice)?.jsonPrimitive?.content ?: voice
-
-private fun JsonObject.speechProvider(preset: JsonObject): SpeechProvider {
-    val base = string("baseUrl")
-    val kind = string("kind")
-    return SpeechProvider(
-        id = string("id"), kind = kind, name = string("name"),
-        address = when (kind) {
-            "sambert" -> base.ifEmpty { "dashscope.aliyuncs.com" }
-            "azure" -> base
-            else -> base.substringAfter("://").substringBefore('/')
-        },
-        voice = preset.label(string("voice")), quota = preset.string("quota"),
-        hasKey = getValue("hasKey").jsonPrimitive.boolean,
-        uploadNotice = "每次云端朗读（包括自动朗读）前都会请你确认。确认后文字会发送给所选平台，可能产生费用。"
-    )
-}
-
-private fun JsonObject.editor(preset: JsonObject): SpeechEditorOptions = SpeechEditorOptions(
-    id = this["id"]?.jsonPrimitive?.content.orEmpty(),
-    kind = string("kind"),
-    quota = preset.string("quota"),
-    voices = preset.getValue("voices").jsonArray.map {
-        val voice = it.jsonPrimitive.content
-        SettingsOption(voice, preset.label(voice))
-    },
-    keyUrl = preset.string("keyUrl"),
-    savedBaseUrl = string("baseUrl").takeIf { this["hasKey"]?.jsonPrimitive?.boolean == true }
-)
+private const val APPLE_SPEECH_UPLOAD_NOTICE =
+    "每次云端朗读（包括自动朗读）前都会请你确认。确认后文字会发送给所选平台，可能产生费用。"
 
 @Composable
 internal fun AppleSpeechPreferences(
@@ -82,49 +58,34 @@ internal fun AppleSpeechPreferences(
         if (error.isNotBlank()) SpeechSettingsError(error, onRetry = { update() })
         return
     }
-    val rows = remember(data) { data.getValue("providers").jsonArray.map { it.jsonObject } }
-    val presets = remember(data) { data.getValue("presets").jsonArray.associate { it.jsonObject.string("kind") to it.jsonObject } }
-    fun preset(row: JsonObject) = presets.getValue(row.string("kind"))
+    val snapshot = remember(data) { decodeSpeechSettings(data, uploadNotice = APPLE_SPEECH_UPLOAD_NOTICE) }
 
     SpeechPreferences(
-        rows = remember(data) { rows.map { it.speechProvider(preset(it)) } },
-        presets = remember(data) {
-            presets.values.map { SpeechPreset(it.string("kind"), it.string("name"), it.string("quota")) }
-        },
-        active = data.string("activeId"),
-        rate = data.getValue("rate").jsonPrimitive.double,
-        volume = data.getValue("volume").jsonPrimitive.double,
+        rows = snapshot.providers,
+        presets = snapshot.presets,
+        active = snapshot.activeId,
+        rate = snapshot.rate,
+        volume = snapshot.volume,
         playing = player.active == "preview",
         busy = busy,
         error = if (editing == null) error else "",
         onRetry = { update() },
-        onAdd = { edit(presets.getValue(it)) },
-        onEdit = { edit(rows[it]) },
+        onAdd = { edit(snapshot.presetsByKind.getValue(it)) },
+        onEdit = { edit(snapshot.providerRows[it]) },
         onDelete = { update(buildJsonObject { put("remove", it) }) },
         onProviderChange = { update(buildJsonObject { put("activeId", it) }) },
         onRateChange = { update(buildJsonObject { put("rate", it) }) },
         onVolumeChange = { update(buildJsonObject { put("volume", it) }) },
         onTogglePreview = { player.toggle("preview", SPEECH_PREVIEW_TEXT) }
     ) {
-        systemVoice(data.string("voice")) { update(buildJsonObject { put("voice", it) }) }
+        systemVoice(snapshot.systemVoice) { update(buildJsonObject { put("voice", it) }) }
     }
 
     editing?.let { row ->
         val uri = LocalUriHandler.current
-        val options = remember(row) { row.editor(preset(row)) }
-        val initial = remember(row) {
-            SpeechForm(row.string("name"), row.string("baseUrl"), row.string("model"), row.string("voice"))
-        }
-        fun draft(form: SpeechForm) = buildJsonObject {
-            putJsonObject("provider") {
-                put("id", options.id)
-                put("kind", options.kind)
-                put("name", form.name)
-                put("baseUrl", form.baseUrl)
-                put("model", form.model)
-                put("voice", form.voice)
-            }
-        }
+        val options = remember(row, snapshot) { decodeSpeechEditorOptions(row, snapshot.presetFor(row)) }
+        val initial = remember(row) { decodeSpeechForm(row) }
+        fun draft(form: SpeechForm) = encodeSpeechProviderDraftEdit(options.id, options.kind, form)
         SpeechPlatformEditor(
             options = options, initial = initial, busy = busy, error = error,
             previewing = player.active == "draft", previewError = previewError,

@@ -24,17 +24,20 @@ import com.biliscript.android.SpeechFailure
 import com.biliscript.android.ui.chat.ChatSpeech
 import com.biliscript.android.ui.chat.playAudio
 import com.biliscript.android.ui.chat.rememberChatSpeech
+import com.biliscript.mobile.core.decodeSpeechEditorOptions
+import com.biliscript.mobile.core.decodeSpeechForm
+import com.biliscript.mobile.core.decodeSpeechSettings
+import com.biliscript.mobile.core.encodeSpeechPreviewProvider
+import com.biliscript.mobile.core.encodeSpeechProviderDraftEdit
+import com.biliscript.mobile.core.optRawString
+import com.biliscript.mobile.core.parseJsonObjectOrNull
+import com.biliscript.mobile.settings.SPEECH_PREVIEW_TEXT
 import com.biliscript.mobile.settings.SettingsOption
-import com.biliscript.mobile.settings.SpeechEditorOptions
 import com.biliscript.mobile.settings.SpeechForm
 import com.biliscript.mobile.settings.SpeechPlatformEditor
 import com.biliscript.mobile.settings.SpeechPreferences
-import com.biliscript.mobile.settings.SpeechPreset
-import com.biliscript.mobile.settings.SpeechProvider
-import com.biliscript.mobile.settings.SPEECH_PREVIEW_TEXT
 import com.biliscript.mobile.settings.SpeechSettingsError
 import com.biliscript.mobile.settings.SystemVoicePicker
-import java.net.URI
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -42,22 +45,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.json.JSONArray
 import org.json.JSONObject
-
-private fun JSONArray.rows() = List(length()) { getJSONObject(it) }
-
-private fun ttsAddress(row: JSONObject, preset: JSONObject): String {
-    val kind = row.optString("kind")
-    val baseUrl = row.optString("baseUrl").trim()
-    if (kind == "azure") return baseUrl
-    if (kind == "sambert") return baseUrl.ifBlank { "dashscope.aliyuncs.com" }
-    val raw = baseUrl.ifBlank { preset.optString("baseUrl") }
-    return runCatching { URI(raw).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: raw
-}
-
-private fun ttsVoiceLabel(preset: JSONObject, voice: String): String =
-    preset.optJSONObject("voiceLabels")?.optString(voice)?.takeIf { it.isNotBlank() } ?: voice
 
 private val Voice.isChinese: Boolean
     get() = when (locale.language) {
@@ -155,20 +147,21 @@ private fun SystemVoices(selected: String, onSelect: (String) -> Unit) {
 @Composable
 internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
-    var state by remember(host) { mutableStateOf<JSONObject?>(null) }
+    var state by remember(host) { mutableStateOf<JsonObject?>(null) }
     var error by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf<JSONObject?>(null) }
+    var editing by remember { mutableStateOf<JsonObject?>(null) }
     var busy by remember { mutableStateOf(false) }
     val speech = rememberChatSpeech(host, host = host)
-    fun update(edit: JSONObject) {
+    fun update(edit: JsonObject = buildJsonObject {}) {
         if (busy) return
         busy = true
         error = ""
-        if (edit.length() > 0) ChatSpeech.stopActive()
+        if (edit.isNotEmpty()) ChatSpeech.stopActive()
         scope.launch {
             try {
-                val response = JSONObject(host.dispatch("speechSettings", JSONArray().put(edit)))
-                error = response.optString("error")
+                val raw = host.dispatch("speechSettings", JSONArray().put(JSONObject(edit.toString())))
+                val response = parseJsonObjectOrNull(raw) ?: error("语音设置响应无效")
+                error = response.optRawString("error").orEmpty()
                 if (error.isEmpty()) {
                     state = response
                     editing = null
@@ -182,61 +175,43 @@ internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier
             }
         }
     }
-    LaunchedEffect(host) { update(JSONObject()) }
+    LaunchedEffect(host) { update() }
     val data = state
     if (data == null) {
         if (error.isNotBlank()) {
-            SpeechSettingsError(error, onRetry = { update(JSONObject()) }, modifier = modifier)
+            SpeechSettingsError(error, onRetry = { update() }, modifier = modifier)
         }
         return
     }
-    val rows = data.getJSONArray("providers").rows()
-    val presets = data.getJSONArray("presets").rows()
-    fun preset(row: JSONObject) = presets.first { it.getString("kind") == row.getString("kind") }
-    val providers = remember(data) {
-        rows.map { row ->
-            val source = preset(row)
-            SpeechProvider(
-                id = row.getString("id"),
-                kind = row.getString("kind"),
-                name = row.getString("name"),
-                address = ttsAddress(row, source),
-                voice = ttsVoiceLabel(source, row.getString("voice")),
-                quota = source.getString("quota"),
-                hasKey = row.optBoolean("hasKey")
-            )
-        }
-    }
+    val snapshot = remember(data) { decodeSpeechSettings(data) }
     SpeechPreferences(
-        rows = providers,
-        presets = remember(data) {
-            presets.map { SpeechPreset(it.getString("kind"), it.getString("name"), it.getString("quota")) }
-        },
-        active = data.getString("activeId"),
-        rate = data.getDouble("rate"),
-        volume = data.getDouble("volume"),
+        rows = snapshot.providers,
+        presets = snapshot.presets,
+        active = snapshot.activeId,
+        rate = snapshot.rate,
+        volume = snapshot.volume,
         playing = speech.activeMessageId != null,
         busy = busy,
         error = if (editing == null) error else "",
-        onRetry = { update(JSONObject()) },
-        onAdd = { kind -> editing = presets.first { it.getString("kind") == kind } },
-        onEdit = { index -> editing = rows[index] },
-        onDelete = { update(JSONObject().put("remove", it)) },
-        onProviderChange = { update(JSONObject().put("activeId", it)) },
-        onRateChange = { update(JSONObject().put("rate", it)) },
-        onVolumeChange = { update(JSONObject().put("volume", it)) },
+        onRetry = { update() },
+        onAdd = { kind -> editing = snapshot.presetsByKind.getValue(kind) },
+        onEdit = { index -> editing = snapshot.providerRows[index] },
+        onDelete = { update(buildJsonObject { put("remove", it) }) },
+        onProviderChange = { update(buildJsonObject { put("activeId", it) }) },
+        onRateChange = { update(buildJsonObject { put("rate", it) }) },
+        onVolumeChange = { update(buildJsonObject { put("volume", it) }) },
         onTogglePreview = { speech.toggle("preview", SPEECH_PREVIEW_TEXT) },
         modifier = modifier
     ) {
-        SystemVoices(data.getString("voice")) { update(JSONObject().put("voice", it)) }
+        SystemVoices(snapshot.systemVoice) { update(buildJsonObject { put("voice", it) }) }
     }
     editing?.let { row ->
         SpeechEditor(
             host = host,
             row = row,
-            preset = preset(row),
-            rate = data.getDouble("rate"),
-            volume = data.getDouble("volume"),
+            preset = snapshot.presetFor(row),
+            rate = snapshot.rate,
+            volume = snapshot.volume,
             busy = busy,
             error = error,
             save = ::update,
@@ -251,27 +226,19 @@ internal fun SpeechSettingsPanel(host: ReaderHost, modifier: Modifier = Modifier
 @Composable
 private fun SpeechEditor(
     host: ReaderHost,
-    row: JSONObject,
-    preset: JSONObject,
+    row: JsonObject,
+    preset: JsonObject,
     rate: Double,
     volume: Double,
     busy: Boolean,
     error: String,
-    save: (JSONObject) -> Unit,
+    save: (JsonObject) -> Unit,
     close: () -> Unit
 ) {
-    val id = row.optString("id")
-    val kind = row.getString("kind")
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    val initial = remember(row) {
-        SpeechForm(
-            name = row.getString("name"),
-            baseUrl = row.getString("baseUrl"),
-            model = row.getString("model"),
-            voice = row.getString("voice")
-        )
-    }
+    val options = remember(row, preset) { decodeSpeechEditorOptions(row, preset) }
+    val initial = remember(row) { decodeSpeechForm(row) }
     var previewing by remember { mutableStateOf(false) }
     var previewError by remember { mutableStateOf("") }
     var previewJob by remember { mutableStateOf<Job?>(null) }
@@ -285,21 +252,9 @@ private fun SpeechEditor(
         previewError = ""
     }
 
-    fun provider(form: SpeechForm): JSONObject = with(form) {
-        JSONObject()
-            .put("id", id)
-            .put("kind", kind)
-            .put("name", name)
-            .put("baseUrl", baseUrl)
-            .put("model", model)
-            .put("voice", voice)
-    }
-
     fun preview(form: SpeechForm, key: String) {
         if (previewJob?.isActive == true) return
-        val draft = provider(form)
-        if (kind == "gemini" || kind == "mimo") draft.put("baseUrl", preset.optString("baseUrl"))
-        if (kind != "openai") draft.put("model", preset.optString("model"))
+        val draft = encodeSpeechPreviewProvider(options.id, options.kind, form, preset)
         previewError = ""
         ChatSpeech.stopActive()
         previewGeneration += 1
@@ -307,7 +262,7 @@ private fun SpeechEditor(
         previewing = true
         previewJob = scope.launch {
             try {
-                val bytes = host.previewSpeechDraft(draft, key, SPEECH_PREVIEW_TEXT)
+                val bytes = host.previewSpeechDraft(JSONObject(draft.toString()), key, SPEECH_PREVIEW_TEXT)
                 playAudio(bytes, rate.toFloat(), volume.toFloat())
             } catch (e: CancellationException) {
                 throw e
@@ -326,22 +281,6 @@ private fun SpeechEditor(
         }
     }
 
-    val options = remember(row, preset) {
-        val voices = if (kind == "openai") emptyList() else {
-            val values = preset.getJSONArray("voices")
-            List(values.length()) { i ->
-                values.getString(i).let { SettingsOption(it, ttsVoiceLabel(preset, it)) }
-            }
-        }
-        SpeechEditorOptions(
-            id = id,
-            kind = kind,
-            quota = preset.getString("quota"),
-            voices = voices,
-            savedBaseUrl = row.getString("baseUrl").takeIf { row.optBoolean("hasKey") },
-            keyUrl = preset.getString("keyUrl")
-        )
-    }
     SpeechPlatformEditor(
         options = options,
         initial = initial,
@@ -353,9 +292,9 @@ private fun SpeechEditor(
         onPreview = ::preview,
         onStopPreview = ::stopPreview,
         onSave = { form, key ->
-            save(JSONObject().put("provider", provider(form)).put("apiKey", key))
+            save(encodeSpeechProviderDraftEdit(options.id, options.kind, form, apiKey = key))
         },
-        onDelete = { save(JSONObject().put("remove", id)) },
+        onDelete = { save(buildJsonObject { put("remove", options.id) }) },
         onClose = close
     )
 }
