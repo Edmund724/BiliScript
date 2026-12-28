@@ -5,6 +5,7 @@ package com.biliscript.reader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -18,6 +19,7 @@ import com.biliscript.mobile.chat.LocalStreamBoundaries
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.LocalCopyText
 import com.biliscript.mobile.theme.LocalReadingFont
+import com.biliscript.mobile.theme.MobileTheme
 import com.biliscript.mobile.widgets.AnkiAction
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -229,7 +231,12 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     })
                 }
             }
-            SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) { AppleSpeechDialogs() }
+            // 朗读授权位于所有页面上方，只提供主题，不能覆盖下面的窗口画布。
+            BoxWithConstraints {
+                MobileTheme(appearance.mode, appearance.palette, maxWidth, appearance.scale.percent) {
+                    AppleSpeechDialogs()
+                }
+            }
             // 拦截分享面板关闭时透传到阅读器的点击。
             if (sharing) {
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.15f))

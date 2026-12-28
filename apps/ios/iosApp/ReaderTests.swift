@@ -43,12 +43,29 @@ final class ReaderTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "answer-1").firstMatch.exists)
     }
 
+    private func hasVisibleContent(_ image: CGImage) -> Bool {
+        // 只看中间一半宽度，排除横屏黑边、系统状态栏和底部手势条。
+        var pixels = [UInt8](repeating: 0, count: 96 * 128)
+        let rendered = pixels.withUnsafeMutableBytes { data -> Bool in
+            guard let context = CGContext(
+                data: data.baseAddress, width: 96, height: 128, bitsPerComponent: 8, bytesPerRow: 96,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: -48, y: -24, width: 192, height: 176))
+            return true
+        }
+        return rendered && pixels.min() != pixels.max()
+    }
+
     @MainActor
-    private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+    private func capture(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let screenshot = app.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        XCTAssertTrue(screenshot.image.cgImage.map(hasVisibleContent) == true,
+                      "截图「\(name)」主体为空，请检查窗口是否被遮挡。", file: file, line: line)
     }
 
     private func writeAudioFixture(to url: URL) throws {
