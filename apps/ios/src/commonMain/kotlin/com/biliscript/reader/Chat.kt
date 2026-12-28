@@ -14,6 +14,8 @@ import kotlinx.coroutines.channels.Channel
 
 internal fun Reader.modelAction(onModels: (() -> Unit)?, busy: Boolean): (@Composable () -> Unit)? {
     if (sample || onModels == null) return null
+    val model = (this as? CoreReader)?.activeChatModel
+    if (this is CoreReader && model != null) return { AppleChatModelMenu(this, model, busy, onModels) }
     val label = modelName ?: return null
     return { ChatModelSelector(label = label, busy = busy, onClick = onModels) }
 }

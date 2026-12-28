@@ -22,6 +22,7 @@ internal data class ReaderFile(val name: String, val text: String)
 internal interface ReaderSource {
     val link: String?
     val model: ChatModel?
+    fun permits(previous: ChatModel) = previous.matches(model)
     val idle: Boolean
     fun loadSource(): String
     fun bind(js: QuickJs, generationModel: () -> ChatModel)
@@ -44,7 +45,8 @@ internal class CoreReader(
     private val generalArchive: GeneralChatArchive? = null
 ) : Reader {
     override val sample get() = source is Replay
-    override val modelName get() = source.model?.name
+    internal val activeChatModel get() = source.model
+    override val modelName get() = activeChatModel?.name
     override val translationProfile get() = source.model?.translationProfile
     override val costPrompt = MutableStateFlow<CostPrompt?>(null)
     private val mutex = Mutex()
@@ -126,7 +128,7 @@ internal class CoreReader(
         source.bind(js) {
             // 长任务每次请求都校验原配置，避免切换模型后用另一个账户续费。
             val original = checkNotNull(active.value).model
-            check(original.matches(source.model))
+            check(source.permits(original))
             original
         }
         js.installText()
@@ -520,6 +522,7 @@ internal class CoreReader(
                     request++
                     val inputData = buildJsonObject {
                         put("enableCostGuard", model.enableCostGuard)
+                        model.thinkingLevel?.let { put("thinkingLevel", it) }
                         put("provider", model.workerProvider())
                         put("requestId", "ask-" + request)
                         track?.let { put("track", it.code) }
@@ -540,12 +543,13 @@ internal class CoreReader(
                         } : {
                             kind:"chat", requestId:input.requestId, clipKey,
                             conversationId:general ? input.conversationId : conversations.get(input.track),
-                            displayedOverview:input.overview,
+                            displayedOverview:input.overview, thinkingLevel:input.thinkingLevel,
                             messages:input.messages
                         };
                         const config = {
                             provider:input.provider,
-                            settings:{enableCostGuard:input.enableCostGuard,summaryIncludeDanmaku:false,summaryIncludeComments:false,
+                            settings:{enableCostGuard:input.enableCostGuard,chatThinkingLevel:input.thinkingLevel,
+                                summaryIncludeDanmaku:false,summaryIncludeComments:false,
                                 autoGenerateQuestions:input.kind === "overview"}, searchProviders:[]
                         };
                         let stopped = false;
@@ -648,7 +652,7 @@ internal class CoreReader(
                             __aiComplete();
                         }
                     """)
-                    if (result == "stopped" || generation.stop.await() || !model.matches(source.model)) {
+                    if (result == "stopped" || generation.stop.await() || !source.permits(model)) {
                         return@withContext null
                     }
                     val translated = Json.parseToJsonElement(result).cues()
@@ -666,6 +670,11 @@ internal class CoreReader(
             output = null
             active.value = null
         }
+    }
+
+    fun stopIfRevoked() {
+        val generation = active.value ?: return
+        if (!source.permits(generation.model)) generation.stop.complete(true)
     }
 
     override fun stop() { active.value?.stop?.complete(true) }

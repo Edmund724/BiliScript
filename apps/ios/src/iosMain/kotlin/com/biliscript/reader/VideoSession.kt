@@ -86,10 +86,10 @@ internal class VideoSession(
         page = ReaderSessionState(clip, reading, scope, if (reading != null) drafts else null)
     }
 
-    fun configure(model: ChatModel?) {
-        if (source !is PublicVideo || source.model === model || model?.matches(source.model) == true) return
-        if (source.transcription == null) reader.stop()
-        source.model = model
+    fun configure(models: SavedModels?) {
+        if (source !is PublicVideo) return
+        source.configure(models)
+        if (source.transcription == null) reader.stopIfRevoked()
     }
 
     fun close() {
@@ -138,7 +138,7 @@ internal class VideoFlow(
 
     fun refreshModel() {
         val current = session?.takeUnless { it.reader.sample } ?: return
-        current.configure(entry.models(false).readModels()?.current)
+        current.configure(entry.models(false).readModels())
         val snapshot = (current.source as? PublicVideo)?.transcription?.snapshot ?: return
         if (!snapshot.matches(entry.recognitionSnapshot())) current.reader.stop()
     }
@@ -239,7 +239,7 @@ internal class VideoFlow(
             }
             currentCoroutineContext().ensureActive()
             if (session !== previous || !reading) return
-            next.configure(entry.models(false).readModels()?.current)
+            next.configure(entry.models(false).readModels())
             if (target != null) next.enter(target, archive, track = null)
             session = next
             previous.close()

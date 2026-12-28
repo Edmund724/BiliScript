@@ -59,10 +59,13 @@ private fun PublishBeforeDeactivation(publish: () -> Unit) {
 }
 
 @Composable
-internal fun AppleWindow(entry: VideoEntry, mainApp: Boolean, content: @Composable BoxScope.() -> Unit) {
+internal fun AppleWindow(
+    entry: VideoEntry, mainApp: Boolean, choices: AppleChatChoices, content: @Composable BoxScope.() -> Unit
+) {
     val host = LocalUIViewController.current
     val picker = remember(host, mainApp) { if (mainApp) AppleAttachmentPicker(host) else null }
     CompositionLocalProvider(
+        LocalAppleChatChoices provides choices,
         LocalAttachmentPicker provides picker,
         LocalDictation provides if (!mainApp) null else { chat, speech -> entry.rememberDictation(chat, speech) },
         LocalVisualPreferences provides rememberAppleVisualPreferences(),

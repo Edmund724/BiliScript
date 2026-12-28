@@ -136,7 +136,8 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
             onDispose { notifications.removeObserver(observer) }
         }
-        AppleWindow(entry, mainApp = archive != null) {
+        val choices = remember(entry, flow, general) { AppleChatChoices(entry.models(false), ::refreshModels) }
+        AppleWindow(entry, mainApp = archive != null, choices) {
             val session = flow.session
             val page = session?.page
             val readerState = key(session) { rememberSaveableStateHolder() }
@@ -203,11 +204,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         modelPurpose = null
                         revision++
                         when (purpose) {
-                            ModelPurpose.CHAT -> {
-                                session?.configure(service)
-                                activeChat()?.configure(service)
-                            }
-                            ModelPurpose.SPEECH -> refreshModels()
+                            ModelPurpose.CHAT, ModelPurpose.SPEECH -> refreshModels()
                             ModelPurpose.TRANSCRIBE -> if (service != null) flow.transcribe(service)
                         }
                     }, onClose = {
