@@ -1,6 +1,6 @@
 # 打标签并发布 GitHub Release
 
-仅在获显式批准后，将批准后的发行说明写入仓库外临时文件 `<github-notes-file>`，先创建 Release 页面再逐个上传归档（避免单文件超时导致整次创建回滚）：
+仅在获显式批准后，将批准后的发行说明写入仓库外临时文件 `<github-notes-file>`，先创建 Release 页面再逐个上传归档（避免单文件超时导致整次创建回滚）。Windows 终端默认未配置代理环境变量时，按[上传异常排查](upload.md#windows-会话级临时代理不改系统环境变量)先在当前命令会话内注入 `HTTP_PROXY` / `HTTPS_PROXY`：
 
 ```powershell
 git tag -a "v<version>" -m "<Release Title>"

@@ -1,6 +1,6 @@
 # 发布 CNB Android Release
 
-仅在包含 Android APK 且维护者已显式批准 CNB 发行说明后执行。发布目标为公开仓库 `https://cnb.cool/Edmund724/BiliScript`，附件为同一个 `release/BiliScript-v<version>-Android.apk`。将审批时确认的 CNB 标题与 Android 发行说明（包含 APK 文件名与 SHA-256）写入仓库外临时文件 `<cnb-notes-file>`，然后执行：
+仅在包含 Android APK 且维护者已显式批准 CNB 发行说明后执行。发布目标为公开仓库 `https://cnb.cool/Edmund724/BiliScript`，附件为同一个 `release/BiliScript-v<version>-Android.apk`。将审批时确认的 CNB 标题与 Android 发行说明（包含 APK 文件名与 SHA-256）写入仓库外临时文件 `<cnb-notes-file>`，Windows 下按[上传异常排查](upload.md#windows-会话级临时代理不改系统环境变量)为内部 `gh` 核验注入会话代理并为 CNB 域名设置 `NO_PROXY` 直连，然后执行：
 
 ```powershell
 pnpm run publish:cnb -- --tag "v<version>" --title "<CNB 标题>" --notes-file "<cnb-notes-file>"
