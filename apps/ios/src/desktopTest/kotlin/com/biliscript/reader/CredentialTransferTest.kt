@@ -31,14 +31,15 @@ class CredentialTransferTest {
 
     @Test fun onlyConfirmedSelectionsFromSupportedCategoriesReachTheDevice() = worker {
         val preview = previewCredentials(saved, text, expiry)
-        assertEquals(listOf(0, 1, 3), preview.entries.map { it.index })
-        assertEquals(listOf("conflict", "add", "add"), preview.entries.map { it.status })
-        assertEquals(old.baseUrl, preview.entries.first().previousBaseUrl)
-        assertFalse(preview.entries.toString().contains(key))
-        assertFalse(preview.entries.toString().contains(oldKey))
-        val review = TransferStep.Review(preview.entries)
-        review.setSelected(preview.entries[1], false)
-        review.setSelected(preview.entries.first(), true)
+        val review = preview.review
+        assertEquals("已跳过本机不支持的 1 项凭据。", review.skippedNotice)
+        assertEquals(listOf(0, 1, 3), review.entries.map { it.index })
+        assertEquals(listOf("conflict", "add", "add"), review.entries.map { it.status })
+        assertEquals(old.baseUrl, review.entries.first().previousBaseUrl)
+        assertFalse(review.entries.toString().contains(key))
+        assertFalse(review.entries.toString().contains(oldKey))
+        review.setSelected(review.entries[1], false)
+        review.setSelected(review.entries.first(), true)
         assertEquals(setOf(3), review.selected)
         review.resolveReplacement(true)
         review.confirm()
@@ -56,12 +57,23 @@ class CredentialTransferTest {
     @Test fun matchingAccountIsKeptAndAnIdenticalIdInAnotherFamilyCanBeAdded() = worker {
         val source = text.replace(key, oldKey).replace("new.example", "local.example")
         val preview = previewCredentials(saved, source, expiry)
-        assertEquals("keep", preview.entries.first().status)
+        assertEquals("keep", preview.review.entries.first().status)
+        assertEquals("已跳过本机不支持的 1 项凭据。", preview.review.skippedNotice)
         val next = confirmCredentials(saved, preview, TransferStep.Review.Confirmation(setOf(1), emptySet()))
         assertTrue(next.chat.isEmpty())
         assertTrue(next.search.isEmpty())
         assertEquals(speech, next.transcription.single().replacementKey)
         assertEquals(-1, next.transcription.single().position)
+    }
+
+    @Test fun unsupportedOnlyTransferHasNoSelectionAndCannotSaveHiddenEntries() = worker {
+        val preview = previewCredentials(saved, """{"entries":[{"kind":"translation","apiKey":"$key"}]}""", expiry)
+        assertTrue(preview.review.entries.isEmpty())
+        assertTrue(preview.review.selected.isEmpty())
+        assertEquals("已跳过本机不支持的 1 项凭据。", preview.review.skippedNotice)
+        val approval = TransferStep.Review.Confirmation(setOf(0), emptySet())
+        assertTrue(runCatching { confirmCredentials(saved, preview, approval) }.isFailure)
+        cancelCredentials(preview)
     }
 
     @Test fun canceledExpiredOrUnapprovedReplacementsAreRejectedByTheWorker() = worker {
@@ -87,7 +99,12 @@ class CredentialTransferTest {
     @Test fun translationOnlyPresetsCannotBeReclassifiedAsChatByTheSender() = worker {
         val source = text.replaceFirst("\"presetId\":\"custom\"", "\"presetId\":\"chrome-builtin-translator\"")
         val preview = previewCredentials(saved, source, expiry)
-        assertEquals(listOf("asr", "search"), preview.entries.map { it.kind })
-        cancelCredentials(preview)
+        assertEquals(listOf("asr", "search"), preview.review.entries.map { it.kind })
+        assertEquals("已跳过本机不支持的 2 项凭据。", preview.review.skippedNotice)
+        preview.review.confirm()
+        val next = confirmCredentials(saved, preview, preview.review.awaitConfirmation())
+        assertTrue(next.chat.isEmpty())
+        assertEquals(speech, next.transcription.single().replacementKey)
+        assertEquals(search, next.search.single().replacementKey)
     }
 }

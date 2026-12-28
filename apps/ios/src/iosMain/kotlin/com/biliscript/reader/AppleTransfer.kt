@@ -1,11 +1,10 @@
 package com.biliscript.reader
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitView
 import com.biliscript.mobile.settings.TransferCameraPanel
 import com.biliscript.mobile.settings.TransferContent
@@ -43,7 +42,7 @@ interface CredentialCameraListener {
 private const val EXPIRED = "接收码已过期，请重新接收并在电脑上生成新二维码。"
 private const val INVALID = "二维码无效或与本机不匹配，请重新接收并核对指纹。"
 
-private class TransferState(private val entry: ConfigurationEntry, private val scope: CoroutineScope) {
+internal class TransferState(private val entry: ConfigurationEntry, private val scope: CoroutineScope) {
     var step by mutableStateOf<TransferStep>(TransferStep.Idle())
         private set
     var copyMessage by mutableStateOf("")
@@ -95,18 +94,18 @@ private class TransferState(private val entry: ConfigurationEntry, private val s
                 failure = "无法读取钥匙串，请解锁设备后重新接收。"
                 val saved = checkNotNull(vault.readConfiguration())
                 failure = INVALID
-                val update = appleConfiguration {
+                val (update, skippedNotice) = appleConfiguration {
                     val preview = previewCredentials(saved, content, session.expiresAtMillis)
                     try {
-                        failure = "未找到本机支持的 AI、转写或搜索平台，请在电脑上重新选择。"
-                        require(preview.entries.isNotEmpty())
-                        val review = TransferStep.Review(preview.entries)
+                        val review = preview.review
+                        failure = "${review.skippedNotice}请在电脑上重新选择本机支持的 AI、转写或搜索平台。"
+                        require(review.entries.isNotEmpty())
                         step = review
                         val confirmed = review.awaitConfirmation()
                         failure = "无法保存凭据，请检查本机平台配置后重新接收。"
                         step = TransferStep.Busy("正在保存凭据")
                         check(session.active)
-                        confirmCredentials(saved, preview, confirmed)
+                        confirmCredentials(saved, preview, confirmed) to review.skippedNotice
                     } finally {
                         withContext(NonCancellable) { cancelCredentials(preview) }
                     }
@@ -115,8 +114,8 @@ private class TransferState(private val entry: ConfigurationEntry, private val s
                 check(session.active)
                 val error = vault.saveConfiguration(update)
                 val count = update.chat.size + update.transcription.size + update.search.size
-                step = TransferStep.Idle(error ?: if (update.search.isEmpty()) "已保存 $count 项凭据。"
-                    else "已保存 $count 项凭据。请在搜索设置中核对并启用新平台。")
+                val searchNotice = if (update.search.isEmpty()) "" else "请在搜索设置中核对并启用新平台。"
+                step = TransferStep.Idle(error ?: "已保存 $count 项凭据。$skippedNotice$searchNotice")
                 if (error == null) onApplied()
             } catch (e: CancellationException) {
                 throw e
@@ -134,8 +133,7 @@ private class TransferState(private val entry: ConfigurationEntry, private val s
     @Composable
     fun Scanner(code: TransferStep.Code) {
         val session = channel ?: return
-        TransferCameraPanel(code.stage == TransferStep.Code.Stage.RECOGNIZED, { cancel() },
-            Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+        TransferCameraPanel(code.stage == TransferStep.Code.Stage.RECOGNIZED, { cancel() }, Modifier.fillMaxSize()) {
             UIKitView(
                 factory = {
                     session.camera(object : CredentialCameraListener {
@@ -155,9 +153,7 @@ private class TransferState(private val entry: ConfigurationEntry, private val s
 }
 
 @Composable
-internal fun AppleTransfer(entry: ConfigurationEntry, onApplied: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val state = remember(entry, scope) { TransferState(entry, scope) }
+internal fun AppleTransfer(state: TransferState, onApplied: () -> Unit) {
     val applied by rememberUpdatedState(onApplied)
     DisposableEffect(state) {
         val center = NSNotificationCenter.defaultCenter

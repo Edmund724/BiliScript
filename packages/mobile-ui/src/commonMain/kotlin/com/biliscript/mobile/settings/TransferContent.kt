@@ -25,9 +25,10 @@ internal sealed interface TransferStep {
         enum class Stage { CODE, SCANNING, RECOGNIZED }
         var stage by mutableStateOf(Stage.CODE)
     }
-    class Review(val entries: List<TransferEntry>) : TransferStep {
+    class Review(val entries: List<TransferEntry>, skippedCount: Int = 0) : TransferStep {
         data class Confirmation(val selected: Set<Int>, val replacements: Set<Int>)
 
+        val skippedNotice = if (skippedCount > 0) "已跳过本机不支持的 $skippedCount 项凭据。" else ""
         private val confirmation = CompletableDeferred<Confirmation>()
         private val conflicts = entries.filter { it.status == "conflict" }.map { it.index }.toSet()
         var selected by mutableStateOf(entries.filter { it.status == "add" }.map { it.index }.toSet())
@@ -55,6 +56,13 @@ internal sealed interface TransferStep {
 
         suspend fun awaitConfirmation() = confirmation.await()
     }
+}
+
+internal fun transferPaneLayout(section: SettingsSection, step: TransferStep?): SettingsPaneLayout = when {
+    section != SettingsSection.TRANSFER -> SettingsPaneLayout.SCROLL
+    step is TransferStep.Idle -> SettingsPaneLayout.CENTERED
+    step is TransferStep.Code && step.stage != TransferStep.Code.Stage.CODE -> SettingsPaneLayout.FIXED
+    else -> SettingsPaneLayout.SCROLL
 }
 
 @Composable
@@ -91,15 +99,20 @@ internal fun TransferContent(
                     BiliSecondaryButton("取消接收", onCancel, Modifier.fillMaxWidth())
                 }
             }
-            is TransferStep.Review -> TransferReview(
-                entries = step.entries,
-                selected = step.selected,
-                pendingReplacement = step.pendingReplacement,
-                onSelect = step::setSelected,
-                onResolveReplacement = step::resolveReplacement,
-                onConfirm = step::confirm,
-                onCancel = onCancel
-            )
+            is TransferStep.Review -> {
+                if (step.skippedNotice.isNotEmpty()) {
+                    Text(step.skippedNotice, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                }
+                TransferReview(
+                    entries = step.entries,
+                    selected = step.selected,
+                    pendingReplacement = step.pendingReplacement,
+                    onSelect = step::setSelected,
+                    onResolveReplacement = step::resolveReplacement,
+                    onConfirm = step::confirm,
+                    onCancel = onCancel
+                )
+            }
         }
     }
 }
