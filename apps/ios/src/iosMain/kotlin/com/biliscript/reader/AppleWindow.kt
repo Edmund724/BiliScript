@@ -77,6 +77,7 @@ internal fun AppleWindow(
         LocalVisualPreferences provides rememberAppleVisualPreferences(),
         LocalPillEffects provides ApplePillEffects,
         LocalRichMediaRenderer provides AppleRichMediaRenderer,
+        LocalWidgetReader provides rememberWidgetReader(::appleConfiguration),
         LocalInputPauseEffect provides { publish -> PublishBeforeDeactivation(publish) }
     ) {
         AppleSpeechProvider(entry, enabled = mainApp) { Box(content = content) }

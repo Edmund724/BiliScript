@@ -148,7 +148,7 @@ internal fun ReaderApp(
                 LocalCopyText provides { { _, text -> runCatching { copy(text) }.isSuccess } },
                 LocalReadingScale provides scale,
                 LocalReadingFont provides { readingFont },
-                LocalWidgetHost provides remember(reader, sendAnki) { ReaderWidgets(reader, sendAnki) }
+                LocalWidgetHost provides rememberReaderWidgets(reader, sendAnki)
             ) {
                 val scope = rememberCoroutineScope()
                 val state = retained ?: remember(clip, reader, reading) { ReaderSessionState(clip, reading, scope) }
