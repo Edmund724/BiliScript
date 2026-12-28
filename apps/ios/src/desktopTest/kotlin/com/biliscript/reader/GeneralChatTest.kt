@@ -18,24 +18,27 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
+internal class TestChatArchive : GeneralChatArchive {
+    val saved = mutableMapOf<String, String>()
+    override fun chatAssetKeys() = JsonArray(saved.keys.map(::JsonPrimitive)).toString()
+    override fun readChatAsset(key: String) = saved[key]
+    override fun writeChatAssets(rows: String): Boolean {
+        Json.parseToJsonElement(rows).jsonArray.forEach { item ->
+            val row = item.jsonObject
+            saved[row.string("key")] = row.string("json")
+        }
+        return true
+    }
+    override fun removeChatAssets(keys: String): Boolean {
+        Json.parseToJsonElement(keys).jsonArray.forEach { saved.remove(it.jsonPrimitive.content) }
+        return true
+    }
+}
+
 class GeneralChatTest {
     private val requests = mutableListOf<JsonObject>()
-    private val saved = mutableMapOf<String, String>()
-    private val archive = object : GeneralChatArchive {
-        override fun chatAssetKeys() = JsonArray(saved.keys.map(::JsonPrimitive)).toString()
-        override fun readChatAsset(key: String) = saved[key]
-        override fun writeChatAssets(rows: String): Boolean {
-            Json.parseToJsonElement(rows).jsonArray.forEach { item ->
-                val row = item.jsonObject
-                saved[row.string("key")] = row.string("json")
-            }
-            return true
-        }
-        override fun removeChatAssets(keys: String): Boolean {
-            Json.parseToJsonElement(keys).jsonArray.forEach { saved.remove(it.jsonPrimitive.content) }
-            return true
-        }
-    }
+    private val archive = TestChatArchive()
+    private val saved get() = archive.saved
     private fun respond(url: String, body: ByteArray?): String {
         check(url == "https://service.test/v1/chat/completions") { "普通提问不应预取视频内容" }
         requests += checkNotNull(body).decodeToString().asObject()

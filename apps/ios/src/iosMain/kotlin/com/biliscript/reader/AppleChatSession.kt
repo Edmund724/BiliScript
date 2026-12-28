@@ -8,7 +8,8 @@ internal class AppleChatSession(
     archive: VideoArchive,
     parent: CoroutineScope,
     elapsed: () -> Long,
-    offline: Boolean
+    offline: Boolean,
+    account: AppleBiliAccount?
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     private val source = if (offline) Replay(
@@ -20,7 +21,10 @@ internal class AppleChatSession(
     val conversations = GeneralConversations(reader, scope, elapsed)
 
     init {
-        if (!offline) reader.taskHost = (entry as? TaskEntry)?.taskHost()
+        if (!offline) {
+            reader.taskHost = (entry as? TaskEntry)?.taskHost()
+            reader.accountLibrary = { account?.library }
+        }
         refreshModel()
     }
 

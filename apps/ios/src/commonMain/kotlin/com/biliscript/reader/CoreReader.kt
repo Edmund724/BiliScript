@@ -56,6 +56,7 @@ internal class CoreReader(
     override val modelName get() = activeChatModel?.name
     override var chatSettings by mutableStateOf(defaultChatSettings)
     var chatHistoryLimit = 0
+    var accountLibrary: (() -> BiliAccountLibrary?)? = null
     private val digests = mutableStateMapOf<String, JsonObject>()
     override fun danmaku(track: Transcript) = digests[track.code]
     override var translations: TranslationStore? = null
@@ -64,7 +65,9 @@ internal class CoreReader(
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
     private val storage = MemoryStorage(generalArchive)
-    private class Generation(val model: ChatModel, val takeSteers: TakeSteers? = null) {
+    private class Generation(
+        val model: ChatModel, val takeSteers: TakeSteers? = null, val library: BiliAccountLibrary? = null
+    ) {
         val stop = CompletableDeferred<Boolean>()
         var digest: JsonObject? = null
         var anchor: JsonObject? = null
@@ -105,6 +108,14 @@ internal class CoreReader(
         js.function("__winterReject") { failure = it.single() as String }
         js.function("__readerDanmaku") { args -> checkNotNull(active.value).digest = (args.single() as String).asObject() }
         js.function("__videoAnchor") { args -> checkNotNull(active.value).anchor = (args.single() as String).asObject() }
+        js.asyncFunction("__readerLibrary") { args ->
+            val task = checkNotNull(active.value)
+            val library = task.library ?: error("当前未登录 B 站。")
+            check(!task.stop.isCompleted && source.permits(task.model)) { "查询已停止。" }
+            val result = library.queryFromChat((args.single() as String).asObject())
+            check(!task.stop.isCompleted && source.permits(task.model)) { "查询已停止。" }
+            result
+        }
         js.asyncFunction("__aiTakeSteers") {
             val task = active.value
             if (task == null || task.stop.isCompleted || !source.permits(task.model)) "[]"
@@ -571,7 +582,7 @@ internal class CoreReader(
         takeSteers: TakeSteers? = null, videoHistory: TurnHistory? = null, onEvent: (JsonObject) -> Unit
     ): Boolean {
         val model = checkNotNull(source.model)
-        val generation = Generation(model, takeSteers)
+        val generation = Generation(model, takeSteers, accountLibrary?.invoke())
         val preferences = chatSettings
         check(active.compareAndSet(null, generation)) { "正在生成回答" }
         try {
@@ -645,7 +656,14 @@ internal class CoreReader(
                                 selectedSubtitleId:track.trackId, selectedSubtitleLang:track.language,
                                 timestampsReliable:track.timestampsReliable,
                                 subtitleSource:track.subtitleSource ?? clip.subtitleSource} : clip;
-                            const generate = request => biliscriptCore.generate(
+                            const library = async query => JSON.parse(await __readerLibrary(JSON.stringify(query)));
+                            const auth = {
+                                signUrl: biliscriptCore.auth.signUrl,
+                                queryPersonalLibrary: library,
+                                queryWatchHistory: query => library({...query, source:"history"})
+                            };
+                            const generate = request => biliscriptCore.generate.call(
+                                {http:biliscriptCore.http, storage:biliscriptCore.storage, auth},
                                 request, selected, config, undefined, input.includeDanmaku ? __readerDanmaku : undefined,
                                 async raw => {
                                     if (general) await history.patchSummaryAnchor(clipKey, task.conversationId, JSON.parse(raw));

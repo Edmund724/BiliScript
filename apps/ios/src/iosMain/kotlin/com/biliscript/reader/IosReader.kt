@@ -119,7 +119,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val offlineChat = remember { offline && "-GeneralChat" in NSProcessInfo.processInfo.arguments }
         val elapsed = LocalElapsedRealtime.current
         val general = remember(archive) {
-            archive?.let { lazy { AppleChatSession(entry, it, scope, elapsed, offlineChat) } }
+            archive?.let { lazy { AppleChatSession(entry, it, scope, elapsed, offlineChat, account) } }
         }
         fun activeChat() = general?.takeIf { it.isInitialized() }?.value
         fun refreshModels() {

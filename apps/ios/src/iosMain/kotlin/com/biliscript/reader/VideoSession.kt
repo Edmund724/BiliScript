@@ -146,6 +146,7 @@ internal class VideoFlow(
         if (archive != null) reader.chatSettings = appleChatSettings()
         if (reader.sample) return
         reader.taskHost = tasks
+        reader.accountLibrary = { account?.library }
         val saved = entry.models(false).readModels()
         configure(saved, archive?.let { appleSubtitlePreferences(saved) })
     }
