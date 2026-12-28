@@ -186,7 +186,7 @@ class ConfigurationTest {
         val onlySearch = """{"app":"biliscript","schemaVersion":1,
             "providers":{"search":[{"id":"private","type":"you","baseUrl":"https://api.you.com"}]}}"""
         val error = runCatching { worker { previewBackup(saved, onlySearch) } }.exceptionOrNull()
-        assertTrue(error is UnsupportedSearchOnlyBackup)
+        assertTrue(error is UnsupportedServicesOnlyBackup)
         assertEquals("本机不支持备份中的 1 个搜索服务，没有可导入的配置。", error?.message)
         val withChanges = onlySearch.replace("\"providers\":", "\"settings\":{\"readerTheme\":\"dark\"},\"providers\":")
         val invalid = withChanges.replace("api.you.com", "private@bad.test")
@@ -202,7 +202,70 @@ class ConfigurationTest {
              "providers":{"search":[{"id":"instance","type":"searxng","baseUrl":"https://instance.test"}]}}
         """.trimIndent()
         val result = runCatching { worker { previewBackup(local, text) } }
-        assertTrue(result.exceptionOrNull() is UnsupportedSearchOnlyBackup)
+        assertTrue(result.exceptionOrNull() is UnsupportedServicesOnlyBackup)
+    }
+
+    @Test fun androidStreamingServiceIsSkippedWhileTheSelectedBatchServiceIsRetained() {
+        val text = worker {
+            evaluateWorker(buildJsonObject {}, """
+                const {storage, settings} = biliscriptCore;
+                await storage.set("local", "androidConfig", {settings:{searchPresetsAutoActivated:true}});
+                await settings.saveProviders("asr", [
+                    {id:"speech", name:"转写", presetId:"custom", type:"openai-transcriptions",
+                     model:"whisper-1", baseUrl:"https://speech.example/v1"},
+                    {id:"private-live", name:"私有直播", presetId:"custom-streaming", baseUrl:"",
+                     streamingProtocol:"pcm-json", streamingLanguage:"zh", streamingUrl:"wss://audio.test/live"}
+                ]);
+                await settings.saveSettings({activeAsrProviderId:"speech", liveCaptionPlatformId:"private-live"});
+                return await settings.exportSettings();
+            """)
+        }
+        assertTrue(text.contains("custom-streaming"))
+        val preview = worker { previewBackup(saved, text) }
+        assertEquals("speech", preview.update.selectedTranscription)
+        val row = preview.update.transcription.single()
+        assertTrue(row.enabled && row.replacementKey.isEmpty())
+        assertEquals("speech", row.providerId)
+        assertTrue(preview.description.contains("语音转写平台 1 个"))
+        assertTrue(preview.description.contains("本机不支持 1 个语音识别服务，将跳过这些服务。"))
+        assertEquals("已跳过本机不支持的 1 个语音识别服务，其余兼容配置已导入。", preview.successMessage)
+        assertFalse(preview.description.contains("private-live"))
+        assertFalse(preview.description.contains("audio.test"))
+        assertFalse("liveCaptionPlatformId" in preview.writes())
+    }
+
+    @Test fun unsupportedVoiceAndSearchRowsAreCountedTogetherWithoutExposingCredentials() {
+        val text = """
+            {"app":"biliscript","schemaVersion":1,"includesSecrets":true,"skippedAsrProviders":999,
+             "settings":{"readerTheme":"light","activeAsrProviderId":"private","allowPaidSearchProviders":true},
+             "providers":{"search":[{"id":"private-web","type":"you","baseUrl":"https://api.you.com"}],
+             "asr":[{"id":"private","presetId":"custom-streaming","type":"custom-streaming","baseUrl":"",
+                     "streamingProtocol":"pcm-json","streamingUrl":"wss://voice.test/live","apiKey":"$key"},
+                    {"id":"cloud","presetId":"tencent-asr","type":"tencent-asr","baseUrl":"https://other.test"}]}}
+        """.trimIndent()
+        val preview = worker { previewBackup(saved, text) }
+        assertTrue(preview.update.transcription.isEmpty())
+        assertTrue(preview.update.search.isEmpty())
+        assertNull(preview.update.selectedTranscription)
+        assertEquals("""{"readerTheme":"light"}""".asObject(), preview.writes())
+        assertTrue(preview.description.contains("本机不支持 2 个语音识别服务、1 个搜索服务，将跳过这些服务。"))
+        assertEquals("已跳过本机不支持的 2 个语音识别服务、1 个搜索服务，其余兼容配置已导入。", preview.successMessage)
+        assertFalse(preview.description.contains("private"))
+        assertFalse(preview.description.contains("写入本机钥匙串"))
+        assertFalse(preview.description.contains(key))
+        val invalid = text.replace("wss://voice.test", "ws://localhost")
+        assertTrue(runCatching { worker { previewBackup(saved, invalid) } }.isFailure)
+    }
+
+    @Test fun anUnsupportedStreamingServiceAloneCannotBeConfirmed() {
+        val text = """
+            {"app":"biliscript","schemaVersion":1,"providers":{"asr":[
+                {"id":"live","presetId":"custom-streaming","type":"custom-streaming","baseUrl":"",
+                 "streamingProtocol":"pcm-json","streamingUrl":"wss://voice.test/live"}]}}
+        """.trimIndent()
+        val error = runCatching { worker { previewBackup(saved, text) } }.exceptionOrNull()
+        assertTrue(error is UnsupportedServicesOnlyBackup)
+        assertEquals("本机不支持备份中的 1 个语音识别服务，没有可导入的配置。", error?.message)
     }
 
     @Test fun automaticAnonymousPresetsDoNotBecomeAnExplicitBackup() {
