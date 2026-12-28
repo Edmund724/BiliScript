@@ -10,7 +10,7 @@ import platform.Foundation.*
 import platform.darwin.NSObject
 import platform.posix.memcpy
 
-private object SpeechSocketDelegate : NSObject(), NSURLSessionTaskDelegateProtocol {
+private class SpeechSocketDelegate : NSObject(), NSURLSessionTaskDelegateProtocol {
     override fun URLSession(
         session: NSURLSession, task: NSURLSessionTask, willPerformHTTPRedirection: NSHTTPURLResponse,
         newRequest: NSURLRequest, completionHandler: (NSURLRequest?) -> Unit
@@ -52,10 +52,9 @@ internal suspend fun synthesizeSambert(task: SambertSpeech): ByteArray {
             URLCredentialStorage = null
             URLCache = null
             timeoutIntervalForResource = 45.0
-        }
+        }, delegate = SpeechSocketDelegate(), delegateQueue = null
     )
     val socket = session.webSocketTaskWithRequest(request).apply {
-        delegate = SpeechSocketDelegate
         maximumMessageSize = MAX_SPEECH_BYTES.toLong()
     }
     return try {
