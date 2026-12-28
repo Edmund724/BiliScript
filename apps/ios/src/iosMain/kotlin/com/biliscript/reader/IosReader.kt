@@ -45,7 +45,7 @@ class LibraryItem(
     val conversationTrack: String?, val updated: Double, val hasOverview: Boolean, val coverUrl: String
 )
 
-interface VideoArchive : ReadingArchive, TranscriptionChunks, GeneralChatArchive {
+interface VideoArchive : ReadingArchive, TranslationArchive, TranscriptionChunks, GeneralChatArchive {
     fun readTranscription(clip: String): String?
     fun cacheTranscription(clip: String, data: String)
     val videos: List<LibraryItem>

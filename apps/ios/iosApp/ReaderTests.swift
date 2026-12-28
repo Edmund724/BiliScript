@@ -134,6 +134,9 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(original.cacheOverview(clip: "part-1", track: "en", revision: "v1", data: overview))
         let notes = #"{"turns":[{"question":"英文追问","at":9.25,"answer":"答复","stopped":false}],"marks":[]}"#
         XCTAssertTrue(original.save(clip: "part-1", track: "en", data: notes, preview: "英文追问", conversationChanged: true))
+        XCTAssertTrue(original.saveTranslation(clip: "part-1", track: "en", target: "zh", data: "译文初稿"))
+        XCTAssertTrue(original.saveTranslation(clip: "part-1", track: "en", target: "ja", data: "別の訳文"))
+        XCTAssertTrue(original.saveTranslation(clip: "part-1", track: "en", target: "zh", data: "译文更新"))
         original.toggleFavorite(clip: "part-1")
         original.hideRecent(clip: "part-1")
         let hidden = try XCTUnwrap(original.videos.first)
@@ -143,6 +146,9 @@ final class ReaderTests: XCTestCase {
 
         let library = Library(directory: folder)
         XCTAssertEqual(library.videos.first?.coverUrl, cover)
+        XCTAssertEqual(library.readTranslation(clip: "part-1", track: "en", target: "zh"), "译文更新")
+        XCTAssertEqual(library.readTranslation(clip: "part-1", track: "en", target: "ja"), "別の訳文")
+        XCTAssertNil(library.readTranslation(clip: "part-1", track: "fr", target: "zh"))
         let data = try XCTUnwrap(library.visit(clip: "part-1", title: "阅读样本", author: "测试", url: url, coverUrl: cover))
         let positions = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(data.utf8)) as? [[String: Any]])
         XCTAssertEqual(positions.first?["seconds"] as? Double, 9.25)
@@ -159,6 +165,9 @@ final class ReaderTests: XCTestCase {
         original.refresh()
         XCTAssertTrue(original.videos.isEmpty)
         XCTAssertNil(original.read(clip: "part-1", track: "en"))
+        XCTAssertNil(original.readTranslation(clip: "part-1", track: "en", target: "zh"))
+        XCTAssertNil(original.readTranslation(clip: "part-1", track: "en", target: "ja"))
+        XCTAssertFalse(original.saveTranslation(clip: "part-1", track: "en", target: "zh", data: "后台旧任务"))
         XCTAssertNil(original.readOverview(clip: "part-1", track: "en", revision: "v1"))
     }
 
