@@ -48,6 +48,50 @@ private val MASTER_DETAIL_BREAKPOINT = 600.dp
 
 internal enum class SettingsPaneLayout { SCROLL, CENTERED, FIXED }
 
+// 详情、目录和搜索共用宿主提供的入口。保存分组标识即可，平台配置留在宿主。
+@Composable
+internal fun SettingsDirectory(
+    statuses: SettingsSectionStatuses,
+    onBack: () -> Unit,
+    searchEntries: List<ResolvedSettingsSearchEntry>,
+    backHandler: @Composable (Boolean, () -> Unit) -> Unit,
+    modifier: Modifier = Modifier,
+    initialGroup: String? = null,
+    sectionSubtitles: Map<SettingsSection, String> = emptyMap(),
+    saveFeedback: SnackbarHostState? = null,
+    transferStep: TransferStep? = null,
+    onTransferInactive: () -> Unit = {},
+    pages: MutableMap<SettingsSection, @Composable () -> Unit>.() -> Unit
+) {
+    val details = buildMap(pages)
+    val available = details.keys
+    var selectedWire by rememberSaveable(initialGroup) {
+        mutableStateOf(SettingsSection.fromWireOrNull(initialGroup)?.takeIf { it in available }?.wireKey)
+    }
+    val selected = SettingsSection.fromWireOrNull(selectedWire)?.takeIf { it in available }
+    LaunchedEffect(selectedWire, selected) {
+        if (selected == null) selectedWire = null
+    }
+    LaunchedEffect(selected == SettingsSection.TRANSFER) {
+        if (selected != SettingsSection.TRANSFER) onTransferInactive()
+    }
+    SettingsWorkspace(
+        statuses = statuses,
+        activeSection = selected,
+        onSectionChange = { selectedWire = it?.wireKey },
+        onBack = onBack,
+        modifier = modifier,
+        availableSections = available,
+        sectionSubtitles = sectionSubtitles,
+        searchEntries = searchEntries,
+        saveFeedback = saveFeedback,
+        backHandler = backHandler,
+        paneLayout = { section -> transferPaneLayout(section, transferStep) }
+    ) { section ->
+        if (section != SettingsSection.TRANSFER || section == selected) details[section]?.invoke()
+    }
+}
+
 @Composable
 internal fun SettingsWorkspace(
     statuses: SettingsSectionStatuses,
@@ -69,7 +113,6 @@ internal fun SettingsWorkspace(
     var searching by rememberSaveable(canSearch) { mutableStateOf(false) }
     val searchOpen = canSearch && searching
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var searchReturnWire by rememberSaveable { mutableStateOf<String?>(null) }
     val searchAnchorState = remember { SettingsSearchAnchorState() }
     val entries = remember(searchEntries, availableSections) {
         searchEntries.orEmpty().filter { entry ->
@@ -82,7 +125,6 @@ internal fun SettingsWorkspace(
 
     fun openSearch() {
         if (searchOpen) return
-        searchReturnWire = selected?.wireKey
         searchQuery = ""
         searchAnchorState.clear()
         searching = true
@@ -91,7 +133,6 @@ internal fun SettingsWorkspace(
     fun closeSearch() {
         if (!searchOpen) return
         searchQuery = ""
-        onSectionChange(SettingsSection.fromWireOrNull(searchReturnWire))
         searching = false
         searchAnchorState.clear()
     }
