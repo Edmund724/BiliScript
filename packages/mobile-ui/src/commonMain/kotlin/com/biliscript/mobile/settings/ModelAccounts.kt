@@ -1,14 +1,7 @@
 package com.biliscript.mobile.settings
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,13 +14,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.KeyboardType
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliDangerButton
-import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.ReaderIcons
 
@@ -102,129 +92,6 @@ internal fun CostGuardSettings(
             enabled = enabled,
             testTag = testTag,
             searchKey = "ai.costGuard"
-        )
-    }
-}
-
-@Composable
-internal fun ModelAccountEditor(
-    endpoint: String,
-    name: String,
-    secret: TextFieldState,
-    costGuard: Boolean?,
-    savedEndpoint: String?,
-    onEndpointChange: (String) -> Unit,
-    onNameChange: (String) -> Unit,
-    onCostGuardChange: ((Boolean) -> Unit)?,
-    busy: Boolean,
-    status: String?,
-    models: List<String>,
-    onListModels: (() -> Unit)?,
-    onTest: (() -> Unit)?,
-    onStop: (() -> Unit)?,
-    onDismissModels: (() -> Unit)?,
-    onSave: () -> Unit,
-    onDelete: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-    saveLabel: String = "保存并使用"
-) {
-    val focus = LocalFocusManager.current
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
-    ) {
-        SettingsGroupCard(title = "模型配置") {
-            SettingsTextField(
-                label = "HTTPS 服务地址（含 /v1）",
-                value = endpoint,
-                onValueChange = onEndpointChange,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                monospace = true,
-                enabled = !busy,
-                fieldTestTag = "model-endpoint"
-            )
-            Spacer(Modifier.height(BiliScriptSpacing.item))
-            SettingsTextField(
-                label = "模型名称",
-                value = name,
-                onValueChange = onNameChange,
-                monospace = true,
-                enabled = !busy,
-                fieldTestTag = "model-name"
-            )
-            Spacer(Modifier.height(BiliScriptSpacing.item))
-            SettingsSecretField(
-                label = "API Key",
-                state = secret,
-                placeholder = if (savedEndpoint == endpoint) "留空保留原密钥" else "输入 API Key",
-                monospace = true,
-                enabled = !busy,
-                fieldTestTag = "model-key"
-            )
-        }
-        if (costGuard != null && onCostGuardChange != null) {
-            CostGuardSettings(
-                checked = costGuard,
-                onChange = onCostGuardChange,
-                enabled = !busy,
-                title = "高费用任务开始前确认",
-                testTag = "model-cost-guard"
-            )
-        }
-        if (busy && onStop != null) {
-            BiliSecondaryButton("停止检测", onStop, Modifier.fillMaxWidth().testTag("model-stop"))
-        } else if (onListModels != null || onTest != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)) {
-                if (onListModels != null) {
-                    BiliSecondaryButton(
-                        text = "获取模型",
-                        onClick = {
-                            focus.clearFocus()
-                            onListModels()
-                        },
-                        modifier = Modifier.weight(1f).testTag("model-list"),
-                        enabled = !busy
-                    )
-                }
-                if (onTest != null) {
-                    BiliSecondaryButton(
-                        text = "测试连接",
-                        onClick = {
-                            focus.clearFocus()
-                            onTest()
-                        },
-                        modifier = Modifier.weight(1f).testTag("model-test"),
-                        enabled = !busy
-                    )
-                }
-            }
-        }
-        status?.let { Text(it, style = BiliScriptTheme.typography.supportingText) }
-        BiliPrimaryButton(
-            text = saveLabel,
-            onClick = {
-                focus.clearFocus()
-                onSave()
-            },
-            modifier = Modifier.fillMaxWidth().testTag("model-save"),
-            enabled = !busy
-        )
-        if (onDelete != null) {
-            ModelDeleteButton(name, enabled = !busy, onDelete = onDelete)
-        }
-    }
-
-    if (models.isNotEmpty() && onDismissModels != null) {
-        SettingsOptionPickerDialog(
-            title = "选择模型",
-            options = remember(models) { models.map { SettingsOption(it, it) } },
-            selected = name,
-            onSelect = {
-                onNameChange(it)
-                onDismissModels()
-            },
-            onDismiss = onDismissModels
         )
     }
 }

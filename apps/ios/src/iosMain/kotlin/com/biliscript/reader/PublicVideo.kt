@@ -290,6 +290,7 @@ internal class PublicVideo(
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 internal class ModelProbe(
     model: ChatModel, listModels: Boolean, approvedListUrl: String? = null,
+    recognition: RecognitionSnapshot? = null,
     completion: (List<String>?) -> Unit
 ) {
     private val scope = MainScope()
@@ -301,7 +302,16 @@ internal class ModelProbe(
             val reader = CoreReader(thread, source, ::installAppleBindings)
             try {
                 val result = try {
-                    reader.probe(listModels)
+                    if (recognition == null) reader.probe(listModels) else source.withRecognition(recognition) {
+                        val data = buildJsonObject { put("recognition", recognition.workerConfig()) }
+                        val result = reader.evaluateWorker(data, """
+                            $INSTALL_RECOGNITION
+                            try {
+                                return JSON.stringify(await biliscriptCore.settings.testProvider("asr", recognition.service));
+                            } finally { await restoreRecognition(); }
+                        """).asObject()
+                        if (result.getValue("ok").jsonPrimitive.boolean) emptyList() else null
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
