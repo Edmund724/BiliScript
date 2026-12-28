@@ -3,7 +3,7 @@ import SQLite3
 import Foundation
 
 // 只有主应用记录本机历史。直接分享和扩展内的临时对话不创建历史。
-final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex, VideoConversationArchive {
+final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheLimit, ShelfOverviewIndex, VideoConversationArchive {
     private(set) var videos: [LibraryItem] = []
     var error: String?
     private var database: OpaquePointer?
@@ -48,6 +48,11 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex,
                 )
                 """)
             try execute("DELETE FROM transcription_chunks WHERE updated < unixepoch('now', '-7 days')")
+            try? execute("""
+                CREATE TABLE IF NOT EXISTS transcription_budget (
+                    id INTEGER PRIMARY KEY CHECK(id=1), bytes INTEGER NOT NULL CHECK(bytes>=0)
+                )
+                """)
             try execute("""
                 CREATE TABLE IF NOT EXISTS transcriptions (
                     clip TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE, body TEXT NOT NULL
@@ -178,6 +183,45 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex,
         return bytes
     }
 
+    // 限额只属于本机书架。空表表示尚未授权按容量清理。
+    func videoCacheLimitBytes() -> Int64 {
+        guard let raw = try? value("SELECT COALESCE((SELECT bytes FROM transcription_budget WHERE id=1),0)", []),
+              let bytes = Int64(raw) else { return -1 }
+        return bytes
+    }
+
+    private static func trimChunks(protectActiveClip: Bool) -> String {
+        let clip = protectActiveClip ? "?1" : "NULL"
+        let budget = protectActiveClip ? "(SELECT NULLIF(bytes,0) FROM transcription_budget WHERE id=1)" : "NEW.bytes"
+        return """
+        DELETE FROM transcription_chunks WHERE rowid IN (
+            SELECT item FROM (
+                SELECT rowid AS item, clip, SUM(length(CAST(body AS BLOB))) OVER (
+                    ORDER BY (clip IS \(clip)) DESC, updated DESC, rowid DESC
+                ) AS retained
+                FROM transcription_chunks
+            ) WHERE clip IS NOT \(clip) AND retained > \(budget)
+        )
+        """
+    }
+
+    func setVideoCacheLimitBytes(bytes: Int64) -> Bool {
+        guard bytes >= 0 else { return false }
+        do {
+            // 仅在确认设置时触发，限额与本次清理一起提交。失败不影响分片写入。
+            try execute("""
+                CREATE TEMP TRIGGER IF NOT EXISTS apply_chunk_limit AFTER INSERT ON main.transcription_budget
+                WHEN NEW.bytes > 0 BEGIN
+                    \(Self.trimChunks(protectActiveClip: false));
+                END
+                """)
+            try execute("INSERT OR REPLACE INTO transcription_budget(id, bytes) VALUES (1, ?)", [String(bytes)])
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func clearVideoCache() -> Bool {
         do {
             try execute("DELETE FROM transcription_chunks")
@@ -197,9 +241,17 @@ final class Library: NSObject, VideoArchive, VideoCachePort, ShelfOverviewIndex,
     }
 
     func saveChunk(clip: String, key: String, data: String) {
-        try? execute("""
-            INSERT OR REPLACE INTO transcription_chunks(id, clip, body, updated) VALUES(?, ?, ?, unixepoch())
-            """, [key, clip, data])
+        do {
+            try execute("""
+                INSERT OR REPLACE INTO transcription_chunks(id, clip, body, updated) VALUES(?, ?, ?, unixepoch())
+                """, [key, clip, data])
+            guard videoCacheLimitBytes() > 0,
+                  try value("SELECT 1 FROM transcription_chunks WHERE clip<>? LIMIT 1", [clip]) != nil else { return }
+            // 正在转写的分 P 即使独自超额也要完整保留，等之后的其他任务再清理。
+            try execute(Self.trimChunks(protectActiveClip: true), [clip])
+        } catch {
+            return
+        }
     }
 
     func removeChunk(key: String) {

@@ -47,12 +47,14 @@ const anchoredSettingIds = new Set([
   "search.enabled", "search.defaultProvider", "search.allowPaid", "search.addProvider",
   "subtitle.translateSource", "subtitle.translateModel", "subtitle.targetLang", "subtitle.exportFormat",
   ...subtitleExportEntries.keys(),
-  "storage.clearCache", "backup.share", "backup.saveLocal", "backup.import", "transfer.receive", "about.copyVersion", "about.license"
+  "storage.cacheMax", "storage.chatHistoryMax", "storage.clearCache",
+  "backup.share", "backup.saveLocal", "backup.import", "transfer.receive", "about.copyVersion", "about.license"
 ]);
 const items = search.items.filter(item => anchoredSettingIds.has(item.id)).map(({ platforms, ...item }) => {
   const meta = subtitleExportEntries.get(item.id) ?? platforms.android;
   if (!meta?.section || meta.capability) throw new Error(`请核对 iOS 设置入口 ${item.id}`);
-  return { ...item, platforms: { ios: meta } };
+  const ios = item.id === "storage.chatHistoryMax" ? { ...meta, title: "普通对话保留上限" } : meta;
+  return { ...item, platforms: { ios } };
 });
 if (items.length !== anchoredSettingIds.size) throw new Error("iOS 设置索引缺少条目");
 await writeFile(resolve(data, "settings-search-index.json"), JSON.stringify({ version: search.version, items }));
