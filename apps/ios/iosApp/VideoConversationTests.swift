@@ -1,5 +1,6 @@
 import BiliScriptKit
 import Foundation
+import SQLite3
 import XCTest
 
 final class VideoConversationTests: XCTestCase {
@@ -60,6 +61,49 @@ final class VideoConversationTests: XCTestCase {
         XCTAssertEqual(positions.first?["seconds"] as? Double, 9.25)
     }
 
+    func testOldNotesRemainReadableWhenTheConversationIndexCannotBeFilled() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(folder.appendingPathComponent("Library.sqlite").path, &database), SQLITE_OK)
+        defer { sqlite3_close(database) }
+        let opened = try XCTUnwrap(database)
+        let old = """
+            CREATE TABLE videos (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, url TEXT NOT NULL,
+                visited REAL NOT NULL, favorite INTEGER NOT NULL DEFAULT 0, recent INTEGER NOT NULL DEFAULT 1
+            );
+            INSERT INTO videos VALUES ('video','双语','作者','https://example.test',1,0,1);
+            CREATE TABLE notes (
+                clip TEXT REFERENCES videos(id) ON DELETE CASCADE, track TEXT NOT NULL,
+                body TEXT NOT NULL, preview TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY(clip, track)
+            );
+            INSERT INTO notes VALUES
+                ('video','zh','\(chinese)','中文提问',1),
+                ('video','en','\(english)','',2),
+                ('video','broken','{','损坏',3),
+                ('video','empty','{"marks":[],"turns":[]}','',4),
+                ('video','partial','{"turns":[1,"text",null]}','',5);
+            CREATE TRIGGER reject_backfill BEFORE UPDATE ON notes WHEN NEW.body=OLD.body
+            BEGIN SELECT RAISE(ABORT, 'read only'); END;
+            """
+        XCTAssertEqual(sqlite3_exec(opened, old, nil, nil, nil), SQLITE_OK)
+        let upgraded = Library(directory: folder)
+        XCTAssertNil(upgraded.error)
+        let fallback = try XCTUnwrap(upgraded.listVideoConversations())
+        XCTAssertEqual(fallback.map(\.track), ["en", "zh"])
+        XCTAssertEqual(fallback.map(\.messageCount), [3, 2])
+        XCTAssertTrue(upgraded.save(clip: "video", track: "zh", data: english, preview: "新问题", conversationChanged: true))
+        XCTAssertEqual(sqlite3_exec(opened, "DROP TRIGGER reject_backfill", nil, nil, nil), SQLITE_OK)
+        let reopened = Library(directory: folder)
+        let indexed = try XCTUnwrap(reopened.listVideoConversations())
+        XCTAssertEqual(indexed.map(\.track), ["zh", "en"])
+        XCTAssertEqual(indexed.map(\.messageCount), [3, 3])
+        XCTAssertEqual(reopened.read(clip: "video", track: "en"), english)
+        XCTAssertEqual(reopened.read(clip: "video", track: "broken"), "{")
+    }
+
     func testLateWritesCannotRestoreDeletedTurnsAfterReopening() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -69,10 +113,12 @@ final class VideoConversationTests: XCTestCase {
         XCTAssertTrue(original.save(clip: "first", track: "en", data: english, preview: "问题", conversationChanged: true))
         XCTAssertTrue(original.save(clip: "other", track: "en", data: english, preview: "问题", conversationChanged: true))
         let reopened = Library(directory: folder)
+        XCTAssertEqual(reopened.listVideoConversations()?.count, 2)
         XCTAssertTrue(reopened.save(clip: "first", track: "en", data: english, preview: "更新", conversationChanged: true))
         XCTAssertTrue(reopened.deleteVideoConversation(clip: "first", track: "en"))
         XCTAssertFalse(original.save(clip: "first", track: "en", data: english, preview: "迟到", conversationChanged: true))
         XCTAssertFalse(original.save(clip: "first", track: "en", data: english, preview: "旧标记", conversationChanged: false))
+        XCTAssertEqual(original.listVideoConversations()?.map(\.clip), ["other"])
         XCTAssertEqual(original.read(clip: "other", track: "en"), english)
         let fresh = Library(directory: folder)
         XCTAssertEqual(fresh.videos.first { $0.clip == "first" }?.preview, "")
@@ -84,6 +130,7 @@ final class VideoConversationTests: XCTestCase {
         XCTAssertTrue(fresh.save(clip: "first", track: "en", data: value, preview: "重开", conversationChanged: true))
         XCTAssertFalse(original.save(clip: "first", track: "en", data: english, preview: "迟到", conversationChanged: true))
         XCTAssertEqual(reopened.read(clip: "first", track: "en"), value)
+        XCTAssertEqual(reopened.listVideoConversations()?.first { $0.clip == "first" }?.messageCount, 2)
         XCTAssertTrue(reopened.deleteVideoConversation(clip: "first", track: "en"))
         XCTAssertFalse(fresh.save(clip: "first", track: "en", data: value, preview: "重开", conversationChanged: true))
         XCTAssertFalse(reopened.deleteVideoConversation(clip: "first", track: "en"))
