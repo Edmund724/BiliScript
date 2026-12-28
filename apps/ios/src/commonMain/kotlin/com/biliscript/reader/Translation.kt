@@ -20,6 +20,9 @@ internal class TranslationState(
     private val cache = mutableStateMapOf<String, Transcript>()
     private var shown by mutableStateOf(false)
     private var retryLanguage: String? = null
+    private var preferred: String? = null
+    private var failedSave: Transcript? = null
+    private var stopped = false
     private var desired by mutableStateOf<String?>(null)
     var targets by mutableStateOf<TranslationTargets?>(null)
         private set
@@ -33,15 +36,26 @@ internal class TranslationState(
 
     suspend fun configure() {
         val current = reader.translationProfile
-        if (profile !== current) {
-            cache.clear()
+        val store = reader.translations
+        store?.bind(current)
+        if (profile !== current || preferred != store?.preferredLanguage) {
+            if (profile !== current) cache.clear()
             profile = current
+            preferred = store?.preferredLanguage
+            targets = null
+            desired = null
+            retryLanguage = null
+            failedSave = null
             shown = false
             error = null
         }
         if (current == null || targets != null) return
         try {
-            targets = reader.translationTargets(track)
+            val available = reader.translationTargets(track)
+            val restored = store?.read(track, available.default, current)
+            if (current !== reader.translationProfile) return
+            if (restored != null) cache[available.default] = restored
+            targets = available
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -51,32 +65,49 @@ internal class TranslationState(
 
     fun select(language: String) {
         if (running || language !in targets?.options.orEmpty()) return
+        val store = reader.translations
+        store?.select(language)
+        preferred = store?.preferredLanguage
         error = null
+        failedSave = null
         if (shown) translate(language) else desired = language
+    }
+
+    private suspend fun persist(value: Transcript, current: TranslationProfile) {
+        val store = reader.translations ?: return
+        val saved = store.save(track, value, current)
+        if (current !== reader.translationProfile) return
+        failedSave = value.takeUnless { saved }
+        error = if (saved) null else "译文已完成，未能保存到本机。"
     }
 
     private fun translate(language: String? = target) {
         if (running || language == null) return
         val current = reader.translationProfile ?: return
+        if (current !== profile) return
         error = null
         retryLanguage = language
-        if (current === profile && language in cache) {
+        if (language in cache) {
             desired = language
             shown = true
             return
         }
+        stopped = false
         running = true
         completed = 0
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val updates = Channel<Int>(Channel.CONFLATED)
             val stream = launch { for (count in updates) completed = count.coerceAtMost(track.cues.size) }
             try {
-                val result = reader.translate(track, language) { updates.trySend(it) }
-                if (result != null && current === reader.translationProfile) {
-                    cache[language] = track.translated(language, result)
-                    desired = language
-                    shown = true
-                }
+                val restored = reader.translations?.read(track, language, current)
+                if (stopped || current !== reader.translationProfile) return@launch
+                val value = restored ?: reader.translate(track, language) { updates.trySend(it) }
+                    ?.let { track.translated(language, it) } ?: return@launch
+                if (stopped || current !== reader.translationProfile) return@launch
+                cache[language] = value
+                desired = language
+                shown = true
+                if (restored == null) persist(value, current)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -105,11 +136,17 @@ internal class TranslationState(
             verticalAlignment = Alignment.CenterVertically) {
             if (running) {
                 Text("正在翻译 $completed / " + track.cues.size, Modifier.weight(1f), color = BiliScriptTheme.colors.textSecondary)
-                TextButton(onClick = reader::stop, modifier = Modifier.testTag("stop-translation")) { Text("停止") }
+                TextButton(onClick = { stopped = true; reader.stop() }, modifier = Modifier.testTag("stop-translation")) { Text("停止") }
             } else {
                 Text(error.orEmpty(), Modifier.weight(1f), color = BiliScriptTheme.colors.danger)
                 TextButton(enabled = enabled, onClick = {
-                    if (targets == null) scope.launch { configure() } else translate(retryLanguage)
+                    val pending = failedSave
+                    val current = profile
+                    when {
+                        pending != null && current != null -> scope.launch { persist(pending, current) }
+                        targets == null -> scope.launch { configure() }
+                        else -> translate(retryLanguage)
+                    }
                 }) { Text("重试") }
             }
         }
