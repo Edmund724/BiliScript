@@ -108,6 +108,16 @@ describe("handleProviderHttpRequest（SW 侧代发）", () => {
     expect(init.headers.authorization).toBe("Bearer sk-1");
   });
 
+  it("限流时仅向调用端透传 Retry-After 响应头", async () => {
+    fetchMock.mockResolvedValue(new Response("busy", {
+      status: 429, headers: { "Retry-After": "42", "X-Request-ID": "internal" }
+    }));
+    const { handleProviderHttpRequest } = await loadModule();
+    await expect(handleProviderHttpRequest({ url: "https://api.example.com/search" })).resolves.toEqual({
+      ok: true, status: 429, retryAfter: "42", body: "busy"
+    });
+  });
+
   it("网络错误 → { ok:false, error }（文案经探针包装成「无法连接：…」）", async () => {
     fetchMock.mockRejectedValue(new Error("Failed to fetch"));
     const { handleProviderHttpRequest } = await loadModule();

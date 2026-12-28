@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { readSearchHealth, recordSearchAttempt } from "../../apps/extension/src/search/search-health.js";
 import {
+  resetChangedSearchHealth,
   SEARCH_PROVIDER_ORDER_STORAGE,
   searchProviderStore
 } from "../../apps/extension/src/search/search-provider-store.js";
@@ -41,6 +43,25 @@ beforeEach(() => {
 });
 
 describe("searchProviderStore", () => {
+  it("换密钥或改地址只重置相关引擎的冷却，改显示名不重置", async () => {
+    const exa = { id: "a", presetId: "exa", type: "exa", baseUrl: "https://api.exa.ai" };
+    const tavily = { id: "b", presetId: "tavily", type: "tavily", baseUrl: "https://api.tavily.com" };
+    await searchProviderStore.saveProviders([exa, tavily]);
+    const request = { ok: false, latencyMs: 1, failure: "auth" } as const;
+    await recordSearchAttempt({ ...request, presetId: "exa" });
+    await recordSearchAttempt({ ...request, presetId: "tavily" });
+    await resetChangedSearchHealth({ searchProviderKeys: { oldValue: { a: "one" }, newValue: { a: "two" } } });
+    expect(Object.keys(await readSearchHealth())).toEqual(["tavily"]);
+    await resetChangedSearchHealth({
+      searchProviders: { oldValue: [exa, tavily], newValue: [exa, { ...tavily, name: "备用" }] }
+    });
+    expect(Object.keys(await readSearchHealth())).toEqual(["tavily"]);
+    await resetChangedSearchHealth({
+      searchProviders: { oldValue: [exa, tavily], newValue: [exa, { ...tavily, baseUrl: "https://other.example" }] }
+    });
+    expect(await readSearchHealth()).toEqual({});
+  });
+
   it("已保存的豆包搜索改用免 Key 平台后移除旧凭据，不恢复已淘汰的豆包配置", async () => {
     await searchProviderStore.saveProviders([
       { id: "source", type: "volcengine", presetId: "volcengine", apiKey: crypto.randomUUID(), baseUrl: "https://open.feedcoopapi.com" },

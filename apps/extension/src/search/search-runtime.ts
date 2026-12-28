@@ -30,7 +30,7 @@ export interface ResolveWebSearchRuntimeOptions {
 
 export const SEARCH_NOT_CONFIGURED_NOTICE = "未配置搜索平台，本轮未联网";
 export const SEARCH_COOLDOWN_NOTICE =
-  "搜索平台连续故障，本轮进入冷却稍后自动恢复：可稍后再试，或在设置中手动指定一个平台";
+  "搜索平台均在冷却中，请稍后再试，或在设置中手动指定一个平台";
 
 const SEARCH_CACHE_READ_TIMEOUT_MS = 1000;
 

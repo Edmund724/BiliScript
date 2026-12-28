@@ -1,15 +1,10 @@
 import { invalidatingWrite } from "../core/settings-snapshot.js";
 import { defineStorageMessageFamily } from "@biliscript/core/settings/storage-message-family";
-import { SEARCH_HEALTH_KEY, recordSearchAttempt } from "./search-health.js";
+import { isFailureKind } from "@biliscript/core/shared/fallback-policy";
+import { SEARCH_HEALTH_KEY, recordSearchAttempt, type RecordSearchAttemptInput } from "./search-health.js";
 import type { SearchHealthMessage, SearchHealthResponse } from "../shared/messaging-protocol.js";
 
-interface ValidatedSearchHealthRecord {
-  presetId: string;
-  ok: boolean;
-  latencyMs: number;
-}
-
-function parseSearchHealthRecordMessage(message: unknown): ValidatedSearchHealthRecord | null {
+function parseSearchHealthRecordMessage(message: unknown): RecordSearchAttemptInput | null {
   if (!message || typeof message !== "object" || !("presetId" in message) || !("ok" in message)) {
     return null;
   }
@@ -23,7 +18,13 @@ function parseSearchHealthRecordMessage(message: unknown): ValidatedSearchHealth
   const rawLatency = "latencyMs" in message ? message.latencyMs : undefined;
   const parsedLatency = Number(rawLatency);
   const latencyMs = Number.isFinite(parsedLatency) && parsedLatency >= 0 ? parsedLatency : 0;
-  return { presetId, ok: message.ok, latencyMs };
+  const failure = "failure" in message ? message.failure : undefined;
+  const retryAfterMs = "retryAfterMs" in message ? message.retryAfterMs : undefined;
+  return {
+    presetId, ok: message.ok, latencyMs,
+    ...(isFailureKind(failure) ? { failure } : {}),
+    ...(typeof retryAfterMs === "number" && Number.isFinite(retryAfterMs) && retryAfterMs >= 0 ? { retryAfterMs } : {})
+  };
 }
 
 export function createSearchHealthHandler(): (
@@ -40,11 +41,7 @@ export function createSearchHealthHandler(): (
       record: async (message) => {
         const parsed = parseSearchHealthRecordMessage(message);
         if (parsed) {
-          await recordSearchAttemptWithInvalidate({
-            presetId: parsed.presetId,
-            ok: parsed.ok,
-            latencyMs: parsed.latencyMs
-          });
+          await recordSearchAttemptWithInvalidate(parsed);
         }
         return { ok: true };
       }

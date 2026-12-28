@@ -1,5 +1,6 @@
 import type { SearchProviderAccess, SearchProviderPreset } from "../settings/presets.js";
 import type { Brand } from "../shared/brand.js";
+import { failureLabel, type FailureKind } from "../shared/fallback-policy.js";
 import type { SearchMode } from "../settings/search-mode.js";
 import { normalizeSearchProviderOrder, providerOrderRank } from "./search-order.js";
 import type { SearchProvider } from "./search-provider-normalize.js";
@@ -192,7 +193,7 @@ export function resolveSearchChain({
   return chain.length === 0 && cooledFiltered ? { chain, emptyCause: "cooldown" } : { chain };
 }
 
-export type PaidFallbackReason = "balance" | "rate-limit" | "timeout";
+export type PaidFallbackReason = FailureKind;
 
 export interface PaidSearchFallback {
   platform: string;
@@ -201,21 +202,6 @@ export interface PaidSearchFallback {
 }
 
 export function formatPaidFallbackNotice(fallback: PaidSearchFallback): string {
-  let reasonText: string;
-  switch (fallback.reason) {
-    case "balance":
-      reasonText = "余额不足";
-      break;
-    case "rate-limit":
-      reasonText = "已达限速";
-      break;
-    case "timeout":
-      reasonText = "请求超时";
-      break;
-    default: {
-      const _exhaustive: never = fallback.reason;
-      return _exhaustive;
-    }
-  }
+  const reasonText = failureLabel(fallback.reason);
   return `${fallback.platform} 搜索不可用（${reasonText}），已回退至 ${fallback.fallbackTo}`;
 }

@@ -232,7 +232,7 @@ describe("执行器：付费可见性标注", () => {
     expect(outcome.paidFallback).toEqual({ platform: "Paid Search", reason: "balance", fallbackTo: "Tavily" });
   });
 
-  it("429 限速 → reason rate-limit；超时 / 网络错误 → reason timeout", async () => {
+  it("付费回退区分限速、超时、连接中断、鉴权和服务端错误", async () => {
     const run = async (error: unknown) => {
       const calls: string[] = [];
       const outcome = await executeSearchChain([paidCandidate(), tavilyCandidate], "query", {
@@ -247,6 +247,9 @@ describe("执行器：付费可见性标注", () => {
     };
     expect(await run(Object.assign(new Error("HTTP 429"), { status: 429 }))).toMatchObject({ reason: "rate-limit" });
     expect(await run(new Error("请求超时，请检查 baseUrl 或稍后重试"))).toMatchObject({ reason: "timeout" });
+    expect(await run(new TypeError("Failed to fetch"))).toMatchObject({ reason: "connection" });
+    expect(await run(Object.assign(new Error("HTTP 403"), { status: 403 }))).toMatchObject({ reason: "auth" });
+    expect(await run(Object.assign(new Error("HTTP 503"), { status: 503 }))).toMatchObject({ reason: "server" });
   });
 
   it("非付费候选失败维持既有静默纪律：回退成功不带 paidFallback", async () => {

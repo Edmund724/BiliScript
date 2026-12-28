@@ -172,6 +172,26 @@ beforeEach(() => {
 });
 
 describe("resolve 路由消费冷却图（§12.4 第 5–6 条 / §10 第 66–67 行）", () => {
+  it("限流后立即跳过该引擎，服务器指定的等待结束后恢复原顺序", async () => {
+    stubStorage({
+      syncSeed: { activeSearchProviderId: "", searchProviders: [TAVILY_ENTRY, FIRECRAWL_ENTRY] }
+    });
+    const listener = await importBackground();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+    try {
+      await recordHealth(listener, {
+        type: "search-health", op: "record", presetId: "tavily", ok: false,
+        failure: "rate-limit", retryAfterMs: 12_000, latencyMs: 1
+      });
+      now.mockReturnValue(1_700_000_011_999);
+      expect((await resolveProvider(listener)).chain).toEqual([FIRECRAWL_CANDIDATE]);
+      now.mockReturnValue(1_700_000_012_000);
+      expect((await resolveProvider(listener)).chain).toEqual([TAVILY_CANDIDATE, FIRECRAWL_CANDIDATE]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("连败触发后 resolve 跳过冷却中的引擎（inline 失效保证写后读）", async () => {
     stubStorage({
       syncSeed: {

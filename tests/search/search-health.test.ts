@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  SEARCH_COOLDOWN_BASE_MS,
   SEARCH_COOLDOWN_FAILURE_THRESHOLD,
-  SEARCH_COOLDOWN_MAX_MS,
   SEARCH_HEALTH_KEY,
   SEARCH_HEALTH_WINDOW,
   applySearchAttempt,
@@ -71,12 +69,10 @@ function trigger(current: SearchProviderHealth | undefined, now: number): Search
 }
 
 describe("健康度常量（spec §12.4 / 票 15 §5 常量单源表）", () => {
-  it("键 = biliscript_search_health；滑窗 20 / 阈值 3 / 初始 5min / 上限 60min", () => {
+  it("键 = biliscript_search_health；滑窗 20 / 阈值 3", () => {
     expect(SEARCH_HEALTH_KEY).toBe("biliscript_search_health");
     expect(SEARCH_HEALTH_WINDOW).toBe(20);
     expect(SEARCH_COOLDOWN_FAILURE_THRESHOLD).toBe(3);
-    expect(SEARCH_COOLDOWN_BASE_MS).toBe(5 * MINUTE);
-    expect(SEARCH_COOLDOWN_MAX_MS).toBe(60 * MINUTE);
   });
 });
 
@@ -291,7 +287,33 @@ describe("search-health 薄 storage 层（§12.4 第 6–7、10 条）", () => {
     await Promise.all([recordSearchAttempt(attempt), recordSearchAttempt(attempt), recordSearchAttempt(attempt)]);
     const { tavily } = await readSearchHealth();
     expect(tavily.attempts).toHaveLength(3);
-    expect(tavily.cooldownUntil).toBe(T0 + SEARCH_COOLDOWN_BASE_MS);
+    expect(tavily.cooldownUntil).toBe(T0 + 5 * MINUTE);
+  });
+
+  it("限流立即按服务器时间冷却，到期再限流按第二档退避，成功后清除原因和档位", async () => {
+    stubLocalStorage();
+    const request = { presetId: "tavily", ok: false, latencyMs: 1, failure: "rate-limit" } as const;
+    await recordSearchAttempt({ ...request, now: T0, retryAfterMs: 43_000 });
+    expect((await readSearchHealth()).tavily).toMatchObject({
+      cooldownUntil: T0 + 43_000, failure: "rate-limit", cooldownLevel: 1
+    });
+    await recordSearchAttempt({ ...request, now: T0 + 43_000 });
+    expect((await readSearchHealth()).tavily.cooldownUntil).toBe(T0 + 43_000 + 2 * MINUTE);
+    await recordSearchAttempt({ presetId: "tavily", ok: true, now: T0 + 44_000, latencyMs: 1 });
+    const recovered = (await readSearchHealth()).tavily;
+    expect(recovered).toMatchObject({ cooldownUntil: 0, cooldownLevel: 0 });
+    expect(recovered.failure).toBeUndefined();
+  });
+
+  it("余额和鉴权失败分别立即冷却一小时和十分钟，单次服务端错误不冷却", async () => {
+    stubLocalStorage();
+    const request = { ok: false, latencyMs: 1, now: T0 };
+    await recordSearchAttempt({ ...request, presetId: "volcengine", failure: "balance" });
+    await recordSearchAttempt({ ...request, presetId: "exa", failure: "auth" });
+    await recordSearchAttempt({ ...request, presetId: "firecrawl", failure: "server" });
+    expect(cooldownUntilByPresetId(await readSearchHealth(), T0)).toEqual({
+      volcengine: T0 + 60 * MINUTE, exa: T0 + 10 * MINUTE
+    });
   });
 
   it("引擎级聚合：同一 presetId 的多次尝试落同一个 key（与记录 id 无关）", async () => {

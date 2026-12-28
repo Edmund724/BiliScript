@@ -1,4 +1,5 @@
 import type { HttpStreamPort, HttpStreamResponse } from "../ports/http-stream.js";
+import { parseRetryAfterMs } from "../shared/fallback-policy.js";
 import type { SearchProviderType } from "../settings/presets.js";
 import { resolveSearchAdapter } from "./search-adapters.js";
 import { SEARCH_RESULT_COUNT, type ParsedSearchResponse } from "./adapters/types.js";
@@ -100,7 +101,11 @@ export async function executeWebSearch(
     throw error;
   }
   if (!response.ok) {
-    throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+    const retryAfterMs = response.status === 429 ? parseRetryAfterMs(response.headers["retry-after"]) : undefined;
+    throw Object.assign(new Error(`HTTP ${response.status}`), {
+      status: response.status,
+      ...(retryAfterMs !== undefined ? { retryAfterMs } : {})
+    });
   }
   let payload: unknown = null;
   try {
