@@ -16,7 +16,8 @@ import kotlinx.serialization.json.*
 
 internal data class Cue(override val from: Double, val end: Double, override val content: String) : ReaderCue
 internal data class Transcript(
-    val code: String, val cues: List<Cue>, val label: String = code, val translatedTo: String? = null
+    val code: String, val cues: List<Cue>, val label: String = code, val translatedTo: String? = null,
+    val timestampsReliable: Boolean = false
 )
 internal fun Transcript.translated(language: String, lines: List<String>) = copy(
     cues = cues.mapIndexed { index, cue -> cue.copy(content = lines[index]) },
@@ -134,7 +135,7 @@ internal interface Reader {
     suspend fun readTextAttachment(name: String, mime: String, bytes: ByteArray, existingCount: Int): ChatTextAttachment
     suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile
     suspend fun parseWidgetPayload(kind: String, source: String): String
-    suspend fun loadTrack(id: String): List<Cue>
+    suspend fun loadTrack(track: Transcript): Transcript
     suspend fun summarize(
         track: Transcript, forceRefresh: Boolean = true, deep: Boolean = false, emit: (OverviewFrame) -> Unit
     ): Overview?

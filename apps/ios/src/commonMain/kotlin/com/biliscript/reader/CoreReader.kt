@@ -208,6 +208,8 @@ internal class CoreReader(
         }
     }
 
+    private val JsonObject.timestampsReliable get() = this["timestampsReliable"] == JsonPrimitive(true)
+
     override suspend fun open(): Video = mutex.withLock {
         withContext(dispatcher) {
             transcription = null
@@ -226,9 +228,11 @@ internal class CoreReader(
                 if (input.english) {
                     loadedTracks.set("en", await reader.loadSubtitles(s.clipKey, input.english));
                 }
+                const en = loadedTracks.get("en");
                 return JSON.stringify({
                     $VIDEO_METADATA,
-                    clipKey:s.clipKey, body:clip.subtitleBody, en:loadedTracks.get("en")?.body,
+                    clipKey:s.clipKey, body:clip.subtitleBody, timestampsReliable:clip.timestampsReliable,
+                    en:en && {body:en.body, timestampsReliable:en.timestampsReliable},
                     options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
                     state:clip.subtitleFetchState, eligible:s.asrEligible
                 });
@@ -243,14 +247,19 @@ internal class CoreReader(
                 )
             }
             val tracks = if (sample) {
-                listOf(Transcript("zh", body, "中文"), Transcript("en", result.getValue("en").cues(), "英文"))
+                val english = result.getValue("en").jsonObject
+                listOf(
+                    Transcript("zh", body, "中文", timestampsReliable = result.timestampsReliable),
+                    Transcript("en", english.getValue("body").cues(), "英文", timestampsReliable = english.timestampsReliable)
+                )
             } else {
                 val selected = result.string("selected")
                 result.getValue("options").jsonArray.map { option ->
                     val item = option.jsonObject
                     val id = item.string("id")
                     val label = item["lanDoc"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { item.string("lan") }
-                    Transcript(id, if (id == selected) body else emptyList(), label)
+                    if (id == selected) Transcript(id, body, label, timestampsReliable = result.timestampsReliable)
+                    else Transcript(id, emptyList(), label)
                 }.sortedByDescending { it.code == selected }
             }
             check(tracks.firstOrNull()?.cues?.isNotEmpty() == true) { "未找到可用的字幕轨道。" }
@@ -350,7 +359,7 @@ internal class CoreReader(
         check(fields.string("selectedSubtitleId") == "asr")
         val cues = fields.getValue("subtitleBody").cues()
         check(cues.isNotEmpty())
-        return Transcript(fields.string("selectedSubtitleId"), cues, "语音转写")
+        return Transcript(fields.string("selectedSubtitleId"), cues, "语音转写", timestampsReliable = fields.timestampsReliable)
     }
 
     private suspend fun applyTranscription(fields: JsonObject): Video {
@@ -369,15 +378,17 @@ internal class CoreReader(
         return metadata.video(listOf(track))
     }
 
-    override suspend fun loadTrack(id: String): List<Cue> = mutex.withLock {
+    override suspend fun loadTrack(track: Transcript): Transcript = mutex.withLock {
         withContext(dispatcher) {
-            val payload = buildJsonObject { put("clipKey", clipKey); put("id", id) }
+            val payload = buildJsonObject { put("clipKey", clipKey); put("id", track.code) }
             val result = evaluate(payload, """
                 const track = await biliscriptCore.reader.loadSubtitles(input.clipKey, input.id);
                 loadedTracks.set(input.id, track);
-                return JSON.stringify({body:track.body});
+                return JSON.stringify({body:track.body, timestampsReliable:track.timestampsReliable});
             """).asObject()
-            result.getValue("body").cues().also { check(it.isNotEmpty()) }
+            val cues = result.getValue("body").cues()
+            check(cues.isNotEmpty())
+            track.copy(cues = cues, timestampsReliable = result.timestampsReliable)
         }
     }
 

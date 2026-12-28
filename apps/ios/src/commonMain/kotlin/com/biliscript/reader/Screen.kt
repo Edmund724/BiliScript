@@ -234,7 +234,7 @@ private fun Workspace(
         trackError = null
         try {
             val next = tracks[target]
-            if (next.cues.isEmpty()) tracks[target] = next.copy(cues = reader.loadTrack(code))
+            if (next.cues.isEmpty()) tracks[target] = reader.loadTrack(next)
             jump = null
             state.active = target
             reading?.activate(tracks[target])

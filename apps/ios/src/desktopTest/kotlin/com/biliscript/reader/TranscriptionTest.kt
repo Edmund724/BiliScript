@@ -7,6 +7,7 @@ import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import java.security.MessageDigest
 import kotlinx.coroutines.*
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -100,6 +101,7 @@ class TranscriptionTest {
                     assertEquals("https://i0.hdslb.com/bfs/archive/offline-sample.jpg", video.coverUrl)
                     val track = video.tracks.single()
                     assertEquals("语音转写", track.label)
+                    assertTrue(track.timestampsReliable)
                     assertTrue(video.summaryText(track).contains("[00:00] 测试转写"))
                     assertTrue(messages.any { it.contains("已转写") })
                     assertEquals(2, fixture.opened)
@@ -113,6 +115,7 @@ class TranscriptionTest {
                         assertTrue(runCatching { resumed.open() }.exceptionOrNull() is SubtitleUnavailable)
                         val recovered = checkNotNull(resumed.transcribe(snapshot, fixture.chunks) {})
                         assertEquals(track.cues, recovered.tracks.single().cues)
+                        assertTrue(recovered.tracks.single().timestampsReliable)
                         assertEquals(1, fixture.chunks.stored.size)
                         assertEquals(1, fixture.uploads)
                     } finally {
@@ -123,6 +126,7 @@ class TranscriptionTest {
                         assertTrue(runCatching { reopened.open() }.exceptionOrNull() is SubtitleUnavailable)
                         val restored = reopened.restoreTranscription(checkNotNull(reader.transcription))
                         assertEquals(video.summaryText(track), restored.summaryText(restored.tracks.single()))
+                        assertTrue(restored.tracks.single().timestampsReliable)
                         assertEquals(video.coverUrl, restored.coverUrl)
                         assertEquals(3, fixture.opened)
                     } finally {
@@ -136,8 +140,12 @@ class TranscriptionTest {
                         val combined = updated.restoreTranscription(data, publicVideo)
                         assertEquals(publicVideo.tracks, combined.tracks.dropLast(1))
                         val old = combined.tracks.single { it.code == track.code }
+                        assertTrue(old.timestampsReliable)
                         val overview = checkNotNull(updated.summarize(old) {})
                         assertTrue(updated.ask(Turn("附近的原文"), old, 0, overview = overview) {})
+                        val legacy = JsonObject(data.asObject() - "timestampsReliable")
+                        val restored = updated.restoreTranscription(legacy.toString(), updated.open())
+                        assertFalse(restored.tracks.single { it.code == track.code }.timestampsReliable)
                         assertEquals(1, fixture.uploads)
                     } finally {
                         updated.close()
