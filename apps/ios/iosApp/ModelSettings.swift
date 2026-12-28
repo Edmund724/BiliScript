@@ -67,6 +67,7 @@ struct ModelProfiles: Codable, Equatable {
     var selected: Int?
     var webSearchEnabled: Bool?
     var allowPaidSearchProviders: Bool?
+    var chatThinkingLevel: String?
 
     var searchSnapshot: SearchSnapshot? {
         guard let webSearchEnabled else { return nil }

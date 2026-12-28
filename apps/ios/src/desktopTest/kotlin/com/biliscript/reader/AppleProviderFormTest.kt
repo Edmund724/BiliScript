@@ -25,6 +25,15 @@ internal class EditorDevice(var saved: SavedModels) : ModelVault {
         return true
     }
     override fun selectModel(position: Int) = error("未打开账户列表")
+    override fun selectChatChoice(providerId: String, model: String, thinkingLevel: String?): Boolean {
+        val index = saved.items.indexOfFirst { it.providerId == providerId }
+        val row = saved.items.getOrNull(index) ?: return false
+        if (!row.enabled || model !in row.models) return false
+        val rows = saved.items.toMutableList()
+        rows[index] = previewModel(row.draft().input(index, model, row.apiKey, row.enableCostGuard))
+        saved = SavedModels(rows, index, saved.references, saved.search, thinkingLevel)
+        return true
+    }
     override fun removeModel(position: Int): Boolean {
         require(position == saved.selected)
         saved = SavedModels(emptyList(), -1)
