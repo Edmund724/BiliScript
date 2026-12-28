@@ -3,12 +3,15 @@ package com.biliscript.mobile.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -136,91 +139,9 @@ internal fun StorageAccountSettingsPanel(
             }
         }
 
-        SettingsGroupCard(title = "配置备份与迁移") {
-            Text(
-                text = "导出的配置备份自动剔除所有 API 密钥与 B 站登录凭据，兼容桌面端导入；单文件上限 1 MB。",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-            BiliPrimaryButton(
-                text = "分享脱敏配置 JSON",
-                onClick = onShareRedactedBackup,
-                busy = backupBusy,
-                leadingIcon = {
-                    Icon(
-                        imageVector = ReaderIcons.share,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_export_share_button")
-                    .settingsSearchAnchor("backup.share")
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-            ) {
-                BiliSecondaryButton(
-                    text = "另存到本地",
-                    onClick = onSaveRedactedBackup,
-                    enabled = !backupBusy,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = ReaderIcons.download,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("settings_export_saf_button")
-                        .settingsSearchAnchor("backup.saveLocal")
-                )
-                BiliSecondaryButton(
-                    text = "导入配置 JSON",
-                    onClick = onImportBackupJson,
-                    enabled = !backupBusy,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = ReaderIcons.upload,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("settings_import_button")
-                        .settingsSearchAnchor("backup.import")
-                )
-            }
-            if (backupFeedback != null) {
-                val (message, isError) = backupFeedback
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(BiliScriptRadius.sm))
-                        .background(if (isError) colors.warnSoft else colors.surface2)
-                        .padding(BiliScriptSpacing.item)
-                        .testTag("settings_backup_feedback"),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                ) {
-                    BiliStatusDot(
-                        label = if (isError) "操作未完成" else "已完成",
-                        tone = if (isError) BiliStatusTone.WARN else BiliStatusTone.SUCCESS
-                    )
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textPrimary
-                    )
-                }
-            }
-        }
+        BackupActions(
+            backupBusy, backupFeedback, onShareRedactedBackup, onSaveRedactedBackup, onImportBackupJson
+        )
     }
 
     if (showClearCacheDialog) {
@@ -236,5 +157,102 @@ internal fun StorageAccountSettingsPanel(
             },
             onDismiss = { showClearCacheDialog = false }
         )
+    }
+}
+
+@Composable
+internal fun BackupActions(
+    backupBusy: Boolean,
+    backupFeedback: Pair<String, Boolean>?,
+    onShareRedactedBackup: () -> Unit,
+    onSaveRedactedBackup: () -> Unit,
+    onImportBackupJson: () -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    SettingsGroupCard(title = "配置备份与迁移") {
+        Text(
+            text = "导出的配置备份自动剔除所有 API 密钥与 B 站登录凭据，兼容桌面端导入；单文件上限 1 MB。",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textSecondary
+        )
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+        BiliPrimaryButton(
+            text = "分享脱敏配置 JSON",
+            onClick = onShareRedactedBackup,
+            busy = backupBusy,
+            leadingIcon = {
+                Icon(
+                    imageVector = ReaderIcons.share,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_export_share_button")
+                .settingsSearchAnchor("backup.share")
+        )
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+        ) {
+            BiliSecondaryButton(
+                text = "另存到本地",
+                onClick = onSaveRedactedBackup,
+                enabled = !backupBusy,
+                leadingIcon = {
+                    Icon(
+                        imageVector = ReaderIcons.download,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                modifier = Modifier
+                    .weight(1f).width(IntrinsicSize.Max)
+                    .testTag("settings_export_saf_button")
+                    .settingsSearchAnchor("backup.saveLocal")
+            )
+            BiliSecondaryButton(
+                text = "导入配置 JSON",
+                onClick = onImportBackupJson,
+                enabled = !backupBusy,
+                leadingIcon = {
+                    Icon(
+                        imageVector = ReaderIcons.upload,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                modifier = Modifier
+                    .weight(1f).width(IntrinsicSize.Max)
+                    .testTag("settings_import_button")
+                    .settingsSearchAnchor("backup.import")
+            )
+        }
+        if (backupFeedback != null) {
+            val (message, isError) = backupFeedback
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(BiliScriptRadius.sm))
+                    .background(if (isError) colors.warnSoft else colors.surface2)
+                    .padding(BiliScriptSpacing.item)
+                    .testTag("settings_backup_feedback"),
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+            ) {
+                BiliStatusDot(
+                    label = if (isError) "操作未完成" else "已完成",
+                    tone = if (isError) BiliStatusTone.WARN else BiliStatusTone.SUCCESS
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textPrimary
+                )
+            }
+        }
     }
 }

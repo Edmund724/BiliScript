@@ -81,9 +81,9 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val share: (String) -> Unit = { text ->
             if (!sharing && controller.presentedViewController == null && controller.view.window != null) present(text)
         }
-        val sendAnki: suspend (ReaderFile, AnkiAction) -> Unit = { file, action ->
+        suspend fun writeDocument(file: ReaderFile, save: Boolean) {
             shareFile(file) { url, cleanup ->
-                if (action == AnkiAction.SHARE) present(url, cleanup) else {
+                if (!save) present(url, cleanup) else {
                     check(!sharing && controller.presentedViewController == null && controller.view.window != null)
                     documents.save(controller, url) {
                         cleanup()
@@ -93,8 +93,12 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                 }
             }
         }
+        val sendAnki: suspend (ReaderFile, AnkiAction) -> Unit = { file, action ->
+            writeDocument(file, action == AnkiAction.SAVE)
+        }
         val scope = rememberCoroutineScope()
-        val flow = remember { VideoFlow(entry, archive, scope, share) }
+        val account = remember(archive) { archive?.let { AppleBiliAccount() } }
+        val flow = remember(account) { VideoFlow(entry, archive, scope, account, share) }
         val offline = remember { "-OfflineSample" in NSProcessInfo.processInfo.arguments }
         val offlineChat = remember { offline && "-GeneralChat" in NSProcessInfo.processInfo.arguments }
         val elapsed = LocalElapsedRealtime.current
@@ -110,6 +114,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             onDispose {
                 flow.close()
                 activeChat()?.close()
+                account?.close()
             }
         }
         LaunchedEffect(flow) {
@@ -131,7 +136,8 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
             onDispose { notifications.removeObserver(observer) }
         }
-        AppleWindow(canPickFiles = archive != null) {
+        val choices = remember(entry, flow, general) { AppleChatChoices(entry.models(false), ::refreshModels) }
+        AppleWindow(entry, mainApp = archive != null, choices) {
             val session = flow.session
             val page = session?.page
             val readerState = key(session) { rememberSaveableStateHolder() }
@@ -146,7 +152,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         palette = appearance.palette,
                         scale = appearance.scale,
                         readingFont = AppleReadingFont.activeFamily,
-                        speech = remember(session) { AppleSpeech() },
+                        speech = rememberAppleSpeech(allowAutoRead = archive != null),
                         boundaries = ::appleStreamBoundaries,
                         copy = { UIPasteboard.generalPasteboard.string = it },
                         retained = page,
@@ -172,7 +178,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                             LocalReadingFont provides { AppleReadingFont.activeFamily }
                         ) {
                             AppleHome(
-                                archive = archive, sharedLink = sharedLink, flow = flow,
+                                archive = archive, sharedLink = sharedLink, flow = flow, account = account,
                                 general = general, sendAnki = sendAnki,
                                 onPaste = { UIPasteboard.generalPasteboard.string?.let(entry::normalizeLink) },
                                 onSettings = { settings = true },
@@ -186,7 +192,8 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             if (settings) {
                 SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
                     AppleSettings(
-                        entry, appearance, canTranscribe = archive != null, revision = revision,
+                        entry, appearance, mainApp = archive != null, revision = revision,
+                        onChanged = { refreshModels(); revision++ }, writeDocument = ::writeDocument,
                         onModels = { modelPurpose = it }, onClose = { settings = false }
                     )
                 }
@@ -197,11 +204,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         modelPurpose = null
                         revision++
                         when (purpose) {
-                            ModelPurpose.CHAT -> {
-                                session?.configure(service)
-                                activeChat()?.configure(service)
-                            }
-                            ModelPurpose.SPEECH -> refreshModels()
+                            ModelPurpose.CHAT, ModelPurpose.SPEECH -> refreshModels()
                             ModelPurpose.TRANSCRIBE -> if (service != null) flow.transcribe(service)
                         }
                     }, onClose = {
@@ -211,6 +214,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     })
                 }
             }
+            SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) { AppleSpeechDialogs() }
             // 拦截分享面板关闭时透传到阅读器的点击。
             if (sharing) {
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.15f))

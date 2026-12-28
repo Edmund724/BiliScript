@@ -20,7 +20,7 @@ import com.biliscript.android.EXTRA_RESULT_SESSDATA
 import com.biliscript.android.biliClientPackages
 import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.isTrustedBiliClient
-import com.biliscript.android.model.AuthAccountState
+import com.biliscript.mobile.me.AuthAccountState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -75,34 +75,7 @@ private const val FINGER_SPI_URL = "https://api.bilibili.com/x/frontend/finger/s
 private const val NAV_URL = "https://api.bilibili.com/x/web-interface/nav"
 private val REFRESH_CSRF_REGEX = Regex("""<div\s+id=["']1-name["'][^>]*>([^<]+)</div>""")
 
-internal class QrGenerateResult private constructor(val url: String, val qrcodeKey: String) {
-    companion object {
-        fun parse(url: String, key: String): QrGenerateResult? {
-            if (url.substringBefore('?') !in setOf(
-                    "https://account.bilibili.com/h5/account-h5/auth/scan-web",
-                    "https://passport.bilibili.com/h5-app/passport/login/scan"
-                )
-            ) return null
-            if (!key.matches(Regex("[a-zA-Z0-9_-]+"))) return null
-            val parameters = url.substringAfter('?', "").split('&')
-            val names = mutableSetOf<String>()
-            for (parameter in parameters) {
-                val name = parameter.substringBefore('=')
-                if ('=' !in parameter || !names.add(name)) return null
-                val value = parameter.substringAfter('=')
-                when (name) {
-                    "qrcode_key" -> if (value != key) return null
-                    "callback" -> if (value != "close") return null
-                    "navhide" -> if (value != "1") return null
-                    "from" -> if (!value.matches(Regex("[a-zA-Z0-9_-]*"))) return null
-                    else -> return null
-                }
-            }
-            if ("qrcode_key" !in names) return null
-            return QrGenerateResult(url, key)
-        }
-    }
-}
+internal typealias QrGenerateResult = com.biliscript.mobile.me.QrGenerateResult
 
 internal sealed interface QrPollResult {
     data object WaitingScan : QrPollResult

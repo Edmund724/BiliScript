@@ -38,7 +38,8 @@ internal data class SpeechProvider(
     val address: String,
     val voice: String,
     val quota: String,
-    val hasKey: Boolean
+    val hasKey: Boolean,
+    val uploadNotice: String = "朗读文字会发送给所选平台。开启自动朗读后，新回复也会自动发送，可能产生费用。"
 )
 
 @Immutable
@@ -212,9 +213,7 @@ internal fun SpeechPlaybackSettings(
         SettingsEntryRow(
             icon = if (playing) ReaderIcons.stopCircle else ReaderIcons.volumeUp,
             title = if (playing) "停止试听" else "试听",
-            subtitle = selected?.let {
-                "朗读文字会发送给所选平台。开启自动朗读后，新回复也会自动发送，可能产生费用。" + it.quota
-            }
+            subtitle = selected?.let { it.uploadNotice + it.quota }
                 ?: "联网音色可能将朗读文字发送给系统语音引擎服务商。",
             onClick = onTogglePreview,
             enabled = !busy,

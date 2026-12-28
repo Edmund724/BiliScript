@@ -15,6 +15,9 @@ sh gradlew :prepareSample :linkDebugFrameworkIosArm64
 mkdir -p build/reports
 report=$(mktemp -d "$PWD/build/reports/ios.XXXXXX")
 echo "测试报告目录 $report"
+xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 iosApp/TransferEnvelope.swift \
+    src/iosTest/swift/TransferEnvelopeSmoke.swift -o "$report/transfer-smoke"
+"$report/transfer-smoke" | tee "$report/transfer-smoke.log"
 xcrun simctl list -j > "$report/devices-before.json"
 read -r phone tablet runtime < <(python3 - "$report/devices-before.json" <<'PY'
 from pathlib import Path
@@ -93,7 +96,8 @@ run_ui_tests() {
     xcodebuild -project iosApp/BiliScript.xcodeproj -scheme BiliScript \
         -configuration Debug -destination "platform=iOS Simulator,id=$udid" \
         -derivedDataPath "$PWD/build/DerivedData" \
-        -parallel-testing-enabled NO -resultBundlePath "$output/Reader.xcresult" \
+        -parallel-testing-enabled NO -collect-test-diagnostics never \
+        -resultBundlePath "$output/Reader.xcresult" \
         "$@" 2>&1 | tee "$output/xcodebuild.log" || test_status=$?
     collect_results
 }
@@ -117,7 +121,7 @@ from xml.etree import ElementTree
 import json, plistlib, sys
 
 report = Path(sys.argv[1])
-for folder, count, minimum in ((report, 21, 3), (report / "ipad", 1, 3)):
+for folder, count, minimum in ((report, 21, 26), (report / "ipad", 1, 3)):
     summary = json.loads((folder / "summary.json").read_text())
     if summary.get("passedTests") != count or summary.get("totalTestCount") != count:
         sys.exit(f"{count} 项验收测试未全部通过，请检查 {folder / 'summary.json'}")
@@ -127,7 +131,7 @@ for folder, count, minimum in ((report, 21, 3), (report / "ipad", 1, 3)):
         sys.exit(f"缺少验收截图，请检查 {folder / 'Reader.xcresult'}")
     print(f"{folder.name} 通过 {count} 项，已保存 {len(images)} 张截图。")
 cases = [test for xml in report.glob("TEST-*.xml") for test in ElementTree.parse(xml).iter("testcase")]
-if len(cases) < 22 or any(test.find(tag) is not None for test in cases for tag in ("skipped", "error", "failure")):
+if len(cases) < 30 or any(test.find(tag) is not None for test in cases for tag in ("skipped", "error", "failure")):
     sys.exit(f"原生 Kotlin 验收未全部通过，请检查 {report / 'kotlin-tests.log'}")
 print(f"Kotlin/Native 通过 {len(cases)} 项。")
 app = Path("build/DerivedData/Build/Products/Debug-iphonesimulator/BiliScript.app")
@@ -145,6 +149,13 @@ assets = [Path("sample") / name for name in (
 expected = [(path, path) for path in assets] + [(font, font.relative_to("build")) for font in fonts]
 for product in (app, app / "PlugIns/BiliScriptShare.appex"):
     metadata = plistlib.loads((product / "Info.plist").read_bytes())
+    if product == app:
+        if not metadata.get("NSMicrophoneUsageDescription") or not metadata.get("BiliAccountGroup"):
+            sys.exit("主应用缺失语音权限说明或账号访问组。")
+        if metadata["BiliAccountGroup"] == metadata.get("ModelGroup"):
+            sys.exit("主应用账号访问组不能与模型访问组共用。")
+    elif "NSMicrophoneUsageDescription" in metadata or "BiliAccountGroup" in metadata:
+        sys.exit("分享扩展不应声明主应用的录音和账号能力。")
     if not {1, 2} <= set(metadata.get("UIDeviceFamily", [])):
         sys.exit(f"{product.name} 未同时支持 iPhone 和 iPad，请检查构建目标。")
     for source, relative in expected:

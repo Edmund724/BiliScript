@@ -36,7 +36,8 @@ await writeFile(resolve(data, "about.json"), JSON.stringify(getAboutPayload("ios
 const search = JSON.parse(await readFile(resolve(root, "packages/core/src/settings/search-index.json"), "utf8"));
 const anchoredSettingIds = new Set([
   "ai.addProvider", "asr.addProvider", "appearance.theme", "appearance.palette", "appearance.fontSizeScale",
-  "appearance.readingFont", "tts.voice", "tts.rate", "tts.volume", "tts.preview", "about.copyVersion", "about.license"
+  "appearance.readingFont", "tts.platform", "tts.voice", "tts.rate", "tts.volume", "tts.preview", "tts.addProvider",
+  "backup.share", "backup.saveLocal", "backup.import", "about.copyVersion", "about.license"
 ]);
 const items = search.items.filter(item => anchoredSettingIds.has(item.id)).map(({ platforms, ...item }) => {
   const meta = platforms.android;
