@@ -47,7 +47,13 @@ internal data class StoredTurn(
 
 internal typealias TakeSteers = suspend () -> List<JsonObject>
 
-internal class TurnHistory(val rows: List<StoredTurn>, var summaryAnchor: JsonObject? = null) : AbstractList<Turn>() {
+internal data class VideoChatContext(
+    val summaryAnchor: JsonObject? = null,
+    val transcriptMode: String? = null,
+    val danmakuDigest: JsonObject? = null
+)
+
+internal class TurnHistory(val rows: List<StoredTurn>, var context: VideoChatContext = VideoChatContext()) : AbstractList<Turn>() {
     constructor(vararg turns: Turn) : this(turns.map { StoredTurn(it) })
     override val size get() = rows.size
     override fun get(index: Int) = rows[index].turn

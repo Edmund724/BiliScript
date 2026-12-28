@@ -71,6 +71,7 @@ internal class CoreReader(
         val playbackConfirmed: Boolean = false
     ) {
         val stop = CompletableDeferred<Boolean>()
+        var transcriptMode: String? = null
         var digest: JsonObject? = null
         var anchor: JsonObject? = null
     }
@@ -108,6 +109,7 @@ internal class CoreReader(
         js.function("__winterInput") { input }
         js.function("__winterResolve") { output = it.single() as String }
         js.function("__winterReject") { failure = it.single() as String }
+        js.function("__videoTranscriptMode") { args -> checkNotNull(active.value).transcriptMode = args.single() as String }
         js.function("__readerDanmaku") { args -> checkNotNull(active.value).digest = (args.single() as String).asObject() }
         js.function("__videoAnchor") { args -> checkNotNull(active.value).anchor = (args.single() as String).asObject() }
         js.asyncFunction("__readerLibrary") { args ->
@@ -568,7 +570,12 @@ internal class CoreReader(
             put("kind", "chat")
             put("search", model.search.workerConfig())
             val prior = history.promptMessages()
-            history.summaryAnchor?.let {
+            history.context.transcriptMode?.let { put("transcriptMode", it) }
+            if (track != null && chatSettings.summaryIncludeDanmaku) {
+                val digest = history.context.danmakuDigest ?: danmaku(track)
+                digest?.let { put("danmakuDigest", it) }
+            }
+            history.context.summaryAnchor?.let {
                 put("anchor", it)
                 put("priorCount", prior.size)
             }
@@ -641,7 +648,7 @@ internal class CoreReader(
                             kind:"chat", requestId:input.requestId, clipKey,
                             conversationId:general ? input.conversationId : conversations.get(input.track),
                             displayedOverview:input.overview, thinkingLevel:input.thinkingLevel,
-                            messages:input.messages
+                            messages:input.messages, transcriptMode:input.transcriptMode
                         };
                         const search = input.search?.settings;
                         const config = {
@@ -675,6 +682,7 @@ internal class CoreReader(
                                 selectedSubtitleId:track.trackId, selectedSubtitleLang:track.language,
                                 timestampsReliable:track.timestampsReliable,
                                 subtitleSource:track.subtitleSource ?? clip.subtitleSource} : clip;
+                            const context = input.danmakuDigest ? {...selected, danmakuDigest:input.danmakuDigest} : selected;
                             const library = async query => JSON.parse(await __readerLibrary(JSON.stringify(query)));
                             const auth = {
                                 signUrl: biliscriptCore.auth.signUrl,
@@ -683,7 +691,8 @@ internal class CoreReader(
                             };
                             const generate = request => biliscriptCore.generate.call(
                                 {http:biliscriptCore.http, storage:biliscriptCore.storage, auth},
-                                request, selected, config, undefined, input.includeDanmaku ? __readerDanmaku : undefined,
+                                request, context, config, general ? undefined : __videoTranscriptMode,
+                                input.includeDanmaku ? __readerDanmaku : undefined,
                                 async raw => {
                                     if (general) await history.patchSummaryAnchor(clipKey, task.conversationId, JSON.parse(raw));
                                     else __videoAnchor(raw);
@@ -708,7 +717,14 @@ internal class CoreReader(
                         }
                     """)
                     if (status != "done" || generation.stop.await()) return@withContext false
-                    videoHistory?.summaryAnchor = generation.anchor
+                    if (videoHistory != null) {
+                        val prior = videoHistory.context
+                        videoHistory.context = VideoChatContext(
+                            summaryAnchor = generation.anchor,
+                            transcriptMode = generation.transcriptMode ?: prior.transcriptMode,
+                            danmakuDigest = generation.digest ?: prior.danmakuDigest
+                        )
+                    }
                     if (track != null) {
                         val digest = generation.digest
                         if (digest != null && preferences.summaryIncludeDanmaku) digests[track.code] = digest

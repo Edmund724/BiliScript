@@ -4,7 +4,7 @@ import SQLite3
 import XCTest
 
 final class VideoConversationTests: XCTestCase {
-    private let english = #"{"marks":[9.25],"turns":[{"question":"问题","at":9.25,"answer":"答复","toolMessages":[{"role":"user","id":"extra","content":"追问"}]}],"summaryAnchor":{"text":"旧摘要"},"other":"保留"}"#
+    private let english = #"{"marks":[9.25],"turns":[{"question":"问题","at":9.25,"answer":"答复","toolMessages":[{"role":"user","id":"extra","content":"追问"}]}],"summaryAnchor":{"text":"旧摘要"},"transcriptMode":"full","danmakuDigest":{"totalRawCount":2},"other":"保留"}"#
     private let chinese = #"{"marks":[],"turns":[{"question":"中文提问","at":4,"answer":"中文回答"}]}"#
 
     private func addVideo(_ store: Library, clip: String) {
@@ -43,6 +43,8 @@ final class VideoConversationTests: XCTestCase {
         XCTAssertEqual(row["marks"] as? [Double], [9.25])
         XCTAssertEqual((row["turns"] as? [Any])?.count, 0)
         XCTAssertNil(row["summaryAnchor"])
+        XCTAssertNil(row["transcriptMode"])
+        XCTAssertNil(row["danmakuDigest"])
         XCTAssertEqual(row["other"] as? String, "保留")
         XCTAssertEqual(store.readChatAsset(key: "ordinary"), "{}")
         XCTAssertEqual(store.readTranscription(clip: "part-1"), "完成转写")

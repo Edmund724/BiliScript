@@ -48,7 +48,8 @@ internal fun ChatState.ChatOverview(
             onRead = speech?.let { it::toggle }
         )
         if (reader.chatSettings.summaryIncludeDanmaku) {
-            val digest = reader.danmaku(track) ?: current?.analysis?.get("danmakuDigest") as? JsonObject
+            val digest = reader.danmaku(track) ?: turns.context.danmakuDigest
+                ?: current?.analysis?.get("danmakuDigest") as? JsonObject
             if (digest != null) DanmakuOriginals(digest, jumpToTime)
         }
     }

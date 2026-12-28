@@ -396,7 +396,7 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
         do {
             return try value("""
                 UPDATE notes SET preview='',
-                    body=json_set(json_remove(body,'$.summaryAnchor'),
+                    body=json_set(json_remove(body,'$.summaryAnchor','$.transcriptMode','$.danmakuDigest'),
                                   '$.turns',json('[]'),'$.conversationEpoch',?)\(invalidateMessageCount)
                 WHERE clip=? AND track=? AND json_type(body,'$.turns')='array'
                     AND json_array_length(body,'$.turns')>0 AND json_type(body,'$.marks')='array'

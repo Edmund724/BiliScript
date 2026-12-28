@@ -16,7 +16,7 @@ internal const val VIDEO_MEMORY = """
 internal fun TurnHistory.compactionInput(id: String?, model: ChatModel?) = buildJsonObject {
     if (id != null) put("id", id) else {
         put("messages", promptMessages())
-        summaryAnchor?.let { put("anchor", it) }
+        context.summaryAnchor?.let { put("anchor", it) }
     }
     if (model != null) {
         put("provider", model.workerProvider())
