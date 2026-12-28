@@ -10,6 +10,7 @@ import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.reader.OverviewChapter
 import com.biliscript.mobile.reader.OverviewContent
 import com.biliscript.mobile.reader.ReaderCue
+import com.biliscript.mobile.reader.SubtitleAccess
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.*
@@ -92,7 +93,17 @@ internal fun Transcript.chapterIndex(seconds: Double, end: Double = Double.POSIT
 
 internal class AttachmentRejected(message: String) : Exception(message)
 
-internal class SubtitleUnavailable(message: String, val asrEligible: Boolean = false) : Exception(message)
+internal class SubtitleUnavailable(
+    message: String,
+    val asrEligible: Boolean = false,
+    val reason: String? = null,
+    val fetchState: String? = null
+) : Exception(message) {
+    fun access(loggedIn: Boolean) = SubtitleAccess(
+        noSubtitleReason = reason, subtitleFetchState = fetchState, hasCues = false,
+        asrEligible = asrEligible, loggedIn = loggedIn, loading = false, transcribing = false
+    )
+}
 
 internal fun List<Cue>.matching(query: String): List<IndexedValue<Cue>> {
     val term = query.trim()

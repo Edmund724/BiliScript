@@ -75,6 +75,7 @@ internal fun CompanionTabContent(
     onCancel: (() -> Unit)? = null,
     progress: String? = null,
     onTranscribe: (() -> Unit)? = null,
+    subtitleActions: (@Composable () -> Unit)? = null,
     onOpenSample: (() -> Unit)? = null,
     headerActions: (@Composable () -> Unit)? = null,
     tags: HomeTags = HomeTags(),
@@ -160,6 +161,7 @@ internal fun CompanionTabContent(
                     mode = openMode,
                     tags = tags
                 )
+                subtitleActions?.invoke()
             }
             val record: @Composable (ShelfItem) -> Unit = { item ->
                 HistoryRecord(

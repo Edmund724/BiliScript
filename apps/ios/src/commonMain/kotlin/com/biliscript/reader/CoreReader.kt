@@ -10,6 +10,7 @@ import com.biliscript.mobile.chat.ChatTextAttachment
 import com.biliscript.mobile.settings.TextAttachmentLimits
 import kotlin.io.encoding.Base64
 import com.biliscript.mobile.chat.OverviewFrame
+import com.biliscript.mobile.reader.formatNoSubtitleReason
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
@@ -234,16 +235,19 @@ internal class CoreReader(
                     clipKey:s.clipKey, body:clip.subtitleBody, timestampsReliable:clip.timestampsReliable,
                     en:en && {body:en.body, timestampsReliable:en.timestampsReliable},
                     options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
-                    state:clip.subtitleFetchState, eligible:s.asrEligible
+                    state:clip.subtitleFetchState, reason:clip.noSubtitleReason, eligible:s.asrEligible
                 });
             """).asObject()
             clipKey = result.string("clipKey")
             val body = result.getValue("body").cues()
             if (body.isEmpty()) {
+                val reason = result["reason"]?.jsonPrimitive?.contentOrNull
+                val state = result.string("state")
                 throw SubtitleUnavailable(
-                    if (result.string("state") == "empty") "当前分 P 暂无可用的公开字幕。"
-                    else "字幕暂时读取失败，请稍后重试。",
-                    asrEligible = result["eligible"]?.jsonPrimitive?.booleanOrNull == true
+                    if (reason == null && state == "error") "字幕暂时读取失败，请稍后重试。"
+                    else formatNoSubtitleReason(reason),
+                    asrEligible = result["eligible"]?.jsonPrimitive?.booleanOrNull == true,
+                    reason = reason, fetchState = state
                 )
             }
             val tracks = if (sample) {

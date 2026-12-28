@@ -81,6 +81,11 @@ internal fun SubtitleAccessButton(
 }
 
 @Composable
+internal fun RetrySubtitlesButton(onRetrySubtitles: () -> Unit, modifier: Modifier = Modifier) {
+    BiliPrimaryButton(text = "重试获取字幕", onClick = onRetrySubtitles, modifier = modifier)
+}
+
+@Composable
 internal fun SubtitleAccessEmpty(
     access: SubtitleAccess,
     canStartRecognition: Boolean,
@@ -94,7 +99,7 @@ internal fun SubtitleAccessEmpty(
     )
     if (access.retryFetch) {
         Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-        BiliPrimaryButton(text = "重试获取字幕", onClick = onRetrySubtitles)
+        RetrySubtitlesButton(onRetrySubtitles)
     } else if (access.offerRecognition && canStartRecognition) {
         Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
         BiliPrimaryButton(

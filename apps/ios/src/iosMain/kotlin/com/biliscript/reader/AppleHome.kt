@@ -12,6 +12,9 @@ import com.biliscript.mobile.chat.ConversationDeleteButton
 import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.GeneralChatWorkspace
 import com.biliscript.mobile.home.*
+import com.biliscript.mobile.me.AuthAccountState
+import com.biliscript.mobile.reader.SubtitleAccessButton
+import com.biliscript.mobile.reader.RetrySubtitlesButton
 import com.biliscript.mobile.navigation.LocalBottomOverlayPadding
 import com.biliscript.mobile.navigation.MainTab
 import com.biliscript.mobile.navigation.MobileTabShell
@@ -65,7 +68,7 @@ internal fun AppleHome(
     archive: VideoArchive?, sharedLink: String?, flow: VideoFlow, navigation: AppleHomeNavigation,
     general: Lazy<AppleChatSession>?, sendAnki: suspend (ReaderFile, AnkiAction) -> Unit,
     onPaste: () -> String?, onFinish: () -> Unit, onTranscribe: (() -> Unit)?,
-    onModels: () -> Unit, onSettings: () -> Unit, account: AppleBiliAccount?
+    onModels: () -> Unit, onSettings: () -> Unit, account: AppleBiliAccount?, onLogin: () -> Unit
 ) {
     val focus = LocalFocusManager.current
     var tab by navigation.tab
@@ -109,6 +112,24 @@ internal fun AppleHome(
         )
     }
     val shelf = remember(videos) { videos.map(LibraryItem::shelfItem) }
+    val access = flow.subtitleAccess
+    val subtitleActions: (@Composable () -> Unit)? = if (
+        account != null && account.state != AuthAccountState.Refreshing && access != null &&
+        (access.showLoginAction || access.retryFetch)
+    ) ({
+        val button = Modifier.fillMaxWidth().padding(top = BiliScriptSpacing.related)
+        if (access.showLoginAction) {
+            SubtitleAccessButton(
+                access, onOpenAuthLogin = { if (account.paused) account.restore() else onLogin() },
+                onRetrySubtitles = flow::retrySubtitles, modifier = button
+            )
+        } else {
+            RetrySubtitlesButton(flow::retrySubtitles, button)
+        }
+    }) else null
+    val warning = if (access?.loginRequired == true && access.loggedIn && !access.offerRecognition) {
+        access.emptyMessage
+    } else flow.error
     val companionPage: @Composable () -> Unit = {
         val matches = rememberShelfOverviewMatches(archive, keyword, videos)
         CompanionTabContent(
@@ -120,7 +141,7 @@ internal fun AppleHome(
                 flow.cancel()
             },
             openingSource = if (flow.loading) OpeningSource.INPUT else null,
-            errorMessage = pasteError ?: flow.error,
+            errorMessage = pasteError ?: warning,
             onSubmitInput = { open(it) },
             onPasteClipboard = if (archive == null) null else ({
                 flow.cancel()
@@ -153,6 +174,7 @@ internal fun AppleHome(
             onCancel = flow::cancel,
             progress = flow.progress,
             onTranscribe = onTranscribe,
+            subtitleActions = subtitleActions,
             onOpenSample = if (archive == null) null else ({ open(null) }),
             headerActions = {
                 if (generating) {
@@ -204,8 +226,10 @@ internal fun AppleHome(
                 val items = remember(clips, byVideo, byId) { conversations(clips, byVideo, byId) }
                 val speech = rememberAppleSpeech(allowAutoRead = true)
                 Column(Modifier.fillMaxSize()) {
-                    val warning = failure ?: flow.error
-                    if (warning != null) Text(warning, Modifier.padding(BiliScriptTheme.pageGutter), color = BiliScriptTheme.colors.danger)
+                    (failure ?: warning)?.let {
+                        Text(it, Modifier.padding(BiliScriptTheme.pageGutter), color = BiliScriptTheme.colors.danger)
+                    }
+                    subtitleActions?.invoke()
                     if (flow.loading) {
                         TextButton(onClick = flow::cancel) { Text(if (flow.progress == null) "取消读取" else "停止转写") }
                     } else if (onTranscribe != null) {

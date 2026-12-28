@@ -141,6 +141,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             mutableStateOf(archive != null && !offline && sharedLink == null && !onboardingCompleted())
         }
         var settings by remember { mutableStateOf(false) }
+        var login by remember { mutableStateOf(false) }
         var modelPurpose by remember { mutableStateOf<ModelPurpose?>(null) }
         var revision by remember { mutableIntStateOf(0) }
         DisposableEffect(flow) {
@@ -155,7 +156,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             }
             onDispose { notifications.removeObserver(observer) }
         }
-        val pageActive = !settings && modelPurpose == null && !sharing
+        val pageActive = !settings && !login && modelPurpose == null && !sharing
         val navigation = rememberAppleNavigation(
             entry, archive, flow, general, sharedLink, ready = !onboarding && pageActive
         ) { notices.showSnackbar(it) }
@@ -216,12 +217,17 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                                 archive = archive, sharedLink = sharedLink, flow = flow, account = account,
                                 navigation = navigation, general = general, sendAnki = sendAnki,
                                 onPaste = { UIPasteboard.generalPasteboard.string?.let(entry::normalizeLink) },
-                                onSettings = { settings = true },
+                                onSettings = { settings = true }, onLogin = { login = true },
                                 onTranscribe = if (flow.canTranscribe) ({ modelPurpose = ModelPurpose.TRANSCRIBE }) else null,
                                 onFinish = entry::finishShare, onModels = { modelPurpose = ModelPurpose.CHAT }
                             )
                         }
                     }
+                }
+            }
+            if (login) {
+                SampleTheme(appearance.mode, appearance.palette, appearance.scale.percent) {
+                    AppleBiliLogin(checkNotNull(account)) { login = false }
                 }
             }
             if (settings) {

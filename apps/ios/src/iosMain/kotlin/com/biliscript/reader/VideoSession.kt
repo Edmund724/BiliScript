@@ -2,6 +2,7 @@ package com.biliscript.reader
 
 import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.runtime.*
+import com.biliscript.mobile.reader.SubtitleAccess
 import com.biliscript.mobile.reader.VideoPageItem
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -32,10 +33,12 @@ internal class VideoSession(
 
     suspend fun prepare(archive: VideoArchive?): Video {
         video?.let { return it }
+        var unavailable: SubtitleUnavailable? = null
         val publicVideo = try {
             reader.open()
         } catch (e: SubtitleUnavailable) {
             if (!e.asrEligible) throw e
+            unavailable = e
             null
         }
         val cached = if (reader.sample) null else archive?.readTranscription(reader.clipKey)
@@ -46,7 +49,8 @@ internal class VideoSession(
         } catch (_: Exception) {
             null
         }
-        val result = restored ?: publicVideo ?: throw SubtitleUnavailable("当前分 P 暂无可用的公开字幕。", true)
+        authorization?.checkActive()
+        val result = restored ?: publicVideo ?: throw checkNotNull(unavailable)
         video = result
         return result
     }
@@ -58,7 +62,10 @@ internal class VideoSession(
         source.transcription = Transcription(snapshot, audio)
         try {
             return source.withRecognition(snapshot) {
-                reader.transcribe(snapshot, archive, notify)?.also { video = it }
+                reader.transcribe(snapshot, archive, notify)?.also {
+                    authorization?.checkActive()
+                    video = it
+                }
             }
         } finally {
             audio.close()
@@ -137,8 +144,11 @@ internal class VideoFlow(
     private val drafts = ReaderDrafts()
     private var requestedTrack: String? = null
     private var request: Job? = null
-    private var pending by mutableStateOf<VideoOpenMode?>(null)
-    val canTranscribe get() = pending != null && archive != null
+    private class PendingSubtitle(val destination: VideoOpenMode, val cause: SubtitleUnavailable)
+    private var pending by mutableStateOf<PendingSubtitle?>(null)
+    val subtitleAccess: SubtitleAccess? get() = if (loading) null else
+        pending?.cause?.access(loggedIn = account?.videoSession() != null)
+    val canTranscribe get() = subtitleAccess?.offerRecognition == true
     var progress by mutableStateOf<String?>(null)
         private set
 
@@ -179,6 +189,17 @@ internal class VideoFlow(
             error = "请粘贴有效的 B 站视频链接或视频编号。"
             return
         }
+        load(link, destination, track)
+    }
+
+    fun retrySubtitles() {
+        val retry = pending ?: return
+        if (loading || deleting) return
+        // 分 P 可能是 worker 已校验的内部单集标识，只复用当前请求，重新取得账号权限。
+        load(session?.link ?: return, retry.destination, requestedTrack)
+    }
+
+    private fun load(link: String?, destination: VideoOpenMode?, track: String?) {
         val permit = link?.let { account?.videoSession() }
         if (session?.matches(link, permit) == false) close()
         val current = session ?: VideoSession(link, scope, drafts, permit).also { session = it }
@@ -194,10 +215,11 @@ internal class VideoFlow(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SubtitleUnavailable) {
-                if (e.asrEligible && archive != null) pending = destination
+                if (session !== current) return@launch
+                if (destination != null && archive != null) pending = PendingSubtitle(destination, e)
                 error = e.message
             } catch (_: Exception) {
-                error = "无法读取视频，请检查链接和网络后重试。"
+                if (session === current) error = "无法读取视频，请检查链接和网络后重试。"
             } finally {
                 if (session === current) loading = false
             }
@@ -206,8 +228,8 @@ internal class VideoFlow(
 
     fun transcribe(service: ChatModel) {
         val current = session ?: return
-        val destination = pending ?: return
-        if (loading || archive == null) return
+        val destination = pending?.destination ?: return
+        if (!canTranscribe || archive == null) return
         val confirmed = entry.recognitionSnapshot(service, paidConfirmed = true)
         if (!confirmed.matches(entry.recognitionSnapshot())) {
             error = "语音服务已变化，请重新确认转写。"
@@ -236,10 +258,10 @@ internal class VideoFlow(
                 throw e
             } catch (e: SubtitleUnavailable) {
                 outcome = TaskOutcome.FAILED
-                error = e.message
+                if (session === current) error = e.message
             } catch (_: Exception) {
                 outcome = TaskOutcome.FAILED
-                error = "转写失败，请检查网络和语音模型后重试。"
+                if (session === current) error = "转写失败，请检查网络和语音模型后重试。"
             } finally {
                 events.close()
                 reporter.cancel()
@@ -261,10 +283,13 @@ internal class VideoFlow(
         if (loading || !reading || page.pageIndex == video.pageIndex) return
         val next = VideoSession(page.input, scope, drafts, account?.videoSession())
         try {
+            var retry: SubtitleUnavailable? = null
             val target = try {
                 next.prepare(archive)
             } catch (e: SubtitleUnavailable) {
-                if (!e.asrEligible || archive == null) throw e
+                val access = e.access(loggedIn = account?.videoSession() != null)
+                if (archive == null || !(access.offerRecognition || access.showLoginAction || access.retryFetch)) throw e
+                retry = e
                 null
             }
             currentCoroutineContext().ensureActive()
@@ -274,9 +299,9 @@ internal class VideoFlow(
             session = next
             previous.close()
             requestedTrack = null
-            if (target == null) {
-                pending = VideoOpenMode.READER
-                error = "所选分 P 暂无公开字幕。"
+            if (retry != null) {
+                pending = PendingSubtitle(VideoOpenMode.READER, retry)
+                error = retry.message
                 reading = false
             }
         } finally {
