@@ -344,7 +344,9 @@ internal fun SettingsScreen(
                 },
                 onModelChange = { updateSettingsPatch(JSONObject().put("subtitleTranslateModel", it)) },
                 onLanguageChange = { updateSettingsPatch(JSONObject().put("readerBilingualTargetLang", it)) },
-                onExportFormatChange = { updateSettingsPatch(JSONObject().put("defaultSubtitleExportFormat", it)) }
+                onExportFormatChange = { updateSettingsPatch(JSONObject().put("defaultSubtitleExportFormat", it)) },
+                onIncludeDateChange = { updateSettingsPatch(JSONObject().put("includeDateInFilename", it)) },
+                onIncludeTimestampChange = { updateSettingsPatch(JSONObject().put("includeTimestampInBody", it)) }
             )
         }
         put(SettingsSection.STORAGE) {

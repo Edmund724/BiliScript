@@ -23,7 +23,7 @@ pnpm --dir apps/android build:instrument
 
 Gradle Wrapper 9.8.2 使用 AGP 9.4.1 的内置 Kotlin 支持，Kotlin、Compose 编译器和序列化插件统一为 2.5.0。Java 和 Kotlin 均以 JVM 21 为目标。界面采用 Jetpack Compose（Compose BOM `2026.12.00`、Material 3、Activity Compose 1.13.1、Navigation 3 1.2.2、Lifecycle 2.11.1），局部富媒体沙箱使用 AndroidX WebKit 1.18.0。Compose UI 要求 `compileSdk` 为 37.1，应用的 `targetSdk` 为 37，`minSdk` 为 29。
 
-`preBuild` 自动执行 `bundleAndroidAssets` 任务并运行 `pnpm build`。版本由根 `package.json` 单源派生（`pnpm version:check` 强校验四源一致），构建产物分工如下：
+`preBuild` 自动执行 `bundleAndroidAssets` 任务并运行 `pnpm build`。版本由根 `package.json` 单源派生（`pnpm version:check` 强校验五源一致），构建产物分工如下：
 
 - `release/BiliScript-v<version>-Android.apk`：由 `pnpm build:android` 产出，启用 R8 压缩混淆与资源裁剪、仅打包 `arm64-v8a` 原生库，强制 V2/V3 正式签名并通过 `aapt2` / `apksigner` / 资产完整性产检。
 - `apps/android/native/app/build/outputs/apk/debug/app-debug.apk`：保留 `arm64-v8a` 与 `x86_64` 原生库，供桌面/CI 安卓模拟器调试与测试。

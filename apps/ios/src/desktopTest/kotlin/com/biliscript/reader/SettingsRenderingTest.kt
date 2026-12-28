@@ -237,6 +237,8 @@ class SettingsRenderingTest {
                         onModelChange = { settings = settings.copy(subtitleTranslateModel = it) },
                         onLanguageChange = { settings = settings.copy(readerBilingualTargetLang = it) },
                         onExportFormatChange = { settings = settings.copy(defaultSubtitleExportFormat = it) },
+                        onIncludeDateChange = { settings = settings.copy(includeDateInFilename = it) },
+                        onIncludeTimestampChange = { settings = settings.copy(includeTimestampInBody = it) },
                         modifier = Modifier.biliVerticalScroll().padding(BiliScriptTheme.pageGutter)
                     )
                 }

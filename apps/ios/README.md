@@ -40,7 +40,7 @@ xcodebuild -project apps/ios/iosApp/BiliScript.xcodeproj -scheme BiliScript \
 
 - **分发与签名**：不上架 App Store，无 TestFlight 或应用内更新。模拟器使用独立钥匙串记录测试，不验证 `BiliScript` 与 `BiliScriptShare` 间的真机钥匙串共享授权。
 - **本地存储**：模型与语音凭据保存在本机钥匙串（`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`，不随备份迁移），书架与会话保存在本机 SQLite。
-- **版本与环境**：`project.pbxproj` 当前工程版本为 `MARKETING_VERSION = 0.1.0`。Swift 编译、框架链接、Kotlin/Native 测试、系统分词、AVFoundation 解码和键盘交互均需 Apple 环境。
+- **版本与环境**：`iosApp/Deployment.xcconfig` 统一提供 `MARKETING_VERSION` 与 `CURRENT_PROJECT_VERSION`（由 `pnpm version:check` 与根 `package.json` 强校验同步）。Swift 编译、框架链接、Kotlin/Native 测试、系统分词、AVFoundation 解码和键盘交互均需 Apple 环境。
 
 ## 阅读和对话
 

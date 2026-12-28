@@ -16,14 +16,20 @@ function createTempWorkspace({
   coreVersion = "2.9.0",
   androidPkgVersion = "0.0.0",
   includeAndroid = true,
-  gradleBody
+  includeIos = true,
+  gradleBody,
+  iosXcconfigBody,
+  iosPbxprojBody
 }: {
   rootVersion?: string;
   manifestVersion?: string;
   coreVersion?: string;
   androidPkgVersion?: string;
   includeAndroid?: boolean;
+  includeIos?: boolean;
   gradleBody?: string;
+  iosXcconfigBody?: string;
+  iosPbxprojBody?: string;
 } = {}): string {
   const dir = fs.mkdtempSync(path.resolve(os.tmpdir(), "biliscript-version-sync-"));
   tempDirs.push(dir);
@@ -67,6 +73,27 @@ function createTempWorkspace({
     );
   }
 
+  if (includeIos) {
+    const parsed = parseStrictSemver(rootVersion);
+    const buildNumber = parsed ? deriveAndroidVersionCode(parsed.normalized) : 1;
+    fs.mkdirSync(path.resolve(dir, "apps", "ios", "iosApp", "BiliScript.xcodeproj"), { recursive: true });
+    fs.writeFileSync(
+      path.resolve(dir, "apps", "ios", "iosApp", "Deployment.xcconfig"),
+      iosXcconfigBody ??
+        [
+          "IPHONEOS_DEPLOYMENT_TARGET = 18.5",
+          `MARKETING_VERSION = ${rootVersion}`,
+          `CURRENT_PROJECT_VERSION = ${buildNumber}`
+        ].join("\n"),
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.resolve(dir, "apps", "ios", "iosApp", "BiliScript.xcodeproj", "project.pbxproj"),
+      iosPbxprojBody ?? "/* minimal pbxproj inheriting Deployment.xcconfig */\n",
+      "utf8"
+    );
+  }
+
   return dir;
 }
 
@@ -77,12 +104,13 @@ afterEach(() => {
   }
 });
 
-describe("四源单源版本一致性守卫", () => {
-  it("当前仓库四源版本校验通过并确定性派生 Android versionCode", () => {
+describe("五源单源版本一致性守卫", () => {
+  it("当前仓库五源版本校验通过并确定性派生移动端构建号", () => {
     const result = checkVersionSync();
     expect(result.ok).toBe(true);
-    expect(result.checkedSources).toBe(4);
+    expect(result.checkedSources).toBe(5);
     expect(result.androidChecked).toBe(true);
+    expect(result.iosChecked).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(result.expectedVersionCode).toBe(deriveAndroidVersionCode(result.version!));
@@ -143,17 +171,51 @@ describe("四源单源版本一致性守卫", () => {
     expect(hardcodedCode.errors.join("\n")).toContain("hardcode versionCode");
   });
 
-  it("AMO 源码包缺少 apps/android 源码（含 pnpm install 产生的空壳 node_modules）时，仅显式 allowMissingAndroid 允许退化为三源校验", () => {
-    const amoDir = createTempWorkspace({ includeAndroid: false });
+  it("iOS Deployment.xcconfig 漂移或 pbxproj 硬编码版本时阻断", () => {
+    const marketingDrift = checkVersionSync({
+      rootDir: createTempWorkspace({
+        rootVersion: "2.9.1",
+        manifestVersion: "2.9.1",
+        coreVersion: "2.9.1",
+        iosXcconfigBody: "MARKETING_VERSION = 2.9.0\nCURRENT_PROJECT_VERSION = 2009001\n"
+      })
+    });
+    expect(marketingDrift.ok).toBe(false);
+    expect(marketingDrift.errors.join("\n")).toContain("MARKETING_VERSION");
+
+    const buildDrift = checkVersionSync({
+      rootDir: createTempWorkspace({
+        rootVersion: "2.9.1",
+        manifestVersion: "2.9.1",
+        coreVersion: "2.9.1",
+        iosXcconfigBody: "MARKETING_VERSION = 2.9.1\nCURRENT_PROJECT_VERSION = 1\n"
+      })
+    });
+    expect(buildDrift.ok).toBe(false);
+    expect(buildDrift.errors.join("\n")).toContain("CURRENT_PROJECT_VERSION");
+
+    const pbxHardcoded = checkVersionSync({
+      rootDir: createTempWorkspace({
+        iosPbxprojBody: "MARKETING_VERSION = 2.9.0;\n"
+      })
+    });
+    expect(pbxHardcoded.ok).toBe(false);
+    expect(pbxHardcoded.errors.join("\n")).toContain("project.pbxproj");
+  });
+
+  it("AMO 源码包缺少移动端宿主源码（含 pnpm install 产生的空壳 node_modules）时，仅显式 allowMissingAndroid 允许退化为三源校验", () => {
+    const amoDir = createTempWorkspace({ includeAndroid: false, includeIos: false });
     fs.mkdirSync(path.resolve(amoDir, "apps", "android", "node_modules"), { recursive: true });
 
     const strictRes = checkVersionSync({ rootDir: amoDir, allowMissingAndroid: false });
     expect(strictRes.ok).toBe(false);
     expect(strictRes.errors.join("\n")).toContain("Missing Android host project");
+    expect(strictRes.errors.join("\n")).toContain("Missing iOS host project");
 
     const amoRes = checkVersionSync({ rootDir: amoDir, allowMissingAndroid: true });
     expect(amoRes.ok).toBe(true);
     expect(amoRes.checkedSources).toBe(3);
     expect(amoRes.androidChecked).toBe(false);
+    expect(amoRes.iosChecked).toBe(false);
   });
 });

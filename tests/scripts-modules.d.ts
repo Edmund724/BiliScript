@@ -856,8 +856,9 @@ declare module "*/scripts/check-version-sync.mjs" {
     ok: boolean;
     version: string | null;
     expectedVersionCode: number | null;
-    checkedSources: 3 | 4;
+    checkedSources: 3 | 4 | 5;
     androidChecked: boolean;
+    iosChecked: boolean;
     errors: string[];
   }
 
@@ -866,6 +867,7 @@ declare module "*/scripts/check-version-sync.mjs" {
   export function checkVersionSync(options?: {
     rootDir?: string;
     allowMissingAndroid?: boolean;
+    allowMissingIos?: boolean;
   }): VersionSyncResult;
 }
 

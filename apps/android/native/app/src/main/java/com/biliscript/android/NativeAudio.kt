@@ -18,7 +18,7 @@ internal class NativeAudio(private val cacheDir: File, private val http: NativeH
     @Volatile private var source: ProgressiveMediaSource? = null
     private var decoder: AudioDecoder? = null
 
-    // quickjs-kt 1.0.5 会保留异步返回的 PCM。异步解码让出任务线程，同步取走单块数据。
+    // quickjs-kt 会保留异步返回的 PCM；异步解码让出任务线程，再同步取走单块数据。
     private var pending: ByteArray? = null
     @Volatile private var pendingPeak = 0.0
 

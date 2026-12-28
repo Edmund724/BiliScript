@@ -83,7 +83,56 @@ function validateAndroidGradleDerivation(gradlePath, errors) {
   return true;
 }
 
-export function checkVersionSync({ rootDir = REPO_ROOT, allowMissingAndroid = false } = {}) {
+function validateIosVersionConfig(xcconfigPath, pbxprojPath, parsedRoot, expectedVersionCode, errors) {
+  if (!fs.existsSync(xcconfigPath)) {
+    errors.push(`Missing iOS Deployment.xcconfig: ${xcconfigPath}`);
+  } else {
+    const xcconfigText = fs.readFileSync(xcconfigPath, "utf8");
+    const marketingMatch = /^\s*MARKETING_VERSION\s*=\s*([^\r\n]+?)\s*$/m.exec(xcconfigText);
+    const marketingVersion = marketingMatch ? marketingMatch[1].trim() : null;
+    if (!marketingVersion) {
+      errors.push(`Missing MARKETING_VERSION in ${xcconfigPath}`);
+    } else if (parsedRoot && marketingVersion !== parsedRoot.normalized) {
+      errors.push(
+        `Version mismatch: root package.json has "${parsedRoot.normalized}", ` +
+          `but ${xcconfigPath} declares MARKETING_VERSION = "${marketingVersion}"`
+      );
+    }
+
+    const projectVersionMatch = /^\s*CURRENT_PROJECT_VERSION\s*=\s*([^\r\n]+?)\s*$/m.exec(xcconfigText);
+    const projectVersion = projectVersionMatch ? projectVersionMatch[1].trim() : null;
+    if (!projectVersion) {
+      errors.push(`Missing CURRENT_PROJECT_VERSION in ${xcconfigPath}`);
+    } else if (expectedVersionCode !== null && projectVersion !== String(expectedVersionCode)) {
+      errors.push(
+        `Version mismatch: expected CURRENT_PROJECT_VERSION = "${expectedVersionCode}", ` +
+          `but ${xcconfigPath} declares "${projectVersion}"`
+      );
+    }
+  }
+
+  if (!fs.existsSync(pbxprojPath)) {
+    errors.push(`Missing iOS Xcode project: ${pbxprojPath}`);
+  } else {
+    const pbxprojText = fs.readFileSync(pbxprojPath, "utf8");
+    if (/\bMARKETING_VERSION\s*=/.test(pbxprojText)) {
+      errors.push(
+        `iOS Xcode project (${pbxprojPath}) must not hardcode MARKETING_VERSION; inherit from Deployment.xcconfig`
+      );
+    }
+    if (/\bCURRENT_PROJECT_VERSION\s*=/.test(pbxprojText)) {
+      errors.push(
+        `iOS Xcode project (${pbxprojPath}) must not hardcode CURRENT_PROJECT_VERSION; inherit from Deployment.xcconfig`
+      );
+    }
+  }
+}
+
+export function checkVersionSync({
+  rootDir = REPO_ROOT,
+  allowMissingAndroid = false,
+  allowMissingIos = allowMissingAndroid
+} = {}) {
   const errors = [];
   const rootPkgPath = path.join(rootDir, "package.json");
   const manifestPath = path.join(rootDir, "apps", "extension", "public", "manifest.json");
@@ -91,6 +140,9 @@ export function checkVersionSync({ rootDir = REPO_ROOT, allowMissingAndroid = fa
   const androidDir = path.join(rootDir, "apps", "android");
   const androidPkgPath = path.join(androidDir, "package.json");
   const androidGradlePath = path.join(androidDir, "native", "app", "build.gradle.kts");
+  const iosDir = path.join(rootDir, "apps", "ios");
+  const iosXcconfigPath = path.join(iosDir, "iosApp", "Deployment.xcconfig");
+  const iosPbxprojPath = path.join(iosDir, "iosApp", "BiliScript.xcodeproj", "project.pbxproj");
 
   const rootVersion = readJsonVersion(rootPkgPath, "root package.json", errors);
   const parsedRoot = rootVersion ? parseStrictSemver(rootVersion) : null;
@@ -124,6 +176,8 @@ export function checkVersionSync({ rootDir = REPO_ROOT, allowMissingAndroid = fa
     }
   }
 
+  const expectedVersionCode = parsedRoot ? deriveAndroidVersionCode(parsedRoot.normalized) : null;
+
   let androidChecked = false;
   const hasAndroidHost = fs.existsSync(androidPkgPath) || fs.existsSync(androidGradlePath);
   if (hasAndroidHost) {
@@ -141,24 +195,35 @@ export function checkVersionSync({ rootDir = REPO_ROOT, allowMissingAndroid = fa
     }
     validateAndroidGradleDerivation(androidGradlePath, errors);
   } else if (!allowMissingAndroid) {
-    errors.push(`Missing Android host project required for four-source version sync: ${androidDir}`);
+    errors.push(`Missing Android host project required for version sync: ${androidDir}`);
   }
 
-  const expectedVersionCode = parsedRoot ? deriveAndroidVersionCode(parsedRoot.normalized) : null;
+  let iosChecked = false;
+  const hasIosHost = fs.existsSync(iosXcconfigPath) || fs.existsSync(iosPbxprojPath);
+  if (hasIosHost) {
+    iosChecked = true;
+    validateIosVersionConfig(iosXcconfigPath, iosPbxprojPath, parsedRoot, expectedVersionCode, errors);
+  } else if (!allowMissingIos) {
+    errors.push(`Missing iOS host project required for version sync: ${iosDir}`);
+  }
+
+  const checkedSources = 3 + (androidChecked ? 1 : 0) + (iosChecked ? 1 : 0);
   return {
     ok: errors.length === 0,
     version: parsedRoot?.normalized ?? null,
     expectedVersionCode,
-    checkedSources: androidChecked ? 4 : 3,
+    checkedSources,
     androidChecked,
+    iosChecked,
     errors
   };
 }
 
 function runCli(argv = process.argv.slice(2)) {
   const allowMissingAndroid = argv.includes("--allow-missing-android");
+  const allowMissingIos = argv.includes("--allow-missing-ios") || allowMissingAndroid;
   const quiet = argv.includes("--quiet");
-  const result = checkVersionSync({ allowMissingAndroid });
+  const result = checkVersionSync({ allowMissingAndroid, allowMissingIos });
   if (!result.ok) {
     for (const message of result.errors) {
       console.error(`[version-sync] ${message}`);
@@ -167,7 +232,7 @@ function runCli(argv = process.argv.slice(2)) {
   }
   if (!quiet) {
     console.log(
-      `Version sync passed (${result.checkedSources} sources): v${result.version} (Android versionCode=${result.expectedVersionCode})`
+      `Version sync passed (${result.checkedSources} sources): v${result.version} (mobile build=${result.expectedVersionCode})`
     );
   }
 }

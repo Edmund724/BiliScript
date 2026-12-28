@@ -34,10 +34,6 @@ const { getAboutPayload } = await import(pathToFileURL(aboutModule).href);
 await writeFile(resolve(data, "about.json"), JSON.stringify(getAboutPayload("ios")));
 
 const search = JSON.parse(await readFile(resolve(root, "packages/core/src/settings/search-index.json"), "utf8"));
-const subtitleExportEntries = new Map([
-  ["subtitle.exportIncludeDate", { section: "subtitle" }],
-  ["subtitle.includeTimestamp", { section: "subtitle", title: "纯文本字幕保留时间戳" }]
-]);
 const anchoredSettingIds = new Set([
   "ai.addProvider", "ai.costGuard", "asr.addProvider", "asr.defaultProvider", "asr.language",
   "appearance.theme", "appearance.palette", "appearance.fontSizeScale",
@@ -46,12 +42,12 @@ const anchoredSettingIds = new Set([
   "chat.autoGenerateQuestions", "chat.followUpMode", "chat.sendOnEnter",
   "search.enabled", "search.defaultProvider", "search.allowPaid", "search.addProvider",
   "subtitle.translateSource", "subtitle.translateModel", "subtitle.targetLang", "subtitle.exportFormat",
-  ...subtitleExportEntries.keys(),
+  "subtitle.exportIncludeDate", "subtitle.includeTimestamp",
   "storage.cacheMax", "storage.chatHistoryMax", "storage.clearCache",
   "backup.share", "backup.saveLocal", "backup.import", "transfer.receive", "about.copyVersion", "about.license"
 ]);
 const items = search.items.filter(item => anchoredSettingIds.has(item.id)).map(({ platforms, ...item }) => {
-  const meta = subtitleExportEntries.get(item.id) ?? platforms.android;
+  const meta = platforms.android;
   if (!meta?.section || meta.capability) throw new Error(`请核对 iOS 设置入口 ${item.id}`);
   const ios = item.id === "storage.chatHistoryMax" ? { ...meta, title: "普通对话保留上限" } : meta;
   return { ...item, platforms: { ios } };

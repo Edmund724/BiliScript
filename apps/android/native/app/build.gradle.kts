@@ -261,7 +261,7 @@ dependencies {
     implementation("io.github.huarangmeng:latex-fonts-katex:$latexVersion")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
-    implementation("io.github.dokar3:quickjs-kt:1.0.5")
+    implementation("io.github.dokar3:quickjs-kt:1.1.4")
     val coroutinesVersion = "1.11.0"
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:$coroutinesVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutinesVersion")

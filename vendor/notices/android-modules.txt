@@ -126,8 +126,8 @@ com.squareup.okhttp3:okhttp-android:5.5.1
 com.squareup.okhttp3:okhttp:5.5.1
 com.squareup.okio:okio-jvm:3.18.1
 com.squareup.okio:okio:3.18.1
-io.github.dokar3:quickjs-kt-android:1.0.5
-io.github.dokar3:quickjs-kt:1.0.5
+io.github.dokar3:quickjs-kt-android:1.1.4
+io.github.dokar3:quickjs-kt:1.1.4
 jakarta.inject:jakarta.inject-api:2.0.1
 javax.inject:javax.inject:1
 org.jetbrains.androidx.lifecycle:lifecycle-common:2.9.6

@@ -112,20 +112,9 @@ internal fun SubtitlePreferencePanel(
             onTranslationProviderChange = { id, name -> onChange(value.select(id, name, saved)) },
             onModelChange = { onChange(value.select(value.providerId, it, saved)) },
             onLanguageChange = { onChange(value.copy(targetLanguage = it)) },
-            onExportFormatChange = { onChange(value.withDownloadFormat(it)) }
+            onExportFormatChange = { onChange(value.withDownloadFormat(it)) },
+            onIncludeDateChange = { onChange(value.copy(includeDateInFilename = it)) },
+            onIncludeTimestampChange = { onChange(value.copy(includeTimestampInBody = it)) }
         )
-        SettingsGroupCard(title = "导出选项") {
-            SettingsToggleRow(
-                title = "导出文件名包含日期", checked = value.includeDateInFilename,
-                onCheckedChange = { onChange(value.copy(includeDateInFilename = it)) },
-                testTag = "settings_subtitle_include_date", searchKey = "subtitle.exportIncludeDate"
-            )
-            SettingsDivider()
-            SettingsToggleRow(
-                title = "纯文本字幕保留时间戳", checked = value.includeTimestampInBody,
-                onCheckedChange = { onChange(value.copy(includeTimestampInBody = it)) },
-                testTag = "settings_subtitle_include_timestamp", searchKey = "subtitle.includeTimestamp"
-            )
-        }
     }
 }

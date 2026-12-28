@@ -464,7 +464,8 @@
       "aliases": ["文件名日期", "字幕文件名", "日期"],
       "path": ["字幕与翻译", "字幕导出"],
       "platforms": {
-        "extension": { "view": "subtitle" }
+        "extension": { "view": "subtitle" },
+        "android": { "section": "subtitle" }
       }
     },
     {
@@ -473,7 +474,8 @@
       "aliases": ["时间戳", "纯文本字幕", "复制字幕"],
       "path": ["字幕与翻译", "字幕导出"],
       "platforms": {
-        "extension": { "view": "subtitle" }
+        "extension": { "view": "subtitle" },
+        "android": { "section": "subtitle", "title": "纯文本字幕保留时间戳" }
       }
     },
     {

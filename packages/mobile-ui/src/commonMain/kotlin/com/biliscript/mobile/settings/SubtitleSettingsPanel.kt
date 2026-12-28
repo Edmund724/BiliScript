@@ -35,6 +35,8 @@ internal fun SubtitleSettingsPanel(
     onModelChange: (String) -> Unit,
     onLanguageChange: (String) -> Unit,
     onExportFormatChange: (String) -> Unit,
+    onIncludeDateChange: (Boolean) -> Unit,
+    onIncludeTimestampChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
@@ -191,6 +193,26 @@ internal fun SubtitleSettingsPanel(
                 modifier = Modifier
                     .testTag("settings_subtitle_export_format_segment")
                     .settingsSearchAnchor("subtitle.exportFormat")
+            )
+            HorizontalDivider(
+                color = colors.border,
+                thickness = 1.dp,
+                modifier = Modifier.padding(vertical = BiliScriptSpacing.item)
+            )
+            SettingsToggleRow(
+                title = "导出文件名包含日期",
+                checked = settings.includeDateInFilename,
+                onCheckedChange = onIncludeDateChange,
+                testTag = "settings_subtitle_include_date",
+                searchKey = "subtitle.exportIncludeDate"
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                title = "纯文本字幕保留时间戳",
+                checked = settings.includeTimestampInBody,
+                onCheckedChange = onIncludeTimestampChange,
+                testTag = "settings_subtitle_include_timestamp",
+                searchKey = "subtitle.includeTimestamp"
             )
         }
     }
