@@ -201,7 +201,6 @@ internal class ReaderStore(
             if (current.onboarded) return@withLock current
             val useReader = isAiProviderConfigured(_aiProviders.value, current)
             val patch = JSONObject().put("onboarded", true)
-            if (useReader) patch.put("autoGenerateOverview", false)
 
             // 导航观察 onboarded，保存成功并确定打开方式后才能发布完成状态。
             host.dispatch("saveSettings", JSONArray().put(patch))
