@@ -139,7 +139,7 @@ internal fun AppleSettings(
             }
             SettingsSection.SUBTITLE -> AppleSubtitleSettings(entry, onChanged)
             SettingsSection.STORAGE -> {
-                if (archive is VideoCachePort) AppleVideoCache(archive, transcribing)
+                if (archive is VideoCachePort) AppleVideoCache(archive, transcribing, onChanged)
                 AppleBackup(checkNotNull(configuration), writeDocument) {
                     appearance.refresh()
                     onChanged()
