@@ -1,9 +1,5 @@
-package com.biliscript.android.ui.chat
+package com.biliscript.mobile.chat
 
-import androidx.compose.ui.unit.Dp
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -35,71 +32,81 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.biliscript.android.R
-import com.biliscript.android.model.ChatImageAttachment
-import com.biliscript.android.model.ChatMessageRecord
-import com.biliscript.android.model.ChatTextAttachment
-import com.biliscript.mobile.theme.biliHorizontalScroll
-import com.biliscript.mobile.theme.biliVerticalScroll
+import com.biliscript.mobile.richmedia.fullscreenMediaProperties
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.LocalCopyText
+import com.biliscript.mobile.theme.ReaderIcons
+import com.biliscript.mobile.theme.biliHorizontalScroll
+import com.biliscript.mobile.theme.biliVerticalScroll
 import com.biliscript.mobile.theme.codeTextStyle
 import com.biliscript.mobile.theme.tabularNumberStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+@Stable
+internal class ChatAttachmentPreview(val decoder: ChatImageDecoder?) {
+    var image by mutableStateOf<ChatImageAttachment?>(null)
+    var file by mutableStateOf<ChatTextAttachment?>(null)
+
+    @Composable
+    fun Dialogs() {
+        image?.let { ChatImagePreviewDialog(it, decoder) { image = null } }
+        file?.let { ChatTextAttachmentPreviewDialog(it) { file = null } }
+    }
+}
+
 @Composable
 internal fun ChatUserAttachments(
-    message: ChatMessageRecord,
+    messageId: String,
+    images: List<ChatImageAttachment>,
+    attachments: List<ChatTextAttachment>,
     bubbleMaxWidth: Dp,
-    onPreviewImage: (ChatImageAttachment) -> Unit,
-    onPreviewTextAttachment: (ChatTextAttachment) -> Unit
+    preview: ChatAttachmentPreview
 ) {
-    if (message.images.isNotEmpty()) {
+    if (images.isNotEmpty()) {
         Row(
             modifier = Modifier
                 .widthIn(max = bubbleMaxWidth)
                 .biliHorizontalScroll()
-                .testTag("chat_msg_images_${message.id}"),
+                .testTag("chat_msg_images_$messageId"),
             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
-            message.images.forEach { image ->
+            images.forEach { image ->
                 ChatImageThumbnail(
                     image = image,
-                    onClick = { onPreviewImage(image) },
+                    decoder = preview.decoder,
+                    onClick = { preview.image = image },
                     modifier = Modifier.testTag("chat_msg_image_${image.id}")
                 )
             }
         }
     }
 
-    if (message.attachments.isNotEmpty()) {
+    if (attachments.isNotEmpty()) {
         Row(
             modifier = Modifier
                 .widthIn(max = bubbleMaxWidth)
                 .biliHorizontalScroll()
-                .testTag("chat_msg_files_${message.id}"),
+                .testTag("chat_msg_files_$messageId"),
             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
-            message.attachments.forEach { file ->
+            attachments.forEach { file ->
                 ChatTextAttachmentPill(
                     attachment = file,
-                    onClick = { onPreviewTextAttachment(file) },
+                    onClick = { preview.file = file },
                     modifier = Modifier.testTag("chat_msg_file_${file.id}")
                 )
             }
@@ -110,13 +117,15 @@ internal fun ChatUserAttachments(
 @Composable
 internal fun ChatImageThumbnail(
     image: ChatImageAttachment,
+    decoder: ChatImageDecoder?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
-    val imageBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = image.dataUrl) {
+    val imageBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = image.dataUrl, key2 = decoder) {
+        value = null
         value = withContext(Dispatchers.Default) {
-            ImageWebpCompressor.decodeDataUrlToBitmap(image.dataUrl, maxEdgePx = 256)?.asImageBitmap()
+            decoder?.invoke(image.dataUrl, 256)
         }
     }
     Box(
@@ -163,7 +172,7 @@ internal fun ChatTextAttachmentPill(
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         Icon(
-            painter = painterResource(R.drawable.ms_description),
+            imageVector = ReaderIcons.description,
             contentDescription = null,
             tint = colors.textSecondary,
             modifier = Modifier.size(16.dp)
@@ -176,7 +185,7 @@ internal fun ChatTextAttachmentPill(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = TextAttachmentLoader.formatByteSize(attachment.sizeBytes),
+            text = formatAttachmentByteSize(attachment.sizeBytes),
             style = tabularNumberStyle(MaterialTheme.typography.labelSmall),
             color = colors.textFaint,
             maxLines = 1
@@ -185,29 +194,24 @@ internal fun ChatTextAttachmentPill(
 }
 
 @Composable
-internal fun ChatImagePreviewDialog(
+private fun ChatImagePreviewDialog(
     image: ChatImageAttachment,
+    decoder: ChatImageDecoder?,
     onDismiss: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     var decodedOnce by remember(image.dataUrl) { mutableStateOf(false) }
-    val imageBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = image.dataUrl) {
+    val imageBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = image.dataUrl, key2 = decoder) {
         decodedOnce = false
         value = withContext(Dispatchers.Default) {
-            ImageWebpCompressor.decodeDataUrlToBitmap(
-                image.dataUrl,
-                maxEdgePx = ImageWebpCompressor.IMAGE_MAX_EDGE
-            )?.asImageBitmap()
+            decoder?.invoke(image.dataUrl, CHAT_IMAGE_MAX_EDGE)
         }
         decodedOnce = true
     }
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+        properties = fullscreenMediaProperties()
     ) {
         Surface(
             modifier = Modifier
@@ -233,7 +237,7 @@ internal fun ChatImagePreviewDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${image.mime} · ${TextAttachmentLoader.formatByteSize(image.sizeBytes)}",
+                            text = "${image.mime} · ${formatAttachmentByteSize(image.sizeBytes)}",
                             style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
                             color = colors.textFaint
                         )
@@ -243,7 +247,7 @@ internal fun ChatImagePreviewDialog(
                         contentDescription = "关闭图片预览",
                         modifier = Modifier.testTag("chat_image_preview_close")
                     ) {
-                        Icon(painter = painterResource(R.drawable.ms_close), contentDescription = null)
+                        Icon(imageVector = ReaderIcons.close, contentDescription = null)
                     }
                 }
                 HorizontalDivider(color = colors.border, thickness = 1.dp)
@@ -282,12 +286,12 @@ internal fun ChatImagePreviewDialog(
 }
 
 @Composable
-internal fun ChatTextAttachmentPreviewDialog(
+private fun ChatTextAttachmentPreviewDialog(
     attachment: ChatTextAttachment,
     onDismiss: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    val context = LocalContext.current
+    val copyText = LocalCopyText.current()
     var copied by remember(attachment.id) { mutableStateOf(false) }
 
     AlertDialog(
@@ -308,7 +312,7 @@ internal fun ChatTextAttachmentPreviewDialog(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${attachment.mime} · ${TextAttachmentLoader.formatByteSize(attachment.sizeBytes)}",
+                    text = "${attachment.mime} · ${formatAttachmentByteSize(attachment.sizeBytes)}",
                     style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
                     color = colors.textFaint
                 )
@@ -335,10 +339,7 @@ internal fun ChatTextAttachmentPreviewDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
                 BiliSecondaryButton(
                     text = if (copied) "已复制" else "复制文本",
-                    onClick = {
-                        copyPlainToClipboard(context, attachment.name, attachment.text)
-                        copied = true
-                    }
+                    onClick = { copied = copyText(attachment.name, attachment.text) }
                 )
                 BiliPrimaryButton(
                     text = "关闭",
@@ -348,9 +349,4 @@ internal fun ChatTextAttachmentPreviewDialog(
             }
         }
     )
-}
-
-internal fun copyPlainToClipboard(context: Context, label: String, text: String) {
-    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    manager.setPrimaryClip(ClipData.newPlainText(label, text))
 }

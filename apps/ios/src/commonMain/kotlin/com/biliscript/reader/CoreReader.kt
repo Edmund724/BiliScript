@@ -2,6 +2,9 @@ package com.biliscript.reader
 
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
+import com.biliscript.mobile.chat.ChatTextAttachment
+import com.biliscript.mobile.settings.TextAttachmentLimits
+import kotlin.io.encoding.Base64
 import com.biliscript.mobile.chat.OverviewFrame
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
@@ -346,6 +349,29 @@ internal class CoreReader(
         }
     }
 
+    override suspend fun textAttachmentLimits(): TextAttachmentLimits {
+        val limits = evaluateWorker(buildJsonObject {}, """
+            return JSON.stringify((await biliscriptCore.settings.getSettingsOptions()).textAttachments);
+        """)
+        return Json.decodeFromString<TextAttachmentLimits>(limits)
+    }
+
+    override suspend fun readTextAttachment(
+        name: String, mime: String, bytes: ByteArray, existingCount: Int
+    ): ChatTextAttachment {
+        val result = evaluateWorker(buildJsonObject {
+            put("name", name)
+            put("mime", mime)
+            put("data", Base64.encode(bytes))
+            put("count", existingCount)
+        }, """
+            const file = biliscriptCore.readTextAttachment(input.name, input.mime, input.data, input.count);
+            return JSON.stringify({...file, id:__winterUuid()});
+        """).asObject()
+        result["error"]?.let { throw AttachmentRejected(it.jsonPrimitive.content) }
+        return result.textAttachment()
+    }
+
     override suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile = mutex.withLock {
         withContext(dispatcher) {
             val file = evaluate(buildJsonObject {
@@ -414,10 +440,10 @@ internal class CoreReader(
     }
 
     override suspend fun ask(
-        question: String, track: Transcript, index: Int, history: TurnHistory,
+        turn: Turn, track: Transcript, index: Int, history: TurnHistory,
         overview: Overview?, onTools: (List<JsonObject>) -> Unit, emit: (ChatFrame) -> Unit
-    ): Boolean = chat(track, question, history, onTools, emit) {
-        if (source is Replay) source.prepare(question, track, index)
+    ): Boolean = chat(track, turn, history, onTools, emit) {
+        if (source is Replay) source.prepare(turn.prompt, track, index)
         overview?.let { put("overview", it.analysis) }
     }
 
@@ -444,15 +470,15 @@ internal class CoreReader(
     }
 
     suspend fun askGeneral(
-        conversationId: String, question: String, history: TurnHistory = TurnHistory(),
+        conversationId: String, turn: Turn, history: TurnHistory = TurnHistory(),
         onTools: (List<JsonObject>) -> Unit = {}, emit: (ChatFrame) -> Unit
-    ): Boolean = chat(null, question, history, onTools, emit) {
+    ): Boolean = chat(null, turn, history, onTools, emit) {
         require(conversationId.isNotBlank())
         put("conversationId", conversationId)
     }
 
     private suspend fun chat(
-        track: Transcript?, question: String, history: TurnHistory,
+        track: Transcript?, turn: Turn, history: TurnHistory,
         onTools: (List<JsonObject>) -> Unit, emit: (ChatFrame) -> Unit,
         context: JsonObjectBuilder.() -> Unit
     ): Boolean {
@@ -460,13 +486,13 @@ internal class CoreReader(
         val done = generate(track, {
             context()
             put("kind", "chat")
-            put("question", question)
-            putJsonArray("history") {
-                history.rows.filterNot { it.turn.stopped }.forEach { (turn, tools) ->
-                    addJsonObject { put("role","user"); put("content",turn.prompt) }
+            putJsonArray("messages") {
+                history.rows.filterNot { it.turn.stopped }.forEach { (prior, tools) ->
+                    addJsonObject { writeQuestion(prior, current = false) }
                     tools.forEach { add(it) }
-                    addJsonObject { put("role","assistant"); put("content",turn.answer) }
+                    addJsonObject { put("role", "assistant"); put("content", prior.answer) }
                 }
+                addJsonObject { writeQuestion(turn, current = true) }
             }
         }) { message ->
             if (message.string("type") == "chat") {
@@ -520,7 +546,7 @@ internal class CoreReader(
                             kind:"chat", requestId:input.requestId, clipKey,
                             conversationId:general ? input.conversationId : conversations.get(input.track),
                             displayedOverview:input.overview,
-                            messages:[...input.history,{role:"user",content:input.question}]
+                            messages:input.messages
                         };
                         const config = {
                             provider:input.provider,

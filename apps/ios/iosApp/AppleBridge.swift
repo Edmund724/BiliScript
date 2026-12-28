@@ -1,7 +1,7 @@
 import BiliScriptKit
 import Foundation
 
-final class AppleBridge: NSObject, VideoEntry {
+final class AppleBridge: NSObject, VideoEntry, SpeechEntry {
     private let finish: () -> Void
 
     init(finish: @escaping () -> Void = {}) {
@@ -15,7 +15,9 @@ final class AppleBridge: NSObject, VideoEntry {
 
     private let chat = ModelStore(.chat)
     private let speech = ModelStore(.transcription)
+    private let synthesis = DeviceSpeechVault()
 
+    func speechVault() -> SpeechVault { synthesis }
     func models(transcription: Bool) -> ModelVault { transcription ? speech : chat }
     func audioSource() -> AudioSource { VideoAudio() }
 }
@@ -37,14 +39,24 @@ private final class ModelStore: NSObject, ModelVault {
     }
 
     private func draft(_ input: ModelInput) -> ModelProfile? {
-        guard let loaded else { return nil }
+        guard let loaded, ModelProfiles.load(account) == loaded else { return nil }
         let index = Int(input.position)
         guard index == -1 || loaded.items.indices.contains(index) else { return nil }
         let original = index >= 0 ? loaded.items[index] : nil
-        let reuseKey = input.replacementKey.isEmpty && original?.endpoint == input.endpoint
+        let identifier = account == .transcription ? original?.providerId ?? input.providerId : input.providerId
+        guard !identifier.isEmpty,
+              original == nil || original?.providerId == identifier,
+              !loaded.items.indices.contains(where: { $0 != index && loaded.items[$0].providerId == identifier })
+        else { return nil }
+        let reuseKey = input.replacementKey.isEmpty && original?.endpoint == input.endpoint &&
+            (original?.wireProtocol ?? "openai") == input.wireProtocol &&
+            (original?.presetId ?? "custom") == input.presetId
         return ModelProfile(endpoint: input.endpoint, name: input.name,
                             key: reuseKey ? original?.key ?? "" : input.replacementKey,
-                            enableCostGuard: input.enableCostGuard).normalized
+                            enableCostGuard: input.enableCostGuard, providerId: identifier,
+                            providerName: input.providerName, presetId: input.presetId,
+                            wireProtocol: input.wireProtocol, models: input.models,
+                            enabled: input.enabled, requiresKey: input.requiresKey).normalized
     }
 
     func previewModel(input: ModelInput) -> ChatModel? { draft(input)?.model }
@@ -56,14 +68,15 @@ private final class ModelStore: NSObject, ModelVault {
     }
 
     func saveModel(input: ModelInput) -> Bool {
-        guard var next = loaded, let profile = draft(input), !profile.name.isEmpty else { return false }
+        guard var next = loaded, let profile = draft(input), !profile.name.isEmpty,
+              profile.models?.contains(profile.name) == true else { return false }
         next.save(profile, at: input.position == -1 ? nil : Int(input.position))
         return commit(next)
     }
 
     func selectModel(position: Int32) -> Bool {
         let index = Int(position)
-        guard var next = loaded, next.items.indices.contains(index) else { return false }
+        guard var next = loaded, next.items.indices.contains(index), next.items[index].enabled != false else { return false }
         next.selected = index
         return commit(next)
     }

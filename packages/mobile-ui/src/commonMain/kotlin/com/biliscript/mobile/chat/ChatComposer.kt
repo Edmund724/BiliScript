@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,12 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.settings.ProviderLogo
@@ -100,7 +103,11 @@ internal fun ChatModelSelector(
     highlightThinking: Boolean = false
 ) {
     val colors = BiliScriptTheme.colors
-    Row(
+    val gap = BiliScriptSpacing.detail
+    val arrowSize = 16.dp
+    val logoSize = 20.dp
+    val style = MaterialTheme.typography.labelMedium
+    BoxWithConstraints(
         modifier = Modifier
             .heightIn(min = BiliScriptTouchMin)
             .clip(CircleShape)
@@ -111,46 +118,58 @@ internal fun ChatModelSelector(
             }
             .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
             .testTag("chat_model_selector")
-            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+            .padding(horizontal = BiliScriptSpacing.item, vertical = gap),
+        contentAlignment = Alignment.Center
     ) {
-        if (provider != null) {
-            ProviderLogo(
-                presetId = provider,
-                boxSize = 20.dp,
-                markSize = 18.dp
+        // 先留出一段可读的模型名，再放平台图标与思考档位。
+        val room = maxWidth - BiliScriptTouchMin - arrowSize - gap
+        val showLogo = provider != null && room >= logoSize + gap
+        val labelRoom = if (showLogo) room - logoSize - gap else room
+        val showThinking = if (thinking != null && labelRoom > 0.dp) {
+            val width = rememberTextMeasurer().measure("·$thinking", style, maxLines = 1).size.width
+            with(LocalDensity.current) { width.toDp() } + gap * 2 <= labelRoom
+        } else false
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(gap)
+        ) {
+            if (provider != null && showLogo) {
+                ProviderLogo(
+                    presetId = provider,
+                    boxSize = logoSize,
+                    markSize = 18.dp
+                )
+            }
+            Text(
+                text = label,
+                style = style,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.StartEllipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (thinking != null && showThinking) {
+                Text(
+                    text = "·",
+                    style = style,
+                    color = colors.textFaint
+                )
+                Text(
+                    text = thinking,
+                    style = style,
+                    color = if (highlightThinking) colors.tintedAccentText else colors.textSecondary,
+                    maxLines = 1
+                )
+            }
+            Icon(
+                imageVector = ReaderIcons.expandMore,
+                contentDescription = null,
+                tint = colors.textFaint,
+                modifier = Modifier
+                    .size(arrowSize)
+                    .rotate(if (expanded) 180f else 0f)
             )
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.StartEllipsis,
-            modifier = Modifier.weight(1f, fill = false)
-        )
-        if (thinking != null) {
-            Text(
-                text = "·",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.textFaint
-            )
-            Text(
-                text = thinking,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (highlightThinking) colors.tintedAccentText else colors.textSecondary,
-                maxLines = 1
-            )
-        }
-        Icon(
-            imageVector = ReaderIcons.expandMore,
-            contentDescription = null,
-            tint = colors.textFaint,
-            modifier = Modifier
-                .size(16.dp)
-                .rotate(if (expanded) 180f else 0f)
-        )
     }
 }
 

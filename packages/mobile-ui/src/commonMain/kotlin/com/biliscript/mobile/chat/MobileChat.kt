@@ -102,11 +102,18 @@ internal fun MobileChat(
     activeSpeechId: String? = null,
     onRead: ((String, String) -> Unit)? = null,
     onOpenUrl: ((String) -> Unit)? = null,
-    composerAction: (@Composable () -> Unit)? = null
+    composerAction: (@Composable () -> Unit)? = null,
+    attachmentActions: ChatAttachmentActions? = null,
+    imageDecoder: ChatImageDecoder? = null,
+    compaction: ChatCompactionActions? = null,
+    voice: ChatDictation? = null
 ) = key(conversationKey) {
     val colors = BiliScriptTheme.colors
     val messages = listState ?: rememberLazyListState()
-    val disabled = busy || blocked || unconfigured != null
+    val disabled = busy || blocked || unconfigured != null || voice?.active == true
+    val preview = remember(imageDecoder) { ChatAttachmentPreview(imageDecoder) }
+    val hasAttachments = attachmentActions?.hasPayload == true
+    preview.Dialogs()
     val empty = turns.isEmpty() && video?.overview == null
     val uri = LocalUriHandler.current
     var linkFailed by remember { mutableStateOf(false) }
@@ -117,7 +124,10 @@ internal fun MobileChat(
     var sources by remember { mutableStateOf<List<ChatSearchSourceItem>?>(null) }
     sources?.let { ChatSourcesSheet(it, openUrl) { sources = null } }
     var selecting by remember { mutableStateOf<Int?>(null) }
-    val editor = rememberBoundTextFieldState(draft, onDraft)
+    val editor = rememberBoundTextFieldState(draft) {
+        voice?.clearNotices()
+        onDraft(it)
+    }
     val follow = rememberChatFollow(
         messages, conversationKey, stream = null, activeTask = if (busy) turns.lastOrNull() else null,
         readingOverview = video?.overview != null && turns.isEmpty()
@@ -131,7 +141,7 @@ internal fun MobileChat(
     fun retry(index: Int) = start { onRetry(index) }
     fun submit() {
         val text = editor.text.toString()
-        if (text.isBlank() && quote == null) return
+        if (text.isBlank() && quote == null && !hasAttachments) return
         start { onSubmit(text) }
     }
 
@@ -197,6 +207,9 @@ internal fun MobileChat(
                         busy = disabled,
                         sendOnEnter = true,
                         onEditAndResend = { text -> start { onEdit(i, text) } },
+                        attachments = if (turn.images.isEmpty() && turn.attachments.isEmpty()) null else { maxWidth ->
+                            ChatUserAttachments("question-$i", turn.images, turn.attachments, maxWidth, preview)
+                        },
                         onRequestFullSheet = {}
                     )
                 } else {
@@ -232,12 +245,13 @@ internal fun MobileChat(
                 }
             }
         }
-        ChatError(error ?: if (linkFailed) "无法打开链接，请检查地址。" else null)
+        ChatError(voice?.warning ?: error ?: if (linkFailed) "无法打开链接，请检查地址。" else null)
         if (unconfigured != null) {
             if (!empty) unconfigured()
             return@Column
         }
         ChatComposerCard {
+            if (compaction?.compacting == true) ChatCompactionStatus()
             if (quote != null) {
                 ChatQuoteCapsule(
                     quote = quote,
@@ -245,23 +259,27 @@ internal fun MobileChat(
                     modifier = Modifier.padding(horizontal = BiliScriptSpacing.detail).testTag("reader_chat_quote_banner")
                 )
             }
+            if (attachmentActions != null) ChatComposerAttachments(attachmentActions, preview)
             val sendKeys = chatSendKeys(true, ::submit)
-            ChatEditor(
+            ChatComposerEditor(
                 editor = editor,
-                placeholderText = when {
+                placeholder = when {
                     video == null -> "输入问题"
                     video.sampleLanguage != null -> "输入字幕关键词"
                     else -> "问问这个视频"
                 },
                 sendKeys = sendKeys,
-                modifier = Modifier.fillMaxWidth().heightIn(min = BiliScriptTouchMin)
-                    .padding(horizontal = BiliScriptSpacing.detail).then(sendKeys.modifier).testTag("question")
+                voice = voice,
+                inputTag = "question"
             )
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (attachmentActions?.canPick == true || compaction != null) {
+                    ChatToolsMenu(attachmentActions, disabled, compaction)
+                }
                 if (video != null && composerAction == null) {
                     video.SelectedTime(Modifier.weight(1f))
                 } else {
@@ -283,8 +301,8 @@ internal fun MobileChat(
                     }
                 }
                 ChatSendControls(
-                    hasPayload = (editor.text.isNotBlank() || quote != null) && !blocked,
-                    busy = busy,
+                    hasPayload = (editor.text.isNotBlank() || quote != null || hasAttachments) && !blocked,
+                    busy = busy || voice?.active == true,
                     onStop = if (busy) onStop else null,
                     onSend = { submit() },
                     sendTag = "send",

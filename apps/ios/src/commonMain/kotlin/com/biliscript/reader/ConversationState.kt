@@ -2,7 +2,9 @@ package com.biliscript.reader
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
+import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.ChatFrame
+import com.biliscript.mobile.chat.chatQuestion
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.mobile.reader.ActiveTaskItem
@@ -12,19 +14,27 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.serialization.json.JsonObject
 
 internal data class ConversationDraft(
-    val text: String, val quote: ChatQuoteAttachment?, val index: Int, val offset: Int
+    val input: ChatComposerDraft, val index: Int, val offset: Int
 )
 
 internal abstract class ConversationState(
     val reader: Reader,
     protected val scope: CoroutineScope,
     initial: TurnHistory,
-    private val elapsed: () -> Long
+    private val elapsed: () -> Long,
+    private val video: Boolean
 ) {
     private val rows = mutableStateListOf<StoredTurn>().apply { addAll(initial.rows) }
     val turns = TurnHistory(rows)
-    var draft by mutableStateOf("")
-    var quote by mutableStateOf<ChatQuoteAttachment?>(null)
+    var input by mutableStateOf(ChatComposerDraft())
+    var draft: String
+        get() = input.text
+        set(value) { input = input.copy(text = value) }
+    var quote: ChatQuoteAttachment?
+        get() = input.quote
+        set(value) { input = input.copy(quote = value) }
+    var selectingAttachments by mutableStateOf(false)
+    var attachmentError by mutableStateOf<String?>(null)
     val scroll = LazyListState()
     var error by mutableStateOf<String?>(null)
         private set
@@ -37,12 +47,11 @@ internal abstract class ConversationState(
     private var stopping = false
 
     fun captureDraft() = ConversationDraft(
-        draft, quote, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset
+        input, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset
     )
 
     fun restoreDraft(previous: ConversationDraft) {
-        draft = previous.text
-        quote = previous.quote
+        input = previous.input
         scroll.requestScrollToItem(previous.index, previous.offset)
     }
 
@@ -55,14 +64,32 @@ internal abstract class ConversationState(
         reply?.join()
     }
 
+    protected fun submittedTurn(raw: String, seconds: Double): Turn? {
+        val message = input.copy(text = raw)
+        if (!message.hasPayload) return null
+        return Turn(
+            question = chatQuestion(raw, message.quote, video),
+            seconds = seconds,
+            quote = message.quote,
+            images = message.images,
+            attachments = message.attachments
+        )
+    }
+
     protected abstract fun retry(turn: Turn, row: Int)
     protected abstract suspend fun save(history: TurnHistory)
 
     fun resend(row: Int, replacement: String? = null) {
         val original = turns.getOrNull(row) ?: return
         val question = (replacement ?: original.question).trim()
-        if (question.isEmpty()) return
-        val edited = Turn(question, original.seconds, quote = original.quote)
+        if (question.isEmpty() && original.images.isEmpty() && original.attachments.isEmpty()) return
+        val edited = Turn(
+            question = chatQuestion(question, quote = null, video = video),
+            seconds = original.seconds,
+            quote = original.quote,
+            images = original.images,
+            attachments = original.attachments
+        )
         retry(edited, row)
     }
 
@@ -70,7 +97,7 @@ internal abstract class ConversationState(
         turn: Turn, row: Int, clearDraft: Boolean,
         send: suspend (previous: TurnHistory, onTools: (List<JsonObject>) -> Unit, emit: (ChatFrame) -> Unit) -> Boolean
     ) {
-        if (generating || !reader.configured) return
+        if (generating || selectingAttachments || !reader.configured) return
         val replacing = row < turns.size
         if (replacing) rows.removeRange(row, rows.size)
         val previous = TurnHistory(rows.toList())
@@ -78,10 +105,8 @@ internal abstract class ConversationState(
         busy = true
         stopping = false
         error = null
-        if (clearDraft) {
-            draft = ""
-            quote = null
-        }
+        attachmentError = null
+        if (clearDraft) input = input.cleared()
         reply = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val tools = mutableListOf<JsonObject>()
             val events = Channel<ChatFrame>(Channel.UNLIMITED)

@@ -78,7 +78,7 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
 import com.biliscript.android.ui.chat.ChatSpeech
-import com.biliscript.android.ui.chat.TextAttachmentLoader
+import com.biliscript.mobile.chat.formatAttachmentByteSize
 import com.biliscript.mobile.me.MeTabContent
 import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.navigation.MainLaunchRequest
@@ -135,7 +135,7 @@ class ThreeTabUnifiedChatAndShareTest {
     fun attachmentSizesMatchExtensionAtRoundingBoundaries() {
         val sizes = chatCases.getJSONObject("attachmentSizes")
         val bytes = sizes.keys().asSequence().toList()
-        assertEquals(bytes.map(sizes::getString), bytes.map { TextAttachmentLoader.formatByteSize(it.toLong()) })
+        assertEquals(bytes.map(sizes::getString), bytes.map { formatAttachmentByteSize(it.toLong()) })
     }
 
     @Test

@@ -123,6 +123,49 @@ class AppleModelRoutingTest {
         assertTrue(runCatching { exercise(model, """{"choices":[{"message":{"role":"assistant","content":"ok"}}]}""") }.isFailure)
     }
 
+    private suspend fun streamedAnswer(protocol: String, expectedPath: String, vararg data: String) {
+        val model = service(protocol)
+        val paths = mutableListOf<String>()
+        val feed = data.joinToString("") { "data: $it\n\n" }
+        val replay = Replay(::asset, fixture = { url, body ->
+            if (url.startsWith(model.baseUrl)) {
+                paths += url.removePrefix(model.baseUrl)
+                check(!checkNotNull(body).decodeToString().contains(model.apiKey))
+                feed
+            } else null
+        }) { yield() }
+        replay.model = model
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { thread ->
+            val reader = CoreReader(thread, replay, ::installPlatform)
+            try {
+                val track = reader.open().tracks.first()
+                val text = StringBuilder()
+                assertTrue(reader.ask(Turn("说明本段"), track, 0) {
+                    if (it.eventType == "token") text.append(it.data)
+                })
+                assertEquals("回答📚", text.toString())
+                assertEquals(listOf(expectedPath), paths)
+                assertTrue(replay.idle)
+            } finally {
+                reader.close()
+            }
+        }
+    }
+
+    @Test fun streamingUsesTheSelectedProviderOnTheCurrentSubtitleTrack() = runBlocking {
+        streamedAnswer("openai", "/chat/completions",
+            """{"choices":[{"index":0,"delta":{"content":"回答📚"},"finish_reason":"stop"}]}""", "[DONE]")
+        streamedAnswer("openai-responses", "/responses",
+            """{"type":"response.output_text.delta","delta":"回答📚"}""",
+            """{"type":"response.completed","response":{"status":"completed","output":[]}}""")
+        streamedAnswer("anthropic", "/v1/messages",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"回答📚"}}""",
+            """{"type":"message_delta","delta":{"stop_reason":"end_turn"}}""",
+            """{"type":"message_stop"}""")
+        streamedAnswer("gemini", "/v1beta/models/my-model:streamGenerateContent?alt=sse",
+            """{"candidates":[{"content":{"parts":[{"text":"回答📚"}]},"finishReason":"STOP"}]}""")
+    }
+
     @Test fun staleTaskCredentialsCookiesHeaderInjectionAndExtraUrlsAreRejected() {
         val service = service("gemini")
         val supplied = buildJsonObject {

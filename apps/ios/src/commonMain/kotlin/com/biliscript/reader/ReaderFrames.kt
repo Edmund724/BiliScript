@@ -65,13 +65,23 @@ private fun JsonObject.attachment(): ChatQuoteAttachment? {
 }
 
 internal fun JsonObject.turn() = StoredTurn(
-    reply(string("question"), attachment(), getValue("at").jsonPrimitive.double, string("answer")),
+    reply(this, string("question"), getValue("at").jsonPrimitive.double, string("answer")),
     get("toolMessages")?.jsonArray?.toolMessages().orEmpty()
 )
 
-private fun JsonObject.reply(question: String, quote: ChatQuoteAttachment?, seconds: Double, answer: String) = Turn(
+private fun JsonObject.reply(user: JsonObject, question: String, seconds: Double, answer: String) = Turn(
     question = question,
-    quote = quote,
+    quote = user.attachment(),
+    images = user["images"]?.jsonArray.orEmpty().map { value ->
+        val file = value.jsonObject
+        val mime = file.string("mime")
+        ChatImageAttachment(
+            id = file.string("id"), name = file.string("name"), mime = mime,
+            dataUrl = "data:$mime;base64,${file.string("data")}",
+            sizeBytes = file.getValue("sizeBytes").jsonPrimitive.long
+        )
+    },
+    attachments = user["attachments"]?.jsonArray.orEmpty().map { value -> value.jsonObject.textAttachment() },
     seconds = seconds,
     answer = answer,
     stopped = get("stopped")?.jsonPrimitive?.boolean ?: false,
@@ -85,15 +95,42 @@ private fun JsonObject.reply(question: String, quote: ChatQuoteAttachment?, seco
 
 internal fun StoredTurn.record(): JsonObject = buildJsonObject {
     put("question", turn.question)
-    writeQuote(turn.quote)
+    writeAttachments(turn)
     put("at", turn.seconds)
     put("answer", turn.answer)
     writeReply(turn)
     if (toolMessages.isNotEmpty()) put("toolMessages", JsonArray(toolMessages))
 }
 
-private fun JsonObjectBuilder.writeQuote(quote: ChatQuoteAttachment?) {
-    quote?.let { attachment ->
+internal fun JsonObject.textAttachment() = ChatTextAttachment(
+    id = string("id"), name = string("name"), mime = string("mime"),
+    sizeBytes = getValue("byteLength").jsonPrimitive.long, text = string("content")
+)
+
+private fun JsonObjectBuilder.writeAttachments(turn: Turn) {
+    if (turn.images.isNotEmpty()) putJsonArray("images") {
+        turn.images.forEach { image ->
+            addJsonObject {
+                put("id", image.id)
+                put("name", image.name)
+                put("mime", image.mime)
+                put("data", image.rawBase64())
+                put("sizeBytes", image.sizeBytes)
+            }
+        }
+    }
+    if (turn.attachments.isNotEmpty()) putJsonArray("attachments") {
+        turn.attachments.forEach { file ->
+            addJsonObject {
+                put("id", file.id)
+                put("name", file.name)
+                put("mime", file.mime)
+                put("content", file.text)
+                put("byteLength", file.sizeBytes)
+            }
+        }
+    }
+    turn.quote?.let { attachment ->
         putJsonObject("quote") {
             put("text", attachment.text)
             attachment.secondaryText?.let { put("secondaryText", it) }
@@ -175,14 +212,19 @@ internal fun List<JsonElement>.toolMessages(): List<JsonObject> {
     return messages
 }
 
+internal fun JsonObjectBuilder.writeQuestion(turn: Turn, current: Boolean) {
+    put("role", "user")
+    // 核心会给历史消息补上结构化引用，当前这一问才需要显式前缀。
+    put("content", if (current) turn.prompt else turn.question)
+    if (turn.quote != null) put("userInput", turn.question)
+    writeAttachments(turn)
+}
+
 internal fun TurnHistory.generalMessages(id: String) = buildJsonArray {
     rows.forEachIndexed { index, (turn, tools) ->
         addJsonObject {
             put("id", "$id-user-$index")
-            put("role", "user")
-            put("content", turn.prompt)
-            if (turn.quote != null) put("userInput", turn.question)
-            writeQuote(turn.quote)
+            writeQuestion(turn, current = false)
         }
         tools.forEach { add(it) }
         addJsonObject {
@@ -210,7 +252,7 @@ internal fun JsonArray.generalTurns(): TurnHistory {
         val tools = subList(start, index).toolMessages()
         val assistant = this[index++].jsonObject
         val turn = assistant.reply(
-            user.label("userInput") ?: user.string("content"), user.attachment(), 0.0, assistant.string("content")
+            user, user.label("userInput") ?: user.string("content"), 0.0, assistant.string("content")
         )
         rows += StoredTurn(turn, tools)
     }

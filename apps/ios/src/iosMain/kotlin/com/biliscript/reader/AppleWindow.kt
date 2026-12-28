@@ -59,8 +59,11 @@ private fun PublishBeforeDeactivation(publish: () -> Unit) {
 }
 
 @Composable
-internal fun AppleWindow(content: @Composable BoxScope.() -> Unit) {
+internal fun AppleWindow(canPickFiles: Boolean, content: @Composable BoxScope.() -> Unit) {
+    val host = LocalUIViewController.current
+    val picker = remember(host, canPickFiles) { if (canPickFiles) AppleAttachmentPicker(host) else null }
     CompositionLocalProvider(
+        LocalAttachmentPicker provides picker,
         LocalVisualPreferences provides rememberAppleVisualPreferences(),
         LocalRichMediaRenderer provides AppleRichMediaRenderer,
         LocalInputPauseEffect provides { publish -> PublishBeforeDeactivation(publish) }

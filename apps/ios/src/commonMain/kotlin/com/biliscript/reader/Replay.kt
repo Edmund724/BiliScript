@@ -129,9 +129,9 @@ internal class Replay(
             return jsonResponse("""{"choices":[{"message":{"role":"assistant","content":"ok"}}]}""")
         }
         messages = request.getValue("messages").jsonArray
-        val content = messages.last().jsonObject.string("content")
         val translation = messages.first().jsonObject.string("content").contains("\"translation\"")
         val response = if (translation) {
+            val content = messages.last().jsonObject.string("content")
             buildJsonArray {
                 for (item in Json.parseToJsonElement(content).jsonArray) {
                     addJsonObject {

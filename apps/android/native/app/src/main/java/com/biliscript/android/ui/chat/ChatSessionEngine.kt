@@ -1,6 +1,7 @@
 package com.biliscript.android.ui.chat
 
 import com.biliscript.mobile.chat.GenerationStream
+import com.biliscript.mobile.chat.chatQuestion
 import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord
@@ -230,11 +231,7 @@ internal class ChatSessionEngine(
     private fun userMessage(target: ChatTarget, input: ChatComposerDraft): ChatMessageRecord {
         val text = input.text.trim()
         val quote = input.quote
-        val body = when {
-            text.isNotEmpty() -> text
-            quote != null -> if (target.key == GENERAL_CHAT_CONTEXT_KEY) "请解析这段引用内容。" else "请结合视频内容解析这段引用内容。"
-            else -> attachmentPrompt(target)
-        }
+        val body = chatQuestion(text, quote, video = target.key != GENERAL_CHAT_CONTEXT_KEY)
         return ChatMessageRecord(
             id = ChatMessageRecord.newId("user"),
             role = "user",
@@ -256,7 +253,7 @@ internal class ChatSessionEngine(
         if (index < 0) return
         val text = newText.trim()
         if (text.isEmpty() && message.images.isEmpty() && message.attachments.isEmpty()) return
-        val body = text.ifEmpty { attachmentPrompt(target) }
+        val body = chatQuestion(text, quote = null, video = target.key != GENERAL_CHAT_CONTEXT_KEY)
         val edited = message.copy(
             content = message.quote?.toPromptPrefix().orEmpty() + body,
             userInput = text.takeIf { it.isNotEmpty() }
@@ -268,12 +265,6 @@ internal class ChatSessionEngine(
         val end = messages.indexOfFirst { it.id == message.id }.takeIf { it >= 0 } ?: messages.size
         val index = (end - 1 downTo 0).firstOrNull { messages[it].role == "user" } ?: return
         submit(target, draft, messages.take(index + 1), truncate = true, consume = null)
-    }
-
-    private fun attachmentPrompt(target: ChatTarget) = if (target.key == GENERAL_CHAT_CONTEXT_KEY) {
-        "请分析我附加的文件或图片。"
-    } else {
-        "请结合视频内容分析我附加的文件或图片。"
     }
 
     private fun submit(

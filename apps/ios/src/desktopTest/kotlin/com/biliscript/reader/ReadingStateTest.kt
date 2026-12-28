@@ -38,6 +38,44 @@ class ReadingStateTest {
     private val zh = en.copy(code = "zh")
     private val video = Video("part-1", "标题", "作者", "url", listOf(zh, en), 15.0)
 
+    @Test fun trackDraftAndEditedTurnKeepTheirOwnAttachmentsAcrossVideoChanges() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val reader = host.reader
+            val clip = reader.open()
+            val track = clip.tracks.first()
+            val file = reader.readTextAttachment("摘录.txt", "text/plain", "分轨附件".encodeToByteArray(), 0)
+            val state = ReadingState(archive, clip)
+            val first = ChatState(reader, this, track, state.notes(track)) { 0L }
+            first.input = first.input.copy(attachments = listOf(file))
+            val drafts = ReaderDrafts()
+            val page = ReaderSessionState(clip, state, this, drafts)
+            page.chats[track.code] = first
+            drafts.leave(page)
+            val other = ChatState(reader, this, clip.tracks.last(), null) { 0L }
+            drafts.restore(clip.clipKey, other)
+            assertTrue(other.input.attachments.isEmpty())
+            val chat = ChatState(reader, this, track, state.notes(track)) { 0L }
+            drafts.restore(clip.clipKey, chat)
+            assertEquals(listOf(file), chat.input.attachments)
+            chat.ask("AI", 1)
+            chat.awaitReply()
+            assertFalse(host.replay.messages.toString().contains("分轨附件"))
+            assertEquals(listOf(file), chat.input.attachments)
+            chat.ask("", 2, fromComposer = true)
+            chat.awaitReply()
+            assertNull(chat.error)
+            assertTrue(host.replay.messages.toString().contains("分轨附件"))
+            assertFalse(chat.input.hasPayload)
+            val retry = ChatState(reader, this, track, ReadingState(archive, clip).notes(track)) { 0L }
+            assertEquals(listOf(file), retry.turns.last().attachments)
+            retry.resend(1, "")
+            retry.awaitReply()
+            assertEquals("请结合视频内容分析我附加的文件或图片。", retry.turns.last().question)
+            assertEquals(track.cues[2].from, retry.turns.last().seconds, 0.0)
+            assertTrue(host.replay.messages.toString().contains("分轨附件"))
+        }
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test fun reopenConversationAfterRemovingTheModel() {
         ReadingState(archive, video).notes(en).save(TurnHistory(Turn("已有追问", 9.25, "已有回答")))
