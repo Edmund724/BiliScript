@@ -13,7 +13,7 @@ import org.junit.Test
 
 class TranscriptionTest {
     private val audioUrl = "https://upos-test.bilivideo.com/audio.m4s"
-    private val snapshot = RecognitionSnapshot(ChatModel("https://speech.test/v1", "whisper-1", "fixture"))
+    private val snapshot = RecognitionSnapshot(ChatModel("https://speech.test/v1", "whisper-1", "fixture"), paidConfirmed = true)
 
     private class Chunks : TranscriptionChunks {
         val stored = mutableMapOf<String, String>()
@@ -32,6 +32,8 @@ class TranscriptionTest {
         var opened = 0
         var closed = 0
         var uploads = 0
+        private lateinit var permitted: (String) -> Boolean
+        val authenticated = mutableListOf<String>()
         val chunks = Chunks()
         val firstRead = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
@@ -49,8 +51,13 @@ class TranscriptionTest {
             }
             else -> null
         }
-        private val replay = Replay(::asset, ::respond) { yield() }
-        val source: ReaderSource = object : ReaderSource by replay {
+        private val replay = Replay(::asset, { url, body ->
+            if (permitted(url)) authenticated.add(url.substringBefore('?'))
+            respond(url, body)
+        }) { yield() }
+        val source: ReaderSource = object : ReaderSource by replay, AccountAwareSource {
+            override fun allowBiliSessionWhen(check: (String) -> Boolean) { permitted = check }
+
             override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
                 replay.bind(js, generationModel)
                 var consumed = false
@@ -92,6 +99,7 @@ class TranscriptionTest {
                     val missing = runCatching { reader.open() }.exceptionOrNull()
                     check(missing is SubtitleUnavailable && missing.asrEligible) { "缺少转写入口 $missing" }
                     assertEquals(0, fixture.opened)
+                    fixture.authenticated.clear()
                     val task = async { reader.transcribe(snapshot) {} }
                     fixture.firstRead.await()
                     reader.stop()
@@ -109,11 +117,17 @@ class TranscriptionTest {
                     assertEquals(1, fixture.uploads)
                     assertEquals(1, fixture.chunks.stored.size)
 
+                    val playback = "https://api.bilibili.com/x/player/playurl"
+                    assertEquals(listOf(playback, playback), fixture.authenticated)
+
                     // 模拟已写入分片但进程在保存完整字幕前退出。
                     val resumed = CoreReader(dispatcher, fixture.source, ::installPlatform)
                     try {
                         assertTrue(runCatching { resumed.open() }.exceptionOrNull() is SubtitleUnavailable)
-                        val recovered = checkNotNull(resumed.transcribe(snapshot, fixture.chunks) {})
+                        fixture.authenticated.clear()
+                        val unconfirmed = RecognitionSnapshot(snapshot.service)
+                        val recovered = checkNotNull(resumed.transcribe(unconfirmed, fixture.chunks) {})
+                        assertTrue(fixture.authenticated.isEmpty())
                         assertEquals(track.cues, recovered.tracks.single().cues)
                         assertTrue(recovered.tracks.single().timestampsReliable)
                         assertEquals(1, fixture.chunks.stored.size)

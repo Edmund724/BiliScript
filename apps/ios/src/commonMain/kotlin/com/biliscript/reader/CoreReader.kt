@@ -36,7 +36,7 @@ internal interface ReaderSource {
 }
 
 internal interface AccountAwareSource : ReaderSource {
-    fun allowBiliSessionWhen(check: () -> Boolean)
+    fun allowBiliSessionWhen(check: (String) -> Boolean)
 }
 
 // 公开字幕和转写完成后都从当前 worker 会话读取同一份视频信息。
@@ -67,7 +67,8 @@ internal class CoreReader(
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
     private val storage = MemoryStorage(generalArchive)
     private class Generation(
-        val model: ChatModel, val takeSteers: TakeSteers? = null, val library: BiliAccountLibrary? = null
+        val model: ChatModel, val takeSteers: TakeSteers? = null, val library: BiliAccountLibrary? = null,
+        val playbackConfirmed: Boolean = false
     ) {
         val stop = CompletableDeferred<Boolean>()
         var digest: JsonObject? = null
@@ -157,8 +158,11 @@ internal class CoreReader(
             saving
         }
         storage.bind(js)
-        // 视频会话的 worker 也能执行模型工具，只在非生成任务中允许宿主使用站点登录态。
-        if (source is AccountAwareSource) source.allowBiliSessionWhen { active.value == null }
+        // 同一 worker 也执行模型工具。任务期间仅为已确认的转写开放本站取流接口。
+        if (source is AccountAwareSource) source.allowBiliSessionWhen { address ->
+            val task = active.value
+            task == null || task.playbackConfirmed && !task.stop.isCompleted && isBiliPlaybackRequest(address)
+        }
         source.bind(js) {
             // 长任务每次请求都校验原配置，避免切换模型后用另一个账户续费。
             val original = checkNotNull(active.value).model
@@ -295,7 +299,7 @@ internal class CoreReader(
     suspend fun transcribe(
         snapshot: RecognitionSnapshot, chunks: TranscriptionChunks? = null, notify: (String) -> Unit
     ): Video? = mutex.withLock {
-        val generation = Generation(checkNotNull(snapshot.service))
+        val generation = Generation(checkNotNull(snapshot.service), playbackConfirmed = snapshot.paidConfirmed)
         check(active.compareAndSet(null, generation))
         try {
             withContext(dispatcher) {

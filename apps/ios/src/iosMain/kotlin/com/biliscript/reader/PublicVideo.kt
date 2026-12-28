@@ -120,8 +120,8 @@ internal class PublicVideo(
     private val biliSession: BiliRequestSession? = null, private val approvedListUrl: String? = null,
     private val searchProbe: ChatModel? = null, probe: ChatModel? = null
 ) : AccountAwareSource {
-    private var allowAccount: () -> Boolean = { false }
-    override fun allowBiliSessionWhen(check: () -> Boolean) { allowAccount = check }
+    private var allowAccount: (String) -> Boolean = { false }
+    override fun allowBiliSessionWhen(check: (String) -> Boolean) { allowAccount = check }
     private var recognition: RecognitionRoutes? = null
     private var speech: ((String, String, JsonObject) -> NativeRequest)? = null
 
@@ -254,8 +254,9 @@ internal class PublicVideo(
             } else {
                 require(host == "api.bilibili.com" || host.endsWith(".hdslb.com") || host.endsWith(".bilibili.com"))
                 val session = biliSession
-                if (session != null && host == "api.bilibili.com" && transcription == null &&
-                    options["credentials"]?.jsonPrimitive?.content == "include" && allowAccount()) {
+                if (session != null && host == "api.bilibili.com" &&
+                    (transcription == null || recognition != null) &&
+                    options["credentials"]?.jsonPrimitive?.content == "include" && allowAccount(address)) {
                     session.checkActive()
                     session.cookieFor(address, method)?.let { cookie ->
                         require(cookie.validHeader())

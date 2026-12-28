@@ -114,14 +114,14 @@ class CommunityReaderTest {
     }
 
     @Test fun communityAndModelRequestsCannotUseTheVideoAccountDuringGeneration() = runBlocking {
-        lateinit var permitted: () -> Boolean
+        lateinit var permitted: (String) -> Boolean
         val requests = mutableListOf<Pair<String, Boolean>>()
         val replay = Replay(::asset, fixture = { url, _ ->
-            requests.add(url to permitted())
+            requests.add(url to permitted(url))
             null
         }) { yield() }
         val source = object : ReaderSource by replay, AccountAwareSource {
-            override fun allowBiliSessionWhen(check: () -> Boolean) { permitted = check }
+            override fun allowBiliSessionWhen(check: (String) -> Boolean) { permitted = check }
         }
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
             val reader = CoreReader(dispatcher, source, ::installPlatform)
@@ -140,7 +140,7 @@ class CommunityReaderTest {
                     requests.map { URI(it.first).path }.sorted()
                 )
                 assertTrue(requests.none { it.second })
-                assertTrue(permitted())
+                assertTrue(permitted("https://api.bilibili.com/x/player/wbi/v2"))
                 assertTrue(replay.idle)
             } finally {
                 reader.close()
