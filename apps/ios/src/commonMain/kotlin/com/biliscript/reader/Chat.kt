@@ -116,7 +116,7 @@ internal class ChatState(
 internal fun ChatState.Chat(
     selected: Int, title: String, duration: Double, onModels: (() -> Unit)?,
     openVideo: ((Double) -> Unit)?, initialQuestions: List<String> = emptyList(),
-    sourceChapters: List<OverviewChapter> = emptyList(), jump: (Int) -> Unit
+    sourceChapters: List<OverviewChapter> = emptyList(), overviewRequest: Long = 0L, jump: (Int) -> Unit
 ) {
     val jumpToTime: (Double) -> Unit = openVideo ?: { jump(track.indexAt(it)) }
     val speech = LocalSpeech.current
@@ -163,11 +163,12 @@ internal fun ChatState.Chat(
             onQuoteContext = currentCue?.let { cue -> { quote = ChatQuoteAttachment.fromSubtitleQuote(cue) } },
             autoQuestions = reader.chatSettings.autoGenerateQuestions,
             overviewQuestions = overview?.questions.orEmpty(),
+            overviewRequest = overviewRequest,
             initialQuestions = if (reader.sample) emptyList() else initialQuestions,
             overview = if (showOverview) {
                 {
                     ChatOverview(
-                        duration, sourceChapters, onModels, jumpToTime,
+                        duration, sourceChapters, onModels, jumpToTime, overviewRequest,
                         jumpToChapter = if (reader.sample || openVideo == null) {
                             { chapter -> jump(track.chapterIndex(chapter)) }
                         } else null

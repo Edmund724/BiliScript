@@ -17,10 +17,12 @@ import com.biliscript.mobile.theme.BiliScriptSpacing
 @Composable
 internal fun ChatState.ChatOverview(
     duration: Double, sourceChapters: List<OverviewChapter>, onModels: (() -> Unit)?,
-    jumpToTime: (Double) -> Unit, jumpToChapter: ((OverviewChapter) -> Unit)?
+    jumpToTime: (Double) -> Unit, overviewRequest: Long, jumpToChapter: ((OverviewChapter) -> Unit)?
 ) {
     val current = overview
-    var expanded by rememberSaveable(track.code, turns.isEmpty()) { mutableStateOf(turns.isEmpty()) }
+    var expanded by key(overviewRequest) {
+        rememberSaveable(track.code, turns.isEmpty()) { mutableStateOf(turns.isEmpty() || overviewRequest != 0L) }
+    }
     val speech = LocalSpeech.current
     val active = if (summarizing) remember { ActiveTaskItem("overview", "overview") } else null
     val canGenerate = reader.configured && !busy && !translation.running
