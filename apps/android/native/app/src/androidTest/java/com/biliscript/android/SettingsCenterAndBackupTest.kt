@@ -123,6 +123,9 @@ import java.security.KeyStore
 import java.util.UUID
 import com.biliscript.android.model.toInput
 import com.biliscript.mobile.settings.ProviderForm
+import com.biliscript.mobile.settings.SettingsPaneLayout
+import com.biliscript.mobile.settings.SettingsSection
+import com.biliscript.mobile.settings.transferPaneLayout
 
 @RunWith(AndroidJUnit4::class)
 class SettingsCenterAndBackupTest {
@@ -552,7 +555,8 @@ class SettingsCenterAndBackupTest {
                 BiliScriptTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, fontSizeScale = 100) {
                     val receiver = viewModel { TransferReceiver(store) }
                     val scroll = rememberScrollState()
-                    Column(if (receiver.scanning) Modifier else Modifier.verticalScroll(scroll)) {
+                    val pane = transferPaneLayout(SettingsSection.TRANSFER, receiver.step)
+                    Column(if (pane == SettingsPaneLayout.FIXED) Modifier else Modifier.verticalScroll(scroll)) {
                         TransferSettingsPanel(receiver) { scan, _ ->
                             LaunchedEffect(Unit) { scan(qr) }
                         }

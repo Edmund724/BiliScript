@@ -38,8 +38,6 @@ internal class TransferReceiver(private val store: ReaderStore) : ViewModel() {
     val imports = imported.asSharedFlow()
     var step by mutableStateOf<TransferStep>(TransferStep.Idle())
         private set
-    val scanning: Boolean
-        get() = (step as? TransferStep.Code)?.let { it.stage != TransferStep.Code.Stage.CODE } == true
     private var operation: Job? = null
     private var session: TransferSession? = null
 
