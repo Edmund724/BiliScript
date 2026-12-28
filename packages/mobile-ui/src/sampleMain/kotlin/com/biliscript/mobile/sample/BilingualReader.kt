@@ -24,6 +24,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.biliscript.mobile.chat.ConversationHistoryButton
+import com.biliscript.mobile.chat.LocalVideoHistory
 import com.biliscript.mobile.reader.*
 import com.biliscript.mobile.theme.*
 
@@ -119,6 +121,7 @@ internal fun BilingualReader(
                         maxLines = 1
                     )
                 }
+                val history = LocalVideoHistory.current
                 val back: @Composable () -> Unit = {
                     if (onBack != null) {
                         BiliTouchIconButton(
@@ -138,6 +141,7 @@ internal fun BilingualReader(
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
                         if (onBack != null) back()
+                        if (history != null) ConversationHistoryButton(history)
                         if (wideHeaderAction == null) count() else wideHeaderAction()
                         Text(
                             text = title,
@@ -172,7 +176,13 @@ internal fun BilingualReader(
                             focus.clearFocus()
                             tab = it
                         },
-                        leading = back,
+                        leading = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (onBack != null || history == null) back()
+                                if (history != null) ConversationHistoryButton(history)
+                            }
+                        },
+                        leadingWidth = if (history != null && onBack != null) BiliScriptTouchMin * 2 else BiliScriptTouchMin,
                         trailingLabel = if (onOpenVideo != null) "去 B 站" else alternate?.label ?: "字幕轨",
                         trailing = { showLabel ->
                             if (onOpenVideo != null) {

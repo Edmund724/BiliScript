@@ -21,6 +21,7 @@ import com.biliscript.mobile.theme.LocalVisualPreferences
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import com.biliscript.mobile.theme.VisualPreferences
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import javax.imageio.ImageIO
 import org.junit.Assert.*
@@ -130,6 +131,46 @@ class GeneralChatRenderingTest {
             onNodeWithText("还没有配置 AI 平台").assertIsDisplayed()
             onNodeWithTag("chat_setup").performClick()
             runOnIdle { assertTrue(page.setup) }
+        }
+    }
+
+    @Test fun videoDrawerFiltersTheCurrentClipAndResetsWhenReopenedWithoutLosingTheSelectedCue() {
+        DesktopSession {}.use { host ->
+            val clip = runBlocking { host.reader.open() }
+            val active = firstChat.copy(videoKey = clip.clipKey)
+            runDesktopComposeUiTest(width = 320, height = 700) {
+                var query by mutableStateOf("")
+                var chosen = ""
+                var created = false
+                setContent {
+                    SampleTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, 130) {
+                        GeneralChatWorkspace(
+                            title = "", items = listOf(active, secondChat), currentId = active.id,
+                            query = query, onQueryChange = { query = it }, onOpen = { chosen = it.id },
+                            videoKey = clip.clipKey, onNew = { created = true }, itemActions = {}
+                        ) {
+                            ReaderApp(host.reader, prepared = clip, copy = {}, onBack = {}, fontSizeScale = 130)
+                        }
+                    }
+                }
+                onNodeWithTag("reader-back").assertIsDisplayed()
+                onNodeWithTag("subtitle_cue_body_1").performClick()
+                onNodeWithTag("unified_chat_drawer_button").performClick()
+                onNodeWithTag("unified_chat_item_second").assertIsDisplayed()
+                onNodeWithText("当前视频").performClick()
+                onNodeWithTag("unified_chat_item_second").assertDoesNotExist()
+                onNodeWithTag("unified_chat_drawer_search").performTextInput("数据")
+                onNodeWithTag("unified_chat_item_first").performClick()
+                runOnIdle { assertEquals(firstChat.id, chosen) }
+                onNodeWithTag("unified_chat_drawer_button").performClick()
+                onNodeWithTag("unified_chat_item_second").assertIsDisplayed()
+                onNodeWithTag("unified_chat_drawer_close").performClick()
+                onNodeWithTag("chat-tab").performClick()
+                onNodeWithTag("selected").assertTextContains("0:09", substring = true)
+                onNodeWithTag("unified_chat_drawer_button").performClick()
+                onNodeWithTag("drawer_new_conversation").performClick()
+                runOnIdle { assertTrue(created) }
+            }
         }
     }
 

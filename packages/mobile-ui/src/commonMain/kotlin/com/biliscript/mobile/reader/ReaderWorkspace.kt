@@ -285,7 +285,8 @@ internal fun VideoReaderTopBar(
     trailing: @Composable (showLabel: Boolean) -> Unit,
     trailingLabel: String,
     modifier: Modifier = Modifier,
-    tabs: List<BiliSegmentOption<String>> = videoTabs
+    tabs: List<BiliSegmentOption<String>> = videoTabs,
+    leadingWidth: Dp = BiliScriptTouchMin
 ) {
     BoxWithConstraints(
         modifier.fillMaxWidth()
@@ -296,7 +297,7 @@ internal fun VideoReaderTopBar(
         val linkWidth = with(LocalDensity.current) { textWidth.toDp() } + 18.dp + BiliScriptSpacing.related
         val minTabsWidth = BiliScriptTouchMin * 2 + BiliScriptSpacing.item
         val showLabel = maxWidth >= linkWidth * 2 + minTabsWidth
-        val side = if (showLabel) linkWidth else BiliScriptTouchMin
+        val side = maxOf(leadingWidth, if (showLabel) linkWidth else BiliScriptTouchMin)
         val tabsWidth = (maxWidth - side * 2).coerceIn(0.dp, 168.dp)
         Row(
             Modifier.fillMaxWidth().padding(vertical = BiliScriptSpacing.detail),

@@ -20,6 +20,8 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +46,8 @@ import com.biliscript.mobile.theme.LocalVisualPreferences
 import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.safeTopPadding
 
+internal val LocalVideoHistory = compositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 internal fun GeneralChatWorkspace(
     title: String,
@@ -56,16 +60,24 @@ internal fun GeneralChatWorkspace(
     itemActions: @Composable (ConversationEntry) -> Unit,
     modifier: Modifier = Modifier,
     historyBusy: Boolean = false,
+    historyError: String? = null,
+    videoKey: String? = null,
     onOpenHistory: (() -> Unit)? = null,
+    onCloseHistory: (() -> Unit)? = null,
     handleBack: (@Composable (Boolean, () -> Unit) -> Unit)? = null,
     headerAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
+    var currentVideoOnly by rememberSaveable(videoKey) { mutableStateOf(false) }
     ChatWorkspaceDrawer(
         modifier = modifier,
         onOpenHistory = onOpenHistory,
         handleBack = handleBack,
-        onCloseHistory = { if (query.isNotEmpty()) onQueryChange("") },
+        onCloseHistory = {
+            currentVideoOnly = false
+            if (query.isNotEmpty()) onQueryChange("")
+            onCloseHistory?.invoke()
+        },
         drawerContent = { _, close ->
             ChatArchive(
                 items = items,
@@ -78,11 +90,18 @@ internal fun GeneralChatWorkspace(
                 itemActions = itemActions,
                 currentId = currentId,
                 loading = historyBusy,
+                error = historyError,
+                videoKey = videoKey,
+                currentVideoOnly = currentVideoOnly,
+                onFilter = videoKey?.let { { enabled -> currentVideoOnly = enabled } },
+                onNewConversation = videoKey?.let { { close(); onNew() } },
                 onClose = close
             )
         }
     ) { openHistory ->
-        GeneralChatPage(title, openHistory, onNew, headerAction) { panel ->
+        if (videoKey != null) {
+            CompositionLocalProvider(LocalVideoHistory provides openHistory) { content() }
+        } else GeneralChatPage(title, openHistory, onNew, headerAction) { panel ->
             Box(panel) { content() }
         }
     }

@@ -183,24 +183,37 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                     AppleBack(pageActive && (!offline || offlineChat), flow::back)
                     val uri = LocalUriHandler.current
                     val original = remember(page) { page.reading?.let { entry.normalizeLink(page.video.url) } }
-                    ReaderApp(
-                        reader = session.reader,
-                        mode = appearance.mode,
-                        palette = appearance.palette,
-                        scale = appearance.scale,
-                        readingFont = AppleReadingFont.activeFamily,
-                        speech = rememberAppleSpeech(allowAutoRead = archive != null),
-                        boundaries = ::appleStreamBoundaries,
-                        copy = { UIPasteboard.generalPasteboard.string = it },
-                        retained = page,
-                        onBack = if (offline && !offlineChat) null else flow::back,
-                        onOpenVideo = original?.let { url -> { seconds -> uri.openUri(url.playbackUrl(seconds)) } },
-                        onSelectPage = if (page.reading != null) flow::selectPage else null,
-                        onModels = { modelPurpose = ModelPurpose.CHAT },
-                        sendAnki = sendAnki,
-                        export = SubtitleExport(session.reader::subtitleFile, ::writeDocument),
-                        share = share
-                    )
+                    val readerPage: @Composable () -> Unit = {
+                        ReaderApp(
+                            reader = session.reader,
+                            mode = appearance.mode,
+                            palette = appearance.palette,
+                            scale = appearance.scale,
+                            readingFont = AppleReadingFont.activeFamily,
+                            speech = rememberAppleSpeech(allowAutoRead = archive != null),
+                            boundaries = ::appleStreamBoundaries,
+                            copy = { UIPasteboard.generalPasteboard.string = it },
+                            retained = page,
+                            onBack = if (offline && !offlineChat) null else flow::back,
+                            onOpenVideo = original?.let { url -> { seconds -> uri.openUri(url.playbackUrl(seconds)) } },
+                            onSelectPage = if (page.reading != null) flow::selectPage else null,
+                            onModels = { modelPurpose = ModelPurpose.CHAT },
+                            sendAnki = sendAnki,
+                            export = SubtitleExport(session.reader::subtitleFile, ::writeDocument),
+                            share = share
+                        )
+                    }
+                    if (archive == null || general == null || (offline && !offlineChat)) {
+                        readerPage()
+                    } else {
+                        BoxWithConstraints {
+                            MobileTheme(appearance.mode, appearance.palette, maxWidth, appearance.scale.percent) {
+                                CompositionLocalProvider(LocalApplePageActive provides pageActive) {
+                                    AppleConversations(archive, flow, general, navigation, page, content = readerPage)
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
                 homeState.SaveableStateProvider("home") {

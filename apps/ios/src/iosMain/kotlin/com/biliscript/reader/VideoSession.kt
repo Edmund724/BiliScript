@@ -311,7 +311,7 @@ internal class VideoFlow(
 
     fun deleteConversation(record: VideoConversation, onDeleted: () -> Unit) {
         val storage = archive as? VideoConversationArchive ?: return
-        if (loading || deleting || reading) return
+        if (loading || deleting) return
         val page = session?.page?.takeIf { it.video.clipKey == record.clip }
         val chat = page?.chats?.get(record.track)
         if (chat != null && (chat.summarizing || chat.translation.running)) {
@@ -324,6 +324,7 @@ internal class VideoFlow(
             try {
                 if (record.deleteFrom(storage, page, drafts)) {
                     tasks?.forgetVideoChat(record.clip, record.track)
+                    if (page != null && session?.page === page && page.tracks[page.active].code == record.track) back()
                     archive.refresh()
                     onDeleted()
                 } else {

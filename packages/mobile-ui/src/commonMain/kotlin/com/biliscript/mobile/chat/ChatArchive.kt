@@ -53,6 +53,7 @@ internal data class ConversationEntry(
     val contextTitle: String = "",
     val messageCount: Int? = null,
     val url: String = "",
+    val videoKey: String? = null,
     // 核心会折叠空白并截短预览，命中的正文可能没有完整显示在摘录中。
     val matchedQuery: String? = null
 )
@@ -67,12 +68,18 @@ internal fun ChatArchive(
     itemActions: (@Composable (ConversationEntry) -> Unit)? = null,
     currentId: String? = null,
     loading: Boolean = false,
+    error: String? = null,
+    videoKey: String? = null,
+    currentVideoOnly: Boolean = false,
+    onFilter: ((Boolean) -> Unit)? = null,
+    onNewConversation: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null
 ) {
     val keyword = query.trim()
-    val matches = remember(items, keyword) {
-        if (keyword.isEmpty()) items else items.filter {
-            it.matchedQuery == keyword || it.title.contains(keyword, true) || it.excerpt.contains(keyword, true) ||
+    val matches = remember(items, keyword, currentVideoOnly, videoKey) {
+        if (keyword.isEmpty() && !currentVideoOnly) items else items.filter {
+            if (currentVideoOnly && it.videoKey != videoKey) return@filter false
+            keyword.isEmpty() || it.matchedQuery == keyword || it.title.contains(keyword, true) || it.excerpt.contains(keyword, true) ||
                 it.contextTitle.contains(keyword, true) || it.url.contains(keyword, true)
         }
     }
@@ -82,7 +89,15 @@ internal fun ChatArchive(
         key = { it.id },
         query = query,
         onQueryChange = onQueryChange,
-        emptyMessage = if (keyword.isBlank()) "暂无历史对话。" else "没有找到匹配的对话。",
+        emptyMessage = when {
+            keyword.isNotEmpty() -> "没有找到匹配的对话。"
+            currentVideoOnly -> "当前视频暂无历史对话。"
+            else -> "暂无历史对话。"
+        },
+        error = error,
+        currentVideoOnly = currentVideoOnly,
+        onFilter = onFilter,
+        onNewConversation = onNewConversation,
         modifier = modifier.imePadding(),
         loading = loading,
         onClose = onClose
@@ -108,6 +123,7 @@ internal fun <T> ConversationList(
     emptyMessage: String,
     modifier: Modifier = Modifier,
     loading: Boolean = false,
+    error: String? = null,
     currentVideoOnly: Boolean = false,
     onFilter: ((Boolean) -> Unit)? = null,
     onNewConversation: (() -> Unit)? = null,
@@ -130,9 +146,9 @@ internal fun <T> ConversationList(
         ) {
             BiliSectionHeader(
                 title = if (onFilter == null) "全部对话" else "对话历史",
-                trailing = if (onNewConversation != null) {
+                trailing = if (onNewConversation != null || entries.isNotEmpty() || onClose != null) {
                     {
-                        Text(
+                        if (onNewConversation != null) Text(
                             text = "新建对话",
                             color = colors.tintedAccentText,
                             style = MaterialTheme.typography.labelLarge,
@@ -140,11 +156,7 @@ internal fun <T> ConversationList(
                                 .clickable(role = Role.Button, onClick = onNewConversation)
                                 .testTag("drawer_new_conversation")
                                 .padding(vertical = BiliScriptSpacing.item)
-                        )
-                    }
-                } else if (entries.isNotEmpty() || onClose != null) {
-                    {
-                        if (entries.isNotEmpty()) {
+                        ) else if (entries.isNotEmpty()) {
                             Text(
                                 text = "${entries.size}",
                                 style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
@@ -194,6 +206,9 @@ internal fun <T> ConversationList(
             ),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
+            if (error != null) item(key = "drawer_error") {
+                Text(error, style = MaterialTheme.typography.bodyMedium, color = colors.danger)
+            }
             if (loading && entries.isEmpty()) {
                 item(key = "drawer_loading") {
                     Box(
@@ -209,7 +224,7 @@ internal fun <T> ConversationList(
                         )
                     }
                 }
-            } else if (entries.isEmpty()) {
+            } else if (entries.isEmpty() && error == null) {
                 item(key = "drawer_empty") {
                     BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
