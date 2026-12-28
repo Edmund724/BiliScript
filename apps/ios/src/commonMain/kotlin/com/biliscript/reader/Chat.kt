@@ -14,7 +14,7 @@ import kotlinx.coroutines.channels.Channel
 
 internal fun Reader.modelAction(onModels: (() -> Unit)?, busy: Boolean): (@Composable () -> Unit)? {
     if (sample || onModels == null) return null
-    val model = (this as? CoreReader)?.activeChatModel
+    val model = activeChatModel
     if (this is CoreReader && model != null) return { AppleChatModelMenu(this, model, busy, onModels) }
     val label = modelName ?: return null
     return { ChatModelSelector(label = label, busy = busy, onClick = onModels) }
@@ -85,13 +85,14 @@ internal class ChatState(
     override fun retry(turn: Turn, row: Int) = send(turn, track.indexAt(turn.seconds), row, clearDraft = false)
 
     private fun send(turn: Turn, at: Int, row: Int, clearDraft: Boolean) {
-        submit(turn, row, clearDraft) { previous, tools, emit ->
-            reader.ask(turn, track, at, previous, overview, tools, emit)
+        submit(turn, row, clearDraft) { previous, tools, steers, emit ->
+            reader.ask(turn, track, at, previous, overview, tools, steers, emit)
         }
     }
 
     override suspend fun save(history: TurnHistory) {
         notes?.save(history)
+        check(notes?.failed != true)
     }
 }
 
@@ -148,6 +149,8 @@ internal fun ChatState.Chat(
         ),
         composerAction = reader.modelAction(onModels, generating || voice?.active == true),
         sendOnEnter = reader.chatSettings.chatSendOnEnter,
+        followUps = followUps(track.cues[selected].from),
+        onEditFollowUp = ::editFollowUp,
         blocked = summarizing || translation.running || selectingAttachments,
         attachmentActions = attachmentActions(),
         imageDecoder = LocalAttachmentPicker.current?.decode,

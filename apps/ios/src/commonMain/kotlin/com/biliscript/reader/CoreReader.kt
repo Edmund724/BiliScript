@@ -52,7 +52,7 @@ internal class CoreReader(
     private val generalArchive: GeneralChatArchive? = null
 ) : Reader {
     override val sample get() = source is Replay
-    internal val activeChatModel get() = source.model
+    override val activeChatModel get() = source.model
     override val modelName get() = activeChatModel?.name
     override var chatSettings by mutableStateOf(defaultChatSettings)
     private val digests = mutableStateMapOf<String, JsonObject>()
@@ -63,7 +63,7 @@ internal class CoreReader(
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
     private val storage = MemoryStorage(generalArchive)
-    private class Generation(val model: ChatModel) {
+    private class Generation(val model: ChatModel, val takeSteers: TakeSteers? = null) {
         val stop = CompletableDeferred<Boolean>()
         var digest: JsonObject? = null
     }
@@ -101,7 +101,11 @@ internal class CoreReader(
         js.function("__winterResolve") { output = it.single() as String }
         js.function("__winterReject") { failure = it.single() as String }
         js.function("__readerDanmaku") { args -> checkNotNull(active.value).digest = (args.single() as String).asObject() }
-        js.asyncFunction("__aiTakeSteers") { "[]" }
+        js.asyncFunction("__aiTakeSteers") {
+            val task = active.value
+            if (task == null || task.stop.isCompleted || !source.permits(task.model)) "[]"
+            else JsonArray(task.takeSteers?.invoke().orEmpty()).toString()
+        }
         js.asyncFunction("__aiWaitStop") { checkNotNull(active.value).stop.await() }
         js.asyncFunction("__aiConfirmCost") { args ->
             val generation = checkNotNull(active.value)
@@ -462,9 +466,9 @@ internal class CoreReader(
 
     override suspend fun ask(
         turn: Turn, track: Transcript, index: Int, history: TurnHistory,
-        overview: Overview?, onTools: (List<JsonObject>) -> Unit, emit: (ChatFrame) -> Unit
-    ): Boolean = chat(track, turn, history, onTools, emit) {
-        if (source is Replay) source.prepare(turn.prompt, track, index)
+        overview: Overview?, onTools: (List<JsonObject>) -> Unit, takeSteers: TakeSteers?, emit: (ChatFrame) -> Unit
+    ): Boolean = chat(track, turn, history, onTools, takeSteers, emit) {
+        if (source is Replay) source.prepare(turn.followUpQuestions.lastOrNull() ?: turn.prompt, track, index)
         overview?.let { put("overview", it.analysis) }
     }
 
@@ -492,15 +496,15 @@ internal class CoreReader(
 
     suspend fun askGeneral(
         conversationId: String, turn: Turn, history: TurnHistory = TurnHistory(),
-        onTools: (List<JsonObject>) -> Unit = {}, emit: (ChatFrame) -> Unit
-    ): Boolean = chat(null, turn, history, onTools, emit) {
+        onTools: (List<JsonObject>) -> Unit = {}, takeSteers: TakeSteers? = null, emit: (ChatFrame) -> Unit
+    ): Boolean = chat(null, turn, history, onTools, takeSteers, emit) {
         require(conversationId.isNotBlank())
         put("conversationId", conversationId)
     }
 
     private suspend fun chat(
         track: Transcript?, turn: Turn, history: TurnHistory,
-        onTools: (List<JsonObject>) -> Unit, emit: (ChatFrame) -> Unit,
+        onTools: (List<JsonObject>) -> Unit, takeSteers: TakeSteers?, emit: (ChatFrame) -> Unit,
         context: JsonObjectBuilder.() -> Unit
     ): Boolean {
         var finished = false
@@ -515,8 +519,9 @@ internal class CoreReader(
                     addJsonObject { put("role", "assistant"); put("content", prior.answer) }
                 }
                 addJsonObject { writeQuestion(turn, current = true) }
+                turn.followUpQuestions.forEach { add(followUpMessage(it)) }
             }
-        }) { message ->
+        }, takeSteers) { message ->
             if (message.string("type") == "chat") {
                 val event = message.getValue("event").jsonObject
                 when (event.string("type")) {
@@ -536,10 +541,11 @@ internal class CoreReader(
     }
 
     private suspend fun generate(
-        track: Transcript?, task: JsonObjectBuilder.(ChatModel) -> Unit, onEvent: (JsonObject) -> Unit
+        track: Transcript?, task: JsonObjectBuilder.(ChatModel) -> Unit,
+        takeSteers: TakeSteers? = null, onEvent: (JsonObject) -> Unit
     ): Boolean {
         val model = checkNotNull(source.model)
-        val generation = Generation(model)
+        val generation = Generation(model, takeSteers)
         val preferences = chatSettings
         check(active.compareAndSet(null, generation)) { "正在生成回答" }
         try {

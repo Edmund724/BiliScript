@@ -13,6 +13,8 @@ class ChatModel(
         this(baseUrl, name, apiKey, enableCostGuard, "ios-model", name, "custom", "openai",
             listOfNotNull(name.takeIf { it.isNotBlank() }), true, true)
 
+    // 队列只保留本次启用的身份，不留账号、端点或密钥副本。
+    internal val activation = Any()
     internal val translationProfile by lazy { TranslationProfile(this) }
     internal var forSubtitles = false
         private set
