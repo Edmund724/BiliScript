@@ -8,9 +8,10 @@
     <a href="https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn"><img src="https://img.shields.io/badge/Edge%20%E5%BA%94%E7%94%A8%E5%B8%82%E5%9C%BA-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-0078D4?logo=microsoftedge" alt="Edge 应用市场立即安装" /></a>
     <a href="https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/"><img src="https://img.shields.io/badge/Firefox%20AMO-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-FF7139?logo=firefox" alt="Firefox AMO 立即安装" /></a>
     <a href="https://cnb.cool/Edmund724/BiliScript/-/releases"><img src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%20APK-087F5B?logo=android&logoColor=white" alt="Android 下载 APK（CNB）" /></a>
+    <a href="apps/ios/README.md"><img src="https://img.shields.io/badge/iOS-%E6%BA%90%E7%A0%81%E7%BC%96%E8%AF%91-000000?logo=apple&logoColor=white" alt="iOS 源码编译" /></a>
     <a href="https://github.com/Edmund724/BiliScript/releases"><img src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%20zip-24292F?logo=github" alt="GitHub Releases 下载 zip" /></a>
   </p>
-  <p><a href="https://www.bilibili.com/video/BV1zwWh61E8D">观看扩展演示</a> · <a href="docs/android.md">安卓端上手指南与截图</a></p>
+  <p><a href="https://www.bilibili.com/video/BV1zwWh61E8D">观看扩展演示</a> · <a href="docs/android.md">安卓端上手指南与截图</a> · <a href="apps/ios/README.md">iOS 端源码编译</a></p>
   <img src="assets/demo-overview.png" width="49%" alt="浏览器扩展的章节概览与重点引用" />
   <a href="docs/android.md"><img src="assets/android/summary.png" width="45%" alt="安卓端的视频总结示例，点击查看完整指南" /></a>
 </div>
@@ -137,6 +138,7 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 | 文档 | 内容归属 |
 | :--- | :--- |
 | [安卓端上手指南](docs/android.md) | 安装 APK、转发字幕给 AI、在应用内阅读和追问、从扩展导入配置 |
+| [iOS 端编译与使用说明](apps/ios/README.md) | 不上架 App Store，通过 Xcode 自行编译签名安装、修改 Bundle ID 与共享钥匙串组及验收方法 |
 | [配置与排障指南](docs/guide.md) | 支持平台清单与 ASR 模型对比，联网搜索、实时伴看配置及常见问题（FAQ） |
 | [Agent 接入指南](docs/agent-bridge.md) | 只用 Skill 免登录读取 B 站公开字幕、免安装用法，以及通过 DSH、Skill + CLI 或 MCP 连接扩展 |
 | [隐私政策](PRIVACY.md) | 扩展权限逐项说明、数据流向与本地存储隔离策略 |

@@ -1,6 +1,46 @@
 # BiliScript iOS
 
-主应用和分享扩展使用[共享移动界面](../../packages/mobile-ui/)。QuickJS 运行与 Android 同源的 TypeScript worker。主应用从“伴读”打开视频，在“对话”新建普通对话或查找历史，在“我的”进入书架和设置。分享扩展只展示传入的视频与适用操作。
+Kotlin Multiplatform 2.5.0、Compose Multiplatform 1.13.0，最低 iOS 18.5，支持 iPhone 与 iPad（`TARGETED_DEVICE_FAMILY = "1,2"`）。无 CocoaPods 或 Swift Package Manager 外部依赖；主应用（`BiliScript`）和分享扩展（`BiliScriptShare`）使用[共享移动界面](../../packages/mobile-ui/)，通过静态框架 `BiliScriptKit` 与 QuickJS 运行同源 TypeScript worker。
+
+本项目不计划上架 Apple App Store，也不提供官方签名的 IPA 或 TestFlight 包。如需在 iPhone / iPad 上使用，请按下方说明在 macOS 上通过 Xcode 自行编译并签名安装。
+
+## 在 Mac 上编译
+
+需要完整 Xcode（工程创建于 16.4）、JDK 21、Node.js（见根目录 [package.json](../../package.json) `devEngines`：`^26.15.1`）和 pnpm 12.x。首次构建需要联网下载 Gradle 与 npm 依赖。在仓库根目录执行：
+
+```sh
+pnpm install --frozen-lockfile
+cd apps/ios && sh gradlew :prepareSample
+open iosApp/BiliScript.xcodeproj
+```
+
+`prepareSample` 会先解压 KaTeX 字体到 `apps/ios/build/compose-resources`，再调用 `node prepare.mjs` 生成 `apps/ios/sample/`（不提交）。Xcode 构建 `BiliScriptShare` 目标时，`Build BiliScriptKit` 脚本阶段会调用 `/bin/sh gradlew :embedAndSignAppleFrameworkForXcode` 生成并嵌入静态框架；若 Xcode 提示找不到 `node` 或 Java，请确保 `node` 位于 `PATH`（脚本默认追加 `node_modules/.pnpm-tools/node/bin`）并安装 JDK 21。
+
+- **签名与共享钥匙串组**：在 Xcode 中打开 `BiliScript.xcodeproj`，为 `BiliScript` 和 `BiliScriptShare` 两个目标选择同一个 Development Team。两目标通过 `iosApp/Model.entitlements` 的 `keychain-access-groups` 共享模型配置，`BiliAccountGroup` 仅用于主应用且与 `ModelGroup` 分开。免费 Personal Team 通常有 7 天有效期与设备数量限制，过期后需重签安装；若免费账号下共享钥匙串组无法注册，请以 Xcode Signing & Capabilities 报错为准（`Build BiliScriptKit` 脚本阶段挂在 `BiliScriptShare` 上，不要直接移除该目标）。
+- **修改 Bundle ID**：默认 ID 仅用于样本，真机签名若提示已被占用，需同步修改两处文件：
+  1. `apps/ios/iosApp/BiliScript.xcodeproj/project.pbxproj`：修改 `BiliScript`、`BiliScriptShare`、`BiliScriptUITests` 的 `PRODUCT_BUNDLE_IDENTIFIER`（Debug 与 Release 两份配置均需同步，分享扩展 ID 建议以主应用 ID 开头，如 `<你的前缀>.share`）。
+  2. `apps/ios/iosApp/Deployment.xcconfig`：修改 `MODEL_GROUP`（如 `<你的前缀>.model`）。`Model.entitlements`、`Info.plist` 与 `ShareInfo.plist` 会自动通过 `$(AppIdentifierPrefix)$(MODEL_GROUP)` 引用它，`Info.plist` 的 `BiliAccountGroup` 也会自动跟随 `$(PRODUCT_BUNDLE_IDENTIFIER)`。
+- **真机安装**：在 Xcode 选择共享 scheme `BiliScript` 和已连接的设备后运行，并在手机「设置 → 通用 → VPN 与设备管理」中信任开发者证书。
+- **命令行构建**：
+
+```sh
+# 仅链接真机静态框架（无需开发团队或签名证书）
+cd apps/ios && sh gradlew :prepareSample :linkDebugFrameworkIosArm64
+
+# 模拟器 Debug 构建（将 <模拟器名称> 替换为本机已有设备）
+xcodebuild -project apps/ios/iosApp/BiliScript.xcodeproj -scheme BiliScript \
+  -configuration Debug -destination 'platform=iOS Simulator,name=<模拟器名称>' build
+
+# 真机无签名 Release 构建（安装到真机前须完整重签主应用与 BiliScriptShare.appex）
+xcodebuild -project apps/ios/iosApp/BiliScript.xcodeproj -scheme BiliScript \
+  -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
+```
+
+## 当前平台限制与边界
+
+- **分发与签名**：不上架 App Store，无 TestFlight 或应用内更新。模拟器使用独立钥匙串记录测试，不验证 `BiliScript` 与 `BiliScriptShare` 间的真机钥匙串共享授权。
+- **本地存储**：模型与语音凭据保存在本机钥匙串（`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`，不随备份迁移），书架与会话保存在本机 SQLite。
+- **版本与环境**：`project.pbxproj` 当前工程版本为 `MARKETING_VERSION = 0.1.0`。Swift 编译、框架链接、Kotlin/Native 测试、系统分词、AVFoundation 解码和键盘交互均需 Apple 环境。
 
 ## 阅读和对话
 
@@ -32,15 +72,11 @@
 
 使用“打开离线双语样本”或启动参数 `-OfflineSample` 运行测试素材。样本在内存中提供合成字幕、存储和分块 SSE 应答，不连接 B 站或模型服务。切换字幕轨会保留各轨的对话。同时传入 `-OfflineSample -RichMediaReply` 时，样本的对话应答包含公式和 Mermaid 流程图。使用 `-OfflineSample -GeneralChat` 从主页进入普通对话回放。`-PauseFirstReply` 用于复现首次视频回答的停止与重试。
 
-## 从 Git 检出后构建
-
-检出完整仓库。准备 JDK 21，并按根目录 `package.json` 的 `devEngines` 配置 Node 和 pnpm 12.x。以下命令均从仓库根目录开始。首次构建需要联网下载依赖。
-
 ## 在 Apple Silicon Mac 上验收
 
 安装完整 Xcode，并准备同时支持 iPhone 和 iPad 的 iOS 18.5 或更高版本模拟器运行时。
 
-```bash
+```sh
 pnpm install --frozen-lockfile
 bash apps/ios/verify-ios.sh
 ```
@@ -60,7 +96,7 @@ bash apps/ios/verify-ios.sh
 - 中文 69 个阅读段，检索 AI 命中 20 段。对话返回相应字幕，再次请求上下文能收到完整回答。
 - 英文 51 个阅读段，选中第二段显示 0:09。停止后可重试，回答包含所选轨道的 `EN-5`。
 
-手动调试时先运行 `node apps/ios/prepare.mjs`，再打开 `apps/ios/iosApp/BiliScript.xcodeproj`，选择 BiliScript 和 iPhone 模拟器。Xcode 构建阶段调用 `embedAndSignAppleFrameworkForXcode` 生成静态框架。Kotlin 和 Xcode 都从 `iosApp/Deployment.xcconfig` 读取最低部署版本 18.5。Bundle ID 仅用于样本。真机联调需同时设置主应用和分享扩展的签名，使用同一开发团队与钥匙串访问组。模拟器以独立记录测试，不验证两目标间的真机钥匙串授权。
+Kotlin 和 Xcode 都从 `iosApp/Deployment.xcconfig` 读取最低部署版本 18.5。
 
 ## 在 Windows 上构建和复测
 
