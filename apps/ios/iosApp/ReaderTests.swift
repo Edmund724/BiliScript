@@ -617,8 +617,11 @@ final class ReaderTests: XCTestCase {
         let document = app.navigationBars[title]
         XCTAssertTrue(document.waitForExistence(timeout: 10))
         capture("阅读字体许可")
-        let done = document.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close", "完成", "关闭"])).firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        let done = document.buttons.matching(NSPredicate(
+            format: "label ==[c] %@ OR label ==[c] %@ OR label == %@ OR label == %@",
+            "Done", "Close", "完成", "关闭"
+        )).firstMatch
+        XCTAssertTrue(done.wait(for: \.isHittable, toEqual: true, timeout: 10))
         done.tap()
         XCTAssertTrue(document.waitForNonExistence(timeout: 10))
         let cancel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "取消")).firstMatch
