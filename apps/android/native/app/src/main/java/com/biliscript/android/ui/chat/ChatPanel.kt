@@ -3,6 +3,9 @@ package com.biliscript.android.ui.chat
 import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.mobile.chat.GeneralChatEmpty
 import com.biliscript.mobile.chat.ChatCostGuardDialog
+import com.biliscript.mobile.chat.ChatFollowUpActions
+import com.biliscript.mobile.chat.ChatFollowUpList
+import com.biliscript.mobile.chat.rememberChatSubmit
 import com.biliscript.mobile.chat.ChatMessages
 import com.biliscript.mobile.chat.ChatError
 import com.biliscript.mobile.chat.ChatUserMessageView
@@ -70,8 +73,6 @@ import com.biliscript.mobile.theme.rememberBoundTextFieldState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
-private data class PendingSend(val text: String, val steer: Boolean?)
-
 @Immutable
 internal data class ChatPanelInput(
     val messages: List<ChatMessageRecord>,
@@ -84,7 +85,7 @@ internal data class ChatPanelInput(
     val completedReplies: Flow<ChatMessageRecord>? = null,
     val draft: ChatComposerDraft = ChatComposerDraft(),
     val sendOnEnter: Boolean = true,
-    val followUps: ChatFollowUpActions? = null,
+    val followUps: ChatFollowUpActions<*>? = null,
     val onDraftChange: (ChatComposerDraft) -> Unit = {},
     val overview: (@Composable (emptyModifier: Modifier) -> Unit)? = null,
     val conversationReady: Boolean = true,
@@ -202,28 +203,12 @@ internal fun ChatPanel(
         input.activeChatTask != null && input.transcription == null && voice?.active != true && input.conversationReady
     }
 
-    var pendingSend by remember(editor) { mutableStateOf<PendingSend?>(null) }
-    fun send(steer: Boolean?) {
-        if (!input.conversationReady || (busy && followUps == null)) return
-        // 输入法可能在同一帧提交文字并发送，等草稿接收最后一次编辑后再消费。
-        if (!editor.text.contentEquals(input.draft.text)) {
-            pendingSend = PendingSend(editor.text.toString(), steer)
-            return
-        }
-        if (!input.draft.hasPayload) return
+    val send = rememberChatSubmit(
+        editor, input.draft.text, input.draft.hasPayload, input.conversationReady && (!busy || followUps != null)
+    ) { steer ->
         attachmentWarning = null
         resumeConversation()
         if (steer == null) input.onSendMessage() else followUps?.submit(steer)
-    }
-    pendingSend?.let { request ->
-        LaunchedEffect(request, editor.text, input.draft.text) {
-            if (!editor.text.contentEquals(request.text)) {
-                pendingSend = null
-            } else if (input.draft.text == request.text) {
-                pendingSend = null
-                send(request.steer)
-            }
-        }
     }
 
     fun sendQuestion(question: String) {
@@ -473,8 +458,7 @@ internal fun ChatPanel(
             modelPicker = input.modelPicker,
             onModelSelect = input.onModelSelect,
             onThinkingLevelChange = input.onThinkingLevelChange,
-            // 同一局部函数的引用可能被 Compose 复用，切换对话后需要捕获当前编辑器。
-            onSend = { steer -> send(steer) },
+            onSend = send,
             onCancelTask = input.onCancelTask,
             onAttachmentError = { msg -> attachmentWarning = msg },
             attachmentPreview = attachmentPreview,

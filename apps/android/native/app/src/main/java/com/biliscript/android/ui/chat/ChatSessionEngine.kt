@@ -1,5 +1,8 @@
 package com.biliscript.android.ui.chat
 
+import com.biliscript.mobile.chat.ChatFollowUp
+import com.biliscript.mobile.chat.ChatFollowUpActions
+import com.biliscript.mobile.chat.ChatFollowUps
 import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.mobile.chat.chatQuestion
 import com.biliscript.android.assistantMessageId
@@ -40,7 +43,7 @@ internal data class ChatTurn(
 internal class ChatSessionEngine(
     private val store: ReaderStore,
     private val scope: CoroutineScope,
-    private val followUps: ChatFollowUps,
+    private val followUps: ChatFollowUps<AndroidFollowUp>,
     private val isCurrent: (String, String) -> Boolean,
     private val onStarted: (String, ActiveTaskItem) -> Unit,
     private val publish: () -> Unit,
@@ -164,13 +167,14 @@ internal class ChatSessionEngine(
         target: ChatTarget,
         currentDraft: () -> ChatComposerDraft,
         consume: (ChatComposerDraft) -> Unit
-    ): ChatFollowUpActions? {
+    ): ChatFollowUpActions<AndroidFollowUp>? {
         if (target.conversationId.isBlank()) return null
         val queue = followUps.forConversation(target.key, target.conversationId)
         return ChatFollowUpActions(queue, store.settings.value.chatFollowUpMode == "steer", { steer ->
             val draft = currentDraft()
             if (draft.hasPayload && isCurrent(target.key, target.conversationId)) {
-                queue.enqueue(ChatFollowUp(target, draft, ChatTurnSettings(store.settings.value, draft), steer))
+                val context = AndroidFollowUp(target, ChatTurnSettings(store.settings.value, draft))
+                queue.enqueue(ChatFollowUp(context, draft, steer))
                 consume(draft.cleared())
                 drain()
             }
@@ -183,17 +187,18 @@ internal class ChatSessionEngine(
         if (!isCurrent(record.contextKey, record.id)) return
         val queue = followUps.forConversation(record.contextKey, record.id)
         val next = queue.next() ?: return
-        val draft = next.draft.copy(overrideProviderId = next.settings.providerId, overrideModel = next.settings.model)
+        val context = next.context
+        val draft = next.draft.copy(overrideProviderId = context.settings.providerId, overrideModel = context.settings.model)
         blockedProviderId = providerMissingKey(draft)?.id
         if (blockedProviderId != null) {
             queue.pause()
             publish()
             return
         }
-        val additions = queue.takeNext(next).map { userMessage(it.target, it.draft) }
+        val additions = queue.takeNext(next).map { userMessage(it.context.target, it.draft) }
         val turn = ChatTurn(
-            next.target, draft, messages + additions, truncate = false,
-            clearDraft = false, settings = next.settings, queued = true
+            context.target, draft, messages + additions, truncate = false,
+            clearDraft = false, settings = context.settings, queued = true
         )
         submitReady(turn) {}
     }
@@ -202,9 +207,9 @@ internal class ChatSessionEngine(
         val record = conversation ?: return JSONArray()
         if (requestId != id || request.record.id != record.id || !isCurrent(record.contextKey, record.id)) return JSONArray()
         val queue = followUps.forConversation(record.contextKey, record.id)
-        val batch = queue.takeSteers(request.settings, request.target)
+        val batch = queue.takeSteers(AndroidFollowUp(request.target, request.settings))
         if (batch.isEmpty()) return JSONArray()
-        val additions = batch.map { userMessage(it.target, it.draft) }
+        val additions = batch.map { userMessage(it.context.target, it.draft) }
         conversation = record.copy(messages = record.messages + additions)
         publish()
         return JSONArray().apply { additions.forEach { put(it.toJson()) } }

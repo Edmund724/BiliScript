@@ -1,4 +1,4 @@
-package com.biliscript.android.ui.chat
+package com.biliscript.mobile.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -22,17 +22,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.R
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.BiliTouchIconButton
 
 @Composable
-internal fun ChatFollowUpList(actions: ChatFollowUpActions) {
+internal fun <C> ChatFollowUpList(actions: ChatFollowUpActions<C>) {
     val items = actions.items
     if (items.isEmpty()) return
     val colors = BiliScriptTheme.colors
@@ -56,7 +55,7 @@ internal fun ChatFollowUpList(actions: ChatFollowUpActions) {
 }
 
 @Composable
-private fun FollowUpRow(item: ChatFollowUp, actions: ChatFollowUpActions) {
+private fun <C> FollowUpRow(item: ChatFollowUp<C>, actions: ChatFollowUpActions<C>) {
     val colors = BiliScriptTheme.colors
     val draft = item.draft
     val edit = item.editing
@@ -66,7 +65,7 @@ private fun FollowUpRow(item: ChatFollowUp, actions: ChatFollowUpActions) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            painterResource(if (item.steer) R.drawable.ms_arrow_upward else R.drawable.ms_schedule),
+            if (item.steer) ReaderIcons.arrowUpward else ReaderIcons.schedule,
             contentDescription = if (item.paused) "已暂停" else if (item.steer) "立即发送" else "排队",
             tint = if (item.paused) colors.textFaint else colors.textSecondary,
             modifier = Modifier.size(16.dp)
@@ -99,26 +98,26 @@ private fun FollowUpRow(item: ChatFollowUp, actions: ChatFollowUpActions) {
             BiliTouchIconButton(
                 onClick = { actions.saveEdit(item) },
                 contentDescription = "保存修改", enabled = actions.canSaveEdit(item), tint = colors.accent
-            ) { Icon(painterResource(R.drawable.ms_check), null, Modifier.size(18.dp)) }
+            ) { Icon(ReaderIcons.check, null, Modifier.size(18.dp)) }
             BiliTouchIconButton(
                 onClick = { actions.cancelEdit(item) },
                 contentDescription = "取消修改", tint = colors.textSecondary
-            ) { Icon(painterResource(R.drawable.ms_close), null, Modifier.size(18.dp)) }
+            ) { Icon(ReaderIcons.close, null, Modifier.size(18.dp)) }
         } else {
             if (!item.steer || item.paused) {
                 BiliTouchIconButton(
                     onClick = { actions.steer(item) },
                     contentDescription = "改为立即发送", tint = colors.accent
-                ) { Icon(painterResource(R.drawable.ms_arrow_upward), null, Modifier.size(18.dp)) }
+                ) { Icon(ReaderIcons.arrowUpward, null, Modifier.size(18.dp)) }
             }
             BiliTouchIconButton(
                 onClick = { actions.startEditing(item) },
                 contentDescription = "编辑待发消息", tint = colors.textSecondary
-            ) { Icon(painterResource(R.drawable.ms_edit), null, Modifier.size(18.dp)) }
+            ) { Icon(ReaderIcons.edit, null, Modifier.size(18.dp)) }
             BiliTouchIconButton(
                 onClick = { actions.remove(item) },
                 contentDescription = "删除待发消息", tint = colors.textSecondary
-            ) { Icon(painterResource(R.drawable.ms_close), null, Modifier.size(18.dp)) }
+            ) { Icon(ReaderIcons.close, null, Modifier.size(18.dp)) }
         }
     }
 }

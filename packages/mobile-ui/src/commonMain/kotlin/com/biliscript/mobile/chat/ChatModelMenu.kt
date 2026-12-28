@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +83,8 @@ internal data class ChatModelChoice(
     val shortLabel: String get() = provider.modelLabel(model)
 }
 
+internal val LocalChatFollowUpControls = staticCompositionLocalOf { false }
+
 @Composable
 internal fun ChatModelMenu(
     picker: ChatModelPicker,
@@ -89,7 +92,7 @@ internal fun ChatModelMenu(
     onModelSelect: (ChatModelChoice) -> Unit,
     onThinkingLevelChange: (String) -> Unit,
     onManageModels: (() -> Unit)? = null,
-    showFollowUps: Boolean = false
+    showFollowUps: Boolean = LocalChatFollowUpControls.current
 ) {
     val colors = BiliScriptTheme.colors
     val compactReader = LocalCompactVideoReader.current
