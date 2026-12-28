@@ -12,26 +12,56 @@ class ModelInput(
 )
 
 class SavedModels(
-    val items: List<ChatModel>, val selected: Int, val references: List<ChatModel>, val search: SearchSnapshot?
+    val items: List<ChatModel>, selected: Int, val references: List<ChatModel>, val search: SearchSnapshot?,
+    val chatThinkingLevel: String?, val automaticRecognition: Boolean
 ) {
+    constructor(
+        items: List<ChatModel>, selected: Int, references: List<ChatModel>, search: SearchSnapshot?, chatThinkingLevel: String?
+    ) : this(items, selected, references, search, chatThinkingLevel, false)
+
+    constructor(items: List<ChatModel>, selected: Int, references: List<ChatModel>, search: SearchSnapshot?) :
+        this(items, selected, references, search, null)
+
     constructor(items: List<ChatModel>, selected: Int, references: List<ChatModel> = emptyList()) :
         this(items, selected, references, null)
 
-    internal val current = items.getOrNull(selected)?.takeIf {
-        it.enabled && it.name in it.models && (!it.requiresKey || it.apiKey.isNotBlank())
-    }?.let { if (search == null) it else it.withSearch(search) }
+    val selected = if (automaticRecognition) items.indexOfFirst { it.usable } else selected
+
+    private val ChatModel.usable get() = enabled && name in models && (!requiresKey || apiKey.isNotBlank())
+
+    internal val current = items.getOrNull(this.selected)?.takeIf { it.usable }
+        ?.withPreferences(search ?: SearchSnapshot.off, chatThinkingLevel, buildJsonArray {
+            items.forEach { provider ->
+                // 菜单只需要知道密钥是否存在，不能以其他模型的凭据引用发起请求。
+                val marker = if (provider.apiKey.isEmpty()) "" else "present"
+                add(JsonObject(provider.workerProvider() + ("apiKey" to JsonPrimitive(marker))))
+            }
+        })
+
+    // 切换默认模型或思考档位只影响下次提问。撤销原授权后，不得让旧请求继续调用服务。
+    internal fun permits(previous: ChatModel): Boolean {
+        val row = items.singleOrNull { it.providerId == previous.providerId } ?: return false
+        return row.enabled && previous.name in row.models && (!row.requiresKey || row.apiKey.isNotBlank()) &&
+            previous.sameAuthority(row) && previous.search.matches(search ?: SearchSnapshot.off)
+    }
 }
 
 interface ModelVault {
     fun readModels(): SavedModels?
     fun previewModel(input: ModelInput): ChatModel?
     fun saveModel(input: ModelInput): Boolean
+    fun setModelEnabled(providerId: String, enabled: Boolean): Boolean
     fun selectModel(position: Int): Boolean
+    fun selectChatChoice(providerId: String, model: String, thinkingLevel: String?): Boolean
     fun removeModel(position: Int): Boolean
 }
 
 @Serializable
-internal data class ModelCatalog(val options: SettingsOptions, val presets: List<ProviderItem>)
+internal data class ModelCatalog(val options: SettingsOptions, val presets: List<ProviderItem>) {
+    val editablePresets get() = presets.filterNot {
+        it.id == options.siliconFlowTranslateProviderId || it.type == "custom-streaming"
+    }
+}
 
 private val catalogJson = Json { ignoreUnknownKeys = true }
 

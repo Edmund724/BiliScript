@@ -29,7 +29,9 @@ class AppleSearchTest {
         override fun readModels() = SavedModels(rows.saved.items, -1, emptyList(), search)
         override fun previewModel(input: ModelInput) = rows.previewModel(input)
         override fun saveModel(input: ModelInput) = rows.saveModel(input)
+        override fun setModelEnabled(providerId: String, enabled: Boolean) = rows.setModelEnabled(providerId, enabled)
         override fun selectModel(position: Int) = error("没有切换聊天模型")
+        override fun selectChatChoice(providerId: String, model: String, thinkingLevel: String?) = error("不能切换聊天模型")
         override fun removeModel(position: Int) = error("没有删除操作")
         override fun updateSearch(enabled: Boolean, activeId: String, allowPaid: Boolean, defaults: List<ModelInput>): Boolean {
             if (defaults.isNotEmpty()) rows.saved = SavedModels(defaults.map { previewModel(it) }, -1)
@@ -71,7 +73,7 @@ class AppleSearchTest {
                     val selected = checkNotNull(panel.saved.search)
                     assertEquals(3, updates)
                     assertEquals("tavily", selected.workerConfig().getValue("providers").jsonArray.single().jsonObject.string("type"))
-                    assertFalse(chat.matches(chat.withSearch(selected)))
+                    assertFalse(chat.matches(chat.withPreferences(selected)))
                 }
                 onNodeWithTag("settings_web_search_toggle").performScrollTo().performClick()
                 runOnIdle {
@@ -156,14 +158,14 @@ class AppleSearchTest {
         val key = buildJsonObject { put("Authorization", "Bearer " + first.credentialRef); put("Cookie", "untrusted") }
         val url = "https://search.test/search"
         assertNull(SearchSnapshot.off.request(chat, url, "POST", key))
-        assertFalse(chat.withSearch(initial).matches(chat.withSearch(edited)))
+        assertFalse(chat.withPreferences(initial).matches(chat.withPreferences(edited)))
         assertTrue(initial.request(chat, url, "POST", key)?.headers == mapOf("Authorization" to "Bearer one"))
         assertNull(edited.request(chat, url, "POST", key))
         assertNull(initial.request(chat, url + "?redirect=1", "POST", key))
         val chatKey = buildJsonObject { put("Authorization", "Bearer " + chat.credentialRef) }
         assertNull(initial.request(chat, url, "POST", chatKey))
         assertNull(initial.request(chat, "$DEEPSEEK_BASE/tools/search", "POST", chatKey))
-        val official = chat.withSearch(initial)
+        val official = chat.withPreferences(initial)
         assertTrue(official.search.workerConfig().toString().contains(first.credentialRef))
         assertFalse(official.search.workerConfig().toString().contains("chat-only"))
     }

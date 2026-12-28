@@ -19,8 +19,8 @@ internal class RecognitionSnapshot(
     }?.takeIf { it.apiKey.isNotBlank() && (service == null || service.recognitionType == "deepseek-asr") }
 
     fun matches(other: RecognitionSnapshot) = language == other.language &&
-        (service?.matches(other.service) ?: (other.service == null)) &&
-        (deepSeek?.matches(other.deepSeek) ?: (other.deepSeek == null))
+        (service?.sameService(other.service) ?: (other.service == null)) &&
+        (deepSeek?.sameService(other.deepSeek) ?: (other.deepSeek == null))
 
     fun workerConfig() = buildJsonObject {
         put("language", language)
