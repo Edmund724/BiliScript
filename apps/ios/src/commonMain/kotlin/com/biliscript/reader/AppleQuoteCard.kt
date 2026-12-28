@@ -57,8 +57,9 @@ internal fun rememberQuoteCardAction(
     } ?: return null
     var open by remember(video.clipKey, display.code, display.translatedTo, quote.cueIndices) { mutableStateOf(false) }
     if (open) key(card) {
-        val name = remember(card, uploadDate) {
-            quoteCardFileName(video.title, uploadDate, card.startSec, true, localQuoteDate())
+        val includeDate = LocalSubtitlePreferences.current.includeDateInFilename
+        val name = remember(card, uploadDate, includeDate) {
+            quoteCardFileName(video.title, uploadDate, card.startSec, includeDate, localQuoteDate())
         }
         AppleQuoteCardDialog(card.spec, name, export, onDismiss = { open = false })
     }

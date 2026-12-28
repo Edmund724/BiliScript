@@ -178,9 +178,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
                         onSelectPage = if (page.reading != null) flow::selectPage else null,
                         onModels = { modelPurpose = ModelPurpose.CHAT },
                         sendAnki = sendAnki,
-                        export = { track, format ->
-                            shareFile(session.reader.subtitleFile(track, format, subtitles), ::present)
-                        },
+                        export = SubtitleExport(session.reader::subtitleFile, ::writeDocument),
                         share = share
                     )
                 }
