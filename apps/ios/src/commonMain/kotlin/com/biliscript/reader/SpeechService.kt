@@ -5,8 +5,10 @@ package com.biliscript.reader
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.serialization.json.*
 
 internal class SpeechFailure(val notice: String) : Exception(notice)
@@ -31,6 +33,7 @@ internal class SpeechService(
         }
     }
     private var route: SpeechRoute? = null
+    private var task: Job? = null
     private var audio: ByteArray? = null
 
     fun bind(js: QuickJs, sambert: suspend (SambertSpeech) -> ByteArray) {
@@ -51,8 +54,10 @@ internal class SpeechService(
         }
     }
 
-    fun request(url: String, method: String, headers: JsonObject) =
-        checkNotNull(route).request(url, method, headers)
+    fun request(url: String, method: String, headers: JsonObject): NativeRequest {
+        checkNotNull(task).ensureActive()
+        return checkNotNull(route).request(url, method, headers)
+    }
 
     suspend fun settings(reader: CoreReader): SpeechSettingsResult {
         val result = reader.evaluateWorker(buildJsonObject {
@@ -105,6 +110,7 @@ internal class SpeechService(
         for (chunk in chunks) {
             currentCoroutineContext().ensureActive()
             if (!current()) throw SpeechFailure("朗读平台已变更，请重新朗读。")
+            task = currentCoroutineContext().job
             route = target
             val bytes = try {
                 val error = reader.evaluateWorker(buildJsonObject {
@@ -119,6 +125,7 @@ internal class SpeechService(
                 if (error.isNotEmpty()) throw SpeechFailure(error)
                 checkNotNull(audio)
             } finally {
+                task = null
                 route = null
                 audio = null
             }

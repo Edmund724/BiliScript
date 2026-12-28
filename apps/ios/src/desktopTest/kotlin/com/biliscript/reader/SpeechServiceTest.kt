@@ -5,7 +5,11 @@ package com.biliscript.reader
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -25,6 +29,7 @@ class SpeechServiceTest {
         lateinit var service: SpeechService
         val sent = mutableListOf<NativeRequest>()
         val bodies = mutableListOf<String>()
+        var beforeRead: suspend () -> Unit = {}
         private val open = mutableMapOf<String, ByteArray?>()
         override val idle get() = open.isEmpty()
 
@@ -61,6 +66,7 @@ class SpeechServiceTest {
                 }.toString()
             }
             js.asyncFunction("__httpRead") { args ->
+                beforeRead()
                 val id = args[0] as String
                 open[id]?.asUByteArray().also { open[id] = null }
             }
@@ -155,6 +161,34 @@ class SpeechServiceTest {
         }
         assertThrows(IllegalStateException::class.java) { task.request(endpoint, "POST", empty) }
         assertTrue(source.sent.isEmpty())
+    }
+
+    @Test fun cancellingAnUploadDoesNotStartAudioOrSendTheNextChunk() = runBlocking {
+        val source = Network()
+        val started = CompletableDeferred<Unit>()
+        val response = CompletableDeferred<Unit>()
+        source.beforeRead = {
+            started.complete(Unit)
+            response.await()
+        }
+        val task = SpeechService(SpeechSnapshot(selected()))
+        val audio = mutableListOf<ByteArray>()
+        val playback = launch {
+            source.run(task) { reader ->
+                task.play(reader, "甲".repeat(401), { true }, { true }) { audio += it }
+            }
+        }
+        try {
+            withTimeout(10_000L) {
+                started.await()
+                playback.cancelAndJoin()
+            }
+        } finally {
+            response.complete(Unit)
+            playback.cancelAndJoin()
+        }
+        assertTrue(audio.isEmpty())
+        assertEquals(1, source.sent.size)
     }
 
     @Test fun switchingTheAccountDuringPlaybackSkipsTheNextChunk() = runBlocking {
