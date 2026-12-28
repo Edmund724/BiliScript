@@ -34,6 +34,7 @@ class ConfigurationTest {
         assertEquals(setOf("readerTheme", "readerFontSizeScale", "defaultModel", "defaultAiModel",
             "activeAsrProviderId", "enableCostGuard"), backup.getValue("settings").jsonObject.keys)
         val preview = worker { previewBackup(fresh, file.text) }
+        assertEquals("已导入所确认的设置。", preview.successMessage)
         assertEquals(style, preview.appearance)
         assertFalse(preview.update.chat.single().enabled)
         assertFalse(preview.update.transcription.single().enabled)
@@ -138,6 +139,70 @@ class ConfigurationTest {
             .update.search.single().enabled)
         assertFalse(worker { previewBackup(settings, authorized.replace(key, UUID.randomUUID().toString())) }
             .update.search.single().enabled)
+    }
+
+    @Test fun mixedSearchBackupReviewsOnlyAcceptedChangesAndNeverGrantsSearchPermission() {
+        val existing = ChatModel("https://api.exa.ai", "", key, false, "old-account", "Exa",
+            "exa", "exa", emptyList(), true, true)
+        val local = ConfigurationSnapshot(saved.chat, saved.transcription, SavedModels(listOf(existing), 0),
+            """{"autoGenerateOverview":false}""")
+        val skippedSecret = UUID.randomUUID().toString()
+        val archive = """
+            {"app":"biliscript","schemaVersion":1,"includesSecrets":true,"skippedSearchProviders":999,
+             "settings":{"readerPalette":"editorial","autoGenerateOverview":true,"enableCostGuard":false,
+                         "activeSearchProviderId":"private-paid","webSearchEnabled":true,"allowPaidSearchProviders":true},
+             "providers":{"search":[
+                {"id":"private-you","type":"you","baseUrl":"https://api.you.com"},
+                {"id":"private-context","type":"contextdev","baseUrl":"https://api.context.dev"},
+                {"id":"private-keen","type":"keenable","baseUrl":"https://api.keenable.ai"},
+                {"id":"private-instance","type":"searxng","baseUrl":"https://instance.test"},
+                {"id":"private-paid","type":"volcengine","baseUrl":"https://open.feedcoopapi.com","apiKey":"$skippedSecret"},
+                {"id":"private-tool","type":"mcp","presetId":"mcp","baseUrl":"","mcpServerName":"private-server","mcpToolName":"lookup"},
+                {"id":"old-account","name":"private-label","type":"exa","presetId":"exa","baseUrl":"https://api.exa.ai"},
+                {"id":"local-web","name":"private-new","type":"firecrawl","presetId":"custom","baseUrl":"https://shared.test"}
+             ]}}
+        """.trimIndent()
+        val preview = worker { previewBackup(local, archive) }
+        assertEquals(listOf("old-account", "local-web"), preview.update.search.map { it.providerId })
+        assertTrue(preview.update.search.first().enabled)
+        assertFalse(preview.update.search.last().enabled)
+        assertTrue(preview.update.search.all { it.replacementKey.isEmpty() })
+        assertTrue(preview.update.enableCostGuard)
+        assertNull(preview.update.selectedChat)
+        assertNull(preview.update.selectedTranscription)
+        assertEquals("""{"readerPalette":"editorial"}""".asObject(), preview.writes())
+        assertTrue(preview.description.contains("联网搜索平台 2 个，不导入联网或付费授权。"))
+        assertTrue(preview.description.contains("本机不支持 6 个搜索服务，将跳过这些服务。"))
+        assertEquals("已跳过本机不支持的 6 个搜索服务，其余兼容配置已导入。", preview.successMessage)
+        assertFalse(preview.description.contains("写入本机钥匙串"))
+        assertFalse(preview.description.contains("private-"))
+        assertFalse(preview.description.contains("old-account"))
+        assertFalse(preview.description.contains("https://"))
+        assertFalse(preview.description.contains(skippedSecret))
+        assertFalse(preview.description.contains(key))
+    }
+
+    @Test fun unsupportedSearchAloneCannotConfirmAnEmptyWriteAndInvalidEndpointsAbortThePreview() {
+        val onlySearch = """{"app":"biliscript","schemaVersion":1,
+            "providers":{"search":[{"id":"private","type":"you","baseUrl":"https://api.you.com"}]}}"""
+        val error = runCatching { worker { previewBackup(saved, onlySearch) } }.exceptionOrNull()
+        assertTrue(error is UnsupportedSearchOnlyBackup)
+        assertEquals("本机不支持备份中的 1 个搜索服务，没有可导入的配置。", error?.message)
+        val withChanges = onlySearch.replace("\"providers\":", "\"settings\":{\"readerTheme\":\"dark\"},\"providers\":")
+        val invalid = withChanges.replace("api.you.com", "private@bad.test")
+        assertTrue(runCatching { worker { previewBackup(saved, invalid) } }.isFailure)
+        val unknown = withChanges.replace("\"you\"", "\"unknown\"")
+        assertTrue(runCatching { worker { previewBackup(saved, unknown) } }.isFailure)
+    }
+
+    @Test fun protectedChoicesAndSkippedSearchServicesDoNotCreateAnEmptyConfirmation() {
+        val local = ConfigurationSnapshot(saved.chat, empty, empty, """{"autoGenerateOverview":false}""")
+        val text = """
+            {"app":"biliscript","schemaVersion":1,"settings":{"autoGenerateOverview":true,"enableCostGuard":false},
+             "providers":{"search":[{"id":"instance","type":"searxng","baseUrl":"https://instance.test"}]}}
+        """.trimIndent()
+        val result = runCatching { worker { previewBackup(local, text) } }
+        assertTrue(result.exceptionOrNull() is UnsupportedSearchOnlyBackup)
     }
 
     @Test fun automaticAnonymousPresetsDoNotBecomeAnExplicitBackup() {
