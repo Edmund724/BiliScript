@@ -10,7 +10,7 @@
 - **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动，Gradle 工程与原生源码位于 `native/`，`scripts/` 调用 [`packages/mobile-core`](../../packages/mobile-core/) 生成 QuickJS 核心包 `assets/biliscript-core.js` 与局部富媒体沙箱 `assets/rich-media/`。
 - [`packages/mobile-core`](../../packages/mobile-core/) 保存移动端非界面核心，无 `package.json` 与独立 Gradle 工程。`src/core-worker/` 与 `src/rich-media/` 承载 TypeScript worker 与富媒体沙箱源码。桌面、iOS 和鸿蒙用 `buildReplayWorker` 生成回放 worker。Android、iOS 和鸿蒙用 `prepareSettingsAssets` 按各自入口准备索引和资源。依赖与版本检查由各宿主构建及分发流程执行。
 - 各宿主通过 Gradle 源集编译 `mobile-core/src/commonMain/kotlin`。个人库、历史页、弹幕分组和富媒体 JSON 只依赖纯数据模型与 Kotlin 序列化库；`mobile/reader/` 同时公开 `VideoArchive` 跨端契约（`ReadingArchive`、`TranslationArchive`、`TranscriptionChunks`、`GeneralChatArchive`、`VideoConversationArchive` 与 `LibraryItem`）、共享阅读流程 `ReadingFlow`、`TranslationCacheStore` 与纯 Kotlin `Sha256`。界面负责状态记忆、标签、颜色和字号转换。Android 仪器测试、iOS 原生测试、JVM 和鸿蒙样本共用 [协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)，iOS、桌面预览和鸿蒙共用 [阅读流程回放](../../packages/mobile-core/src/replayMain/kotlin/com/biliscript/mobile/core/ReadingFlowReplay.kt)。CPF 的序列化库与编译插件只在鸿蒙工程解析。
-- [`packages/mobile-ui`](../../packages/mobile-ui/) 保存共享 Compose 源码。每个宿主从自己的 Gradle 工程引入 `commonMain`，按目标添加 `materialMain`、`richMediaMain` 或 `sampleMain`。插件、编译器和原生依赖在各宿主内解析。
+- [`packages/mobile-ui`](../../packages/mobile-ui/) 保存共享 Compose 源码。每个宿主从自己的 Gradle 工程引入 `commonMain`，按目标添加 `materialMain`、`richMediaMain`、`skiaMain` 或 `sampleMain`。插件、编译器和原生依赖在各宿主内解析。
 - [`apps/ios`](../../apps/ios/) 用 SwiftUI 和 UIKit 承载 `ComposeUIViewController`。主应用和分享扩展使用共享组件，通过 QuickJS 调用与 Android 同源的 TypeScript worker。Windows 的 JVM 回归与 Apple 目标共用离线测试数据和流式回放。
 - [`apps/mobile-preview`](../../apps/mobile-preview/) 提供独立的 JVM 预览和回放测试。它与 iOS 的桌面目标共用 Compose 界面、QuickJS、阅读器协调器和离线数据，单独解析当前桌面平台的依赖。
 - [`apps/harmony`](../../apps/harmony/) 用 ArkUI 与 N-API 承载离线阅读器。界面展示构建时生成的双语样本。[JSVM 适配器](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/JsvmRuntime.kt)实现 `JsRuntimePort`，在后台线程为视频和普通对话各建一个环境。它与 JVM QuickJS 共用[会话回放](../../packages/mobile-core/src/replayMain/kotlin/com/biliscript/mobile/core/EngineReplay.kt)、worker 入口和离线应答，其 `libkn.so` 另导出 `ReplayReadingFlow` 供设备侧复跑共享阅读流程。界面与引擎分开验收。CPF 编译器与依赖仅在鸿蒙工程解析。
@@ -26,14 +26,18 @@
 
 - `com.biliscript.mobile` 提供色板、排版、胶囊手势、主标签、书架、个人中心、设置、阅读器与对话组件。共享层接收只读状态、事件回调和内容插槽。Android 的 `SubtitleCue` 保留序列化和存储格式，直接实现 `ReaderCue`。
 - `ReaderWorkspace` 根据当前窗口和折痕布局单栏或双栏。检索定位、滚动、选区、分栏比例和输入交互由界面协调。导航栈、视频任务、会话、原生字体、系统权限和平台特效归宿主。切页与窗口变化不重建 QuickJS。
-- Android 正式界面是移动端设计基准。Android 与 iOS 共用 Markdown、公式布局和互动卡片，宿主分别提供局部 WebView 和 WKWebView 渲染。扩展继续使用 `packages/reader` 的 DOM 和 CSS。`scripts/sync-ui-icons.mjs` 从仓库矢量源生成共享图标并检查一致性。
+- Android 正式界面是移动端设计基准。Android、iOS 和鸿蒙共用 Compose Markdown、公式布局和图表。Mermaid 从 [Maradona](../../vendor/maradona/) 共享源码编译。静态 SVG 经 Kotlin 白名单校验，Android 使用 AndroidSVG，iOS、鸿蒙与桌面预览使用 Skiko SVGDOM。未闭合、无法解析或超限的图表显示可复制源码。扩展继续使用 `packages/reader` 的 DOM 和 CSS。`scripts/sync-ui-icons.mjs` 从仓库矢量源生成共享图标并检查一致性。
+
+## 跨端算法边界
+
+跨 P 字幕检索（#311）、dHash 去重与拼图（#312）的纯算法在移动端由共享 Kotlin 实现，在桌面扩展由 TypeScript 实现。两端用同一套离线输入与预期输出核对行为。音视频和图像解码调用宿主原生能力，不引入 Rust 工具链。站点抓取、WBI 签名、模型协议和 AI、ASR、TTS 编排由 TypeScript 核心负责。
 
 ## Android 运行时边界
 
 - **原生 UI 与状态协调**：Kotlin + Jetpack Compose 直接消费 `ReaderStore` 与 `ReaderHost` 状态流。`ReaderHost` 独立于 Activity 生命周期，按 [移动端核心契约](../../packages/mobile-core/src/core-worker/host-contracts.ts) 交换可序列化的命令参数、结果和事件；`MainActivity` 与 `ShareActivity` 共享同一宿主门面，切换视频或重建界面时重新订阅 `clipKey`。
 - **QuickJS 核心线程**：Kotlin 在专用线程上串行访问 QuickJS，上下文内运行 `@biliscript/core`。宿主提供 `wintercg-minimal` 原语，以 Keystore 和 SQLite 实现 `StoragePort`，以 OkHttp 实现 `HttpStreamPort`。UI 层不持有 JS 上下文或原生资源句柄。
 - **Android 数学公式**由 Compose LaTeX 直接绘制。行内公式使用 Compose 文本占位符，块级公式按容器宽度排版，解析失败保留源码。扩展继续使用 KaTeX MathML。
-- **块级局部富媒体 WebView 沙箱**：仅 Mermaid 图表与清洗后的 SVG 块经 `RichMediaSandboxEngine` 与 `WebViewAssetLoader` 在离线本地源（`https://appassets.androidplatform.net/assets/rich-media/`）离屏渲染并回传位图。沙箱页面启用严格 CSP（`default-src 'none'; connect-src 'none'`），不接入任何业务网络、存储、服务商或扩展宿主能力。
+- `RichMediaBlockCard` 在卡片和全屏视口绘制同一份图表。Android 的离屏沙箱及 CSP 校验仍随构建保留，阅读器与对话均不调用沙箱。
 - **资产构建与版本派生**：在仓库根运行 `pnpm --dir apps/android build` 可独立执行类型检查、打包 QuickJS worker 与富媒体沙箱并触发依赖守卫。Gradle 的 `preBuild` 通过 `bundleAndroidAssets` 同步生成 `apps/android/native/app/src/main/assets/biliscript-core.js` 与 `apps/android/native/app/src/main/assets/rich-media/`。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
 
 ## iOS 运行时边界

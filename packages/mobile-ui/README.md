@@ -13,6 +13,7 @@
 | [navigation](src/commonMain/kotlin/com/biliscript/mobile/navigation/)、[home](src/commonMain/kotlin/com/biliscript/mobile/home/)、[me](src/commonMain/kotlin/com/biliscript/mobile/me/)、[settings](src/commonMain/kotlin/com/biliscript/mobile/settings/) | 主标签、伴读、书架、个人中心、设置分栏与检索、模型表单 | 宿主提供可用设置、路由、账户与持久化 |
 | [materialMain](src/materialMain/kotlin/com/biliscript/mobile/theme/) | Material 3 滑块和只读分组行 | Android、iOS 和桌面预览。鸿蒙的 [CPF 适配](../../apps/harmony/src/commonMain/kotlin/com/biliscript/mobile/theme/)用静态轮廓裁切只读账号行，保留无点击语义 |
 | [richMediaMain](src/richMediaMain/kotlin/com/biliscript/mobile/richmedia/) | 原生 LaTeX 排版和富媒体界面参数转换，JSON 由 [mobile-core](../mobile-core/) 编码 | Android 正式包、iOS 原生目标 |
+| [skiaMain](src/skiaMain/kotlin/com/biliscript/mobile/richmedia/) | 用 Skiko SVGDOM 记录矢量绘制命令 | iOS、鸿蒙与桌面预览。Android 使用 [AndroidSVG](../../apps/android/native/app/src/main/java/com/biliscript/mobile/richmedia/AndroidSvg.kt) |
 | [sampleMain](src/sampleMain/kotlin/com/biliscript/mobile/sample/) | 以 `ReaderWorkspace` 组合字幕轨、顶栏与伴读内容 | iOS 正式阅读和离线回放、鸿蒙样本。Android 在自己的导航中组合工作区 |
 
 ## 宿主接入
@@ -20,6 +21,12 @@
 `MobileTheme` 接收明暗模式、色板、窗口宽度和字号比例。胶囊的选择、拖动和回弹共用一套逻辑。Android 注入 AGSL、模糊、系统字体和触觉效果，其他宿主可走普通绘制路径。修改矢量源后运行 `pnpm icons:sync` 和 `pnpm icons:check`。
 
 `ReaderWorkspace` 接收视频标识、选中页和内容插槽。布局以当前窗口可用宽度和宿主提供的竖直折痕为准。字幕行消费只读 `ReaderCue`，列表使用原始顺序与稳定键。切页或调整窗口不重建业务任务。草稿与会话由[宿主持有](../../docs/decisions/storage-and-state.md#移动端会话与存储)。共享组件通过参数、事件和渲染接口访问宿主能力，保持与 Activity、UIKit、QuickJS、网络和数据库解耦。
+
+## Markdown 与图表
+
+共享 Markdown 按原文顺序保留已完成的块。追加字符只需继续解析尚可变化的尾部。替换回答或切换消息时按新内容解析。
+
+[图表卡片](src/commonMain/kotlin/com/biliscript/mobile/richmedia/RichMediaBlockCard.kt)在阅读器和对话内共用。Mermaid 使用 [Maradona](../../vendor/maradona/) 绘制流程图、时序图、思维导图和状态图。SVG 只接收[白名单](src/commonMain/kotlin/com/biliscript/mobile/richmedia/NativeSvg.kt)内的静态元素和本图渐变引用。两种图表共用预览与全屏缩放，未闭合或不支持的内容可复制完整源码。
 
 ## 验收
 

@@ -10,6 +10,7 @@ def checkTypography = tasks.named('checkTypography') {
     inputs.files(kotlin.sourceSets.commonMain.kotlin.asFileTree.matching {
         exclude 'com/biliscript/mobile/theme/BiliScriptTypography.kt'
         exclude 'com/biliscript/reader/AppleQuoteCard.kt'
+        exclude 'dev/maradona/**'
     })
 }
 tasks.named('compileKotlinDesktop') {

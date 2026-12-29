@@ -127,13 +127,16 @@ function Start-Sample([string]$parameters) {
 
 function Wait-SampleLog($instance, [string]$prefix, [string]$log) {
     $appPid = $instance.appPid
+    # HiLog 的旧行会被覆盖。按完整日志行去重，保留本次进程先前已采集的记录。
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $null = Wait-Ready "等待 $prefix 回放" 120 {
         $raw = Invoke-DeviceShell "hilog -x -P $appPid -T BiliScript -v epoch"
         $lines = @($raw -split '\r*\n' | Where-Object {
             $_ -match "^(\d+)\.(\d{3})\s+$appPid\s+\d+ . A00000/BiliScript: $prefix " -and
                 [long]($Matches[1] + $Matches[2]) -ge $instance.since
         })
-        $lines | Set-Content -LiteralPath $log
+        $fresh = @($lines | Where-Object { $seen.Add($_) })
+        if ($fresh.Count) { $fresh | Add-Content -LiteralPath $log }
         if ($lines -match "$prefix (end |failed |round=\d+ failed:)") { return $true }
         if ((Invoke-DeviceShell "pidof $bundle") -ne $appPid) { throw "回放中途退出，请检查 $log。" }
     }
@@ -158,8 +161,9 @@ function Invoke-Replay([int]$rounds) {
 function Get-ReaderLabels($node, $inside = $false) {
     $attributes = $node.attributes
     if ($attributes.bundleName) { $inside = $attributes.bundleName -eq $bundle }
-    if ($inside -and $attributes.visible -eq 'true' -and $attributes.text -in $expected) {
-        $attributes.text
+    if ($inside -and $attributes.visible -eq 'true') {
+        if ($attributes.text -in $expected) { $attributes.text }
+        if ($attributes.description -in $expected) { $attributes.description }
     }
     foreach ($child in $node.children) { Get-ReaderLabels $child $inside }
 }
@@ -292,7 +296,7 @@ function Invoke-Acceptance {
         $formula = foreach ($mode in 'light', 'dark') {
             $instance = Start-Sample "--ps formula $mode"
             $label = if ($mode -eq 'light') { '浅色' } else { '深色' }
-            $view = Save-Reader "formula-$mode" @('等比数列', "KaTeX · $label", '\unknown{x+1}')
+            $view = Save-Reader "formula-$mode" @('等比数列', "KaTeX · $label", '\unknown{x+1}', '首项', '乘公比', '下一项', '矢量图')
             $view + $instance
         }
     } finally {

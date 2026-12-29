@@ -1,16 +1,18 @@
 package com.biliscript.mobile.richmedia
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -25,14 +27,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -68,9 +69,8 @@ internal fun clampFullscreenPanOffset(
 }
 
 @Composable
-fun FullscreenRichMediaDialog(
-    bitmap: ImageBitmap,
-    title: String,
+internal fun FullscreenRichMediaDialog(
+    diagram: NativeDiagram,
     onDismiss: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -109,7 +109,7 @@ fun FullscreenRichMediaDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = title,
+                        text = diagram.label,
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -155,6 +155,7 @@ fun FullscreenRichMediaDialog(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize()
+                        .clipToBounds()
                         .background(colors.canvas)
                         .onSizeChanged { newSize ->
                             viewportSize = newSize
@@ -189,20 +190,14 @@ fun FullscreenRichMediaDialog(
                             }
                         }
                 ) {
-                    Image(
-                        bitmap = bitmap,
-                        contentDescription = title,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(BiliScriptSpacing.group)
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = offset.x
-                                translationY = offset.y
-                            }
-                    )
+                    BoxWithConstraints(Modifier.fillMaxSize().padding(BiliScriptSpacing.group)) {
+                        // 在放大后的视口重绘路径和文字，避免放大首帧位图。
+                        diagram.content(
+                            Modifier
+                                .offset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }
+                                .requiredSize(maxWidth * scale, maxHeight * scale)
+                        )
+                    }
                 }
             }
         }

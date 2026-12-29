@@ -289,7 +289,7 @@ class RichMediaSandboxTest {
     }
 
     @Test
-    fun unclosedBlockRendersNativeSkeletonWithoutInvokingWebView() {
+    fun unclosedBlockCopiesSourceWithoutInvokingWebView() {
         val unclosedSpec = RichMediaBlockSpec(
             kind = RichMediaKind.MERMAID,
             source = "flowchart TD\n  A -->",
@@ -305,7 +305,9 @@ class RichMediaSandboxTest {
         }
 
         composeRule.onNodeWithTag(TAG_RICH_MEDIA_SKELETON).assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("复制 Mermaid 源码").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("复制 Mermaid 源码").performClick()
+        val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+        assertEquals(unclosedSpec.source, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(0, RichMediaSandboxEngine.renderCount)
     }
 
@@ -398,6 +400,7 @@ class RichMediaSandboxTest {
         composeRule.waitUntil(timeoutMillis = 15_000L) {
             composeRule.onAllNodesWithTag(TAG_RICH_MEDIA_IMAGE).fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals(0, RichMediaSandboxEngine.renderCount)
         composeRule.onNodeWithContentDescription("复制 Mermaid 源码").performTouchInput { click() }
         val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
         assertEquals(source, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
@@ -418,6 +421,7 @@ class RichMediaSandboxTest {
         composeRule.waitUntil(timeoutMillis = 15_000L) {
             composeRule.onAllNodesWithTag(TAG_RICH_MEDIA_FALLBACK).fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals(0, RichMediaSandboxEngine.renderCount)
         composeRule.onNodeWithContentDescription("复制 Mermaid 源码").performTouchInput { click() }
         val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
         assertEquals(source, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
@@ -444,7 +448,9 @@ class RichMediaSandboxTest {
             composeRule.onAllNodesWithTag(TAG_RICH_MEDIA_IMAGE).fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithTag(TAG_RICH_MEDIA_IMAGE).assertIsDisplayed()
+        assertEquals(0, RichMediaSandboxEngine.renderCount)
+        val drawing = composeRule.onNodeWithTag(TAG_RICH_MEDIA_IMAGE).assertIsDisplayed().captureToImage().asAndroidBitmap()
+        assertEquals(android.graphics.Color.parseColor("#9d472c"), drawing.getPixel(drawing.width / 2, drawing.height / 2))
         composeRule.onNodeWithTag(TAG_RICH_MEDIA_EXPAND).performClick()
         composeRule.onNodeWithTag(TAG_FULLSCREEN_RICH_MEDIA_DIALOG).assertIsDisplayed()
 

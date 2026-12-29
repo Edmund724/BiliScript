@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.biliscript.mobile.markdown.MarkdownView
 import com.biliscript.mobile.richmedia.*
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.*
@@ -19,6 +20,25 @@ import com.hrm.latex.renderer.font.rememberDefaultLatexFonts
 private const val SERIES =
     """S_{10}=1+\frac{1}{2}+\frac{1}{4}+\frac{1}{8}+\frac{1}{16}+\frac{1}{32}+\frac{1}{64}+\frac{1}{128}+\frac{1}{256}+\frac{1}{512}=\frac{1023}{512}"""
 private const val INVALID = """\unknown{x+1}"""
+
+private val diagrams = """
+    ~~~mermaid
+    flowchart LR
+      A[首项] --> B[乘公比] --> C[下一项]
+    ~~~
+
+    ~~~svg
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 68">
+      <g fill="currentColor">
+        <rect x="4" y="2" width="40" height="64"/>
+        <rect x="62" y="34" width="40" height="32"/>
+        <rect x="120" y="50" width="40" height="16"/>
+        <rect x="178" y="58" width="40" height="8"/>
+        <rect x="236" y="62" width="40" height="4"/>
+      </g>
+    </svg>
+    ~~~
+""".trimIndent()
 
 private object FormulaRenderer : LatexRichMediaRenderer() {
     override val fullscreenProperties = DialogProperties()
@@ -75,6 +95,7 @@ internal fun FormulaSample(mode: ReaderThemeMode) {
                                 else -> "KaTeX · 浅色"
                             }
                             Text(status, style = type.labelMedium, color = colors.textSecondary)
+                            MarkdownView(diagrams)
                         }
                     }
                 }

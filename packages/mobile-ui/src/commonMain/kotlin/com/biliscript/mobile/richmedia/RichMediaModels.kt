@@ -19,12 +19,6 @@ enum class RichMediaKind {
         MERMAID -> "mermaid"
         SVG -> "svg"
     }
-
-    fun displayLabel(): String = when (this) {
-        MATH -> "公式"
-        MERMAID -> "流程图"
-        SVG -> "矢量图"
-    }
 }
 
 fun Color.toCssHex(): String {

@@ -1,6 +1,8 @@
 package com.biliscript.reader
 
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -9,6 +11,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
@@ -80,14 +83,16 @@ class AppleSnapshotCacheTest {
         @Composable
         fun Show() {
             SampleTheme(mode, palette, size) {
-                CompositionLocalProvider(
-                    LocalRichMediaRenderer provides graphics,
-                    LocalDensity provides Density(density, fontScale)
-                ) {
-                    RichMediaBlockCard(
+                CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
+                    val state = graphics.cache.snapshot(
                         RichMediaBlockSpec(RichMediaKind.SVG, source, closed = true),
-                        modifier = Modifier.width((width / density).dp)
+                        width, rememberRichMediaThemeSnapshot()
                     )
+                    when (state) {
+                        RichMediaRenderState.Loading -> Box(Modifier.size(24.dp).testTag(TAG_RICH_MEDIA_SKELETON))
+                        is RichMediaRenderState.Ready -> Image(state.bitmap, null, Modifier.testTag(TAG_RICH_MEDIA_IMAGE))
+                        RichMediaRenderState.Failed -> error("未能绘制本地 SVG")
+                    }
                 }
             }
         }
@@ -113,7 +118,7 @@ class AppleSnapshotCacheTest {
         return image.getRGB(0, 0, image.width, image.height, null, 0, image.width)
     }
 
-    @Test fun returningToAStreamingAnswerShowsTheSameDiagramBeforeAnotherCaptureCanFinish() =
+    @Test fun returningToAStreamingAnswerShowsTheSameDiagramWithoutStartingACapture() =
         runDesktopComposeUiTest(width = 390, height = 760) {
             val graphics = Graphics()
             val turns = List(25) { MobileChatTurn("第 ${it + 1} 段", answer = "回顾之前的数据。") } +
@@ -131,9 +136,8 @@ class AppleSnapshotCacheTest {
             }
             val messages = onNodeWithTag("reader_chat_messages")
             messages.performScrollToIndex(turns.lastIndex * 2)
-            loading.assertIsDisplayed()
-            messages.picture("cold")
-            finishCapture(graphics)
+            loading.assertDoesNotExist()
+            assertFalse(graphics.started.isCompleted)
             val initial = image.assertIsDisplayed().picture("first-image")
             messages.performScrollToIndex(0)
             image.assertDoesNotExist()
@@ -141,6 +145,7 @@ class AppleSnapshotCacheTest {
             messages.picture("return")
             loading.assertDoesNotExist()
             assertArrayEquals(initial, image.assertIsDisplayed().picture("return-image"))
+            assertFalse(graphics.started.isCompleted)
         }
 
     @Test fun changedSourceLayoutAndReadingAppearanceNeverShowAStaleImage() =

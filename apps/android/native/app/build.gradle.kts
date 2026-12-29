@@ -82,6 +82,7 @@ android {
     sourceSets.getByName("main").kotlin.directories.add(mobileUi.path)
     sourceSets.getByName("main").kotlin.directories.add(mobileMaterial.path)
     sourceSets.getByName("main").kotlin.directories.add(mobileRichMedia.path)
+    sourceSets.getByName("main").kotlin.directories.add(workspace.resolve("vendor/maradona/src/commonMain/kotlin").path)
     sourceSets.getByName("androidTest").kotlin.directories.add(workspace.resolve("packages/mobile-core/src/protocolTest/kotlin").path)
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/native-widgets").path)
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/cross-platform").path)
@@ -196,6 +197,8 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
         workspace.resolve("scripts/build-notices.mjs"),
         workspace.resolve("vendor/notices"),
         workspace.resolve("vendor/material-symbols.LICENSE.txt"),
+        workspace.resolve("vendor/maradona/LICENSE"),
+        workspace.resolve("vendor/maradona/NOTICE"),
         file("src/main/resources/META-INF"),
         workspace.resolve("pnpm-lock.yaml"),
         workspace.resolve("tsconfig.json")
@@ -205,9 +208,9 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
 
 apply(from = workspace.resolve("packages/mobile-ui/check-typography.gradle"))
 val checkTypography = tasks.named("checkTypography") {
-    val sources = fileTree("src/main/java/com/biliscript/android") {
+    val sources = fileTree("src/main/java/com/biliscript") {
         include("**/*.kt")
-        exclude("ui/theme/BiliScriptTypography.kt")
+        exclude("android/ui/theme/BiliScriptTypography.kt")
     } + fileTree(mobileCoreKotlin) {
         include("**/*.kt")
     } + fileTree(mobileUi) {
@@ -259,6 +262,7 @@ dependencies {
     implementation("io.github.huarangmeng:latex-renderer:$latexVersion")
     implementation("io.github.huarangmeng:latex-fonts-katex:$latexVersion")
     implementation("androidx.webkit:webkit:1.18.0")
+    implementation("com.caverock:androidsvg-aar:1.4")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("io.github.dokar3:quickjs-kt:1.1.4")
     val coroutinesVersion = "1.11.0"
