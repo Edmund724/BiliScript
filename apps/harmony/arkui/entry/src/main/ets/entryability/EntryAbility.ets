@@ -6,10 +6,19 @@ import nativeApi from 'libentry.so'
 
 export default class EntryAbility extends UIAbility {
   private rounds: number = 2
+  private network: string = ''
 
   onCreate(want: Want): void {
+    const formula = want.parameters?.['formula']
+    const mode = typeof formula === 'string' && (formula === 'light' || formula === 'dark') ? formula : ''
+    AppStorage.setOrCreate('formulaMode', mode)
+    const network = want.parameters?.['network']
+    if (typeof network === 'string' && (network === 'seed' || network === 'verify')) {
+      this.network = network
+    }
     try {
-      this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET)
+      this.context.getApplicationContext().setColorMode(mode === 'dark' ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK :
+        mode === 'light' ? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT : ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET)
     } catch (error) {
       hilog.warn(0, 'BiliScript', '无法跟随系统配色，错误码 %{public}d', (error as BusinessError).code)
     }
@@ -20,14 +29,20 @@ export default class EntryAbility extends UIAbility {
   }
 
   private async runReplay(): Promise<void> {
-    hilog.info(0, 'BiliScript', 'JSVM begin rounds=%{public}d api=%{public}d', this.rounds, deviceInfo.sdkApiVersion)
+    const tag = this.network ? 'Network' : 'JSVM'
+    if (this.network) {
+      hilog.info(0, 'BiliScript', 'Network begin %{public}s api=%{public}d', this.network, deviceInfo.sdkApiVersion)
+    } else {
+      hilog.info(0, 'BiliScript', 'JSVM begin rounds=%{public}d api=%{public}d', this.rounds, deviceInfo.sdkApiVersion)
+    }
     try {
       const worker = await this.context.resourceManager.getRawFileContent('biliscript-core.js')
-      const scenario = await this.context.resourceManager.getRawFileContent('replay.js')
-      const result = await nativeApi.runReplay(worker, scenario, this.rounds)
-      hilog.info(0, 'BiliScript', 'JSVM end %{public}s', result)
+      const scenario = await this.context.resourceManager.getRawFileContent(this.network ? 'network.js' : 'replay.js')
+      const result = this.network ? await nativeApi.runReplay(worker, scenario, 1, this.network) :
+        await nativeApi.runReplay(worker, scenario, this.rounds)
+      hilog.info(0, 'BiliScript', '%{public}s end %{public}s', tag, result)
     } catch (error) {
-      hilog.error(0, 'BiliScript', 'JSVM failed %{public}s', (error as Error).message)
+      hilog.error(0, 'BiliScript', '%{public}s failed %{public}s', tag, (error as Error).message)
     }
   }
 

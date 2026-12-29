@@ -86,18 +86,20 @@ JSVM_Value Segments(JSVM_Env env, JSVM_CallbackInfo info) {
     }
 }
 
+JSVM_CallbackStruct segments{Segments, nullptr};
+
 struct Replay {
     napi_async_work work = nullptr;
     napi_deferred promise;
     std::string worker;
     std::string scenario;
+    std::string network;
     int rounds;
     std::string result;
     bool passed = false;
 };
 
 int RunRound(JSVM_VM vm, const Replay& job, int round, int& live) {
-    static JSVM_CallbackStruct segments{Segments, nullptr};
     const auto start = std::chrono::steady_clock::now();
     const std::unique_ptr<const char, void (*)(const char*)> result(
         ReplayWorkerRound(vm, &segments, job.worker.c_str(), job.scenario.c_str(), round),
@@ -136,15 +138,26 @@ void Execute(napi_env, void* data) {
         Scope destroy{[&] { return OH_JSVM_DestroyVM(vm); }};
         Check(OH_JSVM_OpenVMScope(vm, &scope), "OpenVMScope");
         Scope exit{[&] { return OH_JSVM_CloseVMScope(vm, scope); }};
-        int live = 0, dropped = 0;
-        while (round < job.rounds) dropped += RunRound(vm, job, ++round, live);
+        if (job.network.empty()) {
+            int live = 0, dropped = 0;
+            while (round < job.rounds) dropped += RunRound(vm, job, ++round, live);
+            job.result = "ok rounds=" + std::to_string(round) + " live=" + std::to_string(live) +
+                " late_dropped=" + std::to_string(dropped) + " abi=" + ABI;
+        } else {
+            const std::unique_ptr<const char, void (*)(const char*)> result(
+                ReplayNetwork(vm, &segments, job.worker.c_str(), job.scenario.c_str(), job.network.c_str()),
+                libkn_symbols()->DisposeString);
+            if (!result || std::strncmp(result.get(), "ok ", 3)) {
+                throw std::runtime_error(result ? result.get() : "网络回放未返回结果");
+            }
+            job.result = result.get();
+        }
         exit.Finish("CloseVMScope");
         destroy.Finish("DestroyVM");
-        job.result = "ok rounds=" + std::to_string(round) + " live=" + std::to_string(live) +
-            " late_dropped=" + std::to_string(dropped) + " abi=" + ABI;
         job.passed = true;
     } catch (const std::exception& error) {
-        job.result = "JSVM round=" + std::to_string(round) + " failed: " + error.what();
+        job.result = job.network.empty() ? "JSVM round=" + std::to_string(round) + " failed: " + error.what() :
+            job.network + " " + error.what();
     }
 }
 
@@ -169,8 +182,8 @@ void Complete(napi_env env, napi_status status, void* data) {
 } // namespace
 
 napi_value RunReplay(napi_env env, napi_callback_info info) {
-    napi_value args[3], promise, name;
-    size_t count = 3;
+    napi_value args[4], promise, name;
+    size_t count = 4;
     double rounds;
     auto job = std::make_unique<Replay>();
     auto read = [env](napi_value input, std::string& source) {
@@ -182,7 +195,7 @@ napi_value RunReplay(napi_env env, napi_callback_info info) {
         source.assign(static_cast<const char*>(bytes), size);
         return true;
     };
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count < 3 ||
         !read(args[0], job->worker) || !read(args[1], job->scenario) ||
         napi_get_value_double(env, args[2], &rounds) != napi_ok ||
         !(rounds >= 1 && rounds <= 50) || rounds != std::trunc(rounds)) {
@@ -190,6 +203,16 @@ napi_value RunReplay(napi_env env, napi_callback_info info) {
         return nullptr;
     }
     job->rounds = static_cast<int>(rounds);
+    if (count == 4) {
+        char phase[8];
+        size_t size;
+        if (napi_get_value_string_utf8(env, args[3], phase, sizeof(phase), &size) != napi_ok ||
+            (std::string(phase, size) != "seed" && std::string(phase, size) != "verify")) {
+            napi_throw_type_error(env, nullptr, "网络回放阶段应为 seed 或 verify");
+            return nullptr;
+        }
+        job->network.assign(phase, size);
+    }
     if (napi_create_string_utf8(env, "BiliScriptReplay", NAPI_AUTO_LENGTH, &name) != napi_ok ||
         napi_create_async_work(env, nullptr, name, Execute, Complete, job.get(), &job->work) != napi_ok ||
         napi_create_promise(env, &job->promise, &promise) != napi_ok ||

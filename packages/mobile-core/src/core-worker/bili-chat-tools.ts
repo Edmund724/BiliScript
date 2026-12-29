@@ -6,7 +6,8 @@ import type {
 } from "@biliscript/core/ai/tool-registry";
 import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
 import { parseTranscriptRangeTime } from "@biliscript/core/ai/transcript-range-tool";
-import { biliChatVideoInputs } from "@biliscript/core/bilibili/chat-input";
+import { fetchBiliArticle, formatBiliArticleForPrompt } from "@biliscript/core/bilibili/article";
+import { biliChatInputs } from "@biliscript/core/bilibili/chat-input";
 import {
   BILI_LOGIN_REQUIRED_ERROR,
   type CollectionFolderKind,
@@ -52,7 +53,7 @@ import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-poli
 import { sortSubtitleBodyByFrom } from "@biliscript/core/subtitle/selection";
 import { ANDROID_LOGIN_REQUIRED_ERROR } from "./auth";
 import { inspectSubtitles, loadNativeSubtitles, type NativeSubtitleSource } from "./native-subtitles";
-import { readGenerated } from "./public-reader";
+import { readGenerated, resolveReadingTarget } from "./public-reader";
 
 export const GET_BILI_VIDEO_INFO_TOOL_NAME = "get_bilibili_video_info";
 export const GET_BILI_SUBTITLES_TOOL_NAME = "get_bilibili_subtitles";
@@ -65,15 +66,13 @@ const MAX_VIDEO_PAGES_LISTED = 15;
 const DEFAULT_HOT_COMMENTS_LIMIT = 12;
 const MAX_HOT_COMMENTS_LIMIT = 20;
 const LOGIN_PROMPT_MESSAGE = "当前未登录 B 站，请先在「我」页面登录后再试。";
-const SHORT_LINK_HOSTS = new Set(["b23.tv", "bili2233.cn"]);
-const OFFICIAL_BILI_HOSTS = new Set(["www.bilibili.com", "m.bilibili.com", "bilibili.com"]);
 const EMBEDDED_URL_RE = /https?:\/\/(?:b23\.tv|bili2233\.cn|(?:www\.|m\.)?bilibili\.com)\/[^\s<>'"）】》]+/i;
 const EMBEDDED_BVID_RE = /\bBV1[0-9A-Za-z]{9}\b/;
 
 type PersonalLibrarySource = "watchlater" | "folders" | "folder" | "all" | "watch_history";
 
 export interface BiliChatToolsHttpPort extends HttpStreamPort {
-  resolveShortLink?(url: string): Promise<URL>;
+  resolveShortLink?(url: string, signal?: AbortSignal): Promise<URL>;
 }
 
 export interface BiliChatToolsAuthPort {
@@ -191,34 +190,9 @@ async function resolveTargetCandidates(
   }
 
   const resolveSingle = async (candidateText: string): Promise<BiliResolvedTarget[]> => {
-    if (/^https?:\/\//i.test(candidateText)) {
-      const source = new URL(candidateText);
-      const sourceHost = source.hostname.toLowerCase();
-      const targetUrl = SHORT_LINK_HOSTS.has(sourceHost)
-        ? await (async () => {
-            if (typeof http.resolveShortLink !== "function") {
-              throw new Error("当前环境不支持解析 B 站短链，请改传完整链接或 BV 号。");
-            }
-            return http.resolveShortLink(source.href);
-          })()
-        : source;
-      if (
-        targetUrl.protocol !== "https:" ||
-        targetUrl.port ||
-        targetUrl.username ||
-        targetUrl.password ||
-        !OFFICIAL_BILI_HOSTS.has(targetUrl.hostname.toLowerCase())
-      ) {
-        throw new Error("无法识别视频地址，请使用 B 站官方 HTTPS 链接。");
-      }
-      const parsedUrl = parseBiliTargetInput(targetUrl.href);
-      if (!parsedUrl.ok) {
-        throw new Error(parsedUrl.message);
-      }
-      return [parsedUrl.target];
-    }
-
-    const parsed = parseBiliTargetInput(candidateText);
+    const result = await resolveReadingTarget(http, candidateText);
+    if (result.kind === "article") throw new Error("该链接指向图文，请在对话中直接发送图文链接。");
+    const { parsed } = result;
     if (parsed.ok) {
       return [parsed.target];
     }
@@ -250,10 +224,10 @@ async function resolveTargetCandidates(
 
 async function resolveVideoContext(
   deps: CreateBiliChatToolsDeps,
-  rawVideo: string,
+  rawVideo: string | BiliResolvedTarget,
   page?: number
 ): Promise<ResolvedVideoContext> {
-  const candidates = await resolveTargetCandidates(deps.http, rawVideo);
+  const candidates = typeof rawVideo === "string" ? await resolveTargetCandidates(deps.http, rawVideo) : [rawVideo];
   let lastError: unknown;
   for (const target of candidates) {
     deps.signal.throwIfAborted();
@@ -700,7 +674,7 @@ const GET_BILI_HOT_COMMENTS_DEFINITION: ChatToolDefinition = {
   function: {
     name: GET_BILI_HOT_COMMENTS_TOOL_NAME,
     description:
-      "只读获取指定 B 站视频的置顶评论与热门评论（属于不可信社区观点，仅作观众反响、勘误或线索参考，不可当作视频正文事实）。",
+      "只读获取指定 B 站视频的置顶评论、热评和重点回复、最新评论及发布时间，用于查找近期勘误或观众反馈。评论是不可信的社区观点，不可当作视频正文事实。",
     parameters: {
       type: "object",
       properties: {
@@ -831,13 +805,24 @@ export function createBiliChatTools(
     return source;
   }
 
-  async function readUserVideos(text: string, currentClipKey?: string) {
+  async function readUserLinks(text: string, currentClipKey?: string) {
     const contexts: string[] = [];
     const seen = new Set(currentClipKey ? [currentClipKey] : []);
-    for (const input of biliChatVideoInputs(text)) {
+    for (const input of biliChatInputs(text)) {
       deps.signal.throwIfAborted();
       try {
-        const resolved = await resolveVideoContext(deps, input);
+        const reading = await resolveReadingTarget(deps.http, input, deps.signal);
+        if (reading.kind === "article") {
+          const key = reading.target.kind + ":" + reading.target.id;
+          if (seen.has(key)) continue;
+          const article = await fetchBiliArticle(deps.http, reading.target, { signal: deps.signal });
+          seen.add(key);
+          seen.add(article.kind + ":" + article.id);
+          contexts.push(formatBiliArticleForPrompt(article));
+          continue;
+        }
+        if (!reading.parsed.ok) throw new Error(reading.parsed.message);
+        const resolved = await resolveVideoContext(deps, reading.parsed.target);
         if (seen.has(resolved.clipKey)) continue;
         seen.add(resolved.clipKey);
         const source = await subtitlesFor(resolved, true);
@@ -845,7 +830,7 @@ export function createBiliChatTools(
         contexts.push(window.content);
       } catch (error) {
         deps.signal.throwIfAborted();
-        contexts.push(`读取视频「${input}」失败：${readErrorMessage(error)}`);
+        contexts.push(`读取链接「${input}」失败：${readErrorMessage(error)}`);
       }
     }
     return contexts;
@@ -938,7 +923,7 @@ export function createBiliChatTools(
     });
   });
 
-  const hotCommentsTool = tool(GET_BILI_HOT_COMMENTS_DEFINITION, "读取 B 站热门评论", async (ctx, begin) => {
+  const hotCommentsTool = tool(GET_BILI_HOT_COMMENTS_DEFINITION, "读取 B 站评论", async (ctx, begin) => {
     const rawVideo = typeof ctx.parsedArgs?.video === "string" ? ctx.parsedArgs.video.trim() : "";
     if (!rawVideo) {
       return { content: `${GET_BILI_HOT_COMMENTS_TOOL_NAME} 参数无效：video 必须是非空字符串。` };
@@ -961,7 +946,7 @@ export function createBiliChatTools(
       if (result.status === "fetch_failed") {
         status.failed();
         return {
-          content: `${title}（${resolved.url}）热门评论：\n${wrapUntrustedCommunityContext("fetch_failed", escapeCommunityContextText(`获取热门评论失败：${result.error || "未知错误"}`))}`
+          content: `${title}（${resolved.url}）评论：\n${wrapUntrustedCommunityContext("fetch_failed", escapeCommunityContextText(`获取评论失败：${result.error || "未知错误"}`))}`
         };
       }
 
@@ -969,7 +954,7 @@ export function createBiliChatTools(
 
       if (result.disabled) {
         return {
-          content: `${title}（${resolved.url}）热门评论：\n${wrapUntrustedCommunityContext("empty", "该视频已关闭评论区。")}`
+          content: `${title}（${resolved.url}）评论：\n${wrapUntrustedCommunityContext("empty", "该视频已关闭评论区。")}`
         };
       }
       const formatted = formatCommunityCommentsForPrompt(result.comments, {
@@ -978,10 +963,10 @@ export function createBiliChatTools(
       });
       if (!formatted) {
         return {
-          content: `${title}（${resolved.url}）热门评论：\n${wrapUntrustedCommunityContext("empty", "该视频暂无热门评论。")}`
+          content: `${title}（${resolved.url}）评论：\n${wrapUntrustedCommunityContext("empty", "该视频暂无评论。")}`
         };
       }
-      return { content: `${title}（${resolved.url}）热门评论：\n${formatted}` };
+      return { content: `${title}（${resolved.url}）评论：\n${formatted}` };
     });
   });
 
@@ -1095,6 +1080,6 @@ export function createBiliChatTools(
 
   return {
     tools: [videoInfoTool, subtitlesTool, hotCommentsTool, danmakuSummaryTool, personalLibraryTool],
-    readUserVideos
+    readUserLinks
   };
 }

@@ -107,30 +107,43 @@ function Build-Sample {
     return $build
 }
 
-function Invoke-Replay([int]$rounds) {
+function Start-Sample([string]$parameters) {
     Assert-Instance
     $stop = Invoke-DeviceShell "aa force-stop $bundle"
     if ($stop -notmatch 'force stop process successfully') { throw "停止样本失败。$stop" }
     $null = Wait-Ready '等待样本停止' 15 { !(Invoke-DeviceShell "pidof $bundle") }
     $since = [long](Invoke-DeviceShell 'date +%s%3N')
     if ($since -le 0) { throw '无法获取模拟器时间，停止采集以免误读之前的回放。' }
-    $start = "aa start -b $bundle -a $ability"
-    if ($rounds -ne 2) { $start += " --pi rounds $rounds" }
-    $reply = Invoke-DeviceShell $start
-    if ($reply -notmatch 'start ability successfully') { throw "启动样本失败。$reply" }
+    $start = "aa start -b $bundle -a $ability $parameters"
+    $null = Wait-Ready '等待模拟器解锁并启动样本' 30 {
+        $reply = Invoke-DeviceShell $start
+        if ($reply -match 'start ability successfully') { return $true }
+        if ($reply -notmatch 'Error Code:\s*10106102') { throw "启动样本失败。$reply" }
+    }
     $appPid = Wait-Ready '获取新进程号' 15 { Invoke-DeviceShell "pidof $bundle" }
     if ($appPid -notmatch '^\d+$') { throw '未能唯一确定样本进程。' }
-    $log = "$reports\$rounds.log"
-    $null = Wait-Ready "等待 JSVM $rounds 轮回放" 120 {
+    return @{ since = $since; appPid = $appPid }
+}
+
+function Wait-SampleLog($instance, [string]$prefix, [string]$log) {
+    $appPid = $instance.appPid
+    $null = Wait-Ready "等待 $prefix 回放" 120 {
         $raw = Invoke-DeviceShell "hilog -x -P $appPid -T BiliScript -v epoch"
         $lines = @($raw -split '\r*\n' | Where-Object {
-            $_ -match "^(\d+)\.(\d{3})\s+$appPid\s+\d+ . A00000/BiliScript: JSVM " -and
-                [long]($Matches[1] + $Matches[2]) -ge $since
+            $_ -match "^(\d+)\.(\d{3})\s+$appPid\s+\d+ . A00000/BiliScript: $prefix " -and
+                [long]($Matches[1] + $Matches[2]) -ge $instance.since
         })
         $lines | Set-Content -LiteralPath $log
-        if ($lines -match 'JSVM (end |failed |round=\d+ failed:)') { return $true }
+        if ($lines -match "$prefix (end |failed |round=\d+ failed:)") { return $true }
         if ((Invoke-DeviceShell "pidof $bundle") -ne $appPid) { throw "回放中途退出，请检查 $log。" }
     }
+}
+
+function Invoke-Replay([int]$rounds) {
+    $parameters = if ($rounds -ne 2) { "--pi rounds $rounds" } else { '' }
+    $instance = Start-Sample $parameters
+    $log = "$reports\$rounds.log"
+    Wait-SampleLog $instance 'JSVM' $log
     $json = & node "$PSScriptRoot\verify-replay.mjs" $build.hap $log "Windows 本地模拟器 $name"
     if ($LASTEXITCODE) { throw "JSVM 校验失败，请检查 $log。" }
     $result = $json | ConvertFrom-Json
@@ -151,11 +164,10 @@ function Get-ReaderLabels($node, $inside = $false) {
     foreach ($child in $node.children) { Get-ReaderLabels $child $inside }
 }
 
-function Save-Reader {
+function Save-Reader([string]$page, [string[]]$expected) {
     $file = "/data/local/tmp/biliscript-$run-$PID"
-    $expected = @('69 段', '字幕', '摘录', '英文')
     try {
-        $visible = Wait-Ready '检查阅读器字幕及操作栏' 25 {
+        $visible = Wait-Ready "检查 $page 的可见文本 $($expected -join '、')" 25 {
             $null = Invoke-DeviceShell "uitest dumpLayout -p $file.json"
             $layout = Invoke-DeviceShell "cat $file.json" | ConvertFrom-Json -AsHashtable
             $labels = @(Get-ReaderLabels $layout | Sort-Object -Unique)
@@ -163,12 +175,62 @@ function Save-Reader {
         }
         $snapshot = Invoke-DeviceShell "snapshot_display -f $file.jpeg"
         if ($snapshot -notmatch 'success: snapshot display') { throw '阅读器截图失败。' }
-        $null = Invoke-Hdc @('-t', $target, 'file', 'recv', "$file.jpeg", "$reports\reader.jpeg")
-        if (!(Get-Item -LiteralPath "$reports\reader.jpeg").Length) { throw '阅读器截图为空。' }
-        Write-Host "[harmony] 已核对阅读器的 $($visible -join '、')，截图已保存。"
-        return @{ visible = $visible; screenshot = 'reader.jpeg' }
+        $null = Invoke-Hdc @('-t', $target, 'file', 'recv', "$file.jpeg", "$reports\$page.jpeg")
+        if (!(Get-Item -LiteralPath "$reports\$page.jpeg").Length) { throw '阅读器截图为空。' }
+        Write-Host "[harmony] 已核对 $page 的 $($visible -join '、')，截图已保存。"
+        return @{ visible = $visible; screenshot = "$page.jpeg" }
     } finally {
         $null = Invoke-DeviceShell "rm -f $file.json $file.jpeg"
+    }
+}
+
+function Invoke-Network {
+    $info = [Diagnostics.ProcessStartInfo]::new((Get-Command node.exe).Source)
+    $info.ArgumentList.Add("$PSScriptRoot\replay\server.mjs")
+    $info.CreateNoWindow = $true
+    $info.UseShellExecute = $false
+    $info.RedirectStandardInput = $info.RedirectStandardOutput = $true
+    $endpoint = [Diagnostics.Process]::Start($info)
+    $routes = @()
+    try {
+        $ready = $endpoint.StandardOutput.ReadLineAsync()
+        if (!$ready.Wait(10000) -or !$ready.Result) { throw '本机测试端点启动失败。' }
+        $ports = $ready.Result | ConvertFrom-Json
+        foreach ($pair in @(@(19271, $ports.source), @(19272, $ports.target))) {
+            $remote = "tcp:$($pair[0])"
+            $local = "tcp:$($pair[1])"
+            $reply = Invoke-Hdc @('-t', $target, 'rport', $remote, $local)
+            if ($reply -notmatch 'OK') { throw "建立 $remote 反向转发失败。$reply" }
+            $routes += ,@($remote, $local)
+        }
+        $seed = Start-Sample '--ps network seed'
+        Wait-SampleLog $seed 'Network' "$reports\network-seed.log"
+        if (!(Select-String -Quiet -LiteralPath "$reports\network-seed.log" -Pattern 'Network end ok seed$')) {
+            throw 'Asset 保存失败，请检查 network-seed.log。'
+        }
+        $verify = Start-Sample '--ps network verify'
+        if ($verify.appPid -eq $seed.appPid) { throw '网络回放未获取新进程。' }
+        $log = "$reports\network-verify.log"
+        Wait-SampleLog $verify 'Network' $log
+        $endpoint.StandardInput.WriteLine('verify')
+        if (!$endpoint.WaitForExit(10000)) { throw '本机测试端点未正常结束。' }
+        $json = $endpoint.StandardOutput.ReadToEnd()
+        $json | Set-Content -LiteralPath "$reports\network.json"
+        $network = $json | ConvertFrom-Json
+        $success = 'Network end ok verify restored=1 revoked=1 cancelled=1 retry=1 timeout=1 late_dropped=2 live=0$'
+        if ($endpoint.ExitCode -or !$network.ok -or !(Select-String -Quiet -LiteralPath $log -Pattern $success)) {
+            throw '网络回放失败，请检查 network-verify.log 与 network.json。'
+        }
+        Write-Host '[harmony] 已核对重启恢复、凭据隔离、跨块解析、取消、超时和迟到回调。'
+        return @{ seed = $seed; verify = $verify; endpoint = $network }
+    } finally {
+        if (!$endpoint.HasExited) { $endpoint.Kill(); $endpoint.WaitForExit() }
+        $endpoint.Dispose()
+        $failures = foreach ($route in $routes) {
+            try { $null = Invoke-Hdc (@('-t', $target, 'fport', 'rm') + $route) }
+            catch { $_.Exception.Message }
+        }
+        if ($failures) { throw ($failures -join '，') }
     }
 }
 
@@ -225,7 +287,14 @@ function Invoke-Acceptance {
         $install = Invoke-Hdc @('-t', $target, 'install', '-r', $build.hap) 120
         if ($install -notmatch 'install bundle successfully') { throw "安装失败。$install" }
         $results = foreach ($count in 2, 10, 50) { Invoke-Replay $count }
-        $reader = Save-Reader
+        $reader = Save-Reader 'reader' @('69 段', '字幕', '摘录', '英文')
+        $network = Invoke-Network
+        $formula = foreach ($mode in 'light', 'dark') {
+            $instance = Start-Sample "--ps formula $mode"
+            $label = if ($mode -eq 'light') { '浅色' } else { '深色' }
+            $view = Save-Reader "formula-$mode" @('等比数列', "KaTeX · $label", '\unknown{x+1}')
+            $view + $instance
+        }
     } finally {
         try {
             if ($started -and !$started.HasExited) {
@@ -248,6 +317,8 @@ function Invoke-Acceptance {
         system = $version
         build = $build | Select-Object bundleName, sha256, compileSdk, minAPIVersion, cpf
         reader = $reader
+        network = $network
+        formula = $formula
         replay = $results
     } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$reports\summary.json"
     Write-Host "[harmony] 验收通过。$reports\summary.json"

@@ -1,6 +1,6 @@
 ---
 name: biliscript
-description: 用户提供 BV 号、av 号或 B 站视频链接，要求提取字幕、总结视频、回答内容问题或定位时间点时使用。可免登录读取 B 站公开字幕，无需 CLI 或扩展。也用于通过 BiliScript 浏览器扩展检索稍后再看和收藏夹，读取 B 站和 YouTube 视频的字幕、热评与关键帧，按需转写、打开或跳播视频。
+description: 用户提供 BV 号、av 号、B 站视频、动态、Opus 或专栏链接，要求提取字幕、总结视频、回答内容问题或定位时间点时使用。可免登录读取 B 站公开字幕，无需 CLI 或扩展。也用于通过 BiliScript 浏览器扩展检索稍后再看和收藏夹，读取 B 站和 YouTube 视频的字幕、热评与关键帧，按需转写、打开或跳播视频。
 ---
 
 # BiliScript
@@ -88,7 +88,9 @@ node "<skill-dir>/scripts/biliscript.mjs" tabs
 
 **完成判据**：已确定目标参数（`--bvid <ID/URL>`、`--video <ID/URL>`、`--tab <tabId>` 或省略以指向当前活动标签页）；若任务涉及当前播放进度，已记录对应的 `currentTime`。
 
-### 2. 单趟拉取字幕与热评（长字幕按文件精读）
+### 2. 读取视频、动态或专栏
+
+动态、Opus 和专栏链接（含短链）用 `fetch --video <链接>`。阅读 `article` 中的正文和配图链接，引用原文时保留来源。不要传视频时间范围或发起转写。B 站视频首屏有时会提供 `officialSummary`，与原章节分开。核对勘误时，关注 `source: latest`、`subReplies` 和以 Unix 秒记录的 `publishedAt`。
 
 执行单趟采集命令一次获取视频元信息（`video`，含 B 站真实投稿标签 `tags`）、多 P 列表（`pages`，单 P 视频自动省略）、章节（`chapters`）、字幕（`subtitle`）、评论（`comments`、`commentsStatus` 与包裹在 `<untrusted_community_context>` 中的 `commentsContext`）以及顶层证据溯源（`provenance`：`subtitleSource` / `timestampsReliable` / `tagsStatus` / `commentsStatus`）：
 

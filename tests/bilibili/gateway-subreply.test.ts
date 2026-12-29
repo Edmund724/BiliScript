@@ -181,6 +181,12 @@ describe("fetchHotCommentsJson：真 payload 形状（fixture 回放）", () => 
   const PINNED_MESSAGE = REAL_MAIN.data.top_replies[0].content.message;
   const SUB_MESSAGE = REAL_SUB.data.replies[0].content.message;
 
+  it("纳入最新评论后，置顶内联的目录续篇仍能用于分章", async () => {
+    const transport = fakeTransport([[mainMatch, REAL_MAIN], [subMatch, REAL_SUB]]);
+    const comments = await fetchHotCommentsJson(transport, AID, 20, { includeHighLikedReplies: true });
+    expect(comments[0]?.subMessages).toContain(SUB_MESSAGE);
+  });
+
   it("置顶目录在 data.top.upper：容器 data.top 不当评论，正文全文 + 楼中楼续篇照挂", async () => {
     const transport = fakeTransport([
       [mainMatch, REAL_MAIN],

@@ -1,6 +1,10 @@
 package com.biliscript.android.ui.chat
 
 import android.os.Bundle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.biliscript.mobile.core.MobileArticle
 import com.biliscript.mobile.chat.ChatFollowUps
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -22,6 +26,16 @@ internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
     var general = ChatComposerDraft()
     var generalConversationId: String? = null
     var conversationSearchQuery = ""
+    var article by mutableStateOf<MobileArticle?>(null)
+        private set
+    var articleChatOpen by mutableStateOf(false)
+
+    fun selectArticle(value: MobileArticle?) {
+        article = value
+        articleChatOpen = false
+        generalConversationId = ""
+        general = ChatComposerDraft()
+    }
 
     init {
         savedState.remove<Bundle>("drafts")?.let { state ->

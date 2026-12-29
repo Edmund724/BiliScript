@@ -1,12 +1,16 @@
+import { fetchBiliArticle, parseBiliArticleTarget, type BiliArticle } from "@biliscript/core/bilibili/article";
+import { escapeCommunityContextText } from "@biliscript/core/shared/community-context";
+import { formatCommunityCommentsForPrompt } from "@biliscript/core/shared/community-prompt";
 import { isRecord } from "@biliscript/core/shared/record";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { contentFetchJson } from "../bilibili/content-transport.js";
 import { detectActiveAtMentionQuery, stripAtMentionToken } from "../chat/at-mentions.js";
 import { ALL_URLS_MATCH_PATTERN } from "../core/host-permissions.js";
 import { formatPageMaterials } from "./page-body.js";
 import { capturePageRegion, PageCaptureError } from "./page-capture.js";
 import { automaticSharingOption, button, choose, pickPages } from "./page-dialog.js";
 import {
-  PAGE_COUNT_LIMIT, SHARING_KEY, matchesPage, pageFromTab, type GeneralPage, type PageText
+  PAGE_COUNT_LIMIT, SHARING_KEY, matchesPage, pageFromTab, withoutUrls, type GeneralPage, type PageText
 } from "./page-source.js";
 
 export type { GeneralPage };
@@ -33,7 +37,19 @@ async function sharingMode() {
   return "manual";
 }
 
-type ReadResult = { page: GeneralPage; url: string; body: PageText } | { error: string };
+type ReadResult = { page: GeneralPage; body: PageText; browserUrl?: string } | { error: string };
+
+function articleBody(article: BiliArticle): PageText {
+  const text = [
+    escapeCommunityContextText(withoutUrls([
+      article.title, article.author && "作者 " + article.author, article.text
+    ].filter(Boolean).join("\n"))),
+    article.images.length ? "配图\n" + article.images.join("\n") : "",
+    article.commentsError ? "未能读取该图文的评论。" : "",
+    withoutUrls(formatCommunityCommentsForPrompt(article.comments))
+  ].filter(Boolean).join("\n");
+  return { text, length: text.length };
+}
 
 export function createGeneralPages({ root, input, notice, onChange, addImage }: GeneralPageOptions) {
   let pages: GeneralPage[] = [];
@@ -42,6 +58,8 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
   let view = new AbortController();
   let picking = false;
   let capturing = false;
+  let currentTab = 0;
+  let article: GeneralPage | null = null;
 
   const bar = document.createElement("div");
   bar.className = "general-page-bar";
@@ -51,13 +69,37 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     void pick(null);
   }
 
+  async function startReading(target: GeneralPage) {
+    const { signal } = view;
+    const latest = await chrome.tabs.get(target.tabId).catch(() => null);
+    if (signal.aborted) return;
+    if (target.tabId !== currentTab || !latest?.active || latest.pendingUrl || !matchesPage(target, latest, undefined)) {
+      notice("当前图文已变化，请重新选择。");
+      return;
+    }
+    paused.delete(target.tabId);
+    commit([...pages.filter(item => item.tabId !== target.tabId), target]);
+    input.focus();
+  }
+
   function draw() {
     bar.replaceChildren();
+    const candidate = article;
+    if (candidate && pages.length < PAGE_COUNT_LIMIT &&
+        !pages.some(page => page.tabId === candidate.tabId && !paused.has(page.tabId))) {
+      const chip = document.createElement("span");
+      chip.className = "general-page-chip";
+      const start = button("伴读本文和评论", "general-page-label", () => void startReading(candidate));
+      start.title = "发送消息时附上这篇 B 站图文的正文、配图链接和评论";
+      chip.append(start);
+      bar.append(chip);
+    }
     for (const page of pages) {
       const chip = document.createElement("span");
       chip.className = "general-page-chip";
       const reason = paused.get(page.tabId);
-      const label = button((reason ? "已暂停 · " : "") + page.title, "general-page-label", openPicker);
+      const prefix = parseBiliArticleTarget(page.url) ? "图文和评论 · " : "";
+      const label = button((reason ? "已暂停 · " : prefix) + page.title, "general-page-label", openPicker);
       label.title = [page.title, page.url, reason].filter(Boolean).join("\n");
       const remove = button("", "general-page-remove", () => {
         commit(pages.filter(item => item !== page));
@@ -129,16 +171,29 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     return answer === "auto" || answer === "once";
   }
 
-  async function addCurrent(tabId: number) {
+  function offerArticle(tab?: chrome.tabs.Tab) {
+    const page = tab?.active && pageFromTab(tab);
+    const next = page && parseBiliArticleTarget(page.url) ? page : null;
+    if (article?.tabId === next?.tabId && article?.url === next?.url && article?.title === next?.title) return;
+    article = next;
+    draw();
+  }
+
+  async function addCurrent(tabId: number, offerOnly = false) {
+    if (tabId !== currentTab) offerArticle();
+    currentTab = tabId;
     const { signal } = view;
-    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+    if (signal.aborted || tabId !== currentTab) return;
+    offerArticle(tab);
     const page = tab && pageFromTab(tab);
-    if (!page || page.origin === "file:" || pages.length || signal.aborted) return;
+    if (offerOnly || !page || page.origin === "file:" || pages.length) return;
     const mode = await sharingMode();
-    if (mode === "manual" || (mode === "prompt" && !await askSharing(signal, true))) return;
-    if (signal.aborted || pages.length) return;
+    if (signal.aborted || tabId !== currentTab || mode === "manual") return;
+    if (mode === "prompt" && (article || !await askSharing(signal, true))) return;
+    if (signal.aborted || tabId !== currentTab || pages.length) return;
     const latest = await chrome.tabs.get(tabId).catch(() => null);
-    if (!latest || !matchesPage(page, latest, undefined) || signal.aborted) return;
+    if (!latest || !matchesPage(page, latest, undefined) || signal.aborted || tabId !== currentTab) return;
     commit([pageFromTab(latest) ?? page]);
   }
 
@@ -200,28 +255,47 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     if (!tab?.url) return { error: CLOSED };
     if (!matchesPage(page, tab, localPaths.get(page.tabId))) return { error: CHANGED };
     if (tab.pendingUrl || tab.discarded || tab.status === "loading") return { error: "请打开标签页并等待加载完成" };
-    if (page.origin === "file:" && !await chrome.extension.isAllowedFileSchemeAccess()) return { error: FILE_ACCESS };
+    const target = parseBiliArticleTarget(page.url);
+    let body: PageText;
+    if (target) {
+      const result = await fetchBiliArticle(contentFetchJson, target, { signal }).catch(() => null);
+      if (!result) return { error: "未能读取 B 站图文，请检查原文是否可访问后重试" };
+      body = articleBody(result);
+    } else {
+      if (page.origin === "file:" && !await chrome.extension.isAllowedFileSchemeAccess()) return { error: FILE_ACCESS };
+      if (signal.aborted) return { error: CHANGED };
+      const [hit] = await chrome.scripting.executeScript({
+        target: { tabId: page.tabId }, files: ["general/page-extract.js"]
+      }).catch(() => []);
+      if (!isRecord(hit?.result)) return { error: NO_ACCESS };
+      if (hit.result.origin !== page.origin) return { error: CHANGED };
+      const extracted = hit.result.body;
+      if (!isRecord(extracted) || typeof extracted.text !== "string" || !extracted.text || typeof extracted.length !== "number") {
+        return { error: "没有可读取的正文，请改用框选截图或粘贴文字" };
+      }
+      body = { text: extracted.text, length: extracted.length };
+    }
     if (signal.aborted) return { error: CHANGED };
-    const [hit] = await chrome.scripting.executeScript({
-      target: { tabId: page.tabId }, files: ["general/page-extract.js"]
-    }).catch(() => []);
-    if (!isRecord(hit?.result)) return { error: NO_ACCESS };
     const latest = await chrome.tabs.get(page.tabId).catch(() => null);
     const current = latest && pageFromTab(latest);
-    if (signal.aborted || paused.has(page.tabId) || !latest || !current || latest.pendingUrl || latest.url !== tab.url ||
-        hit.result.origin !== page.origin) return { error: CHANGED };
-    const body = hit.result.body;
-    if (!isRecord(body) || typeof body.text !== "string" || !body.text || typeof body.length !== "number") {
-      return { error: "没有可读取的正文，请改用框选截图或粘贴文字" };
+    if (signal.aborted || paused.has(page.tabId) || !latest || !current || latest.pendingUrl || latest.url !== tab.url) {
+      return { error: CHANGED };
     }
     update(page.tabId, latest);
-    return { page: current, url: tab.url, body: { text: body.text, length: body.length } };
+    return { page: current, body, ...(!target && current.url ? { browserUrl: tab.url } : {}) };
   }
 
-  async function prepare(browser = false) {
+  async function prepare(browser = false, links: readonly string[] = []) {
     const { signal } = view;
     while (!signal.aborted) {
-      const selected = [...pages];
+      const shared = new Set<string>();
+      const selected = pages.filter(page => {
+        const target = parseBiliArticleTarget(page.url);
+        if (!target || paused.has(page.tabId)) return true;
+        if (shared.has(target.url)) return false;
+        shared.add(target.url);
+        return true;
+      });
       const results = await Promise.all(selected.map(page => read(page, signal)));
       if (signal.aborted) return null;
       const failures = results.flatMap((result, i) =>
@@ -240,9 +314,13 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
       ])) return null;
       if (signal.aborted) return null;
       if (results.some(r => "body" in r && paused.has(r.page.tabId))) continue;
-      if (!browser) return { prompt, sources };
-      const targets = results.flatMap(result => "page" in result && result.page.url ? [{ ...result.page, url: result.url }] : []);
-      return { prompt, sources, targets };
+      const targets = results.flatMap(result => "browserUrl" in result && result.browserUrl
+        ? [{ ...result.page, url: result.browserUrl }] : []);
+      return {
+        prompt, sources,
+        ...(links.length ? { links: links.filter(link => !shared.has(link)) } : {}),
+        ...(browser ? { targets } : {})
+      };
     }
     return null;
   }
@@ -263,9 +341,15 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
   }
 
   const onUpdated = (id: number, change: { title?: string; status?: string; url?: string }, tab: chrome.tabs.Tab) => {
-    if (change.url || change.title !== undefined || change.status === "complete") update(id, tab);
+    if (change.url || change.title !== undefined || change.status === "complete") {
+      if (id === currentTab) offerArticle(tab);
+      update(id, tab);
+    }
   };
-  const onRemoved = (id: number) => update(id);
+  const onRemoved = (id: number) => {
+    if (id === currentTab) offerArticle();
+    update(id);
+  };
   const onInput = (event: Event) => {
     if (event instanceof InputEvent && event.isComposing) return;
     const token = detectActiveAtMentionQuery(input.value, input.selectionStart);

@@ -12,8 +12,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.biliscript.android.VideoOpenMode
-import com.biliscript.android.sharedVideoTarget
+import com.biliscript.android.ui.chat.ChatDrafts
+import com.biliscript.android.ui.reader.ArticleWorkspace
+import com.biliscript.mobile.core.ReadingInput
+import com.biliscript.android.sharedReadingTarget
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.CtrlShortcut
@@ -29,12 +33,13 @@ import kotlinx.coroutines.launch
 internal fun HomeScreen(
     store: ReaderStore,
     onOpenReader: (input: String, clipKey: String) -> Unit,
-    @Suppress("UNUSED_PARAMETER") onOpenSettings: (initialGroup: String) -> Unit = {},
+    onOpenSettings: (initialGroup: String) -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onOpenAuthLogin: () -> Unit = {}
 ) {
     CompanionTabScreen(
         store = store,
-        onOpenVideo = onOpenReader
+        onOpenVideo = onOpenReader,
+        onOpenSettings = onOpenSettings
     )
 }
 
@@ -42,6 +47,7 @@ internal fun HomeScreen(
 internal fun CompanionTabScreen(
     store: ReaderStore,
     onOpenVideo: (input: String, clipKey: String) -> Unit,
+    onOpenSettings: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -58,28 +64,52 @@ internal fun CompanionTabScreen(
         store.refreshHistory(historyKeyword)
     }
 
-    fun openVideo(input: String, source: OpeningSource) {
+    val articleDrafts = viewModel<ChatDrafts>(key = "article")
+    articleDrafts.article?.let { article ->
+        ArticleWorkspace(
+            article = article,
+            drafts = articleDrafts,
+            store = store,
+            onOpenSettings = onOpenSettings,
+            onExit = { articleDrafts.selectArticle(null) },
+            modifier = modifier
+        )
+        return
+    }
+
+    fun openInput(input: String, source: OpeningSource) {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) {
-            errorMessage = "请输入 B 站视频链接、短链或 BV/av 号。"
+            errorMessage = "请输入 B 站图文链接、视频链接、短链或 BV/av 号。"
             return
         }
         if (openingSource != null) return
-        if (store.videoOpening.value?.mode != VideoOpenMode.READER) {
-            onOpenVideo(trimmed, "")
-            return
-        }
         openingSource = source
         errorMessage = null
         scope.launch {
-            val result = store.openVideo(trimmed)
-            openingSource = null
-            result.onSuccess { snapshot ->
-                store.refreshHistory(historyKeyword)
-                onOpenVideo(trimmed, snapshot.clipKey)
-            }.onFailure { error ->
-                errorMessage = error.message?.takeIf { it.isNotBlank() }
-                    ?: "无法打开该视频，请检查链接或网络后重试。"
+            try {
+                val target = store.resolveReadingInput(trimmed).getOrElse {
+                    errorMessage = it.message
+                    return@launch
+                }
+                when (target) {
+                    is ReadingInput.Article -> articleDrafts.selectArticle(target.article)
+                    is ReadingInput.Video -> {
+                        if (store.videoOpening.value?.mode != VideoOpenMode.READER) {
+                            onOpenVideo(target.input, "")
+                            return@launch
+                        }
+                        store.openVideo(target.input).onSuccess { snapshot ->
+                            store.refreshHistory(historyKeyword)
+                            onOpenVideo(target.input, snapshot.clipKey)
+                        }.onFailure { error ->
+                            errorMessage = error.message?.takeIf { it.isNotBlank() }
+                                ?: "无法打开该视频，请检查链接或网络后重试。"
+                        }
+                    }
+                }
+            } finally {
+                openingSource = null
             }
         }
     }
@@ -93,10 +123,10 @@ internal fun CompanionTabScreen(
             openingSource = null
             pasted.onSuccess { value ->
                 videoInput = value
-                if (store.videoOpening.value?.mode != VideoOpenMode.READER) openVideo(value, OpeningSource.CLIPBOARD)
+                if (store.videoOpening.value?.mode != VideoOpenMode.READER) openInput(value, OpeningSource.CLIPBOARD)
             }.onFailure { error ->
                 errorMessage = error.message?.takeIf { it.isNotBlank() }
-                    ?: "剪贴板中未找到 B 站视频，请复制视频链接或编号后重试。"
+                    ?: "剪贴板中未找到 B 站内容，请复制图文链接、视频链接或视频编号后重试。"
             }
         }
     }
@@ -110,12 +140,12 @@ internal fun CompanionTabScreen(
         },
         openingSource = openingSource,
         errorMessage = errorMessage,
-        onSubmitInput = { openVideo(sharedVideoTarget(it) ?: it, OpeningSource.INPUT) },
+        onSubmitInput = { openInput(sharedReadingTarget(it) ?: it, OpeningSource.INPUT) },
         onPasteClipboard = ::pasteFromClipboard,
         history = history,
         historyKeyword = historyKeyword,
         onHistoryKeywordChange = { historyKeyword = it },
-        onOpenHistoryItem = { item -> openVideo(item.input, OpeningSource.EXTERNAL) },
+        onOpenHistoryItem = { item -> openInput(item.input, OpeningSource.EXTERNAL) },
         onDeleteHistory = { clipKey ->
             scope.launch {
                 store.deleteHistory(clipKey).onFailure { error ->

@@ -60,15 +60,15 @@ async function aboutPayload(platform) {
   if (platform === "ios") return about.getAboutPayload("ios");
   return {
     appName: "BiliScript",
-    tagline: "鸿蒙离线双语阅读样本",
+    tagline: "鸿蒙双语阅读样本",
     licenseName: about.BILISCRIPT_LICENSE_NAME,
     licenseUrl: about.BILISCRIPT_ABOUT_URLS.license,
     licenseText: about.BILISCRIPT_LICENSE_TEXT,
     links: about.ABOUT_EXTERNAL_LINKS.filter(item => item.id === "github"),
     attributions: about.ABOUT_ATTRIBUTIONS.filter(item => item.name === "Bilibili-Obsidian-Clipper"),
     disclaimers: [{
-      title: "离线样本",
-      body: "双语字幕和回放应答随包提供，仅在内存中处理，不连接外站或写入书架。"
+      title: "样本数据",
+      body: "双语字幕和公式可离线阅读。网络测试只连接本机测试端点，使用系统安全存储中的临时凭据，不访问外站或正式书架。"
     }]
   };
 }

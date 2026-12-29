@@ -7,6 +7,7 @@ import com.biliscript.mobile.chat.ChatSearchSourceItem
 import com.biliscript.mobile.chat.ChatTextAttachment
 import com.biliscript.mobile.chat.ChatToolStep
 import com.biliscript.mobile.chat.OverviewFrame
+import com.biliscript.mobile.reader.OfficialSummary
 import com.biliscript.mobile.reader.OverviewChapter
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -332,8 +333,17 @@ internal fun decodeOverviewChapter(obj: JsonObject): OverviewChapter = OverviewC
         ?: obj.optFiniteDouble("timestampSeconds")
         ?: 0.0,
     summary = obj.optRawString("summary").orEmpty(),
-    toSec = obj.optFiniteDouble("to")
+    toSec = obj.optFiniteDouble("to"),
+    source = obj.optRawString("source")
 )
+
+internal fun decodeOfficialSummary(raw: String): OfficialSummary? {
+    val obj = parseJsonObjectOrNull(raw) ?: return null
+    val summary = obj.optRawString("summary").orEmpty()
+    val chapters = (obj["chapters"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::decodeOverviewChapter) }
+    if (summary.isBlank() && chapters.isEmpty()) return null
+    return OfficialSummary(summary, chapters)
+}
 
 internal fun decodeOverviewFrame(
     payload: JsonObject,

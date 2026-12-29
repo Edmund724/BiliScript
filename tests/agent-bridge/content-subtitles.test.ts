@@ -65,6 +65,23 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
     });
   });
 
+  it("B 站缓存评论向桥接保留来源、发布时间与楼中楼作者", async () => {
+    const { clipState } = await import("@biliscript/reader/state/page-state");
+    const { getAgentBridgeComments } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1test000000");
+    clipState.setCid("101");
+    const comments = [
+      {
+        uname: "读者", like: 9, message: "怎么安装？", source: "hot", publishedAt: 1700000000,
+        subReplies: [{ uname: "作者", isAuthor: true, message: "请用第二版", publishedAt: 1700000060 }]
+      },
+      { uname: "读者", like: 0, message: "今天又更新了", source: "latest", publishedAt: 1700000120 }
+    ] satisfies Parameters<typeof clipState.setHotComments>[0];
+    clipState.setHotComments(comments);
+    await expect(getAgentBridgeComments()).resolves.toMatchObject({ comments });
+  });
+
   it("YouTube 页内返回原始 videoId、source=youtube 与热评，不混入 asr 或内部转义键", async () => {
     const ytId = "abc_def-123";
     (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({

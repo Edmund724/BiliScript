@@ -289,7 +289,7 @@ export function renderReadingOverview(snapshot?: ReaderOverviewSnapshot): void {
   if (snapshot) {
     renderReadingOverviewUi(snapshot);
   } else {
-    renderReadingOverviewUi(overviewCoordinator.getSnapshot());
+    overviewCoordinator.render();
   }
 }
 

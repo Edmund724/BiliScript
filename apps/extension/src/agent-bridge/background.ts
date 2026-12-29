@@ -1,3 +1,4 @@
+import { publicDmUrl } from "@biliscript/core/bilibili/bridge-public";
 import { hasHostPermission } from "../core/host-permissions.js";
 import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "@biliscript/core/settings/validators";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
@@ -11,6 +12,8 @@ import {
   type AgentBridgeHelloSession,
   type AgentBridgePairingChallengeStep
 } from "./auth.js";
+import { createPublicBiliTransport } from "./public-transport.js";
+import { createAgentBridgeVideoService } from "./video-service.js";
 import { createAgentBridgeCommandRouter, type AgentBridgeCommandRouter } from "./command-router.js";
 import type {
   AgentBridgeHostCallOptions,
@@ -654,7 +657,7 @@ export function createAgentBridge({
   saveToken = setAgentBridgeToken,
   onPaired,
   hasPermission = defaultHasBridgePermission,
-  router = createAgentBridgeCommandRouter()
+  router
 }: AgentBridgeDeps) {
   let session: AuthenticatedBridgeSession | null = null;
   let needsPairing = false;
@@ -719,6 +722,7 @@ export function createAgentBridge({
 
   const openPersistentSession = (url: string, token: string): boolean => {
     let created!: AuthenticatedBridgeSession;
+    let commands = router;
     created = connectAuthenticatedBridgeSocket({
       url,
       token,
@@ -729,12 +733,34 @@ export function createAgentBridge({
         needsPairing = false;
         pairingWindowOpen = false;
         reconnectAttempt = 0;
+        if (commands) return;
+        if (!created.getCapabilities().includes("bili-public-json")) {
+          commands = createAgentBridgeCommandRouter();
+          return;
+        }
+        const transport = createPublicBiliTransport((url, options) =>
+          created.sendHostRequest("bili.publicJson", {
+            url,
+            ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {})
+          }, options)
+        );
+        commands = createAgentBridgeCommandRouter({
+          transport,
+          videoService: createAgentBridgeVideoService({
+            transport,
+            readPublicTrack: (aid, cid, trackPath) => created.sendHostRequest("bili.publicJson", {
+              url: publicDmUrl(aid, cid),
+              trackPath
+            })
+          })
+        });
       },
       onRequest: (request, reply) => {
-        if (session !== created) return;
+        const activeCommands = commands;
+        if (session !== created || !activeCommands) return;
         void (async () => {
           try {
-            const result = await router.execute(request.command, request.options);
+            const result = await activeCommands.execute(request.command, request.options);
             if (session === created) {
               reply({ type: "response", id: request.id, ok: true, result });
             }

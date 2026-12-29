@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mockPlayerRects, mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
-import type { TestState } from "./reader-test-env.js";
+import type { ChromeRuntimeStub, TestState } from "./reader-test-env.js";
 
 let state: TestState;
 let transitionReaderShell: typeof import("@biliscript/reader/state/page-state").transitionReaderShell;
@@ -62,6 +62,25 @@ function mountExtraSkeleton() {
   });
 
   return { readingThemeSelect, readingCloseBtn, panel };
+}
+
+function serveOfficialSummary() {
+  const requests: string[] = [];
+  const runtime = (globalThis.chrome as unknown as ChromeRuntimeStub).runtime;
+  runtime.sendMessage.mockImplementation((message, respond) => {
+    requests.push(String(message?.type));
+    const url = new URL(String(message?.url));
+    const data = url.pathname.endsWith("/nav")
+      ? { wbi_img: {
+          img_url: "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png",
+          sub_url: "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"
+        } }
+      : { model_result: { summary: "第 " + url.searchParams.get("cid") + " 段", outline: [
+          { title: "第一章", timestamp: 0 }, { title: "第二章", timestamp: 30 }
+        ] } };
+    respond?.({ ok: true, data: { code: 0, data } });
+  });
+  return requests;
 }
 
 function setStateClip() {
@@ -160,6 +179,32 @@ describe("播放同步与高亮", () => {
     expect(active?.dataset.seconds).toBe("0");
     expect(overview.querySelectorAll(".biliscript-reading-ov-chapter.is-active")).toHaveLength(1);
     expect(overview.scrollTop).toBe(120);
+  });
+
+  it("无字幕时按当前分 P 显示官方总结，章节与简介时间轴分别跟随播放，换 P 清除旧结果", async () => {
+    transitionReaderShell("open");
+    switchReaderScriptTab("overview");
+    playerHost.bindReadingViewVideo(video);
+    Object.assign(state.clip, {
+      site: "bilibili", bvid: "BV1q9he6seYx", cid: "333", authorMid: "123", videoDuration: 60,
+      subtitleBody: [], subtitleFetchState: "empty",
+      chapters: [{ from: 0, to: 60, title: "原时间轴", source: "description" }]
+    });
+    const requests = serveOfficialSummary();
+    await shell.triggerReaderOverviewGeneration();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("第 333 段"));
+    expect(document.body.textContent).toContain("B 站官方 AI 总结");
+    expect(document.body.textContent).toContain("简介时间轴");
+    expect(requests).toEqual(["fetch-json", "fetch-json"]);
+    expect(shell.getReaderOverviewSnapshot().analysis).toBeNull();
+    video.currentTime = 35;
+    sync.syncReadingViewPlayback();
+    const current = document.querySelectorAll(".biliscript-reading-ov-chapter.is-active .biliscript-reading-ov-chapter-title");
+    expect(Array.from(current, (node) => node.textContent)).toEqual(["第二章", "原时间轴"]);
+    state.clip.cid = "444";
+    shell.renderReadingOverview();
+    expect(document.body.textContent).not.toContain("第 333 段");
+    await vi.waitFor(() => expect(document.body.textContent).toContain("第 444 段"));
   });
 
   it("video seeked 事件驱动即时同步并切换字幕高亮（暂停态 seek 兜底）", () => {

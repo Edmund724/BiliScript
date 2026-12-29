@@ -24,8 +24,7 @@ import {
 import {
   normalizeHotCommentsStatus,
   normalizeVideoTags,
-  normalizeVideoTagsStatus,
-  type HotComment
+  normalizeVideoTagsStatus
 } from "@biliscript/core/shared/video-dto";
 import {
   createYoutubeVideoRef,
@@ -37,9 +36,9 @@ import {
 import { loadAsrSubtitle } from "../asr/asr-trigger.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
+import { normalizeHotComments } from "@biliscript/core/bilibili/bili-api-shared";
 import { fetchYoutubeHotCommentsResult, fetchYoutubeVideoBundle } from "../youtube/gateway.js";
 import type {
-  AgentBridgeComment,
   AgentBridgeContentCommentsResult,
   AgentBridgeContentSubtitlesResult,
   AgentBridgeSubtitleItem,
@@ -235,21 +234,6 @@ function buildClipVideoSnapshot(): AgentBridgeVideo {
   }
 }
 
-function normalizeBridgeComments(
-  comments: HotComment[]
-): AgentBridgeComment[] {
-  return comments.map((item) => ({
-    uname: String(item.uname || ""),
-    like: Number(item.like) || 0,
-    message: String(item.message || ""),
-    ...(Array.isArray(item.subMessages) && item.subMessages.length
-      ? { subMessages: item.subMessages.map((sub) => String(sub || "")) }
-      : {}),
-    ...(item.pinned === true ? { pinned: true } : {}),
-    ...(item.highSignal === true ? { highSignal: true } : {})
-  }));
-}
-
 function readReadySubtitles(): AgentBridgeContentSubtitlesResult | null {
   const aiBody =
     state.clip.aiSubtitleBody.length > 0 ? state.clip.aiSubtitleBody : state.clip.subtitleBody;
@@ -410,7 +394,7 @@ export async function getAgentBridgeComments(limit = 20): Promise<AgentBridgeCon
   const site = resolveActiveSite();
   switch (site) {
     case "bilibili": {
-      const comments = normalizeBridgeComments(state.clip.hotComments);
+      const comments = normalizeHotComments(state.clip.hotComments, state.clip.hotComments.length);
       const commentsStatus = normalizeHotCommentsStatus(
         state.clip.hotCommentsStatus,
         comments,
@@ -468,7 +452,7 @@ export async function getAgentBridgeComments(limit = 20): Promise<AgentBridgeCon
       }
 
       if (isCurrentClip() && state.clip.hotComments.length > 0) {
-        const comments = normalizeBridgeComments(state.clip.hotComments.slice(0, Math.max(0, limit)));
+        const comments = normalizeHotComments(state.clip.hotComments, limit);
         return {
           site: "youtube",
           video,
@@ -478,7 +462,7 @@ export async function getAgentBridgeComments(limit = 20): Promise<AgentBridgeCon
       }
 
       const outcome = await fetchYoutubeHotCommentsResult(limit, { videoId, snapshot });
-      const comments = normalizeBridgeComments(outcome.comments);
+      const comments = normalizeHotComments(outcome.comments, limit);
       return {
         site: "youtube",
         video,

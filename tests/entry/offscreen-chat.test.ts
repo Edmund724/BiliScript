@@ -1327,6 +1327,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     paid?: boolean;
     anonymous?: "empty" | "failed";
     waitForAudio?: boolean;
+    shortTarget?: string;
   } = {}) {
     const bvid = "BV1tQCjz9EE8";
     const short = "https://b23.tv/i1OMcn7";
@@ -1376,7 +1377,16 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
       urls.push(url);
-      if (url === short) return { ok: true, url: page };
+      if (url === short) return { ok: true, url: options.shortTarget ?? page };
+      if (url.includes("/opus/detail?")) return Response.json({ code: 0, data: { item: { modules: [
+        { module_title: { text: "春季观察" } },
+        { module_author: { name: "观察员", mid: 7 } },
+        { module_content: { paragraphs: [{ text: { nodes: [{ word: { words: "看到了三只白鹭" } }] } }] } }
+      ] } } });
+      if (url.includes("/article/view?")) return Response.json({ code: 0, data: {
+        title: "旧专栏", author: { name: "作者", mid: 7 }, content: "<p>旧专栏的文章</p>"
+      } });
+      if (url.includes("/reply/")) return Response.json({ code: 0, data: { replies: [] } });
       if (url.includes("/x/tag/")) return Response.json({ code: 0, data: [] });
       if (url.includes("/x/web-interface/view")) return Response.json({ code: 0, data: {
         bvid, title: "测试视频", cid: 100, aid: 999,
@@ -1432,6 +1442,36 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     expect(modelRequests[1]).toContain("本地缓存");
     expect(urls.filter(url => url.includes("/playurl"))).toHaveLength(1);
     expect(urls.filter(url => url.includes("/player/") && !url.includes("/playurl"))).toHaveLength(1);
+  });
+
+  it("通用对话合并动态短链与同篇图文，视频问答可读旧专栏，全程无需字幕或音频", async () => {
+    const id = "1123456789012345678";
+    const { session, message, modelRequests, urls, host } = await linkedTurn({
+      shortTarget: "https://t.bilibili.com/" + id + "?share=1"
+    });
+    const article = "https://www.bilibili.com/opus/" + id;
+    await session.send({ ...message, prompt: "观察到什么？", biliVideos: [...message.biliVideos, article] });
+    expect(modelRequests[0]).toContain("看到了三只白鹭");
+    expect(modelRequests[0]).toContain("观察到什么？");
+    expect(modelRequests[0]).not.toContain("read_transcript_range");
+    expect(urls.filter(url => url.includes("/opus/detail?"))).toEqual([expect.stringContaining("id=" + id)]);
+    await session.send({
+      ...message, context: { isVideoContext: true, title: "当前视频" },
+      prompt: "对比旧专栏", biliVideos: ["https://www.bilibili.com/read/cv123"]
+    });
+    expect(modelRequests[1]).toContain("旧专栏的文章");
+    expect(urls.join(" ")).not.toMatch(/\/player\/|playurl|web-interface\/view/);
+    expect(host.sendMessage).not.toHaveBeenCalledWith({ type: "get-asr-runtime-config" });
+  });
+
+  it("短链跳到错误图文路径时不把查询参数当作视频", async () => {
+    const { session, message, urls, host } = await linkedTurn({
+      shortTarget: "https://www.bilibili.com/opus/123abc?bvid=BV1tQCjz9EE8"
+    });
+    await session.send(message);
+    expect(postedNotices(session).join("")).toContain("无法解析 B 站链接");
+    expect(urls.join(" ")).not.toContain("api.bilibili.com");
+    expect(host.sendMessage).not.toHaveBeenCalledWith({ type: "get-asr-runtime-config" });
   });
 
   it("从不自动时不请求音频", async () => {

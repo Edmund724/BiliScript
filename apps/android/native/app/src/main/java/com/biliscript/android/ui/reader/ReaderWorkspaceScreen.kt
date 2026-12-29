@@ -85,6 +85,7 @@ import com.biliscript.mobile.theme.safeTopPadding
 import com.biliscript.mobile.reader.MultiPageChip
 import com.biliscript.mobile.reader.MultiPagePickerDialog
 import com.biliscript.mobile.reader.OverviewPanel
+import com.biliscript.mobile.reader.rememberOfficialSummary
 import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.reader.ReaderWorkspace
@@ -402,6 +403,9 @@ internal fun ReaderWorkspaceScreen(
                     followUps = activeController.followUpActions(),
                     overview = { emptyModifier ->
                         val sourceChapters = matchedSnapshot?.clip?.chapters.orEmpty()
+                        val officialSummary = rememberOfficialSummary(matchedSnapshot?.clipKey?.takeIf {
+                            uiState.effectiveOverview == null && uiState.activeOverviewTask == null && !uiState.waitingForChat
+                        }) { store.loadOfficialSummary(clipKey) }
                         val speech = rememberChatSpeech(uiState.effectiveOverview ?: sourceChapters, host = store.host)
                         OverviewPanel(
                             emptyModifier = if (uiState.danmakuDigest == null) emptyModifier else Modifier,
@@ -410,6 +414,7 @@ internal fun ReaderWorkspaceScreen(
                             speechText = ::speechTextFromMarkdown,
                             overview = uiState.effectiveOverview,
                             sourceChapters = sourceChapters,
+                            officialSummary = officialSummary,
                             waitingForChat = uiState.waitingForChat,
                             activeOverviewTask = uiState.activeOverviewTask,
                             overviewStream = activeController.overviewStream,

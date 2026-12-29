@@ -271,6 +271,18 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(original.readChatAsset(key: "b"), "{}")
     }
 
+    func testSharedArticleLinks() {
+        let dynamicURL = "https://t.bilibili.com/1234567890123456789"
+        XCTAssertEqual(VideoLink.extract(in: "【av42】 " + dynamicURL + "?share=1#reply"), dynamicURL)
+        XCTAssertEqual(VideoLink.extract(in: "www.bilibili.com/opus/456。"), "https://www.bilibili.com/opus/456")
+        XCTAssertEqual(VideoLink.extract(in: "https://www.bilibili.com/read/cv789?p=3"), "https://www.bilibili.com/read/cv789")
+        XCTAssertNil(VideoLink.extract(in: "https://t.bilibili.com.example.org/42"))
+        XCTAssertNil(VideoLink.extract(in: "https://www.bilibili.com/opus/42/post"))
+        XCTAssertNil(VideoLink.extract(in: "https://t.bilibili.com/opus/42"))
+        XCTAssertNil(VideoLink.extract(in: "https://www.bilibili.com/read/cv0"))
+        XCTAssertNil(VideoLink.extract(in: "https://www.bilibili.com/read/cv42@other"))
+    }
+
     func testSharedVideoLinks() {
         let direct = "https://www.bilibili.com/video/BV1qW4y1a7fU?p=2"
         let watchLater = "https://www.bilibili.com/list/watchlater?bvid=BV1qW4y1a7fU&p=2&share_source=copy"

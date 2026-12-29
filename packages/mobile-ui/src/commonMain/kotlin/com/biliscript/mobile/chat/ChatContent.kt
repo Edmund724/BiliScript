@@ -137,7 +137,7 @@ internal data class ChatToolStep(
             "manage_video_notes" -> "管理笔记"
             "get_bilibili_video_info" -> "查询 B 站视频信息"
             "get_bilibili_subtitles" -> "获取 B 站字幕"
-            "get_bilibili_hot_comments" -> "读取 B 站热评"
+            "get_bilibili_hot_comments" -> "读取 B 站评论"
             "get_bilibili_danmaku_summary" -> "读取 B 站弹幕"
             "query_bilibili_personal_library" -> "查询 B 站片单与历史"
             else -> name.ifBlank { "工具调用" }

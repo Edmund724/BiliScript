@@ -87,7 +87,69 @@ afterEach(() => {
   }
 });
 
+async function beginPublicRequest() {
+  const bridge = createAgentBridge({
+    getConfig: async () => ({ enabled: true, url: "ws://127.0.0.1:18492" }),
+    hasPermission: async () => true
+  });
+  const connecting = bridge.connect();
+  await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+  const ws = FakeWebSocket.instances[0];
+  await authenticateSocket(ws, ["host-rpc-v1", "bili-public-json"]);
+  expect(await connecting).toEqual({ connected: true });
+  ws.receive(JSON.stringify({ type: "request", command: "subtitles", id: "read", options: { bvid: "BV1xx411c7mD" } }));
+  return ws;
+}
+
+async function getFrame(socket: FakeWebSocket, name: string) {
+  const find = () => socket.sent.map(message => JSON.parse(message)).find(message =>
+    message.type === "response" ? message.id === name : message.options?.url?.includes(name)
+  );
+  await vi.waitFor(() => expect(find()).toBeDefined(), { timeout: 2000 });
+  return find();
+}
+
 describe("扩展端宿主机桥接 RPC 客户端", () => {
+  it("配对后的字幕命令通过宿主机拉取公开元信息和字幕", async () => {
+    const ws = await beginPublicRequest();
+    const view = await getFrame(ws, "/x/web-interface/view");
+    expect(view).toMatchObject({ command: "bili.publicJson", options: { url: "https://api.bilibili.com/x/web-interface/view?bvid=BV1xx411c7mD" } });
+    const tags = await getFrame(ws, "/x/tag/archive/tags");
+    ws.receive(JSON.stringify({ type: "host-response", id: tags.id, ok: true, result: { code: 0, data: [] } }));
+    ws.receive(JSON.stringify({
+      type: "host-response", id: view.id, ok: true,
+      result: { code: 0, data: { aid: 1234, cid: 5678, title: "公开课程", duration: 20 } }
+    }));
+    const player = await getFrame(ws, "/x/player/wbi/v2");
+    const subtitleUrl = "https://aisubtitle.hdslb.com/bfs/subtitle/" + "a".repeat(40) + ".json";
+    ws.receive(JSON.stringify({
+      type: "host-response", id: player.id, ok: true,
+      result: { code: 0, data: { subtitle: { subtitles: [{ id_str: "cc", lan: "zh", subtitle_url: subtitleUrl }] } } }
+    }));
+    const subtitle = await getFrame(ws, subtitleUrl);
+    ws.receive(JSON.stringify({
+      type: "host-response", id: subtitle.id, ok: true,
+      result: { body: [{ from: 1, to: 12, content: "公开字幕" }] }
+    }));
+    expect(await getFrame(ws, "read")).toMatchObject({
+      ok: true, result: { video: { title: "公开课程" }, subtitle: { items: [{ content: "公开字幕" }] } }
+    });
+  });
+
+  it("直连和代理都失败时通过错误信封指明如何调整代理", async () => {
+    const ws = await beginPublicRequest();
+    const view = await getFrame(ws, "/x/web-interface/view");
+    ws.receive(JSON.stringify({
+      type: "host-response", id: view.id, ok: false,
+      error: "B 站直连和系统代理均失败。请检查系统代理和 BILISCRIPT_BILI_PROXY。"
+    }));
+    expect(await getFrame(ws, "read")).toMatchObject({
+      ok: false,
+      error_code: "INTERNAL_ERROR",
+      repair_hint: expect.stringContaining("BILISCRIPT_BILI_PROXY")
+    });
+  });
+
   it("通过已鉴权 WebSocket 发送 host-request、接收 host-response 并识别能力列表", async () => {
     const bridge = createAgentBridge({
       getConfig: async () => ({ enabled: true, url: "ws://127.0.0.1:18492" }),

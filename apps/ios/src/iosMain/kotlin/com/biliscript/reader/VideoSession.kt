@@ -16,6 +16,8 @@ import com.biliscript.mobile.reader.VideoConversationArchive
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.runtime.*
+import com.biliscript.mobile.core.MobileArticle
+import com.biliscript.mobile.core.ReadingInput
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.*
@@ -44,11 +46,26 @@ internal class VideoSession(
     var video: Video? = null
         private set
 
+    private var resolved: ReadingInput.Video? = null
+
+    suspend fun resolveArticle(): MobileArticle? {
+        if (link == null || resolved != null || video != null) return null
+        val target = reader.resolveReadingInput(link)
+        authorization?.checkActive()
+        return when (target) {
+            is ReadingInput.Video -> {
+                resolved = target
+                null
+            }
+            is ReadingInput.Article -> target.article
+        }
+    }
+
     suspend fun prepare(transcript: suspend (String) -> String?): Video {
         video?.let { return it }
         var unavailable: SubtitleUnavailable? = null
         val publicVideo = try {
-            reader.open()
+            if (link == null) reader.open() else reader.open(checkNotNull(resolved).input)
         } catch (e: SubtitleUnavailable) {
             if (!e.asrEligible) throw e
             unavailable = e
@@ -156,6 +173,9 @@ internal class VideoFlow(
     private val copySummary: (String) -> Unit,
     private val share: (String) -> Unit
 ) {
+    var article by mutableStateOf<MobileArticle?>(null)
+        private set
+    private var articleChat: AppleChatSession? = null
     val tasks = if (archive == null) null else (entry as? TaskEntry)?.taskHost()
     private val drafts = ReaderDrafts()
 
@@ -184,6 +204,8 @@ internal class VideoFlow(
         override fun reloadServices() = raw.reloadServices()
 
         override fun stopIfRecognitionChanged() = raw.stopIfRecognitionChanged()
+
+        override suspend fun resolveRedirect(): Any? = raw.resolveArticle()
 
         override suspend fun prepare(readCachedTranscript: suspend (String) -> String?): ReadingClip =
             VideoClip(raw.prepare(readCachedTranscript)).also { cachedClip = it }
@@ -216,6 +238,12 @@ internal class VideoFlow(
         override fun onAutoTranscribe(session: ReadingSession, destination: VideoOpenMode) {
             val snapshot = entry.recognitionSnapshot()
             if (snapshot.service != null) startTranscription(snapshot)
+        }
+
+        override fun onBeforeOpen() = leaveArticle()
+
+        override fun onRedirected(target: Any) {
+            article = target as MobileArticle
         }
 
         override fun onForgetVideo(clipKey: String) {
@@ -256,7 +284,24 @@ internal class VideoFlow(
         configure(saved, archive?.let { appleSubtitlePreferences(saved) })
     }
 
-    fun refreshModel() = shared.refreshModel()
+    fun articleConversations(elapsed: () -> Long): GeneralConversations {
+        checkNotNull(article)
+        val chat = articleChat ?: AppleChatSession(
+            entry, archive, scope, elapsed, offline = false, account = account, chatTranscript = null
+        ).also { articleChat = it }
+        return chat.conversations
+    }
+
+    private fun leaveArticle() {
+        articleChat?.close()
+        articleChat = null
+        article = null
+    }
+
+    fun refreshModel() {
+        articleChat?.refreshModel()
+        shared.refreshModel()
+    }
 
     private fun VideoSession.stopIfRecognitionChanged() {
         val snapshot = (source as? PublicVideo)?.transcription?.snapshot ?: return
@@ -394,13 +439,22 @@ internal class VideoFlow(
 
     fun forgetVideo(clip: String) = shared.forgetVideo(clip)
 
-    fun resume(visit: ReaderVisit? = null) = shared.resume(visit?.toVisitRequest())
+    fun resume(visit: ReaderVisit? = null) {
+        if (loading || deleting) return
+        if (session?.page == null) return
+        leaveArticle()
+        shared.resume(visit?.toVisitRequest())
+    }
 
-    fun back() = shared.back()
+    fun back() {
+        leaveArticle()
+        shared.back()
+    }
 
     fun cancel() = shared.cancel()
 
     fun close() {
+        leaveArticle()
         shared.close()
         preview = null
     }

@@ -24,6 +24,15 @@ class AppleCoverTest {
     }
 
     @Test
+    fun articleImagesUseBoundedThumbnails() {
+        assertEquals("https://i0.hdslb.com/bfs/new_dyn/demo.jpg@640w_640h_0c.webp",
+            coverThumbnailUrl("https://i0.hdslb.com/bfs/new_dyn/demo.jpg"))
+        assertEquals("https://i2.hdslb.com/bfs/article/demo.png@640w_640h_0c.webp",
+            coverThumbnailUrl("https://i2.hdslb.com/bfs/article/demo.png"))
+        assertNull(coverThumbnailUrl("https://i0.hdslb.com/bfs/new_dyn/../face/a.jpg"))
+    }
+
+    @Test
     fun rejectsCredentialsAmbiguousHostsAndUnrelatedPaths() {
         assertNull(coverThumbnailUrl("https://127.0.0.1/bfs/archive/demo.jpg"))
         assertNull(coverThumbnailUrl("https://i0.hdslb.com@localhost/bfs/archive/demo.jpg"))

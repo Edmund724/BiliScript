@@ -300,6 +300,7 @@ internal interface ReadingSession {
     fun matches(target: String?, permit: Any?): Boolean
     fun reloadServices()
     fun stopIfRecognitionChanged()
+    suspend fun resolveRedirect(): Any? = null
     suspend fun prepare(readCachedTranscript: suspend (String) -> String?): ReadingClip
     fun enter(clip: ReadingClip, tracker: TrackPositionTracker, visit: ReadingVisitRequest?)
     fun activeTask(): ActiveSessionTask?
@@ -317,6 +318,8 @@ internal interface ReadingFlowHost {
     fun copySummary(text: String)
     fun shareSummary(text: String)
     fun onAutoTranscribe(session: ReadingSession, destination: VideoOpenMode)
+    fun onBeforeOpen() {}
+    fun onRedirected(target: Any) {}
     fun onForgetVideo(clipKey: String) {}
 }
 
@@ -447,9 +450,10 @@ internal class ReadingFlow(
         val link = input?.let(host::normalizeLink)
         if (input != null && link == null) {
             cancel()
-            updateState { it.copy(error = "请粘贴有效的 B 站视频链接或视频编号。") }
+            updateState { it.copy(error = "请粘贴有效的 B 站视频链接、视频编号或图文链接。") }
             return null
         }
+        host.onBeforeOpen()
         return load(link, destination, visit)
     }
 
@@ -479,6 +483,14 @@ internal class ReadingFlow(
                     refreshModel()
                     updateState { it.copy(pending = null) }
                     requestedVisit = visit
+                    val redirected = current.resolveRedirect()
+                    if (request !== operation) return@launch
+                    if (redirected != null) {
+                        current.close()
+                        updateState { it.copy(session = null) }
+                        host.onRedirected(redirected)
+                        return@launch
+                    }
                     val clip = current.prepare(::readCachedTranscript)
                     if (request === operation && destination != null) present(destination, clip)
                 }
@@ -496,7 +508,7 @@ internal class ReadingFlow(
                 }
             } catch (_: Exception) {
                 if (request === operation) {
-                    updateState { it.copy(error = "无法读取视频，请检查链接和网络后重试。") }
+                    updateState { it.copy(error = "无法读取 B 站内容，请检查链接、访问权限和网络后重试。") }
                 }
             } finally {
                 if (request === operation) {
@@ -595,6 +607,14 @@ internal class ReadingFlow(
     ) {
         val next = host.createSession(link, permit)
         try {
+            val redirected = next.resolveRedirect()
+            if (redirected != null) {
+                if (_state.value.session === previous && current()) {
+                    host.onRedirected(redirected)
+                    updateState { it.copy(reading = false) }
+                }
+                return
+            }
             var retry: ReadingSubtitleUnavailable? = null
             switch.open(
                 destination = destination,

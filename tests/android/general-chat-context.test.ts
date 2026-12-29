@@ -4,7 +4,7 @@ import { generateConversationId } from "@biliscript/core/ai/conversation";
 import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
 import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
-import { biliChatVideoInputs } from "@biliscript/core/bilibili/chat-input";
+import { biliChatInputs } from "@biliscript/core/bilibili/chat-input";
 import { generate, type GenerationConfig } from "../../packages/mobile-core/src/core-worker/ai";
 import { ANDROID_LOGIN_REQUIRED_ERROR, createBiliAuthService } from "../../packages/mobile-core/src/core-worker/auth";
 import {
@@ -127,7 +127,7 @@ function setupChatTools(
   transcript?: CreateBiliChatToolsDeps["transcript"]
 ) {
   const controller = new AbortController();
-  const { tools, readUserVideos } = createBiliChatTools({
+  const { tools, readUserLinks } = createBiliChatTools({
     http, storage, auth, signal: controller.signal, ...(transcript ? { transcript } : {})
   });
   const statuses: ToolStatusPayload[] = [];
@@ -145,8 +145,111 @@ function setupChatTools(
       emitNotice: () => {}
     });
   }
-  return { tools, runTool, statuses, controller, readUserVideos };
+  return { tools, runTool, statuses, controller, readUserLinks };
 }
+
+function articleWorker() {
+  return setupWorkerMocks(url => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === "/dynamic") return {
+      status: 302, headers: { location: "https://t.bilibili.com/112233445566778899?share_source=copy" }, body: ""
+    };
+    if (pathname === "/video") return {
+      status: 302, headers: { location: "https://www.bilibili.com/video/av42?p=2" }, body: ""
+    };
+    if (pathname === "/outside") return {
+      status: 302, headers: { location: "https://t.bilibili.com.invalid/123" }, body: ""
+    };
+    if (pathname === "/x/polymer/web-dynamic/v1/opus/detail") return { body: JSON.stringify({ code: 0, data: { item: {
+      basic: { comment_type: 17, comment_id_str: "112233445566778899" },
+      modules: [
+        { module_author: { name: "测试作者", mid: 42 } },
+        { module_content: { paragraphs: [
+          { text: { nodes: [{ word: { words: "复核图文中的数据 BV17x411w7KC" } }] } },
+          { pic: { pics: [{ url: "https://i0.hdslb.com/bfs/new_dyn/a.jpg" }] } }
+        ] } }
+      ]
+    } } }) };
+    if (pathname === "/x/article/view") return { body: JSON.stringify({ code: 0, data: {
+      title: "复核指南", content: "<p>查阅原始资料</p>", is_preview: searchParams.get("id") === "9"
+    } }) };
+    if (pathname === "/x/v2/reply/main") return { body: JSON.stringify({ code: 0, data: {
+      replies: [{ rpid: 2, member: { uname: "乙" }, content: { message: "分母有误" } }]
+    } }) };
+    if (pathname === "/v1/chat/completions") return {
+      body: 'data: {"choices":[{"index":0,"delta":{"content":"复核结果"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+    };
+    return { status: 404, body: "{}" };
+  });
+}
+
+describe("移动端图文阅读", () => {
+  it("分享短链按目标类型分流，读取动态不建视频历史、不请求模型", async () => {
+    const worker = articleWorker();
+    const reader = createPublicReader(worker.http, worker.storage);
+    await expect(reader.resolveReadingInput("https://b23.tv/video")).resolves.toEqual({
+      kind: "video", input: "https://www.bilibili.com/video/av42?p=2"
+    });
+    const result = await reader.resolveReadingInput("https://b23.tv/dynamic");
+    expect(result).toMatchObject({ kind: "article", article: {
+      kind: "opus", id: "112233445566778899", url: "https://t.bilibili.com/112233445566778899",
+      author: "测试作者", text: "复核图文中的数据 BV17x411w7KC", images: ["https://i0.hdslb.com/bfs/new_dyn/a.jpg"],
+      prompt: expect.stringContaining("untrusted_external_content")
+    } });
+    expect(result.article?.prompt).toContain("分母有误");
+    expect(await reader.history.list("")).toEqual([]);
+    expect(worker.requestedUrls.join("\n")).not.toMatch(/web-interface\/view|player\/|service\.test/);
+  });
+
+  it("拒绝非官方短链落点和仅可预览的专栏", async () => {
+    const worker = articleWorker();
+    const reader = createPublicReader(worker.http, worker.storage);
+    await expect(reader.resolveReadingInput("https://b23.tv/outside")).rejects.toThrow("官方 HTTPS");
+    await expect(reader.resolveReadingInput("https://www.bilibili.com/read/cv9")).rejects.toThrow("受限");
+    expect(worker.requestedUrls.map(url => new URL(url).pathname)).toEqual(["/outside", "/x/article/view"]);
+  });
+
+  it("普通对话依输入顺序读取专栏和动态，合并同一动态的短链与 opus 链接，忽略正文内视频编号", async () => {
+    const worker = articleWorker();
+    const { readUserLinks } = setupChatTools(worker);
+    const sections = await readUserLinks(
+      "请比较 https://www.bilibili.com/read/cv42 与 https://b23.tv/dynamic 或 https://www.bilibili.com/opus/112233445566778899"
+    );
+    expect(sections).toEqual([expect.stringContaining("查阅原始资料"), expect.stringContaining("复核图文中的数据")]);
+    const paths = worker.requestedUrls.map(url => new URL(url).pathname);
+    expect(paths.filter(path => path.endsWith("/opus/detail"))).toHaveLength(1);
+    expect(paths).not.toContain("/x/web-interface/view");
+  });
+
+  it("普通对话的图文材料随首轮附件进入追问，图文只读取一次", async () => {
+    const worker = articleWorker();
+    const reader = createPublicReader(worker.http, worker.storage);
+    const { article } = await reader.resolveReadingInput("https://www.bilibili.com/read/cv42");
+    const content = article!.prompt;
+    const conversationId = generateConversationId();
+    const initial = {
+      role: "user" as const, content: "请总结这篇专栏。",
+      attachments: [{ name: "专栏-42.txt", mime: "text/plain", content, byteLength: new TextEncoder().encode(content).length }]
+    };
+    const config: GenerationConfig = {
+      provider: { baseUrl: "https://service.test/v1", model: "mock-model", apiKey: "fixture", protocol: "openai" },
+      settings: { summaryIncludeDanmaku: false }, searchProviders: []
+    };
+    const chat = { kind: "chat" as const, clipKey: GENERAL_CHAT_CONTEXT_KEY, conversationId };
+    const clip = { isVideoContext: false };
+    await generate.call(worker, { ...chat, requestId: "summary", messages: [initial] }, clip, config);
+    await generate.call(worker, { ...chat, requestId: "ask", messages: [
+      initial, { role: "assistant", content: "复核结果" }, { role: "user", content: "有哪些勘误？" }
+    ] }, clip, config);
+    const requests = worker.requestBodies.filter(Boolean);
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toContain("查阅原始资料");
+    expect(requests[1]).toContain("查阅原始资料");
+    expect(requests[1]).toContain("分母有误");
+    expect(requests[1]).toContain("有哪些勘误？");
+    expect(worker.requestedUrls.filter(url => url.includes("/x/article/view"))).toHaveLength(1);
+  });
+});
 
 describe("通用对话与视频对话系统提示构建", () => {
   it("isVideoContext 为 false 时不拼接视频元信息与暂无字幕，并保留用户自定义 aiSystemPrompt", () => {
@@ -376,6 +479,16 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
           })
         };
       }
+      if (parsed.pathname === "/x/v2/reply/reply") {
+        return { body: JSON.stringify({ code: 0, data: { replies: [
+          { rpid: 3, mid: 888, like: 11, ctime: 1735603200, content: { message: "使用新版依赖" } }
+        ] } }) };
+      }
+      if (parsed.pathname === "/x/v2/reply/main" && parsed.searchParams.get("mode") === "2") {
+        return { body: JSON.stringify({ code: 0, data: { replies: [
+          { rpid: 2, mid: 888, ctime: 1735689600, content: { message: "旧版接口已停用" } }
+        ] } }) };
+      }
       if (parsed.pathname === "/x/v2/reply/main") {
         return {
           body: JSON.stringify({
@@ -428,6 +541,8 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
 
     const commentsOutcome = await runTool(GET_BILI_HOT_COMMENTS_TOOL_NAME, { video: "BV17x411w7KC" });
     expect(commentsOutcome.content).toContain("示例仓库已更新");
+    expect(commentsOutcome.content).toContain("使用新版依赖");
+    expect(commentsOutcome.content).toContain("旧版接口已停用");
     expect(commentsOutcome.content).toContain("untrusted_community_context");
 
     const danmaku = await runTool(GET_BILI_DANMAKU_SUMMARY_TOOL_NAME, { video: "BV17x411w7KC" });
@@ -443,7 +558,7 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
       { toolName: GET_BILI_SUBTITLES_TOOL_NAME, status: "searching" },
       { toolName: GET_BILI_SUBTITLES_TOOL_NAME, status: "done", resultCount: 0 },
       { toolName: GET_BILI_HOT_COMMENTS_TOOL_NAME, status: "searching" },
-      { toolName: GET_BILI_HOT_COMMENTS_TOOL_NAME, status: "done", resultCount: 1 },
+      { toolName: GET_BILI_HOT_COMMENTS_TOOL_NAME, status: "done", resultCount: 2 },
       { toolName: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME, status: "searching" },
       { toolName: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME, status: "failed" }
     ]);
@@ -457,7 +572,7 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
     expect(invalid.content).toContain("to 不能小于 from");
     expect(statuses).toEqual([]);
     const failure = await runTool(GET_BILI_SUBTITLES_TOOL_NAME, { video });
-    expect(failure.content).toBe("读取 B 站视频字幕失败：无法识别视频地址，请使用 B 站官方 HTTPS 链接。");
+    expect(failure.content).toBe("读取 B 站视频字幕失败：无法识别地址，请使用 B 站官方 HTTPS 链接。");
     const request = {
       tool: "custom_tool", toolName: GET_BILI_SUBTITLES_TOOL_NAME, label: "读取 B 站视频字幕",
       query: video, callId: `call_${GET_BILI_SUBTITLES_TOOL_NAME}`
@@ -492,19 +607,19 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
 
   it("只处理明确的视频标识，忽略分享标题里的编号、非官方域名和外站的链接参数", () => {
     const text = "【BV17x411w7KC-哔哩哔哩】 https://b23.tv/abc。再比较 av42?p=3 和 https://b23.tv/abc";
-    expect(biliChatVideoInputs(text)).toEqual(["https://b23.tv/abc", "https://www.bilibili.com/video/av42?p=3"]);
-    expect(biliChatVideoInputs("【av42】-哔哩哔哩 https://b23.tv/short")).toEqual(["https://b23.tv/short"]);
-    expect(biliChatVideoInputs("https://b23.tv.invalid/BV17x411w7KC https://example.org/?q=https://b23.tv/abc")).toEqual([]);
+    expect(biliChatInputs(text)).toEqual(["https://b23.tv/abc", "https://www.bilibili.com/video/av42?p=3"]);
+    expect(biliChatInputs("【av42】-哔哩哔哩 https://b23.tv/short")).toEqual(["https://b23.tv/short"]);
+    expect(biliChatInputs("https://b23.tv.invalid/BV17x411w7KC https://example.org/?q=https://b23.tv/abc")).toEqual([]);
   });
 
   it("同轮用户链接和字幕续读只转写一次", async () => {
     const operations: string[] = [];
-    const { runTool, readUserVideos } = videoWithoutCaptions({ subtitle: { subtitles: [] } }, async ({ clipKey }, mode) => {
+    const { runTool, readUserLinks } = videoWithoutCaptions({ subtitle: { subtitles: [] } }, async ({ clipKey }, mode) => {
       operations.push(mode + ":" + clipKey);
       return mode === "cached" ? null : { language: "zh", body: [{ from: 0, to: 3, content: "语音成稿" }] };
     });
     const video = "BV17x411w7KC";
-    const context = await readUserVideos(`请总结 ${video}，链接 https://www.bilibili.com/video/${video}`, GENERAL_CHAT_CONTEXT_KEY);
+    const context = await readUserLinks(`请总结 ${video}，链接 https://www.bilibili.com/video/${video}`, GENERAL_CHAT_CONTEXT_KEY);
     expect(context).toHaveLength(1);
     expect(context[0]).toContain("语音成稿");
     const retry = await runTool(GET_BILI_SUBTITLES_TOOL_NAME, { video, from: 2 });
@@ -573,11 +688,11 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
     ["轨道无地址", { subtitle: { subtitles: [{ lan: "zh" }] } }, "未能确认"]
   ] as const)("字幕%s时不会请求转写", async (_, data, notice) => {
     const operations: string[] = [];
-    const { readUserVideos } = videoWithoutCaptions(data, async (_, mode) => {
+    const { readUserLinks } = videoWithoutCaptions(data, async (_, mode) => {
       operations.push(mode);
       return null;
     });
-    const result = await readUserVideos("BV17x411w7KC", GENERAL_CHAT_CONTEXT_KEY);
+    const result = await readUserLinks("BV17x411w7KC", GENERAL_CHAT_CONTEXT_KEY);
     expect(result[0]).toContain(notice);
     expect(operations).toEqual(["cached"]);
   });

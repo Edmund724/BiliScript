@@ -87,5 +87,25 @@ private fun verifyRichMedia(): String {
     return payload.jsonObject.getValue("kind").jsonPrimitive.content
 }
 
-internal fun verifyMobileProtocols(): String =
-    "${verifyLibrary()} danmaku=${verifyDanmaku()} media=${verifyRichMedia()}"
+private fun verifyReadingInput() {
+    val video = decodeReadingInput("""{"kind":"video","input":"av42"}""")
+    check(video == ReadingInput.Video("av42"))
+    val article = (decodeReadingInput("""
+        {"kind":"article","article":{
+          "kind":"opus","id":"112233445566778899","url":"https://t.bilibili.com/112233445566778899",
+          "author":"作者甲","text":"分享内容","images":["https://i0.hdslb.com/bfs/new_dyn/a.jpg"],
+          "comments":[{"source":"latest","uname":"乙","message":"勘误"}],"prompt":"参考材料"
+        }}
+    """) as ReadingInput.Article).article
+    check(article.id == "112233445566778899" && article.author == "作者甲")
+    check(article.text == "分享内容" && article.images.single().endsWith("a.jpg"))
+    check(article.comments.single().contains("勘误"))
+    check(article.attachment.name == "动态-112233445566778899.txt")
+    check(article.attachment.text == "参考材料" && article.attachment.sizeBytes == 12L)
+    check(runCatching { decodeReadingInput("""{"kind":"article"}""") }.isFailure)
+}
+
+internal fun verifyMobileProtocols(): String {
+    verifyReadingInput()
+    return "${verifyLibrary()} danmaku=${verifyDanmaku()} media=${verifyRichMedia()}"
+}

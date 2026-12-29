@@ -6,12 +6,12 @@ import kotlinx.coroutines.*
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 internal class AppleChatSession(
     private val entry: VideoEntry,
-    archive: VideoArchive,
+    archive: VideoArchive?,
     parent: CoroutineScope,
     elapsed: () -> Long,
     offline: Boolean,
     account: AppleBiliAccount?,
-    chatTranscript: ChatTranscript
+    chatTranscript: ChatTranscript?
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     private val source = if (offline) Replay(
@@ -19,7 +19,7 @@ internal class AppleChatSession(
         nextFrame = { yield() }
     ) else PublicVideo()
     private val thread = newSingleThreadContext("BiliScript-GeneralChat")
-    private val reader = CoreReader(thread, source, ::installAppleBindings, archive)
+    private val reader = CoreReader(thread, source, ::installAppleBindings, archive, generalChat = true)
     val conversations = GeneralConversations(reader, scope, elapsed)
 
     init {

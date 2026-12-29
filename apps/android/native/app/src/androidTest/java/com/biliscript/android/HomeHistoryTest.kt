@@ -115,6 +115,26 @@ class HomeHistoryTest {
     }
 
     @Test
+    fun articleThumbnailsKeepAspectRatioAndStaySeparateFromVideoCovers() = runBlocking {
+        val paths = mutableListOf<String>()
+        val image = ByteArrayOutputStream().use { out ->
+            Bitmap.createBitmap(9, 16, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
+        val images = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor { chain ->
+            paths.add(chain.request().url.encodedPath)
+            chain.request().reply(200, image, "Content-Type", "image/png")
+        }.build()
+        val path = "/bfs/new_dyn/${UUID.randomUUID()}.png"
+        val raw = "https://i0.hdslb.com$path"
+        assertNotNull(BiliCoverImageLoader.load(context, raw, images, article = true))
+        assertNotNull(BiliCoverImageLoader.load(context, raw, images))
+        assertNotNull(BiliCoverImageLoader.load(context, "https://i1.biliimg.com$path", images, article = true))
+        assertNull(BiliCoverImageLoader.load(context, "https://i1.biliimg.com.example.org$path", images, article = true))
+        assertEquals(listOf("$path@640w.webp", "$path@480w_270h_1c.webp", "$path@640w.webp"), paths)
+    }
+
+    @Test
     fun cancellingFirstCoverSubscriberKeepsSharedDownloadAlive() = runBlocking {
         val coverUrl = "https://i0.hdslb.com/bfs/archive/shared-cover.jpg"
         val png = ByteArrayOutputStream().use { out ->

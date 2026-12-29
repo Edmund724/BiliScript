@@ -1,4 +1,4 @@
-import { fetchExternalWebPage, fetchPublicVideoSubtitles } from "./host-fetch.mjs";
+import { fetchBridgeBiliJson, fetchExternalWebPage, fetchPublicVideoSubtitles } from "./host-fetch.mjs";
 import { createMcpHub } from "./mcp-hub.mjs";
 
 export const HOST_BRIDGE_PROTOCOL_VERSION = 1;
@@ -14,6 +14,7 @@ export const ALLOWED_HOST_COMMANDS = [
   "mcp.tools.list",
   "mcp.tools.call",
   "web.fetch",
+  "bili.publicJson",
   "video.publicSubtitles"
 ];
 
@@ -21,6 +22,7 @@ export const HOST_BRIDGE_CAPABILITIES = [
   "host-rpc-v1",
   "mcp-hub",
   "web-fetch",
+  "bili-public-json",
   "public-subtitles"
 ];
 
@@ -102,6 +104,8 @@ export function createHostCommandRouter({
           return await hub.callTool(options || {}, execContext);
         case "web.fetch":
           return await fetchExternalWebPage(options || {}, fetchDeps);
+        case "bili.publicJson":
+          return await fetchBridgeBiliJson(options || {}, fetchDeps);
         case "video.publicSubtitles":
           return await fetchPublicVideoSubtitles(options || {}, fetchDeps);
         default:

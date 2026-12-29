@@ -3,7 +3,9 @@ import { createTranslationStore } from "./translation";
 import { createHistory } from "./history";
 import { diagnostic, taskFailure } from "./diagnostics";
 import type { AiContext } from "@biliscript/core/ai/types";
+import { fetchBiliArticle, formatBiliArticleForPrompt, parseBiliArticleTarget } from "@biliscript/core/bilibili/article";
 import { buildBiliJsonRequest, type JsonTransport } from "@biliscript/core/bilibili/gateway-core";
+import { fetchBiliOfficialSummary, type BiliOfficialSummary } from "@biliscript/core/bilibili/official-summary";
 import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
   fetchBiliTargetUnit,
@@ -43,18 +45,37 @@ import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 
 interface ActiveClip extends NativeSubtitleSource {
   tracks: SubtitleTrack[] | null;
+  officialSummary?: Promise<BiliOfficialSummary | null>;
 }
 
-async function resolveInput(http: AndroidHttpPort, input: string) {
-  if (!/^https?:\/\//i.test(input)) return parseBiliTargetInput(input);
-  const source = new URL(input);
-  const target = source.hostname === "b23.tv" || source.hostname === "bili2233.cn"
-    ? await http.resolveShortLink(source.href) : source;
-  if (target.protocol !== "https:" || target.port || target.username || target.password ||
-      !["www.bilibili.com", "m.bilibili.com", "bilibili.com"].includes(target.hostname)) {
-    throw new Error("无法识别视频地址，请使用 B 站官方 HTTPS 链接。");
+function checkReadingUrl(url: URL) {
+  if (url.protocol !== "https:" || url.port || url.username || url.password) {
+    throw new Error("无法识别地址，请使用 B 站官方 HTTPS 链接。");
   }
-  return parseBiliTargetInput(target.href);
+}
+
+export async function resolveReadingTarget(
+  http: Partial<Pick<AndroidHttpPort, "resolveShortLink">>,
+  raw: string,
+  signal?: AbortSignal
+) {
+  let input = raw.trim();
+  if (/^https?:\/\//i.test(input)) {
+    let url = new URL(input);
+    checkReadingUrl(url);
+    if (url.hostname === "b23.tv" || url.hostname === "bili2233.cn") {
+      if (!http.resolveShortLink) throw new Error("当前环境不支持解析 B 站短链，请改传完整链接。");
+      url = await http.resolveShortLink(url.href, signal);
+      checkReadingUrl(url);
+    }
+    input = url.href;
+    const article = parseBiliArticleTarget(input);
+    if (article) return { kind: "article", target: article } as const;
+    if (!["www.bilibili.com", "m.bilibili.com", "bilibili.com"].includes(url.hostname)) {
+      throw new Error("无法识别地址，请使用 B 站官方 HTTPS 链接。");
+    }
+  }
+  return { kind: "video", input, parsed: parseBiliTargetInput(input) } as const;
 }
 
 function isReaderSubtitles(value: unknown): value is ReaderSubtitles {
@@ -233,11 +254,21 @@ export function createPublicReader(
     });
   }
 
+  async function resolveReadingInput(input: string) {
+    const result = await resolveReadingTarget(http, input);
+    if (result.kind === "video") {
+      if (!result.parsed.ok) throw new Error("无法识别阅读内容，请检查 B 站链接或视频编号。");
+      return { kind: result.kind, input: result.input };
+    }
+    const article = await fetchBiliArticle(http, result.target);
+    return { kind: result.kind, article: { ...article, prompt: formatBiliArticleForPrompt(article) } };
+  }
+
   async function readVideo(input: string) {
     diagnostic("stage", "metadata");
-    const parsed = await resolveInput(http, input.trim());
-    if (!parsed.ok) throw new Error("无法识别视频，请检查 B 站链接或视频编号。");
-    const { target } = parsed;
+    const result = await resolveReadingTarget(http, input);
+    if (result.kind !== "video" || !result.parsed.ok) throw new Error("无法识别视频，请检查 B 站链接或视频编号。");
+    const { target } = result.parsed;
     const options = "pageIndex" in target ? { pageIndex: target.pageIndex } : {};
     const metadata = videoTransport(http, buildUrlFromBiliTarget(target));
     const unit = await fetchBiliTargetUnit(metadata, target, options);
@@ -345,6 +376,19 @@ export function createPublicReader(
     return snapshot;
   }
 
+  async function loadOfficialSummary(clipKey: string) {
+    const source = active;
+    if (!source || source.clipKey !== clipKey) return null;
+    const { unit, transport } = source;
+    if (unit.contentKind !== "ugc" || unit.isPreview || unit.meta.upowerBlocked) return null;
+    source.officialSummary ??= fetchBiliOfficialSummary(transport, {
+      bvid: unit.realBvid, cid: unit.cid, duration: unit.duration,
+      ...(unit.meta.authorMid ? { authorMid: unit.meta.authorMid } : {})
+    }, { timeoutMs: 2500, ...(signWbiUrl ? { signWbiUrl } : {}) });
+    const summary = await source.officialSummary;
+    return active === source ? summary : null;
+  }
+
   async function loadSubtitleTrack(clipKey: string, trackId?: string): Promise<ReaderSubtitles> {
     if (active?.clipKey !== clipKey) throw new Error("当前视频已切换，请重新打开视频。");
     if (trackId === ASR_SUBTITLE_TRACK_ID || (trackId === undefined && !active.tracks?.length)) {
@@ -382,5 +426,8 @@ export function createPublicReader(
     return { ...source, timestampsReliable: hasReliableSubtitleTimestamps(body) };
   }
 
-  return { history, open, prepareOpen, finishOpen, readForShare, loadSubtitles, prepareTranslation, finishTranslation: translations.finish };
+  return {
+    history, resolveReadingInput, open, prepareOpen, finishOpen, readForShare, loadSubtitles, loadOfficialSummary,
+    prepareTranslation, finishTranslation: translations.finish
+  };
 }

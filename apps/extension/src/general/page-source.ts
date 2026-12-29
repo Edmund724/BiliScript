@@ -1,3 +1,5 @@
+import { parseBiliArticleTarget } from "@biliscript/core/bilibili/article";
+
 export interface GeneralPage {
   tabId: number;
   origin: string;
@@ -40,6 +42,7 @@ export function pageFromTab(tab: chrome.tabs.Tab): GeneralPage | null {
 
 export function matchesPage(page: GeneralPage, tab: chrome.tabs.Tab, localPath: string | undefined): boolean {
   const current = pageFromTab(tab);
-  return current?.tabId === page.tabId && current.origin === page.origin &&
-    (current.origin !== "file:" || tab.url === localPath);
+  if (current?.tabId !== page.tabId || current.origin !== page.origin) return false;
+  if (current.origin === "file:") return tab.url === localPath;
+  return parseBiliArticleTarget(current.url)?.url === parseBiliArticleTarget(page.url)?.url;
 }

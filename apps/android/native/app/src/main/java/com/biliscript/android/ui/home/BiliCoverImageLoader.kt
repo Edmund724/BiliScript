@@ -43,6 +43,7 @@ internal object BiliCoverImageLoader {
     private const val TARGET_MAX_EDGE_PX = 640
     private const val DISK_CACHE_DIR = "video-covers"
     private const val THUMB_SUFFIX = "@480w_270h_1c.webp"
+    private val articleImageHost = Regex("""[a-z0-9-]+\.(?:hdslb|biliimg)\.com""")
 
     private data class CachedCover(
         val image: ImageBitmap,
@@ -89,25 +90,37 @@ internal object BiliCoverImageLoader {
         return parsed
     }
 
-    internal fun buildPreferredUrl(url: HttpUrl): HttpUrl {
-        if (!url.belongsTo("hdslb.com") || url.encodedQuery != null) return url
-        val path = url.encodedPath
-        if (path.isBlank() || path.endsWith("/") || path.contains("@") || path.startsWith("/bfs/face/")) return url
-        return url.newBuilder().encodedPath("$path$THUMB_SUFFIX").build()
+    private fun imageUrl(rawUrl: String, article: Boolean): HttpUrl? {
+        if (!article) return normalizeCoverUrl(rawUrl)
+        return rawUrl.toHttpUrlOrNull()?.takeIf {
+            it.isHttps && it.port == 443 && it.username.isEmpty() && it.password.isEmpty() &&
+                articleImageHost.matches(it.host)
+        }
     }
 
-    fun peekMemory(rawUrl: String): ImageBitmap? {
-        val canonical = normalizeCoverUrl(rawUrl)?.toString() ?: return null
-        return memoryCache.get(canonical)?.image
+    private fun buildPreferredUrl(url: HttpUrl, article: Boolean): HttpUrl {
+        if ((!article && !url.belongsTo("hdslb.com")) || url.encodedQuery != null) return url
+        val path = url.encodedPath
+        if (path.isBlank() || path.endsWith("/") || path.contains("@") || path.startsWith("/bfs/face/")) return url
+        val suffix = if (article) "@${TARGET_MAX_EDGE_PX}w.webp" else THUMB_SUFFIX
+        return url.newBuilder().encodedPath("$path$suffix").build()
+    }
+
+    private fun cacheKey(url: HttpUrl, article: Boolean) = if (article) "article:$url" else url.toString()
+
+    fun peekMemory(rawUrl: String, article: Boolean = false): ImageBitmap? {
+        val url = imageUrl(rawUrl, article) ?: return null
+        return memoryCache.get(cacheKey(url, article))?.image
     }
 
     suspend fun load(
         context: Context,
         rawUrl: String,
-        client: OkHttpClient = defaultClient
+        client: OkHttpClient = defaultClient,
+        article: Boolean = false
     ): ImageBitmap? {
-        val canonicalUrl = normalizeCoverUrl(rawUrl) ?: return null
-        val cacheKey = canonicalUrl.toString()
+        val canonicalUrl = imageUrl(rawUrl, article) ?: return null
+        val cacheKey = cacheKey(canonicalUrl, article)
         val app = context.applicationContext
         val deferred = synchronized(inFlightLock) {
             memoryCache.get(cacheKey)?.let { return it.image }
@@ -117,7 +130,7 @@ internal object BiliCoverImageLoader {
                 scope.async {
                     try {
                         pending?.join()
-                        runCatching { loadFromDiskOrNetwork(app, canonicalUrl, cacheKey, client, epoch) }.getOrNull()
+                        runCatching { loadFromDiskOrNetwork(app, canonicalUrl, cacheKey, client, epoch, article) }.getOrNull()
                     } finally {
                         forget(inFlight, cacheKey, epoch)
                     }
@@ -165,7 +178,8 @@ internal object BiliCoverImageLoader {
         canonicalUrl: HttpUrl,
         cacheKey: String,
         client: OkHttpClient,
-        epoch: Long
+        epoch: Long,
+        article: Boolean
     ): ImageBitmap? {
         val cacheDir = File(context.cacheDir, DISK_CACHE_DIR)
         val diskFile = File(cacheDir, sha256Hex(cacheKey))
@@ -187,7 +201,7 @@ internal object BiliCoverImageLoader {
             }
         }
         val fetched = if (cached == null) {
-            val preferred = buildPreferredUrl(canonicalUrl)
+            val preferred = buildPreferredUrl(canonicalUrl, article)
             fetchBytes(client, preferred)
                 ?: if (preferred != canonicalUrl) fetchBytes(client, canonicalUrl) else null
         } else null
@@ -307,20 +321,13 @@ internal object BiliCoverImageLoader {
 }
 
 @Composable
-internal fun rememberBiliCoverBitmap(coverUrl: String): ImageBitmap? {
+internal fun rememberBiliCoverBitmap(coverUrl: String, article: Boolean = false): ImageBitmap? {
     val context = LocalContext.current
-    var bitmap by remember(coverUrl) { mutableStateOf(BiliCoverImageLoader.peekMemory(coverUrl)) }
-    LaunchedEffect(coverUrl) {
-        if (coverUrl.isBlank()) {
-            bitmap = null
-            return@LaunchedEffect
-        }
-        val cached = BiliCoverImageLoader.peekMemory(coverUrl)
-        if (cached != null) {
-            bitmap = cached
-            return@LaunchedEffect
-        }
-        bitmap = BiliCoverImageLoader.load(context, coverUrl)
+    var bitmap by remember(coverUrl, article) {
+        mutableStateOf(BiliCoverImageLoader.peekMemory(coverUrl, article))
+    }
+    LaunchedEffect(coverUrl, article) {
+        bitmap = BiliCoverImageLoader.load(context, coverUrl, article = article)
     }
     return bitmap
 }

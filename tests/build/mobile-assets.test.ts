@@ -33,7 +33,7 @@ it("Android 保留按设备筛选的完整索引，iOS 只输出可导航的设�
   expect(readFileSync(join(ios, "third-party-notices.txt"), "utf8")).toContain("QuickJS");
 });
 
-it("鸿蒙离线样本不暴露设置、字体下载或其他端的依赖声明", async () => {
+it("鸿蒙样本收录原生公式与随包字体许可，不暴露设置、字体下载或其他端的依赖声明", async () => {
   const out = destination();
   const modules = "sample:shared-ohosarm64:1\nsample:shared-ohosx64:1";
   vi.stubEnv("BILISCRIPT_HARMONY_MODULES", modules);
@@ -48,5 +48,7 @@ it("鸿蒙离线样本不暴露设置、字体下载或其他端的依赖声明"
   const notices = readFileSync(join(out, "third-party-notices.txt"), "utf8");
   expect(notices).toContain(modules);
   expect(notices).toContain("Google Material Symbols");
-  expect(notices).not.toMatch(/QuickJS|MiSans|Mermaid|KaTeX|CameraX/);
+  expect(notices).toContain("Compose LaTeX");
+  expect(notices).toContain("KaTeX font files");
+  expect(notices).not.toMatch(/QuickJS|MiSans|Mermaid|CameraX/);
 });
